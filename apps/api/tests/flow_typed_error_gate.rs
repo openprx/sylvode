@@ -421,10 +421,12 @@ fn handler_module(handler: &str) -> Option<&str> {
 }
 
 /// The handlers that are not written as `routes::<module>::...::<handler>`, as `(path, handler)`:
-/// the liveness and readiness probes, which are functions of `main.rs` itself and so cannot be
-/// handlers of `routes::flow` / `routes::collab`. Nothing else may be added without a reason of
-/// that kind.
-const LOCAL_HANDLERS: &[(&str, &str)] = &[("/health", "crate::health"), ("/ready", "crate::ready")];
+/// the probes in `main.rs` and the `OpenAPI` document in its own module. None imports a Flow handler.
+const LOCAL_HANDLERS: &[(&str, &str)] = &[
+    ("/health", "crate::health"),
+    ("/ready", "crate::ready"),
+    ("/api/v1/openapi.json", "openapi::serve"),
+];
 
 /// Handlers of the areas that are not part of the Flow surface and are written in full from their
 /// own module (the router file imports the module, not a `routes` alias), as path prefixes. A Flow
@@ -434,14 +436,20 @@ const LOCAL_HANDLERS: &[(&str, &str)] = &[("/health", "crate::health"), ("/ready
 const NON_FLOW_HANDLER_PREFIXES: &[&str] = &[
     "api::events::",
     "api::forms::endpoints::",
+    "api::forms::secrets::reveal::",
+    "api::forms::secrets::audit_list::",
     "drafts::handlers::",
     "handler::",
     "handlers::",
     "invoke::",
+    "index::handlers::",
+    "index::import::",
+    "index::admin::",
     "layouts::handlers::",
     "layouts::placements::",
     "nav::handlers::",
     "packages::handlers::",
+    "packages::search::",
     "site::admin::",
     "site::public::",
 ];
@@ -748,6 +756,11 @@ fn the_wiring_check_sees_a_flow_route_registered_outside_the_boundary() {
             "        .route(\"/api/v1/collab/other\", get(routes::elsewhere::thing))\n",
             "",
             "outside",
+        ),
+        (
+            "        .route(\"/api/v1/flow/other\", get(index::handlers::list_sources))\n",
+            "",
+            "which is not written as",
         ),
         (
             "",

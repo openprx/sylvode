@@ -1,4 +1,5 @@
 //! Project and workspace plugin installations through the real authentication and handlers.
+#![cfg(test)]
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

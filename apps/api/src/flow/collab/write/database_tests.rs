@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use collab_core::{CollabEngine, LoroCollabEngine, NodeId, NodeKind, Operation};
 use platform::{
     app::AppState,

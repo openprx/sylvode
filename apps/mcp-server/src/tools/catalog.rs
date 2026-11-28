@@ -1755,6 +1755,10 @@ mod tests {
         ("projects.delete", "deletes a project"),
         ("members.list", "lists the workspace's members"),
         ("bot_operation_logs.list", "reads the workspace's bot operation log"),
+        (
+            "packages.upload",
+            "submits a workspace package draft; requires a whole-workspace bot",
+        ),
         ("labels.create", "creates a workspace label"),
         ("labels.update", "changes a workspace label"),
         ("labels.delete", "deletes a workspace label"),

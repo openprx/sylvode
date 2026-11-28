@@ -504,6 +504,9 @@ mod tests {
         let origin = placement.try_get::<Uuid>("", "id").unwrap();
         let logical = placement.try_get::<Uuid>("", "logical_id").unwrap();
         let tx = db.begin().await.unwrap();
+        // Match the comment route: reconcile the prepared head in the same transaction before
+        // binding a new anchor. The raw snapshot fixture added a block without advancing head_seq.
+        ensure(&tx, pages[0], Some(&prepared)).await.unwrap();
         let known = super::super::comments::create_comment_on(
             &tx,
             None,
