@@ -2258,6 +2258,22 @@
 		"indexedUsage": "Indexed",
 		"dependencyUsage": "Dependencies",
 		"blockingDependencies": "Blocking",
+		"removeDisabledLast": "A form needs at least one field.",
+		"fieldRemoved": "Field \"{label}\" removed from the draft",
+		"fieldRestoreFailed": "Could not restore field \"{label}\": its key is already in use.",
+		"removeFieldConfirm": {
+			"title": "Remove field \"{label}\"?",
+			"body": "{count, plural, one {# stored value is} other {# stored values are}} deleted when you save the design. Until then you can undo the removal.",
+			"confirm": "Remove field \"{label}\""
+		},
+		"designState": {
+			"saved": "All changes saved",
+			"unsaved": "Unsaved changes",
+			"saving": "Saving...",
+			"discard": "Discard changes"
+		},
+		"discardDesignBody": "The field list returns to the saved design. The unsaved edits cannot be recovered.",
+		"leaveDesignBody": "The unsaved field edits of this form design are lost when you leave this page.",
 		"deleteBlockedByDependencies": "This field has blocking dependencies and cannot be removed yet.",
 		"schemaChangeConfirmTitle": "Schema changes require confirmation",
 		"schemaChangeConfirmDescription": "These changes can affect stored records, list views, formulas, relations, MCP payloads, and webhook events.",

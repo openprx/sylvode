@@ -10,6 +10,8 @@ import {
 	type UniversalForm
 } from '#lib/api/forms.js';
 import { toast } from '#lib/stores/toast.js';
+import { appToasts } from '#lib/ui/toast/app-toasts.js';
+import { confirmAction } from '#lib/ui/dialog/confirm.js';
 import type { DesignerSchemaChange, FieldDraft } from '#lib/forms/page-types.js';
 import {
 	blankFieldDraft,
@@ -273,24 +275,99 @@ export class DesignerController extends FormsController {
 		this.s.selectedDesignerFieldIndex = index + 1;
 	};
 
-	removeDesignerField = (index: number) => {
+	/**
+	 * Removes a field from the draft. A saved field that holds stored values asks first (naming the
+	 * field and its value count); any removal offers Undo. Nothing is stored until the design is saved.
+	 */
+	removeDesignerField = async (index: number) => {
 		if (this.s.designerFieldDrafts.length <= 1) return;
 
 		const field = this.s.designerFieldDrafts[index];
 
-		if (field && this.blockingDependenciesForField(field).length > 0) {
+		if (!field) return;
+
+		if (this.blockingDependenciesForField(field).length > 0) {
 			toast.error(translate('forms.deleteBlockedByDependencies'));
 
 			return;
 		}
 
+		const label = field.label || field.key;
+		const valueCount = field.field_id ? this.usageCountsForSchemaField(field).valueCount : 0;
+
+		if (
+			valueCount > 0 &&
+			!(await confirmAction({
+				tone: 'destructive',
+				title: translate('forms.removeFieldConfirm.title', { values: { label } }),
+				body: translate('forms.removeFieldConfirm.body', { values: { count: valueCount } }),
+				confirmLabel: translate('forms.removeFieldConfirm.confirm', { values: { label } })
+			}))
+		)
+			return;
+
+		// The list may have changed while the dialog was open.
+		const current = this.s.designerFieldDrafts.indexOf(field);
+
+		if (current < 0 || this.s.designerFieldDrafts.length <= 1) return;
+
 		this.s.designerFieldDrafts = this.s.designerFieldDrafts.filter(
-			(_, itemIndex) => itemIndex !== index
+			(_, itemIndex) => itemIndex !== current
 		);
 		this.s.selectedDesignerFieldIndex = Math.max(
 			0,
-			Math.min(index, this.s.designerFieldDrafts.length - 1)
+			Math.min(current, this.s.designerFieldDrafts.length - 1)
 		);
+		appToasts.undo(
+			translate('forms.fieldRemoved', { values: { label } }),
+			async () => this.restoreDesignerField(field, current),
+			() => translate('forms.fieldRestoreFailed', { values: { label } })
+		);
+	};
+
+	/** Puts a removed field back at its position (Undo of `removeDesignerField`). */
+	restoreDesignerField = (field: FieldDraft, index: number) => {
+		const drafts = this.s.designerFieldDrafts;
+
+		if (drafts.some((item) => item.key === field.key)) {
+			throw new Error('field key in use');
+		}
+
+		const at = Math.min(index, drafts.length);
+
+		this.s.designerFieldDrafts = [...drafts.slice(0, at), field, ...drafts.slice(at)];
+		this.s.selectedDesignerFieldIndex = at;
+	};
+
+	/** True while the field drafts differ from the saved schema of the open form. */
+	designerDirty = (): boolean => {
+		const form = this.s.selectedForm;
+
+		if (!form || this.s.designerSyncedFormId !== form.id) return false;
+
+		return (
+			JSON.stringify(this.s.designerFieldDrafts) !==
+			JSON.stringify(fieldDraftsFromSchema(form.schema))
+		);
+	};
+
+	/** Throws the field drafts away and reloads them from the saved schema (after asking). */
+	discardDesignerChanges = async () => {
+		if (!this.designerDirty()) return;
+
+		if (
+			!(await confirmAction({
+				tone: 'destructive',
+				title: translate('forms.dialogs.discardChanges.title'),
+				body: translate('forms.discardDesignBody'),
+				confirmLabel: translate('forms.dialogs.discardChanges.confirm')
+			}))
+		)
+			return;
+
+		this.s.designerSyncedFormId = '';
+		this.syncDesignerDrafts();
+		this.fp.session.cleanFormsGroup('design');
 	};
 
 	moveDesignerField = (index: number, direction: -1 | 1) => {
@@ -400,6 +477,18 @@ export class DesignerController extends FormsController {
 
 		this.s.designerSaving = false;
 
+		if (response.code === 409) {
+			// Someone saved a newer schema: keep the draft and show the session conflict notice.
+			this.s.formsSessionConflict = true;
+			this.s.formsSessionRemoteChanged = true;
+			toast.error(translate('forms.session.conflict'));
+			window.setTimeout(() => {
+				void this.fp.session.refreshFormsSession();
+			}, 0);
+
+			return;
+		}
+
 		if (response.code !== 0 || !response.data) {
 			const issues = schemaIssuesOf(response);
 
@@ -420,6 +509,7 @@ export class DesignerController extends FormsController {
 		);
 		this.s.designerSyncedFormId = '';
 		this.syncDesignerDrafts(response.data);
+		this.s.formsSessionSchemaVersion = response.data.schema_version;
 		this.s.detailHeaderSyncedFingerprint = '';
 		this.fp.detailLayoutEditor.syncDetailHeaderDraft(response.data);
 		this.s.detailHighlightSyncedFingerprint = '';
@@ -428,6 +518,7 @@ export class DesignerController extends FormsController {
 		this.fp.detailLayoutEditor.syncDetailPageCompositionDraft(response.data);
 		this.s.detailLayoutSectionSyncedFingerprint = '';
 		this.fp.detailLayoutEditor.syncDetailLayoutSectionDrafts(response.data);
+		this.fp.session.cleanFormsGroup('design');
 		await this.loadDesignerSafety(response.data);
 		toast.success(translate('forms.designSaved'));
 		await this.fp.loaders.loadRecords();
