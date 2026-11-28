@@ -1,0 +1,13 @@
+{
+	"ui": {
+		"tabs": {
+			"sample": {
+				"label": "站点分区",
+				"pages": "页面",
+				"bindings": "绑定",
+				"roles": "角色",
+				"settings": "设置"
+			}
+		}
+	}
+}

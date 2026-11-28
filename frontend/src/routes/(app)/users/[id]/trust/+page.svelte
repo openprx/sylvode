@@ -152,7 +152,7 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
 				<div class="rounded-card border border-line p-4 lg:col-span-1">
-					<div class="text-xs uppercase tracking-wide text-fg-muted">
+					<div class="text-xs text-fg-muted">
 						{$t('trustProfile.globalSummary')}
 					</div>
 					<div class="mt-2 text-sm text-fg-muted">
@@ -175,7 +175,7 @@
 				</div>
 
 				<div class="rounded-card border border-line p-4 lg:col-span-2">
-					<div class="mb-3 text-xs uppercase tracking-wide text-fg-muted">
+					<div class="mb-3 text-xs text-fg-muted">
 						{$t('trustProfile.domainDistribution')}
 					</div>
 					{#if domainScores.length === 0}

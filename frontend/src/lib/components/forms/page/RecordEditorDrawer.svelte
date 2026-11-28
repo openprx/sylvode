@@ -138,7 +138,7 @@
 
 							{#if memberFieldHidden(field)}
 								<span
-									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium uppercase text-warning"
+									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning"
 									data-record-edit-permission-hidden={field.key}
 									>{$t('forms.fieldHiddenBadge')}</span
 								>
@@ -146,7 +146,7 @@
 
 							{#if memberFieldLocked(field)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[11px] font-medium uppercase text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-[11px] font-medium text-fg-muted"
 									data-record-edit-permission-locked={field.key}
 									>{$t('forms.fieldLockedBadge')}</span
 								>

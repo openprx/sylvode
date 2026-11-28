@@ -18,7 +18,7 @@
 
 <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.sortField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.sortField')}</span>
 
 		<select
 			value={s.viewDraft.sortField}
@@ -38,7 +38,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.sortDirection')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.sortDirection')}</span>
 
 		<select
 			value={s.viewDraft.sortDirection}
@@ -56,7 +56,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.groupField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.groupField')}</span>
 
 		<select
 			value={s.viewDraft.groupBy}
@@ -90,7 +90,7 @@
 
 	{#if s.viewDraft.view_type === 'kanban'}
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.swimlaneField')}</span>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.swimlaneField')}</span>
 
 			<select
 				value={s.viewDraft.swimlaneBy}
@@ -111,7 +111,7 @@
 	{/if}
 
 	<label class="space-y-1 sm:col-span-2 xl:col-span-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.dateField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.dateField')}</span>
 
 		<select
 			value={s.viewDraft.dateField}

@@ -251,7 +251,7 @@
 							{/if}
 							{#each headerBadges(field) as badge (badge.attr)}
 								<span
-									class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] font-medium uppercase {toneClass[
+									class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] font-medium {toneClass[
 										badge.tone
 									]}"
 									{...{ [`data-${badge.attr}`]: badge.value }}>{badge.label}</span
@@ -305,7 +305,7 @@
 								>
 								{#each cellBadges(field, record) as badge (badge.attr)}
 									<span
-										class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] font-medium uppercase {toneClass[
+										class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] font-medium {toneClass[
 											badge.tone
 										]}"
 										{...{ [`data-${badge.attr}`]: badge.value }}>{badge.label}</span

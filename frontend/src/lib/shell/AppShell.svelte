@@ -10,6 +10,7 @@
 	import type { StandaloneSurfaceHost } from '#lib/surface/standalone-host.svelte.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import ConfirmHost from '#lib/ui/dialog/ConfirmHost.svelte';
+	import RegionBoundary from '#lib/ui/state-block/RegionBoundary.svelte';
 	import '#lib/ui/foundations/visually-hidden.css';
 	import { resolvedTheme, setTheme, theme } from '#lib/theme.js';
 	import { setLocale } from '#lib/i18n/index.js';
@@ -381,22 +382,26 @@
 	{#if showList}
 		{#if settingsMode}
 			<div class="list-slot" class:fill={narrow}>
-				<SettingsColumn {ctx} {shell} viewer={settingsViewer} {windowWidth} {data} />
+				<RegionBoundary region="settings column">
+					<SettingsColumn {ctx} {shell} viewer={settingsViewer} {windowWidth} {data} />
+				</RegionBoundary>
 			</div>
 		{:else}
 			<div class="list-slot" class:fill={narrow}>
-				<SecondaryColumn
-					destination={columnDestination}
-					{ctx}
-					{url}
-					routeId={page.route.id}
-					{shell}
-					{viewer}
-					{windowWidth}
-					{data}
-					onsearch={() => (paletteOpen = true)}
-					onpin={(shortcut) => shortcuts.add(shortcut)}
-				/>
+				<RegionBoundary region="secondary column">
+					<SecondaryColumn
+						destination={columnDestination}
+						{ctx}
+						{url}
+						routeId={page.route.id}
+						{shell}
+						{viewer}
+						{windowWidth}
+						{data}
+						onsearch={() => (paletteOpen = true)}
+						onpin={(shortcut) => shortcuts.add(shortcut)}
+					/>
+				</RegionBoundary>
 			</div>
 		{/if}
 	{/if}

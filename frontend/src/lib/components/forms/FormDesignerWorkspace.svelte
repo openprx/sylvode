@@ -304,7 +304,7 @@
 		<div class="space-y-4 overflow-y-auto p-3 xl:max-h-[calc(100vh-11rem)]">
 			{#each fieldGroups as group, idx (idx)}
 				<div>
-					<p class="px-1 text-xs font-medium uppercase text-fg-muted">
+					<p class="px-1 text-xs font-medium text-fg-muted">
 						{group.label}
 					</p>
 					<div class="mt-2 grid gap-1">
@@ -391,8 +391,8 @@
 						<li
 							class="group grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-card border bg-raised px-3 py-2 text-left transition-colors {index ===
 							selectedIndex
-								? 'border-fg ring-2 ring-line'
-								: 'border-line hover:border-line-strong'}"
+								? 'border-fg bg-selected'
+								: 'border-line hover:bg-surface'}"
 							data-designer-field-key={field.key}
 							data-designer-field-type={field.type}
 						>
@@ -413,7 +413,7 @@
 										</span>
 										{#if fieldHidden(field)}
 											<span
-												class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+												class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 												data-designer-field-permission-hidden={field.key}
 											>
 												{$t('forms.fieldHiddenBadge')}
@@ -421,7 +421,7 @@
 										{/if}
 										{#if fieldLocked(field)}
 											<span
-												class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-designer-field-permission-locked={field.key}
 											>
 												{$t('forms.fieldLockedBadge')}
@@ -502,7 +502,7 @@
 					<div class="flex flex-wrap items-center gap-1.5">
 						{#if selectedFieldHidden}
 							<span
-								class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+								class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 								data-designer-property-permission-hidden={selectedField.key}
 							>
 								{$t('forms.fieldHiddenBadge')}
@@ -510,7 +510,7 @@
 						{/if}
 						{#if selectedFieldLocked}
 							<span
-								class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+								class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 								data-designer-property-permission-locked={selectedField.key}
 							>
 								{$t('forms.fieldLockedBadge')}
@@ -630,7 +630,7 @@
 				{/if}
 				{#if ['formula', 'amount', 'number', 'integer'].includes(selectedField.type)}
 					<div class="space-y-3 rounded-card border border-line p-3">
-						<p class="text-xs font-semibold uppercase text-fg-muted">
+						<p class="text-xs font-semibold text-fg-muted">
 							{$t('forms.formulaConfig')}
 						</p>
 						<Select
@@ -679,7 +679,7 @@
 				{/if}
 				{#if selectedField.type === 'relation' || selectedField.type === 'child_table'}
 					<div class="space-y-3 rounded-card border border-line p-3">
-						<p class="text-xs font-semibold uppercase text-fg-muted">
+						<p class="text-xs font-semibold text-fg-muted">
 							{$t('forms.relationConfig')}
 						</p>
 						<div class="grid grid-cols-2 gap-3">
@@ -722,7 +722,7 @@
 				{/if}
 				{#if selectedField.type === 'attachment' || selectedField.type === 'image'}
 					<div class="space-y-3 rounded-card border border-line p-3">
-						<p class="text-xs font-semibold uppercase text-fg-muted">
+						<p class="text-xs font-semibold text-fg-muted">
 							{$t('forms.attachmentConfig')}
 						</p>
 						<Textarea
@@ -845,7 +845,7 @@
 					data-field-inspector-section="input-behavior"
 				>
 					<summary
-						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase text-fg-muted marker:hidden"
+						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold text-fg-muted marker:hidden"
 					>
 						<span>{$t('forms.inputBehavior')}</span>
 						<span class="font-normal normal-case text-fg-muted">
@@ -972,7 +972,7 @@
 					open={selectedField.rules.length > 0 || otherIssues.length > 0}
 				>
 					<summary
-						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase text-fg-muted marker:hidden"
+						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold text-fg-muted marker:hidden"
 					>
 						<span>{$t('forms.validationRules')}</span>
 						<span class="font-normal normal-case text-fg-muted">

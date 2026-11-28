@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { setLocale } from '#lib/i18n/index.js';
 	import { onMount } from 'svelte';
@@ -112,10 +113,7 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<div>
-		<h1 class="text-2xl font-semibold text-fg">{$t('settings.title')}</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('settings.subtitle')}</p>
-	</div>
+	<PageHeader flush title={$t('settings.title')} description={$t('settings.subtitle')} />
 
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">

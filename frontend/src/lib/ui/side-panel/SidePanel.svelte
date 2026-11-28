@@ -10,6 +10,7 @@
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import IconButton from '../icon-button/IconButton.svelte';
 	import Menu from '../menu/Menu.svelte';
+	import RegionBoundary from '../state-block/RegionBoundary.svelte';
 	import StateBlock from '../state-block/StateBlock.svelte';
 	import { tooltip } from '../tooltip/tooltip';
 	import { focusTrap } from '../foundations/focus-trap';
@@ -281,7 +282,7 @@
 			{#each [0, 1, 2, 3, 4] as row (row)}<span class="skeleton"></span>{/each}
 		</div>
 	{:else}
-		{@render children()}
+		<RegionBoundary region="side panel">{@render children()}</RegionBoundary>
 	{/if}
 {/snippet}
 

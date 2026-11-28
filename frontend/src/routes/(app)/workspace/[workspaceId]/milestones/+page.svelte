@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -161,22 +162,14 @@
 			<span class="mx-1 text-fg-muted">/</span>
 			<span class="font-medium text-fg">{$t('milestones.title')}</span>
 		</div>
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div>
-				<h1 class="text-2xl font-semibold text-fg">{$t('milestones.title')}</h1>
-				<p class="mt-1 text-sm text-fg-muted">{$t('milestones.subtitle')}</p>
-			</div>
-			{#if canManage}
-				<button
-					type="button"
-					onclick={openCreate}
-					data-testid="milestone-create"
-					class="rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary"
-				>
-					+ {$t('milestones.create')}
-				</button>
-			{/if}
-		</div>
+		<PageHeader
+			flush
+			title={$t('milestones.title')}
+			description={$t('milestones.subtitle')}
+			primary={canManage
+				? { id: 'create', label: $t('milestones.create'), kind: 'primary', run: openCreate }
+				: undefined}
+		/>
 		<div class="mt-4">
 			<Segmented
 				options={statusOptions}

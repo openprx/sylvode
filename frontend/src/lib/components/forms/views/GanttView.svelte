@@ -38,7 +38,7 @@
 
 			{#if fieldHasConditionalHidden(s.ganttTimeline.startField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-start-field-conditional-hidden={s.ganttTimeline.startField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -46,7 +46,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.ganttTimeline.startField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-start-field-conditional-readonly={s.ganttTimeline.startField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -62,7 +62,7 @@
 
 			{#if s.ganttTimeline.endField && fieldHasConditionalHidden(s.ganttTimeline.endField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-end-field-conditional-hidden={s.ganttTimeline.endField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -70,7 +70,7 @@
 
 			{#if s.ganttTimeline.endField && fieldHasConditionalReadOnly(s.ganttTimeline.endField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-end-field-conditional-readonly={s.ganttTimeline.endField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -86,7 +86,7 @@
 
 			{#if s.ganttTimeline.groupField && fieldHasConditionalHidden(s.ganttTimeline.groupField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-group-field-conditional-hidden={s.ganttTimeline.groupField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -94,7 +94,7 @@
 
 			{#if s.ganttTimeline.groupField && fieldHasConditionalReadOnly(s.ganttTimeline.groupField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-group-field-conditional-readonly={s.ganttTimeline.groupField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -110,7 +110,7 @@
 
 			{#if s.ganttTimeline.dependencyField && fieldHasConditionalHidden(s.ganttTimeline.dependencyField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-dependency-field-conditional-hidden={s.ganttTimeline.dependencyField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -118,7 +118,7 @@
 
 			{#if s.ganttTimeline.dependencyField && fieldHasConditionalReadOnly(s.ganttTimeline.dependencyField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-gantt-dependency-field-conditional-readonly={s.ganttTimeline.dependencyField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -139,7 +139,7 @@
 				data-gantt-end={s.ganttTimeline.dates[s.ganttTimeline.dates.length - 1]}
 			>
 				<div class="grid grid-cols-[180px_minmax(0,1fr)] border-b border-line bg-nav">
-					<div class="px-4 py-3 text-xs font-semibold uppercase text-fg-muted">
+					<div class="px-4 py-3 text-xs font-semibold text-fg-muted">
 						{$t('forms.records')}
 					</div>
 
@@ -165,7 +165,7 @@
 
 				{#each s.ganttTimeline.lanes as lane, index (index)}
 					<div class="border-b border-line last:border-b-0" data-gantt-lane={lane.label}>
-						<div class="bg-nav px-4 py-2 text-xs font-semibold uppercase text-fg-muted">
+						<div class="bg-nav px-4 py-2 text-xs font-semibold text-fg-muted">
 							{lane.label}
 						</div>
 
@@ -192,7 +192,7 @@
 									<div class="mt-1 flex flex-wrap items-center gap-1.5">
 										{#if recordFieldHiddenByCondition(s.ganttTimeline.startField, task.record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-gantt-task-start-conditional-hidden={`${task.record.id}:${s.ganttTimeline.startField.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -200,7 +200,7 @@
 
 										{#if recordFieldReadOnlyByCondition(s.ganttTimeline.startField, task.record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-gantt-task-start-conditional-readonly={`${task.record.id}:${s.ganttTimeline.startField.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>
@@ -208,7 +208,7 @@
 
 										{#if s.ganttTimeline.endField && recordFieldHiddenByCondition(s.ganttTimeline.endField, task.record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-gantt-task-end-conditional-hidden={`${task.record.id}:${s.ganttTimeline.endField.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -216,7 +216,7 @@
 
 										{#if s.ganttTimeline.endField && recordFieldReadOnlyByCondition(s.ganttTimeline.endField, task.record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-gantt-task-end-conditional-readonly={`${task.record.id}:${s.ganttTimeline.endField.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>
@@ -234,7 +234,7 @@
 
 									{#if s.ganttTimeline.dependencyField && recordFieldHiddenByCondition(s.ganttTimeline.dependencyField, task.record)}
 										<span
-											class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-gantt-task-dependency-conditional-hidden={`${task.record.id}:${s.ganttTimeline.dependencyField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -242,7 +242,7 @@
 
 									{#if s.ganttTimeline.dependencyField && recordFieldReadOnlyByCondition(s.ganttTimeline.dependencyField, task.record)}
 										<span
-											class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-gantt-task-dependency-conditional-readonly={`${task.record.id}:${s.ganttTimeline.dependencyField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>

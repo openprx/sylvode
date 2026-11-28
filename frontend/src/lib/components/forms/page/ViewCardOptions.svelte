@@ -22,9 +22,7 @@
 	<div class="grid gap-2 md:grid-cols-[minmax(0,1fr)_180px_auto]">
 		{#if s.viewDraft.view_type === 'calendar'}
 			<label class="space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
-					>{$t('forms.calendarExceptionRecord')}</span
-				>
+				<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarExceptionRecord')}</span>
 
 				<select
 					value={s.viewDraft.calendarExceptionRecordId}
@@ -46,8 +44,7 @@
 
 		{#if s.viewDraft.view_type === 'card'}
 			<label class="space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardFieldLimit')}</span
-				>
+				<span class="text-xs font-medium text-fg-muted">{$t('forms.cardFieldLimit')}</span>
 
 				<select
 					value={String(s.viewDraft.cardFieldLimit)}
@@ -131,9 +128,7 @@
 
 		{#if s.viewDraft.view_type === 'calendar'}
 			<label class="space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
-					>{$t('forms.calendarExceptionDate')}</span
-				>
+				<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarExceptionDate')}</span>
 
 				<input
 					type="date"
@@ -163,7 +158,7 @@
 	</div>
 
 	<div class="space-y-1">
-		<div class="text-xs font-medium uppercase text-fg-muted">
+		<div class="text-xs font-medium text-fg-muted">
 			{$t('forms.calendarExceptions')}
 		</div>
 
@@ -195,7 +190,7 @@
 
 {#if s.viewDraft.view_type === 'card'}
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardLayout')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardLayout')}</span>
 
 		<select
 			value={s.viewDraft.cardLayout}
@@ -214,7 +209,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardTitleField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardTitleField')}</span>
 
 		<select
 			value={s.viewDraft.cardTitleField}
@@ -248,7 +243,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardSubtitleField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardSubtitleField')}</span>
 
 		<select
 			value={s.viewDraft.cardSubtitleField}
@@ -270,7 +265,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardBadgeField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardBadgeField')}</span>
 
 		<select
 			value={s.viewDraft.cardBadgeField}
@@ -290,7 +285,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardCoverField')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverField')}</span>
 
 		<select
 			value={s.viewDraft.cardCoverField}

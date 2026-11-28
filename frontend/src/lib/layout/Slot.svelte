@@ -158,7 +158,7 @@
 				<section class="min-w-0" data-layout-placement={entry.placement_id}>
 					{#if chrome}
 						<div class="mb-1 flex items-center justify-between gap-2">
-							<h2 class="truncate text-xs font-semibold uppercase text-fg-muted">
+							<h2 class="truncate text-xs font-semibold text-fg-muted">
 								{titleOf(entry)}
 							</h2>
 							<span class="flex shrink-0 gap-3 text-xs text-fg-muted">

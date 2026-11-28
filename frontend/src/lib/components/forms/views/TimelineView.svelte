@@ -448,7 +448,7 @@
 								<span class="mt-1 flex flex-wrap items-center gap-1.5">
 									{#if memberFieldHidden(s.timelineTitlePermissionField)}
 										<span
-											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 											data-timeline-title-permission-hidden={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldHiddenBadge')}</span
 										>
@@ -456,7 +456,7 @@
 
 									{#if memberFieldLocked(s.timelineTitlePermissionField)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-timeline-title-permission-locked={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldLockedBadge')}</span
 										>
@@ -464,7 +464,7 @@
 
 									{#if recordFieldHiddenByCondition(s.timelineTitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-timeline-title-conditional-hidden={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -472,7 +472,7 @@
 
 									{#if recordFieldReadOnlyByCondition(s.timelineTitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-timeline-title-conditional-readonly={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>
@@ -489,7 +489,7 @@
 								<span class="mt-1 flex flex-wrap items-center gap-1.5">
 									{#if memberFieldHidden(s.timelineSubtitlePermissionField)}
 										<span
-											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 											data-timeline-subtitle-permission-hidden={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldHiddenBadge')}</span
 										>
@@ -497,7 +497,7 @@
 
 									{#if memberFieldLocked(s.timelineSubtitlePermissionField)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-timeline-subtitle-permission-locked={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldLockedBadge')}</span
 										>
@@ -505,7 +505,7 @@
 
 									{#if recordFieldHiddenByCondition(s.timelineSubtitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-timeline-subtitle-conditional-hidden={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -513,7 +513,7 @@
 
 									{#if recordFieldReadOnlyByCondition(s.timelineSubtitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-timeline-subtitle-conditional-readonly={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>
@@ -543,7 +543,7 @@
 
 										{#if memberFieldHidden(field)}
 											<span
-												class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+												class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 												data-timeline-select-permission-hidden={`${record.id}:${field.key}`}
 												>{$t('forms.fieldHiddenBadge')}</span
 											>
@@ -551,7 +551,7 @@
 
 										{#if memberFieldLocked(field)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-timeline-select-permission-locked={`${record.id}:${field.key}`}
 												>{$t('forms.fieldLockedBadge')}</span
 											>
@@ -559,7 +559,7 @@
 
 										{#if recordFieldHiddenByCondition(field, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-timeline-select-conditional-hidden={`${record.id}:${field.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -567,7 +567,7 @@
 
 										{#if recordFieldReadOnlyByCondition(field, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-timeline-select-conditional-readonly={`${record.id}:${field.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>

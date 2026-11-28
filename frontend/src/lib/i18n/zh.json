@@ -423,6 +423,7 @@
 	"notification": {
 		"title": "通知中心",
 		"markAllRead": "全部标记已读",
+		"nothingUnread": "没有未读通知",
 		"noNotifications": "暂无通知",
 		"mentioned": "你被提及了",
 		"assigned": "你被指派了任务",
@@ -619,10 +620,14 @@
 		"loadIssuesFailed": "无法加载工作项，请重试。"
 	},
 	"errorPage": {
-		"title": "找不到页面",
+		"title": {
+			"notFound": "找不到页面",
+			"forbidden": "没有访问权限",
+			"failed": "出了点问题"
+		},
 		"object": "页面",
 		"notFoundBody": "地址可能输入有误，或页面已被移动。",
-		"failedBody": "打开此页面时出了问题。",
+		"failedBody": "无法打开此页面。请重试，或返回首页。",
 		"home": "返回首页"
 	},
 	"members": {

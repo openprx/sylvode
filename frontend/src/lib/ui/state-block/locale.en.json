@@ -64,6 +64,10 @@
 				"place": "Northwind workspace",
 				"query": "invoice"
 			}
+		},
+		"regionBoundary": {
+			"title": "This part of the page failed",
+			"body": "Something went wrong while showing it. The rest of the app still works. Retry, or reload the page if it keeps failing."
 		}
 	}
 }

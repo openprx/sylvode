@@ -23,7 +23,7 @@
 </script>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.calendarEndField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarEndField')}</span>
 
 	<select
 		value={s.viewDraft.calendarEndField}
@@ -43,9 +43,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted"
-		>{$t('forms.calendarResourceField')}</span
-	>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarResourceField')}</span>
 
 	<select
 		value={s.viewDraft.calendarResourceBy}
@@ -65,7 +63,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.calendarRange')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarRange')}</span>
 
 	<select
 		value={s.viewDraft.calendarRange}
@@ -82,7 +80,7 @@
 </label>
 
 <div class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.calendarFocusDate')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarFocusDate')}</span>
 
 	<div class="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1">
 		<button
@@ -119,7 +117,7 @@
 </div>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.calendarRecurrence')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarRecurrence')}</span>
 
 	<select
 		value={s.viewDraft.calendarRecurrence}
@@ -138,7 +136,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.calendarDayScope')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarDayScope')}</span>
 
 	<select
 		value={s.viewDraft.calendarDayScope}
@@ -155,7 +153,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.calendarLayout')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarLayout')}</span>
 
 	<select
 		value={s.viewDraft.calendarLayout}

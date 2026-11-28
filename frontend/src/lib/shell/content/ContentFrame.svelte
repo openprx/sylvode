@@ -8,6 +8,7 @@
 	import { isFlowCanvasRoute } from '#lib/flow/page-layout.js';
 	import { measureWidth } from '#lib/surface/width.js';
 	import type { StandaloneSurfaceHost } from '#lib/surface/standalone-host.svelte.js';
+	import RegionBoundary from '#lib/ui/state-block/RegionBoundary.svelte';
 	import IconButton from '#lib/ui/icon-button/IconButton.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import { createTaskEditSurface, TASK_EDIT_SURFACE } from '#lib/workbench/edit-surface.js';
@@ -117,9 +118,9 @@
 					inert={scopedEditorCount > 0}
 					aria-hidden={scopedEditorCount > 0 ? 'true' : undefined}
 				>
-					{#if ready && userId}{#key `${userId}:${page.url.pathname}`}{@render children()}{/key}{:else}<p
-							role="status"
-						>
+					{#if ready && userId}{#key `${userId}:${page.url.pathname}`}<RegionBoundary
+								region="content">{@render children()}</RegionBoundary
+							>{/key}{:else}<p role="status">
 							{$t('common.loading')}
 						</p>{/if}
 				</div>

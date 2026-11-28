@@ -111,3 +111,11 @@ is pinned with `[data-theme="light"]`. The toggle stores the choice in `localSto
 Tailwind maps them with `@theme inline` (for example `bg-surface`, `text-secondary`, `rounded-card`,
 `text-small` = `--rf-size-secondary`), so nested `[data-theme]` containers re-resolve correctly.
 Note: modal and toast render in a portal under `<body>`, so they follow the page theme, not a nested one.
+
+## Third-party fonts
+
+The site self-hosts two variable fonts in `public/fonts/` (latin subset, woff2), both under the SIL Open
+Font License 1.1. The license texts, with each font's copyright line, are shipped next to the files:
+
+- Hanken Grotesk, Copyright 2021 The Hanken Grotesk Project Authors: `public/fonts/OFL-HankenGrotesk.txt`
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors: `public/fonts/OFL-JetBrainsMono.txt`

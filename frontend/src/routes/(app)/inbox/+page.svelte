@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -253,32 +254,24 @@
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div>
-				<h1 class="text-2xl font-semibold text-fg">
-					{$t('notification.title')}
-				</h1>
-				<p class="mt-1 text-sm text-fg-muted">
-					{$t('notification.unreadReadCount', {
-						values: { unread: unreadNotifications.length, read: readNotifications.length }
-					})}
-				</p>
-			</div>
-			<div class="flex flex-wrap gap-2">
-				<button
-					onclick={markAllRead}
-					disabled={unreadNotifications.length === 0 || markingAll}
-					class="rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted"
-				>
-					{markingAll ? $t('common.processing') : $t('notification.markAllRead')}
-				</button>
-				<button
-					type="button"
-					class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg-muted"
-					disabled
-				>
-					{$t('common.settings')}
-				</button>
-			</div>
+			<PageHeader
+				flush
+				title={$t('notification.title')}
+				description={$t('notification.unreadReadCount', {
+					values: { unread: unreadNotifications.length, read: readNotifications.length }
+				})}
+				primary={{
+					id: 'mark-all-read',
+					label: markingAll ? $t('common.processing') : $t('notification.markAllRead'),
+					kind: 'primary',
+					run: markAllRead,
+					disabledReason: markingAll
+						? $t('common.processing')
+						: unreadNotifications.length === 0
+							? $t('notification.nothingUnread')
+							: undefined
+				}}
+			/>
 		</div>
 	</div>
 

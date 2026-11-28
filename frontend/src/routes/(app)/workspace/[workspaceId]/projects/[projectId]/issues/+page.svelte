@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
+	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -451,12 +453,7 @@
 												checked={selectedLabelIds.includes(label.id)}
 												readonly
 											/>
-											<span
-												class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-												style={`background-color: ${label.color}20; color: ${label.color}; border: 1px solid ${label.color}40;`}
-											>
-												{label.name}
-											</span>
+											<Tag label={label.name} color={label.color} />
 										</div>
 										{#if selectedLabelIds.includes(label.id)}
 											<span class="text-xs text-fg">✓</span>
@@ -501,7 +498,7 @@
 		<div class="rounded-card border border-line bg-raised p-4">
 			<div class="space-y-3">
 				{#each Array(5)}
-					<div class="h-12 animate-pulse rounded bg-surface"></div>
+					<Skeleton height="48px" />
 				{/each}
 			</div>
 		</div>
@@ -515,24 +512,19 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('issue.title')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.status')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.priority')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.assignee')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.updatedAt')}</th
 							>
 						</tr>
@@ -568,12 +560,7 @@
 										{#if issue.labels?.length}
 											<div class="mt-1 flex flex-wrap gap-1">
 												{#each issue.labels as label, idx (idx)}
-													<span
-														class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-														style={`background-color: ${label.color}20; color: ${label.color}; border: 1px solid ${label.color}40;`}
-													>
-														{label.name}
-													</span>
+													<Tag label={label.name} color={label.color} />
 												{/each}
 											</div>
 										{/if}
@@ -638,12 +625,7 @@
 								{#if issue.labels?.length}
 									<div class="mt-1 flex flex-wrap gap-1">
 										{#each issue.labels as label, idx (idx)}
-											<span
-												class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-												style={`background-color: ${label.color}20; color: ${label.color}; border: 1px solid ${label.color}40;`}
-											>
-												{label.name}
-											</span>
+											<Tag label={label.name} color={label.color} />
 										{/each}
 									</div>
 								{/if}

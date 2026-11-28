@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount, onDestroy, getContext } from 'svelte';
@@ -410,21 +411,12 @@
 			<span class="font-medium text-fg">{workspace?.name || $t('common.loading')}</span>
 		</nav>
 
-		<div class="flex items-center justify-between">
-			<div>
-				<h1 class="text-2xl font-semibold text-fg">{$t('project.title')}</h1>
-				<p class="mt-1 text-sm text-fg-muted">
-					{$t('project.count', { values: { count: filteredProjects.length } })}
-				</p>
-			</div>
-			<Button variant="primary" onclick={openCreateModal}>
-				<svg class="mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"
-					></path>
-				</svg>
-				{$t('project.create')}
-			</Button>
-		</div>
+		<PageHeader
+			flush
+			title={$t('project.title')}
+			description={$t('project.count', { values: { count: filteredProjects.length } })}
+			primary={{ id: 'create', label: $t('project.create'), kind: 'primary', run: openCreateModal }}
+		/>
 	</div>
 
 	<div class="mb-6 flex items-center gap-4">

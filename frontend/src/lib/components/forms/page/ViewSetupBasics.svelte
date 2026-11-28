@@ -20,7 +20,7 @@
 
 <div class="grid grid-cols-2 gap-2">
 	<label class="space-y-1">
-		<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.viewType')}</span>
+		<span class="text-xs font-medium text-fg-muted">{$t('forms.viewType')}</span>
 
 		<select
 			value={s.viewDraft.view_type}
@@ -116,7 +116,7 @@
 
 	{#if s.viewDraft.view_type === 'timeline'}
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.timelineSource')}</span>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineSource')}</span>
 
 			<select
 				value={s.viewDraft.timelineSource}
@@ -148,9 +148,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineEventLayout')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventLayout')}</span>
 
 			<select
 				value={s.viewDraft.timelineEventLayout}
@@ -168,9 +166,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineEventType')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventType')}</span>
 
 			<select
 				value={s.viewDraft.timelineEventType}
@@ -191,9 +187,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineEventActorFilter')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventActorFilter')}</span>
 
 			<select
 				value={s.viewDraft.timelineEventActor}
@@ -214,7 +208,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
+			<span class="text-xs font-medium text-fg-muted"
 				>{$t('forms.timelineEventAggregateFilter')}</span
 			>
 
@@ -237,9 +231,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineEventSearch')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventSearch')}</span>
 
 			<input
 				value={s.viewDraft.timelineEventQuery}
@@ -255,9 +247,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineEventFrom')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventFrom')}</span>
 
 			<input
 				type="datetime-local"
@@ -273,7 +263,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.timelineEventTo')}</span>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventTo')}</span>
 
 			<input
 				type="datetime-local"
@@ -289,9 +279,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineTitleField')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineTitleField')}</span>
 
 			<select
 				value={s.viewDraft.timelineTitleField}
@@ -319,9 +307,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.timelineSubtitleField')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineSubtitleField')}</span>
 
 			<select
 				value={s.viewDraft.timelineSubtitleField}
@@ -344,7 +330,7 @@
 
 	{#if s.viewDraft.view_type === 'card'}
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardCoverAspect')}</span>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverAspect')}</span>
 
 			<select
 				value={s.viewDraft.cardCoverAspect}
@@ -363,7 +349,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.cardCoverFit')}</span>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverFit')}</span>
 
 			<select
 				value={s.viewDraft.cardCoverFit}
@@ -380,9 +366,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.cardCoverPosition')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverPosition')}</span>
 
 			<select
 				value={s.viewDraft.cardCoverPosition}

@@ -55,7 +55,7 @@
 
 		{#if s.calendarDateField && memberFieldHidden(s.calendarDateField)}
 			<span
-				class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+				class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 				data-calendar-date-field-permission-hidden={s.calendarDateField.key}
 				>{$t('forms.fieldHiddenBadge')}</span
 			>
@@ -63,7 +63,7 @@
 
 		{#if s.calendarDateField && memberFieldLocked(s.calendarDateField)}
 			<span
-				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 				data-calendar-date-field-permission-locked={s.calendarDateField.key}
 				>{$t('forms.fieldLockedBadge')}</span
 			>
@@ -71,7 +71,7 @@
 
 		{#if s.calendarDateField && fieldHasConditionalHidden(s.calendarDateField)}
 			<span
-				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 				data-calendar-date-field-conditional-hidden={s.calendarDateField.key}
 				>{$t('forms.fieldConditionHiddenBadge')}</span
 			>
@@ -79,7 +79,7 @@
 
 		{#if s.calendarDateField && fieldHasConditionalReadOnly(s.calendarDateField)}
 			<span
-				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 				data-calendar-date-field-conditional-readonly={s.calendarDateField.key}
 				>{$t('forms.fieldConditionReadOnlyBadge')}</span
 			>
@@ -103,9 +103,7 @@
 				{#if s.calendarResourceField}
 					<div class="mb-3 flex items-center justify-between gap-3">
 						<div class="min-w-0">
-							<div
-								class="flex flex-wrap items-center gap-1.5 text-xs font-medium uppercase text-fg-muted"
-							>
+							<div class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted">
 								{$t('forms.viewCalendarResourceBy', {
 									values: { field: fieldLabel(s.calendarResourceField) }
 								})}
@@ -252,7 +250,7 @@
 
 												{#if s.visibleFields[0] && recordFieldHiddenByCondition(s.visibleFields[0], record)}
 													<span
-														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 														data-calendar-summary-conditional-hidden={`${record.id}:${s.visibleFields[0].key}`}
 														>{$t('forms.fieldConditionHiddenBadge')}</span
 													>
@@ -260,7 +258,7 @@
 
 												{#if s.visibleFields[0] && recordFieldReadOnlyByCondition(s.visibleFields[0], record)}
 													<span
-														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 														data-calendar-summary-conditional-readonly={`${record.id}:${s.visibleFields[0].key}`}
 														>{$t('forms.fieldConditionReadOnlyBadge')}</span
 													>
@@ -417,7 +415,7 @@
 
 													{#if s.visibleFields[0] && recordFieldHiddenByCondition(s.visibleFields[0], record)}
 														<span
-															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 															data-calendar-summary-conditional-hidden={`${record.id}:${s.visibleFields[0].key}`}
 															>{$t('forms.fieldConditionHiddenBadge')}</span
 														>
@@ -425,7 +423,7 @@
 
 													{#if s.visibleFields[0] && recordFieldReadOnlyByCondition(s.visibleFields[0], record)}
 														<span
-															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 															data-calendar-summary-conditional-readonly={`${record.id}:${s.visibleFields[0].key}`}
 															>{$t('forms.fieldConditionReadOnlyBadge')}</span
 														>
@@ -488,7 +486,7 @@
 													{#if s.calendarDateField && ['date', 'datetime'].includes(s.calendarDateField.type ?? 'text')}{@const calendarField =
 															s.calendarDateField}
 														<label class="block space-y-1">
-															<span class="text-[11px] font-medium uppercase text-fg-muted"
+															<span class="text-[11px] font-medium text-fg-muted"
 																>{$t('forms.calendarSeriesDate')}</span
 															>
 
@@ -542,7 +540,7 @@
 											{#if s.calendarDateField && s.calendarEndField && ['date', 'datetime'].includes(s.calendarEndField.type ?? 'text') && occurrence.startDate === calendarRecordIsoDate(record, s.calendarDateField)}{@const calendarEnd =
 													s.calendarEndField}
 												<label class="mt-3 block space-y-1">
-													<span class="text-[11px] font-medium uppercase text-fg-muted"
+													<span class="text-[11px] font-medium text-fg-muted"
 														>{$t('forms.calendarEndDate')}</span
 													>
 

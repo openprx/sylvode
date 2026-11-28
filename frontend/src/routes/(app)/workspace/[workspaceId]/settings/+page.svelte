@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -94,14 +95,11 @@
 </script>
 
 <div class="mx-auto max-w-5xl space-y-6">
-	<div>
-		<h1 class="text-2xl font-semibold text-fg">
-			{$t('workspace.settingsTitle')}
-		</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			{$t('workspace.settingsSubtitle')}
-		</p>
-	</div>
+	<PageHeader
+		flush
+		title={$t('workspace.settingsTitle')}
+		description={$t('workspace.settingsSubtitle')}
+	/>
 
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">

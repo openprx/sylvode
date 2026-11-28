@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { itemFieldActivityText } from '#lib/project/issue-detail/activity-text.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
@@ -366,21 +367,18 @@
 
 <div class="mx-auto max-w-7xl">
 	<!-- Header -->
-	<div class="mb-8 flex items-center justify-between">
-		<div>
-			<h1 class="mb-2 text-3xl font-semibold text-fg">
-				{$t('workspace.welcome')}{#if $authStore.user}, {$authStore.user.name ||
-						$authStore.user.email}{/if}!
-			</h1>
-			<p class="text-fg-muted">{$t('workspace.selectWorkspace')}</p>
-		</div>
-		<Button variant="primary" onclick={openCreateModal}>
-			<svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"
-				></path>
-			</svg>
-			{$t('workspace.createWorkspace')}
-		</Button>
+	<div class="mb-6">
+		<PageHeader
+			flush
+			title={`${$t('workspace.welcome')}${$authStore.user ? `, ${$authStore.user.name || $authStore.user.email}` : ''}!`}
+			description={$t('workspace.selectWorkspace')}
+			primary={{
+				id: 'create-workspace',
+				label: $t('workspace.createWorkspace'),
+				kind: 'primary',
+				run: openCreateModal
+			}}
+		/>
 	</div>
 
 	<!-- Loading State -->

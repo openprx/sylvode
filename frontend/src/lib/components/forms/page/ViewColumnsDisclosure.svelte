@@ -30,7 +30,7 @@
 
 	<div class="border-t border-line p-3">
 		<div class="mb-2 flex items-center justify-between gap-3">
-			<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.visibleColumns')}</span>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.visibleColumns')}</span>
 
 			<span class="text-xs text-fg-muted"
 				>{$t('forms.selectedColumns', {
@@ -62,21 +62,21 @@
 
 					{#if memberFieldHidden(field)}
 						<span
-							class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+							class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 							data-view-column-permission-hidden={field.key}>{$t('forms.fieldHiddenBadge')}</span
 						>
 					{/if}
 
 					{#if memberFieldLocked(field)}
 						<span
-							class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+							class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 							data-view-column-permission-locked={field.key}>{$t('forms.fieldLockedBadge')}</span
 						>
 					{/if}
 
 					{#if fieldHasConditionalHidden(field)}
 						<span
-							class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+							class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 							data-view-column-conditional-hidden={field.key}
 							>{$t('forms.fieldConditionHiddenBadge')}</span
 						>
@@ -84,7 +84,7 @@
 
 					{#if fieldHasConditionalReadOnly(field)}
 						<span
-							class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+							class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 							data-view-column-conditional-readonly={field.key}
 							>{$t('forms.fieldConditionReadOnlyBadge')}</span
 						>

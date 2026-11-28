@@ -71,7 +71,7 @@
 
 <div class="space-y-2">
 	<div class="flex items-center justify-between gap-3">
-		<h5 class="text-xs font-semibold uppercase text-fg-muted">
+		<h5 class="text-xs font-semibold text-fg-muted">
 			{$t('forms.filterConditions')}
 		</h5>
 
@@ -116,9 +116,7 @@
 
 		<div class="flex flex-wrap items-end gap-2">
 			<label class="block max-w-xs flex-1 space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
-					>{$t('forms.filterGroupLogic')}</span
-				>
+				<span class="text-xs font-medium text-fg-muted">{$t('forms.filterGroupLogic')}</span>
 
 				<select
 					value={s.viewDraft.filterRootLogic}
@@ -310,7 +308,7 @@
 		>
 			<div class="flex flex-wrap items-end gap-2">
 				<label class="min-w-36 flex-1 space-y-1">
-					<span class="text-xs font-medium uppercase text-fg-muted"
+					<span class="text-xs font-medium text-fg-muted"
 						>{$t('forms.filterGroup')} {groupIndex + 1}</span
 					>
 
@@ -429,7 +427,7 @@
 					data-filter-disabled-state={filter.disabled ? 'true' : 'false'}
 				>
 					<label class="space-y-1">
-						<span class="text-xs font-medium uppercase text-fg-muted"
+						<span class="text-xs font-medium text-fg-muted"
 							>{$t('forms.filterField')}
 							{filterLabelSuffix(groupIndex, filterIndex)}</span
 						>
@@ -449,7 +447,7 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium uppercase text-fg-muted"
+						<span class="text-xs font-medium text-fg-muted"
 							>{$t('forms.filterOperator')}
 							{filterLabelSuffix(groupIndex, filterIndex)}</span
 						>
@@ -475,7 +473,7 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium uppercase text-fg-muted"
+						<span class="text-xs font-medium text-fg-muted"
 							>{$t('forms.filterValue')}
 							{filterLabelSuffix(groupIndex, filterIndex)}</span
 						>

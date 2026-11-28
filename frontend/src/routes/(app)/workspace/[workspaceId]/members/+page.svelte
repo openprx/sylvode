@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { agentTypeKey } from '#lib/admin/agent-types.js';
 	import BotAccessDialog from '#lib/admin/bot-access/BotAccessDialog.svelte';
 	import { accessSummary } from '#lib/admin/bot-access/rules.js';
@@ -332,16 +333,19 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<div>
-			<h1 class="text-2xl font-semibold text-fg">{$t('members.title')}</h1>
-			<p class="mt-1 text-sm text-fg-muted">{$t('members.subtitle')}</p>
-		</div>
-
-		<Button variant="primary" onclick={() => (showInviteModal = true)}
-			>{$t('members.addInternalUser')}</Button
-		>
-	</div>
+	<PageHeader
+		flush
+		title={$t('members.title')}
+		description={$t('members.subtitle')}
+		primary={{
+			id: 'invite',
+			label: $t('members.addInternalUser'),
+			kind: 'primary',
+			run: () => {
+				showInviteModal = true;
+			}
+		}}
+	/>
 
 	<div class="rounded-card border border-line bg-surface p-4 text-sm text-fg">
 		{$t('members.roleDescription')}
@@ -361,24 +365,19 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.member')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('admin.email')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('admin.role')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.joinedAt')}</th
 							>
-							<th
-								class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -469,40 +468,31 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.tokenName')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.tokenPrefix')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.transportSurfaceColumn')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.permissions')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('botAccess.column')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.status')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('members.lastUsedAt')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.createdAt')}</th
 							>
-							<th
-								class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>

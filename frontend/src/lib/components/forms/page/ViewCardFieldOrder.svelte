@@ -12,7 +12,7 @@
 
 <div class="space-y-2 rounded-card border border-line bg-raised p-3">
 	<div>
-		<h5 class="text-xs font-semibold uppercase text-fg-muted">
+		<h5 class="text-xs font-semibold text-fg-muted">
 			{$t('forms.cardFieldOrder')}
 		</h5>
 	</div>

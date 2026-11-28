@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -110,10 +111,7 @@
 </script>
 
 <div class="mx-auto max-w-6xl space-y-6">
-	<div>
-		<h1 class="text-2xl font-semibold text-fg">{$t('search.title')}</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('search.helper')}</p>
-	</div>
+	<PageHeader flush title={$t('search.title')} description={$t('search.helper')} />
 
 	<form
 		onsubmit={(event) => {
@@ -145,7 +143,7 @@
 		<div class="space-y-4">
 			{#if issues.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
-					<h2 class="text-sm font-semibold uppercase tracking-wide text-fg-muted">
+					<h2 class="text-sm font-semibold text-fg-muted">
 						Issues ({issues.length})
 					</h2>
 					<div class="mt-3 space-y-2">
@@ -171,7 +169,7 @@
 
 			{#if projects.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
-					<h2 class="text-sm font-semibold uppercase tracking-wide text-fg-muted">
+					<h2 class="text-sm font-semibold text-fg-muted">
 						Projects ({projects.length})
 					</h2>
 					<div class="mt-3 space-y-2">
@@ -197,7 +195,7 @@
 
 			{#if comments.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
-					<h2 class="text-sm font-semibold uppercase tracking-wide text-fg-muted">
+					<h2 class="text-sm font-semibold text-fg-muted">
 						Comments ({comments.length})
 					</h2>
 					<div class="mt-3 space-y-2">

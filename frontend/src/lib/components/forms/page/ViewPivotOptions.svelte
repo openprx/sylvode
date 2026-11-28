@@ -25,7 +25,7 @@
 </script>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotRowField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotRowField')}</span>
 
 	<select
 		value={s.viewDraft.pivotRowField}
@@ -50,7 +50,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotColumnField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotColumnField')}</span>
 
 	<select
 		value={s.viewDraft.pivotColumnField}
@@ -70,7 +70,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotValueField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotValueField')}</span>
 
 	<select
 		value={s.viewDraft.pivotValueField}
@@ -90,7 +90,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotAggregate')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotAggregate')}</span>
 
 	<select
 		value={s.viewDraft.pivotAggregate}
@@ -108,7 +108,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotTotals')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotTotals')}</span>
 
 	<select
 		value={s.viewDraft.pivotTotals}
@@ -127,7 +127,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotValueDisplay')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotValueDisplay')}</span>
 
 	<select
 		value={s.viewDraft.pivotValueDisplay}
@@ -146,7 +146,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotSort')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotSort')}</span>
 
 	<select
 		value={s.viewDraft.pivotSort}
@@ -166,7 +166,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotRowLimit')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotRowLimit')}</span>
 
 	<select
 		value={String(s.viewDraft.pivotRowLimit)}
@@ -185,7 +185,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.pivotColumnLimit')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.pivotColumnLimit')}</span>
 
 	<select
 		value={String(s.viewDraft.pivotColumnLimit)}

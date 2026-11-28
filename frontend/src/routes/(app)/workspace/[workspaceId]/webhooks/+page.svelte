@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { agentTypeKey } from '#lib/admin/agent-types.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
@@ -383,13 +384,12 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<div>
-			<h1 class="text-2xl font-semibold text-fg">{$t('webhook.title')}</h1>
-			<p class="mt-1 text-sm text-fg-muted">{$t('webhook.subtitle')}</p>
-		</div>
-		<Button variant="primary" onclick={openCreate}>{$t('webhook.create')}</Button>
-	</div>
+	<PageHeader
+		flush
+		title={$t('webhook.title')}
+		description={$t('webhook.subtitle')}
+		primary={{ id: 'primary', label: $t('webhook.create'), kind: 'primary', run: openCreate }}
+	/>
 
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
@@ -405,28 +405,22 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.url')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.events')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.linkedBot')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.status')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.createdAt')}</th
 							>
-							<th
-								class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -559,7 +553,7 @@
 			<div class="space-y-3">
 				{#each WEBHOOK_EVENT_GROUPS as entry (entry.group)}
 					<fieldset data-testid="webhook-event-group" data-group={entry.group}>
-						<legend class="mb-1 text-xs font-semibold uppercase tracking-wider text-fg-muted">
+						<legend class="mb-1 text-xs font-semibold text-fg-muted">
 							{$t(webhookEventGroupKey(entry.group))}
 						</legend>
 						<div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
@@ -617,24 +611,19 @@
 				<table class="min-w-full divide-y divide-line text-sm">
 					<thead class="bg-nav">
 						<tr>
-							<th
-								class="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.deliveryTime')}</th
 							>
-							<th
-								class="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.deliveryEvent')}</th
 							>
-							<th
-								class="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.deliveryStatus')}</th
 							>
-							<th
-								class="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
 								>{$t('webhook.deliveryDuration')}</th
 							>
-							<th
-								class="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-3 py-2 text-right text-xs font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>

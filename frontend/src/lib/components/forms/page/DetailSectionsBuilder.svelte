@@ -58,7 +58,7 @@
 					class="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 md:grid-cols-[minmax(0,1fr)_120px_132px_auto]"
 				>
 					<label class="min-w-0 space-y-1">
-						<span class="text-xs font-medium uppercase text-fg-muted"
+						<span class="text-xs font-medium text-fg-muted"
 							>{$t('forms.detailLayoutSectionTitle')}</span
 						>
 
@@ -75,7 +75,7 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium uppercase text-fg-muted"
+						<span class="text-xs font-medium text-fg-muted"
 							>{$t('forms.detailLayoutSectionColumns')}</span
 						>
 
@@ -99,7 +99,7 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium uppercase text-fg-muted"
+						<span class="text-xs font-medium text-fg-muted"
 							>{$t('forms.detailLayoutSectionDensity')}</span
 						>
 
@@ -162,7 +162,7 @@
 				</div>
 
 				<label class="mb-3 block space-y-1">
-					<span class="text-xs font-medium uppercase text-fg-muted"
+					<span class="text-xs font-medium text-fg-muted"
 						>{$t('forms.detailLayoutSectionDescription')}</span
 					>
 

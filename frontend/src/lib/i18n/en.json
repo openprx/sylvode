@@ -423,6 +423,7 @@
 	"notification": {
 		"title": "Notifications",
 		"markAllRead": "Mark all as read",
+		"nothingUnread": "Nothing is unread",
 		"noNotifications": "No notifications",
 		"mentioned": "You were mentioned",
 		"assigned": "You were assigned",
@@ -619,10 +620,14 @@
 		"loadIssuesFailed": "The issues could not be loaded. Try again."
 	},
 	"errorPage": {
-		"title": "Page not found",
+		"title": {
+			"notFound": "Page not found",
+			"forbidden": "No access",
+			"failed": "Something went wrong"
+		},
 		"object": "page",
 		"notFoundBody": "The address may be mistyped, or the page was moved.",
-		"failedBody": "Something went wrong while opening this page.",
+		"failedBody": "This page could not be opened. Retry, or go back to the home page.",
 		"home": "Go to home"
 	},
 	"members": {

@@ -9,6 +9,7 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Segmented from '#lib/ui/segmented/Segmented.svelte';
+	import Tabs from '#lib/ui/tabs/Tabs.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import { authStore } from '#lib/stores/auth.js';
 	import { workspacesApi } from '#lib/api/workspaces.js';
@@ -136,87 +137,85 @@
 		<p class="mt-1 max-w-2xl text-sm text-fg-muted">{$t('market.marketLead')}</p>
 	</div>
 
-	<Segmented
+	<Tabs
 		label={$t('market.marketTitle')}
-		options={tabOptions}
+		tabs={tabOptions}
 		value={tab}
 		onchange={(value) => {
 			tab = value;
 			if (value === 'discover') installDigest = null;
 		}}
-		width={520}
-		overflow="scroll"
-	/>
+	>
+		{#if tab === 'discover'}
+			<div class="flex flex-wrap items-end gap-3">
+				<div class="min-w-64 flex-1">
+					<TextField label={$t('market.searchLabel')} bind:value={query} spellcheck={false} />
+				</div>
+				<Segmented
+					label={$t('market.kindLabel')}
+					options={kindOptions}
+					value={kind}
+					onchange={(value) => (kind = value)}
+					width={520}
+					overflow="scroll"
+				/>
+			</div>
 
-	{#if tab === 'discover'}
-		<div class="flex flex-wrap items-end gap-3">
-			<div class="min-w-64 flex-1">
-				<TextField label={$t('market.searchLabel')} bind:value={query} spellcheck={false} />
-			</div>
-			<Segmented
-				label={$t('market.kindLabel')}
-				options={kindOptions}
-				value={kind}
-				onchange={(value) => (kind = value)}
-				width={520}
-				overflow="scroll"
-			/>
-		</div>
-
-		{#if loading}
-			<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
-				{$t('market.loading')}
-			</div>
-		{:else if sorted.length === 0}
-			<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
-				{failed ? $t('market.loadFailed') : $t('market.searchEmpty')}
-			</div>
-		{:else}
-			<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-				{#each sorted as pkg (pkg.digest)}
-					<li
-						class="flex flex-col gap-2 rounded-card border border-line bg-raised p-4"
-						data-market-package={pkg.package_key}
-					>
-						<div class="flex items-start justify-between gap-2">
-							<div class="min-w-0">
-								<div class="truncate text-sm font-semibold text-fg">{pkg.package_key}</div>
-								<div class="text-xs text-fg-muted">
-									{$t('market.version', { values: { version: pkg.version } })}
+			{#if loading}
+				<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
+					{$t('market.loading')}
+				</div>
+			{:else if sorted.length === 0}
+				<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
+					{failed ? $t('market.loadFailed') : $t('market.searchEmpty')}
+				</div>
+			{:else}
+				<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+					{#each sorted as pkg (pkg.digest)}
+						<li
+							class="flex flex-col gap-2 rounded-card border border-line bg-raised p-4"
+							data-market-package={pkg.package_key}
+						>
+							<div class="flex items-start justify-between gap-2">
+								<div class="min-w-0">
+									<div class="truncate text-sm font-semibold text-fg">{pkg.package_key}</div>
+									<div class="text-xs text-fg-muted">
+										{$t('market.version', { values: { version: pkg.version } })}
+									</div>
 								</div>
+								{#if installedKeys.has(pkg.package_key)}
+									<StatusChip tone="success">{$t('market.installedBadge')}</StatusChip>
+								{/if}
 							</div>
-							{#if installedKeys.has(pkg.package_key)}
-								<StatusChip tone="success">{$t('market.installedBadge')}</StatusChip>
-							{/if}
-						</div>
-						<p class="line-clamp-2 min-h-8 text-sm text-fg-muted">
-							{pickText(pkg.summary, $locale ?? 'en')}
-						</p>
-						<div class="flex flex-wrap items-center gap-2 text-xs">
-							<StatusChip>{kindName(pkg.kind)}</StatusChip>
-							<StatusChip>{$t(`market.tier.${pkg.tier}`)}</StatusChip>
-							{#if pkg.custom_code}
-								<StatusChip tone="warning">{$t('market.customCode')}</StatusChip>
-							{/if}
-						</div>
-						<div class="mt-auto flex justify-end">
-							<Button variant="secondary" size="sm" onclick={() => void open(pkg)}
-								>{$t('market.details')}</Button
-							>
-						</div>
-					</li>
-				{/each}
-			</ul>
+							<p class="line-clamp-2 min-h-8 text-sm text-fg-muted">
+								{pickText(pkg.summary, $locale ?? 'en')}
+							</p>
+							<div class="flex flex-wrap items-center gap-2 text-xs">
+								<StatusChip>{kindName(pkg.kind)}</StatusChip>
+								<StatusChip>{$t(`market.tier.${pkg.tier}`)}</StatusChip>
+								{#if pkg.custom_code}
+									<StatusChip tone="warning">{$t('market.customCode')}</StatusChip>
+								{/if}
+							</div>
+							<div class="mt-auto flex justify-end">
+								<Button variant="secondary" size="sm" onclick={() => void open(pkg)}
+									>{$t('market.details')}</Button
+								>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{:else if tab === 'public'}
+			<PublicTab {workspaceId} {role} onimported={imported} />
+		{:else if tab === 'developers'}
+			<CatalogueBrowser />
+		{:else}
+			{#key installDigest}
+				<InstallationsPage {workspaceId} embedded {installDigest} />
+			{/key}
 		{/if}
-	{:else if tab === 'public'}
-		<PublicTab {workspaceId} {role} onimported={imported} />
-	{:else if tab === 'developers'}
-		<CatalogueBrowser />
-	{:else}
-		{#key installDigest}
-			<InstallationsPage {workspaceId} embedded {installDigest} />
-		{/key}
-	{/if}
+	</Tabs>
 </div>
 
 <Modal

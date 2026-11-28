@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -391,18 +392,12 @@
 			<span class="font-medium text-fg">{$t('cycles.title')}</span>
 		</div>
 
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div>
-				<h1 class="text-2xl font-semibold text-fg">{$t('cycles.title')}</h1>
-				<p class="mt-1 text-sm text-fg-muted">{$t('cycles.subtitle')}</p>
-			</div>
-			<button
-				onclick={openCreateModal}
-				class="rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary"
-			>
-				+ {$t('cycles.create')}
-			</button>
-		</div>
+		<PageHeader
+			flush
+			title={$t('cycles.title')}
+			description={$t('cycles.subtitle')}
+			primary={{ id: 'create', label: $t('cycles.create'), kind: 'primary', run: openCreateModal }}
+		/>
 	</div>
 
 	{#if loading}
@@ -629,7 +624,7 @@
 	{@const list = issueLists[sprint.id]}
 	<div class="mt-4 rounded-control border border-line bg-surface p-3">
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<p class="text-xs font-medium uppercase tracking-wide text-fg-muted">
+			<p class="text-xs font-medium text-fg-muted">
 				{$t('cycles.linkedIssues', { values: { count: progress?.total ?? 0 } })}
 			</p>
 			{#if (progress?.total ?? 0) > 0}

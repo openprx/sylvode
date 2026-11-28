@@ -1,6 +1,6 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
-	import { Activity, RefreshCw } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import {
@@ -87,21 +87,20 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-		<div>
-			<div class="flex items-center gap-2">
-				<Activity class="h-6 w-6 text-fg-muted" aria-hidden="true" />
-				<h1 class="text-2xl font-semibold text-fg">
-					{$t('connections.title')}
-				</h1>
-			</div>
-			<p class="mt-1 text-sm text-fg-muted">{$t('connections.subtitle')}</p>
-		</div>
-		<Button variant="secondary" onclick={() => loadLogs()} disabled={loading}>
-			<RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
-			{$t('connections.refresh')}
-		</Button>
-	</header>
+	<PageHeader
+		flush
+		title={$t('connections.title')}
+		description={$t('connections.subtitle')}
+		secondary={[
+			{
+				id: 'refresh',
+				label: $t('connections.refresh'),
+				kind: 'secondary',
+				run: () => loadLogs(),
+				disabledReason: loading ? $t('common.loading') : undefined
+			}
+		]}
+	/>
 
 	<section class="rounded-card border border-line bg-raised p-4">
 		<div class="grid gap-3 md:grid-cols-[1fr_1fr_180px_auto] md:items-end">
@@ -162,9 +161,7 @@
 		{:else}
 			<div class="overflow-x-auto">
 				<table class="min-w-full divide-y divide-line text-sm">
-					<thead
-						class="bg-surface text-left text-xs font-semibold uppercase tracking-wide text-fg-muted"
-					>
+					<thead class="bg-surface text-left text-xs font-semibold text-fg-muted">
 						<tr>
 							<th class="px-4 py-3">{$t('connections.time')}</th>
 							<th class="px-4 py-3">{$t('connections.bot')}</th>
