@@ -35,6 +35,7 @@ import * as precedence from '#lib/forms/view-precedence.js';
 import type { FormWorkflowMode } from '#lib/components/forms/FormWorkflowTabs.svelte';
 import { page } from '$app/state';
 import type { FieldDisplayContext } from '#lib/forms/field-display.js';
+import { fieldRevealAllowed, isSecretField, type SecretRevealRole } from '#lib/forms/secret.js';
 import * as arrangement from '#lib/forms/view-arrangement.js';
 import { requireRouteParam } from '#lib/utils/route-params.js';
 import { recordPageSize } from '#lib/forms/page-constants.js';
@@ -504,6 +505,12 @@ export class FormsPageState {
 	memberRecordScopeDraft = $state<FormRecordScope>('all');
 	memberFieldReadDraft = $state<Record<string, boolean>>({});
 	memberFieldWriteDraft = $state<Record<string, boolean>>({});
+	/** Reveal grants by role and secret field key; a missing entry is "not granted". */
+	fieldRevealDraft = $state<Record<SecretRevealRole, Record<string, boolean>>>({
+		owner: {},
+		admin: {},
+		member: {}
+	});
 
 	// owner: session
 	formsSessionKey = $state<string | null>(null);
@@ -611,6 +618,15 @@ export class FormsPageState {
 		)
 	);
 
+	/** Only a signed-in owner or admin sets who may reveal a secret; the server refuses anyone else. */
+	readonly canEditReveal = $derived(
+		this.formPermissions !== null &&
+			!this.formPermissions.effective.is_bot &&
+			['owner', 'admin'].includes(this.formPermissions.effective.role)
+	);
+
+	readonly secretFields = $derived(this.fields.filter((field) => isSecretField(field)));
+
 	readonly canDesign = $derived(this.formPermissions?.effective.actions['form.design'] ?? true);
 
 	readonly selectedViewColumns = $derived.by(() => viewColumns(this.selectedView));
@@ -659,6 +675,9 @@ export class FormsPageState {
 	readonly listableFields = $derived(
 		this.fields.filter((field) => field.visibility?.list !== false)
 	);
+
+	/** Listable fields a filter, sort, group or title can use: a secret has no queryable value. */
+	readonly queryableFields = $derived(this.listableFields.filter((field) => !isSecretField(field)));
 
 	readonly visibleFields = $derived.by(() => {
 		if (this.selectedViewColumns.length === 0) return this.listableFields;
@@ -892,7 +911,8 @@ export class FormsPageState {
 		),
 		signedUrls: this.recordAttachmentSignedUrls,
 		relationTitle: (field, id) =>
-			this.relationTargets[field.key]?.find((item) => item.record_id === id)?.display
+			this.relationTargets[field.key]?.find((item) => item.record_id === id)?.display,
+		canReveal: (field) => fieldRevealAllowed(this.formPermissions, field.key)
 	});
 
 	get workbench() {

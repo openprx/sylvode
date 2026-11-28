@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FileText, LayoutPanelTop, Shield, Upload } from '@lucide/svelte';
+	import { FileText, KeyRound, LayoutPanelTop, Shield, Upload } from '@lucide/svelte';
 	import { t } from 'svelte-i18n';
 
 	export type FormWorkflowMode =
@@ -8,21 +8,25 @@
 		| 'design'
 		| 'layout'
 		| 'permissions'
-		| 'importExport';
+		| 'importExport'
+		| 'secretAudit';
 
 	interface Props {
 		activeMode: FormWorkflowMode;
 		onModeChange?: (mode: FormWorkflowMode) => void;
+		/** Offer the secret access log (owners and admins of a form with a secret field). */
+		showSecretAudit?: boolean;
 	}
 
-	let { activeMode, onModeChange }: Props = $props();
+	let { activeMode, onModeChange, showSecretAudit = false }: Props = $props();
 
-	const modes: Array<{ key: FormWorkflowMode; icon: typeof LayoutPanelTop }> = [
+	const modes = $derived<Array<{ key: FormWorkflowMode; icon: typeof LayoutPanelTop }>>([
 		{ key: 'design', icon: LayoutPanelTop },
 		{ key: 'layout', icon: FileText },
 		{ key: 'permissions', icon: Shield },
-		{ key: 'importExport', icon: Upload }
-	];
+		{ key: 'importExport', icon: Upload },
+		...(showSecretAudit ? [{ key: 'secretAudit' as const, icon: KeyRound }] : [])
+	]);
 </script>
 
 <div class="border-b border-line">

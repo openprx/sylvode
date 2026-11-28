@@ -28,7 +28,8 @@ export const fieldTypeOptions: FormFieldType[] = [
 	'attachment',
 	'image',
 	'formula',
-	'ai_summary'
+	'ai_summary',
+	'secret'
 ];
 
 export const formPermissionActions: FormPermissionAction[] = [

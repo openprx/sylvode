@@ -4,11 +4,22 @@
 	 * record table; `variant="panel"` wraps and clamps long content behind "Show more".
 	 * Record content is always text: nothing here renders record data as HTML.
 	 */
-	import { Check, Minus, Paperclip, PenLine, Link as LinkIcon, FileText } from '@lucide/svelte';
+	import {
+		Check,
+		Lock,
+		Minus,
+		Paperclip,
+		PenLine,
+		Link as LinkIcon,
+		FileText
+	} from '@lucide/svelte';
 	import { t } from 'svelte-i18n';
-	import type { FormField } from '#lib/api/forms.js';
+	import type { FormField, FormSecretMarker } from '#lib/api/forms.js';
+	import type { SecretState } from '#lib/forms/secret.js';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import OptionValueBadges from './OptionValueBadges.svelte';
+	import SecretReveal from './SecretReveal.svelte';
+	import { formatDate } from '#lib/forms/record-format.js';
 	import {
 		fieldDisplay,
 		type FieldDisplayContext,
@@ -20,13 +31,16 @@
 		value: unknown;
 		variant: 'cell' | 'panel';
 		ctx: FieldDisplayContext;
+		/** Record the value belongs to; a secret needs it to be revealed (panel variant only). */
+		recordId?: string;
 		/** Full record page URL for a relation target. */
 		recordHref?: (recordId: string) => string;
 		onopenrelation?: (recordId: string, sameForm: boolean, event: MouseEvent) => void;
 		onpreviewimage?: (items: ImageItem[], index: number, trigger: HTMLElement) => void;
 	}
 
-	let { field, value, variant, ctx, recordHref, onopenrelation, onpreviewimage }: Props = $props();
+	let { field, value, variant, ctx, recordId, recordHref, onopenrelation, onpreviewimage }: Props =
+		$props();
 
 	const display = $derived(fieldDisplay(field, value, ctx));
 	const panel = $derived(variant === 'panel');
@@ -59,6 +73,19 @@
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
 			return;
 		onopenrelation(recordId, sameForm, event);
+	}
+
+	/** The marker line of a secret: state, time and who changed it last. */
+	function secretLine(display: { state: SecretState; marker: FormSecretMarker }): string {
+		const marker = display.marker;
+		if (display.state === 'unset') return $t('lowcode.forms.secret.markerUnset');
+		if (display.state === 'unavailable') return $t('lowcode.forms.secret.markerUnavailable');
+		const time = marker.updated_at ? formatDate(marker.updated_at) : '';
+		const member = marker.updated_by ? ctx.members.get(marker.updated_by) : undefined;
+		const who = member?.name?.trim() || member?.email?.trim() || '';
+		return who
+			? $t('lowcode.forms.secret.markerSetBy', { values: { time, who } })
+			: $t('lowcode.forms.secret.markerSet', { values: { time } });
 	}
 
 	const stars = (count: number, max: number) =>
@@ -349,4 +376,30 @@
 	<span class="text-fg-muted"
 		>{$t('forms.fieldValue.childRows', { values: { count: display.count } })}</span
 	>
+{:else if display.kind === 'secret'}
+	{#if panel}
+		<div class="space-y-1.5" data-field-value-secret={display.state}>
+			<span
+				class="inline-flex items-center gap-1.5 {display.state === 'set' ? '' : 'text-fg-muted'}"
+			>
+				<Lock class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+				<span>{secretLine(display)}</span>
+			</span>
+			{#if display.state === 'set' && recordId && ctx.canReveal?.(field)}
+				<SecretReveal {recordId} {field} />
+			{/if}
+		</div>
+	{:else}
+		<span
+			class="inline-flex items-center gap-1 rounded-control bg-surface px-1.5 py-0.5 text-meta {display.state ===
+			'set'
+				? 'text-fg'
+				: 'text-fg-muted'}"
+			title={secretLine(display)}
+			data-field-value-secret={display.state}
+		>
+			<Lock class="h-3 w-3" aria-hidden="true" />
+			{$t(`lowcode.forms.secret.state.${display.state}`)}
+		</span>
+	{/if}
 {/if}

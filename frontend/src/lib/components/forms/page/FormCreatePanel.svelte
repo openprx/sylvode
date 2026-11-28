@@ -4,9 +4,18 @@
 	import { Plus, RefreshCw, Trash2 } from '@lucide/svelte';
 	import { t } from 'svelte-i18n';
 	import Button from '#lib/ui/button/Button.svelte';
+	import { onMount } from 'svelte';
 	import { fieldTypeOptions } from '#lib/forms/page-constants.js';
+	import { loadSecretSwitches } from '#lib/forms/secret.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 	import { locale } from 'svelte-i18n';
+
+	// A secret field needs a server key ring; the option is disabled, with its reason, until one exists.
+	let secretConfigured = $state(true);
+
+	onMount(() => {
+		void loadSecretSwitches().then((switches) => (secretConfigured = switches.configured));
+	});
 
 	const fp = getFormsPageContext();
 	const s = fp.state;
@@ -189,7 +198,16 @@
 							bind:value={field.type}
 						>
 							{#each fieldTypeOptions as type, idx (idx)}
-								<option value={type}>{$t(`forms.fieldTypes.${type}`)}</option>
+								<option
+									value={type}
+									disabled={type === 'secret' && !secretConfigured && field.type !== 'secret'}
+									title={type === 'secret' && !secretConfigured
+										? $t('lowcode.forms.secret.designer.typeDisabled')
+										: undefined}
+									>{$t(`forms.fieldTypes.${type}`)}{type === 'secret' && !secretConfigured
+										? ` (${$t('lowcode.forms.secret.designer.typeDisabled')})`
+										: ''}</option
+								>
 							{/each}
 						</select>
 					</label>

@@ -33,6 +33,7 @@
 	import type { FieldDraft } from '#lib/forms/page-types.js';
 	import type { CheckContext } from '#lib/forms/record-checks.js';
 	import { checkDefaultCel, type DefaultMode } from '#lib/forms/rule-drafts.js';
+	import { loadSecretSwitches } from '#lib/forms/secret.js';
 
 	interface Props {
 		form: UniversalForm;
@@ -56,6 +57,8 @@
 		onSelectField?: (index: number) => void;
 		onAppendField?: (type?: FormFieldType) => void;
 		onUpdateField?: (index: number, patch: Partial<FieldDraft>) => void;
+		/** Changes a field's type; asks first when the change touches a saved secret field. */
+		onChangeFieldType?: (index: number, type: FormFieldType) => void;
 		onDuplicateField?: (index: number) => void;
 		onRemoveField?: (index: number) => void;
 		onMoveField?: (index: number, direction: -1 | 1) => void;
@@ -81,6 +84,7 @@
 		onSelectField,
 		onAppendField,
 		onUpdateField,
+		onChangeFieldType,
 		onDuplicateField,
 		onRemoveField,
 		onMoveField,
@@ -118,7 +122,14 @@
 	let drawerOpener: Element | null = null;
 	const drawer = $derived(narrow ? mobilePanel : null);
 
+	// Secret fields need a server key ring; until the switches are known the type stays offered.
+	let secretConfigured = $state(true);
+	const secretUnavailableReason = $derived(
+		secretConfigured ? undefined : $t('lowcode.forms.secret.designer.typeDisabled')
+	);
+
 	onMount(() => {
+		void loadSecretSwitches().then((switches) => (secretConfigured = switches.configured));
 		const query = window.matchMedia('(max-width: 767.98px)');
 		const sync = () => {
 			narrow = query.matches;
@@ -185,7 +196,8 @@
 				'autonumber',
 				'member',
 				'attachment',
-				'image'
+				'image',
+				'secret'
 			] as FormFieldType[]
 		},
 		{
@@ -199,7 +211,13 @@
 	]);
 
 	const fieldTypeSelectOptions = $derived(
-		fieldTypeOptions.map((type) => ({ value: type, label: $t(`forms.fieldTypes.${type}`) }))
+		fieldTypeOptions.map((type) => ({
+			value: type,
+			label: $t(`forms.fieldTypes.${type}`),
+			...(type === 'secret' && !secretConfigured && selectedField?.type !== 'secret'
+				? { disabled: true, disabledReason: $t('lowcode.forms.secret.designer.typeDisabled') }
+				: {})
+		}))
 	);
 	// Schema issues of the selected field that belong to one control are shown under it; the rest
 	// stay in the validation section.
@@ -311,14 +329,21 @@
 						{#each group.types as type, idx (idx)}
 							<button
 								type="button"
-								class="flex min-h-10 items-center justify-between gap-2 rounded-row px-3 text-left text-label text-fg hover:bg-surface"
+								class="flex min-h-10 items-center justify-between gap-2 rounded-row px-3 text-left text-label text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
 								data-field-library-type={type}
+								disabled={type === 'secret' && !secretConfigured}
+								title={type === 'secret' ? secretUnavailableReason : undefined}
 								onclick={() => {
 									onAppendField?.(type);
 									if (mobilePanel) closePanel();
 								}}
 							>
-								<span>{$t(`forms.fieldTypes.${type}`)}</span>
+								<span class="min-w-0"
+									>{$t(`forms.fieldTypes.${type}`)}
+									{#if type === 'secret' && secretUnavailableReason}
+										<span class="block text-meta text-fg-muted">{secretUnavailableReason}</span>
+									{/if}
+								</span>
 								<span
 									class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-card border border-line text-fg-muted"
 								>
@@ -536,8 +561,21 @@
 					error={issueText('/type')}
 					options={fieldTypeSelectOptions}
 					value={selectedField.type}
-					onchange={(next) => next !== null && updateSelected({ type: next as FormFieldType })}
+					onchange={(next) => {
+						if (next === null) return;
+						if (onChangeFieldType) onChangeFieldType(selectedIndex, next as FormFieldType);
+						else updateSelected({ type: next as FormFieldType });
+					}}
 				/>
+				{#if selectedField.type === 'secret'}
+					<p
+						class="rounded-card border border-line bg-surface px-3 py-2 text-meta text-fg-muted"
+						data-secret-designer-help
+					>
+						{$t('lowcode.forms.secret.designer.help')}
+						{$t('lowcode.forms.secret.designer.unsupported')}
+					</p>
+				{/if}
 				<label class="flex items-center gap-2 text-support text-fg">
 					<input
 						type="checkbox"
@@ -853,48 +891,52 @@
 						</span>
 					</summary>
 					<div class="space-y-3 border-t border-line p-3">
-						<TextField
-							label={$t('forms.placeholder')}
-							value={selectedField.placeholder}
-							oninput={(event) => updateSelected({ placeholder: event.currentTarget.value })}
-						/>
+						{#if selectedField.type !== 'secret'}
+							<TextField
+								label={$t('forms.placeholder')}
+								value={selectedField.placeholder}
+								oninput={(event) => updateSelected({ placeholder: event.currentTarget.value })}
+							/>
+						{/if}
 						<Textarea
 							label={$t('forms.helpText')}
 							rows={3}
 							value={selectedField.helpText}
 							oninput={(event) => updateSelected({ helpText: event.currentTarget.value })}
 						/>
-						<div class="space-y-3" data-field-default={selectedField.key}>
-							<Select
-								label={$t('lowcode.forms.designer.defaultMode')}
-								options={defaultModeOptions}
-								value={selectedField.defaultMode}
-								onchange={(next) => next !== null && updateSelected({ defaultMode: next })}
-							/>
-							{#if selectedField.defaultMode === 'cel'}
-								<TextField
-									label={$t('lowcode.forms.designer.defaultCel')}
-									style="font-family: var(--font-mono)"
-									value={selectedField.defaultCel}
-									placeholder="now"
-									helper={defaultCelProblem
-										? undefined
-										: $t('lowcode.forms.designer.defaultCelHint')}
-									error={defaultCelProblem
-										? errorMessage(undefined, { code: defaultCelProblem }, $t, lang)
-										: undefined}
-									oninput={(event) => updateSelected({ defaultCel: event.currentTarget.value })}
-									data-field-default-cel
-									data-field-default-problem={defaultCelProblem ?? undefined}
+						{#if selectedField.type !== 'secret'}
+							<div class="space-y-3" data-field-default={selectedField.key}>
+								<Select
+									label={$t('lowcode.forms.designer.defaultMode')}
+									options={defaultModeOptions}
+									value={selectedField.defaultMode}
+									onchange={(next) => next !== null && updateSelected({ defaultMode: next })}
 								/>
-							{:else}
-								<TextField
-									label={$t('forms.defaultValue')}
-									value={selectedField.defaultValue}
-									oninput={(event) => updateSelected({ defaultValue: event.currentTarget.value })}
-								/>
-							{/if}
-						</div>
+								{#if selectedField.defaultMode === 'cel'}
+									<TextField
+										label={$t('lowcode.forms.designer.defaultCel')}
+										style="font-family: var(--font-mono)"
+										value={selectedField.defaultCel}
+										placeholder="now"
+										helper={defaultCelProblem
+											? undefined
+											: $t('lowcode.forms.designer.defaultCelHint')}
+										error={defaultCelProblem
+											? errorMessage(undefined, { code: defaultCelProblem }, $t, lang)
+											: undefined}
+										oninput={(event) => updateSelected({ defaultCel: event.currentTarget.value })}
+										data-field-default-cel
+										data-field-default-problem={defaultCelProblem ?? undefined}
+									/>
+								{:else}
+									<TextField
+										label={$t('forms.defaultValue')}
+										value={selectedField.defaultValue}
+										oninput={(event) => updateSelected({ defaultValue: event.currentTarget.value })}
+									/>
+								{/if}
+							</div>
+						{/if}
 						<div class="grid grid-cols-2 gap-2">
 							<label class="flex items-center gap-2 text-support text-fg">
 								<input
@@ -926,21 +968,23 @@
 								/>
 								{$t('forms.detailVisible')}
 							</label>
-							<label class="col-span-2 flex items-center gap-2 text-support text-fg">
-								<input
-									type="checkbox"
-									class="h-4 w-4 rounded-control border-input text-fg"
-									checked={selectedField.readOnly}
-									onchange={(event) =>
-										updateSelected({
-											readOnly:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.checked
-													: false
-										})}
-								/>
-								{$t('forms.readOnly')}
-							</label>
+							{#if selectedField.type !== 'secret'}
+								<label class="col-span-2 flex items-center gap-2 text-support text-fg">
+									<input
+										type="checkbox"
+										class="h-4 w-4 rounded-control border-input text-fg"
+										checked={selectedField.readOnly}
+										onchange={(event) =>
+											updateSelected({
+												readOnly:
+													event.currentTarget instanceof HTMLInputElement
+														? event.currentTarget.checked
+														: false
+											})}
+									/>
+									{$t('forms.readOnly')}
+								</label>
+							{/if}
 						</div>
 						<div class="grid gap-3 md:grid-cols-2">
 							<Textarea
@@ -980,6 +1024,11 @@
 						</span>
 					</summary>
 					<div class="border-t border-line p-3">
+						{#if selectedField.type === 'secret'}
+							<p class="mb-2 text-meta text-fg-muted">
+								{$t('lowcode.forms.secret.designer.rulesNote')}
+							</p>
+						{/if}
 						{#key selectedField.field_id ?? selectedIndex}
 							<FieldRulesEditor
 								field={selectedField}

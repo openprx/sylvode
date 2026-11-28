@@ -376,7 +376,16 @@ export const FIELD_TYPES: Readonly<Record<FormFieldType, FieldTypeDescriptor>> =
 	image: opaque('image', 'blob'),
 	relation: opaque('relation', 'ref'),
 	child_table: opaque('child_table', 'ref'),
-	formula: opaque('formula', 'json', true)
+	formula: opaque('formula', 'json', true),
+	// Stored encrypted beside the record, never in `values`: only length and pattern rules apply and
+	// the value is kept exactly as typed (no normalize or transform).
+	secret: descriptor('secret', {
+		storage: 'blob',
+		celType: null,
+		allowedRules: ['min_length', 'max_length', 'pattern'],
+		normalize: (_field, raw) => stringValue(raw),
+		operand: (_field, value) => textOperand(value)
+	})
 };
 
 /** The descriptor of a field (`text` when the type is absent or unknown). */

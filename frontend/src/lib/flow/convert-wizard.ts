@@ -293,6 +293,7 @@ const INPUT_KINDS: Readonly<Record<string, FieldInputKind>> = {
  * formula through the calculation hooks). */
 const SERVER_FILLED = new Set(['autonumber', 'formula']);
 
+/** `secret` is `unsupported`: the server refuses a mapping that names one (`secret_not_mappable`). */
 export function fieldDisposition(type: string): FieldDisposition {
 	const input = INPUT_KINDS[type];
 	if (input) return { kind: 'input', input };

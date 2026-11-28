@@ -5,6 +5,7 @@ import { toast } from '#lib/stores/toast.js';
 import type { ImportMappingTransform } from '#lib/forms/page-types.js';
 import { fieldLabel } from '#lib/forms/field-options.js';
 import { translate } from '#lib/forms/i18n.js';
+import { isSecretField } from '#lib/forms/secret.js';
 import {
 	applyImportMappingTransform,
 	csvCell,
@@ -70,11 +71,11 @@ export class ImportController extends FormsController {
 	};
 
 	importTemplateCsv = (): string => {
-		const header = ['Title', ...this.s.visibleFields.map((field) => field.key)]
-			.map(csvCell)
-			.join(',');
+		// A secret cannot be imported (`field_not_importable`), so the template has no column for it.
+		const importable = this.s.visibleFields.filter((field) => !isSecretField(field));
+		const header = ['Title', ...importable.map((field) => field.key)].map(csvCell).join(',');
 
-		const values = ['', ...this.s.visibleFields.map((field) => sampleImportValue(field))]
+		const values = ['', ...importable.map((field) => sampleImportValue(field))]
 			.map(csvCell)
 			.join(',');
 
@@ -168,7 +169,7 @@ export class ImportController extends FormsController {
 		return (
 			selection === '__skip' ||
 			selection === '__title' ||
-			this.s.fields.some((field) => field.key === selection)
+			this.s.fields.some((field) => field.key === selection && !isSecretField(field))
 		);
 	};
 
@@ -383,9 +384,10 @@ export class ImportController extends FormsController {
 		return (
 			this.s.fields.find(
 				(field) =>
-					field.key === normalized ||
-					fieldLabel(field) === normalized ||
-					field.key.toLowerCase() === normalized.toLowerCase()
+					!isSecretField(field) &&
+					(field.key === normalized ||
+						fieldLabel(field) === normalized ||
+						field.key.toLowerCase() === normalized.toLowerCase())
 			) ?? null
 		);
 	};

@@ -26,6 +26,7 @@
 		recordSelectOptions
 	} from '#lib/forms/field-options.js';
 	import FieldErrorList from '#lib/components/forms/FieldErrorList.svelte';
+	import SecretFieldInput from '#lib/components/forms/SecretFieldInput.svelte';
 	import { fieldInputHints } from '#lib/forms/field-rules.js';
 	import { inputValue, selectValue } from '#lib/forms/record-format.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
@@ -63,6 +64,18 @@
 	} = fp.attachments;
 	const { memberFieldHidden, memberFieldLocked } = fp.permissions;
 	const hints = $derived(draftHints(s.fields, s.recordDraft, editedRecordValues()));
+	// The record being edited (secret markers come from it; a secret's value is never loaded).
+	const editedRecord = $derived(
+		s.editingRecordId
+			? (s.records.find((record) => record.id === s.editingRecordId) ?? s.selectedRecord)
+			: null
+	);
+
+	function memberLabel(userId: string | null | undefined): string {
+		if (!userId) return '';
+		const member = s.workspaceMembers.find((item) => item.user_id === userId);
+		return member?.name?.trim() || member?.email?.trim() || '';
+	}
 </script>
 
 {#if s.selectedForm}
@@ -114,7 +127,8 @@
 				</label>
 
 				{#each s.fields as field (field.key)}
-					<label
+					<svelte:element
+						this={fieldType(field) === 'secret' ? 'div' : 'label'}
 						class="space-y-1 {fieldType(field) === 'textarea' ||
 						fieldType(field) === 'rich_text' ||
 						fieldType(field) === 'signature' ||
@@ -485,6 +499,16 @@
 									}}
 									data-signature-value={field.key}></textarea>
 							</div>
+						{:else if fieldType(field) === 'secret'}
+							{@const marker = editedRecord?.secrets?.[field.key] ?? null}
+							<SecretFieldInput
+								{field}
+								draft={s.recordDraft[field.key]}
+								{marker}
+								changedBy={memberLabel(marker?.updated_by)}
+								disabled={fieldReadOnlyByCondition(field, s.recordDraft)}
+								onchange={(next) => setDraftValue(field.key, next)}
+							/>
 						{:else if fieldType(field) === 'autonumber'}
 							<input
 								type="text"
@@ -542,7 +566,7 @@
 								})}</span
 							>
 						{/if}
-					</label>
+					</svelte:element>
 				{/each}
 			</div>
 

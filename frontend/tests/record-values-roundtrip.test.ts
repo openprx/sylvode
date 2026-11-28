@@ -146,7 +146,9 @@ const CASES: Record<FormFieldType, RoundTripCase> = {
 		draft: '{"type":"decimal","decimal":"3.00"}',
 		submitted: { type: 'decimal', decimal: '3.00' }
 	},
-	ai_summary: { field: field('summary', 'ai_summary'), stored: 'A summary', draft: 'A summary' }
+	ai_summary: { field: field('summary', 'ai_summary'), stored: 'A summary', draft: 'A summary' },
+	// Write-only: nothing is stored in `values`, the draft is never filled and an untouched field is omitted.
+	secret: { field: field('api_key', 'secret'), stored: undefined, draft: '' }
 };
 
 let failures = 0;
@@ -194,7 +196,7 @@ for (const type of FORM_FIELD_TYPES) {
 
 check('every field type has a round-trip case', () => {
 	assert.deepEqual(Object.keys(CASES).sort(), [...FORM_FIELD_TYPES].sort());
-	assert.equal(FORM_FIELD_TYPES.length, 27);
+	assert.equal(FORM_FIELD_TYPES.length, 28);
 });
 
 check('a required field without a value is reported instead of dropped', () => {

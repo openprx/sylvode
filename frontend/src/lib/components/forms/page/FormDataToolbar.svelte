@@ -4,7 +4,7 @@
 	import { t } from 'svelte-i18n';
 	import Button from '#lib/ui/button/Button.svelte';
 	import FormPluginToolbar from '#lib/components/plugins/FormPluginToolbar.svelte';
-	import { FileText, FileUp, Plus, Shield, TableProperties } from '@lucide/svelte';
+	import { FileText, FileUp, KeyRound, Plus, Shield, TableProperties } from '@lucide/svelte';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
 	const fp = getFormsPageContext();
@@ -96,6 +96,18 @@
 				<FileUp class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
 				{$t('forms.modes.importExport')}
 			</button>
+
+			{#if s.canEditReveal && s.secretFields.length > 0}
+				<button
+					type="button"
+					class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-surface"
+					data-secret-audit-open
+					onclick={() => handleModeChange('secretAudit')}
+				>
+					<KeyRound class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+					{$t('forms.modes.secretAudit')}
+				</button>
+			{/if}
 		</div>
 	</div>
 </section>

@@ -37,6 +37,7 @@
 	import type { RecordPluginActionSurface } from '#lib/plugins/record-entries.js';
 	import type { DetailHeaderFields, DetailSection } from '#lib/forms/detail-layout.js';
 	import { sectionFieldsForRecord } from '#lib/forms/detail-layout.js';
+	import { recordFieldValue } from '#lib/forms/secret.js';
 	import {
 		copyText,
 		fieldDisplay,
@@ -380,7 +381,9 @@
 	}
 
 	function hasValue(field: FormField): boolean {
-		return record ? fieldDisplay(field, record.values?.[field.key], ctx).kind !== 'empty' : false;
+		return record
+			? fieldDisplay(field, recordFieldValue(record, field), ctx).kind !== 'empty'
+			: false;
 	}
 
 	const visibleSections = $derived(
@@ -823,7 +826,7 @@
 							{#if header.badge}
 								<FieldValue
 									field={header.badge}
-									value={record.values?.[header.badge.key]}
+									value={recordFieldValue(record, header.badge)}
 									variant="cell"
 									{ctx}
 								/>
@@ -833,7 +836,7 @@
 							{#if header.subtitle && hasValue(header.subtitle)}
 								<FieldValue
 									field={header.subtitle}
-									value={record.values?.[header.subtitle.key]}
+									value={recordFieldValue(record, header.subtitle)}
 									variant="cell"
 									{ctx}
 								/>
@@ -867,7 +870,8 @@
 									<dd class="mt-0.5 text-body font-semibold">
 										<FieldValue
 											{field}
-											value={record.values?.[field.key]}
+											value={recordFieldValue(record, field)}
+											recordId={record.id}
 											variant="panel"
 											{ctx}
 											{recordHref}
@@ -918,7 +922,7 @@
 								</summary>
 								<dl class="space-y-1 px-4 pb-3">
 									{#each entry.fields as field (field.key)}
-										{@const display = fieldDisplay(field, record.values?.[field.key], ctx)}
+										{@const display = fieldDisplay(field, recordFieldValue(record, field), ctx)}
 										{@const copy = copyText(display)}
 										{@const badges = showConfigBadges ? configBadges(field) : []}
 										<div
@@ -966,7 +970,7 @@
 													{:else if table.rows.length === 0}
 														<FieldValue
 															{field}
-															value={record.values?.[field.key]}
+															value={recordFieldValue(record, field)}
 															variant="panel"
 															{ctx}
 														/>
@@ -1033,7 +1037,8 @@
 												{:else}
 													<FieldValue
 														{field}
-														value={record.values?.[field.key]}
+														value={recordFieldValue(record, field)}
+														recordId={record.id}
 														variant="panel"
 														{ctx}
 														{recordHref}

@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	import type { FormField } from '#lib/api/forms.js';
 	import { parseSchema } from '#lib/forms/types/index.js';
+	import { fieldRevealAllowed } from '#lib/forms/secret.js';
 
 	/** The fields of a form schema, as the record panel reads them (the same shape the record page builds). */
 	export function schemaFields(schema: Record<string, unknown>): FormField[] {
@@ -98,7 +99,8 @@
 			},
 			{}
 		),
-		signedUrls
+		signedUrls,
+		canReveal: (field) => fieldRevealAllowed(permissions, field.key)
 	});
 	const pageHref = $derived(recordPageHref(workspaceId, projectId, recordId));
 

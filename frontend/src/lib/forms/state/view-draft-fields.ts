@@ -57,9 +57,7 @@ export class ViewDraftFieldsController extends FormsController {
 	viewDraftSwimlaneFieldCandidates = (): FormField[] => {
 		if (this.s.viewDraft.view_type !== 'kanban') return [];
 
-		return this.s.fields.filter(
-			(field) => field.visibility?.list !== false && field.key !== this.s.viewDraft.groupBy
-		);
+		return this.s.queryableFields.filter((field) => field.key !== this.s.viewDraft.groupBy);
 	};
 
 	validViewDraftSwimlaneBy = (): string => {
@@ -76,9 +74,7 @@ export class ViewDraftFieldsController extends FormsController {
 	viewDraftCalendarResourceFieldCandidates = (): FormField[] => {
 		if (this.s.viewDraft.view_type !== 'calendar') return [];
 
-		return this.s.fields.filter(
-			(field) => field.visibility?.list !== false && field.key !== this.s.viewDraft.dateField
-		);
+		return this.s.queryableFields.filter((field) => field.key !== this.s.viewDraft.dateField);
 	};
 
 	viewDraftCalendarEndFieldCandidates = (): FormField[] => {
@@ -118,7 +114,7 @@ export class ViewDraftFieldsController extends FormsController {
 	viewDraftPivotDimensionFieldCandidates = (): FormField[] => {
 		if (this.s.viewDraft.view_type !== 'pivot') return [];
 
-		return this.s.fields.filter((field) => field.visibility?.list !== false);
+		return this.s.queryableFields;
 	};
 
 	viewDraftPivotValueFieldCandidates = (): FormField[] => {
@@ -190,9 +186,8 @@ export class ViewDraftFieldsController extends FormsController {
 	viewDraftGanttGroupFieldCandidates = (): FormField[] => {
 		if (this.s.viewDraft.view_type !== 'gantt') return [];
 
-		return this.s.fields.filter(
+		return this.s.queryableFields.filter(
 			(field) =>
-				field.visibility?.list !== false &&
 				field.key !== this.s.viewDraft.ganttStartField &&
 				field.key !== this.s.viewDraft.ganttEndField
 		);
@@ -201,9 +196,8 @@ export class ViewDraftFieldsController extends FormsController {
 	viewDraftGanttDependencyFieldCandidates = (): FormField[] => {
 		if (this.s.viewDraft.view_type !== 'gantt') return [];
 
-		return this.s.fields.filter(
+		return this.s.queryableFields.filter(
 			(field) =>
-				field.visibility?.list !== false &&
 				field.key !== this.s.viewDraft.ganttStartField &&
 				field.key !== this.s.viewDraft.ganttEndField &&
 				field.key !== this.s.viewDraft.ganttGroupBy

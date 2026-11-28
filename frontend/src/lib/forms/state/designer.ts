@@ -254,6 +254,51 @@ export class DesignerController extends FormsController {
 		);
 	};
 
+	/**
+	 * Changes the type of a field. A saved field moving to or from `secret` asks first, because the
+	 * server refuses the save while records still hold values for it; a field becoming a secret
+	 * also drops the members a secret cannot have (placeholder, default, read-only, rules other
+	 * than length and pattern).
+	 */
+	changeDesignerFieldType = async (index: number, type: FormFieldType) => {
+		const field = this.s.designerFieldDrafts[index];
+
+		if (!field || field.type === type) return;
+
+		const label = field.label || field.key;
+
+		if (
+			field.field_id &&
+			(field.type === 'secret' || type === 'secret') &&
+			!(await confirmAction({
+				tone: 'destructive',
+				title: translate('lowcode.forms.secret.designer.typeChangeTitle', { values: { label } }),
+				body: translate('lowcode.forms.secret.designer.typeChangeBody'),
+				confirmLabel: translate('lowcode.forms.secret.designer.typeChangeConfirm')
+			}))
+		)
+			return;
+
+		if (type !== 'secret') {
+			this.updateDesignerField(index, { type });
+
+			return;
+		}
+
+		this.updateDesignerField(index, {
+			type,
+			placeholder: '',
+			defaultMode: 'value',
+			defaultValue: '',
+			defaultCel: '',
+			readOnly: false,
+			normalize: [],
+			rules: field.rules.filter((rule) =>
+				['min_length', 'max_length', 'pattern'].includes(rule.kind)
+			)
+		});
+	};
+
 	duplicateDesignerField = (index: number) => {
 		const field = this.s.designerFieldDrafts[index];
 
@@ -294,8 +339,24 @@ export class DesignerController extends FormsController {
 
 		const label = field.label || field.key;
 		const valueCount = field.field_id ? this.usageCountsForSchemaField(field).valueCount : 0;
+		// A saved secret field keeps its values beside the record, so the usage count does not see them.
+		const savedSecret = Boolean(field.field_id) && field.type === 'secret';
 
 		if (
+			savedSecret &&
+			!(await confirmAction({
+				tone: 'destructive',
+				title: translate('lowcode.forms.secret.designer.removeTitle', { values: { label } }),
+				body: translate('lowcode.forms.secret.designer.removeBody'),
+				confirmLabel: translate('lowcode.forms.secret.designer.removeConfirm', {
+					values: { label }
+				})
+			}))
+		)
+			return;
+
+		if (
+			!savedSecret &&
 			valueCount > 0 &&
 			!(await confirmAction({
 				tone: 'destructive',

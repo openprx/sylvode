@@ -41,6 +41,7 @@
 		type DetailSectionDensity
 	} from '#lib/forms/detail-layout.js';
 	import type { FieldDisplayContext } from '#lib/forms/field-display.js';
+	import { fieldRevealAllowed, recordFieldValue } from '#lib/forms/secret.js';
 	import { flowLineageView } from '#lib/forms/flow-lineage.js';
 	import { parseSchema } from '#lib/forms/types/index.js';
 	import { toast } from '#lib/stores/toast.js';
@@ -132,7 +133,8 @@
 			},
 			{}
 		),
-		signedUrls: attachmentSignedUrls
+		signedUrls: attachmentSignedUrls,
+		canReveal: (field) => fieldRevealAllowed(permissions, field.key)
 	});
 	const memberRecordScope = $derived(
 		permissions?.effective.record_scope === 'owned' ? 'owned' : 'all'
@@ -610,7 +612,7 @@
 								</span>
 								<FieldValue
 									field={detailHeaderSubtitleField}
-									value={record.values[detailHeaderSubtitleField.key]}
+									value={recordFieldValue(record, detailHeaderSubtitleField)}
 									variant="cell"
 									ctx={fieldCtx}
 								/>
@@ -626,7 +628,7 @@
 							>
 								<FieldValue
 									field={detailHeaderBadgeField}
-									value={record.values[detailHeaderBadgeField.key]}
+									value={recordFieldValue(record, detailHeaderBadgeField)}
 									variant="cell"
 									ctx={fieldCtx}
 								/>
@@ -730,7 +732,8 @@
 							<div class="mt-2 break-words text-support font-semibold text-fg">
 								<FieldValue
 									{field}
-									value={record.values[field.key]}
+									value={recordFieldValue(record, field)}
+									recordId={record.id}
 									variant="panel"
 									ctx={fieldCtx}
 								/>
@@ -828,7 +831,8 @@
 											{:else}
 												<FieldValue
 													{field}
-													value={record.values[field.key]}
+													value={recordFieldValue(record, field)}
+													recordId={record.id}
 													variant="panel"
 													ctx={fieldCtx}
 												/>

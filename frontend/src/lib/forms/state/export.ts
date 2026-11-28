@@ -6,10 +6,15 @@ import type { AttachmentBundleEntry, AttachmentBundleExport } from '#lib/forms/p
 import { attachmentContentType, attachmentFileName } from '#lib/forms/attachment-files.js';
 import { fieldLabel, fieldType } from '#lib/forms/field-options.js';
 import { translate } from '#lib/forms/i18n.js';
+import { isSecretField } from '#lib/forms/secret.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 import { attachmentManifestUrls, createStoredZipBlob, safeZipSegment } from '#lib/forms/zip.js';
 
 export class ExportController extends FormsController {
+	/** The columns an export names: a secret is never exported, and naming one is refused. */
+	exportColumnKeys = (): string[] =>
+		this.s.visibleFields.filter((field) => !isSecretField(field)).map((field) => field.key);
+
 	exportCurrentView = async () => {
 		if (!this.s.selectedForm) return;
 
@@ -17,7 +22,7 @@ export class ExportController extends FormsController {
 
 		const response = await formsApi.exportRecords(this.s.selectedForm.id, {
 			view_id: this.s.selectedViewId || undefined,
-			columns: this.s.selectedViewId ? undefined : this.s.visibleFields.map((field) => field.key),
+			columns: this.s.selectedViewId ? undefined : this.exportColumnKeys(),
 			format: 'csv'
 		});
 
@@ -49,7 +54,7 @@ export class ExportController extends FormsController {
 
 		const response = await formsApi.exportRecords(this.s.selectedForm.id, {
 			view_id: this.s.selectedViewId || undefined,
-			columns: this.s.selectedViewId ? undefined : this.s.visibleFields.map((field) => field.key),
+			columns: this.s.selectedViewId ? undefined : this.exportColumnKeys(),
 			format: 'json'
 		});
 

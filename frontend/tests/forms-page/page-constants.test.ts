@@ -13,7 +13,7 @@ const constants = await import('../../src/lib/forms/page-constants');
 const suite = new Suite('forms-page/page-constants');
 
 suite.check(
-	'fieldTypeOptions lists the 27 field types in designer order without duplicates',
+	'fieldTypeOptions lists the 28 field types in designer order without duplicates',
 	() => {
 		assertDeepEqual(
 			constants.fieldTypeOptions,
@@ -44,12 +44,13 @@ suite.check(
 				'attachment',
 				'image',
 				'formula',
-				'ai_summary'
+				'ai_summary',
+				'secret'
 			],
 			'field types'
 		);
-		assertEqual(constants.fieldTypeOptions.length, 27, 'count');
-		assertEqual(new Set(constants.fieldTypeOptions).size, 27, 'no duplicates');
+		assertEqual(constants.fieldTypeOptions.length, 28, 'count');
+		assertEqual(new Set(constants.fieldTypeOptions).size, 28, 'no duplicates');
 	}
 );
 

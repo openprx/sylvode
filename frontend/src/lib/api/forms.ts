@@ -27,7 +27,8 @@ export type FormFieldType =
 	| 'relation'
 	| 'child_table'
 	| 'formula'
-	| 'ai_summary';
+	| 'ai_summary'
+	| 'secret';
 
 export interface AmountFieldConfig {
 	currency?: string;
@@ -179,9 +180,18 @@ export interface FieldTypeDocumentEntry {
 	maskable: boolean;
 }
 
+/** `secret` block of `GET /api/v1/field-types`: switches only, never key material. */
+export interface FieldTypeSecretSwitches {
+	/** A key ring is configured, so a schema may declare `secret` fields. */
+	configured: boolean;
+	/** The operator allows secret values over plain HTTP (local and QA stacks). */
+	plain_http_allowed: boolean;
+}
+
 export interface FieldTypeDocument {
 	version: number;
 	types: FieldTypeDocumentEntry[];
+	secret?: FieldTypeSecretSwitches;
 }
 
 /** `POST /api/v1/forms/{form_id}/validate`. */
@@ -220,6 +230,18 @@ export interface UniversalForm {
 	updated_at: string;
 }
 
+/**
+ * What a record response says about one `secret` field (`apps/api/src/forms/secrets/markers.rs`):
+ * never the value, the ciphertext or the key id.
+ */
+export interface FormSecretMarker {
+	set: boolean;
+	updated_at: string | null;
+	updated_by: string | null;
+	/** The key that sealed the value is not in the server's key ring. */
+	unavailable: boolean;
+}
+
 export interface FormRecord {
 	id: string;
 	workspace_id: string;
@@ -227,6 +249,8 @@ export interface FormRecord {
 	form_id: string;
 	title: string;
 	values: Record<string, unknown>;
+	/** Markers of the secret fields the reader may read, by field key. */
+	secrets?: Record<string, FormSecretMarker>;
 	source: Record<string, unknown>;
 	schema_version?: number | null;
 	created_by?: string | null;
@@ -452,6 +476,9 @@ export interface CreateFormImportJobRequest {
 	idempotency_key?: string;
 }
 
+/** Per-field actions of a permission policy; `reveal` exists on secret fields only. */
+export type FormFieldPermissionAction = 'read' | 'write' | 'reveal';
+
 export type FormPermissionAction =
 	| 'form.view'
 	| 'form.design'
@@ -470,7 +497,7 @@ export interface FormPermissionPolicy {
 	policy: {
 		actions?: Partial<Record<FormPermissionAction, boolean>>;
 		record_scope?: 'all' | 'owned';
-		fields?: Record<string, Partial<Record<'read' | 'write', boolean>>>;
+		fields?: Record<string, Partial<Record<FormFieldPermissionAction, boolean>>>;
 		[key: string]: unknown;
 	};
 	created_at: string;
@@ -485,7 +512,7 @@ export interface FormPermissions {
 		is_bot: boolean;
 		actions: Record<FormPermissionAction, boolean>;
 		record_scope: 'all' | 'owned';
-		fields: Record<string, Partial<Record<'read' | 'write', boolean>>>;
+		fields: Record<string, Partial<Record<FormFieldPermissionAction, boolean>>>;
 	};
 }
 
@@ -495,9 +522,46 @@ export interface UpsertFormPermissionPolicy {
 	policy: {
 		actions?: Partial<Record<FormPermissionAction, boolean>>;
 		record_scope?: 'all' | 'owned';
-		fields?: Record<string, Partial<Record<'read' | 'write', boolean>>>;
+		fields?: Record<string, Partial<Record<FormFieldPermissionAction, boolean>>>;
 		[key: string]: unknown;
 	};
+}
+
+/** `data` of a successful reveal: the clear value, to be shown once and dropped. */
+export interface FormSecretReveal {
+	field: string;
+	value: string;
+	updated_at: string;
+}
+
+export type FormSecretAuditEvent =
+	| 'set'
+	| 'replaced'
+	| 'cleared'
+	| 'revealed'
+	| 'reveal_denied'
+	| 'reveal_rate_limited'
+	| 'reveal_unavailable'
+	| 'field_removed';
+
+/** One row of `GET /api/v1/forms/{form_id}/secret-audit`. */
+export interface FormSecretAuditItem {
+	id: string;
+	occurred_at: string;
+	record_id: string | null;
+	field_key: string;
+	event: FormSecretAuditEvent | string;
+	actor_kind: 'user' | 'bot' | 'delegated' | 'system' | string;
+	actor_id: string | null;
+	client_ip: string | null;
+	user_agent: string | null;
+	request_id: string | null;
+	detail: Record<string, unknown>;
+}
+
+export interface FormSecretAuditPage {
+	items: FormSecretAuditItem[];
+	next_cursor: string | null;
 }
 
 export interface FormAggregate {
@@ -1030,6 +1094,30 @@ export const formsApi = {
 
 	getFieldTypes(): Promise<ApiResult<FieldTypeDocument>> {
 		return apiClient.get<FieldTypeDocument>('/api/v1/field-types');
+	},
+
+	/**
+	 * Reveals the clear value of one secret field. Console sessions only; the answer is never
+	 * cached by the server (`Cache-Control: no-store`) and callers must not keep it.
+	 */
+	revealSecret(recordId: string, fieldKey: string): Promise<ApiResult<FormSecretReveal>> {
+		return apiClient.post<FormSecretReveal>(
+			`/api/v1/form-records/${recordId}/secrets/${encodeURIComponent(fieldKey)}/reveal`,
+			{}
+		);
+	},
+
+	listSecretAudit(
+		formId: string,
+		query: { record_id?: string; field_key?: string; cursor?: string; limit?: number } = {}
+	): Promise<ApiResult<FormSecretAuditPage>> {
+		const params = new URLSearchParams();
+		if (query.record_id) params.set('record_id', query.record_id);
+		if (query.field_key) params.set('field_key', query.field_key);
+		if (query.cursor) params.set('cursor', query.cursor);
+		if (query.limit) params.set('limit', String(query.limit));
+		const suffix = params.size > 0 ? `?${params.toString()}` : '';
+		return apiClient.get<FormSecretAuditPage>(`/api/v1/forms/${formId}/secret-audit${suffix}`);
 	},
 
 	aggregate(

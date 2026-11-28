@@ -4,6 +4,7 @@
  * three show a record the same way.
  */
 
+import { recordFieldValue } from './secret.js';
 import type { FormField, FormRecord, UniversalForm } from '#lib/api/forms.js';
 
 export type DetailSectionDensity = 'comfortable' | 'compact';
@@ -145,7 +146,7 @@ export function sectionFieldsForRecord(
 ): FormField[] {
 	return section.fields.filter((field) => {
 		if (isHiddenByCondition(field, record)) return false;
-		return !section.hideEmptyFields || !isEmpty(field, record.values?.[field.key]);
+		return !section.hideEmptyFields || !isEmpty(field, recordFieldValue(record, field));
 	});
 }
 
