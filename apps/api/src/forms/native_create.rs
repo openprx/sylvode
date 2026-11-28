@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     error::ApiError,
     forms::{
-        permissions::{denied_read_field_keys, ensure_field_write_policy_allows},
+        permissions::{denied_read_field_keys_with_conn, ensure_field_write_policy_allows_with_conn},
         projections::refresh_record_projection,
         rules::{
             SchemaScope, apply_defaults, ensure_read_only_untouched, ensure_title_template,
@@ -240,7 +240,7 @@ pub async fn create_record_as(
     }
 
     if let Some(role) = actor.policy_role {
-        ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
+        ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
     }
     let writer = writer_for_source(&req.source, Writer::Create);
     // Secret values leave `values` here; nothing below sees them.
@@ -270,7 +270,7 @@ pub async fn create_record_as(
     let calculated = calculate_values(state, form, None, values_with_formula).await?;
     let with_autonumber = apply_autonumber_values(tx, form, None, calculated).await?;
     let denied_read_fields = match actor.policy_role {
-        Some(role) => denied_read_field_keys(state, form.id, role).await?,
+        Some(role) => denied_read_field_keys_with_conn(tx, form.id, role).await?,
         None => BTreeSet::new(),
     };
     let ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);

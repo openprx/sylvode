@@ -37,7 +37,7 @@ use crate::{
         permission_policy_field_reveals, role_is_form_admin, stored_policy,
     },
     response::{ApiResponse, OperationResponseMeta},
-    routes::form::{find_form, find_form_for_update, find_record, require_form_action},
+    routes::form::{FormResponse, find_form, find_record, require_form_action},
 };
 
 /// Reveals one user may make in any 60 seconds.
@@ -204,7 +204,17 @@ pub async fn reveal_secret(
     }
     // Step 3: resolve the field and policy from one stable schema. Schema and permission saves
     // lock the form before the policy rows; all reads under the user lock use this transaction.
-    let form = find_form_for_update(&tx, form.id).await?;
+    // SHARE excludes those writers while allowing record creates and other reveal readers.
+    let form = FormResponse::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, workspace_id, project_id, key, name, description, icon, color, \
+                title_template, schema, detail_layout, schema_version, created_by, archived_at, created_at, updated_at \
+         FROM project_forms WHERE id = $1 FOR SHARE",
+        vec![form.id.into()],
+    ))
+    .one(&tx)
+    .await?
+    .ok_or_else(|| ApiError::not_found("form not found"))?;
     let Some(field) = secret_fields(&form.schema)
         .into_iter()
         .find(|field| field.key == field_key)

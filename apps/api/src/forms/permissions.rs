@@ -1,5 +1,5 @@
 use platform::app::AppState;
-use sea_orm::{DbBackend, FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -344,6 +344,16 @@ pub async fn ensure_field_write_policy_allows(
     role: &str,
     values: &Value,
 ) -> Result<(), ApiError> {
+    ensure_field_write_policy_allows_with_conn(&state.db, form_id, role, values).await
+}
+
+/// Checks field writes on the caller's connection, including inside a form-locked transaction.
+pub async fn ensure_field_write_policy_allows_with_conn<C: ConnectionTrait>(
+    db: &C,
+    form_id: Uuid,
+    role: &str,
+    values: &Value,
+) -> Result<(), ApiError> {
     if role_is_form_admin(role) {
         return Ok(());
     }
@@ -353,7 +363,7 @@ pub async fn ensure_field_write_policy_allows(
     if value_object.is_empty() {
         return Ok(());
     }
-    let Some(row) = permission_policy_for_role(state, form_id, role).await? else {
+    let Some(row) = permission_policy_for_role(db, form_id, role).await? else {
         return Ok(());
     };
     for field_key in value_object.keys() {
@@ -375,7 +385,7 @@ pub async fn ensure_field_read_policy_allows(
     if role_is_form_admin(role) {
         return Ok(());
     }
-    if let Some(row) = permission_policy_for_role(state, form_id, role).await?
+    if let Some(row) = permission_policy_for_role(&state.db, form_id, role).await?
         && !permission_policy_field_allows(&row.policy, field_key, "read")
     {
         return Err(field_read_denied(field_key));
@@ -384,10 +394,19 @@ pub async fn ensure_field_read_policy_allows(
 }
 
 pub async fn denied_read_field_keys(state: &AppState, form_id: Uuid, role: &str) -> Result<BTreeSet<String>, ApiError> {
+    denied_read_field_keys_with_conn(&state.db, form_id, role).await
+}
+
+/// Reads field restrictions on the caller's connection without acquiring another pool slot.
+pub async fn denied_read_field_keys_with_conn<C: ConnectionTrait>(
+    db: &C,
+    form_id: Uuid,
+    role: &str,
+) -> Result<BTreeSet<String>, ApiError> {
     if role_is_form_admin(role) {
         return Ok(BTreeSet::new());
     }
-    let Some(row) = permission_policy_for_role(state, form_id, role).await? else {
+    let Some(row) = permission_policy_for_role(db, form_id, role).await? else {
         return Ok(BTreeSet::new());
     };
     Ok(denied_read_fields_from_policy(&row.policy))
@@ -408,7 +427,7 @@ pub async fn form_record_scope(state: &AppState, form_id: Uuid, role: &str) -> R
     if role_is_form_admin(role) {
         return Ok("all".to_string());
     }
-    Ok(permission_policy_for_role(state, form_id, role).await?.map_or_else(
+    Ok(permission_policy_for_role(&state.db, form_id, role).await?.map_or_else(
         || "all".to_string(),
         |policy| permission_policy_record_scope(&policy.policy),
     ))
@@ -553,8 +572,8 @@ fn effective_record_scope_from_policies(role: &str, policies: &[FormPermissionPo
         )
 }
 
-async fn permission_policy_for_role(
-    state: &AppState,
+async fn permission_policy_for_role<C: ConnectionTrait>(
+    db: &C,
     form_id: Uuid,
     role: &str,
 ) -> Result<Option<FormPermissionPolicyResponse>, ApiError> {
@@ -569,7 +588,7 @@ async fn permission_policy_for_role(
         ",
         vec![form_id.into(), subject_id.into()],
     ))
-    .one(&state.db)
+    .one(db)
     .await
     .map_err(ApiError::from)
 }
