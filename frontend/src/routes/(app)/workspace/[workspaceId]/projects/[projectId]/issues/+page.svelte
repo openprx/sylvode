@@ -304,7 +304,7 @@
 			</div>
 			<button
 				type="button"
-				class="inline-flex items-center justify-center rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary transition"
+				class="inline-flex items-center justify-center rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary motion-safe:transition"
 				onclick={() => (showCreateModal = true)}>+ {$t('issue.create')}</button
 			>
 		</div>
@@ -501,7 +501,7 @@
 		<div class="rounded-card border border-line bg-raised p-4">
 			<div class="space-y-3">
 				{#each Array(5)}
-					<div class="h-12 animate-pulse rounded bg-surface"></div>
+					<div class="h-12 motion-safe:animate-pulse rounded bg-surface"></div>
 				{/each}
 			</div>
 		</div>

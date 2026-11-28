@@ -35,6 +35,7 @@
 	import FlowContextPanel from '#lib/components/flow/FlowContextPanel.svelte';
 	import FlowResizablePane from './FlowResizablePane.svelte';
 	import FlowPageToolbar from './FlowPageToolbar.svelte';
+	import type { FlowCanvasTools } from './flow-page-tools.js';
 	import FlowBlockShareSource from './FlowBlockShareSource.svelte';
 	import FlowBlockTransferDialog from './FlowBlockTransferDialog.svelte';
 	import { blockTransfersSupported } from '#lib/flow/block-transfer/capability.js';
@@ -173,6 +174,7 @@
 	let commentBlockId = $state<string | null>(null);
 	let commentNonce = $state(0);
 	let commentStructureRevision = $state(0);
+	let canvasTools = $state<FlowCanvasTools | null>(null);
 	let activeTool = $state<'info' | 'comments' | 'relations' | 'history' | null>(null);
 	function closeTool() {
 		const previous = activeTool;
@@ -875,6 +877,7 @@
 		{permittedActions}
 		{syncState}
 		{pending}
+		{canvasTools}
 		bind:activeTool
 	/>
 	<div class="relative flex min-h-0 flex-1 overflow-hidden">
@@ -973,6 +976,7 @@
 				<!-- A rebuild from the accepted snapshot replaces the engine doc; remount on it. -->
 				{#key docGeneration}
 					<FlowCanvas
+						bind:pageTools={canvasTools}
 						doc={entry.doc}
 						scopeId={entry.handle.scopeId}
 						pickerScopeId={flowScopeId()}

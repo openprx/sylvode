@@ -470,7 +470,7 @@
 								<td class="px-4 py-3 text-right">
 									<div class="flex items-center justify-end gap-3">
 										<button
-											class="text-sm text-fg-muted hover:text-fg transition-colors"
+											class="text-sm text-fg-muted hover:text-fg motion-safe:transition-colors"
 											onclick={() => viewDeliveries(webhook)}>{$t('webhook.records')}</button
 										>
 
@@ -485,12 +485,12 @@
 											<Button variant="text" size="sm" disabled>{$t('common.delete')}</Button>
 										{:else}
 											<button
-												class="text-sm text-fg-muted hover:text-fg transition-colors"
+												class="text-sm text-fg-muted hover:text-fg motion-safe:transition-colors"
 												onclick={() => editWebhook(webhook)}>{$t('common.edit')}</button
 											>
 
 											<button
-												class="text-sm text-fg-muted hover:text-danger transition-colors disabled:text-fg-muted disabled:cursor-not-allowed"
+												class="text-sm text-fg-muted hover:text-danger motion-safe:transition-colors disabled:text-fg-muted disabled:cursor-not-allowed"
 												disabled={deletingId === webhook.id}
 												onclick={() => deleteWebhook(webhook)}
 											>
@@ -650,7 +650,7 @@
 								<td class="px-3 py-2 text-fg">{formatDuration(delivery.duration_ms)}</td>
 								<td class="px-3 py-2 text-right">
 									<button
-										class="text-sm text-fg-muted hover:text-fg transition-colors"
+										class="text-sm text-fg-muted hover:text-fg motion-safe:transition-colors"
 										onclick={() => openDeliveryDetail(delivery)}
 									>
 										{$t('webhook.deliveryDetail')}
@@ -718,14 +718,14 @@
 		<div class="space-y-4">
 			<div class="flex items-center gap-2 border-b border-line pb-2">
 				<button
-					class={`px-3 py-1 text-sm rounded-control transition-colors ${
+					class={`px-3 py-1 text-sm rounded-control motion-safe:transition-colors ${
 						deliveryTab === 'request' ? 'bg-selected text-fg' : 'text-fg-muted hover:text-fg'
 					}`}
 					onclick={() => (deliveryTab = 'request')}>{$t('webhook.request')}</button
 				>
 
 				<button
-					class={`px-3 py-1 text-sm rounded-control transition-colors ${
+					class={`px-3 py-1 text-sm rounded-control motion-safe:transition-colors ${
 						deliveryTab === 'response' ? 'bg-selected text-fg' : 'text-fg-muted hover:text-fg'
 					}`}
 					onclick={() => (deliveryTab = 'response')}>{$t('webhook.response')}</button

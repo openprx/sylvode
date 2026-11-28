@@ -267,7 +267,7 @@
 		<div
 			role="button"
 			tabindex="0"
-			class={`rounded-control border-2 border-dashed px-4 py-6 text-center transition ${
+			class={`rounded-control border-2 border-dashed px-4 py-6 text-center motion-safe:transition ${
 				dragActive ? 'border-fg bg-surface' : 'border-input bg-surface'
 			}`}
 			onclick={openFilePicker}
@@ -301,7 +301,7 @@
 					</div>
 					<div class="h-2 w-full overflow-hidden rounded bg-surface">
 						<div
-							class="h-full rounded bg-primary transition-all duration-200"
+							class="h-full rounded bg-primary motion-safe:transition-all"
 							style={`width: ${pending.progress}%`}
 						></div>
 					</div>

@@ -197,7 +197,11 @@
 		font-family: var(--rf-font-sans-stack);
 		font-size: var(--rf-size-secondary);
 		line-height: var(--rf-leading-secondary);
-		animation: ui-popover-in var(--rf-duration-base) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ui-popover {
+			animation: ui-popover-in var(--rf-duration-base) var(--rf-ease-standard);
+		}
 	}
 	.pad-default {
 		padding: var(--rf-space-4) var(--rf-space-5);

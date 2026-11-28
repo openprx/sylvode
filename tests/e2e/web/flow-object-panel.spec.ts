@@ -206,7 +206,7 @@ test('object panel: share with dry-run consequences, relations, history diff and
 
 	const openTool = async (tool: 'relations' | 'history' | 'info') => {
 		await toolbar.getByTestId('flow-more').click();
-		await toolbar.getByTestId(`flow-open-${tool}`).click();
+		await page.getByTestId(`flow-open-${tool}`).click();
 	};
 	const share = page.getByTestId('flow-share-panel');
 	await expect(share.getByTestId('flow-share-effective')).toHaveText('Full access');

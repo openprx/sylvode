@@ -427,7 +427,11 @@
 	@media (hover: hover) and (pointer: fine) {
 		.appearance-action {
 			opacity: 0;
-			transition: opacity 0.12s;
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			.appearance-action {
+				transition: opacity var(--rf-duration-fast) var(--rf-ease-standard);
+			}
 		}
 		.flow-page-header:hover .appearance-action,
 		.flow-page-header:focus-within .appearance-action {

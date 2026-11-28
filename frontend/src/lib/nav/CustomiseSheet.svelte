@@ -350,8 +350,10 @@
 	.caption:focus-visible {
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);
 	}
-	.chevron :global(svg) {
-		transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+	@media (prefers-reduced-motion: no-preference) {
+		.chevron :global(svg) {
+			transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.chevron.open :global(svg) {
 		transform: rotate(90deg);
@@ -393,10 +395,5 @@
 	.tools {
 		display: flex;
 		gap: var(--rf-space-2);
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.chevron :global(svg) {
-			transition: none;
-		}
 	}
 </style>

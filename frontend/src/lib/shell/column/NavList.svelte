@@ -194,8 +194,10 @@
 	.chevron:hover {
 		background: var(--rf-hover);
 	}
-	.chevron :global(svg) {
-		transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+	@media (prefers-reduced-motion: no-preference) {
+		.chevron :global(svg) {
+			transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.chevron.open :global(svg) {
 		transform: rotate(90deg);
@@ -203,11 +205,6 @@
 	@media (pointer: coarse) {
 		.row {
 			min-height: var(--rf-touch-target);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.chevron :global(svg) {
-			transition: none;
 		}
 	}
 </style>

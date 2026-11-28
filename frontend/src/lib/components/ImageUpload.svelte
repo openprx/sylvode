@@ -126,7 +126,7 @@
 		<div class="space-y-1">
 			<div class="h-2 w-full overflow-hidden rounded bg-surface">
 				<div
-					class="h-full rounded bg-primary transition-all duration-200"
+					class="h-full rounded bg-primary motion-safe:transition-all"
 					style={`width: ${progress}%;`}
 				></div>
 			</div>

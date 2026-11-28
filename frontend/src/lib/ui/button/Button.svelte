@@ -96,9 +96,13 @@
 		font-weight: var(--rf-weight-medium);
 		white-space: nowrap;
 		cursor: pointer;
-		transition:
-			background-color var(--rf-duration-fast) var(--rf-ease-standard),
-			color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ui-button {
+			transition:
+				background-color var(--rf-duration-fast) var(--rf-ease-standard),
+				color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.ui-button.size-sm {
 		min-height: 24px;

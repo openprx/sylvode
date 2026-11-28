@@ -164,10 +164,20 @@
 	}
 }
 
-html {
-	transition:
-		background-color 0.3s ease,
-		color 0.3s ease;
+/* Motion (design spec D6, accepted 2026-11-28): every transition uses the duration and easing
+   tokens and runs only when the visitor has not asked for reduced motion. The same two tokens
+   drive Tailwind's `transition-*` utilities, which pages apply behind `motion-safe:`. */
+@theme inline {
+	--default-transition-duration: var(--rf-duration-fast);
+	--default-transition-timing-function: var(--rf-ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	html {
+		transition:
+			background-color var(--rf-duration-slow) var(--rf-ease-standard),
+			color var(--rf-duration-slow) var(--rf-ease-standard);
+	}
 }
 
 html.dark {

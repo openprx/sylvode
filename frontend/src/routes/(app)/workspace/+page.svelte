@@ -413,7 +413,7 @@
 						<div class="flex items-center gap-2">
 							<button
 								onclick={(e) => openEditModal(workspace, e)}
-								class="p-1 text-fg-muted transition-colors hover:text-fg"
+								class="p-1 text-fg-muted motion-safe:transition-colors hover:text-fg"
 								aria-label={$t('common.edit')}
 							>
 								<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -427,7 +427,7 @@
 							</button>
 							<button
 								onclick={(e) => openDeleteModal(workspace, e)}
-								class="p-1 text-fg-muted transition-colors hover:text-danger"
+								class="p-1 text-fg-muted motion-safe:transition-colors hover:text-danger"
 								aria-label={$t('workspace.deleteWorkspace')}
 							>
 								<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -440,7 +440,7 @@
 								</svg>
 							</button>
 							<svg
-								class="h-5 w-5 text-fg-muted transition-colors group-hover:text-fg"
+								class="h-5 w-5 text-fg-muted motion-safe:transition-colors group-hover:text-fg"
 								fill="none"
 								stroke="currentColor"
 								viewBox="0 0 24 24"
@@ -507,7 +507,7 @@
 						<div class="space-y-3">
 							{#each myIssues as issue (issue.id)}
 								<button
-									class="w-full rounded-card border border-line bg-raised p-3 text-left transition-colors hover:border-line-strong hover:bg-surface"
+									class="w-full rounded-card border border-line bg-raised p-3 text-left motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 									onclick={() => goToIssue(issue.workspace_id, issue.project_id, issue.id)}
 								>
 									<div class="mb-2 flex items-center justify-between gap-2">

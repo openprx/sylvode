@@ -194,7 +194,7 @@
 					<button
 						type="button"
 						onclick={() => goto(resolve('/(app)/proposals/[id]', { id: item.id }))}
-						class="rounded-card border border-line bg-raised p-4 text-left transition"
+						class="rounded-card border border-line bg-raised p-4 text-left motion-safe:transition"
 					>
 						<div class="mb-2 flex items-start justify-between gap-2">
 							<h2 class="line-clamp-2 text-base font-semibold text-fg">

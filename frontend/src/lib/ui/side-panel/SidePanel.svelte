@@ -412,7 +412,11 @@
 		min-height: 0;
 		color: var(--rf-text);
 		font-family: var(--rf-font-sans-stack);
-		animation: ui-panel-in var(--rf-duration-slow) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.hosted {
+			animation: ui-panel-in var(--rf-duration-slow) var(--rf-ease-standard);
+		}
 	}
 	.ui-side-panel {
 		position: relative;
@@ -534,7 +538,11 @@
 		height: var(--rf-control-height);
 		border-radius: var(--rf-radius-button);
 		color: var(--rf-secondary);
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.tool {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.tool:hover {
 		background: var(--rf-hover);

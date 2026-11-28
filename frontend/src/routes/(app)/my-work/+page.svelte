@@ -164,7 +164,7 @@
 						<div class="space-y-3">
 							{#each issues as issue (issue.id)}
 								<button
-									class="w-full rounded-card border border-line bg-raised p-3 text-left transition-all hover:border-line-strong"
+									class="w-full rounded-card border border-line bg-raised p-3 text-left motion-safe:transition-all hover:border-line-strong"
 									onclick={() => goToIssue(issue.workspace_id, issue.project_id, issue.id)}
 								>
 									<div class="mb-2 flex items-start justify-between gap-2">

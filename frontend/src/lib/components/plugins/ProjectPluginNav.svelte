@@ -55,7 +55,7 @@
 						<!-- eslint-disable svelte/no-navigation-without-resolve -- plugin and return paths are runtime strings resolve() cannot type -->
 						<a
 							href={href(item)}
-							class="block rounded-card border border-line p-4 transition-colors hover:border-line-strong hover:bg-surface"
+							class="block rounded-card border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 							data-plugin-contribution={item.contribution.id}
 							aria-label={$t('plugins.apps.open', { values: { label: item.contribution.label } })}
 						>

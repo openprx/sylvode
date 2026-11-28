@@ -50,7 +50,11 @@
 		background: transparent;
 		color: var(--rf-secondary);
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ui-info-button {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.ui-info-button:hover {
 		background: var(--rf-hover);

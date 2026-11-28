@@ -288,11 +288,11 @@
 <Modal bind:open title={$t('issue.create')} maxWidthClass="max-w-2xl">
 	{#if loadingOptions}
 		<div class="space-y-3">
-			<div class="h-10 animate-pulse rounded-control bg-surface"></div>
-			<div class="h-56 animate-pulse rounded-control bg-surface"></div>
+			<div class="h-10 motion-safe:animate-pulse rounded-control bg-surface"></div>
+			<div class="h-56 motion-safe:animate-pulse rounded-control bg-surface"></div>
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				<div class="h-10 animate-pulse rounded-control bg-surface"></div>
-				<div class="h-10 animate-pulse rounded-control bg-surface"></div>
+				<div class="h-10 motion-safe:animate-pulse rounded-control bg-surface"></div>
+				<div class="h-10 motion-safe:animate-pulse rounded-control bg-surface"></div>
 			</div>
 		</div>
 	{:else}

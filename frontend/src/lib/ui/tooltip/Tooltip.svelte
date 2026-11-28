@@ -61,7 +61,11 @@
 		font-family: var(--rf-font-sans-stack);
 		font-size: var(--rf-size-meta);
 		line-height: var(--rf-leading-meta);
-		animation: ui-tooltip-in var(--rf-duration-base) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ui-tooltip {
+			animation: ui-tooltip-in var(--rf-duration-base) var(--rf-ease-standard);
+		}
 	}
 	@keyframes ui-tooltip-in {
 		from {

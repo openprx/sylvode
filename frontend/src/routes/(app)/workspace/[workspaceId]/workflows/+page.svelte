@@ -506,7 +506,7 @@
 						<tbody>
 							{#each managingWorkflow.states as state, idx (state.id)}
 								<tr
-									class={`border-b border-line transition-colors ${draggingStateId === state.id ? 'opacity-40' : ''} ${dropTargetIdx === idx ? 'bg-surface' : 'bg-raised'}`}
+									class={`border-b border-line motion-safe:transition-colors ${draggingStateId === state.id ? 'opacity-40' : ''} ${dropTargetIdx === idx ? 'bg-surface' : 'bg-raised'}`}
 									draggable={true}
 									ondragstart={() => handleDragStart(state.id)}
 									ondragend={handleDragEnd}
