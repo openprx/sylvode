@@ -14,8 +14,8 @@ while (($#)); do
   esac
 done
 [[ $CLIENTS == 10,50 && $JSON_MODE -eq 1 ]] || { echo 'FAIL: require --clients 10,50 --json' >&2; exit 2; }
-: "${OPENPR_CAPACITY_DATABASE_URL:?OPENPR_CAPACITY_DATABASE_URL is required}"
-: "${OPENPR_CAPACITY_PG_CONTAINER:?OPENPR_CAPACITY_PG_CONTAINER is required}"
+: "${SYLVODE_CAPACITY_DATABASE_URL:?SYLVODE_CAPACITY_DATABASE_URL is required}"
+: "${SYLVODE_CAPACITY_PG_CONTAINER:?SYLVODE_CAPACITY_PG_CONTAINER is required}"
 [[ -n $EVIDENCE_ROOT ]] || EVIDENCE_ROOT="$REPO_ROOT/.flow-gate/evidence/v0.8"
 mkdir -p "$EVIDENCE_ROOT/logs"
 ROWS=$(mktemp "$EVIDENCE_ROOT/.capacity-rows.XXXXXX")
@@ -29,11 +29,11 @@ for clients in 10 50; do
   raw="$EVIDENCE_ROOT/logs/capacity-$clients-raw.json"
   log="$EVIDENCE_ROOT/logs/capacity-$clients.log"
   set +e
-  env -u RUST_TEST_THREADS OPENPR_TEST_DATABASE_URL="$OPENPR_CAPACITY_DATABASE_URL" \
-    OPENPR_FLOW_DEDICATED_PG_CONTAINER="$OPENPR_CAPACITY_PG_CONTAINER" \
-    OPENPR_FLOW_PG_LOG_CONTAINER="$OPENPR_CAPACITY_PG_CONTAINER" \
-    OPENPR_FLOW_PG_LOG_ENGINE=podman OPENPR_FLOW_QUIET_PG_QUALIFIED=1 \
-    OPENPR_FLOW_CAPACITY_CLIENTS="$clients" OPENPR_FLOW_LOAD_HARNESS_OUT="$raw" \
+  env -u RUST_TEST_THREADS SYLVODE_TEST_DATABASE_URL="$SYLVODE_CAPACITY_DATABASE_URL" \
+    SYLVODE_FLOW_DEDICATED_PG_CONTAINER="$SYLVODE_CAPACITY_PG_CONTAINER" \
+    SYLVODE_FLOW_PG_LOG_CONTAINER="$SYLVODE_CAPACITY_PG_CONTAINER" \
+    SYLVODE_FLOW_PG_LOG_ENGINE=podman SYLVODE_FLOW_QUIET_PG_QUALIFIED=1 \
+    SYLVODE_FLOW_CAPACITY_CLIENTS="$clients" SYLVODE_FLOW_LOAD_HARNESS_OUT="$raw" \
     CARGO_BUILD_JOBS=4 cargo test --manifest-path "$REPO_ROOT/Cargo.toml" --release -p api \
       --test flow_collab_load_harness ten_client_load_harness_round_trip_p95_and_lock_hold_p95 \
       -- --exact --ignored --nocapture >"$log" 2>&1

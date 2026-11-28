@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 
-const frontendUrl = (process.env.OPENPR_FRONTEND_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
-const email = process.env.OPENPR_DEMO_EMAIL ?? 'demo@sylvode.local';
-const password = process.env.OPENPR_DEMO_PASSWORD ?? 'SylvodeDemo123!';
-const workspaceOverride = process.env.OPENPR_WORKSPACE_ID;
-const projectOverride = process.env.OPENPR_PROJECT_ID;
-const expectedBackend = process.env.OPENPR_EXPECT_OBJECT_STORAGE_BACKEND;
-const cleanupCreated = process.env.OPENPR_OBJECT_STORAGE_CLEANUP !== '0';
-const timeoutMs = Number.parseInt(process.env.OPENPR_OBJECT_STORAGE_TIMEOUT_MS ?? '90000', 10);
-const pollMs = Number.parseInt(process.env.OPENPR_OBJECT_STORAGE_POLL_MS ?? '1500', 10);
+const frontendUrl = (process.env.SYLVODE_FRONTEND_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
+const email = process.env.SYLVODE_DEMO_EMAIL ?? 'demo@sylvode.local';
+const password = process.env.SYLVODE_DEMO_PASSWORD ?? 'SylvodeDemo123!';
+const workspaceOverride = process.env.SYLVODE_WORKSPACE_ID;
+const projectOverride = process.env.SYLVODE_PROJECT_ID;
+const expectedBackend = process.env.SYLVODE_EXPECT_OBJECT_STORAGE_BACKEND;
+const cleanupCreated = process.env.SYLVODE_OBJECT_STORAGE_CLEANUP !== '0';
+const timeoutMs = Number.parseInt(process.env.SYLVODE_OBJECT_STORAGE_TIMEOUT_MS ?? '90000', 10);
+const pollMs = Number.parseInt(process.env.SYLVODE_OBJECT_STORAGE_POLL_MS ?? '1500', 10);
 const suffix = Date.now().toString(36);
 
 let accessToken = '';
@@ -24,18 +24,18 @@ const pngBytes = Buffer.from(
 
 function usage() {
 	console.log(`Usage:
-  OPENPR_FRONTEND_URL=https://openpr.example \\
-  OPENPR_DEMO_EMAIL=admin@example.com \\
-  OPENPR_DEMO_PASSWORD=... \\
-  OPENPR_EXPECT_OBJECT_STORAGE_BACKEND=s3 \\
+  SYLVODE_FRONTEND_URL=https://openpr.example \\
+  SYLVODE_DEMO_EMAIL=admin@example.com \\
+  SYLVODE_DEMO_PASSWORD=... \\
+  SYLVODE_EXPECT_OBJECT_STORAGE_BACKEND=s3 \\
   scripts/smoke-universal-forms-production-object-storage.mjs
 
 Optional:
-  OPENPR_WORKSPACE_ID                  Workspace to use. Defaults to first visible workspace.
-  OPENPR_PROJECT_ID                    Project to use. Defaults to first custom_form project, then first project.
-  OPENPR_EXPECT_OBJECT_STORAGE_BACKEND Assert upload response storage_backend, for example s3 or local.
-  OPENPR_OBJECT_STORAGE_CLEANUP=0      Keep the temporary form for inspection.
-  OPENPR_OBJECT_STORAGE_TIMEOUT_MS     Package job poll timeout. Default: 90000.
+  SYLVODE_WORKSPACE_ID                  Workspace to use. Defaults to first visible workspace.
+  SYLVODE_PROJECT_ID                    Project to use. Defaults to first custom_form project, then first project.
+  SYLVODE_EXPECT_OBJECT_STORAGE_BACKEND Assert upload response storage_backend, for example s3 or local.
+  SYLVODE_OBJECT_STORAGE_CLEANUP=0      Keep the temporary form for inspection.
+  SYLVODE_OBJECT_STORAGE_TIMEOUT_MS     Package job poll timeout. Default: 90000.
 
 This deployed smoke uploads an image and CSV through /api/v1/upload, reads back
 the source and thumbnail objects, imports records from the uploaded CSV file,

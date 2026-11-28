@@ -15,8 +15,8 @@ set -euo pipefail
 # would fail the second run.
 #
 # Environment variables:
-#   OPENPR_E2E_ASSUME_YES=1  skip the interactive confirmation of the reset
-#   OPENPR_E2E_KEEP_STACK=1  leave the stack running afterwards (for debugging);
+#   SYLVODE_E2E_ASSUME_YES=1  skip the interactive confirmation of the reset
+#   SYLVODE_E2E_KEEP_STACK=1  leave the stack running afterwards (for debugging);
 #                            the next run still starts from a clean database
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,8 +38,8 @@ if [[ -r /etc/os-release ]]; then
   fi
 fi
 
-ASSUME_YES="${OPENPR_E2E_ASSUME_YES:-0}"
-KEEP_STACK="${OPENPR_E2E_KEEP_STACK:-0}"
+ASSUME_YES="${SYLVODE_E2E_ASSUME_YES:-0}"
+KEEP_STACK="${SYLVODE_E2E_KEEP_STACK:-0}"
 
 echo "🚀 Starting End-to-End Tests"
 echo "Project Root: $PROJECT_ROOT"
@@ -91,7 +91,7 @@ echo ""
 cleanup() {
   if [ "$KEEP_STACK" = "1" ]; then
     echo ""
-    echo "ℹ️  OPENPR_E2E_KEEP_STACK=1; leaving the stack running."
+    echo "ℹ️  SYLVODE_E2E_KEEP_STACK=1; leaving the stack running."
     echo "   Tear it down with: docker compose down -v"
     return
   fi
@@ -152,8 +152,8 @@ E2E_ACCOUNT_EMAIL="e2e-$(date +%s)-$$@example.com"
 E2E_ACCOUNT_PASSWORD="TestPassword123!"
 
 echo "📋 Step 3: Running API Integration Tests"
-OPENPR_TEST_EMAIL="$E2E_ACCOUNT_EMAIL" \
-OPENPR_TEST_PASSWORD="$E2E_ACCOUNT_PASSWORD" \
+SYLVODE_TEST_EMAIL="$E2E_ACCOUNT_EMAIL" \
+SYLVODE_TEST_PASSWORD="$E2E_ACCOUNT_PASSWORD" \
 bash "$PROJECT_ROOT/scripts/test-api.sh"
 echo ""
 
@@ -220,9 +220,9 @@ else
 fi
 
 echo ""
-if [ -n "${OPENPR_E2E_CONTAINER_SNAPSHOT:-}" ]; then
+if [ -n "${SYLVODE_E2E_CONTAINER_SNAPSHOT:-}" ]; then
   docker compose -p "$COMPOSE_PROJECT_NAME" ps --format '{{.Names}}' \
-    >"$OPENPR_E2E_CONTAINER_SNAPSHOT"
+    >"$SYLVODE_E2E_CONTAINER_SNAPSHOT"
 fi
 echo "🎉 All End-to-End Tests Passed!"
 echo ""

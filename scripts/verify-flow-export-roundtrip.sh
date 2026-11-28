@@ -30,7 +30,7 @@ done
 }
 [[ $JSON_MODE -eq 1 ]] || { echo 'FAIL: --json is required' >&2; exit 2; }
 
-DATABASE_URL=${OPENPR_TEST_DATABASE_URL:-postgresql://flowtest:flowtest@127.0.0.1:25433/postgres}
+DATABASE_URL=${SYLVODE_TEST_DATABASE_URL:-postgresql://flowtest:flowtest@127.0.0.1:25433/postgres}
 CACHE_ROOT="${SYLVODE_SCRATCH}/flow-v09-export-roundtrip"
 LOG_ROOT="$CACHE_ROOT/logs"
 mkdir -p "$LOG_ROOT" "$EVIDENCE_ROOT"
@@ -50,7 +50,7 @@ cleanup_scratch
 
 ROUNDTRIP_LOG="$LOG_ROOT/roundtrip-green.log"
 NEGATIVE_LOG="$LOG_ROOT/package-negative-controls.log"
-env -u RUST_TEST_THREADS OPENPR_TEST_DATABASE_URL="$DATABASE_URL" CARGO_BUILD_JOBS=4 \
+env -u RUST_TEST_THREADS SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" CARGO_BUILD_JOBS=4 \
   cargo test --manifest-path "$REPO_ROOT/Cargo.toml" -p mcp-server \
     --test flow_workspace_roundtrip_real -- --nocapture >"$ROUNDTRIP_LOG" 2>&1
 
@@ -60,11 +60,11 @@ for test_name in \
   flow::package_import::tests::flow_package_import_preview_writes_no_canonical_state_and_commit_remaps_exact_document_heads \
   flow::package_import::tests::flow_package_import_promotion_fault_rolls_back_every_canonical_row_and_completion_event
 do
-  env -u RUST_TEST_THREADS OPENPR_TEST_DATABASE_URL="$DATABASE_URL" CARGO_BUILD_JOBS=4 \
+  env -u RUST_TEST_THREADS SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" CARGO_BUILD_JOBS=4 \
     cargo test --manifest-path "$REPO_ROOT/Cargo.toml" -p api --lib "$test_name" -- --exact --nocapture \
       >>"$NEGATIVE_LOG" 2>&1
 done
-env -u RUST_TEST_THREADS OPENPR_TEST_DATABASE_URL="$DATABASE_URL" CARGO_BUILD_JOBS=4 \
+env -u RUST_TEST_THREADS SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" CARGO_BUILD_JOBS=4 \
   cargo test --manifest-path "$REPO_ROOT/Cargo.toml" -p api --lib \
     routes::flow::flow_database_tests::flow_package_import_wire_limits_accept_exact_boundary_and_reject_plus_one_with_zero_writes \
     -- --exact --nocapture >>"$NEGATIVE_LOG" 2>&1

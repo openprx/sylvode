@@ -138,12 +138,12 @@ WORKER_BUILD_EXIT=$?
 
 if [[ $WORKER_BUILD_EXIT -eq 0 ]]; then
   (cd "$REPO_ROOT" && \
-    OPENPR_TEST_DATABASE_URL="$DATABASE_URL" \
-    OPENPR_FLOW_DEDICATED_PG_CONTAINER="$PG_CONTAINER" \
-    OPENPR_FLOW_PG_LOG_CONTAINER="$PG_CONTAINER" \
-    OPENPR_FLOW_PG_LOG_ENGINE=podman \
-    OPENPR_FLOW_QUIET_PG_QUALIFIED=1 \
-    OPENPR_FLOW_LOAD_HARNESS_OUT="$BASELINE_OUT" \
+    SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" \
+    SYLVODE_FLOW_DEDICATED_PG_CONTAINER="$PG_CONTAINER" \
+    SYLVODE_FLOW_PG_LOG_CONTAINER="$PG_CONTAINER" \
+    SYLVODE_FLOW_PG_LOG_ENGINE=podman \
+    SYLVODE_FLOW_QUIET_PG_QUALIFIED=1 \
+    SYLVODE_FLOW_LOAD_HARNESS_OUT="$BASELINE_OUT" \
     cargo test --release -p api --test flow_collab_load_harness \
       ten_client_load_harness_round_trip_p95_and_lock_hold_p95 -- --exact --ignored --nocapture) \
     >"$EVIDENCE_ROOT/logs/v0.5-lock-load.log" 2>&1
@@ -154,10 +154,10 @@ fi
 
 if [[ $BASELINE_EXIT -eq 0 ]]; then
   (cd "$REPO_ROOT" && \
-    OPENPR_TEST_DATABASE_URL="$DATABASE_URL" \
-    OPENPR_FLOW_DEDICATED_PG_CONTAINER="$PG_CONTAINER" \
-    OPENPR_FLOW_QUIET_PG_QUALIFIED=1 \
-    OPENPR_FLOW_V05_SESSION_ROUND_TRIP_OUT="$SESSION_OUT" \
+    SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" \
+    SYLVODE_FLOW_DEDICATED_PG_CONTAINER="$PG_CONTAINER" \
+    SYLVODE_FLOW_QUIET_PG_QUALIFIED=1 \
+    SYLVODE_FLOW_V05_SESSION_ROUND_TRIP_OUT="$SESSION_OUT" \
     cargo test --release -p api --test flow_collab_session_round_trip \
       v05_multi_user_session_workload_round_trip_p95 -- --exact --ignored --nocapture) \
     >"$EVIDENCE_ROOT/logs/v0.5-session-load.log" 2>&1
@@ -168,9 +168,9 @@ fi
 
 if [[ $SESSION_EXIT -eq 0 ]]; then
   (cd "$REPO_ROOT" && \
-    OPENPR_TEST_DATABASE_URL="$DATABASE_URL" \
-    OPENPR_FLOW_PG_LOG_CONTAINER="$PG_CONTAINER" \
-    OPENPR_FLOW_CACHE_EVIDENCE_OUT="$CACHE_OUT" \
+    SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" \
+    SYLVODE_FLOW_PG_LOG_CONTAINER="$PG_CONTAINER" \
+    SYLVODE_FLOW_CACHE_EVIDENCE_OUT="$CACHE_OUT" \
     cargo test --release -p api --test flow_collab_cache_evidence \
       warm_cache_boundaries_rebuild_bypass_and_retry_exhaustion_evidence -- --exact --nocapture) \
     >"$EVIDENCE_ROOT/logs/v0.5-cache.log" 2>&1
@@ -215,7 +215,7 @@ else:
     -e 's|REPLAY_BIN="$TARGET_DIR/debug/flow-document-replay-probe"|REPLAY_BIN="$TARGET_DIR/release/flow-document-replay-probe"|' \
     "$REPO_ROOT/scripts/verify-flow-document-integrity-v0.4.sh" >"$REEXEC_DRIVER"
   chmod 700 "$REEXEC_DRIVER"
-  OPENPR_TEST_DATABASE_URL="$DATABASE_URL" \
+  SYLVODE_TEST_DATABASE_URL="$DATABASE_URL" \
     "$REEXEC_DRIVER" --release 0.4 --database-url "$DATABASE_URL" \
       --repo-root "$REPO_ROOT" --evidence-root "$REEXEC_OUT_DIR" --json \
       >"$EVIDENCE_ROOT/logs/v0.5-api-reexec.log" 2>&1

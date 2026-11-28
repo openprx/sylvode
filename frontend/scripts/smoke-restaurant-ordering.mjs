@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 const root = resolve(new URL('..', import.meta.url).pathname);
 const buildDir = join(root, 'build');
 const chromium = process.env.CHROMIUM_BIN || '/usr/bin/chromium';
-const screenshotDir = process.env.OPENPR_RESTAURANT_SCREENSHOT_DIR || '';
+const screenshotDir = process.env.SYLVODE_RESTAURANT_SCREENSHOT_DIR || '';
 const workspaceId = 'ws-restaurant-smoke';
 const projectId = 'project-restaurant-smoke';
 const now = '2026-05-31T12:00:00.000Z';

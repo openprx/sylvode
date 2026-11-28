@@ -31,8 +31,8 @@ scripts/audit-universal-forms-production-readiness.sh
 
 printf '\nUniversal Forms static gates passed.\n'
 
-[[ -n "${OPENPR_TEST_DATABASE_URL:-}" ]] || {
-  echo 'FAIL: OPENPR_TEST_DATABASE_URL is required for the Forms regression tests' >&2
+[[ -n "${SYLVODE_TEST_DATABASE_URL:-}" ]] || {
+  echo 'FAIL: SYLVODE_TEST_DATABASE_URL is required for the Forms regression tests' >&2
   exit 2
 }
 

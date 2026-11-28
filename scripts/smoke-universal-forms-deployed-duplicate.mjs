@@ -6,10 +6,10 @@ import { rmSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const WebSocket = require('ws');
 
-const frontendUrl = process.env.OPENPR_FRONTEND_URL ?? 'http://localhost:3000';
-const mcpUrl = process.env.OPENPR_MCP_URL ?? 'http://localhost:8090/mcp/rpc';
-const email = process.env.OPENPR_DEMO_EMAIL ?? 'demo@sylvode.local';
-const password = process.env.OPENPR_DEMO_PASSWORD ?? 'SylvodeDemo123!';
+const frontendUrl = process.env.SYLVODE_FRONTEND_URL ?? 'http://localhost:3000';
+const mcpUrl = process.env.SYLVODE_MCP_URL ?? 'http://localhost:8090/mcp/rpc';
+const email = process.env.SYLVODE_DEMO_EMAIL ?? 'demo@sylvode.local';
+const password = process.env.SYLVODE_DEMO_PASSWORD ?? 'SylvodeDemo123!';
 const chromium = process.env.CHROMIUM_BIN ?? '/usr/bin/chromium';
 const suffix = Date.now().toString(36);
 const sourceKey = `duplicate_${suffix}`;

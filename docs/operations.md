@@ -195,14 +195,14 @@ PostgreSQL 18 `pg_dump` and `psql`, `jq` and `sha256sum`.
 
 | Variable | Meaning |
 |---|---|
-| `OPENPR_BACKUP_SOURCE_DATABASE_URL` | Required. The database to back up. |
-| `OPENPR_BACKUP_RESTORE_ADMIN_URL` | Required. A connection URL to the target cluster's `postgres` database, with the right to create and drop databases. |
-| `OPENPR_BACKUP_RESTORE_DATABASE_NAME` | Name of the temporary database. Default `restore_drill_main`; must start with `restore_drill_`. |
+| `SYLVODE_BACKUP_SOURCE_DATABASE_URL` | Required. The database to back up. |
+| `SYLVODE_BACKUP_RESTORE_ADMIN_URL` | Required. A connection URL to the target cluster's `postgres` database, with the right to create and drop databases. |
+| `SYLVODE_BACKUP_RESTORE_DATABASE_NAME` | Name of the temporary database. Default `restore_drill_main`; must start with `restore_drill_`. |
 | `SYLVODE_SCRATCH_ROOT` | Directory for the dump and the comparison files. |
 
 ```bash
-export OPENPR_BACKUP_SOURCE_DATABASE_URL='postgres://backup@db.example.com:5432/sylvode'
-export OPENPR_BACKUP_RESTORE_ADMIN_URL='postgres://admin@restore.example.com:5432/postgres'
+export SYLVODE_BACKUP_SOURCE_DATABASE_URL='postgres://backup@db.example.com:5432/sylvode'
+export SYLVODE_BACKUP_RESTORE_ADMIN_URL='postgres://admin@restore.example.com:5432/postgres'
 bash scripts/verify-flow-backup-restore.sh /srv/sylvode/restore-check.json
 ```
 

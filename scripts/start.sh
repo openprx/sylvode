@@ -142,14 +142,14 @@ if [ -z "$postgres_password" ] || [[ "$postgres_password" == *replace_with* ]]; 
   # An existing configuration file wins: postgres only runs initdb once, so regenerating the
   # password against an existing pgdata volume would lock the stack out of its own database.
   if [ -f "$APP_CONFIG" ]; then
-    postgres_password="$(OPENPR_APP_CONFIG="$APP_CONFIG" python3 -c '
+    postgres_password="$(SYLVODE_APP_CONFIG="$APP_CONFIG" python3 -c '
 import os
 import sys
 import tomllib
 from urllib.parse import urlsplit, unquote
 
 try:
-    with open(os.environ["OPENPR_APP_CONFIG"], "rb") as handle:
+    with open(os.environ["SYLVODE_APP_CONFIG"], "rb") as handle:
         url = tomllib.load(handle).get("database", {}).get("url", "")
 except (OSError, tomllib.TOMLDecodeError):
     raise SystemExit(0)
@@ -323,7 +323,7 @@ fi
 # Validation. Mirrors crates/platform/src/config/raw.rs so a bad file is reported here rather than
 # as a container that exits during \`compose up\`. Nothing below prints a value.
 # ---------------------------------------------------------------------------------------------
-if ! OPENPR_APP_CONFIG="$APP_CONFIG" OPENPR_MCP_CONFIG="$MCP_CONFIG" OPENPR_ENV_FILE="$ENV_FILE" \
+if ! SYLVODE_APP_CONFIG="$APP_CONFIG" SYLVODE_MCP_CONFIG="$MCP_CONFIG" SYLVODE_ENV_FILE="$ENV_FILE" \
   SYLVODE_CONFIG_SCHEMA="$PROJECT_ROOT/scripts/lib/sylvode_config_schema.json" python3 -c '
 import json
 import os
@@ -401,8 +401,8 @@ def get(data, section, key):
     return value.get(key) if isinstance(value, dict) else None
 
 
-app_path = os.environ["OPENPR_APP_CONFIG"]
-mcp_path = os.environ["OPENPR_MCP_CONFIG"]
+app_path = os.environ["SYLVODE_APP_CONFIG"]
+mcp_path = os.environ["SYLVODE_MCP_CONFIG"]
 app = load(app_path, "api/worker config")
 mcp = load(mcp_path, "mcp config")
 
@@ -483,7 +483,7 @@ if mcp is not None:
 # the stack builds, starts, and then fails every query with an authentication error.
 env_password = None
 try:
-    with open(os.environ["OPENPR_ENV_FILE"], "r", encoding="utf-8") as handle:
+    with open(os.environ["SYLVODE_ENV_FILE"], "r", encoding="utf-8") as handle:
         for line in handle:
             if line.startswith("POSTGRES_PASSWORD="):
                 env_password = line.split("=", 1)[1].strip()

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-AUDIT_JSON="${OPENPR_SECURITY_SCOPE_AUDIT_JSON:-}"
+AUDIT_JSON="${SYLVODE_SECURITY_SCOPE_AUDIT_JSON:-}"
 
 usage() {
   cat <<'EOF'
@@ -21,7 +21,7 @@ is PostgreSQL-only. Lockfile-only or transitive metadata for other SQL backends
 must not be treated as an active runtime database backend.
 
 Environment:
-  OPENPR_SECURITY_SCOPE_AUDIT_JSON  Optional path for the cargo-audit JSON file.
+  SYLVODE_SECURITY_SCOPE_AUDIT_JSON  Optional path for the cargo-audit JSON file.
 EOF
 }
 

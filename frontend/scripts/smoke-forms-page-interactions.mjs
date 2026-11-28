@@ -24,8 +24,8 @@
  * Run: `bun run build && bun run smoke:forms-page-interactions`
  *   CHROMIUM_BIN           Chromium executable (default /usr/bin/chromium)
  *   PLAYWRIGHT_CORE        path to a playwright-core package directory (default: resolve 'playwright-core')
- *   OPENPR_FORMS_UI_PORT   port of the mock server (default: a random free-ish port)
- *   OPENPR_FORMS_UI_SCREENSHOT_DIR  when set, writes forms-ui-desktop.png (1366x900) and
+ *   SYLVODE_FORMS_UI_PORT   port of the mock server (default: a random free-ish port)
+ *   SYLVODE_FORMS_UI_SCREENSHOT_DIR  when set, writes forms-ui-desktop.png (1366x900) and
  *                          forms-ui-mobile.png (390x844) of the records page there
  */
 import { spawn } from 'node:child_process';
@@ -45,7 +45,7 @@ const formsPath = '/workspace/ws-forms-smoke/projects/project-forms-smoke/forms'
 const viewUrl = (type) => `${formsPath}?form=form-order-line&view=view-order-line-${type}`;
 const recordUrl = `${viewUrl('default')}&record=record-order-line-created`;
 const T = 15_000;
-const screenshotDir = process.env.OPENPR_FORMS_UI_SCREENSHOT_DIR || '';
+const screenshotDir = process.env.SYLVODE_FORMS_UI_SCREENSHOT_DIR || '';
 const screenshots = [];
 
 // --- harness ---------------------------------------------------------------------------------

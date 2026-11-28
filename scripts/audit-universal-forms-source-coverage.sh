@@ -354,7 +354,7 @@ contains "forms record list smoke is wired into package scripts" "frontend/packa
 contains "forms page interactions smoke is wired into package scripts" "frontend/package.json" "smoke:forms-page-interactions"
 not_contains "package scripts do not keep the retired forms UI smoke" "frontend/package.json" "smoke:forms-ui"
 contains "restaurant browser smoke covers table change" "frontend/scripts/smoke-restaurant-ordering.mjs" "table"
-contains "restaurant browser smoke captures screenshots" "frontend/scripts/smoke-restaurant-ordering.mjs" "OPENPR_RESTAURANT_SCREENSHOT_DIR"
+contains "restaurant browser smoke captures screenshots" "frontend/scripts/smoke-restaurant-ordering.mjs" "SYLVODE_RESTAURANT_SCREENSHOT_DIR"
 
 printf '\nSmoke script coverage:\n'
 for path in \

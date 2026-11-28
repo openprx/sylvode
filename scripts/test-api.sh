@@ -15,20 +15,20 @@ set -euo pipefail
 #
 # Registration is open only while the users table is empty (the first account
 # becomes admin). Against a database that already has users, registration needs
-# an admin access token: export OPENPR_ADMIN_EMAIL and OPENPR_ADMIN_PASSWORD and
+# an admin access token: export SYLVODE_ADMIN_EMAIL and SYLVODE_ADMIN_PASSWORD and
 # this script will bootstrap its throwaway account through that admin.
 
 API_URL="${API_URL:-http://localhost:8081}"
-ADMIN_EMAIL="${OPENPR_ADMIN_EMAIL:-}"
-ADMIN_PASSWORD="${OPENPR_ADMIN_PASSWORD:-}"
+ADMIN_EMAIL="${SYLVODE_ADMIN_EMAIL:-}"
+ADMIN_PASSWORD="${SYLVODE_ADMIN_PASSWORD:-}"
 
 # Unique per run so the script can be re-run against the same database. A caller that has to name
 # the account afterwards pins it instead: on a freshly reset database this is the first account,
 # which makes it the admin, and scripts/e2e-test.sh hands it to
 # scripts/bootstrap-restaurant-demo.sh, which has to log in as somebody to create the MCP bot.
 RUN_ID="$(date +%s)-$$"
-TEST_EMAIL="${OPENPR_TEST_EMAIL:-test-${RUN_ID}@example.com}"
-TEST_PASSWORD="${OPENPR_TEST_PASSWORD:-TestPassword123!}"
+TEST_EMAIL="${SYLVODE_TEST_EMAIL:-test-${RUN_ID}@example.com}"
+TEST_PASSWORD="${SYLVODE_TEST_PASSWORD:-TestPassword123!}"
 
 echo "🧪 Starting API Integration Tests"
 echo "API URL: $API_URL"
@@ -142,7 +142,7 @@ register_code="$(response_code "$register_response")"
 if [ "$register_code" = "403" ]; then
   if [ -z "$ADMIN_EMAIL" ] || [ -z "$ADMIN_PASSWORD" ]; then
     echo "❌ Registration failed: this database already has users, so registration requires an admin token."
-    echo "   Export OPENPR_ADMIN_EMAIL and OPENPR_ADMIN_PASSWORD, or run against a freshly reset database."
+    echo "   Export SYLVODE_ADMIN_EMAIL and SYLVODE_ADMIN_PASSWORD, or run against a freshly reset database."
     echo "Response: $register_response"
     exit 1
   fi

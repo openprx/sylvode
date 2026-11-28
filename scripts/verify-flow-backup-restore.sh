@@ -4,10 +4,10 @@ SYLVODE_SCRATCH="${SYLVODE_SCRATCH_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/..
 mkdir -p "$SYLVODE_SCRATCH"
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-: "${OPENPR_BACKUP_SOURCE_DATABASE_URL:?OPENPR_BACKUP_SOURCE_DATABASE_URL is required}"
-: "${OPENPR_BACKUP_RESTORE_ADMIN_URL:?OPENPR_BACKUP_RESTORE_ADMIN_URL is required}"
+: "${SYLVODE_BACKUP_SOURCE_DATABASE_URL:?SYLVODE_BACKUP_SOURCE_DATABASE_URL is required}"
+: "${SYLVODE_BACKUP_RESTORE_ADMIN_URL:?SYLVODE_BACKUP_RESTORE_ADMIN_URL is required}"
 
-RESTORE_DATABASE_NAME=${OPENPR_BACKUP_RESTORE_DATABASE_NAME:-restore_drill_main}
+RESTORE_DATABASE_NAME=${SYLVODE_BACKUP_RESTORE_DATABASE_NAME:-restore_drill_main}
 RESULT_PATH=${1:-"${SYLVODE_SCRATCH}/flow-backup-restore"/result.json}
 WORK_DIR="${SYLVODE_SCRATCH}/flow-backup-restore"
 DUMP_PATH="$WORK_DIR/source.sql"
@@ -20,13 +20,13 @@ if [[ ! $RESTORE_DATABASE_NAME =~ ^restore_drill_[a-z0-9_]+$ ]]; then
   echo "restore database name must match ^restore_drill_[a-z0-9_]+$" >&2
   exit 2
 fi
-case "$OPENPR_BACKUP_RESTORE_ADMIN_URL" in
-  */*) RESTORE_DATABASE_URL="${OPENPR_BACKUP_RESTORE_ADMIN_URL%/*}/$RESTORE_DATABASE_NAME" ;;
-  *) echo "OPENPR_BACKUP_RESTORE_ADMIN_URL must be a PostgreSQL URL" >&2; exit 2 ;;
+case "$SYLVODE_BACKUP_RESTORE_ADMIN_URL" in
+  */*) RESTORE_DATABASE_URL="${SYLVODE_BACKUP_RESTORE_ADMIN_URL%/*}/$RESTORE_DATABASE_NAME" ;;
+  *) echo "SYLVODE_BACKUP_RESTORE_ADMIN_URL must be a PostgreSQL URL" >&2; exit 2 ;;
 esac
 
 cleanup() {
-  psql "$OPENPR_BACKUP_RESTORE_ADMIN_URL" -v ON_ERROR_STOP=1 \
+  psql "$SYLVODE_BACKUP_RESTORE_ADMIN_URL" -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$RESTORE_DATABASE_NAME\" WITH (FORCE)" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -40,7 +40,7 @@ command -v sha256sum >/dev/null
 env -u RUST_TEST_THREADS CARGO_BUILD_JOBS=4 \
   cargo build --manifest-path "$REPO_ROOT/Cargo.toml" -p api --bin flow-document-fingerprints >/dev/null
 
-OPENPR_DATABASE_URL="$OPENPR_BACKUP_SOURCE_DATABASE_URL" "$FINGERPRINT_BIN" | jq -S . >"$BEFORE_PATH"
+SYLVODE_DATABASE_URL="$SYLVODE_BACKUP_SOURCE_DATABASE_URL" "$FINGERPRINT_BIN" | jq -S . >"$BEFORE_PATH"
 DOCUMENT_COUNT=$(jq 'length' "$BEFORE_PATH")
 if [[ $DOCUMENT_COUNT -le 0 ]]; then
   echo "backup/restore drill requires at least one real collaboration document" >&2
@@ -49,11 +49,11 @@ fi
 
 # Plain-SQL dump taken with the PostgreSQL 18 client and restored into PostgreSQL 18, so the
 # header SET statements need no filtering. The restored SQL remains the checksummed backup.
-pg_dump --dbname="$OPENPR_BACKUP_SOURCE_DATABASE_URL" --format=plain --no-owner --no-acl >"$DUMP_PATH"
+pg_dump --dbname="$SYLVODE_BACKUP_SOURCE_DATABASE_URL" --format=plain --no-owner --no-acl >"$DUMP_PATH"
 DUMP_SHA256=$(sha256sum "$DUMP_PATH" | awk '{print $1}')
 
 cleanup
-psql "$OPENPR_BACKUP_RESTORE_ADMIN_URL" -v ON_ERROR_STOP=1 \
+psql "$SYLVODE_BACKUP_RESTORE_ADMIN_URL" -v ON_ERROR_STOP=1 \
   -c "CREATE DATABASE \"$RESTORE_DATABASE_NAME\"" >/dev/null
 
 START_NS=$(date +%s%N)
@@ -64,7 +64,7 @@ RESTORE_NS=$((END_NS - START_NS))
 RESTORE_MS=$(((RESTORE_NS + 999999) / 1000000))
 RESTORE_SECONDS=$(((RESTORE_NS + 999999999) / 1000000000))
 
-OPENPR_DATABASE_URL="$RESTORE_DATABASE_URL" "$FINGERPRINT_BIN" | jq -S . >"$AFTER_PATH"
+SYLVODE_DATABASE_URL="$RESTORE_DATABASE_URL" "$FINGERPRINT_BIN" | jq -S . >"$AFTER_PATH"
 if ! cmp -s "$BEFORE_PATH" "$AFTER_PATH"; then
   diff -u "$BEFORE_PATH" "$AFTER_PATH" >&2 || true
   echo "restored per-document head/frontier/semantic-hash/projection-seq differs" >&2

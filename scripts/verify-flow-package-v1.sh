@@ -15,7 +15,7 @@ while (($#)); do
   esac
 done
 [[ $JSON_MODE -eq 1 ]] || { echo 'FAIL: --json is required' >&2; exit 2; }
-[[ -n ${OPENPR_TEST_DATABASE_URL:-} ]] || { echo 'FAIL: OPENPR_TEST_DATABASE_URL is required' >&2; exit 2; }
+[[ -n ${SYLVODE_TEST_DATABASE_URL:-} ]] || { echo 'FAIL: SYLVODE_TEST_DATABASE_URL is required' >&2; exit 2; }
 [[ -n $FIXTURES ]] || FIXTURES=testing/fixtures/flow-package-v1
 [[ $FIXTURES = /* ]] || FIXTURES="$REPO_ROOT/$FIXTURES"
 [[ -n $EVIDENCE_ROOT ]] || EVIDENCE_ROOT="$REPO_ROOT/.flow-gate/evidence/v0.8"
@@ -31,7 +31,7 @@ run_test() {
   [[ $mode == test ]] && command+=(--test "$filter") || command+=(--lib "$filter")
   command+=(-- --nocapture)
   set +e
-  env -u RUST_TEST_THREADS OPENPR_TEST_DATABASE_URL="$OPENPR_TEST_DATABASE_URL" CARGO_BUILD_JOBS=4 \
+  env -u RUST_TEST_THREADS SYLVODE_TEST_DATABASE_URL="$SYLVODE_TEST_DATABASE_URL" CARGO_BUILD_JOBS=4 \
     "${command[@]}" >"$log" 2>&1
   local status=$?
   set -e

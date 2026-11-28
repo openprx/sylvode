@@ -328,9 +328,9 @@ podman run --rm --name "$RUN_NAME" --network "$NET" ${cpu_args[@]+"${cpu_args[@]
   -e CARGO_BUILD_JOBS=2 \
   -e CARGO_TERM_COLOR=never \
   -e RUSTFLAGS="-D warnings" \
-  -e OPENPR_BUILD_GIT_COMMIT="$COMMIT" \
-  -e OPENPR_BUILD_GIT_DIRTY="$DIRTY" \
-  -e OPENPR_BUILD_GIT_COMMITTER_DATE="$COMMIT_DATE" \
+  -e SYLVODE_BUILD_GIT_COMMIT="$COMMIT" \
+  -e SYLVODE_BUILD_GIT_DIRTY="$DIRTY" \
+  -e SYLVODE_BUILD_GIT_COMMITTER_DATE="$COMMIT_DATE" \
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
   "$IMAGE" bash /ops/window-attribution.sh --in-container "${flags[@]}" 2>&1 | tee "$OUT/run.log" || rc=${PIPESTATUS[0]}
 exit "$rc"

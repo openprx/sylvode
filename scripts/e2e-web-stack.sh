@@ -6,7 +6,7 @@
 #   scripts/e2e-web-stack.sh down   # stop what `up` started and remove its state
 #
 # The stack:
-# - a scratch database created next to OPENPR_TEST_DATABASE_URL (dropped again by `down`);
+# - a scratch database created next to SYLVODE_TEST_DATABASE_URL (dropped again by `down`);
 # - the release API (target/release/api), which must have collab-isolated-apply-worker next to
 #   it: the API spawns that binary for every Flow collaborative write, so `up` refuses to start
 #   without it;
@@ -20,7 +20,7 @@
 # - an instance admin registered as the first account with a random password.
 #
 # Inputs (environment):
-#   OPENPR_TEST_DATABASE_URL  required. A PostgreSQL URL whose role may CREATE/DROP DATABASE; the
+#   SYLVODE_TEST_DATABASE_URL  required. A PostgreSQL URL whose role may CREATE/DROP DATABASE; the
 #                             last path segment is swapped for the scratch database name.
 #   E2E_API_PORT              API port, default 18081.
 #   E2E_WEB_PORT              UI port, default 18080.
@@ -72,7 +72,7 @@ with_database() {
   if [[ $url == *\?* ]]; then
     query="?${url#*\?}"
   fi
-  [[ $base =~ ^postgres(ql)?://[^/]+/[^/]*$ ]] || die "OPENPR_TEST_DATABASE_URL must look like postgres://user:password@host:port/database"
+  [[ $base =~ ^postgres(ql)?://[^/]+/[^/]*$ ]] || die "SYLVODE_TEST_DATABASE_URL must look like postgres://user:password@host:port/database"
   printf '%s/%s%s' "${base%/*}" "$name" "$query"
 }
 
@@ -136,7 +136,7 @@ cmd_down() {
 }
 
 cmd_up() {
-  [[ -n ${OPENPR_TEST_DATABASE_URL:-} ]] || die "OPENPR_TEST_DATABASE_URL is not set"
+  [[ -n ${SYLVODE_TEST_DATABASE_URL:-} ]] || die "SYLVODE_TEST_DATABASE_URL is not set"
   check_port E2E_API_PORT "$API_PORT"
   check_port E2E_WEB_PORT "$WEB_PORT"
   [[ $API_PORT != "$WEB_PORT" ]] || die "E2E_API_PORT and E2E_WEB_PORT must differ"
@@ -159,7 +159,7 @@ cmd_up() {
 
   local db_name database_url api_origin web_origin
   db_name="sylvode_e2e_web_$(random_hex 6)"
-  database_url=$(with_database "$OPENPR_TEST_DATABASE_URL" "$db_name")
+  database_url=$(with_database "$SYLVODE_TEST_DATABASE_URL" "$db_name")
   api_origin="http://127.0.0.1:$API_PORT"
   web_origin="http://127.0.0.1:$WEB_PORT"
 
@@ -168,10 +168,10 @@ cmd_up() {
   chmod 700 "$STACK_DIR"
   # From here on a failure tears down whatever was started.
   trap 'echo "e2e-web-stack: up failed, cleaning up" >&2; cmd_down >&2' ERR
-  printf '%s\n' "$OPENPR_TEST_DATABASE_URL" >"$STACK_DIR/admin_database_url"
+  printf '%s\n' "$SYLVODE_TEST_DATABASE_URL" >"$STACK_DIR/admin_database_url"
   printf '%s\n' "$db_name" >"$STACK_DIR/database_name"
 
-  psql "$OPENPR_TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$db_name\"" >/dev/null
+  psql "$SYLVODE_TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$db_name\"" >/dev/null
 
   cat >"$STACK_DIR/sylvode.toml" <<TOML
 [server]

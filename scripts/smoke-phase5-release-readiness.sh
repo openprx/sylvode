@@ -2,12 +2,12 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-POSTGRES_PORT="${OPENPR_SMOKE_PG_PORT:-5366}"
-PG_SUPERUSER="${OPENPR_SMOKE_PG_SUPERUSER:-postgres}"
+POSTGRES_PORT="${SYLVODE_SMOKE_PG_PORT:-5366}"
+PG_SUPERUSER="${SYLVODE_SMOKE_PG_SUPERUSER:-postgres}"
 DB_NAME="sylvode_phase5_smoke_$$_$(date +%s)"
 DB_USER="sylvode_phase5_smoke_$$_$(date +%s)"
 DB_PASSWORD="$(openssl rand -hex 12)"
-API_PORT="${OPENPR_SMOKE_API_PORT:-$((17480 + ($$ % 1000)))}"
+API_PORT="${SYLVODE_SMOKE_API_PORT:-$((17480 + ($$ % 1000)))}"
 TMP_DIR="$(mktemp -d /tmp/sylvode-phase5-smoke.XXXXXX)"
 API_LOG="$TMP_DIR/api.log"
 SMOKE_JWT_SECRET="sylvode-phase5-smoke-secret"
@@ -98,7 +98,7 @@ url = "$SMOKE_DATABASE_URL"
 jwt_secret = "$SMOKE_JWT_SECRET"
 
 [logging]
-filter = "${OPENPR_SMOKE_LOG_FILTER:-api=info}"
+filter = "${SYLVODE_SMOKE_LOG_FILTER:-api=info}"
 format = "text"
 EOF
 

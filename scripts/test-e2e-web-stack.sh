@@ -44,7 +44,7 @@ run_up() {
   out=$(env PATH="$SCRATCH/tools:$PATH" \
     E2E_BIN_DIR="$SCRATCH/bin" E2E_BUILD_DIR="$SCRATCH/build" E2E_STACK_DIR="$SCRATCH/state-$name" \
     E2E_API_PORT=18981 E2E_WEB_PORT=18980 GITHUB_ENV= \
-    OPENPR_TEST_DATABASE_URL=postgres://e2e:e2e@127.0.0.1:1/postgres \
+    SYLVODE_TEST_DATABASE_URL=postgres://e2e:e2e@127.0.0.1:1/postgres \
     "$@" bash "$STACK" up 2>&1)
   rc=$?
   set -e
@@ -116,9 +116,9 @@ fi
 chmod +x "$background"
 
 # 6. Missing database URL.
-run_up no-db OPENPR_TEST_DATABASE_URL=
-if [[ $rc -ne 0 && $out == *"OPENPR_TEST_DATABASE_URL is not set"* ]]; then
-  pass "up exits $rc without OPENPR_TEST_DATABASE_URL"
+run_up no-db SYLVODE_TEST_DATABASE_URL=
+if [[ $rc -ne 0 && $out == *"SYLVODE_TEST_DATABASE_URL is not set"* ]]; then
+  pass "up exits $rc without SYLVODE_TEST_DATABASE_URL"
 else
   fail "no database URL: expected non-zero exit, got rc=$rc: $out"
 fi

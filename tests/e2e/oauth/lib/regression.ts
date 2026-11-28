@@ -53,7 +53,7 @@ export function specsFor(cfg: Config): Spec[] {
 			file: bashBinary(),
 			args: [join(root, 'scripts', 'test-mcp.sh')],
 			cwd: root,
-			env: { MCP_URL: cfg.mcpOrigin, OPENPR_MCP_BOT_TOKEN: cfg.oprBotToken ?? '' },
+			env: { MCP_URL: cfg.mcpOrigin, SYLVODE_MCP_BOT_TOKEN: cfg.oprBotToken ?? '' },
 			script: join(root, 'scripts', 'test-mcp.sh'),
 			timeoutMs: 180_000
 		},

@@ -9,7 +9,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const buildDir = join(root, 'build');
-const requestedSmokeMode = process.env.OPENPR_FORMS_UI_SMOKE_MODE || 'full';
+const requestedSmokeMode = process.env.SYLVODE_FORMS_UI_SMOKE_MODE || 'full';
 const workspaceId = 'ws-forms-smoke';
 const projectId = 'project-forms-smoke';
 const now = '2026-05-31T12:00:00.000Z';
@@ -1332,7 +1332,7 @@ const server = createServer((req, res) => {
 		json(res, 500, { code: 500, message: error.message, data: null });
 	});
 });
-const port = Number(process.env.OPENPR_FORMS_UI_PORT) || 19580 + Math.floor(Math.random() * 1000);
+const port = Number(process.env.SYLVODE_FORMS_UI_PORT) || 19580 + Math.floor(Math.random() * 1000);
 await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
 console.log(`SMOKE_SERVER_READY ${port}`);
 await new Promise(() => {});

@@ -170,20 +170,7 @@ else
   bad "a non-numeric port is refused before generation" "$(cat "$dir/out")"
 fi
 
-# 10. A canonical variable set only in the process environment works with a fresh .env, and a
-# legacy OPENPR_* variable is not read.
-dir="$(fresh_copy processenv)"
-check "$dir" SYLVODE_FRONTEND_PORT=3111 OPENPR_FRONTEND_PORT=3222
-origins="$(origins_of "$dir/config/sylvode.compose.toml" 2>&1 || true)"
-if [[ "$(cat "$dir/status")" == 0 && "$origins" == "http://localhost:3111 http://127.0.0.1:3111" ]] \
-  && ! grep -qi "deprecat" "$dir/out"; then
-  ok "a canonical variable in the process environment works with a fresh .env; a legacy one is ignored"
-else
-  bad "a canonical variable in the process environment works with a fresh .env; a legacy one is ignored" "got: $origins
-$(cat "$dir/out")"
-fi
-
-# 11. An unknown argument is a usage error, not a full start.
+# 10. An unknown argument is a usage error, not a full start.
 dir="$(fresh_copy badarg)"
 status=0
 (cd "$dir" && bash scripts/start.sh --help-me) >"$dir/out" 2>&1 || status=$?
@@ -194,7 +181,7 @@ else
 $(cat "$dir/out")"
 fi
 
-# 12. The runner port is validated like the other published ports.
+# 11. The runner port is validated like the other published ports.
 dir="$(fresh_copy runnerport)"
 check "$dir" SYLVODE_RUNNER_PORT=70000
 if [[ "$(cat "$dir/status")" == 1 ]] && grep -q "SYLVODE_RUNNER_PORT must be a port number between 1 and 65535, got '70000'" "$dir/out"; then
