@@ -111,7 +111,7 @@ pub async fn run_field_validator_hooks(
     let plugins = load_active_plugins(state, workspace_id, project_id).await?;
 
     for plugin in plugins.into_iter().map(Arc::new) {
-        let manifest = parse_manifest(&plugin.manifest).map_err(ApiError::BadRequest)?;
+        let manifest = parse_manifest(&plugin.manifest)?;
         let matching_hooks = manifest
             .capabilities
             .hooks
@@ -194,7 +194,7 @@ pub async fn run_formula_hooks(
     let plugins = load_active_plugins(state, workspace_id, project_id).await?;
 
     for plugin in plugins.into_iter().map(Arc::new) {
-        let manifest = parse_manifest(&plugin.manifest).map_err(ApiError::BadRequest)?;
+        let manifest = parse_manifest(&plugin.manifest)?;
         let matching_hooks = manifest
             .capabilities
             .hooks
@@ -306,7 +306,7 @@ async fn run_event_handler_hooks_detached(
     let plugins = load_active_plugins(&state, workspace_id, project_id).await?;
 
     for plugin in plugins.into_iter().map(Arc::new) {
-        let manifest = parse_manifest(&plugin.manifest).map_err(ApiError::BadRequest)?;
+        let manifest = parse_manifest(&plugin.manifest)?;
         let matching_hooks = manifest
             .capabilities
             .hooks

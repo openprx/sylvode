@@ -161,17 +161,6 @@
       "explanation": "Frozen Flow engine spikes with their recorded evidence (bundle metafiles, environment topology), captured under the OpenPR name."
     },
     {
-      "id": "sylvode-legacy-negative-checks",
-      "reason": "legacy_behaviour_test",
-      "repo": "sylvode",
-      "paths": [
-        "scripts/audit-universal-forms-production-readiness.sh",
-        "scripts/test-no-machine-paths.sh"
-      ],
-      "pattern": "openpr-mcp-server:8090|openpr-api:8080|\\/opt\\/opsx\\/openpr-webhook|POSTGRES_PASSWORD[:=] ?openpr|default openpr password",
-      "explanation": "Static checks that forbid OpenPR-era container aliases, a machine path and the old default database password from returning."
-    },
-    {
       "id": "sylvode-brand-residue-gate",
       "reason": "legacy_behaviour_test",
       "repo": "sylvode",

@@ -609,7 +609,7 @@ async fn bind_key(
     // Only an installed key can acquire a binding, including disable requests.
     let selected = tx
         .query_one(statement(
-            "SELECT p.manifest FROM form_plugin_packages p
+            "SELECT p.manifest, p.wasm_bytes FROM form_plugin_packages p
           WHERE p.project_id=$1 AND p.key=$2
             AND ($3::uuid IS NULL OR (p.id=$3 AND p.library_revoked_at IS NULL)) LIMIT 1",
             vec![project_id.into(), key.to_owned().into(), request.package_id.into()],
@@ -622,6 +622,10 @@ async fn bind_key(
             return Err(extensions_disabled());
         }
         let manifest = stored_manifest_v3(&selected.try_get::<Value>("", "manifest")?)?;
+        if manifest.profile == Profile::Wasm {
+            let wasm = selected.try_get::<Vec<u8>>("", "wasm_bytes")?;
+            super::plugin::validate_plugin_wasm(wasm.into()).await?;
+        }
         validate_v3_grants(Some(&manifest), &mut request.grants)?;
         if let Some(placements) = &mut request.placements {
             normalize_v3_placements(&manifest, placements)?;

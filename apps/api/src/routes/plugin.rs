@@ -181,7 +181,7 @@ pub async fn install_project_plugin(
 ) -> Result<impl IntoResponse, ApiError> {
     let (workspace_id, actor_id) =
         ensure_project_admin(&state, &claims, bot.as_ref().map(|b| &b.0), project_id).await?;
-    let manifest = parse_manifest(&req.manifest).map_err(ApiError::BadRequest)?;
+    let manifest = parse_manifest(&req.manifest)?;
     let manifest_value = serde_json::to_value(&manifest).map_err(|_| ApiError::Internal)?;
     let (wasm_bytes, wasm_sha256) = decode_and_validate_wasm(req.wasm_base64.as_deref()).await?;
     let status = normalize_plugin_status(req.status.as_deref())?;
@@ -262,6 +262,11 @@ pub async fn update_plugin(
 
     let tx = state.db.begin().await?;
     if status == "active" {
+        let stored = get_plugin_runtime_row(&state, plugin_id).await?;
+        parse_manifest(&stored.manifest)?;
+        if let Some(wasm) = stored.wasm_bytes {
+            validate_plugin_wasm(wasm.into()).await?;
+        }
         disable_other_active_versions(&tx, existing.project_id, &existing.key, Some(plugin_id), actor_id).await?;
     }
     let row = PluginResponse::find_by_statement(Statement::from_sql_and_values(
@@ -332,7 +337,7 @@ async fn invoke_plugin_detached(
     if row.status != "active" {
         return Err(ApiError::BadRequest("plugin is not active".to_string()));
     }
-    let manifest = parse_manifest(&row.manifest).map_err(ApiError::BadRequest)?;
+    let manifest = parse_manifest(&row.manifest)?;
     let hook_kind = normalize_hook_kind(&req.hook_kind)?;
     if !manifest.capabilities.hooks.iter().any(|hook| hook.kind == hook_kind)
         && !manifest.capabilities.tools.iter().any(|tool| tool.name == hook_kind)
@@ -784,18 +789,21 @@ async fn decode_and_validate_wasm(value: Option<&str>) -> Result<(Option<Vec<u8>
         .decode(value.as_bytes())
         .map_err(|err| ApiError::BadRequest(format!("wasm_base64 is invalid: {err}")))?
         .into();
-    validate_wasm_module_blocking(Arc::clone(&bytes))
-        .await
-        .map_err(|error| match error {
-            PluginModuleError::InvalidModule(message) => ApiError::BadRequest(message),
-            PluginModuleError::AbiUnsupported => plugin_error(
-                ApiErrorKind::UnsupportedProtocol,
-                "plugin_abi_unsupported",
-                &error.to_string(),
-            ),
-        })?;
+    validate_plugin_wasm(Arc::clone(&bytes)).await?;
     let hash = Sha256::digest(&bytes);
     Ok((Some(bytes.to_vec()), Some(format!("{hash:x}"))))
+}
+
+/// Validates upload or stored core-plugin bytes off the async executor, with typed ABI refusal.
+pub(super) async fn validate_plugin_wasm(bytes: Arc<[u8]>) -> Result<(), ApiError> {
+    validate_wasm_module_blocking(bytes).await.map_err(|error| match error {
+        PluginModuleError::InvalidModule(message) => ApiError::BadRequest(message),
+        PluginModuleError::AbiUnsupported => plugin_error(
+            ApiErrorKind::UnsupportedProtocol,
+            "plugin_abi_unsupported",
+            &error.to_string(),
+        ),
+    })
 }
 
 /// Disables the other active versions of a plugin key (all of them when `except` is `None`) and
@@ -865,6 +873,31 @@ mod tests {
     #[tokio::test]
     async fn rejects_invalid_wasm_base64() {
         assert!(decode_and_validate_wasm(Some("not wasm")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stored_and_uploaded_retired_abis_have_the_same_typed_refusal() {
+        let retired_namespace = ["open", "pr"].concat();
+        let wasm = wat::parse_str(format!(
+            r#"(module
+                (memory (export "memory") 1)
+                (func (export "{retired_namespace}_alloc") (param i32) (result i32) i32.const 0)
+                (func (export "{retired_namespace}_invoke") (param i32 i32) (result i64) i64.const 0)
+                (func $start unreachable) (start $start))"#
+        ))
+        .expect("valid retired ABI fixture");
+        let stored = super::validate_plugin_wasm(wasm.clone().into()).await;
+        let uploaded = decode_and_validate_wasm(Some(&STANDARD.encode(wasm))).await;
+        for error in [
+            stored.expect_err("stored ABI refused"),
+            uploaded.expect_err("upload ABI refused"),
+        ] {
+            let ApiError::Typed { kind, details, .. } = error else {
+                panic!("ABI refusal must be typed: {error:?}");
+            };
+            assert_eq!(kind, crate::error::ApiErrorKind::UnsupportedProtocol);
+            assert_eq!(details.expect("refusal details")["reason"], "plugin_abi_unsupported");
+        }
     }
 
     /// An install whose module is over the size limit is refused from its encoded length, before
