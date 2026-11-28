@@ -35,15 +35,28 @@ export const layoutApi = {
 		return apiClient.get<{ slots: SlotDescriptor[] }>('/api/v1/slots');
 	},
 
+	/**
+	 * `GET /api/v1/layouts` requires `scope_kind` and `scope_id` (`ListLayoutsQuery`). A call
+	 * without them is a 400 (`missing field scope_kind`), so neither value may be blank and the
+	 * query is built with `set` (an undefined value must not drop the key).
+	 */
 	listLayouts(
 		scopeKind: ScopeKind,
 		scopeId: string
 	): Promise<ApiResult<PaginatedData<LayoutSummary>>> {
-		const query = new URLSearchParams({
-			scope_kind: scopeKind,
-			scope_id: scopeId,
-			per_page: '200'
-		});
+		if (!scopeKind || !scopeId) {
+			return Promise.resolve({
+				code: 400,
+				message: '',
+				messageKey: 'transport.invalidResponse',
+				data: null,
+				error_code: 'scope_required'
+			});
+		}
+		const query = new URLSearchParams();
+		query.set('scope_kind', scopeKind);
+		query.set('scope_id', scopeId);
+		query.set('per_page', '200');
 		return apiClient.get<PaginatedData<LayoutSummary>>(`/api/v1/layouts?${query.toString()}`);
 	},
 

@@ -8,6 +8,7 @@
 	import { locale, t } from 'svelte-i18n';
 	import { goto } from '$app/navigation';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import type { ApiResult } from '#lib/api/client.js';
 	import { projectsApi } from '#lib/api/projects.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { plural } from '#lib/ui/foundations/plural.js';
@@ -35,14 +36,35 @@
 	let projectName = $state('');
 	let creating = $state(false);
 	let waiting = $state.raw(new Map<string, number>());
+	let loadGeneration = 0;
 
 	const base = $derived(`/workspace/${encodeURIComponent(workspaceId)}`);
 	const siteHref = (site: Site) =>
 		`${base}/projects/${encodeURIComponent(projectId)}/sites/${encodeURIComponent(site.id)}`;
 
+	/** A failure the client produced before a response (abort, signed-out mid-request, no connection). */
+	function gaveUp(result: ApiResult<unknown>): boolean {
+		return (
+			result.messageKey === 'transport.networkError' ||
+			result.messageKey === 'transport.sessionChanged' ||
+			result.messageKey === 'transport.requestAborted'
+		);
+	}
+
+	/**
+	 * The first request is often aborted while the session settles, and that used to stick as
+	 * "could not load sites" until Retry. A superseded load does not paint, and one transport
+	 * failure is tried again before the error is shown.
+	 */
 	async function load(): Promise<void> {
+		const ticket = ++loadGeneration;
 		phase = 'loading';
-		const result = await sitesApi.list(projectId);
+		let result = await sitesApi.list(projectId);
+		if (ticket !== loadGeneration) return;
+		if (gaveUp(result)) {
+			result = await sitesApi.list(projectId);
+			if (ticket !== loadGeneration) return;
+		}
 		if (result.code === 0 && result.data) {
 			items = result.data.items;
 			phase = 'ready';
