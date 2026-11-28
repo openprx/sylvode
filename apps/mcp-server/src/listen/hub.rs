@@ -26,7 +26,7 @@ use parking_lot::Mutex;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
 /// How long a refused credential keeps being refused without asking the API again.
@@ -269,6 +269,8 @@ pub(super) struct Hub {
     /// Decides subscriptions as the hub's credential.
     authority: Arc<McpServer>,
     recheck: Mutex<Recheck>,
+    /// `hello` was received and the upstream has not subsequently dropped.
+    upstream_ready: watch::Sender<bool>,
 }
 
 impl Hub {
@@ -277,6 +279,7 @@ impl Hub {
             key,
             authority,
             recheck: Mutex::new(Recheck::default()),
+            upstream_ready: watch::channel(true).0,
             inner: Mutex::new(HubInner {
                 streams: HashMap::new(),
                 next_id: 0,
@@ -395,6 +398,20 @@ pub(super) struct Registration {
 }
 
 impl Registration {
+    /// A reused hub may be reconnecting. Do not acknowledge new subscriptions in that gap;
+    /// the same absolute setup deadline covers waiting for its next `hello`.
+    pub(super) async fn wait_ready(&self, deadline: tokio::time::Instant) -> Result<(), ()> {
+        let mut ready = self.hub.upstream_ready.subscribe();
+        until(deadline, async {
+            tokio::select! {
+                biased;
+                () = self.hub.stop.cancelled() => Err(()),
+                result = ready.wait_for(|live| *live) => result.map(|_| ()).map_err(|_| ()),
+            }
+        })
+        .await?
+    }
+
     /// Declares what the stream receives (see [`StreamShared::configure`]). An access change during
     /// setup has already ended the shared state, so retained hints cannot escape stale grants.
     pub(super) fn configure(&self, wants_tools: bool, subscriptions: &[(Arc<str>, SubKey)]) {
@@ -719,7 +736,9 @@ async fn run_hub(
                 hubs.revoke(&hub, Refusal::Unauthorized);
                 return;
             }
-            Pass::Dropped => {}
+            Pass::Dropped => {
+                hub.upstream_ready.send_replace(false);
+            }
         }
         // A stream that lived a while earns a fresh start; one that drops at once backs off.
         failures = if opened.elapsed() >= BACKOFF_MAX {
@@ -740,6 +759,7 @@ async fn run_hub(
                     opened = Instant::now();
                     // Hints committed while the upstream was away are lost: maybe changed.
                     hub.broadcast_everything();
+                    hub.upstream_ready.send_replace(true);
                     break;
                 }
                 Err(HintOpenError::Unauthorized) => {
@@ -780,6 +800,105 @@ fn jittered(base: Duration, fraction: f64) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_reconnecting_hub_waits_before_ack_and_delivers_an_immediate_uri_hint()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::client::{ClientConfig, TRANSPORT_LABEL_HTTP};
+        use crate::listen::{ListenAuth, ListenConfig, ListenRegistry};
+        use axum::{Json, Router, routing::get};
+        use serde_json::json;
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        let object = uuid::Uuid::from_u128(1);
+        let project = uuid::Uuid::from_u128(2);
+        let router = Router::new()
+            .route(
+                "/api/v1/issues/by-identifier/FX6-1",
+                get(move || async move { Json(json!({"code": 0, "data": {"id": object, "project_id": project}})) }),
+            )
+            .route(
+                "/api/v1/projects/{id}/agent-policy",
+                get(|| async { Json(json!({"code": 0, "data": {}})) }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let client = SylvodeClient::new(ClientConfig {
+            base_url: format!("http://{}", listener.local_addr()?),
+            credential: Some(platform::config::Secret::new("svb_unit")),
+            workspace_id: None,
+            transport_label: TRANSPORT_LABEL_HTTP,
+        })?;
+        let api = tokio::spawn(async move { axum::serve(listener, router).await });
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            let registry = ListenRegistry::new(ListenConfig::default());
+            let hubs = &registry.inner.hubs;
+            let key = [6; 32];
+            let server = Arc::new(McpServer::new(client.clone(), platform::config::McpToolMode::Full));
+            let hub = Hub::new(key, Arc::clone(&server));
+            let _anchor = hub.register(hubs).ok_or("anchor registration failed")?;
+            hubs.state.lock().hubs.insert(key, Arc::clone(&hub));
+            hub.upstream_ready.send_replace(false);
+            let auth = || ListenAuth::Token {
+                key,
+                client: client.clone(),
+                server: Arc::clone(&server),
+            };
+            let uri = "sylvode://issues/FX6-1";
+            let params = json!({"notifications": {"resourceSubscriptions": [uri]}});
+            let id = json!(6);
+            let open = registry.open(auth(), &id, Some(&params));
+            tokio::pin!(open);
+            assert!(matches!(
+                open.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+                Poll::Pending
+            ));
+
+            // Tools-only setup has no API decisions to hide an early acknowledgment. Its first
+            // poll must also wait for the existing hub's upstream, rather than return an ack.
+            let tools = json!({"notifications": {"toolsListChanged": true}});
+            let probe = registry.open(auth(), &id, Some(&tools));
+            tokio::pin!(probe);
+            assert!(matches!(
+                probe.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+                Poll::Pending
+            ));
+
+            // The reconnect catches up *before* publishing readiness. Resource setup must retain
+            // that hint, echo the exact URI in the first frame, and deliver it after the ack.
+            hub.broadcast_everything();
+            hub.upstream_ready.send_replace(true);
+            let mut stream = open.await.map_err(|error| format!("open failed: {error:?}"))?;
+            let _probe = probe.await.map_err(|error| format!("probe failed: {error:?}"))?;
+            let ack = stream.next_message().await.ok_or("missing ack")?;
+            assert_eq!(ack["method"], "notifications/subscriptions/acknowledged");
+            assert_eq!(ack["params"]["notifications"]["resourceSubscriptions"], json!([uri]));
+            // This update is produced immediately after the ack, before polling delivery again.
+            hub.broadcast_object(KeyKind::Issue, Some(object));
+            let update = stream.next_message().await.ok_or("missing update")?;
+            assert_eq!(update["method"], "notifications/resources/updated");
+            assert_eq!(update["params"]["uri"], uri);
+
+            // The catch-up still obeys Fix 1: stale grants cannot release a suspended update.
+            let shared = &stream.registration.as_ref().ok_or("missing registration")?.shared;
+            shared.invalidate_access();
+            shared.mark_everything();
+            let (generation, _) = shared.recheck_snapshot();
+            shared.invalidate_access();
+            shared.finish_recheck(generation, false);
+            assert_eq!(shared.take(), Take::Nothing);
+            shared.finish_recheck(generation + 1, true);
+            assert_eq!(
+                stream.next_message().await.ok_or("missing completion")?["result"]["resultType"],
+                "complete"
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await;
+        api.abort();
+        let _ = api.await;
+        result?
+    }
 
     #[test]
     fn the_jitter_stays_between_half_and_all_of_the_backoff() {
