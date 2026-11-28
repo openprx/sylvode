@@ -2,7 +2,10 @@ use sea_orm::{ConnectionTrait, DbBackend, Statement, Value as SeaValue};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::schema::parse_fields;
+use super::{
+    schema::parse_fields,
+    types::{FieldType, IndexKind, field_type},
+};
 use crate::error::ApiError;
 
 pub async fn refresh_record_projection<C>(
@@ -33,26 +36,26 @@ where
         let mut value_datetime: Option<String> = None;
         let mut value_bool: Option<bool> = None;
 
-        match field.field_type.as_str() {
-            "text" | "textarea" | "rich_text" | "single_select" | "ai_summary" => {
+        match field_type(&field.field_type).and_then(FieldType::index_kind) {
+            Some(IndexKind::Text) => {
                 value_text = value.as_str().map(str::to_string);
             }
-            "date" | "datetime" => {
+            Some(IndexKind::Datetime) => {
                 value_datetime = value.as_str().map(str::to_string);
                 value_text = value_datetime.clone();
             }
-            "boolean" => {
+            Some(IndexKind::Bool) => {
                 value_bool = value.as_bool();
             }
-            "amount" | "number" => {
+            Some(IndexKind::Decimal) => {
                 value_decimal = value.get("decimal").and_then(Value::as_str).map(str::to_string);
                 value_text = value_decimal.clone();
             }
-            "integer" => {
+            Some(IndexKind::Integer) => {
                 value_decimal = value.get("value").and_then(Value::as_i64).map(|item| item.to_string());
                 value_text = value_decimal.clone();
             }
-            _ => {}
+            None => {}
         }
 
         if value_text.is_none() && value_decimal.is_none() && value_datetime.is_none() && value_bool.is_none() {

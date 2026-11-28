@@ -4,12 +4,13 @@
 
 use std::str::FromStr;
 
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde_json::{Map, Value, json};
 use sv_rules::{Bound, Operand, RuleKind};
 
-use super::{CelType, DefError, FieldType, ORDERED_RULES, StorageKind, TypeError, TypeSettings};
+use super::{CelType, DefError, FieldType, IndexKind, ORDERED_RULES, StorageKind, TypeError, TypeSettings};
 use crate::forms::{
+    calculation::rounded_decimal_string,
     decimal::normalize_amount_decimal,
     schema::{AmountFieldConfig, FormField},
 };
@@ -39,9 +40,20 @@ fn stored_decimal(value: &Value) -> Option<Decimal> {
         .and_then(|decimal| Decimal::from_str(decimal).ok())
 }
 
+/// A decimal result as the stored integer; a fraction or an out-of-range value is refused.
+fn whole_number(field: &FormField, value: Decimal, what: &str) -> Result<Value, String> {
+    if value.fract() != Decimal::ZERO {
+        return Err(format!("field '{}' {what} must be an integer", field.key));
+    }
+    let whole = value
+        .to_i64()
+        .ok_or_else(|| format!("field '{}' {what} is outside integer range", field.key))?;
+    Ok(json!(whole))
+}
+
 /// An integer type with an optional fixed range (`rating` 1..5, `progress` 0..100).
 macro_rules! integer_type {
-    ($ty:ident, $name:literal, $range:expr) => {
+    ($ty:ident, $name:literal, $range:expr, $index:expr) => {
         pub struct $ty;
 
         impl FieldType for $ty {
@@ -50,6 +62,12 @@ macro_rules! integer_type {
             }
             fn storage(&self) -> StorageKind {
                 StorageKind::Number
+            }
+            fn index_kind(&self) -> Option<IndexKind> {
+                $index
+            }
+            fn numeric(&self) -> bool {
+                true
             }
             fn cel_type(&self) -> Option<CelType> {
                 Some(CelType::Int)
@@ -71,6 +89,17 @@ macro_rules! integer_type {
             fn operand(&self, _field: &FormField, value: &Value) -> Option<Operand> {
                 stored_integer(value).map(Operand::Int)
             }
+            fn formula_output(
+                &self,
+                field: &FormField,
+                _formula: &Map<String, Value>,
+                value: Decimal,
+            ) -> Result<Value, String> {
+                whole_number(field, value, "formula result")
+            }
+            fn aggregate_output(&self, field: &FormField, value: Decimal) -> Result<Value, String> {
+                whole_number(field, value, "child aggregate result")
+            }
             fn cel_value(&self, _field: &FormField, value: &Value) -> Option<Value> {
                 stored_integer(value).map(Value::from)
             }
@@ -78,12 +107,18 @@ macro_rules! integer_type {
     };
 }
 
-integer_type!(Integer, "integer", None);
-integer_type!(Rating, "rating", Some((1, 5)));
-integer_type!(Progress, "progress", Some((0, 100)));
+integer_type!(Integer, "integer", None, Some(IndexKind::Integer));
+integer_type!(Rating, "rating", Some((1, 5)), None);
+integer_type!(Progress, "progress", Some((0, 100)), None);
 
 fn decimal_cel(value: &Value) -> Option<Value> {
     stored_decimal(value).map(|decimal| Value::String(decimal.normalize().to_string()))
+}
+
+/// A `number` or `formula` result: the decimal text at the formula's scale (default and cap 8).
+pub(super) fn number_formula_output(formula: &Map<String, Value>, value: Decimal) -> Value {
+    let scale = formula.get("scale").and_then(Value::as_u64).unwrap_or(8).min(8) as u32;
+    json!(rounded_decimal_string(value, scale, "half_up"))
 }
 
 /// `number`: an exact decimal.
@@ -92,6 +127,20 @@ pub struct Number;
 impl FieldType for Number {
     fn name(&self) -> &'static str {
         "number"
+    }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Decimal)
+    }
+    fn numeric(&self) -> bool {
+        true
+    }
+    fn formula_output(
+        &self,
+        _field: &FormField,
+        formula: &Map<String, Value>,
+        value: Decimal,
+    ) -> Result<Value, String> {
+        Ok(number_formula_output(formula, value))
     }
     fn storage(&self) -> StorageKind {
         StorageKind::Number
@@ -136,6 +185,28 @@ pub struct Amount;
 impl FieldType for Amount {
     fn name(&self) -> &'static str {
         "amount"
+    }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Decimal)
+    }
+    fn numeric(&self) -> bool {
+        true
+    }
+    fn formula_output(
+        &self,
+        field: &FormField,
+        _formula: &Map<String, Value>,
+        value: Decimal,
+    ) -> Result<Value, String> {
+        let config = field
+            .amount
+            .as_ref()
+            .ok_or_else(|| format!("field '{}' amount config is missing", field.key))?;
+        let decimal = rounded_decimal_string(value, config.scale, &config.rounding);
+        Ok(json!({
+            "decimal": decimal,
+            "currency": config.currency
+        }))
     }
     fn storage(&self) -> StorageKind {
         StorageKind::Number

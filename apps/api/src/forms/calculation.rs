@@ -2,11 +2,14 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use rust_decimal::{Decimal, RoundingStrategy};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
-use super::schema::{FormField, parse_fields};
+use super::{
+    schema::{FormField, parse_fields},
+    types::field_type,
+};
 
 /// Builds the value map formula evaluation runs against.
 ///
@@ -206,35 +209,11 @@ fn formula_result_to_field_value(
     formula: &Map<String, Value>,
     value: Decimal,
 ) -> Result<Value, String> {
-    match field.field_type.as_str() {
-        "amount" => {
-            let config = field
-                .amount
-                .as_ref()
-                .ok_or_else(|| format!("field '{}' amount config is missing", field.key))?;
-            let decimal = rounded_decimal_string(value, config.scale, &config.rounding);
-            Ok(json!({
-                "decimal": decimal,
-                "currency": config.currency
-            }))
-        }
-        "number" | "formula" => {
-            let scale = formula.get("scale").and_then(Value::as_u64).unwrap_or(8).min(8) as u32;
-            Ok(json!(rounded_decimal_string(value, scale, "half_up")))
-        }
-        "integer" => {
-            if value.fract() != Decimal::ZERO {
-                return Err(format!("field '{}' formula result must be an integer", field.key));
-            }
-            Ok(json!(value.to_i64().ok_or_else(|| {
-                format!("field '{}' formula result is outside integer range", field.key)
-            })?))
-        }
-        _ => Ok(json!(value.normalize().to_string())),
-    }
+    let ty = field_type(&field.field_type).ok_or_else(|| format!("field '{}' has an unknown type", field.key))?;
+    ty.formula_output(field, formula, value)
 }
 
-fn rounded_decimal_string(value: Decimal, scale: u32, rounding: &str) -> String {
+pub(crate) fn rounded_decimal_string(value: Decimal, scale: u32, rounding: &str) -> String {
     let rounded = value.round_dp_with_strategy(scale, rounding_strategy(rounding));
     format!("{:.*}", scale as usize, rounded)
 }
@@ -245,16 +224,6 @@ fn rounding_strategy(rounding: &str) -> RoundingStrategy {
         "down" => RoundingStrategy::ToZero,
         "up" => RoundingStrategy::AwayFromZero,
         _ => RoundingStrategy::MidpointAwayFromZero,
-    }
-}
-
-trait DecimalToI64 {
-    fn to_i64(self) -> Option<i64>;
-}
-
-impl DecimalToI64 for Decimal {
-    fn to_i64(self) -> Option<i64> {
-        self.to_string().parse::<i64>().ok()
     }
 }
 

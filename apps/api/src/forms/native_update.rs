@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     error::ApiError,
     forms::{
-        rules::SchemaScope,
+        rules::{SchemaScope, ensure_title_template},
         schema::{ensure_schema_field_ids, ensure_valid_schema},
     },
     routes::form::{FormResponse, find_form_with_conn, insert_form_event_with_idempotency, insert_schema_version},
@@ -49,6 +49,7 @@ pub async fn update_form_schema_in_transaction(
                     project_id: current.project_id,
                 }),
             )?;
+            ensure_title_template(&current.title_template, &schema)?;
             Some(schema)
         }
         None => None,

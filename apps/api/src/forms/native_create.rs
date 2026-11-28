@@ -17,7 +17,7 @@ use crate::{
         permissions::{denied_read_field_keys, ensure_field_write_policy_allows},
         projections::refresh_record_projection,
         rules::{
-            SchemaScope, apply_defaults, ensure_read_only_untouched,
+            SchemaScope, apply_defaults, ensure_read_only_untouched, ensure_title_template,
             external::{RuleCaller, Writer},
         },
         schema::{ensure_schema_field_ids, ensure_valid_schema, normalize_key},
@@ -100,6 +100,7 @@ pub async fn create_form_in_transaction(
             project_id: req.project_id,
         }),
     )?;
+    ensure_title_template(req.title_template.as_deref().unwrap_or("{id}"), &schema)?;
     let detail_layout = ensure_json_object(req.detail_layout, "detail_layout")?;
     let form_id = req.form_id.unwrap_or_else(Uuid::new_v4);
     let source = ensure_json_object(req.source, "source")?;

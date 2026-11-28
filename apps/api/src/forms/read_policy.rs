@@ -275,7 +275,7 @@ pub fn title_display_value(value: &Value) -> String {
     }
 }
 
-fn is_placeholder_key(key: &str) -> bool {
+pub(crate) fn is_placeholder_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 64
         && key

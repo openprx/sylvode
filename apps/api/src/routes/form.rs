@@ -55,7 +55,7 @@ use crate::{
             CreateExportJobRequest, ExportColumnResponse, ExportRecordRowResponse, ExportRecordsPolicyResponse,
             ExportRecordsQuery, ExportRecordsResponse, build_records_csv, create_export_job_input,
             export_columns_from_config, export_display_value, export_records_format, export_records_include_archived,
-            export_records_limit, export_records_query_from_job, export_records_scope, is_numeric_field_type,
+            export_records_limit, export_records_query_from_job, export_records_scope,
         },
         record_import::{
             CreateImportJobRequest, ImportMappingTemplateConfig, ImportRecordInput, ImportRecordPreviewRow,
@@ -76,7 +76,7 @@ use crate::{
         },
         rules::{
             CarriedError, RulePolicy, SCHEMA_VERSION, SchemaScope, apply_defaults, carried_summary,
-            ensure_read_only_untouched,
+            ensure_read_only_untouched, ensure_title_template,
             external::{RuleCaller, Writer},
         },
         schema::{FormField, ensure_schema_field_ids, ensure_valid_schema, normalize_key, parse_fields},
@@ -90,6 +90,7 @@ use crate::{
             signature_audit_source_for_reader, signature_lifecycle_summary, signature_workflow_verification_summary,
             verify_signature_audit_source, with_stored_signature_media,
         },
+        types::{FieldType, Outlet, OutletRule, QueryKind, field_type},
         validation::{caller, validate_create_report, validate_recalculated, validate_update, write_context},
     },
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
@@ -849,6 +850,12 @@ pub async fn update_form(
         version_bump = true;
         new_schema = Some(schema);
     }
+    if new_title.is_some() || new_schema.is_some() {
+        ensure_title_template(
+            new_title.as_deref().unwrap_or(&form.title_template),
+            new_schema.as_ref().unwrap_or(&form.schema),
+        )?;
+    }
     if let Some(detail_layout) = req.detail_layout {
         changed_fields.push("detail_layout");
         version_bump = true;
@@ -1581,7 +1588,7 @@ async fn export_records_for_form(
         .map(|field| ExportColumnResponse {
             key: field.key.clone(),
             label: field.label.clone(),
-            numeric: is_numeric_field_type(&field.field_type),
+            numeric: field_type(&field.field_type).is_some_and(FieldType::numeric),
         })
         .collect::<Vec<_>>();
 
@@ -3028,7 +3035,7 @@ pub async fn create_form_attachment(
         .into_iter()
         .find(|field| field.key == field_key)
         .ok_or_else(|| ApiError::BadRequest("field_key does not exist in form schema".to_string()))?;
-    if !matches!(field.field_type.as_str(), "attachment" | "image") {
+    if !field_type(&field.field_type).is_some_and(FieldType::holds_files) {
         return Err(ApiError::BadRequest(
             "field_key must reference an attachment or image field".to_string(),
         ));
@@ -3322,7 +3329,9 @@ pub async fn aggregate_form_records(
         .into_iter()
         .find(|field| field.key == field_key)
         .ok_or_else(|| ApiError::BadRequest("field_key does not exist in form schema".to_string()))?;
-    if !matches!(field.field_type.as_str(), "amount" | "number" | "integer") {
+    if !field_type(&field.field_type)
+        .is_some_and(|ty| ty.outlet(Outlet::Group) != OutletRule::Reject && ty.query_kind() == Some(QueryKind::Decimal))
+    {
         return Err(ApiError::BadRequest(
             "aggregate field must be amount, number, or integer".to_string(),
         ));
@@ -5231,16 +5240,10 @@ async fn child_aggregate_decimal(
 }
 
 fn child_aggregate_field_value(field: &FormField, value: Decimal) -> Result<Value, ApiError> {
-    match field.field_type.as_str() {
-        "integer" => {
-            let raw = value.normalize().to_string();
-            let parsed = raw
-                .parse::<i64>()
-                .map_err(|_| ApiError::BadRequest("child aggregate result must be integer".to_string()))?;
-            Ok(json!(parsed))
-        }
-        _ => Ok(json!(value.normalize().to_string())),
-    }
+    field_type(&field.field_type)
+        .ok_or(ApiError::Internal)?
+        .aggregate_output(field, value)
+        .map_err(ApiError::BadRequest)
 }
 
 #[derive(Debug, FromQueryResult)]

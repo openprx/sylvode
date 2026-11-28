@@ -7,9 +7,9 @@
 //! read-only, the rule stages) is the rule pipeline in [`super::rules`], which never matches on a
 //! type name.
 //!
-//! The remaining type-name matches outside this module (projections, export, import cell parsing,
-//! calculation, the Flow bridge, plugin field filters) are listed in the batch report and move here
-//! in P-next.
+//! Index projection, query kind, import cell parsing, numeric export, formula and aggregate result
+//! shape, file attachments, Flow conversion and the portable package are descriptor methods too:
+//! no code outside this module branches on a type name to decide how a type behaves.
 
 mod choice;
 mod numeric;
@@ -17,6 +17,7 @@ mod reference;
 mod temporal;
 mod text;
 
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sv_rules::{Bound, Operand, RuleKind};
@@ -46,6 +47,30 @@ pub enum CelType {
     Bool,
     Timestamp,
     ListString,
+}
+
+/// How a stored value is projected into the record field index (`form_record_field_index`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexKind {
+    /// The value is a string kept in `value_text`.
+    Text,
+    /// The value is an ISO date or date-time string kept in `value_datetime` (and `value_text`).
+    Datetime,
+    /// The value is a boolean kept in `value_bool`.
+    Bool,
+    /// The value is `{"decimal": "<text>"}` kept in `value_decimal` (and `value_text`).
+    Decimal,
+    /// The value is `{"value": <i64>}` kept in `value_decimal` (and `value_text`).
+    Integer,
+}
+
+/// The comparison family a filter on an indexed field uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryKind {
+    Text,
+    Decimal,
+    Bool,
+    Datetime,
 }
 
 /// Every place a field value can flow to.
@@ -271,6 +296,56 @@ pub trait FieldType: Send + Sync + 'static {
     fn outlet(&self, outlet: Outlet) -> OutletRule {
         let _ = outlet;
         OutletRule::Value
+    }
+    /// How the value is projected into the field index; `None` = not indexed (not filterable).
+    fn index_kind(&self) -> Option<IndexKind> {
+        None
+    }
+    /// The comparison family of a filter on this type; `None` = not queryable. Derived from
+    /// [`FieldType::index_kind`], so a type is queryable exactly when it is indexed.
+    fn query_kind(&self) -> Option<QueryKind> {
+        self.index_kind().map(|kind| match kind {
+            IndexKind::Text => QueryKind::Text,
+            IndexKind::Datetime => QueryKind::Datetime,
+            IndexKind::Bool => QueryKind::Bool,
+            IndexKind::Decimal | IndexKind::Integer => QueryKind::Decimal,
+        })
+    }
+    /// The value of one trimmed, non-empty CSV import cell.
+    fn import_cell(&self, trimmed: &str) -> Value {
+        Value::String(trimmed.to_string())
+    }
+    /// Whether the value is a number (an export cell that is a plain number is written as is).
+    fn numeric(&self) -> bool {
+        false
+    }
+    /// The stored value a formula result becomes; `formula` is the field's `formula` object.
+    fn formula_output(&self, field: &FormField, formula: &Map<String, Value>, value: Decimal) -> Result<Value, String> {
+        let _ = (field, formula);
+        Ok(json!(value.normalize().to_string()))
+    }
+    /// The stored value a child aggregate result becomes.
+    fn aggregate_output(&self, field: &FormField, value: Decimal) -> Result<Value, String> {
+        let _ = field;
+        Ok(json!(value.normalize().to_string()))
+    }
+    /// Whether the value is a file claim served by the attachment routes (`attachment`, `image`).
+    fn holds_files(&self) -> bool {
+        false
+    }
+    /// Whether the field is a target of a Flow conversion mapping (the server writes an
+    /// `autonumber`; a `child_table` is row-based), and so takes part in the mapping warnings.
+    fn conversion_target(&self) -> bool {
+        true
+    }
+    /// Whether the value lives outside `form_records.values` (a side store) and is lifted out of
+    /// the submitted values before the rule pipeline runs. No type is side-stored yet.
+    fn side_stored(&self) -> bool {
+        false
+    }
+    /// Whether a form with this field can be written into a portable graph package.
+    fn portable(&self) -> bool {
+        true
     }
     /// Whether `mask` may be declared on this type (text-like types only).
     fn maskable(&self) -> bool {

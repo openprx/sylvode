@@ -6,7 +6,7 @@
 use serde_json::{Map, Value};
 use sv_rules::{Operand, RuleKind};
 
-use super::{CelType, DefError, FieldType, StorageKind, TypeError, TypeSettings, string_list};
+use super::{CelType, DefError, FieldType, IndexKind, StorageKind, TypeError, TypeSettings, string_list};
 use crate::forms::schema::FormField;
 
 fn parse_options(raw: &Map<String, Value>) -> TypeSettings {
@@ -47,6 +47,9 @@ impl FieldType for SingleSelect {
     fn name(&self) -> &'static str {
         "single_select"
     }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Text)
+    }
     fn storage(&self) -> StorageKind {
         StorageKind::Text
     }
@@ -78,6 +81,16 @@ pub struct MultiSelect;
 impl FieldType for MultiSelect {
     fn name(&self) -> &'static str {
         "multi_select"
+    }
+    fn import_cell(&self, trimmed: &str) -> Value {
+        Value::Array(
+            trimmed
+                .split([';', '|'])
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| Value::String(value.to_string()))
+                .collect(),
+        )
     }
     fn storage(&self) -> StorageKind {
         StorageKind::Json
@@ -124,6 +137,15 @@ pub struct Boolean;
 impl FieldType for Boolean {
     fn name(&self) -> &'static str {
         "boolean"
+    }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Bool)
+    }
+    fn import_cell(&self, trimmed: &str) -> Value {
+        Value::Bool(matches!(
+            trimmed.to_ascii_lowercase().as_str(),
+            "true" | "1" | "yes" | "y"
+        ))
     }
     fn storage(&self) -> StorageKind {
         StorageKind::Bool

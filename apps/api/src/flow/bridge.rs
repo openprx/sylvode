@@ -966,6 +966,28 @@ async fn form_schema<C: ConnectionTrait>(
     .map(|row| (row.project_id, row.schema_version, row.schema)))
 }
 
+/// Refuses a mapping that names a field whose type does not accept a Flow conversion value.
+fn ensure_mapping_outlets(schema: &Value, mapping: &Value) -> Result<(), ApiError> {
+    let Ok(fields) = crate::forms::schema::parse_fields(schema) else {
+        return Ok(());
+    };
+    let Some(values) = mapping.get("values").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    let refused = fields.iter().any(|field| {
+        values.contains_key(&field.key)
+            && crate::forms::types::field_outlet(field, crate::forms::types::Outlet::FlowConversion)
+                == crate::forms::types::OutletRule::Reject
+    });
+    if refused {
+        return Err(ApiError::bad_request_coded(
+            crate::forms::rules::OUTLET_REJECTED,
+            "the mapping names a field that cannot receive a converted value",
+        ));
+    }
+    Ok(())
+}
+
 /// Warnings for a record conversion's `mapping.values` against the target form schema, as stable
 /// `<code>:<field_key>` strings: `required_target_value_missing` (the commit will be refused by
 /// Forms validation), `target_value_missing` (the field is left empty: Forms fields have no
@@ -978,7 +1000,8 @@ fn conversion_warnings(schema: &Value, mapping: &Value) -> Vec<String> {
     let values = mapping.get("values").and_then(Value::as_object);
     let mut warnings = Vec::new();
     for field in &fields {
-        if matches!(field.field_type.as_str(), "autonumber" | "child_table")
+        if !crate::forms::types::field_type(&field.field_type)
+            .is_none_or(crate::forms::types::FieldType::conversion_target)
             || !crate::forms::values::is_missing(values.and_then(|values| values.get(&field.key)))
         {
             continue;
@@ -1090,6 +1113,7 @@ pub async fn preview_conversion(
                 let (project_id, schema_version, schema) = form_schema(&state.db, source.workspace_id, form_id)
                     .await?
                     .ok_or_else(|| ApiError::not_found("bridge target not found".to_string()))?;
+                ensure_mapping_outlets(&schema, &input.mapping)?;
                 let warnings = conversion_warnings(&schema, &input.mapping);
                 (project_id, Some(form_id), schema_version, permission.state, warnings)
             }
@@ -1776,6 +1800,9 @@ async fn finish_conversion(
         (None, None)
     };
 
+    if let Some(schema) = schema.as_ref() {
+        ensure_mapping_outlets(schema, &preview.mapping)?;
+    }
     let warnings = schema
         .as_ref()
         .map(|schema| conversion_warnings(schema, &preview.mapping))
@@ -2924,6 +2951,7 @@ pub async fn preview_scope_conversion(
             let (project, version, schema) = form_schema(&tx, destination, form)
                 .await?
                 .ok_or_else(|| ApiError::not_found("conversion target not found"))?;
+            ensure_mapping_outlets(&schema, &input.mapping)?;
             (
                 project,
                 Some(form),
