@@ -18,7 +18,7 @@ const signatureTwo = 'data:image/png;base64,c2lnbmF0dXJlLXR3bw==';
 
 function usage() {
 	console.log(`Usage:
-  SYLVODE_FRONTEND_URL=https://openpr.example \\
+  SYLVODE_FRONTEND_URL=https://sylvode.example \\
   SYLVODE_DEMO_EMAIL=admin@example.com \\
   SYLVODE_DEMO_PASSWORD=... \\
   scripts/smoke-universal-forms-production-signature-lifecycle.mjs

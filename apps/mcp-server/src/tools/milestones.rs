@@ -6,7 +6,7 @@
 //! token limited to some projects and for a runner bot. A refusal reaches the caller as the
 //! tool's error.
 
-use crate::client::{ListMilestonesQuery, OpenPrClient};
+use crate::client::{ListMilestonesQuery, SylvodeClient};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -69,7 +69,7 @@ struct ListMilestonesInput {
     per_page: Option<u64>,
 }
 
-pub async fn list_milestones(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_milestones(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListMilestonesInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -119,7 +119,7 @@ struct MilestoneIdInput {
     milestone_id: String,
 }
 
-pub async fn get_milestone(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_milestone(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: MilestoneIdInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -168,7 +168,7 @@ struct CreateMilestoneInput {
     target_date: Option<String>,
 }
 
-pub async fn create_milestone(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_milestone(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateMilestoneInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -232,7 +232,7 @@ struct UpdateMilestoneInput {
     target_date: Option<String>,
 }
 
-pub async fn update_milestone(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn update_milestone(client: &SylvodeClient, args: Value) -> CallToolResult {
     let target_date_given = args.get("target_date").is_some();
     let input: UpdateMilestoneInput = match serde_json::from_value(args) {
         Ok(i) => i,
@@ -279,7 +279,7 @@ and an update event); the items themselves are kept. The API accepts this from a
     }
 }
 
-pub async fn handle_delete_milestone(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn handle_delete_milestone(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: MilestoneIdInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -299,7 +299,7 @@ mod tests {
 
     async fn run<F, Fut>(call: F, args: Value) -> (Api, crate::protocol::CallToolResult)
     where
-        F: FnOnce(crate::client::OpenPrClient, Value) -> Fut,
+        F: FnOnce(crate::client::SylvodeClient, Value) -> Fut,
         Fut: std::future::Future<Output = crate::protocol::CallToolResult>,
     {
         let api = Api::spawn(Policy::Permissive).await.expect("stand-in api");

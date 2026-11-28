@@ -67,7 +67,7 @@ const connectionJson = {
 	project_id: 'p1',
 	version: 3,
 	enabled: true,
-	bot: { id: 'b1', name: 'Build bot', token_prefix: 'opr_1a2b', token_active: true },
+	bot: { id: 'b1', name: 'Build bot', token_prefix: 'svb_1a2b', token_active: true },
 	runner: {
 		url: 'https://runner.example.net:9090',
 		webhook_id: 'h1',
@@ -89,7 +89,7 @@ const connectionJson = {
 		domain_overrides: { code_review: 'advisor' }
 	}
 };
-const SECRET = 'opr_' + 'ab'.repeat(32);
+const SECRET = 'svb_' + 'ab'.repeat(32);
 const BLOCK_TEXT = `[[ai_task_callback.bots]]\ntoken = "${SECRET}"\n`;
 
 // --- validation mirrors the server ------------------------------------------------------------

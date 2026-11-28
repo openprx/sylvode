@@ -1,4 +1,4 @@
-//! The serde layer, and the validation that turns it into a usable [`OpenPrConfig`].
+//! The serde layer, and the validation that turns it into a usable [`SylvodeConfig`].
 //!
 //! Everything here is optional at the deserialization level even when it is mandatory in
 //! practice. serde stops at the first missing field, which would make an operator restart the
@@ -8,7 +8,7 @@
 //! Validation checks the *shape* of every value that is present and refuses the file if any of
 //! them is unusable. It does not check that `database.url` or `auth.jwt_secret` are present at
 //! all: one file serves three binaries and the MCP server needs neither, so presence is checked
-//! by the binary that needs the value, through the runtime accessors on [`OpenPrConfig`].
+//! by the binary that needs the value, through the runtime accessors on [`SylvodeConfig`].
 //!
 //! None of these types derive `Debug`: they hold credential material as plain `String`, and only
 //! the validated types wrap it in [`Secret`].
@@ -40,7 +40,7 @@ use super::{
     DEFAULT_STORAGE_DIR, DatabaseConfig, FlowConfig, IpCidr, LogFormat, LogOutput, LoggingConfig,
     MAX_CHANGE_HINT_STREAMS_CEILING, MAX_FLOW_BODY_ASSET_BYTES, MAX_FLOW_CONVERSION_REAP_INTERVAL_SECS,
     MAX_FLOW_SETUP_CPU_BUDGET_MS, MIN_FLOW_SETUP_CPU_BUDGET_MS, MIN_JWT_SECRET_LEN, McpConfig, McpToolMode,
-    McpTransport, OAuthConfig, OpenPrConfig, OutboundConfig, S3Config, ServerConfig, StorageBackend, StorageConfig,
+    McpTransport, OAuthConfig, OutboundConfig, S3Config, ServerConfig, StorageBackend, StorageConfig, SylvodeConfig,
     TrustedProxy,
 };
 
@@ -267,7 +267,7 @@ impl Issues {
 }
 
 impl RawConfig {
-    pub(super) fn validate(self, origin: &Path) -> Result<OpenPrConfig, ConfigError> {
+    pub(super) fn validate(self, origin: &Path) -> Result<SylvodeConfig, ConfigError> {
         let mut issues = Issues::new();
 
         let server = self.server.validate(&mut issues);
@@ -300,7 +300,7 @@ impl RawConfig {
             });
         };
 
-        Ok(OpenPrConfig {
+        Ok(SylvodeConfig {
             origin: origin.to_path_buf(),
             server,
             database,
@@ -358,7 +358,7 @@ impl RawDatabase {
     /// Checks the shape of whatever is present.
     ///
     /// A missing `url` is not an issue here: only a binary that opens a connection can say
-    /// whether it is missing, and it says so through `OpenPrConfig::database_runtime`.
+    /// whether it is missing, and it says so through `SylvodeConfig::database_runtime`.
     fn validate(self, issues: &mut Issues) -> DatabaseConfig {
         let url = match self.url {
             None => None,
@@ -428,7 +428,7 @@ impl RawAuth {
     /// Checks the shape of whatever is present.
     ///
     /// A missing `jwt_secret` is not an issue here, for the reason given on
-    /// [`RawDatabase::validate`]; `OpenPrConfig::auth_runtime` reports it instead.
+    /// [`RawDatabase::validate`]; `SylvodeConfig::auth_runtime` reports it instead.
     fn validate(self, issues: &mut Issues) -> AuthConfig {
         let jwt_secret = match self.jwt_secret {
             None => None,
@@ -975,10 +975,13 @@ impl RawMcp {
         let bot_token = self.bot_token.and_then(|token| {
             issues.record(if is_placeholder(&token) {
                 Err("mcp.bot_token must be a concrete bot token".to_string())
-            } else if token.trim().starts_with("opr_") {
+            } else if token.trim().starts_with(crate::BOT_TOKEN_PREFIX) {
                 Ok(Secret::new(token.trim()))
             } else {
-                Err("mcp.bot_token must use the opr_ token prefix".to_string())
+                Err(format!(
+                    "mcp.bot_token must use the {} token prefix",
+                    crate::BOT_TOKEN_PREFIX
+                ))
             })
         });
         let workspace_id = self

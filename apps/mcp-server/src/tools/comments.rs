@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::json;
@@ -42,7 +42,7 @@ struct ListCommentsInput {
     per_page: Option<u32>,
 }
 
-pub async fn list_comments(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn list_comments(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: ListCommentsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -109,7 +109,7 @@ struct CreateCommentInput {
     mentions: Option<Vec<String>>,
 }
 
-pub async fn create_comment(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_comment(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateCommentInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -181,7 +181,7 @@ struct DeleteCommentInput {
     comment_id: String,
 }
 
-pub async fn handle_delete_comment(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn handle_delete_comment(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: DeleteCommentInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

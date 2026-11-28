@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ pub fn list_project_types_tool() -> ToolDefinition {
     }
 }
 
-pub async fn list_project_types(client: &OpenPrClient, _args: Value) -> CallToolResult {
+pub async fn list_project_types(client: &SylvodeClient, _args: Value) -> CallToolResult {
     match client.list_project_types().await {
         Ok(value) => CallToolResult::success(serde_json::to_string_pretty(&value).unwrap_or_default()),
         Err(err) => CallToolResult::error(err),
@@ -45,7 +45,7 @@ struct GetProjectTypeInput {
     key: String,
 }
 
-pub async fn get_project_type(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_project_type(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: GetProjectTypeInput = match serde_json::from_value(args) {
         Ok(value) => value,
         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -81,7 +81,7 @@ pub async fn get_project_type(client: &OpenPrClient, args: Value) -> CallToolRes
 //     project_id: String,
 // }
 //
-// pub async fn list_project_resources(client: &OpenPrClient, args: Value) -> CallToolResult {
+// pub async fn list_project_resources(client: &SylvodeClient, args: Value) -> CallToolResult {
 //     let input: ProjectResourceProjectInput = match serde_json::from_value(args) {
 //         Ok(value) => value,
 //         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -141,7 +141,7 @@ pub async fn get_project_type(client: &OpenPrClient, args: Value) -> CallToolRes
 //     sync_status: Option<String>,
 // }
 //
-// pub async fn create_project_resource(client: &OpenPrClient, args: Value) -> CallToolResult {
+// pub async fn create_project_resource(client: &SylvodeClient, args: Value) -> CallToolResult {
 //     let input: CreateProjectResourceInput = match serde_json::from_value(args) {
 //         Ok(value) => value,
 //         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -192,7 +192,7 @@ pub async fn get_project_type(client: &OpenPrClient, args: Value) -> CallToolRes
 //     sync_status: Option<String>,
 // }
 //
-// pub async fn update_project_resource(client: &OpenPrClient, args: Value) -> CallToolResult {
+// pub async fn update_project_resource(client: &SylvodeClient, args: Value) -> CallToolResult {
 //     let input: UpdateProjectResourceInput = match serde_json::from_value(args) {
 //         Ok(value) => value,
 //         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -245,7 +245,7 @@ pub async fn get_project_type(client: &OpenPrClient, args: Value) -> CallToolRes
 //     resource_id: String,
 // }
 //
-// pub async fn delete_project_resource(client: &OpenPrClient, args: Value) -> CallToolResult {
+// pub async fn delete_project_resource(client: &SylvodeClient, args: Value) -> CallToolResult {
 //     let input: DeleteProjectResourceInput = match serde_json::from_value(args) {
 //         Ok(value) => value,
 //         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),

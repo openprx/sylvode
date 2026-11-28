@@ -41,7 +41,7 @@ def contribution(cid, kind, slot, label, view, route, form_key):
 
 def base_manifest(key, name, entry, form_key):
     return {
-        "schema_version": "openpr.plugin.v3",
+        "schema_version": "sylvode.plugin.v3",
         "key": key,
         "name": name,
         "version": "1.0.0",
@@ -92,7 +92,7 @@ def build(output, form_key):
     manifest = base_manifest("order_board_amount", "Order board with amount", entry, form_key)
     manifest["profile"] = "wasm"
     manifest["wasm"] = {
-        "abi": "openpr.plugin.v1",
+        "abi": "sylvode.plugin.v1",
         "path": "plugin.wasm",
         "size": len(wasm),
         "sha256": digest(wasm),

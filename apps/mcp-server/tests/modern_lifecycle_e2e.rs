@@ -15,7 +15,7 @@ use tokio::process::{Child, Command};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const TOKEN: &str = "opr_lifecycle_bot_token";
+const TOKEN: &str = "svb_lifecycle_bot_token";
 const META: &str = "io.modelcontextprotocol/protocolVersion";
 
 fn modern(id: i64, method: &str, params: Value) -> Value {

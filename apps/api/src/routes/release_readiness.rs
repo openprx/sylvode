@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use crate::{error::ApiError, middleware::bot_auth::BotAuthContext, response::ApiResponse};
 
-const RELEASE_READINESS_SCHEMA_VERSION: &str = "openpr.project.release_readiness.v1";
-const RELEASE_READINESS_SCHEMA_PATH: &str = "scripts/schemas/openpr-project-release-readiness.schema.json";
+const RELEASE_READINESS_SCHEMA_VERSION: &str = "sylvode.project.release_readiness.v1";
+const RELEASE_READINESS_SCHEMA_PATH: &str = "scripts/schemas/sylvode-project-release-readiness.schema.json";
 
 #[derive(Debug, FromQueryResult)]
 struct ProjectWorkspaceRow {
@@ -386,10 +386,10 @@ mod tests {
 
     #[test]
     fn release_readiness_schema_constants_are_versioned() {
-        assert_eq!(RELEASE_READINESS_SCHEMA_VERSION, "openpr.project.release_readiness.v1");
+        assert_eq!(RELEASE_READINESS_SCHEMA_VERSION, "sylvode.project.release_readiness.v1");
         assert_eq!(
             RELEASE_READINESS_SCHEMA_PATH,
-            "scripts/schemas/openpr-project-release-readiness.schema.json"
+            "scripts/schemas/sylvode-project-release-readiness.schema.json"
         );
     }
 

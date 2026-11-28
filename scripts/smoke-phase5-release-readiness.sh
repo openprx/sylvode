@@ -15,7 +15,7 @@ SMOKE_JWT_SECRET="sylvode-phase5-smoke-secret"
 OWNER_ID="11111111-1111-4111-8111-111111111111"
 WORKSPACE_ID="22222222-2222-4222-8222-222222222222"
 BOT_ID="33333333-3333-4333-8333-333333333333"
-BOT_TOKEN="opr_phase5_workspace_$$_$(date +%s)"
+BOT_TOKEN="svb_phase5_workspace_$$_$(date +%s)"
 
 api_pid=""
 
@@ -158,7 +158,7 @@ const jwtSecret = process.env.SMOKE_JWT_SECRET;
 const botToken = process.env.BOT_TOKEN;
 const mcpBin = process.env.MCP_BIN;
 const mcpConfig = process.env.MCP_CONFIG;
-const releaseSchemaPath = 'scripts/schemas/openpr-project-release-readiness.schema.json';
+const releaseSchemaPath = 'scripts/schemas/sylvode-project-release-readiness.schema.json';
 const releaseSchema = JSON.parse(fs.readFileSync(`${rootDir}/${releaseSchemaPath}`, 'utf8'));
 
 function b64url(value) {
@@ -266,7 +266,7 @@ async function main() {
   assert(toolNames.includes('release.readiness.get'), 'project-aware tools/list should include release.readiness.get');
 
   const mcpReady = mcpTool('release.readiness.get', { project_id: project.id });
-  assert(mcpReady.data?.schema_version === 'openpr.project.release_readiness.v1', 'MCP release.readiness.get should expose schema version');
+  assert(mcpReady.data?.schema_version === 'sylvode.project.release_readiness.v1', 'MCP release.readiness.get should expose schema version');
   assert(mcpReady.data?.status === 'ready', 'MCP release.readiness.get should return ready status');
   assert(
     mcpReady.data?.next_actions?.some((action) => action.key === 'review_release_evidence'),
@@ -274,7 +274,7 @@ async function main() {
   );
 
   const resource = mcpRequest('resources/read', { uri: `sylvode://projects/${project.id}/release-readiness` });
-  assert(JSON.stringify(resource).includes('openpr.project.release_readiness.v1'), 'release readiness resource should expose schema version');
+  assert(JSON.stringify(resource).includes('sylvode.project.release_readiness.v1'), 'release readiness resource should expose schema version');
   assert(JSON.stringify(resource).includes('governance_audit_events'), 'release readiness resource should expose audit evidence counts');
 
   const pendingTask = spawnSync('psql', [process.env.SMOKE_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-q'], {

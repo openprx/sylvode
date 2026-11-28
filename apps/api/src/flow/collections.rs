@@ -41,7 +41,7 @@ const DOCUMENT_FORMAT_VERSION: &str = "loro-1";
 const LABEL_MAX_CHARS: usize = 500;
 const MAX_REBASE_ATTEMPTS: u32 = 3;
 const QUERY_CURSOR_VERSION: u8 = 1;
-const QUERY_CURSOR_AAD: &[u8] = b"openpr.flow.collections.query.cursor.v1";
+const QUERY_CURSOR_AAD: &[u8] = b"sylvode.flow.collections.query.cursor.v1";
 const QUERY_SCAN_ROWS_MAX: u32 = 1_000;
 
 #[derive(FromQueryResult)]

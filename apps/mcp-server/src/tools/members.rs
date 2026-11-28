@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde_json::json;
 
@@ -14,7 +14,7 @@ pub fn list_members_tool() -> ToolDefinition {
     }
 }
 
-pub async fn list_members(client: &OpenPrClient, _args: serde_json::Value) -> CallToolResult {
+pub async fn list_members(client: &SylvodeClient, _args: serde_json::Value) -> CallToolResult {
     match client.list_members().await {
         Ok(members) => {
             let json = serde_json::to_string_pretty(&members).unwrap_or_default();

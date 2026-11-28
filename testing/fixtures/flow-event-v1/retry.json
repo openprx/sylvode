@@ -13,7 +13,7 @@
       "payload": {},
       "project_id": null,
       "source": {"surface": "rest"},
-      "version": "openpr.event.v1",
+      "version": "sylvode.event.v1",
       "workspace_id": "<workspace_id>"
     }
   },
@@ -31,7 +31,7 @@
       "payload": {},
       "project_id": null,
       "source": {"surface": "rest"},
-      "version": "openpr.event.v1",
+      "version": "sylvode.event.v1",
       "workspace_id": "<workspace_id>"
     }
   }

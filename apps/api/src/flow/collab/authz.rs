@@ -1100,7 +1100,7 @@ pub async fn advance_epoch_for_roots<C: ConnectionTrait>(
              RETURNING workspace_id, authz_epoch\
          ) \
          SELECT authz_epoch, pg_notify(\
-             'openpr_flow_authz',\
+             'sylvode_flow_authz',\
              json_build_object('workspace_id', workspace_id, 'authz_epoch', authz_epoch)::text\
          ) AS notified FROM logged",
         vec![workspace_id.into(), subtree_root_ids.to_vec().into()],
@@ -1147,7 +1147,7 @@ pub async fn advance_epoch_if_present<C: ConnectionTrait>(
              RETURNING workspace_id, authz_epoch\
          ) \
          SELECT authz_epoch, pg_notify(\
-             'openpr_flow_authz',\
+             'sylvode_flow_authz',\
              json_build_object('workspace_id', workspace_id, 'authz_epoch', authz_epoch)::text\
          ) AS notified FROM logged",
         vec![workspace_id.into()],

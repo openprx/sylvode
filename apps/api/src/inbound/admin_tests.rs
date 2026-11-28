@@ -156,12 +156,12 @@ impl World {
     }
 
     async fn bot_token(&self, permissions: &str) -> String {
-        let raw = format!("opr_{}", "c".repeat(64));
+        let raw = format!("svb_{}", "c".repeat(64));
         let hash = hex::encode(Sha256::digest(raw.as_bytes()));
         exec(
             self.db(),
             "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, permissions, created_by) \
-             VALUES ($1, $2, 'admin bot', $3, 'opr_cccc', $4::jsonb, $5)",
+             VALUES ($1, $2, 'admin bot', $3, 'svb_cccc', $4::jsonb, $5)",
             vec![
                 Uuid::new_v4().into(),
                 self.tenant.workspace_id.into(),
@@ -581,7 +581,7 @@ pub(super) async fn connect_the_bot(w: &World) {
     for (sql, values) in [
         (
             "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, permissions, transport_surface) \
-             VALUES ($1, $2, 'alert bot', md5($1::text), 'opr_test', '[\"read\",\"write\"]'::jsonb, 'mcp_stdio') \
+             VALUES ($1, $2, 'alert bot', md5($1::text), 'svb_test', '[\"read\",\"write\"]'::jsonb, 'mcp_stdio') \
              ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, token_hash = EXCLUDED.token_hash, \
              token_prefix = EXCLUDED.token_prefix, permissions = EXCLUDED.permissions, \
              transport_surface = EXCLUDED.transport_surface",

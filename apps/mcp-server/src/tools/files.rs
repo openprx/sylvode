@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use base64::Engine;
 use serde::Deserialize;
@@ -34,7 +34,7 @@ struct UploadFileInput {
     content_base64: String,
 }
 
-pub async fn upload_file(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn upload_file(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: UploadFileInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

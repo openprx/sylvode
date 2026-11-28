@@ -108,7 +108,7 @@ fn order_schema() -> Value {
 fn a_valid_v2_schema_passes_and_v1_keys_are_refused() {
     assert_eq!(issue_codes(&order_schema()), Vec::new());
 
-    let v1 = json!({"version": "openpr.form.schema.v1", "fields": [
+    let v1 = json!({"version": "sylvode.form.schema.v1", "fields": [
         {"field_id": "fld_qty_0001", "key": "qty", "type": "integer",
          "validation": {"max": 3}, "default_value": 1, "policy": {"read_only": true}}
     ]});

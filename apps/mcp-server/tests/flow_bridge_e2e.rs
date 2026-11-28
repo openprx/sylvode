@@ -6,7 +6,7 @@ use axum::{
     extract::{Request, State},
 };
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_STDIO},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO},
     tools::objects::{
         convert_commit, convert_preview, convert_retry, convert_status, reference_flow_object, unreference_flow_object,
     },
@@ -48,9 +48,9 @@ async fn all_six_bridge_tools_call_the_frozen_rest_contract() -> Result<(), Box<
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: format!("http://{address}"),
-        credential: Some(Secret::new("opr_flow_bridge_e2e")),
+        credential: Some(Secret::new("svb_flow_bridge_e2e")),
         workspace_id: Some(SOURCE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;

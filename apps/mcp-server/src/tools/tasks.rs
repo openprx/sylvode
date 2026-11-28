@@ -7,7 +7,7 @@
 //! them through, and report what the API answered; they do not re-implement the ownership rule.
 //! A connected application never reaches them: all five are in `WITHHELD_TOOLS`.
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -225,7 +225,7 @@ fn data_of(envelope: &Value) -> Value {
     envelope.get("data").cloned().unwrap_or(Value::Null)
 }
 
-pub async fn get(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get(client: &SylvodeClient, args: Value) -> CallToolResult {
     let target = object(&args, &["task_id", "attempt"]).and_then(|_| task_target(&args));
     match target {
         Ok((task_id, attempt)) => match client.get_ai_task(&task_id, attempt).await {
@@ -236,7 +236,7 @@ pub async fn get(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn ack(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn ack(client: &SylvodeClient, args: Value) -> CallToolResult {
     let parsed = object(&args, &["task_id", "attempt", "plan"])
         .and_then(|object| text(object, "plan", MAX_PLAN_CHARS))
         .and_then(|plan| task_target(&args).map(|target| (target, plan)));
@@ -249,7 +249,7 @@ pub async fn ack(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn progress(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn progress(client: &SylvodeClient, args: Value) -> CallToolResult {
     let parsed = object(&args, &["task_id", "attempt", "note", "percent"]).and_then(|object| {
         let note = text(object, "note", MAX_NOTE_CHARS)?;
         let percent = match object.get("percent") {
@@ -343,7 +343,7 @@ fn is_bad_request(error: &str) -> bool {
 /// the caller asked for, the call is reported as already done instead of an error. Any other state
 /// keeps the API's own error.
 async fn already_ended(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     task_id: &str,
     attempt: u32,
     status: &str,
@@ -365,7 +365,7 @@ async fn already_ended(
     }
 }
 
-pub async fn complete(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn complete(client: &SylvodeClient, args: Value) -> CallToolResult {
     let parsed = complete_body(&args).and_then(|body| task_target(&args).map(|target| (target, body)));
     let ((task_id, attempt), body) = match parsed {
         Ok(parsed) => parsed,
@@ -380,7 +380,7 @@ pub async fn complete(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn fail(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn fail(client: &SylvodeClient, args: Value) -> CallToolResult {
     let parsed = object(&args, &["task_id", "attempt", "reason", "retryable"]).and_then(|object| {
         let reason = text(object, "reason", MAX_FAIL_REASON_CHARS)?;
         let retryable = match object.get("retryable") {

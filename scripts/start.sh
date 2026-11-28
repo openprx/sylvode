@@ -228,7 +228,7 @@ bind_addr = "0.0.0.0:8080"
 # host-side \`cargo run\` needs its own file pointing at localhost.
 # The password must stay in step with POSTGRES_PASSWORD in .env: the postgres image initialises
 # itself from that variable and only ever runs initdb once.
-url = "postgres://openpr:${postgres_password}@postgres:5432/openpr"
+url = "postgres://sylvode:${postgres_password}@postgres:5432/sylvode"
 max_connections = 20
 min_connections = 2
 
@@ -302,10 +302,10 @@ api_url = "http://api:8080"
 # creates through the API, then recreates this service.
 # bot_token is what the stdio transport and the CLI subcommands act as. docker-compose.yml serves
 # http, where it is unused: every inbound request carries its own caller's bot token in
-# \`Authorization: Bearer opr_...\` and the server forwards that one to the API, acting in the
+# \`Authorization: Bearer svb_...\` and the server forwards that one to the API, acting in the
 # workspace that token belongs to. So there is no workspace_id here: only stdio and the CLI need
 # one (add \`workspace_id = "<uuid>"\` for them).
-bot_token = "opr_local_$(random_hex 24)"
+bot_token = "svb_local_$(random_hex 24)"
 
 # There is no inbound shared secret. An http/sse request without a caller bot token is refused
 # with 401; /health stays open so the healthcheck keeps working.
@@ -467,8 +467,8 @@ if mcp is not None:
     if token is not None:
         if not concrete(token):
             issues.append(f"{label}: mcp.bot_token is empty or still a placeholder")
-        elif not token.strip().startswith("opr_"):
-            issues.append(f"{label}: mcp.bot_token must use the opr_ token prefix")
+        elif not token.strip().startswith("svb_"):
+            issues.append(f"{label}: mcp.bot_token must use the svb_ token prefix")
     # workspace_id is needed by the stdio transport and the CLI only; http takes the workspace
     # from each caller bot token. When the file states one, it has to be a real UUID.
     workspace = get(mcp, "mcp", "workspace_id")
@@ -603,7 +603,7 @@ if [[ "${SYLVODE_COMPOSE_STAGED:-0}" == 1 ]]; then
   docker compose up -d postgres
   postgres_ready=0
   for _ in $(seq 1 60); do
-    if docker compose exec -T postgres pg_isready -U openpr -d openpr >/dev/null 2>&1; then
+    if docker compose exec -T postgres pg_isready -U sylvode -d sylvode >/dev/null 2>&1; then
       postgres_ready=1
       break
     fi

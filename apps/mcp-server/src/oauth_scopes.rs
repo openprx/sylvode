@@ -1,4 +1,4 @@
-//! Which MCP tools a delegated caller (an OAuth access token, as opposed to an `opr_` bot token or a
+//! Which MCP tools a delegated caller (an OAuth access token, as opposed to an `svb_` bot token or a
 //! user token) may see and call, and under which scope.
 //!
 //! Default deny: a tool is available to a delegated caller only when it has an entry in

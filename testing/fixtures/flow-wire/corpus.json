@@ -1,5 +1,5 @@
 {
-  "schema": "openpr.flow.wire-corpus.v0.8",
+  "schema": "sylvode.flow.wire-corpus.v0.8",
   "cases": [
     {"id": "corrupt_update_bytes", "expected": "typed_decode_error_and_unchanged_frontier"},
     {"id": "truncated_update_bytes", "expected": "typed_decode_error_and_unchanged_frontier"},

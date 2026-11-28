@@ -64,7 +64,7 @@ The MCP server registers 160 tools in 20 categories. By default it lists nine of
 ## Plugin authors
 
 - [plugins/README.md](plugins/README.md): WASM plugins and form plugin packages.
-- [plugins/openpr-plugin-v1.wit](plugins/openpr-plugin-v1.wit): the plugin interface.
+- [plugins/sylvode-plugin-v1.wit](plugins/sylvode-plugin-v1.wit): the plugin interface.
 - [plugins/extension-example/](plugins/extension-example/): example form plugin packages, one `ui` and
   one `wasm` package.
 

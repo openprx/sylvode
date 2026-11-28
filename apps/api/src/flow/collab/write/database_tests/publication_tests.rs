@@ -32,7 +32,7 @@ async fn fanout_publication_returns_the_notice_id_and_notifies_listeners() {
     let mut listener = sea_orm::sqlx::postgres::PgListener::connect_with(state.db.get_postgres_connection_pool())
         .await
         .expect("listener connects");
-    listener.listen("openpr_flow_fanout").await.expect("LISTEN succeeds");
+    listener.listen("sylvode_flow_fanout").await.expect("LISTEN succeeds");
 
     let published = crate::flow::collab::fanout::publish_document_update(&state.db, workspace_id, document_id, 1).await;
     let notice_id = match published {
@@ -55,7 +55,7 @@ async fn fanout_publication_returns_the_notice_id_and_notifies_listeners() {
         .await
         .expect("the wake-up hint arrives within 5 s")
         .expect("the listener connection stays healthy");
-    assert_eq!(notification.channel(), "openpr_flow_fanout");
+    assert_eq!(notification.channel(), "sylvode_flow_fanout");
     assert_eq!(
         notification.payload(),
         notice_id.to_string(),

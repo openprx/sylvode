@@ -168,7 +168,7 @@ fn the_report_holds_no_secret_and_no_project_path() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        for secret in ["opr_", "Bearer", "a-real-random-secret-value"] {
+        for secret in ["svb_", "Bearer", "a-real-random-secret-value"] {
             assert!(!all.contains(secret), "{secret} in the report: {all}");
         }
         let report = json(&output);
@@ -206,7 +206,7 @@ fn check_is_doctor_json_without_a_config_read_and_a_bad_option_is_a_checker_erro
 #[test]
 fn config_check_names_the_key_and_never_echoes_a_value() {
     let dir = TempDir::new("doctor-cfg");
-    let secret = concat!("opr_", "SECRETVALUE0123456789");
+    let secret = concat!("svb_", "SECRETVALUE0123456789");
     let cases = [
         ("[server]\nlisten = 12345\n[security]\nwebhook_secrets = []\n", "listen"),
         (

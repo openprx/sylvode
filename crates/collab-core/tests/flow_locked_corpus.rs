@@ -9,7 +9,7 @@ fn locked_update_corpus_rejects_damage_and_converges_duplicates_and_reordering()
     let manifest: serde_json::Value = serde_json::from_str(CORPUS).expect("locked corpus manifest parses");
     assert_eq!(
         manifest.get("schema").and_then(serde_json::Value::as_str),
-        Some("openpr.flow.wire-corpus.v0.8")
+        Some("sylvode.flow.wire-corpus.v0.8")
     );
     let ids = manifest
         .get("cases")

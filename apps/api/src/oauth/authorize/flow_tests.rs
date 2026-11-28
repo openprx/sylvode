@@ -828,7 +828,7 @@ async fn authorization_request_errors_and_what_they_create() {
     // Bot and delegated tokens are not people.
     let bot = Person {
         id: Uuid::new_v4(),
-        bearer: format!("opr_{}", "a".repeat(64)),
+        bearer: format!("svb_{}", "a".repeat(64)),
     };
     h.begin(Some(&bot), &authorize_body())
         .await

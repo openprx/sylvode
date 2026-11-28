@@ -721,7 +721,7 @@ mod tests {
         Config::from_toml(&format!(
             "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
              [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\n\
-             [[ai_task_callback.bots]]\nbot_id = \"{BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"opr_hshshshshshshsh\"\nsurface = \"mcp_stdio\"\n\
+             [[ai_task_callback.bots]]\nbot_id = \"{BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_hshshshshshshsh\"\nsurface = \"mcp_stdio\"\n\
              [runner]\nallowed_roots = [\"/x\"]\n{agents}"
         ))
         .expect("config")
@@ -740,7 +740,7 @@ mod tests {
             (BOT, "mcp_stdio")
         );
         assert_eq!(found[0].api_url, "http://127.0.0.1:2");
-        assert!(!format!("{:?}", found[0]).contains("opr_"));
+        assert!(!format!("{:?}", found[0]).contains("svb_"));
         let none = config(
             "[[agents]]\nid = \"c\"\nname = \"c\"\nagent_type = \"custom\"\n[agents.custom]\ncommand = \"echo\"\n",
         );

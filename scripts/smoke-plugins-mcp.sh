@@ -15,7 +15,7 @@ SMOKE_JWT_SECRET="sylvode-plugins-mcp-smoke-secret"
 OWNER_ID="11111111-1111-4111-8111-111111111111"
 WORKSPACE_ID="33333333-3333-4333-8333-333333333333"
 BOT_ID="55555555-5555-4555-8555-555555555555"
-BOT_TOKEN="opr_plugins_mcp_$$_$(date +%s)"
+BOT_TOKEN="svb_plugins_mcp_$$_$(date +%s)"
 
 api_pid=""
 
@@ -268,9 +268,9 @@ function validatorWasmBase64(outputJson) {
   const memorySection = vec([[0x00, 0x01]]);
   const exportSection = vec([
     [...str('memory'), 0x02, 0x00],
-    [...str('openpr_plugin_abi_version'), 0x00, 0x00],
-    [...str('openpr_alloc'), 0x00, 0x01],
-    [...str('openpr_invoke'), 0x00, 0x02],
+    [...str('sylvode_plugin_abi_version'), 0x00, 0x00],
+    [...str('sylvode_alloc'), 0x00, 0x01],
+    [...str('sylvode_invoke'), 0x00, 0x02],
   ]);
   const codeSection = vec([
     body([0x41, 0x01]),
@@ -337,7 +337,7 @@ async function main() {
   }
 
   const manifest = {
-    schema_version: 'openpr.plugin.v1',
+    schema_version: 'sylvode.plugin.v1',
     key: 'contract_risk',
     name: 'Contract Risk',
     version: '0.1.0',
@@ -382,7 +382,7 @@ async function main() {
   const riskTool = callTool('plugins.install', {
     project_id: projectId,
     manifest: {
-      schema_version: 'openpr.plugin.v1',
+      schema_version: 'sylvode.plugin.v1',
       key: 'risk_tool',
       name: 'Risk Tool',
       version: '0.1.0',
@@ -414,7 +414,7 @@ async function main() {
 
   const allowPlugin = await apiOk('POST', `/api/v1/projects/${projectId}/plugins`, {
     manifest: {
-      schema_version: 'openpr.plugin.v1',
+      schema_version: 'sylvode.plugin.v1',
       key: 'allow_validator',
       name: 'Allow Validator',
       version: '0.1.0',
@@ -438,7 +438,7 @@ async function main() {
 
   const rejectPlugin = await apiOk('POST', `/api/v1/projects/${projectId}/plugins`, {
     manifest: {
-      schema_version: 'openpr.plugin.v1',
+      schema_version: 'sylvode.plugin.v1',
       key: 'reject_validator',
       name: 'Reject Validator',
       version: '0.1.0',
@@ -474,7 +474,7 @@ async function main() {
   });
   const formulaPlugin = await apiOk('POST', `/api/v1/projects/${projectId}/plugins`, {
     manifest: {
-      schema_version: 'openpr.plugin.v1',
+      schema_version: 'sylvode.plugin.v1',
       key: 'invoice_formula',
       name: 'Invoice Formula',
       version: '0.1.0',
@@ -487,7 +487,7 @@ async function main() {
   });
   const eventPlugin = await apiOk('POST', `/api/v1/projects/${projectId}/plugins`, {
     manifest: {
-      schema_version: 'openpr.plugin.v1',
+      schema_version: 'sylvode.plugin.v1',
       key: 'invoice_event',
       name: 'Invoice Event Handler',
       version: '0.1.0',

@@ -162,7 +162,7 @@ export class ImportController extends FormsController {
 	importMappingTemplateKey = (headers = this.s.importMappingHeaders): string => {
 		if (!this.s.selectedForm || headers.length === 0) return '';
 
-		return `openpr:forms:import-mapping:${this.s.selectedForm.id}:${headers.join('\u001f')}`;
+		return `sylvode:forms:import-mapping:${this.s.selectedForm.id}:${headers.join('\u001f')}`;
 	};
 
 	isValidImportMappingSelection = (selection: string): boolean => {

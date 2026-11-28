@@ -2,13 +2,13 @@
 # Quick smoke test for Sylvode MCP server connectivity
 # Usage: ./validate-mcp.sh [http://localhost:8090] [project-uuid]
 # Calls the server as a workspace bot. The token is read from mcp.bot_token in the TOML
-# configuration file, by default config/openpr.compose.mcp.toml in the repository root; override
+# configuration file, by default config/sylvode.compose.mcp.toml in the repository root; override
 # the file with SYLVODE_CONFIG_FILE, or the token itself with SYLVODE_MCP_BOT_TOKEN.
 
 MCP_URL="${1:-http://localhost:8090}"
 PROJECT_ID="${2:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$SCRIPT_DIR/../../../config/openpr.compose.mcp.toml}"
+CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$SCRIPT_DIR/../../../config/sylvode.compose.mcp.toml}"
 EXPECTED_TOOL_COUNT="$(python3 "$SCRIPT_DIR/expected-tool-count.py")"
 
 # Reads one dotted key out of the TOML configuration file, using the tomllib parser in python3
@@ -42,7 +42,7 @@ if isinstance(node, str):
 
 # /mcp/rpc, /sse and /messages are served as the caller that made the request: there is no shared
 # inbound secret, every request presents its own workspace bot token in `Authorization: Bearer
-# opr_...`, and the MCP server forwards that token to the API, which authenticates it. /health is
+# svb_...`, and the MCP server forwards that token to the API, which authenticates it. /health is
 # exempt and stays unauthenticated.
 #
 # mcp.bot_token is the natural source here: it is already a workspace bot token of this
@@ -55,7 +55,7 @@ if [ -z "$MCP_BOT_TOKEN" ]; then
 fi
 if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "❌ No MCP caller bot token available"
-  echo "   The MCP server rejects /mcp/rpc without 'Authorization: Bearer <opr_ bot token>'."
+  echo "   The MCP server rejects /mcp/rpc without 'Authorization: Bearer <svb_ bot token>'."
   echo "   Set mcp.bot_token in $CONFIG_FILE, or export SYLVODE_MCP_BOT_TOKEN."
   echo "   Create one under Workspace → Members → Bot Tokens, or run"
   echo "   scripts/bootstrap-restaurant-demo.sh, which mints one and writes it into that file."
@@ -64,7 +64,7 @@ fi
 case "$MCP_BOT_TOKEN" in
   # What scripts/start.sh generates so the container passes validation and starts. It names no
   # account, so every authenticated call below would come back 401 without an explanation.
-  opr_local_*)
+  svb_local_*)
     echo "❌ mcp.bot_token in $CONFIG_FILE is still the bootstrap placeholder scripts/start.sh wrote"
     echo "   It belongs to no workspace, so the API rejects it. Run"
     echo "   scripts/bootstrap-restaurant-demo.sh to replace it with a real bot token, or export"

@@ -220,7 +220,7 @@ api_url = "https://sylvode.example.com"
 [[ai_task_callback.bots]]
 bot_id = "6f2b8c1e-3d4a-4b5c-9e8f-7a6b5c4d3e21"
 workspace_id = "0d9c8b7a-6f5e-4d3c-8b2a-1f0e9d8c7b6a"
-token = "opr_build_bot_token"
+token = "svb_build_bot_token"
 surface = "mcp_stdio"
 webhook_secret = "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 
@@ -228,22 +228,22 @@ webhook_secret = "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # API Tokens); each token is its own bot user.
 [[ai_task_callback.bots]]
 bot_id = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
-token = "opr_notify_bot_token"
+token = "svb_notify_bot_token"
 surface = "rest"
 
 [[ai_task_callback.bots]]
 bot_id = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
-token = "opr_signal_bot_token"
+token = "svb_signal_bot_token"
 surface = "rest"
 
 [[ai_task_callback.bots]]
 bot_id = "3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f"
-token = "opr_review_bot_token"
+token = "svb_review_bot_token"
 surface = "rest"
 
 [[ai_task_callback.bots]]
 bot_id = "4d5e6f7a-8b9c-4d0e-9f2a-3b4c5d6e7f80"
-token = "opr_log_bot_token"
+token = "svb_log_bot_token"
 surface = "rest"
 
 [runner]
@@ -1098,7 +1098,7 @@ A secret counts as a placeholder when it is one of the example values or contain
 |---|---|---|
 | `enabled` | `false` | report task outcomes and, for `runner` agents, read tasks with the bots' tokens; required by `runner` agents |
 | `api_url` | none | base URL of the Sylvode API (no credentials, query or fragment); required when enabled; `https://` unless the host is loopback when there is a `runner` agent |
-| `token` | none | an `opr_` bot token used for every task no `bots` entry covers |
+| `token` | none | an `svb_` bot token used for every task no `bots` entry covers |
 | `bot_id` | none | the bot that owns `token`; with it, `token` is used only for that bot's tasks (without it the start-up log warns) |
 | `surface` | `rest` | the transport the token is registered with: `rest`, `mcp_http`, `mcp_sse`, `mcp_stdio`, `cli`, `cli_tools_call`; any value but `rest` is sent as `X-Sylvode-MCP-Surface` |
 | `max_attempts` | `3` | attempts per report, 1 to 10 |
@@ -1106,7 +1106,7 @@ A secret counts as a placeholder when it is one of the example values or contain
 | `allow_insecure_transport` | `false` | `true` acknowledges an `http://` `api_url` to a host other than loopback, which sends the bot tokens and every task in clear text unless the network itself is encrypted (for example a WireGuard intranet); without it a `runner` agent is refused at start-up. With it the start-up log and `doctor` show a warning |
 | `bots[].bot_id` | required | the bot's user id (UUID); one token per bot |
 | `bots[].workspace_id` | none | the bot's workspace (UUID); required for a `runner` bot |
-| `bots[].token` | required | the bot's `opr_` token |
+| `bots[].token` | required | the bot's `svb_` token |
 | `bots[].surface` | `surface` above | the token's transport; `mcp_stdio` for a `runner` bot |
 | `bots[].webhook_secret` | none | verifies deliveries for this bot only; required on every runner bot when there is more than one |
 

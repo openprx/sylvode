@@ -46,7 +46,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const GOLDEN_BLOCK: &str = include_str!("../../api/tests/fixtures/runner-config-block.toml");
 const GOLDEN_BOT: &str = "00000000-0000-0000-0000-000000000000";
 const GOLDEN_WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-const GOLDEN_TOKEN: &str = "opr_golden_fixture_token";
+const GOLDEN_TOKEN: &str = "svb_golden_fixture_token";
 const GOLDEN_API_URL: &str = "api_url = \"https://sylvode.example.net\"";
 const TOKEN: &str = concat!("opr", "_", "runnerlaunche2etokenabcdef0123456789");
 const TASK: &str = "22222222-2222-4222-8222-222222222222";
@@ -386,7 +386,7 @@ async fn chain(cli: &'static str, extra_config: &str, allow_write: bool, full: b
         .chain(launch.registrations.iter().map(|r| &r.args))
     {
         assert!(
-            argv.iter().all(|word| !word.contains(TOKEN) && !word.contains("opr_")),
+            argv.iter().all(|word| !word.contains(TOKEN) && !word.contains("svb_")),
             "a token is on a command line: {argv:?}"
         );
     }

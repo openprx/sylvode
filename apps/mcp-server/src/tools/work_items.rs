@@ -1,4 +1,4 @@
-use crate::client::{ListWorkItemsQuery, OpenPrClient};
+use crate::client::{ListWorkItemsQuery, SylvodeClient};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -103,7 +103,7 @@ struct ListWorkItemsInput {
     sort_order: Option<String>,
 }
 
-pub async fn list_work_items(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn list_work_items(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: ListWorkItemsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -218,7 +218,7 @@ struct GetWorkItemInput {
     work_item_id: String,
 }
 
-pub async fn get_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn get_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: GetWorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -258,7 +258,7 @@ struct GetWorkItemByIdentifierInput {
     identifier: String,
 }
 
-pub async fn get_work_item_by_identifier(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn get_work_item_by_identifier(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: GetWorkItemByIdentifierInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -395,7 +395,7 @@ struct CreateWorkItemInput {
     due_at: Option<String>,
 }
 
-pub async fn create_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateWorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -522,7 +522,7 @@ fn clearable(args: Option<&serde_json::Map<String, Value>>, field: &str, value: 
     })
 }
 
-pub async fn update_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn update_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let args_obj = args.as_object().cloned();
 
     let input: UpdateWorkItemInput = match serde_json::from_value(args) {
@@ -598,7 +598,7 @@ struct SearchWorkItemsInput {
     limit: Option<u32>,
 }
 
-pub async fn search_work_items(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn search_work_items(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: SearchWorkItemsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -643,7 +643,7 @@ struct AddLabelToWorkItemInput {
     label_id: String,
 }
 
-pub async fn add_label_to_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn add_label_to_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: AddLabelToWorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -685,7 +685,7 @@ struct RemoveLabelFromWorkItemInput {
     label_id: String,
 }
 
-pub async fn remove_label_from_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn remove_label_from_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: RemoveLabelFromWorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -724,7 +724,7 @@ struct ListWorkItemLabelsInput {
     work_item_id: String,
 }
 
-pub async fn list_work_item_labels(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn list_work_item_labels(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: ListWorkItemLabelsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -763,7 +763,7 @@ struct DeleteWorkItemInput {
     work_item_id: String,
 }
 
-pub async fn handle_delete_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn handle_delete_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: DeleteWorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -809,7 +809,7 @@ struct AddLabelsToWorkItemInput {
     label_ids: Vec<String>,
 }
 
-pub async fn add_labels_to_work_item(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn add_labels_to_work_item(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: AddLabelsToWorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

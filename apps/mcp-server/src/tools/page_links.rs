@@ -10,7 +10,7 @@
 //! tools say so in a `display` text instead of leaving the caller to guess. A title is never made up.
 
 use super::objects::{StructuredApiError, get_structured, respond_data};
-use crate::client::{OpenPrClient, encode_query_component};
+use crate::client::{SylvodeClient, encode_query_component};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -109,7 +109,7 @@ struct LinkPageInput {
     object_id: String,
 }
 
-pub async fn link_page(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn link_page(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: LinkPageInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -150,7 +150,7 @@ only. Unlinking a page that is not linked changes nothing. The page itself is no
     }
 }
 
-pub async fn unlink_page(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn unlink_page(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: LinkPageInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -187,7 +187,7 @@ struct WorkItemInput {
     work_item_id: String,
 }
 
-pub async fn list_pages(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_pages(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: WorkItemInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -252,7 +252,7 @@ fn annotate_page_work_items(data: &mut Value) {
     }
 }
 
-pub async fn list_work_items_of_page(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_work_items_of_page(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ObjectInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -291,7 +291,7 @@ mod tests {
         json!({ "code": 0, "message": "success", "data": data })
     }
 
-    async fn client_for(router: Router) -> OpenPrClient {
+    async fn client_for(router: Router) -> SylvodeClient {
         let url = test_api::spawn(router).await.expect("stand-in api");
         test_api::client(url).expect("client")
     }

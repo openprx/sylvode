@@ -571,7 +571,7 @@ async fn credentials_other_than_a_live_source_token_get_the_same_401_and_store_n
     let fake = |prefix: &str| format!("{prefix}{}", "a".repeat(64));
     for credential in [
         Some(fake("svi_")),
-        Some(fake("opr_")),
+        Some(fake("svb_")),
         Some(fake("sva_")),
         Some("eyJhbGciOiJIUzI1NiJ9.e30.sig".to_owned()),
         Some("not-a-token".to_owned()),

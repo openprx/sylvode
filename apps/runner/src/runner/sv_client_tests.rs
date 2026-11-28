@@ -39,7 +39,7 @@ fn client(addr: SocketAddr, surface: &str) -> SvClient {
 fn debug_and_errors_never_show_the_token() {
     let c = SvClient::new(reqwest::Client::new(), "http://127.0.0.1:9", TOKEN, "mcp_stdio");
     let shown = format!("{c:?}");
-    assert!(!shown.contains(TOKEN) && !shown.contains("opr_"), "{shown}");
+    assert!(!shown.contains(TOKEN) && !shown.contains("svb_"), "{shown}");
     assert!(shown.contains("<redacted>"));
     for error in [
         SvError::Timeout,
@@ -48,7 +48,7 @@ fn debug_and_errors_never_show_the_token() {
         SvError::Status(503),
     ] {
         let text = error.to_string();
-        assert!(!text.contains("opr_") && !text.contains("http"), "{text}");
+        assert!(!text.contains("svb_") && !text.contains("http"), "{text}");
     }
     assert!(
         SvError::Timeout.is_transient() && SvError::Transport.is_transient() && SvError::Status(502).is_transient()

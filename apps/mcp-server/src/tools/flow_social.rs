@@ -4,7 +4,7 @@
 //! (`view` to list comments, `comment` to write, `full_access` to manage links). The anonymous
 //! public read is not a tool.
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -78,7 +78,7 @@ struct ObjectInput {
     object_id: String,
 }
 
-pub async fn list_comments(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_comments(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -121,7 +121,7 @@ struct CreateCommentInput {
     mentions: Vec<String>,
 }
 
-pub async fn create_comment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_comment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateCommentInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -169,7 +169,7 @@ struct UpdateCommentInput {
     mentions: Option<Vec<String>>,
 }
 
-pub async fn update_comment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn update_comment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UpdateCommentInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -206,7 +206,7 @@ struct CommentRefInput {
     flow_comment_id: String,
 }
 
-pub async fn delete_comment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn delete_comment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CommentRefInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -241,7 +241,7 @@ struct ResolveCommentInput {
     resolved: bool,
 }
 
-pub async fn resolve_comment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn resolve_comment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ResolveCommentInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -267,7 +267,7 @@ pub fn list_share_links_tool() -> ToolDefinition {
     }
 }
 
-pub async fn list_share_links(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_share_links(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -297,7 +297,7 @@ struct CreateShareInput {
     expires_at: Option<String>,
 }
 
-pub async fn create_share_link(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_share_link(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateShareInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -326,7 +326,7 @@ struct RevokeShareInput {
     link_id: String,
 }
 
-pub async fn revoke_share_link(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn revoke_share_link(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: RevokeShareInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -357,7 +357,7 @@ struct AppearanceInput {
     cover: Option<Value>,
 }
 
-pub async fn set_appearance(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn set_appearance(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: AppearanceInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -385,7 +385,7 @@ struct UploadAppearanceInput {
     data_base64: String,
 }
 
-pub async fn upload_appearance(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn upload_appearance(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UploadAppearanceInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -422,7 +422,7 @@ struct RestoreInput {
     message: Option<String>,
 }
 
-pub async fn restore_version(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn restore_version(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: RestoreInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -463,7 +463,7 @@ struct TrashInput {
     limit: Option<u64>,
 }
 
-pub async fn list_trash(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_trash(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: TrashInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -490,7 +490,7 @@ pub fn purge_object_tool() -> ToolDefinition {
     }
 }
 
-pub async fn purge_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn purge_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -514,7 +514,7 @@ struct MentionInput {
     q: Option<String>,
 }
 
-pub async fn list_mention_candidates(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_mention_candidates(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: MentionInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,

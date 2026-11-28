@@ -14,7 +14,7 @@ use axum::{
 };
 use clap::{CommandFactory, Parser};
 use mcp_server::cli::{self, Cli, Commands};
-use mcp_server::client::OpenPrClient;
+use mcp_server::client::SylvodeClient;
 use mcp_server::era::{self, Era};
 use mcp_server::http_modern;
 use mcp_server::large_body::{self, LargeBodies};
@@ -663,7 +663,7 @@ fn gated(state: &SseState, route: axum::routing::MethodRouter<SseState>) -> axum
 
 async fn run_http(
     bind_addr: &str,
-    client: OpenPrClient,
+    client: SylvodeClient,
     inbound: Arc<InboundAuth>,
     surface: ToolSurface,
     net: NetOptions,
@@ -844,7 +844,7 @@ type SseSessions = Arc<Mutex<HashMap<String, SseSession>>>;
 
 #[derive(Clone)]
 struct SseState {
-    client: OpenPrClient,
+    client: SylvodeClient,
     sessions: SseSessions,
     inbound: Arc<InboundAuth>,
     /// The server's own tool mode and write switch; a connection may choose another mode.
@@ -880,7 +880,7 @@ struct MessagesQuery {
 
 async fn run_sse(
     bind_addr: &str,
-    client: OpenPrClient,
+    client: SylvodeClient,
     inbound: Arc<InboundAuth>,
     surface: ToolSurface,
     net: NetOptions,
@@ -1038,7 +1038,7 @@ mod sse_delivery_tests {
         http::StatusCode,
         response::IntoResponse,
     };
-    use mcp_server::client::{ClientConfig, OpenPrClient};
+    use mcp_server::client::{ClientConfig, SylvodeClient};
     use mcp_server::protocol::JsonRpcRequest;
     use platform::config::Secret;
     use serde_json::json;
@@ -1050,7 +1050,7 @@ mod sse_delivery_tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    const CALLER_TOKEN: &str = "opr_caller_bot_token_example";
+    const CALLER_TOKEN: &str = "svb_caller_bot_token_example";
     const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 
     /// A counting stand-in for the Sylvode API.
@@ -1084,7 +1084,7 @@ mod sse_delivery_tests {
         Ok((format!("http://{addr}"), calls))
     }
 
-    fn state_with_client(client: OpenPrClient, surface: ToolSurface, sessions: super::SseSessions) -> SseState {
+    fn state_with_client(client: SylvodeClient, surface: ToolSurface, sessions: super::SseSessions) -> SseState {
         SseState {
             client,
             sessions,
@@ -1095,7 +1095,7 @@ mod sse_delivery_tests {
     }
 
     fn state_with(surface: ToolSurface, sessions: super::SseSessions) -> Result<SseState, String> {
-        let client = OpenPrClient::new(ClientConfig {
+        let client = SylvodeClient::new(ClientConfig {
             base_url: "http://127.0.0.1:1".to_string(),
             credential: None,
             workspace_id: Some(WORKSPACE.to_string()),
@@ -1189,7 +1189,7 @@ mod sse_delivery_tests {
     #[tokio::test]
     async fn a_full_mode_session_cannot_write_when_writes_are_disabled() -> TestResult {
         let (api_url, calls) = counting_api().await?;
-        let client = OpenPrClient::new(ClientConfig {
+        let client = SylvodeClient::new(ClientConfig {
             base_url: api_url,
             credential: None,
             workspace_id: Some(WORKSPACE.to_string()),
@@ -1303,7 +1303,7 @@ mod sse_delivery_tests {
     #[tokio::test]
     async fn a_message_for_a_stream_that_is_gone_is_refused_before_its_tool_runs() -> TestResult {
         let (api_url, calls) = counting_api().await?;
-        let client = OpenPrClient::new(ClientConfig {
+        let client = SylvodeClient::new(ClientConfig {
             base_url: api_url,
             credential: None,
             workspace_id: Some(WORKSPACE.to_string()),
@@ -1464,7 +1464,7 @@ async fn read_headers_get_content_length(reader: &mut BufReader<tokio::io::Stdin
 /// stdout is flushed and the transport returns, so the process exits 0 even though the parent
 /// still holds stdin open.
 async fn run_stdio(
-    client: OpenPrClient,
+    client: SylvodeClient,
     surface: ToolSurface,
     listen: ListenRegistry,
     shutdown: Shutdown,
@@ -1550,7 +1550,7 @@ async fn send_stdio(out: &StdioSender, message: &(impl serde::Serialize + Sync),
 /// the framing the message arrived in.
 async fn process_stdio_message(
     server: &McpServer,
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     listen: &ListenRegistry,
     open: &OpenListens,
     out: &StdioSender,
@@ -1617,7 +1617,7 @@ async fn cancel_listen(open: &OpenListens, params: Option<&serde_json::Value>) {
 
 /// Starts a listen stream as its own task writing through the stdout writer.
 async fn open_stdio_listen(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     listen: &ListenRegistry,
     open: &OpenListens,
     out: &StdioSender,

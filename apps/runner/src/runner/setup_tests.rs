@@ -192,7 +192,7 @@ fn the_printed_text_names_the_session_and_shows_no_token() {
     assert!(text.contains("\"hooks\"") && text.contains(RUNNER_MARK), "{text}");
     // Only the path of the file that holds the token.
     assert!(text.contains(&format!("{BOT}.toml")));
-    assert!(!text.contains("opr_") && !text.contains("bot_token"), "{text}");
+    assert!(!text.contains("svb_") && !text.contains("bot_token"), "{text}");
     // Rendering writes nothing.
     assert_eq!(base.listing(), ["my project"]);
     // The write call widens the allowed tools.
@@ -317,7 +317,7 @@ fn apply_adds_the_entry_and_the_settings_once_and_never_twice() {
         first_calls[1].contains("|mcp add-json --scope local sylvode {"),
         "{first_calls:?}"
     );
-    assert!(!first_calls[1].contains("opr_") && first_calls[1].contains(&format!("{BOT}.toml")));
+    assert!(!first_calls[1].contains("svb_") && first_calls[1].contains(&format!("{BOT}.toml")));
     // The second run finds both in place: nothing is added, nothing is rewritten.
     let before = fs::metadata(&settings).expect("meta").modified().expect("mtime");
     let second = applied(&base, &project, &claude);

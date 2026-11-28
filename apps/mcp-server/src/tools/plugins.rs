@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -136,7 +136,7 @@ struct InvokePluginInput {
     input: Option<Value>,
 }
 
-pub async fn list_plugins(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_plugins(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListPluginsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -147,7 +147,7 @@ pub async fn list_plugins(client: &OpenPrClient, args: Value) -> CallToolResult 
     }
 }
 
-pub async fn get_plugin(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_plugin(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: PluginInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -158,7 +158,7 @@ pub async fn get_plugin(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn install_plugin(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn install_plugin(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: InstallPluginInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -174,7 +174,7 @@ pub async fn install_plugin(client: &OpenPrClient, args: Value) -> CallToolResul
     }
 }
 
-pub async fn invoke_plugin(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn invoke_plugin(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: InvokePluginInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -189,7 +189,7 @@ pub async fn invoke_plugin(client: &OpenPrClient, args: Value) -> CallToolResult
     }
 }
 
-pub async fn list_plugin_invocations(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_plugin_invocations(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListPluginInvocationsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,

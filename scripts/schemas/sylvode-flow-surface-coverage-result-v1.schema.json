@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openpr.dev/schemas/sylvode-flow-surface-coverage-result-v1.schema.json",
+  "$id": "urn:sylvode:schema:sylvode-flow-surface-coverage-result-v1",
   "title": "Sylvode Flow Surface Coverage Result v1",
   "description": "Machine-readable REST/MCP/CLI/UI parity result emitted by scripts/verify-flow-surface-coverage.sh, shared v0.4-v1.0. Contract: /opt/working/sylvode-flow/gates/gate-commands.md \"Surface coverage verifier\" section.",
   "type": "object",

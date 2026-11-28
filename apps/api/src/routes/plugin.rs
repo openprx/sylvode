@@ -14,16 +14,17 @@ use uuid::Uuid;
 
 use crate::{
     catalogue::{Refusal, RefusalCode},
-    error::ApiError,
+    error::{ApiError, ApiErrorKind},
     events::{BusinessEventInput, insert_business_event},
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
     plugins::{
         limits,
         manifest::parse_manifest,
+        package_v3::plugin_error,
         redact,
         runtime::{
-            MAX_MODULE_BYTES, PluginFailureKind, PluginInvocationStatus, PluginRuntimeError, PluginRuntimeOutput,
-            invoke_wasm_plugin, validate_wasm_module_blocking,
+            MAX_MODULE_BYTES, PluginFailureKind, PluginInvocationStatus, PluginModuleError, PluginRuntimeError,
+            PluginRuntimeOutput, invoke_wasm_plugin, validate_wasm_module_blocking,
         },
     },
     response::{ApiResponse, PaginatedData},
@@ -180,7 +181,7 @@ pub async fn install_project_plugin(
 ) -> Result<impl IntoResponse, ApiError> {
     let (workspace_id, actor_id) =
         ensure_project_admin(&state, &claims, bot.as_ref().map(|b| &b.0), project_id).await?;
-    let manifest = parse_manifest(&req.manifest).map_err(ApiError::BadRequest)?;
+    let manifest = parse_manifest(&req.manifest)?;
     let manifest_value = serde_json::to_value(&manifest).map_err(|_| ApiError::Internal)?;
     let (wasm_bytes, wasm_sha256) = decode_and_validate_wasm(req.wasm_base64.as_deref()).await?;
     let status = normalize_plugin_status(req.status.as_deref())?;
@@ -259,8 +260,49 @@ pub async fn update_plugin(
     let actor_id = require_legacy_admin(&state, &claims, bot.as_ref().map(|b| &b.0), existing.workspace_id).await?;
     let status = normalize_plugin_status(req.status.as_deref())?;
 
+    if status == "active" {
+        let stored = get_plugin_runtime_row(&state, plugin_id).await?;
+        let stored_hash = stored
+            .wasm_bytes
+            .as_ref()
+            .map(|wasm| format!("{:x}", Sha256::digest(wasm)));
+        if stored.manifest != existing.manifest || stored_hash != existing.wasm_sha256 {
+            return Err(ApiError::Conflict("plugin changed during activation".into()));
+        }
+        parse_manifest(&stored.manifest)?;
+        if let Some(wasm) = stored.wasm_bytes {
+            validate_plugin_wasm(wasm.into()).await?;
+        }
+    }
     let tx = state.db.begin().await?;
     if status == "active" {
+        // Compilation finished before the transaction. Lock and recheck the stored identity
+        // before disabling another version or changing this plugin's status.
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2
+                  AND role IN ('owner','admin') FOR SHARE",
+            vec![existing.workspace_id.into(), actor_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::Conflict("plugin management permission changed".into()))?;
+        PluginResponse::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"SELECT id, workspace_id, project_id, key, name, version, description, manifest,
+                      wasm_sha256, status, installed_by, created_at, updated_at
+                 FROM plugins
+                WHERE id=$1 AND manifest=$2 AND wasm_sha256 IS NOT DISTINCT FROM $3
+                  AND updated_at=$4 FOR UPDATE",
+            vec![
+                plugin_id.into(),
+                existing.manifest.clone().into(),
+                existing.wasm_sha256.clone().into(),
+                existing.updated_at.into(),
+            ],
+        ))
+        .one(&tx)
+        .await?
+        .ok_or_else(|| ApiError::Conflict("plugin changed during activation".into()))?;
         disable_other_active_versions(&tx, existing.project_id, &existing.key, Some(plugin_id), actor_id).await?;
     }
     let row = PluginResponse::find_by_statement(Statement::from_sql_and_values(
@@ -331,7 +373,7 @@ async fn invoke_plugin_detached(
     if row.status != "active" {
         return Err(ApiError::BadRequest("plugin is not active".to_string()));
     }
-    let manifest = parse_manifest(&row.manifest).map_err(ApiError::BadRequest)?;
+    let manifest = parse_manifest(&row.manifest)?;
     let hook_kind = normalize_hook_kind(&req.hook_kind)?;
     if !manifest.capabilities.hooks.iter().any(|hook| hook.kind == hook_kind)
         && !manifest.capabilities.tools.iter().any(|tool| tool.name == hook_kind)
@@ -783,11 +825,21 @@ async fn decode_and_validate_wasm(value: Option<&str>) -> Result<(Option<Vec<u8>
         .decode(value.as_bytes())
         .map_err(|err| ApiError::BadRequest(format!("wasm_base64 is invalid: {err}")))?
         .into();
-    validate_wasm_module_blocking(Arc::clone(&bytes))
-        .await
-        .map_err(ApiError::BadRequest)?;
+    validate_plugin_wasm(Arc::clone(&bytes)).await?;
     let hash = Sha256::digest(&bytes);
     Ok((Some(bytes.to_vec()), Some(format!("{hash:x}"))))
+}
+
+/// Validates upload or stored core-plugin bytes off the async executor, with typed ABI refusal.
+pub(super) async fn validate_plugin_wasm(bytes: Arc<[u8]>) -> Result<(), ApiError> {
+    validate_wasm_module_blocking(bytes).await.map_err(|error| match error {
+        PluginModuleError::InvalidModule(message) => ApiError::BadRequest(message),
+        PluginModuleError::AbiUnsupported => plugin_error(
+            ApiErrorKind::UnsupportedProtocol,
+            "plugin_abi_unsupported",
+            &error.to_string(),
+        ),
+    })
 }
 
 /// Disables the other active versions of a plugin key (all of them when `except` is `None`) and
@@ -859,6 +911,31 @@ mod tests {
         assert!(decode_and_validate_wasm(Some("not wasm")).await.is_err());
     }
 
+    #[tokio::test]
+    async fn stored_and_uploaded_retired_abis_have_the_same_typed_refusal() {
+        let retired_namespace = ["open", "pr"].concat();
+        let wasm = wat::parse_str(format!(
+            r#"(module
+                (memory (export "memory") 1)
+                (func (export "{retired_namespace}_alloc") (param i32) (result i32) i32.const 0)
+                (func (export "{retired_namespace}_invoke") (param i32 i32) (result i64) i64.const 0)
+                (func $start unreachable) (start $start))"#
+        ))
+        .expect("valid retired ABI fixture");
+        let stored = super::validate_plugin_wasm(wasm.clone().into()).await;
+        let uploaded = decode_and_validate_wasm(Some(&STANDARD.encode(wasm))).await;
+        for error in [
+            stored.expect_err("stored ABI refused"),
+            uploaded.expect_err("upload ABI refused"),
+        ] {
+            let ApiError::Typed { kind, details, .. } = error else {
+                panic!("ABI refusal must be typed: {error:?}");
+            };
+            assert_eq!(kind, crate::error::ApiErrorKind::UnsupportedProtocol);
+            assert_eq!(details.expect("refusal details")["reason"], "plugin_abi_unsupported");
+        }
+    }
+
     /// An install whose module is over the size limit is refused from its encoded length, before
     /// anything is decoded or compiled; one at the limit is decoded and validated as usual.
     #[tokio::test]
@@ -878,7 +955,7 @@ mod tests {
         };
         assert!(message.starts_with("invalid wasm module"), "{message}");
 
-        let valid = STANDARD.encode(wat::parse_str("(module)").expect("wat should compile"));
+        let valid = STANDARD.encode(include_bytes!("../../tests/fixtures/plugin-abi-v1.wasm"));
         let (bytes, hash) = decode_and_validate_wasm(Some(&valid))
             .await
             .expect("a small module is accepted");
@@ -933,14 +1010,14 @@ mod invocation_record_database_tests {
         }
     }
 
-    /// A guest whose `openpr_invoke` loops forever.
+    /// A guest whose `sylvode_invoke` loops forever.
     fn spin_forever_wasm() -> Vec<u8> {
         wat::parse_str(
             r#"
             (module
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 (loop $again
                   br $again)
                 i64.const 0))
@@ -955,8 +1032,8 @@ mod invocation_record_database_tests {
             r#"
             (module
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 (local $n i64)
                 i64.const {iterations}
                 local.set $n

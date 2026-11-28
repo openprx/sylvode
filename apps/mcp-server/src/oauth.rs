@@ -5,7 +5,7 @@
 //!
 //! * the RFC 9728 protected resource metadata document and the `WWW-Authenticate` challenges
 //!   (RFC 6750, MCP authorization specification);
-//! * the inbound authentication layer shared by every networked route: it tells an `opr_` bot
+//! * the inbound authentication layer shared by every networked route: it tells an `svb_` bot
 //!   token or a user token (forwarded verbatim, unchanged) from a delegated `sva_` token (resolved
 //!   through the API's internal token-context endpoint before anything else happens);
 //! * the token-context client, behind a trait so that tests can replace it;
@@ -26,7 +26,7 @@
 //! `Authorization` header (the token) and the configuration file (the credential) only, are never
 //! formatted into a log line, an error or a tool result, and are never written anywhere.
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::era::Era;
 use crate::http_modern;
 use crate::oauth_scopes::{self, ToolDecision};
@@ -51,7 +51,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 /// Prefix of every delegated access token. No other token kind starts with it: bot tokens start
-/// with `opr_` and user tokens are JWTs.
+/// with `svb_` and user tokens are JWTs.
 pub const DELEGATED_TOKEN_PREFIX: &str = "sva_";
 /// The one endpoint that serves delegated callers (deviation D3: plain JSON-RPC over POST).
 pub const DELEGATED_RPC_PATH: &str = "/mcp/rpc";
@@ -471,7 +471,7 @@ impl TokenContextSource for HttpTokenContextSource {
 /// [`inbound_auth`] and taken back out by the handler, which cannot be written without it.
 #[derive(Clone)]
 pub enum Caller {
-    /// An `opr_` bot token or a user token. Forwarded to the API verbatim; the API authenticates it.
+    /// An `svb_` bot token or a user token. Forwarded to the API verbatim; the API authenticates it.
     Legacy(Secret),
     /// A delegated token the API vouched for.
     Delegated(DelegatedCaller),
@@ -780,7 +780,7 @@ fn refusal_response(id: Option<Value>, refusal: ToolRefusal, settings: &OAuthSet
 /// `surface` is the tool listing the connection asked for; it applies to a legacy caller only. A
 /// delegated caller is served the scoped registry whatever it says.
 pub async fn handle_rpc(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     auth: &InboundAuth,
     caller: Caller,
     surface: ToolSurface,
@@ -838,7 +838,7 @@ async fn respond(server: McpServer, era: &Era, request: JsonRpcRequest) -> Respo
 mod tests {
     use super::*;
 
-    const TOKEN: &str = "opr_caller_bot_token_example";
+    const TOKEN: &str = "svb_caller_bot_token_example";
     const DELEGATED: &str = "sva_0000000000000000000000000000000000000000000000000000000000000000";
     const WORKSPACE: Uuid = Uuid::from_u128(0x1111_1111_1111_4111_8111_1111_1111_1111);
     const PROJECT_ONE: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2222);
@@ -885,7 +885,7 @@ mod tests {
     /// Every way of not presenting a token has to come out the same: no identity.
     #[test]
     fn a_request_without_a_usable_bearer_token_yields_no_identity() -> Result<(), Box<dyn std::error::Error>> {
-        let too_long = "opr_".to_string() + &"x".repeat(MAX_CALLER_TOKEN_LEN);
+        let too_long = "svb_".to_string() + &"x".repeat(MAX_CALLER_TOKEN_LEN);
         for map in [
             headers(&[])?,
             headers(&[(header::AUTHORIZATION, "")])?,

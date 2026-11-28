@@ -165,7 +165,7 @@ async fn a_headless_task_runs_in_the_canonical_directory_and_is_failed_when_left
     assert!(fx.api.requests().iter().all(|r| !r.path().contains("/callbacks/")));
     // The token is in no log line.
     let log = server.stdout().join("\n");
-    assert!(!log.contains(TOKEN) && !log.contains("opr_"), "{log}");
+    assert!(!log.contains(TOKEN) && !log.contains("svb_"), "{log}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -377,10 +377,10 @@ async fn the_headless_cli_gets_the_runners_mcp_file_and_tool_list_and_nothing_st
         "{allowed:?}"
     );
     // The files hold the token once, with private modes, and no argument holds it.
-    assert!(argv.iter().all(|a| !a.contains("opr_")), "{argv:?}");
+    assert!(argv.iter().all(|a| !a.contains("svb_")), "{argv:?}");
     let toml = std::fs::read_to_string(state.join("mcp").join(format!("{BOT}.toml"))).expect("toml");
     assert!(toml.contains(TOKEN));
-    assert!(!std::fs::read_to_string(&json).expect("json").contains("opr_"));
+    assert!(!std::fs::read_to_string(&json).expect("json").contains("svb_"));
     for (path, mode) in [
         (&json, 0o600),
         (&state.join("mcp").join(format!("{BOT}.toml")), 0o600),

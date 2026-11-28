@@ -13,12 +13,12 @@ fn panic(_: &PanicInfo<'_>) -> ! {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn openpr_plugin_abi_version() -> i32 {
+pub extern "C" fn sylvode_plugin_abi_version() -> i32 {
     1
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn openpr_alloc(length: i32) -> i32 {
+pub extern "C" fn sylvode_alloc(length: i32) -> i32 {
     if !(1..=INPUT_BYTES as i32).contains(&length) {
         core::arch::wasm32::unreachable()
     }
@@ -26,8 +26,8 @@ pub extern "C" fn openpr_alloc(length: i32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn openpr_invoke(input_ptr: i32, length: i32) -> i64 {
-    if input_ptr != openpr_alloc(length) {
+pub extern "C" fn sylvode_invoke(input_ptr: i32, length: i32) -> i64 {
+    if input_ptr != sylvode_alloc(length) {
         core::arch::wasm32::unreachable()
     }
     // The runtime creates a fresh instance per call and writes only this allocated buffer.

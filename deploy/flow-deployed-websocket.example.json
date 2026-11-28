@@ -45,7 +45,7 @@
       "container": "v04-api",
       "config_hash_probe": [
         "sha256sum",
-        "/app/config/openpr.toml"
+        "/app/config/sylvode.toml"
       ],
       "binary_probe": [
         "sha256sum",

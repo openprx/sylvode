@@ -943,7 +943,7 @@ async fn golden_wire_fixture_plain_delivery_body_matches_the_frozen_shape() {
         .expect("body builds");
 
     // A non-coalesced delivery's body is frozen as exactly
-    // `{delivery:{id,attempt,coalesced:false}, event:{...openpr.event.v1}}` -- not just "some
+    // `{delivery:{id,attempt,coalesced:false}, event:{...sylvode.event.v1}}` -- not just "some
     // fields present".
     assert_eq!(body["delivery"]["id"], json!(delivery_id));
     assert_eq!(body["delivery"]["attempt"], json!(1));
@@ -953,7 +953,7 @@ async fn golden_wire_fixture_plain_delivery_body_matches_the_frozen_shape() {
         3,
         "plain delivery must have exactly {{id,attempt,coalesced}}, no range/source_event_ids/block_ids_truncated"
     );
-    assert_eq!(body["event"]["version"], json!("openpr.event.v1"));
+    assert_eq!(body["event"]["version"], json!("sylvode.event.v1"));
     assert_eq!(body["event"]["event_id"], json!(event_id));
     assert_eq!(body["event"]["event_type"], json!("flow.object.created"));
     assert_eq!(

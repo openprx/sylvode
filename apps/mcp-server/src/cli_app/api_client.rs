@@ -1,4 +1,4 @@
-//! `OpenPrClient` request methods that surface a structured, typed failure instead of the
+//! `SylvodeClient` request methods that surface a structured, typed failure instead of the
 //! formatted `String` every `apps/mcp-server/src/tools/*.rs` handler consumes.
 //!
 //! Lives under `cli_app`, not `client`, on purpose. `apps/mcp-server/src/main.rs` (the
@@ -15,9 +15,9 @@
 //! binary's private module tree, which never declares `cli_app`, never compiles this file at
 //! all, so it never sees these items as unreachable in the first place.
 //!
-//! `OpenPrClient::client`/`base_url`/`operation_headers`/`authorization` are `pub(crate)`
+//! `SylvodeClient::client`/`base_url`/`operation_headers`/`authorization` are `pub(crate)`
 //! (`client/mod.rs`) so this module can build requests the exact same way
-//! `OpenPrClient::send` does, without a second private copy of that wiring. The `{code,...}`
+//! `SylvodeClient::send` does, without a second private copy of that wiring. The `{code,...}`
 //! envelope classification itself (`envelope_outcome` below) is a second, independent copy of
 //! what `client::check_response_envelope` already does, for the same reason: sharing that
 //! classification would mean sharing a type whose `error_code`/`details` fields only this
@@ -26,7 +26,7 @@
 //! implementations of the same `{code,message,error_code,details}` shape is the honest
 //! trade-off; both are exercised by this crate's own tests.
 
-use crate::client::{OpenPrClient, rejected_request_error};
+use crate::client::{SylvodeClient, rejected_request_error};
 use reqwest::RequestBuilder;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -160,11 +160,11 @@ impl StructuredApiError {
     }
 }
 
-impl OpenPrClient {
-    /// Same request/response handling as `OpenPrClient::send` (`client/mod.rs`), but surfaces
+impl SylvodeClient {
+    /// Same request/response handling as `SylvodeClient::send` (`client/mod.rs`), but surfaces
     /// [`StructuredApiError`] instead of collapsing it to a formatted string — see that type's
     /// doc comment. Used only by `cli_app`'s `sylvode` dispatch today; every other call site
-    /// keeps going through `OpenPrClient::get`/`post`/`put`.
+    /// keeps going through `SylvodeClient::get`/`post`/`put`.
     async fn send_structured<T: DeserializeOwned>(
         &self,
         request: RequestBuilder,

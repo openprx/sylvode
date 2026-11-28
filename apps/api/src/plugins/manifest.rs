@@ -1,7 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::forms::schema::normalize_key;
+use crate::{
+    error::{ApiError, ApiErrorKind},
+    forms::schema::normalize_key,
+    plugins::package_v3::plugin_error,
+};
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct PluginManifest {
@@ -78,19 +82,27 @@ const fn default_memory_bytes() -> usize {
 }
 
 fn default_schema_version() -> String {
-    "openpr.plugin.v1".to_string()
+    "sylvode.plugin.v1".to_string()
 }
 
-pub fn parse_manifest(value: &Value) -> Result<PluginManifest, String> {
-    let manifest: PluginManifest =
-        serde_json::from_value(value.clone()).map_err(|err| format!("invalid plugin manifest: {err}"))?;
-    validate_manifest(manifest)
+pub fn parse_manifest(value: &Value) -> Result<PluginManifest, ApiError> {
+    if value
+        .get("schema_version")
+        .and_then(Value::as_str)
+        .is_some_and(|schema| schema != "sylvode.plugin.v1")
+    {
+        return Err(plugin_error(
+            ApiErrorKind::UnsupportedProtocol,
+            "manifest_protocol_unsupported",
+            "unsupported plugin manifest schema version; only sylvode.plugin.v1 is supported",
+        ));
+    }
+    let manifest: PluginManifest = serde_json::from_value(value.clone())
+        .map_err(|err| ApiError::BadRequest(format!("invalid plugin manifest: {err}")))?;
+    validate_manifest(manifest).map_err(ApiError::BadRequest)
 }
 
 fn validate_manifest(mut manifest: PluginManifest) -> Result<PluginManifest, String> {
-    if manifest.schema_version != "openpr.plugin.v1" {
-        return Err("unsupported plugin manifest schema_version".to_string());
-    }
     manifest.key = normalize_key(&manifest.key)?;
     if manifest.name.trim().is_empty() {
         return Err("plugin name is required".to_string());
@@ -183,7 +195,7 @@ mod tests {
     #[test]
     fn parses_manifest_with_hooks_tools_and_runtime_policy() {
         let manifest = parse_manifest(&json!({
-            "schema_version": "openpr.plugin.v1",
+            "schema_version": "sylvode.plugin.v1",
             "key": "restaurant_calc",
             "name": "Restaurant Calc",
             "version": "0.1.0",
@@ -208,9 +220,35 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_system_manifest_protocols_have_a_typed_reason() {
+        for schema in [
+            ["open", "pr.plugin.v1"].concat(),
+            ["open", "pr.plugin.v3"].concat(),
+            "another.plugin.v1".to_owned(),
+            "sylvode.plugin.v3".to_owned(),
+        ] {
+            let error = parse_manifest(&json!({
+                "schema_version": schema,
+                "key": "risk",
+                "name": "Risk",
+                "version": "0.1.0"
+            }))
+            .expect_err("unsupported system manifest must be refused");
+            let crate::error::ApiError::Typed { kind, details, .. } = error else {
+                panic!("the refusal must be typed: {error:?}");
+            };
+            assert_eq!(kind, crate::error::ApiErrorKind::UnsupportedProtocol);
+            assert_eq!(
+                details.expect("refusal details")["reason"],
+                "manifest_protocol_unsupported"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_unscoped_tool_names() {
         let err = parse_manifest(&json!({
-            "schema_version": "openpr.plugin.v1",
+            "schema_version": "sylvode.plugin.v1",
             "key": "risk",
             "name": "Risk",
             "version": "0.1.0",
@@ -220,6 +258,6 @@ mod tests {
         }))
         .expect_err("tool should be rejected");
 
-        assert!(err.contains("namespaced"));
+        assert!(err.to_string().contains("namespaced"));
     }
 }

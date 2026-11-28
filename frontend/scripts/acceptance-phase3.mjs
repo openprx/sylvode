@@ -142,7 +142,7 @@ function redact(text) {
 	let out = String(text);
 	for (const secret of secrets)
 		if (secret && out.includes(secret)) out = out.split(secret).join('***');
-	return out.replace(/opr_[0-9a-f]{8,}/g, 'opr_***').replace(/Bearer\s+[\w.-]+/g, 'Bearer ***');
+	return out.replace(/svb_[0-9a-f]{8,}/g, 'svb_***').replace(/Bearer\s+[\w.-]+/g, 'Bearer ***');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -758,7 +758,7 @@ async function sectionConfirmations(api) {
 				working_directory: '/tmp/acceptance'
 			});
 			expect(
-				connected.config_block?.text?.includes('token = "opr_'),
+				connected.config_block?.text?.includes('token = "svb_'),
 				'the connect answer has no configuration block'
 			);
 			secrets.add(connected.config_block.text);
@@ -766,7 +766,7 @@ async function sectionConfirmations(api) {
 			const read = await api.must('GET', path);
 			expect(read.connection?.bot?.id === botId, 'the connection is not readable after connect');
 			expect(
-				read.config_block === undefined && !JSON.stringify(read).includes('opr_'),
+				read.config_block === undefined && !JSON.stringify(read).includes('svb_'),
 				'a read returned a secret'
 			);
 			const hooks = items(await api.must('GET', `/api/v1/workspaces/${ws}/webhooks`));
@@ -1352,7 +1352,7 @@ async function pluginPackage() {
 	});
 	const form = 'order_line';
 	const manifest = {
-		schema_version: 'openpr.plugin.v3',
+		schema_version: 'sylvode.plugin.v3',
 		key: 'order_board',
 		name: 'Order board',
 		version: '1.0.0',

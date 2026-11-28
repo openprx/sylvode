@@ -26,7 +26,7 @@ use crate::error::ApiError;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const POLL_BATCH: i64 = 256;
-const FANOUT_CHANNEL: &str = "openpr_flow_fanout";
+const FANOUT_CHANNEL: &str = "sylvode_flow_fanout";
 const LOCAL_DELIVERY_CAP: usize = 16_384;
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -115,7 +115,7 @@ pub async fn publish_document_update(
              VALUES ($1, $2, 'document_update', $3) RETURNING id \
          ) \
          SELECT inserted.id FROM inserted \
-         CROSS JOIN LATERAL (SELECT pg_notify('openpr_flow_fanout', inserted.id::text)) AS notified",
+         CROSS JOIN LATERAL (SELECT pg_notify('sylvode_flow_fanout', inserted.id::text)) AS notified",
         // FANOUT_CHANNEL is the same literal. `pg_notify` takes it as a SQL string, not a bind.
         vec![workspace_id.into(), document_id.into(), document_seq.into()],
     ))

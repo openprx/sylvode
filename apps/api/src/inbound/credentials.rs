@@ -93,7 +93,7 @@ mod tests {
         assert!(!is_token_shape(""));
         assert!(!is_token_shape("svi_"));
         assert!(!is_token_shape(&format!("svi_{}", "A".repeat(64))));
-        assert!(!is_token_shape(&format!("opr_{}", "a".repeat(64))));
+        assert!(!is_token_shape(&format!("svb_{}", "a".repeat(64))));
         assert!(!is_token_shape(&format!("svi_{}", "a".repeat(63))));
         assert!(!is_token_shape(&format!("svi_{}g", "a".repeat(63))));
         assert!(is_token_shape(&format!("svi_{}", "a".repeat(64))));

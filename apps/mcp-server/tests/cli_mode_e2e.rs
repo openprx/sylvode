@@ -38,10 +38,10 @@ const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 
 /// The identity the CLI is configured with. A CLI subcommand is a local process with no caller
 /// to act on behalf of, so this is the only identity it can have.
-const CONFIGURED_TOKEN: &str = "opr_configured_cli_bot_token";
+const CONFIGURED_TOKEN: &str = "svb_configured_cli_bot_token";
 /// A token shaped like a real one that the stand-in API does not accept, standing in for a
 /// bot that was revoked, disabled or mistyped.
-const REJECTED_TOKEN: &str = "opr_revoked_cli_bot_token";
+const REJECTED_TOKEN: &str = "svb_revoked_cli_bot_token";
 
 /// Something the stand-in API knows and no CLI user should ever be shown.
 const API_INTERNAL_DETAIL: &str = "pg-primary-7.internal:5432 auth_backend=ldap";

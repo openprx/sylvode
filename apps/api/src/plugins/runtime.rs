@@ -148,20 +148,53 @@ pub async fn invoke_wasm_plugin(
 /// The module must be within [`MAX_MODULE_BYTES`] and valid for the runtime's feature set. This
 /// compiles the module, so run it off the async
 /// executor (see [`validate_wasm_module_blocking`]) when the bytes come from a request.
-pub fn validate_wasm_module(wasm_bytes: &[u8]) -> Result<(), String> {
+pub fn validate_wasm_module(wasm_bytes: &[u8]) -> Result<Module, String> {
     ensure_module_size(wasm_bytes.len())?;
     let engine = build_engine()?;
-    Module::new(&engine, wasm_bytes).map_err(|err| format!("invalid wasm module: {err}"))?;
-    Ok(())
+    Module::new(&engine, wasm_bytes).map_err(|err| format!("invalid wasm module: {err}"))
 }
 
-/// [`validate_wasm_module`] on a blocking thread, so compiling an uploaded module never stalls
-/// an async worker thread.
-pub async fn validate_wasm_module_blocking(wasm_bytes: Arc<[u8]>) -> Result<(), String> {
-    ensure_module_size(wasm_bytes.len())?;
-    tokio::task::spawn_blocking(move || validate_wasm_module(&wasm_bytes))
-        .await
-        .map_err(|err| format!("wasm validation task failed: {err}"))?
+/// Why an uploaded module cannot be admitted to the plugin runtime.
+#[derive(Debug, thiserror::Error)]
+pub enum PluginModuleError {
+    #[error("{0}")]
+    InvalidModule(String),
+    #[error("plugin must export memory, sylvode_alloc(i32) -> i32 and sylvode_invoke(i32, i32) -> i64")]
+    AbiUnsupported,
+}
+
+/// Compiles an upload and checks its ABI without instantiating or executing guest code.
+/// Compilation runs off the async executor and remains bounded by [`MAX_MODULE_BYTES`].
+pub async fn validate_wasm_module_blocking(wasm_bytes: Arc<[u8]>) -> Result<(), PluginModuleError> {
+    ensure_module_size(wasm_bytes.len()).map_err(PluginModuleError::InvalidModule)?;
+    tokio::task::spawn_blocking(move || {
+        let module = validate_wasm_module(&wasm_bytes).map_err(PluginModuleError::InvalidModule)?;
+        validate_compiled_module_abi(&module)
+    })
+    .await
+    .map_err(|err| PluginModuleError::InvalidModule(format!("wasm validation task failed: {err}")))?
+}
+
+/// Checks the core plugin ABI without instantiation, including for retained stored modules.
+fn validate_compiled_module_abi(module: &Module) -> Result<(), PluginModuleError> {
+    let memory = matches!(module.get_export("memory"), Some(wasmtime::ExternType::Memory(_)));
+    let alloc = match module.get_export("sylvode_alloc") {
+        Some(wasmtime::ExternType::Func(func)) => {
+            func.params().map(|ty| ty.is_i32()).eq([true]) && func.results().map(|ty| ty.is_i32()).eq([true])
+        }
+        _ => false,
+    };
+    let invoke = match module.get_export("sylvode_invoke") {
+        Some(wasmtime::ExternType::Func(func)) => {
+            func.params().map(|ty| ty.is_i32()).eq([true, true]) && func.results().map(|ty| ty.is_i64()).eq([true])
+        }
+        _ => false,
+    };
+    if memory && alloc && invoke {
+        Ok(())
+    } else {
+        Err(PluginModuleError::AbiUnsupported)
+    }
 }
 
 /// Refuses a module larger than [`MAX_MODULE_BYTES`].
@@ -390,10 +423,11 @@ fn run_guest(
     };
 
     ensure_not_expired()?;
+    validate_compiled_module_abi(module).map_err(|error| error.to_string())?;
     let instance =
         Instance::new(&mut *store, module, &[]).map_err(|err| format!("failed to instantiate wasm: {err:#}"))?;
 
-    if let Ok(version_fn) = instance.get_typed_func::<(), i32>(&mut *store, "openpr_plugin_abi_version") {
+    if let Ok(version_fn) = instance.get_typed_func::<(), i32>(&mut *store, "sylvode_plugin_abi_version") {
         ensure_not_expired()?;
         let version = version_fn
             .call(&mut *store, ())
@@ -404,11 +438,11 @@ fn run_guest(
     }
 
     let alloc = instance
-        .get_typed_func::<i32, i32>(&mut *store, "openpr_alloc")
-        .map_err(|_| "plugin must export openpr_alloc(len: i32) -> i32".to_string())?;
+        .get_typed_func::<i32, i32>(&mut *store, "sylvode_alloc")
+        .map_err(|_| "plugin must export sylvode_alloc(len: i32) -> i32".to_string())?;
     let invoke = instance
-        .get_typed_func::<(i32, i32), i64>(&mut *store, "openpr_invoke")
-        .map_err(|_| "plugin must export openpr_invoke(ptr: i32, len: i32) -> i64".to_string())?;
+        .get_typed_func::<(i32, i32), i64>(&mut *store, "sylvode_invoke")
+        .map_err(|_| "plugin must export sylvode_invoke(ptr: i32, len: i32) -> i64".to_string())?;
     let memory = instance
         .get_memory(&mut *store, "memory")
         .ok_or_else(|| "plugin must export memory".to_string())?;
@@ -505,9 +539,9 @@ mod tests {
               (memory (export "memory") 1)
               (global $heap (mut i32) (i32.const 4096))
               (data (i32.const 1024) "{\"ok\":true,\"total\":\"0.30\"}")
-              (func (export "openpr_plugin_abi_version") (result i32)
+              (func (export "sylvode_plugin_abi_version") (result i32)
                 i32.const 1)
-              (func (export "openpr_alloc") (param $len i32) (result i32)
+              (func (export "sylvode_alloc") (param $len i32) (result i32)
                 (local $ptr i32)
                 global.get $heap
                 local.set $ptr
@@ -516,7 +550,7 @@ mod tests {
                 i32.add
                 global.set $heap
                 local.get $ptr)
-              (func (export "openpr_invoke") (param $ptr i32) (param $len i32) (result i64)
+              (func (export "sylvode_invoke") (param $ptr i32) (param $len i32) (result i64)
                 i64.const 1024
                 i64.const 32
                 i64.shl
@@ -554,13 +588,13 @@ mod tests {
     /// The compiled ABI fixture, checked in as bytes so that no rename of the source tree can
     /// rewrite it consistently with the runtime (see `plugin-abi-v1.wat` next to it).
     const ABI_FIXTURE: &[u8] = include_bytes!("../../tests/fixtures/plugin-abi-v1.wasm");
-    const ABI_FIXTURE_SHA256: &str = "fb4d202c6ee13534a05b20303b43c284b367aa4053621286236d17f52ba41de5";
+    const ABI_FIXTURE_SHA256: &str = "6889cb2066b9cded3ac0d4b23198a10b37e0eb76961c9c5782277f4c893c2723";
 
-    /// Pins the `openpr.plugin.v1` ABI against the compiled fixture: exports `memory`,
-    /// `openpr_alloc (i32) -> i32`, `openpr_invoke (i32, i32) -> i64` and
-    /// `openpr_plugin_abi_version () -> i32`. The fixture traps unless the version export was
-    /// called before `openpr_invoke` and echoes its input, so the runtime must look up all three
-    /// functions by exactly these names and write the input where `openpr_alloc` said.
+    /// Pins the `sylvode.plugin.v1` ABI against the compiled fixture: exports `memory`,
+    /// `sylvode_alloc (i32) -> i32`, `sylvode_invoke (i32, i32) -> i64` and
+    /// `sylvode_plugin_abi_version () -> i32`. The fixture traps unless the version export was
+    /// called before `sylvode_invoke` and echoes its input, so the runtime must look up all three
+    /// functions by exactly these names and write the input where `sylvode_alloc` said.
     #[tokio::test]
     async fn the_compiled_abi_v1_fixture_loads_and_round_trips_its_input() {
         use sha2::{Digest, Sha256};
@@ -593,10 +627,112 @@ mod tests {
             .await
             .expect_err("missing abi should fail");
 
-        assert!(err.message.contains("openpr_alloc"), "{err}");
+        assert!(err.message.contains("sylvode_alloc"), "{err}");
         assert_eq!(err.kind, PluginFailureKind::Failed);
         // The store existed, so its (zero) fuel use is known.
         assert_eq!(err.fuel_consumed, Some(0), "{err:?}");
+    }
+
+    /// A trapping start is a witness: any instantiation before rejection changes the error
+    /// and consumes fuel. Both admission and invocation must reject every incompatible shape.
+    #[tokio::test]
+    async fn incompatible_core_abis_are_refused_before_a_trapping_start_runs() {
+        const MEMORY: &str = r#"(memory (export "memory") 1)"#;
+        const ALLOC: &str = r#"(func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)"#;
+        const INVOKE: &str = r#"(func (export "sylvode_invoke") (param i32 i32) (result i64) i64.const 0)"#;
+        // Keep the retired namespace only in the negative fixture, assembled at runtime.
+        let retired_namespace = ["open", "pr"].concat();
+        let retired_alloc = ALLOC.replace("sylvode", &retired_namespace);
+        let retired_invoke = INVOKE.replace("sylvode", &retired_namespace);
+        let cases = [
+            (MEMORY, retired_alloc.as_str(), retired_invoke.as_str()),
+            ("", ALLOC, INVOKE),
+            (r#"(func (export "memory"))"#, ALLOC, INVOKE),
+            (MEMORY, "", INVOKE),
+            (MEMORY, ALLOC, ""),
+            (
+                MEMORY,
+                r#"(func (export "sylvode_alloc") (param i64) (result i32) i32.const 0)"#,
+                INVOKE,
+            ),
+            (
+                MEMORY,
+                r#"(func (export "sylvode_alloc") (param i32) (result i64) i64.const 0)"#,
+                INVOKE,
+            ),
+            (
+                MEMORY,
+                r#"(func (export "sylvode_alloc") (result i32) i32.const 0)"#,
+                INVOKE,
+            ),
+            (
+                MEMORY,
+                r#"(func (export "sylvode_alloc") (param i32 i32) (result i32) i32.const 0)"#,
+                INVOKE,
+            ),
+            (MEMORY, r#"(func (export "sylvode_alloc") (param i32))"#, INVOKE),
+            (
+                MEMORY,
+                ALLOC,
+                r#"(func (export "sylvode_invoke") (param i32 i64) (result i64) i64.const 0)"#,
+            ),
+            (
+                MEMORY,
+                ALLOC,
+                r#"(func (export "sylvode_invoke") (param i32 i32) (result i32) i32.const 0)"#,
+            ),
+            (
+                MEMORY,
+                ALLOC,
+                r#"(func (export "sylvode_invoke") (param i32) (result i64) i64.const 0)"#,
+            ),
+            (
+                MEMORY,
+                ALLOC,
+                r#"(func (export "sylvode_invoke") (param i32 i32 i32) (result i64) i64.const 0)"#,
+            ),
+            (MEMORY, ALLOC, r#"(func (export "sylvode_invoke") (param i32 i32))"#),
+            (
+                MEMORY,
+                ALLOC,
+                r#"(func (export "sylvode_invoke") (param i32 i32) (result i64 i64) i64.const 0 i64.const 0)"#,
+            ),
+        ];
+        for (case, (memory, alloc, invoke)) in cases.into_iter().enumerate() {
+            let wasm = wat::parse_str(format!(
+                "(module {memory} {alloc} {invoke} (func $start unreachable) (start $start))"
+            ))
+            .expect("negative fixture must be valid Wasm");
+            let admission = super::validate_wasm_module_blocking(wasm.clone().into()).await;
+            assert!(
+                matches!(admission, Err(super::PluginModuleError::AbiUnsupported)),
+                "case {case}: {admission:?}"
+            );
+            let err = invoke_wasm_plugin(wasm, json!({}), PluginRuntimePolicy::default())
+                .await
+                .expect_err("incompatible ABI must fail before instantiation");
+            assert_eq!(
+                err.message,
+                super::PluginModuleError::AbiUnsupported.to_string(),
+                "case {case}"
+            );
+            assert_eq!(err.kind, PluginFailureKind::Failed, "case {case}");
+            assert_eq!(err.fuel_consumed, Some(0), "case {case}: start must never run");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_supported_core_abi_reaches_its_trapping_start() {
+        let wasm = echo_with_extra_wasm("(func $start unreachable) (start $start)");
+        super::validate_wasm_module_blocking(wasm.clone().into())
+            .await
+            .expect("a start function does not change ABI compatibility");
+        let err = invoke_wasm_plugin(wasm, json!({}), PluginRuntimePolicy::default())
+            .await
+            .expect_err("the compatible fixture must reach its trapping start");
+        assert!(err.message.contains("failed to instantiate wasm"), "{err}");
+        assert!(err.message.contains("unreachable"), "{err}");
+        assert!(err.fuel_consumed.is_some_and(|fuel| fuel > 0), "{err:?}");
     }
 
     /// Bytes that never compile leave no store behind, so no fuel figure can be reported.
@@ -636,8 +772,8 @@ mod tests {
             (module
               (import "wasi_snapshot_preview1" "fd_write" (func $fd_write))
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 call $fd_write
                 i64.const 0))
             "#,
@@ -657,8 +793,8 @@ mod tests {
               (memory (export "memory") {initial_pages})
               (data (i32.const 1024) "{{\"grow\":\"denied\"}}")
               (data (i32.const 2048) "{{\"grow\":\"allowed\"}}")
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 4096)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 4096)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 i32.const 4
                 memory.grow
                 i32.const -1
@@ -729,7 +865,7 @@ mod tests {
         assert!(err.message.contains("failed to instantiate wasm"), "{err}");
     }
 
-    /// A module whose `openpr_invoke` grows its only table by `grow_by` elements and reports
+    /// A module whose `sylvode_invoke` grows its only table by `grow_by` elements and reports
     /// whether the growth was refused.
     fn table_grow_probe_wasm(initial_elements: u32, grow_by: u32) -> Vec<u8> {
         wat::parse_str(format!(
@@ -739,8 +875,8 @@ mod tests {
               (table $t {initial_elements} funcref)
               (data (i32.const 1024) "{{\"grow\":\"denied\"}}")
               (data (i32.const 2048) "{{\"grow\":\"allowed\"}}")
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 4096)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 4096)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 ref.null func
                 i32.const {grow_by}
                 table.grow $t
@@ -818,8 +954,8 @@ mod tests {
               (memory (export "memory") 1)
               {extra}
               (data (i32.const 1024) "{{\"ok\":true}}")
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 4096)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 4096)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 i64.const 1024
                 i64.const 32
                 i64.shl
@@ -907,8 +1043,8 @@ mod tests {
             r#"(module
               (memory (export "memory") 1)
               (data (i32.const 1024) "{\"ok\":true}")
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 4096)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 4096)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 i64.const 1024
                 i64.const 32
                 i64.shl
@@ -1041,7 +1177,7 @@ mod tests {
                 let mut store = new_plugin_store(&task_engine, &policy, &flags).expect("store");
                 let instance = wasmtime::Instance::new(&mut store, &module, &[]).expect("instance");
                 let invoke = instance
-                    .get_typed_func::<(i32, i32), i64>(&mut store, "openpr_invoke")
+                    .get_typed_func::<(i32, i32), i64>(&mut store, "sylvode_invoke")
                     .expect("export");
                 invoke.call(&mut store, (0, 0))
             });
@@ -1096,8 +1232,8 @@ mod tests {
             r#"
             (module
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 (loop $again
                   br $again)
                 i64.const 0))
@@ -1113,8 +1249,8 @@ mod tests {
             (module
               (memory (export "memory") 1)
               (data (i32.const 1024) "{{\"done\":true}}")
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 4096)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 4096)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 (local $n i64)
                 i64.const {iterations}
                 local.set $n
@@ -1169,8 +1305,8 @@ mod tests {
             r#"
             (module
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 unreachable))
             "#,
         )

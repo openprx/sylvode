@@ -1316,7 +1316,7 @@ async fn low_code_migrations_apply_and_rerun() {
     db.execute_unprepared(
         r#"INSERT INTO scenario_templates (key, name, project_type_key, field_schema)
            SELECT 'mig_v1_check', 'v1 check', key,
-                  '{"version":"openpr.form.schema.v1","fields":[
+                  '{"version":"sylvode.form.schema.v1","fields":[
                      {"key":"qty","type":"integer","validation":{"min":1,"max":"10"},"default_value":2},
                      {"key":"code","type":"text","validation":{"pattern":"[A-Z]+","max_length":"8"},
                       "policy":{"read_only":true}},

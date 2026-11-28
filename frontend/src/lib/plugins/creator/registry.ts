@@ -123,7 +123,7 @@ function label(value: unknown): value is string {
  */
 export function validateManifestV3(manifest: PluginManifestV3): ManifestV3Issue | null {
 	if (
-		manifest.schema_version !== 'openpr.plugin.v3' ||
+		manifest.schema_version !== 'sylvode.plugin.v3' ||
 		manifest.host_protocol?.min !== 3 ||
 		manifest.host_protocol?.max !== 3 ||
 		manifest.bridge_version !== 2

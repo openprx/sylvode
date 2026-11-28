@@ -6,9 +6,9 @@ set -e
 
 PGHOST="${PGHOST:-127.0.0.1}"
 PGPORT="${PGPORT:-5432}"
-PGDATABASE="${PGDATABASE:-openpr}"
-PGUSER="${PGUSER:-openpr}"
-PGPASSWORD="${PGPASSWORD:-openpr_dev_password}"
+PGDATABASE="${PGDATABASE:-sylvode}"
+PGUSER="${PGUSER:-sylvode}"
+PGPASSWORD="${PGPASSWORD:-sylvode_dev_password}"
 
 export PGPASSWORD
 

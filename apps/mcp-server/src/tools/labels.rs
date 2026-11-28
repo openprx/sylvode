@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::json;
@@ -31,7 +31,7 @@ struct CreateLabelInput {
     color: Option<String>,
 }
 
-pub async fn create_label(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_label(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateLabelInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -60,7 +60,7 @@ pub fn list_labels_tool() -> ToolDefinition {
     }
 }
 
-pub async fn list_labels(client: &OpenPrClient, _args: serde_json::Value) -> CallToolResult {
+pub async fn list_labels(client: &SylvodeClient, _args: serde_json::Value) -> CallToolResult {
     match client.list_labels().await {
         Ok(labels) => {
             let json = serde_json::to_string_pretty(&labels).unwrap_or_default();
@@ -94,7 +94,7 @@ struct ListProjectLabelsInput {
     project_id: String,
 }
 
-pub async fn list_project_labels(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn list_project_labels(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: ListProjectLabelsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -148,7 +148,7 @@ struct UpdateLabelInput {
     description: Option<String>,
 }
 
-pub async fn update_label(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn update_label(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: UpdateLabelInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -201,7 +201,7 @@ struct DeleteLabelInput {
     label_id: String,
 }
 
-pub async fn handle_delete_label(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn handle_delete_label(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: DeleteLabelInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

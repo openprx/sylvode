@@ -1,4 +1,4 @@
-use crate::client::{ListRecordsQuery, OpenPrClient};
+use crate::client::{ListRecordsQuery, SylvodeClient};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -962,7 +962,7 @@ struct ListRecordsInput {
     filter_value: Option<String>,
 }
 
-pub async fn list_forms(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_forms(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListFormsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -973,7 +973,7 @@ pub async fn list_forms(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn get_form(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -984,7 +984,7 @@ pub async fn get_form(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn create_form(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_form(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateFormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1005,7 +1005,7 @@ pub async fn create_form(client: &OpenPrClient, args: Value) -> CallToolResult {
     }
 }
 
-pub async fn update_form_schema(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn update_form_schema(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UpdateFormSchemaInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1026,7 +1026,7 @@ pub async fn update_form_schema(client: &OpenPrClient, args: Value) -> CallToolR
     }
 }
 
-pub async fn duplicate_form(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn duplicate_form(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: DuplicateFormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1042,7 +1042,7 @@ pub async fn duplicate_form(client: &OpenPrClient, args: Value) -> CallToolResul
     }
 }
 
-pub async fn get_form_schema_summary(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form_schema_summary(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1053,7 +1053,7 @@ pub async fn get_form_schema_summary(client: &OpenPrClient, args: Value) -> Call
     }
 }
 
-pub async fn get_form_field_usage(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form_field_usage(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1064,7 +1064,7 @@ pub async fn get_form_field_usage(client: &OpenPrClient, args: Value) -> CallToo
     }
 }
 
-pub async fn get_form_field_dependencies(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form_field_dependencies(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1075,7 +1075,7 @@ pub async fn get_form_field_dependencies(client: &OpenPrClient, args: Value) -> 
     }
 }
 
-pub async fn list_form_schema_versions(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_form_schema_versions(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1086,7 +1086,7 @@ pub async fn list_form_schema_versions(client: &OpenPrClient, args: Value) -> Ca
     }
 }
 
-pub async fn get_form_schema_version(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form_schema_version(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormSchemaVersionInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1097,7 +1097,7 @@ pub async fn get_form_schema_version(client: &OpenPrClient, args: Value) -> Call
     }
 }
 
-pub async fn get_form_permissions(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form_permissions(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1108,7 +1108,7 @@ pub async fn get_form_permissions(client: &OpenPrClient, args: Value) -> CallToo
     }
 }
 
-pub async fn update_form_permissions(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn update_form_permissions(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UpdatePermissionsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1120,7 +1120,7 @@ pub async fn update_form_permissions(client: &OpenPrClient, args: Value) -> Call
     }
 }
 
-pub async fn list_form_views(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_form_views(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: FormInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1131,7 +1131,7 @@ pub async fn list_form_views(client: &OpenPrClient, args: Value) -> CallToolResu
     }
 }
 
-pub async fn list_form_attachments(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_form_attachments(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListAttachmentsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1152,7 +1152,7 @@ pub async fn list_form_attachments(client: &OpenPrClient, args: Value) -> CallTo
     }
 }
 
-pub async fn create_form_attachment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_form_attachment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateAttachmentInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1173,7 +1173,7 @@ pub async fn create_form_attachment(client: &OpenPrClient, args: Value) -> CallT
     }
 }
 
-pub async fn archive_form_attachment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn archive_form_attachment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: AttachmentInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1184,7 +1184,7 @@ pub async fn archive_form_attachment(client: &OpenPrClient, args: Value) -> Call
     }
 }
 
-pub async fn restore_form_attachment(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn restore_form_attachment(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: AttachmentInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1195,7 +1195,7 @@ pub async fn restore_form_attachment(client: &OpenPrClient, args: Value) -> Call
     }
 }
 
-pub async fn list_form_relation_targets(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_form_relation_targets(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: RelationTargetsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1216,7 +1216,7 @@ pub async fn list_form_relation_targets(client: &OpenPrClient, args: Value) -> C
     }
 }
 
-pub async fn list_form_record_children(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_form_record_children(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: RecordChildrenInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1236,7 +1236,7 @@ pub async fn list_form_record_children(client: &OpenPrClient, args: Value) -> Ca
     }
 }
 
-pub async fn create_child_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_child_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateChildRecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1256,7 +1256,7 @@ pub async fn create_child_form_record(client: &OpenPrClient, args: Value) -> Cal
     }
 }
 
-pub async fn update_child_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn update_child_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UpdateChildRecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1276,7 +1276,7 @@ pub async fn update_child_form_record(client: &OpenPrClient, args: Value) -> Cal
     }
 }
 
-pub async fn archive_child_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn archive_child_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ChildRecordMutationInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1290,7 +1290,7 @@ pub async fn archive_child_form_record(client: &OpenPrClient, args: Value) -> Ca
     }
 }
 
-pub async fn restore_child_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn restore_child_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ChildRecordMutationInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1304,7 +1304,7 @@ pub async fn restore_child_form_record(client: &OpenPrClient, args: Value) -> Ca
     }
 }
 
-pub async fn list_form_records(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_form_records(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListRecordsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1324,7 +1324,7 @@ pub async fn list_form_records(client: &OpenPrClient, args: Value) -> CallToolRe
     }
 }
 
-pub async fn export_form_records(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn export_form_records(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ExportRecordsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1346,7 +1346,7 @@ pub async fn export_form_records(client: &OpenPrClient, args: Value) -> CallTool
     }
 }
 
-pub async fn preview_import_form_records(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn preview_import_form_records(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ImportRecordsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1358,7 +1358,7 @@ pub async fn preview_import_form_records(client: &OpenPrClient, args: Value) -> 
     }
 }
 
-pub async fn import_form_records(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn import_form_records(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ImportRecordsInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1370,7 +1370,7 @@ pub async fn import_form_records(client: &OpenPrClient, args: Value) -> CallTool
     }
 }
 
-pub async fn get_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: RecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1381,7 +1381,7 @@ pub async fn get_form_record(client: &OpenPrClient, args: Value) -> CallToolResu
     }
 }
 
-pub async fn create_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateRecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1398,7 +1398,7 @@ pub async fn create_form_record(client: &OpenPrClient, args: Value) -> CallToolR
     }
 }
 
-pub async fn update_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn update_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UpdateRecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1415,7 +1415,7 @@ pub async fn update_form_record(client: &OpenPrClient, args: Value) -> CallToolR
     }
 }
 
-pub async fn link_form_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn link_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: LinkRecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1433,7 +1433,7 @@ pub async fn link_form_record(client: &OpenPrClient, args: Value) -> CallToolRes
     }
 }
 
-pub async fn aggregate_form_records(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn aggregate_form_records(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: AggregateInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1448,7 +1448,7 @@ pub async fn aggregate_form_records(client: &OpenPrClient, args: Value) -> CallT
     }
 }
 
-pub async fn events_tail(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn events_tail(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: EventsTailInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1552,7 +1552,7 @@ struct ValidateFormSchemaInput {
     schema: Value,
 }
 
-pub async fn validate_form_schema(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn validate_form_schema(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ValidateFormSchemaInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1574,7 +1574,7 @@ struct ValidateFieldRulesInput {
     samples: Option<Vec<Value>>,
 }
 
-pub async fn validate_field_rules(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn validate_field_rules(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ValidateFieldRulesInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1603,7 +1603,7 @@ struct CreateSchemaDraftInput {
     note: Option<String>,
 }
 
-pub async fn create_schema_draft(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_schema_draft(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateSchemaDraftInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -1643,7 +1643,7 @@ mod tests {
         with_pagination_hint,
     };
     use super::{create_schema_draft_tool, drop_nulls, validate_field_rules_tool, validate_form_schema_tool};
-    use crate::client::{OpenPrClient, test_api};
+    use crate::client::{SylvodeClient, test_api};
     use axum::{
         Json, Router,
         routing::{delete, get},
@@ -1655,7 +1655,7 @@ mod tests {
         schema.get("properties").and_then(|props| props.get(name))
     }
 
-    fn client(base_url: String) -> Result<OpenPrClient, String> {
+    fn client(base_url: String) -> Result<SylvodeClient, String> {
         crate::client::test_api::client(base_url)
     }
 

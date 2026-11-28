@@ -606,7 +606,7 @@ async fn no_refusal_text_holds_the_token() {
     }
     assert_eq!(texts.len(), 3);
     assert!(
-        texts.iter().all(|t| !t.contains("opr_") && !t.contains(TOKEN)),
+        texts.iter().all(|t| !t.contains("svb_") && !t.contains(TOKEN)),
         "{texts:?}"
     );
 }

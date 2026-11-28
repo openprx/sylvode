@@ -8,7 +8,7 @@ use axum::{
     http::HeaderMap,
 };
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_HTTP, TRANSPORT_LABEL_STDIO},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_HTTP, TRANSPORT_LABEL_STDIO},
     protocol::{CallToolResult, ToolContent},
     server::McpServer,
 };
@@ -93,8 +93,8 @@ async fn spawn_api(probe: Probe) -> Result<String, Box<dyn std::error::Error>> {
 
 /// The client of a networked transport: no identity of its own, and a configured workspace that
 /// no caller may use.
-fn networked_client(base_url: String) -> Result<OpenPrClient, String> {
-    OpenPrClient::new(ClientConfig {
+fn networked_client(base_url: String) -> Result<SylvodeClient, String> {
+    SylvodeClient::new(ClientConfig {
         base_url,
         credential: None,
         workspace_id: Some(CONFIGURED.to_string()),
@@ -197,7 +197,7 @@ async fn a_token_without_a_bot_is_refused_with_401_and_reaches_no_workspace_rout
 #[tokio::test]
 async fn a_client_with_a_fixed_workspace_never_asks_the_api_for_one() -> TestResult {
     let probe = Probe::default();
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: spawn_api(probe.clone()).await?,
         credential: Some(Secret::new(ALICE)),
         workspace_id: Some(CONFIGURED.to_string()),

@@ -98,7 +98,7 @@ jq -n \
   --argjson restore_ms "$RESTORE_MS" \
   --argjson restore_seconds "$RESTORE_SECONDS" \
   --argjson clock_resolution_ns "$CLOCK_RESOLUTION_NS" \
-  '{schema:"openpr.flow.backup_restore.v1",status:$status,
+  '{schema:"sylvode.flow.backup_restore.v1",status:$status,
     backup:{format:"postgresql_plain_sql",sha256:$dump_sha256},
     restore:{measurement_status:$measurement_status,elapsed_ns:$restore_ns,
       elapsed_ms:$restore_ms,elapsed_seconds_ceiling:$restore_seconds,

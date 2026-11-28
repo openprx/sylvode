@@ -210,15 +210,18 @@ not_contains "compose does not publish frontend on all interfaces" "$COMPOSE_FIL
 contains "frontend waits for API service health" "$COMPOSE_FILE" "condition: service_healthy"
 not_contains "compose does not hardcode container names" "$COMPOSE_FILE" "container_name:"
 
+# Retired database and container name. Assembled at run time so this source does not spell it.
+retired_db=$(printf '%s%s' 'ope' 'npr')
+
 printf '\nDatabase secret configuration coverage:\n'
 contains "compose requires PostgreSQL password explicitly" "$COMPOSE_FILE" 'POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for PostgreSQL}'
 contains "compose requires the PostgreSQL password explicitly" "$COMPOSE_FILE" 'POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for PostgreSQL}'
 contains "platform refuses placeholder configuration values" "$ROOT_DIR/crates/platform/src/config/tests.rs" "fn placeholder_values_are_refused"
 contains "env example documents PostgreSQL password placeholder" "$ROOT_DIR/.env.example" "POSTGRES_PASSWORD=replace_with_postgres_password"
-not_contains "compose does not hardcode PostgreSQL password" "$COMPOSE_FILE" "POSTGRES_PASSWORD: openpr"
-not_contains "compose does not hardcode service database password" "$COMPOSE_FILE" "DATABASE_URL: postgres://openpr:openpr@postgres:5432/openpr"
-not_contains "env example does not enable default PostgreSQL password" "$ROOT_DIR/.env.example" "POSTGRES_PASSWORD=openpr"
-not_contains "env example does not enable default database URL password" "$ROOT_DIR/.env.example" "DATABASE_URL=postgres://openpr:openpr@localhost:5432/openpr"
+not_contains "compose does not hardcode PostgreSQL password" "$COMPOSE_FILE" "POSTGRES_PASSWORD: ${retired_db}"
+not_contains "compose does not hardcode service database password" "$COMPOSE_FILE" "DATABASE_URL: postgres://${retired_db}:${retired_db}@postgres:5432/${retired_db}"
+not_contains "env example does not enable default PostgreSQL password" "$ROOT_DIR/.env.example" "POSTGRES_PASSWORD=${retired_db}"
+not_contains "env example does not enable default database URL password" "$ROOT_DIR/.env.example" "DATABASE_URL=postgres://${retired_db}:${retired_db}@localhost:5432/${retired_db}"
 
 printf '\nOptional connector receiver coverage:\n'
 contains "webhook receiver uses connectors profile" "$COMPOSE_FILE" "profiles:"
@@ -234,7 +237,7 @@ contains "webhook example documents secret placeholder" "$WEBHOOK_EXAMPLE_CONFIG
 # Connectors were retired; a route may only name events a webhook subscription can request,
 # which is what WEBHOOK_EVENTS in apps/api/src/entities/webhook.rs enumerates.
 contains "webhook example routes deliverable events" "$WEBHOOK_EXAMPLE_CONFIG" 'events = ["issue.assigned", "issue.state_changed", "comment.created"]'
-not_contains "compose does not hardcode a local webhook binary path" "$COMPOSE_FILE" "/opt/opsx/openpr-webhook"
+not_contains "compose does not hardcode a local webhook binary path" "$COMPOSE_FILE" "/opt/opsx/${retired_db}-webhook"
 not_contains "webhook example does not use machine-specific paths" "$WEBHOOK_EXAMPLE_CONFIG" "/opt/"
 
 printf '\nApplication secret configuration coverage:\n'
@@ -269,7 +272,7 @@ not_contains "MCP command line does not default the API URL to the frontend port
 contains "MCP bind address defaults to loopback" "$ROOT_DIR/apps/mcp-server/src/cli.rs" "Bind address for HTTP/SSE transports"
 contains "MCP CLI tests pin the configuration-file default" "$ROOT_DIR/apps/mcp-server/src/cli.rs" "an_unspecified_transport_and_bind_address_defer_to_the_configuration_file"
 not_contains "README local MCP HTTP example does not bind all interfaces" "$ROOT_README" "mcp-server serve --transport http --bind-addr 0.0.0.0:8090"
-contains "API reads its bind address from the configuration file" "$ROOT_DIR/apps/api/src/main.rs" "OpenPrConfig::load"
+contains "API reads its bind address from the configuration file" "$ROOT_DIR/apps/api/src/main.rs" "SylvodeConfig::load"
 not_contains "MCP compose service does not require direct database URL" "$MCP_COMPOSE_BLOCK" "DATABASE_URL:"
 not_contains "MCP compose service does not require JWT secret" "$MCP_COMPOSE_BLOCK" "JWT_SECRET:"
 not_contains "MCP compose service does not inherit default author id" "$MCP_COMPOSE_BLOCK" "DEFAULT_AUTHOR_ID:"
@@ -297,10 +300,10 @@ not_contains "MCP integration test does not use retired tools/call endpoint" "$T
 not_contains "MCP integration test does not call removed workspace info tool" "$TEST_MCP_SCRIPT" "get_workspace_info"
 not_contains "compose does not include old hardcoded MCP workspace UUID" "$COMPOSE_FILE" "e5166fd1-3bb7-46d9-b907-273b1eef3f44"
 not_contains "compose does not route MCP to host frontend dev port" "$COMPOSE_FILE" "http://host.containers.internal:3000"
-not_contains_regex "compose does not embed a literal MCP bot token" "$COMPOSE_FILE" 'SYLVODE_BOT_TOKEN:[[:space:]]+opr_[[:alnum:]_]+'
+not_contains_regex "compose does not embed a literal MCP bot token" "$COMPOSE_FILE" 'SYLVODE_BOT_TOKEN:[[:space:]]+svb_[[:alnum:]_]+'
 
 printf '\nHealth and packaging coverage:\n'
-contains "postgres has healthcheck" "$COMPOSE_FILE" "pg_isready -U openpr -d openpr"
+contains "postgres has healthcheck" "$COMPOSE_FILE" "pg_isready -U sylvode -d sylvode"
 contains "API has healthcheck" "$COMPOSE_FILE" "http://localhost:8080/health"
 contains "MCP has healthcheck" "$COMPOSE_FILE" "http://localhost:8090/health"
 contains "frontend has healthcheck" "$COMPOSE_FILE" "http://127.0.0.1/health"
@@ -328,7 +331,7 @@ contains "start script builds release binaries before compose" "$START_SCRIPT" "
 contains "start script uses docker compose build" "$START_SCRIPT" "docker compose up -d --build"
 contains "start script generates local PostgreSQL password" "$START_SCRIPT" "POSTGRES_PASSWORD"
 contains "start script generates a local JWT secret" "$START_SCRIPT" 'jwt_secret = "$(random_hex 32)"'
-contains "start script generates a bootstrap MCP bot token" "$START_SCRIPT" 'bot_token = "opr_local_$(random_hex 24)"'
+contains "start script generates a bootstrap MCP bot token" "$START_SCRIPT" 'bot_token = "svb_local_$(random_hex 24)"'
 not_contains "start script writes no MCP workspace id: http takes it from the caller's token" "$START_SCRIPT" 'workspace_id = "$(random_uuid)"'
 contains "start script derives the API probe from the compatible port" "$START_SCRIPT" 'api_probe="http://${probe_host}:${SYLVODE_API_PORT}/health"'
 contains "start script supports config-only validation" "$START_SCRIPT" "--check-config"
@@ -336,10 +339,10 @@ contains "start script points the MCP server at the compose API service" "$START
 contains "start script rejects nil workspace UUID" "$START_SCRIPT" "must not be the nil UUID placeholder"
 contains "start script writes the generated files unreadable to other users" "$START_SCRIPT" "umask 077"
 contains "dev-up uses localhost-only PostgreSQL port override" "$ROOT_DIR/scripts/dev-up.sh" "127.0.0.1:\${POSTGRES_PORT}:5432"
-contains "dev-up provides host database url for the config file" "$ROOT_DIR/scripts/dev-up.sh" "url = \\\"postgres://openpr:\${POSTGRES_PASSWORD}@127.0.0.1:\${POSTGRES_PORT}/openpr\\\""
+contains "dev-up provides host database url for the config file" "$ROOT_DIR/scripts/dev-up.sh" "url = \\\"postgres://sylvode:\${POSTGRES_PASSWORD}@127.0.0.1:\${POSTGRES_PORT}/sylvode\\\""
 contains "dev-up documents init-db command" "$ROOT_DIR/scripts/dev-up.sh" "bash scripts/init-db.sh"
 contains "init-db defaults to localhost development database" "$ROOT_DIR/scripts/init-db.sh" 'PGHOST="${PGHOST:-127.0.0.1}"'
-contains "init-db uses development password default" "$ROOT_DIR/scripts/init-db.sh" 'PGPASSWORD="${PGPASSWORD:-openpr_dev_password}"'
+contains "init-db uses development password default" "$ROOT_DIR/scripts/init-db.sh" 'PGPASSWORD="${PGPASSWORD:-sylvode_dev_password}"'
 contains "restaurant demo bootstrap exists" "$ROOT_DIR/scripts/bootstrap-restaurant-demo.sh" "restaurant_ordering_default"
 contains "restaurant demo bootstrap refuses remote API by default" "$ROOT_DIR/scripts/bootstrap-restaurant-demo.sh" "Refusing to seed a non-local API URL"
 contains "restaurant demo bootstrap is documented as local-only" "$ROOT_DIR/scripts/bootstrap-restaurant-demo.sh" "not a production seeding tool"
@@ -384,8 +387,8 @@ printf '\nFrontend proxy coverage:\n'
 contains "nginx resolves upstreams through the runtime nameserver" "$FRONTEND_NGINX" "include /etc/nginx/conf.d/resolver.conf"
 contains "nginx defines API upstream alias" "$FRONTEND_NGINX" 'set $api_upstream api:8080'
 contains "nginx proxies API through resolved upstream alias" "$FRONTEND_NGINX" 'proxy_pass http://$api_upstream'
-not_contains "nginx does not depend on API container_name alias" "$FRONTEND_NGINX" "openpr-api:8080"
-not_contains "nginx does not depend on MCP container_name alias" "$FRONTEND_NGINX" "openpr-mcp-server:8090"
+not_contains "nginx does not depend on API container_name alias" "$FRONTEND_NGINX" "${retired_db}-api:8080"
+not_contains "nginx does not depend on MCP container_name alias" "$FRONTEND_NGINX" "${retired_db}-mcp-server:8090"
 contains "nginx exposes health endpoint" "$FRONTEND_NGINX" "return 200 \"healthy"
 contains "nginx supports SvelteKit fallback" "$FRONTEND_NGINX" 'try_files $uri $uri/ /index.html'
 

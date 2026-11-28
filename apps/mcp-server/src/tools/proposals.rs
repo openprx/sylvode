@@ -1,4 +1,4 @@
-use crate::client::{ListProposalsQuery, OpenPrClient};
+use crate::client::{ListProposalsQuery, SylvodeClient};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,7 +55,7 @@ struct ListProposalsInput {
     per_page: Option<u32>,
 }
 
-pub async fn list_proposals(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn list_proposals(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: ListProposalsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -103,7 +103,7 @@ struct GetProposalInput {
     proposal_id: String,
 }
 
-pub async fn get_proposal(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn get_proposal(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: GetProposalInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -191,7 +191,7 @@ struct CreateProposalInput {
     project_id: String,
 }
 
-pub async fn create_proposal(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_proposal(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateProposalInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -299,7 +299,7 @@ struct CreateProposalFromResultInput {
     submit: Option<bool>,
 }
 
-pub async fn create_check_result(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_check_result(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateCheckResultInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -319,7 +319,7 @@ pub async fn create_check_result(client: &OpenPrClient, args: serde_json::Value)
     }
 }
 
-pub async fn create_proposal_from_result(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_proposal_from_result(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateProposalFromResultInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

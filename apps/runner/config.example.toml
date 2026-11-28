@@ -40,7 +40,7 @@ url = "wss://sylvode.example.com/api/v1/agent-tunnel"
 # required: the id the control plane registered for this agent; there is no default
 agent_id = "vano-qa"
 # sent as Authorization: Bearer <token>
-auth_token = "opr_xxx"
+auth_token = "svb_xxx"
 # auto reconnect interval after disconnect/failure
 reconnect_secs = 3
 # heartbeat send interval
@@ -64,7 +64,7 @@ api_url = "http://127.0.0.1:8080"
 # Acknowledges an http:// api_url to a host other than loopback: bot tokens and every task are sent
 # in clear text unless the network itself is encrypted (for example a WireGuard intranet).
 # allow_insecure_transport = false
-# The opr_ token of the bot that is the tasks' AI participant. A token works ONLY for the tasks
+# The svb_ token of the bot that is the tasks' AI participant. A token works ONLY for the tasks
 # of the bot that owns it. Required when enabled, here or per bot below.
 token = "replace-with-the-bot-token-of-the-ai-participant"
 # The id of the bot that owns `token` (its user id in Sylvode). With it, `token` is used only for

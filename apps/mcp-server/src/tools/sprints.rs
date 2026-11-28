@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::json;
@@ -53,7 +53,7 @@ struct CreateSprintInput {
     status: Option<String>,
 }
 
-pub async fn create_sprint(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_sprint(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateSprintInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -100,7 +100,7 @@ struct ListSprintsInput {
     project_id: String,
 }
 
-pub async fn list_sprints(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn list_sprints(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: ListSprintsInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -171,7 +171,7 @@ struct UpdateSprintInput {
     end_date: Option<String>,
 }
 
-pub async fn update_sprint(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn update_sprint(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: UpdateSprintInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -233,7 +233,7 @@ struct DeleteSprintInput {
     sprint_id: String,
 }
 
-pub async fn handle_delete_sprint(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn handle_delete_sprint(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: DeleteSprintInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

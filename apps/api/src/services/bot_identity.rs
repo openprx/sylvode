@@ -3,7 +3,7 @@
 //! A user is either a person (`entity_type = 'human'`) or a bot (`entity_type = 'bot'`). Every bot
 //! is the same kind of identity whichever way it was created: by an administrator
 //! (`POST /api/v1/admin/users`, no credential of its own) or through the workspace bots API
-//! (`POST /api/v1/workspaces/{id}/bots`, backed by an `opr_` token and `agent_type = 'mcp'`).
+//! (`POST /api/v1/workspaces/{id}/bots`, backed by an `svb_` token and `agent_type = 'mcp'`).
 //! Only a bot may be the assignee that receives bot tasks, the `bot_user_id` of a webhook, or the
 //! AI participant of a project; whether it holds a token is recorded by `workspace_bots`, not by
 //! its entity type. Being a bot grants nothing by itself: what a bot may do through its token is

@@ -1,7 +1,7 @@
 //! Delegated access: the third branch of the API's authentication middleware.
 //!
 //! A request that carries an `sva_` access token is authenticated here, after the checks that
-//! identify the two older token kinds (`opr_` bot tokens and user JWTs) have failed to claim it, so
+//! identify the two older token kinds (`svb_` bot tokens and user JWTs) have failed to claim it, so
 //! a delegated token can never reach another path and another token can never reach this one.
 //!
 //! The decision order, each step failing closed:

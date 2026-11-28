@@ -37,10 +37,13 @@ use crate::{
             sha256, validate_key,
         },
         package_v3::{
-            ManifestV3, Profile, SCHEMA_V3, Slot, UI_DISPLAY, merge_v3_layout, normalize_v3_placements, parse_manifest,
+            ManifestV3, Profile, Slot, UI_DISPLAY, merge_v3_layout, normalize_v3_placements, parse_manifest,
             plugin_error, validate_v3_grants,
         },
-        runtime::{PluginFailureKind, PluginRuntimeOutput, invoke_wasm_plugin},
+        runtime::{
+            PluginFailureKind, PluginModuleError, PluginRuntimeOutput, invoke_wasm_plugin,
+            validate_wasm_module_blocking,
+        },
     },
     response::ApiResponse,
     routes::form::{self, FormResponse, RecordResponse, UpdateRecordRequest},
@@ -95,10 +98,6 @@ pub(crate) fn contribution_unavailable() -> ApiError {
     )
 }
 
-pub(crate) fn is_v3(manifest: &Value) -> bool {
-    manifest.get("schema_version").and_then(Value::as_str) == Some(SCHEMA_V3)
-}
-
 /// Stored v3 manifests passed validation on the way in; a decoding failure is corruption.
 pub(crate) fn stored_manifest_v3(manifest: &Value) -> Result<ManifestV3, ApiError> {
     ManifestV3::deserialize(manifest).map_err(|_| ApiError::Internal)
@@ -139,10 +138,6 @@ pub(crate) async fn stored_layouts<C: ConnectionTrait>(
 pub(crate) fn v3_layout(manifest: &ManifestV3, stored: &HashMap<String, Vec<Placement>>) -> Vec<Placement> {
     merge_v3_layout(manifest, stored.get(&manifest.key).map_or(&[], Vec::as_slice))
 }
-
-/// SQL condition that keeps a `form_plugin_packages` row (alias `p`) to protocol 3 manifests.
-/// Rows of the retired protocols stay in the table, unread and unwritten.
-const V3_PACKAGE: &str = "p.manifest->>'schema_version'='openpr.plugin.v3'";
 
 /// Placements as published for one protocol 3 package, from the project layout table.
 fn placements_json(manifest: &Value, stored: &HashMap<String, Vec<Placement>>) -> Result<Option<Value>, ApiError> {
@@ -239,14 +234,12 @@ struct Binding {
     manifest_v3: Option<Value>,
 }
 
-/// A binding row as the API sees it. A row that still points at a package of a retired protocol
-/// reads as unbound (no package, no grants) but keeps its generation, so the next bind or disable
-/// request carries the generation the client read.
+/// A binding row and its optional manifest. The database admits only protocol 3 packages.
 const BINDING_FIELDS: &str = "b.key,
-    CASE WHEN p.manifest->>'schema_version'='openpr.plugin.v3' THEN b.package_id END AS package_id,
+    b.package_id,
     b.generation,
-    CASE WHEN p.manifest->>'schema_version'='openpr.plugin.v3' THEN b.grants ELSE '{}'::text[] END AS grants,
-    CASE WHEN p.manifest->>'schema_version'='openpr.plugin.v3' THEN p.manifest END AS manifest_v3";
+    b.grants,
+    p.manifest AS manifest_v3";
 
 impl Binding {
     fn with_layouts(mut self, stored: &HashMap<String, Vec<Placement>>) -> Result<Self, ApiError> {
@@ -299,17 +292,14 @@ pub async fn list(
     ))
 }
 
-/// The project's protocol 3 packages, bindings and binding history. Rows of the retired
-/// protocols are filtered out of every part.
+/// The project's protocol 3 packages, bindings and binding history.
 async fn catalog(db: &DatabaseConnection, project_id: Uuid, extension_supported: bool) -> Result<Catalog, ApiError> {
     let stored = stored_layouts(db, project_id, None).await?;
     let items = Package::find_by_statement(statement(
-        &format!(
-            "SELECT p.id,p.manifest,p.package_sha256,p.installed_by,p.installed_at,p.library_source_id
+        "SELECT p.id,p.manifest,p.package_sha256,p.installed_by,p.installed_at,p.library_source_id
                FROM form_plugin_packages p
-              WHERE p.project_id=$1 AND p.library_revoked_at IS NULL AND {V3_PACKAGE}
-              ORDER BY p.key,p.installed_at DESC"
-        ),
+              WHERE p.project_id=$1 AND p.library_revoked_at IS NULL
+              ORDER BY p.key,p.installed_at DESC",
         vec![project_id.into()],
     ))
     .all(db)
@@ -348,9 +338,7 @@ async fn catalog(db: &DatabaseConnection, project_id: Uuid, extension_supported:
                 ARRAY(SELECT jsonb_array_elements_text(a.response->'grants')) AS grants
            FROM activity a
            LEFT JOIN form_plugin_packages older ON older.id=(a.previous->>'package_id')::uuid
-                AND older.manifest->>'schema_version'='openpr.plugin.v3'
            LEFT JOIN form_plugin_packages newer ON newer.id=(a.response->>'package_id')::uuid
-                AND newer.manifest->>'schema_version'='openpr.plugin.v3'
           WHERE a.response->>'package_id' IS NULL OR newer.id IS NOT NULL
           ORDER BY a.created_at DESC,a.request_id
           LIMIT 100",
@@ -400,8 +388,8 @@ pub async fn install(
     }
     let count = tx
         .query_one(statement(
-            "SELECT count(*) AS count FROM form_plugin_packages p WHERE p.project_id=$1 AND p.manifest->>'schema_version'=$2",
-            vec![project_id.into(), SCHEMA_V3.into()],
+            "SELECT count(*) AS count FROM form_plugin_packages p WHERE p.project_id=$1",
+            vec![project_id.into()],
         ))
         .await?
         .ok_or(ApiError::Internal)?
@@ -463,6 +451,13 @@ async fn validate_v3(
             match probe_wasm(&wasm).await {
                 Ok(()) => wasm,
                 Err(ProbeFailure::Busy) => return Err(busy()),
+                Err(ProbeFailure::AbiUnsupported) => {
+                    return Err(plugin_error(
+                        ApiErrorKind::UnsupportedProtocol,
+                        "plugin_abi_unsupported",
+                        "WASM must export the Sylvode plugin ABI",
+                    ));
+                }
                 Err(ProbeFailure::Invoke) => {
                     return Err(plugin_error(
                         ApiErrorKind::InvalidUpdate,
@@ -520,12 +515,19 @@ fn decode_v3_asset(size: usize, digest: &str, encoded: &str, limit: usize) -> Re
 
 enum ProbeFailure {
     Busy,
+    AbiUnsupported,
     Invoke,
 }
 
 /// Runs both order amount capabilities once against a fixed input, as every WASM install does.
 async fn probe_wasm(wasm: &[u8]) -> Result<(), ProbeFailure> {
     let _capacity = reserve_execution(&EXECUTIONS).map_err(|_| ProbeFailure::Busy)?;
+    validate_wasm_module_blocking(wasm.into())
+        .await
+        .map_err(|error| match error {
+            PluginModuleError::AbiUnsupported => ProbeFailure::AbiUnsupported,
+            PluginModuleError::InvalidModule(_) => ProbeFailure::Invoke,
+        })?;
     for capability in [PREVIEW, APPLY] {
         let probe = invoke_wasm_plugin(wasm.to_vec(), guest_input(capability, 2, 1250), runtime_policy())
             .await
@@ -601,32 +603,29 @@ async fn bind_key(
     if request.request_id.is_nil() {
         return Err(bad("invalid binding grants or request ID"));
     }
-    let tx = db.begin().await?;
-    lock_admin(&tx, workspace_id, actor_id).await?;
-    lock_project(&tx, project_id).await?;
-    // Only a key with a real protocol 3 installation can acquire a binding, including disable
-    // requests. Packages of the retired protocols are never selected.
-    let selected = tx
+    // Only an installed key can acquire a binding, including disable requests.
+    // Compile from a plain read before opening a transaction or acquiring any row locks.
+    let selected = db
         .query_one(statement(
-            "SELECT p.manifest FROM form_plugin_packages p
-          WHERE p.project_id=$1 AND p.key=$2 AND p.manifest->>'schema_version'=$4
+            "SELECT p.id, p.manifest, p.package_sha256, p.wasm_bytes FROM form_plugin_packages p
+          WHERE p.project_id=$1 AND p.key=$2
             AND ($3::uuid IS NULL OR (p.id=$3 AND p.library_revoked_at IS NULL)) LIMIT 1",
-            vec![
-                project_id.into(),
-                key.to_owned().into(),
-                request.package_id.into(),
-                SCHEMA_V3.into(),
-            ],
+            vec![project_id.into(), key.to_owned().into(), request.package_id.into()],
         ))
         .await?
         .ok_or_else(|| ApiError::not_found("plugin package not installed for this project and key"))?;
-    // Every binding writer holds the project lock, so the current binding cannot move from here on.
-    // A current binding that still points at a package of a retired protocol reads as unbound.
+    let selected_id = selected.try_get::<Uuid>("", "id")?;
+    let selected_hash = selected.try_get::<String>("", "package_sha256")?;
+    let selected_manifest = selected.try_get::<Value>("", "manifest")?;
     if request.package_id.is_some() {
         if !extensions {
             return Err(extensions_disabled());
         }
-        let manifest = stored_manifest_v3(&selected.try_get::<Value>("", "manifest")?)?;
+        let manifest = stored_manifest_v3(&selected_manifest)?;
+        if manifest.profile == Profile::Wasm {
+            let wasm = selected.try_get::<Vec<u8>>("", "wasm_bytes")?;
+            super::plugin::validate_plugin_wasm(wasm.into()).await?;
+        }
         validate_v3_grants(Some(&manifest), &mut request.grants)?;
         if let Some(placements) = &mut request.placements {
             normalize_v3_placements(&manifest, placements)?;
@@ -641,6 +640,41 @@ async fn bind_key(
             ));
         }
     }
+    let tx = db.begin().await?;
+    lock_admin(&tx, workspace_id, actor_id).await.map_err(|error| {
+        if error.kind() == ApiErrorKind::Forbidden {
+            stale_binding()
+        } else {
+            error
+        }
+    })?;
+    lock_project(&tx, project_id).await.map_err(|error| {
+        if error.kind() == ApiErrorKind::NotFound {
+            stale_binding()
+        } else {
+            error
+        }
+    })?;
+    // Recheck the exact package and its manifest/digest after compilation. The project lock
+    // serializes binding writers and library revocation through the rest of this transaction.
+    tx.query_one(statement(
+        "SELECT p.id FROM form_plugin_packages p JOIN projects project ON project.id=p.project_id
+          WHERE p.project_id=$1 AND p.key=$2 AND p.id=$3 AND p.package_sha256=$4 AND p.manifest=$5
+            AND project.workspace_id=$6
+            AND ($7::uuid IS NULL OR (p.library_revoked_at IS NULL
+                 AND p.manifest->>'schema_version'='sylvode.plugin.v3'))",
+        vec![
+            project_id.into(),
+            key.to_owned().into(),
+            selected_id.into(),
+            selected_hash.into(),
+            selected_manifest.into(),
+            workspace_id.into(),
+            request.package_id.into(),
+        ],
+    ))
+    .await?
+    .ok_or_else(stale_binding)?;
     tx.execute(statement(
         "INSERT INTO form_plugin_bindings (project_id,key) VALUES ($1,$2) ON CONFLICT DO NOTHING",
         vec![project_id.into(), key.to_owned().into()],
@@ -894,7 +928,7 @@ pub async fn list_invocations(
     admin(&state, &claims, project_id).await?;
     let invocations = Receipt::find_by_statement(statement(
         &format!(
-            "SELECT {RECEIPT_FIELDS} {RECEIPT_SOURCE} WHERE i.project_id=$1 AND {V3_PACKAGE}
+            "SELECT {RECEIPT_FIELDS} {RECEIPT_SOURCE} WHERE i.project_id=$1
               ORDER BY i.created_at DESC,i.request_id LIMIT 100"
         ),
         vec![project_id.into()],

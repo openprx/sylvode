@@ -33,13 +33,13 @@ const PROJECT: &str = "22222222-2222-4222-8222-222222222222";
 const FORM: &str = "33333333-3333-4333-8333-333333333333";
 
 /// The bot token of caller A, who is allowed to list work items.
-const ALICE_TOKEN: &str = "opr_alice_workspace_bot_token";
+const ALICE_TOKEN: &str = "svb_alice_workspace_bot_token";
 /// The bot token of caller B, whose policy disables the same tool.
-const BOB_TOKEN: &str = "opr_bob_workspace_bot_token";
+const BOB_TOKEN: &str = "svb_bob_workspace_bot_token";
 /// A token no policy is filed under, standing in for a credential the API rejects.
-const STRANGER_TOKEN: &str = "opr_stranger_unknown_bot_token";
+const STRANGER_TOKEN: &str = "svb_stranger_unknown_bot_token";
 /// The identity a `stdio` deployment is configured with.
-const CONFIGURED_TOKEN: &str = "opr_configured_server_bot_token";
+const CONFIGURED_TOKEN: &str = "svb_configured_server_bot_token";
 
 /// Something the stand-in API knows and no caller should ever be told.
 const API_INTERNAL_DETAIL: &str = "pg-primary-7.internal:5432 auth_backend=ldap";

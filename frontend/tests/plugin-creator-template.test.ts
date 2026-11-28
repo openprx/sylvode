@@ -23,7 +23,7 @@ test('creator builds deterministic protocol 3 wasm bytes with both locations and
 	assert.equal(created.json, (await buildCreatorPackage(draft)).json);
 	assert.equal(created.fixtureCents, 2500);
 	const manifest = created.upload.manifest;
-	assert.equal(manifest.schema_version, 'openpr.plugin.v3');
+	assert.equal(manifest.schema_version, 'sylvode.plugin.v3');
 	assert.equal(manifest.profile, 'wasm');
 	assert.equal(manifest.bridge_version, 2);
 	assert.deepEqual(manifest.host_protocol, { min: 3, max: 3 });

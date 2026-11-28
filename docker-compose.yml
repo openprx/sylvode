@@ -23,8 +23,8 @@ services:
     # not by Sylvode. POSTGRES_PASSWORD must match the password inside database.url in
     # config/sylvode.compose.toml.
     environment:
-      POSTGRES_DB: openpr
-      POSTGRES_USER: openpr
+      POSTGRES_DB: sylvode
+      POSTGRES_USER: sylvode
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for PostgreSQL}
     expose:
       - "5432"
@@ -33,13 +33,13 @@ services:
       - pgdata:/var/lib/postgresql
       - ./migrations:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openpr -d openpr"]
+      test: ["CMD-SHELL", "pg_isready -U sylvode -d sylvode"]
       interval: 5s
       timeout: 3s
       retries: 20
       start_period: 10s
     networks:
-      - openpr-network
+      - sylvode-network
 
   api:
     build:
@@ -71,7 +71,7 @@ services:
       start_period: 30s
     restart: unless-stopped
     networks:
-      - openpr-network
+      - sylvode-network
 
   worker:
     build:
@@ -92,7 +92,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
     networks:
-      - openpr-network
+      - sylvode-network
 
   mcp-server:
     build:
@@ -108,7 +108,7 @@ services:
     #
     # Nothing here holds an inbound secret, because there is none: the http transport serves every
     # request as the caller that made it, and a caller identifies itself with its own workspace bot
-    # token in `Authorization: Bearer opr_...`, which this server forwards to the api service for
+    # token in `Authorization: Bearer svb_...`, which this server forwards to the api service for
     # authentication. A request without one is refused with 401, so binding 0.0.0.0 inside the
     # compose network publishes no anonymous surface; only /health answers unauthenticated, which
     # is what the healthcheck below needs.
@@ -137,7 +137,7 @@ services:
       start_period: 30s
     restart: unless-stopped
     networks:
-      - openpr-network
+      - sylvode-network
 
   frontend:
     build:
@@ -158,7 +158,7 @@ services:
       start_period: 10s
     restart: unless-stopped
     networks:
-      - openpr-network
+      - sylvode-network
 
   # The optional Sylvode runner, built from this repository (apps/runner) with
   # `docker compose --profile connectors build runner`. A local build is tagged with the image name
@@ -185,7 +185,7 @@ services:
     ports:
       - "${SYLVODE_BIND_HOST:-127.0.0.1}:${SYLVODE_RUNNER_PORT:-9090}:9090"
     networks:
-      - openpr-network
+      - sylvode-network
     restart: unless-stopped
 
 volumes:
@@ -193,5 +193,5 @@ volumes:
     driver: local
 
 networks:
-  openpr-network:
+  sylvode-network:
     driver: bridge

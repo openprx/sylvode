@@ -13,7 +13,7 @@
 //! client address in the same [`RefusalLimiter`] the listen hubs use, so made-up tokens cannot make
 //! the API do unbounded work either.
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::client::{ApiErrorClass, classify_api_error, is_backend_failure};
 use crate::listen::{Client, RefusalLimiter};
 use crate::oauth::Caller;
@@ -69,7 +69,7 @@ impl LargeBodies {
 
     /// Whether `caller` may be admitted: a delegated one already was, any other is asked of the API.
     /// The caller holds the client's [`AddressSlot`], so one client has one check at a time.
-    pub async fn verify(&self, client: Client, caller: &Caller, api: &OpenPrClient) -> Result<(), Refusal> {
+    pub async fn verify(&self, client: Client, caller: &Caller, api: &SylvodeClient) -> Result<(), Refusal> {
         let token = match caller {
             Caller::Delegated(_) => return Ok(()),
             Caller::Legacy(token) => token.clone(),

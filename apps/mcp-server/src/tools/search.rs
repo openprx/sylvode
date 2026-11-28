@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::json;
@@ -39,7 +39,7 @@ struct SearchAllInput {
     limit: Option<u32>,
 }
 
-pub async fn search_all(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn search_all(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: SearchAllInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

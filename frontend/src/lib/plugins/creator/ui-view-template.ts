@@ -232,7 +232,7 @@ export async function buildUiViewPackage(
 	const web = encoder.encode(page);
 	if (web.length > maxHtmlBytes) throw new Error('Package page is too large');
 	const manifest: PluginManifestV3 = {
-		schema_version: 'openpr.plugin.v3',
+		schema_version: 'sylvode.plugin.v3',
 		key: draft.key.trim(),
 		name: draft.name.trim(),
 		version: draft.version.trim(),

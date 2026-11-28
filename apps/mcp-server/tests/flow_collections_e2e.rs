@@ -29,7 +29,7 @@ use axum::{
 };
 use collab_core::{CollabEngine, LoroCollabEngine, NodeKind, Operation};
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_STDIO},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO},
     protocol::{CallToolResult, ToolContent},
     server::McpServer,
     tools::objects::create_flow_object,
@@ -57,7 +57,7 @@ const COLLECTION: &str = "22222222-2222-4222-8222-222222222222";
 const PAGE: &str = "33333333-3333-4333-8333-333333333333";
 const RECORD: &str = "44444444-4444-4444-8444-444444444444";
 const FIELD: &str = "55555555-5555-4555-8555-555555555555";
-const TOKEN: &str = "opr_flow_v06_collection_e2e";
+const TOKEN: &str = "svb_flow_v06_collection_e2e";
 
 #[derive(Debug, Clone, PartialEq)]
 struct CapturedCall {
@@ -308,7 +308,7 @@ async fn mcp_cli_create_equivalence() -> TestResult {
         "initial_view": {"view_id": "66666666-6666-4666-8666-666666666666", "label": "All"}
     });
     let schema_file = write_json(cwd, "equivalent-schema.json", &schema)?;
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: api_url,
         credential: Some(Secret::new(TOKEN)),
         workspace_id: Some(WORKSPACE.to_string()),
@@ -408,7 +408,7 @@ async fn mcp_objects_create_forwards_after_block_id_only_for_an_embed() -> TestR
     );
 
     let (api_url, calls) = api().await?;
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: api_url,
         credential: Some(Secret::new(TOKEN)),
         workspace_id: Some(WORKSPACE.to_string()),
@@ -475,7 +475,7 @@ async fn mcp_objects_create_forwards_after_block_id_only_for_an_embed() -> TestR
 async fn cli_objects_create_after_block_matches_mcp_and_requires_embed_page() -> TestResult {
     let (api_url, calls) = api().await?;
     let config = config(&api_url)?;
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: api_url,
         credential: Some(Secret::new(TOKEN)),
         workspace_id: Some(WORKSPACE.to_string()),
@@ -555,8 +555,8 @@ async fn cli_objects_create_after_block_matches_mcp_and_requires_embed_page() ->
 // -------------------------------------------------------------------------------------------------
 
 const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
-const MCP_BOT_TOKEN: &str = "opr_embed_after_block_mcp_token";
-const CLI_BOT_TOKEN: &str = "opr_embed_after_block_cli_token";
+const MCP_BOT_TOKEN: &str = "svb_embed_after_block_mcp_token";
+const CLI_BOT_TOKEN: &str = "svb_embed_after_block_cli_token";
 
 struct Scratch {
     db: DatabaseConnection,
@@ -839,7 +839,7 @@ async fn mcp_and_cli_embed_a_collection_after_the_named_block_of_a_real_page() -
         }
     });
     let server = McpServer::new(
-        OpenPrClient::new(ClientConfig {
+        SylvodeClient::new(ClientConfig {
             base_url: api_url.clone(),
             credential: Some(Secret::new(MCP_BOT_TOKEN)),
             workspace_id: Some(workspace_id.to_string()),

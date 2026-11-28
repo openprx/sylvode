@@ -8,7 +8,7 @@ use crate::error::AppError;
 /// Path of the annotated example shipped with the repository.
 pub const EXAMPLE_CONFIG_PATH: &str = "config/sylvode.example.toml";
 
-/// Why a configuration file could not be turned into a usable [`super::OpenPrConfig`].
+/// Why a configuration file could not be turned into a usable [`super::SylvodeConfig`].
 ///
 /// `Debug` is derived, which is safe because no variant carries a configuration *value*: the
 /// parse variant keeps the parser message and a position, never the offending source line, and

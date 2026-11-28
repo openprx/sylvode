@@ -122,7 +122,7 @@ pub struct AiTaskCallbackConfig {
     pub enabled: bool,
     /// Base URL of the Sylvode API, for example `http://127.0.0.1:8080`. Required when enabled.
     pub api_url: Option<String>,
-    /// Bearer token: the `opr_` token of the bot that is the task's AI participant (the API only
+    /// Bearer token: the `svb_` token of the bot that is the task's AI participant (the API only
     /// lets the assigned participant, or a system administrator, end a task). It works only for
     /// the tasks of the bot that owns it. An agent can override it with
     /// `[agents.ai_task_callback].token`, and `bots` gives other bots their own token.
@@ -177,7 +177,7 @@ pub struct AiTaskCallbackBotConfig {
     /// The workspace the bot belongs to (a UUID). A bot lives in exactly one workspace; the MCP
     /// server the runner starts for the CLI needs it, so a runner bot's entry must carry it.
     pub workspace_id: Option<String>,
-    /// The bot's `opr_` token.
+    /// The bot's `svb_` token.
     pub token: String,
     /// The transport the token is registered with; defaults to `ai_task_callback.surface`.
     pub surface: Option<String>,
@@ -943,7 +943,7 @@ impl Config {
             if !usable_token(&bot.token) {
                 return Err(format!(
                     "ai_task_callback is enabled but [[ai_task_callback.bots]] entry for bot {} has no usable \
-                     token: set it to that bot's opr_ token",
+                     token: set it to that bot's svb_ token",
                     bot.bot_id.trim()
                 ));
             }
@@ -958,7 +958,7 @@ impl Config {
         if cfg.bots.is_empty() && !cfg.token.as_deref().is_some_and(usable_token) {
             return Err(
                 "ai_task_callback is enabled but has no usable token: set ai_task_callback.token or add a \
-                 [[ai_task_callback.bots]] entry with the opr_ token of the bot that is the task's AI \
+                 [[ai_task_callback.bots]] entry with the svb_ token of the bot that is the task's AI \
                  participant"
                     .to_string(),
             );
@@ -1550,17 +1550,17 @@ url = "http://127.0.0.1:9000/hook"
             |id: &str, token: &str| format!("[[ai_task_callback.bots]]\nbot_id = \"{id}\"\ntoken = \"{token}\"\n");
 
         // Bot tokens alone are enough for an agent without a token of its own.
-        let cfg = load_str(&base(&bot(BOT_B, "opr_b"), "")).expect("bot tokens alone start");
+        let cfg = load_str(&base(&bot(BOT_B, "svb_b"), "")).expect("bot tokens alone start");
         assert_eq!(cfg.ai_task_callback.bots.len(), 1);
 
-        let err = load_str(&base(&bot("Fixer", "opr_b"), "")).expect_err("a name is no bot id");
+        let err = load_str(&base(&bot("Fixer", "svb_b"), "")).expect_err("a name is no bot id");
         assert!(err.contains("is not a bot id"), "{err}");
 
-        let twice = format!("{}{}", bot(BOT_B, "opr_b"), bot(&BOT_B.to_uppercase(), "opr_b2"));
+        let twice = format!("{}{}", bot(BOT_B, "svb_b"), bot(&BOT_B.to_uppercase(), "svb_b2"));
         let err = load_str(&base(&twice, "")).expect_err("one token per bot");
         assert!(err.contains("more than one"), "{err}");
         let err = load_str(&base(
-            &format!("token = \"opr_a\"\nbot_id = \"{BOT_B}\"\n{}", bot(BOT_B, "opr_b")),
+            &format!("token = \"svb_a\"\nbot_id = \"{BOT_B}\"\n{}", bot(BOT_B, "svb_b")),
             "",
         ))
         .expect_err("the global owner and an entry name the same bot");
@@ -1569,21 +1569,21 @@ url = "http://127.0.0.1:9000/hook"
         let err = load_str(&base(&bot(BOT_B, "replace-with-the-bot-token"), "")).expect_err("placeholder");
         assert!(err.contains("no usable"), "{err}");
 
-        let err = load_str(&base(&format!("bot_id = \"{BOT_A}\"\n{}", bot(BOT_B, "opr_b")), ""))
+        let err = load_str(&base(&format!("bot_id = \"{BOT_A}\"\n{}", bot(BOT_B, "svb_b")), ""))
             .expect_err("an owner without a token");
         assert!(err.contains("bot_id is set but ai_task_callback.token is not"), "{err}");
 
         // A token per agent no longer exists: the bots' tokens are the only ones.
         let err = load_str(&base(
-            &bot(BOT_B, "opr_b"),
-            "[agents.ai_task_callback]\ntoken = \"opr_agent\"\n",
+            &bot(BOT_B, "svb_b"),
+            "[agents.ai_task_callback]\ntoken = \"svb_agent\"\n",
         ))
         .expect_err("no agent-level token");
         assert!(err.contains("unknown field `ai_task_callback`"), "{err}");
 
         // Without bot_id the global token is used for every bot, and the log says it works only
         // for its owner.
-        let legacy = load_str(&base("token = \"opr_a\"\n", "")).expect("legacy config starts");
+        let legacy = load_str(&base("token = \"svb_a\"\n", "")).expect("legacy config starts");
         assert!(
             legacy
                 .startup_warnings()
@@ -1592,7 +1592,7 @@ url = "http://127.0.0.1:9000/hook"
             "{:?}",
             legacy.startup_warnings()
         );
-        let owned = load_str(&base(&format!("token = \"opr_a\"\nbot_id = \"{BOT_A}\"\n"), "")).expect("owned token");
+        let owned = load_str(&base(&format!("token = \"svb_a\"\nbot_id = \"{BOT_A}\"\n"), "")).expect("owned token");
         assert!(
             !owned
                 .startup_warnings()
@@ -1732,7 +1732,7 @@ url = "http://127.0.0.1:9000/hook"
     /// The bot of the golden block: served by its runner agent, with a token.
     const SESSION_BOT: &str = "00000000-0000-0000-0000-000000000000";
     const SESSION_OTHER_BOT: &str = "9d2a1b63-4e5f-4c7b-8d8e-2f3a4b5c6d7e";
-    const SESSION_TOKEN: &str = "opr_second_fixture_token";
+    const SESSION_TOKEN: &str = "svb_second_fixture_token";
 
     const GOLDEN_BOT: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -1804,7 +1804,7 @@ url = "http://127.0.0.1:9000/hook"
         let second = GOLDEN_BLOCK
             .replace(GOLDEN_BOT, SECOND_BOT)
             .replace("golden-fixture-signing-secret", SECOND_SECRET)
-            .replace("opr_golden_fixture_token", "opr_second_fixture_token")
+            .replace("svb_golden_fixture_token", "svb_second_fixture_token")
             .replace("Build bot", "Second bot");
         let tables_from = |text: &str, header: &str| -> String {
             let start = text.find(&format!("\n{header}\n")).expect("the table is in the block") + 1;
@@ -2166,22 +2166,22 @@ url = "http://127.0.0.1:9000/hook"
     fn debug_output_of_the_configuration_hides_every_bot_token() {
         let cfg = Config::from_toml(GOLDEN_BLOCK).expect("loads");
         let shown = format!("{cfg:?}");
-        assert!(!shown.contains("opr_"), "{shown}");
+        assert!(!shown.contains("svb_"), "{shown}");
         assert!(shown.contains("<redacted>"));
         let with_global = Config::from_toml(
             "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
-             [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\ntoken = \"opr_zzzzzzzzzzzz\"\n\
+             [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\ntoken = \"svb_zzzzzzzzzzzz\"\n\
              [[agents]]\nid = \"a\"\nname = \"a\"\nagent_type = \"custom\"\n[agents.custom]\ncommand = \"echo\"\n",
         )
         .expect("loads");
         let shown = format!("{with_global:?}");
-        assert!(!shown.contains("opr_zzz"), "{shown}");
+        assert!(!shown.contains("svb_zzz"), "{shown}");
     }
 
     #[test]
     fn a_runner_agent_takes_no_agent_level_token_and_a_delivery_needs_its_own_bot() {
         let error = Config::from_toml(&format!(
-            "{GOLDEN_BLOCK}\n[agents.ai_task_callback]\ntoken = \"opr_{}\"\nsurface = \"rest\"\n",
+            "{GOLDEN_BLOCK}\n[agents.ai_task_callback]\ntoken = \"svb_{}\"\nsurface = \"rest\"\n",
             "q1".repeat(14)
         ))
         .expect_err("agent-level token");
@@ -2222,8 +2222,8 @@ url = "http://127.0.0.1:9000/hook"
              [security]\nwebhook_secrets = [\"{w1}\", \"{w2}\"]\n\
              [features]\ntunnel_enabled = true\n\
              [tunnel]\nenabled = true\nurl = \"wss://127.0.0.1:9\"\nauth_token = \"{tunnel}\"\nhmac_secret = \"{hmac}\"\n\
-             [ai_task_callback]\nenabled = true\napi_url = \"https://api.test.net\"\ntoken = \"opr_{global}\"\nbot_id = \"{BOT}\"\n\
-             [[ai_task_callback.bots]]\nbot_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"opr_{bot}\"\nwebhook_secret = \"{bot_secret}\"\n\
+             [ai_task_callback]\nenabled = true\napi_url = \"https://api.test.net\"\ntoken = \"svb_{global}\"\nbot_id = \"{BOT}\"\n\
+             [[ai_task_callback.bots]]\nbot_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{bot}\"\nwebhook_secret = \"{bot_secret}\"\n\
              [[agents]]\nid = \"hook\"\nname = \"hook\"\nagent_type = \"webhook\"\n[agents.webhook]\nurl = \"https://h.test.net\"\nsecret = \"{hook}\"\n\
              [[agents]]\nid = \"fwd\"\nname = \"fwd\"\nagent_type = \"custom\"\n[agents.custom]\ncommand = \"echo\"\n",
             BOT = "00000000-0000-4000-8000-000000000009",
@@ -2249,7 +2249,7 @@ url = "http://127.0.0.1:9000/hook"
         let b = "00000000-0000-4000-8000-0000000000bb";
         let bot = |id: &str, secret: Option<&str>| {
             format!(
-                "[[ai_task_callback.bots]]\nbot_id = \"{id}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"opr_{}\"\nsurface = \"mcp_stdio\"\n{}\n",
+                "[[ai_task_callback.bots]]\nbot_id = \"{id}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{}\"\nsurface = \"mcp_stdio\"\n{}\n",
                 "w3".repeat(14),
                 secret.map_or(String::new(), |s| format!("webhook_secret = \"{s}\""))
             )
@@ -2441,7 +2441,7 @@ url = "http://127.0.0.1:9000/hook"
     fn a_second_runner_agent_without_its_own_roots_is_refused() {
         let other = "00000000-0000-0000-0000-000000000002";
         let error = Config::from_toml(&format!(
-            "{GOLDEN_BLOCK}\n[[ai_task_callback.bots]]\nbot_id = \"{other}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"opr_{t}\"\nsurface = \"mcp_stdio\"\n\
+            "{GOLDEN_BLOCK}\n[[ai_task_callback.bots]]\nbot_id = \"{other}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{t}\"\nsurface = \"mcp_stdio\"\n\
              [[agents]]\nid = \"{other}\"\nname = \"B\"\nagent_type = \"runner\"\n[agents.route]\nbot_ids = [\"{other}\"]\n",
             t = "z8".repeat(14)
         ))

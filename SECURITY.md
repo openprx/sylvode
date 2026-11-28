@@ -64,7 +64,7 @@ These areas carry the highest impact, and reports about them are especially welc
   The manifest can raise these limits only up to fixed maxima (30 s, 1,000,000,000 fuel,
   128 MiB). Escaping the sandbox, reaching host I/O, exceeding these limits, or crashing or
   stalling the API from a plugin is in scope.
-- **MCP server and bot tokens.** Bot tokens (`opr_` prefix) are scoped to one workspace and
+- **MCP server and bot tokens.** Bot tokens (`svb_` prefix) are scoped to one workspace and
   carry `read`, `write` or `admin` permissions that the API enforces. Over the `http` and
   `sse` transports each request is made with the caller's own bearer token, which the MCP
   server forwards to the API; only `/health` is reachable without one. Acting without a

@@ -24,7 +24,7 @@ const pngBytes = Buffer.from(
 
 function usage() {
 	console.log(`Usage:
-  SYLVODE_FRONTEND_URL=https://openpr.example \\
+  SYLVODE_FRONTEND_URL=https://sylvode.example \\
   SYLVODE_DEMO_EMAIL=admin@example.com \\
   SYLVODE_DEMO_PASSWORD=... \\
   SYLVODE_EXPECT_OBJECT_STORAGE_BACKEND=s3 \\

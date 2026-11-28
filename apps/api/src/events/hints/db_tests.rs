@@ -252,10 +252,10 @@ impl Rig {
 
     async fn insert_bot(&self, scope: &str) -> Bot {
         let id = seed_bot_user(self.db(), &self.tenant).await;
-        let token = format!("opr_hint{}", Uuid::new_v4().simple());
+        let token = format!("svb_hint{}", Uuid::new_v4().simple());
         exec(
             self.db(),
-            "UPDATE workspace_bots SET name = 'hint bot', token_hash = $2, token_prefix = 'opr_test', \
+            "UPDATE workspace_bots SET name = 'hint bot', token_hash = $2, token_prefix = 'svb_test', \
              project_scope = $3 WHERE id = $1",
             vec![id.into(), sha256_hex(&token).into(), scope.to_string().into()],
         )
@@ -423,8 +423,8 @@ async fn the_triggers_send_exactly_the_documented_payloads_after_commit_and_noth
     let bot = seed_bot_user(db, &tenant).await;
     exec(
         db,
-        "UPDATE workspace_bots SET name = 'trigger bot', token_hash = $2, token_prefix = 'opr_test' WHERE id = $1",
-        vec![bot.into(), sha256_hex("opr_trigger").into()],
+        "UPDATE workspace_bots SET name = 'trigger bot', token_hash = $2, token_prefix = 'svb_test' WHERE id = $1",
+        vec![bot.into(), sha256_hex("svb_trigger").into()],
     )
     .await;
     let mut listen = Listen::start(db).await;
@@ -629,7 +629,7 @@ async fn the_triggers_send_exactly_the_documented_payloads_after_commit_and_noth
     exec(
         db,
         "UPDATE workspace_bots SET token_hash = $2 WHERE id = $1",
-        vec![bot.into(), sha256_hex("opr_rotated").into()],
+        vec![bot.into(), sha256_hex("svb_rotated").into()],
     )
     .await;
     assert_eq!(listen.drain(Duration::from_millis(300)).await, vec![token_changed(bot)]);
@@ -772,7 +772,7 @@ async fn unauthenticated_callers_and_people_are_refused() {
     };
 
     // No credential, a bot token nobody holds, a malformed credential.
-    for token in [None, Some("opr_nobody"), Some("garbage")] {
+    for token in [None, Some("svb_nobody"), Some("garbage")] {
         let response = rig.open_status(token).await;
         let body: Value = response.json().await.expect("an envelope");
         assert_eq!(body["code"], 401, "{token:?}: {body}");

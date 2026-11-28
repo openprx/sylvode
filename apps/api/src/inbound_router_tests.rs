@@ -144,7 +144,7 @@ async fn the_production_router_accepts_a_source_credential_and_refuses_the_rest(
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(body["message"], "invalid_credentials");
 
-    let bot_token = format!("opr_{}", "a".repeat(64));
+    let bot_token = format!("svb_{}", "a".repeat(64));
     let (status, body) = post(&router, Some(&bot_token)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(body["message"], "invalid_credentials");
