@@ -203,11 +203,14 @@ pub const MAX_TITLE_CHARS: usize = 1_024;
 
 /// Renders a record title from its template in one pass.
 ///
-/// The template is scanned once, left to right. `{id}` becomes the record id; `{key}` becomes the
-/// display value of `key`, or nothing when the key is excluded or has no value. Inserted text
-/// is never scanned again, so a value that itself contains `{other}` stays literal and the output
-/// cannot grow beyond the template plus each value once. The result is capped at
-/// [`MAX_TITLE_CHARS`]; an empty result falls back to the record id.
+/// The template is scanned once, left to right. `{id}` and `{{id}}` become the record id;
+/// `{key}` and `{{key}}` become the display value of `key`, or nothing when the key is excluded
+/// or has no value. A doubled brace is the same placeholder, so `{{title}}` does not keep a
+/// brace around the value. A single brace that is not a placeholder stays literal, including
+/// `{not a key}` and a lone `{`. Inserted text is never scanned again, so a value that itself
+/// contains `{other}` stays literal and the output cannot grow beyond the template plus each
+/// value once. The result is capped at [`MAX_TITLE_CHARS`]; an empty result falls back to the
+/// record id.
 pub fn render_record_title(
     template: &str,
     record_id: Uuid,
@@ -218,11 +221,7 @@ pub fn render_record_title(
     let mut chars = 0usize;
     let mut rest = template;
     while chars < MAX_TITLE_CHARS && !rest.is_empty() {
-        let token = rest
-            .strip_prefix('{')
-            .and_then(|after| after.find('}').map(|end| (after.get(..end), end)))
-            .and_then(|(key, end)| key.filter(|key| is_placeholder_key(key)).map(|key| (key, end)));
-        if let Some((key, end)) = token {
+        if let Some((key, consumed)) = placeholder_at(rest) {
             if key == "id" {
                 push_capped(&mut title, &mut chars, &record_id.to_string());
             } else if !excluded_fields.contains(key)
@@ -230,7 +229,7 @@ pub fn render_record_title(
             {
                 push_capped(&mut title, &mut chars, &title_display_value(value));
             }
-            rest = rest.get(end + 2..).unwrap_or_default();
+            rest = rest.get(consumed..).unwrap_or_default();
             continue;
         }
         let mut literal = rest.char_indices();
@@ -293,6 +292,24 @@ pub fn title_display_value(value: &Value) -> String {
             value.to_string()
         }
     }
+}
+
+/// The placeholder at the start of `rest`, and how many bytes it occupies.
+///
+/// `{{key}}` is recognised before `{key}`, so a doubled brace is consumed with the placeholder
+/// instead of leaving the outer braces in the title. Anything that is not a placeholder key
+/// returns `None` and the caller keeps it as literal text.
+fn placeholder_at(rest: &str) -> Option<(&str, usize)> {
+    if let Some(after) = rest.strip_prefix("{{")
+        && let Some(end) = after.find("}}")
+        && let Some(key) = after.get(..end).filter(|key| is_placeholder_key(key))
+    {
+        return Some((key, end.saturating_add(4)));
+    }
+    let after = rest.strip_prefix('{')?;
+    let end = after.find('}')?;
+    let key = after.get(..end).filter(|key| is_placeholder_key(key))?;
+    Some((key, end.saturating_add(2)))
 }
 
 pub(crate) fn is_placeholder_key(key: &str) -> bool {
