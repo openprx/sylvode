@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     error::ApiError,
     forms::{
-        permissions::{denied_read_field_keys, ensure_field_write_policy_allows},
+        permissions::{denied_read_field_keys_with_conn, ensure_field_write_policy_allows_with_conn},
         projections::refresh_record_projection,
         rules::{
             SchemaScope, apply_defaults, ensure_read_only_untouched, ensure_title_template,
@@ -225,8 +225,22 @@ pub async fn create_record_as(
         });
     }
 
+    // Schema saves lock this row FOR UPDATE before checking/removing stored secrets. Keep the
+    // caller's schema stable through the insert, refusing a revision that changed before the lock.
+    let locked = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT schema_version FROM project_forms WHERE id = $1 FOR SHARE",
+            vec![form.id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::not_found("form not found"))?;
+    if locked.try_get::<i32>("", "schema_version")? != form.schema_version {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
+    }
+
     if let Some(role) = actor.policy_role {
-        ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
+        ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
     }
     let writer = writer_for_source(&req.source, Writer::Create);
     // Secret values leave `values` here; nothing below sees them.
@@ -256,7 +270,7 @@ pub async fn create_record_as(
     let calculated = calculate_values(state, form, None, values_with_formula).await?;
     let with_autonumber = apply_autonumber_values(tx, form, None, calculated).await?;
     let denied_read_fields = match actor.policy_role {
-        Some(role) => denied_read_field_keys(state, form.id, role).await?,
+        Some(role) => denied_read_field_keys_with_conn(tx, form.id, role).await?,
         None => BTreeSet::new(),
     };
     let ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);

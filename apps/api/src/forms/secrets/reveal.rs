@@ -32,9 +32,12 @@ use super::{
 };
 use crate::{
     error::ApiError,
-    forms::permissions::{denied_read_field_keys, ensure_record_scope_allows_created_by, field_reveal_allowed},
+    forms::permissions::{
+        ensure_record_scope_allows_created_by, normalize_permission_subject_id, permission_policy_field_allows,
+        permission_policy_field_reveals, role_is_form_admin, stored_policy,
+    },
     response::{ApiResponse, OperationResponseMeta},
-    routes::form::{find_form, find_record, require_form_action},
+    routes::form::{FormResponse, find_form, find_record, require_form_action},
 };
 
 /// Reveals one user may make in any 60 seconds.
@@ -194,7 +197,24 @@ pub async fn reveal_secret(
     ensure_record_scope_allows_created_by(&state, form.id, &role, user_id, record.created_by).await?;
     // Step 2: transport.
     transport::ensure_secure_for_reveal()?;
-    // Step 3: the field.
+    let tx = state.db.begin().await?;
+    if !try_lock_user(&tx, user_id).await? {
+        // Another reveal of this user is running: no row, no waiting.
+        return Ok(too_many(1));
+    }
+    // Step 3: resolve the field and policy from one stable schema. Schema and permission saves
+    // lock the form before the policy rows; all reads under the user lock use this transaction.
+    // SHARE excludes those writers while allowing record creates and other reveal readers.
+    let form = FormResponse::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, workspace_id, project_id, key, name, description, icon, color, \
+                title_template, schema, detail_layout, schema_version, created_by, archived_at, created_at, updated_at \
+         FROM project_forms WHERE id = $1 FOR SHARE",
+        vec![form.id.into()],
+    ))
+    .one(&tx)
+    .await?
+    .ok_or_else(|| ApiError::not_found("form not found"))?;
     let Some(field) = secret_fields(&form.schema)
         .into_iter()
         .find(|field| field.key == field_key)
@@ -203,23 +223,15 @@ pub async fn reveal_secret(
     };
     let scope = (form.workspace_id, form.project_id, form.id);
     let names = (field.field_id.as_str(), field.key.as_str());
-    // Step 3: `read` and the explicit `reveal` grant, read before the transaction opens so the
-    // locked section below uses only its own connection.
-    let denied_reason = if denied_read_field_keys(&state, form.id, &role)
-        .await?
-        .contains(&field.key)
-    {
+    let subject_id = normalize_permission_subject_id(&role)?;
+    let policy = stored_policy(&tx, form.id, &subject_id).await?.unwrap_or(Value::Null);
+    let denied_reason = if !role_is_form_admin(&role) && !permission_policy_field_allows(&policy, &field.key, "read") {
         Some("read_denied")
-    } else if !field_reveal_allowed(&state, form.id, &role, &field.key).await? {
+    } else if !permission_policy_field_reveals(&policy, &field.key) {
         Some("not_granted")
     } else {
         None
     };
-    let tx = state.db.begin().await?;
-    if !try_lock_user(&tx, user_id).await? {
-        // Another reveal of this user is running: no row, no waiting.
-        return Ok(too_many(1));
-    }
     // Step 4: lock and rate limits, counted from the audit trail. Every attempt that wrote a row counts
     // (a reveal, a denial, an unavailable value), so refusals cannot flood the append-only
     // table; a limited user gets one `reveal_rate_limited` row a minute and no more.
