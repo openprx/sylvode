@@ -472,3 +472,125 @@ pub(super) async fn installation_package_key(
     .await?
     .map(|row| row.package_key))
 }
+
+/// The live schema and version of a form of a project; `None` when there is no such form.
+pub(super) async fn form_live(
+    db: &impl ConnectionTrait,
+    form_id: Uuid,
+    project_id: Uuid,
+) -> Result<Option<(i32, Value)>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Live {
+        schema_version: i32,
+        schema: Value,
+    }
+    Ok(Live::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT schema_version, schema FROM project_forms WHERE id = $1 AND project_id = $2",
+        vec![form_id.into(), project_id.into()],
+    ))
+    .one(db)
+    .await?
+    .map(|live| (live.schema_version, live.schema)))
+}
+
+/// The schema a form had at `version`.
+pub(super) async fn form_version_schema(
+    db: &impl ConnectionTrait,
+    form_id: Uuid,
+    version: i32,
+) -> Result<Option<Value>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Stored {
+        schema: Value,
+    }
+    Ok(Stored::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT schema FROM form_schema_versions WHERE form_id = $1 AND version = $2",
+        vec![form_id.into(), version.into()],
+    ))
+    .one(db)
+    .await?
+    .map(|stored| stored.schema))
+}
+
+/// The enabled placements of a slot at a scope as `(layout id, layout version)`, in a stable order.
+pub(super) async fn slot_occupants(
+    db: &impl ConnectionTrait,
+    slot_id: &str,
+    scope_kind: &str,
+    scope_id: Uuid,
+) -> Result<Vec<(Uuid, i32)>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Occupant {
+        layout_id: Uuid,
+        version: i32,
+    }
+    Ok(Occupant::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT p.layout_id, l.version FROM layout_placements p JOIN layouts l ON l.id = p.layout_id \
+         WHERE p.slot_id = $1 AND p.scope_kind = $2 AND p.scope_id = $3 AND p.enabled \
+         ORDER BY p.position, p.id",
+        vec![slot_id.to_owned().into(), scope_kind.to_owned().into(), scope_id.into()],
+    ))
+    .all(db)
+    .await?
+    .into_iter()
+    .map(|row| (row.layout_id, row.version))
+    .collect())
+}
+
+/// The package fields an upload draft shows, as they are stored for a package row.
+pub(super) struct StoredPackage {
+    pub(super) value: Value,
+    pub(super) version: String,
+}
+
+/// The newest package of a workspace with this key, projected to the fields of an upload draft's
+/// spec. Reads the size of the blob, never its bytes.
+pub(super) async fn latest_package(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    package_key: &str,
+) -> Result<Option<StoredPackage>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Row {
+        digest: String,
+        blob_digest: String,
+        package_key: String,
+        version: String,
+        kind: String,
+        publisher: Option<Value>,
+        custom_code: bool,
+        size_bytes: i64,
+        file_count: i64,
+        summary: Option<Value>,
+    }
+    Ok(Row::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT p.digest, p.blob_digest, p.package_key, p.version, p.kind, p.manifest->'publisher' AS publisher, \
+                p.custom_code, b.size AS size_bytes, jsonb_array_length(p.files)::bigint AS file_count, \
+                p.manifest->'summary' AS summary \
+         FROM packages p JOIN package_blobs b ON b.blob_digest = p.blob_digest \
+         WHERE p.workspace_id = $1 AND p.package_key = $2 \
+         ORDER BY p.created_at DESC, p.id DESC LIMIT 1",
+        vec![workspace_id.into(), package_key.to_owned().into()],
+    ))
+    .one(db)
+    .await?
+    .map(|row| StoredPackage {
+        version: row.version.clone(),
+        value: serde_json::json!({
+            "digest": row.digest,
+            "blob_digest": row.blob_digest,
+            "package_key": row.package_key,
+            "version": row.version,
+            "kind": row.kind,
+            "publisher": row.publisher.unwrap_or(Value::Null),
+            "custom_code": row.custom_code,
+            "size_bytes": row.size_bytes,
+            "file_count": row.file_count,
+            "summary": row.summary.unwrap_or(Value::Null),
+        }),
+    }))
+}

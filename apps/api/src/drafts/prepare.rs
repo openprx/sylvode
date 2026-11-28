@@ -12,7 +12,10 @@ use sha2::{Digest, Sha256};
 use sv_layout::{Analysis, CAP_ACTION_INVOKE, SlotDescriptor};
 use uuid::Uuid;
 
-use super::store::{self, DraftRow};
+use super::{
+    base::Binding,
+    store::{self, DraftRow},
+};
 use crate::{
     catalogue::{self, Risk},
     error::{ApiError, ApiErrorKind},
@@ -116,6 +119,9 @@ pub(super) struct Prepared {
     pub(super) validation: Value,
     pub(super) capability_diff: Value,
     pub(super) public: Vec<Value>,
+    /// What the draft is compared with, as the digest binds it; set by whoever stores or
+    /// re-judges the draft, from `base::load_before`.
+    pub(super) base: Binding,
 }
 
 impl Prepared {
@@ -124,23 +130,32 @@ impl Prepared {
     }
 
     pub(super) fn digest(&self) -> Result<String, ApiError> {
-        review_digest(&self.spec, &self.validation, &self.capability_diff, &self.public)
+        review_digest(
+            &self.spec,
+            &self.validation,
+            &self.capability_diff,
+            &self.public,
+            &self.base,
+        )
     }
 }
 
-/// `"sha256:" + hex(sha256(JCS({spec, validation, capability_diff, public})))`: everything the
-/// reviewer saw, so an approval of one digest never applies another state.
+/// `"sha256:" + hex(sha256(JCS({spec, validation, capability_diff, public, base})))`: everything
+/// the reviewer saw, the before included, so an approval of one digest never applies another
+/// state.
 pub(super) fn review_digest(
     spec: &Value,
     validation: &Value,
     capability_diff: &Value,
     public: &[Value],
+    base: &Binding,
 ) -> Result<String, ApiError> {
     let document = json!({
         "spec": spec,
         "validation": validation,
         "capability_diff": capability_diff,
         "public": public,
+        "base": base.to_value(),
     });
     let bytes = serde_jcs::to_vec(&document).map_err(|_| ApiError::internal())?;
     Ok(format!("sha256:{}", hex::encode(Sha256::digest(bytes))))
@@ -201,6 +216,7 @@ pub(super) fn package_upload(info: &UploadInfo) -> Prepared {
         validation: json!({ "valid": true, "errors": [], "warnings": [] }),
         capability_diff: json!([]),
         public: Vec::new(),
+        base: Binding::default(),
     }
 }
 
@@ -218,6 +234,7 @@ pub(super) async fn site_page(
         spec: judged.spec,
         validation: judged.validation,
         public: Vec::new(),
+        base: Binding::default(),
     })
 }
 
@@ -233,6 +250,7 @@ pub(super) fn form_schema(workspace_id: Uuid, project_id: Uuid, spec: Value) -> 
             }),
             capability_diff: json!([]),
             public: Vec::new(),
+            base: Binding::default(),
         },
         |schema| {
             let issues = validate_schema_report(
@@ -252,6 +270,7 @@ pub(super) fn form_schema(workspace_id: Uuid, project_id: Uuid, spec: Value) -> 
                 validation,
                 capability_diff: json!([]),
                 public: Vec::new(),
+                base: Binding::default(),
             }
         },
     )
@@ -299,12 +318,14 @@ pub(super) fn layout(slot: &SlotDescriptor, spec: Value) -> Prepared {
             validation: json!({ "valid": true, "errors": [], "analysis": validated.analysis }),
             spec,
             public: Vec::new(),
+            base: Binding::default(),
         },
         Err(errors) => Prepared {
             spec,
             validation: json!({ "valid": false, "errors": errors, "analysis": null }),
             capability_diff: json!([]),
             public: Vec::new(),
+            base: Binding::default(),
         },
     }
 }
@@ -364,6 +385,16 @@ pub(super) async fn recompute(tx: &DatabaseTransaction, row: &DraftRow) -> Resul
         &prepared.spec,
     )
     .await?;
+    prepared.base = super::base::load_before(
+        tx,
+        row.workspace_id,
+        row.project_id,
+        &row.kind,
+        &row.target,
+        &prepared.spec,
+    )
+    .await?
+    .binding()?;
     Ok((prepared, plan))
 }
 
@@ -596,21 +627,54 @@ mod tests {
 
     #[test]
     fn the_digest_covers_the_spec_the_report_the_diff_and_the_public_list() {
-        let base = review_digest(&json!({"a": 1}), &json!({"valid": true}), &json!([]), &[]).unwrap();
+        let base = review_digest(
+            &json!({"a": 1}),
+            &json!({"valid": true}),
+            &json!([]),
+            &[],
+            &Binding::default(),
+        )
+        .unwrap();
         assert!(base.starts_with("sha256:") && base.len() == 7 + 64);
         assert_eq!(
             base,
-            review_digest(&json!({"a": 1}), &json!({"valid": true}), &json!([]), &[]).unwrap()
+            review_digest(
+                &json!({"a": 1}),
+                &json!({"valid": true}),
+                &json!([]),
+                &[],
+                &Binding::default()
+            )
+            .unwrap()
         );
         for changed in [
-            review_digest(&json!({"a": 2}), &json!({"valid": true}), &json!([]), &[]),
-            review_digest(&json!({"a": 1}), &json!({"valid": false}), &json!([]), &[]),
-            review_digest(&json!({"a": 1}), &json!({"valid": true}), &json!([{"c": 1}]), &[]),
+            review_digest(
+                &json!({"a": 2}),
+                &json!({"valid": true}),
+                &json!([]),
+                &[],
+                &Binding::default(),
+            ),
+            review_digest(
+                &json!({"a": 1}),
+                &json!({"valid": false}),
+                &json!([]),
+                &[],
+                &Binding::default(),
+            ),
+            review_digest(
+                &json!({"a": 1}),
+                &json!({"valid": true}),
+                &json!([{"c": 1}]),
+                &[],
+                &Binding::default(),
+            ),
             review_digest(
                 &json!({"a": 1}),
                 &json!({"valid": true}),
                 &json!([]),
                 &[json!({"site": "s"})],
+                &Binding::default(),
             ),
         ] {
             assert_ne!(base, changed.unwrap());
@@ -619,8 +683,22 @@ mod tests {
 
     #[test]
     fn the_digest_does_not_depend_on_key_order() {
-        let one = review_digest(&json!({"a": 1, "b": 2}), &json!({}), &json!([]), &[]).unwrap();
-        let two = review_digest(&json!({"b": 2, "a": 1}), &json!({}), &json!([]), &[]).unwrap();
+        let one = review_digest(
+            &json!({"a": 1, "b": 2}),
+            &json!({}),
+            &json!([]),
+            &[],
+            &Binding::default(),
+        )
+        .unwrap();
+        let two = review_digest(
+            &json!({"b": 2, "a": 1}),
+            &json!({}),
+            &json!([]),
+            &[],
+            &Binding::default(),
+        )
+        .unwrap();
         assert_eq!(one, two);
     }
 

@@ -52,6 +52,15 @@ pub async fn save_layout_draft(
     store::lock_slot_scope(tx, slot.id, kind, scope.id).await?;
     let others = store::count_enabled(tx, slot.id, kind, scope.id, None).await?;
     check_capacity(slot, others)?;
+    // Checked here, with the slot locked, so a taken key is a coded refusal and never a failed
+    // statement that poisons the review's transaction.
+    if store::key_taken(tx, kind, scope.id, &validated.layout.key).await? {
+        return Err(ApiError::conflict_coded(
+            "layout_key_taken",
+            "a layout with this key already exists in the scope (an archived one still holds its key)",
+            None,
+        ));
+    }
     let layout = store::insert_layout(
         tx,
         scope.workspace_id,
