@@ -19,6 +19,7 @@ pub mod relations;
 pub mod rules;
 pub mod schema;
 pub mod schema_insights;
+pub mod secrets;
 pub mod signature_media;
 pub mod types;
 pub mod validation;

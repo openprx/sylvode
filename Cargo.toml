@@ -61,6 +61,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1.4", features = ["v4", "v5", "serde"] }
 jsonwebtoken = "9"
 ring = "0.17"
+# Wipes the clear text of `secret` form field values and the decrypt buffers (RustCrypto, no dependencies).
+zeroize = "1"
 parking_lot = "0.12"
 bcrypt = "0.16"
 # The on-disk compilation cache is unused: the plugin engine never loads a cache

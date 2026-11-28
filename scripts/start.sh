@@ -343,6 +343,7 @@ with open(os.environ["SYLVODE_CONFIG_SCHEMA"], "r", encoding="utf-8") as handle:
     _schema = json.load(handle)
 SCHEMA = {name: set(keys) for name, keys in _schema["sections"].items() if "." not in name}
 S3_KEYS = set(_schema["sections"]["storage.s3"])
+FORMS_SECRETS_KEYS = set(_schema["sections"]["forms.secrets"])
 RETIRED = {tuple(dotted.split(".", 1)): why for dotted, why in _schema["retired"].items()}
 PLACEHOLDERS = ("${", "replace_with", "change-me-in-production")
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -385,6 +386,10 @@ def check_keys(data, label, path):
     for key in data.get("storage", {}).get("s3", {}):
         if key not in S3_KEYS:
             issues.append(f"{label}: unknown key storage.s3.{key}")
+    forms = data.get("forms", {})
+    for key in forms.get("secrets", {}) if isinstance(forms, dict) else {}:
+        if key not in FORMS_SECRETS_KEYS:
+            issues.append(f"{label}: unknown key forms.secrets.{key}")
 
 
 def concrete(value):

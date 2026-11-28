@@ -29,3 +29,4 @@ until the owning batch adds the real migration.
 | 0153 | package_upload_draft_hints (added: `0153_package_upload_draft_hints.sql`; `sv_hint_draft` names the bot of a project-less draft and sends nothing for a person's) |
 | 0151 | extension_invocation_calls (added: `0151_extension_invocation_calls.sql`; per-call plugin audit table and `extension_invocations.read_calls`; design M10 §3.6, which names 0150) |
 | 0154 | artefact_draft_source (added: `0154_artefact_draft_source.sql`; M14-4: nullable `artefact_drafts.source` with the plugin installation, generation and package key of a draft written by a plugin call) |
+| 0155 | form_record_secrets (added: `0155_form_record_secrets.sql`; M18 S1: tables `form_record_secrets` (AES-256-GCM envelopes of `secret` field values) and the append-only `form_secret_audit`; any other batch takes 0156+) |

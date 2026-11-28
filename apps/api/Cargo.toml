@@ -30,6 +30,7 @@ sv-rules = { path = "../../crates/sv-rules" }
 rand = "0.8"
 reqwest.workspace = true
 ring.workspace = true
+zeroize.workspace = true
 rust_decimal.workspace = true
 sea-orm.workspace = true
 serde.workspace = true
