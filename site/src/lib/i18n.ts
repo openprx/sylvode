@@ -35,6 +35,8 @@ const MESSAGES = {
     "layout.unknownNode": "Unsupported component: {type}",
     "layout.nodeError": "This block could not be shown.",
     "layout.sourceError": "Some data could not be loaded.",
+    "layout.queryNotAllowed":
+      "This list uses a filter or sort that is not available on this page. Contact the site owner to update it.",
     "layout.noRows": "No rows",
     "layout.expand": "Expand",
     "layout.collapse": "Collapse",
@@ -146,6 +148,7 @@ const MESSAGES = {
     "layout.unknownNode": "不支持的组件：{type}",
     "layout.nodeError": "此区块无法显示。",
     "layout.sourceError": "部分数据无法加载。",
+    "layout.queryNotAllowed": "此列表使用了本页不支持的筛选或排序，请联系站点管理员更新。",
     "layout.noRows": "暂无数据",
     "layout.expand": "展开",
     "layout.collapse": "收起",

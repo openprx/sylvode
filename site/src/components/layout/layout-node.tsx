@@ -218,6 +218,17 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
     return name in runtime.errors() ? "failed" : "ready";
   };
   const retry = () => void runtime.retry();
+  const sourceFailure = (raw: unknown): JSX.Element => {
+    const name = dataSource(raw);
+    const queryNotAllowed = () =>
+      name !== null && runtime.errors()[name] === "field_not_filterable";
+    return (
+      <ListFailed
+        message={site.t(queryNotAllowed() ? "layout.queryNotAllowed" : "layout.sourceError")}
+        onRetry={queryNotAllowed() ? undefined : retry}
+      />
+    );
+  };
   const sourceLabels = () => {
     const name = dataSource(cfg.rows);
     const found = name ? (runtime.data()[name] as { fields?: unknown } | undefined)?.fields : null;
@@ -388,7 +399,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                       <span class="text-title font-semibold text-secondary" aria-hidden="true">
                         –
                       </span>
-                      <ListFailed message={site.t("layout.sourceError")} onRetry={retry} />
+                      {sourceFailure(cfg.value)}
                     </span>
                   }
                 >
@@ -424,10 +435,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
             <Show
               when={sourceState(cfg.rows) === "ready"}
               fallback={
-                <Show
-                  when={sourceState(cfg.rows) === "loading"}
-                  fallback={<ListFailed message={site.t("layout.sourceError")} onRetry={retry} />}
-                >
+                <Show when={sourceState(cfg.rows) === "loading"} fallback={sourceFailure(cfg.rows)}>
                   <ListSkeleton columns={columns().length} rows={3} />
                 </Show>
               }
@@ -491,7 +499,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
               fallback={
                 <Show
                   when={sourceState(cfg.record) === "loading"}
-                  fallback={<ListFailed message={site.t("layout.sourceError")} onRetry={retry} />}
+                  fallback={sourceFailure(cfg.record)}
                 >
                   <div
                     class="mt-1 h-4 w-32 rounded-chip bg-hover motion-safe:animate-pulse"
