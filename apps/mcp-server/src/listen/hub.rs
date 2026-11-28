@@ -88,8 +88,18 @@ pub(super) struct StreamShared {
     wake: Notify,
 }
 
+/// Keep one pending change while permission checks run, rather than a list of object ids.
+#[derive(Default, PartialEq, Eq)]
+enum SubscriptionSetup {
+    #[default]
+    Deciding,
+    Changed,
+    Configured,
+}
+
 #[derive(Default)]
 struct SharedState {
+    setup: SubscriptionSetup,
     /// Whether the stream asked for, and was granted, tool list changes.
     wants_tools: bool,
     tools_pending: bool,
@@ -114,11 +124,21 @@ impl StreamShared {
         for (index, (_, key)) in subscriptions.iter().enumerate() {
             state.by_key.entry(*key).or_default().push(index);
         }
+        state.tools_pending &= wants_tools;
+        if state.setup == SubscriptionSetup::Changed {
+            state.pending.extend(0..subscriptions.len());
+        }
+        state.setup = SubscriptionSetup::Configured;
+        let pending = state.tools_pending || !state.pending.is_empty();
+        drop(state);
+        if pending {
+            self.wake.notify_one();
+        }
     }
 
     fn mark_tools(&self) {
         let mut state = self.state.lock();
-        if state.wants_tools {
+        if state.setup != SubscriptionSetup::Configured || state.wants_tools {
             state.tools_pending = true;
             drop(state);
             self.wake.notify_one();
@@ -128,6 +148,10 @@ impl StreamShared {
     /// Marks the URIs with `key`.
     fn mark_key(&self, key: &SubKey) {
         let mut state = self.state.lock();
+        if state.setup != SubscriptionSetup::Configured {
+            state.setup = SubscriptionSetup::Changed;
+            return;
+        }
         let marked = state.by_key.get(key).cloned().unwrap_or_default();
         if marked.is_empty() {
             return;
@@ -140,6 +164,10 @@ impl StreamShared {
     /// Marks every URI whose key is of `kind`.
     fn mark_kind(&self, kind: KeyKind) {
         let mut state = self.state.lock();
+        if state.setup != SubscriptionSetup::Configured {
+            state.setup = SubscriptionSetup::Changed;
+            return;
+        }
         let marked: Vec<usize> = state
             .by_key
             .iter()
@@ -159,7 +187,10 @@ impl StreamShared {
         let mut state = self.state.lock();
         let all = 0..state.uris.len();
         state.pending.extend(all);
-        state.tools_pending = state.wants_tools;
+        if state.setup != SubscriptionSetup::Configured {
+            state.setup = SubscriptionSetup::Changed;
+        }
+        state.tools_pending = state.setup != SubscriptionSetup::Configured || state.wants_tools;
         drop(state);
         self.wake.notify_one();
     }
@@ -241,6 +272,9 @@ impl Hub {
     /// Adds a stream; `None` when the hub has ended in the meantime.
     fn register(self: &Arc<Self>, hubs: &Arc<Hubs>) -> Option<Registration> {
         let shared = Arc::new(StreamShared::default());
+        // Snapshot before publication: a re-check can skip this unconfigured stream, and
+        // configuration must notice that re-check even if it finishes before register returns.
+        let rechecks_at_register = self.rechecks_requested.load(Ordering::Acquire);
         let id = {
             let mut inner = self.inner.lock();
             if inner.ended {
@@ -256,7 +290,7 @@ impl Hub {
             hubs: Arc::clone(hubs),
             id,
             shared,
-            rechecks_at_register: self.rechecks_requested.load(Ordering::Acquire),
+            rechecks_at_register,
         })
     }
 

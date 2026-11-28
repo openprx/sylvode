@@ -289,6 +289,8 @@ impl ListenRegistry {
         id: &Value,
         params: Option<&Value>,
     ) -> Result<ListenHandle, OpenError> {
+        // Hub setup (including a concurrent opener's gate) and URI checks share one budget.
+        let deadline = tokio::time::Instant::now() + decide::ACK_BUDGET;
         let request = ListenRequest::parse(params)?;
         let mut guard = self.reserve(auth.key())?;
         let candidates = uris::candidates(&request.uris);
@@ -298,15 +300,20 @@ impl ListenRegistry {
             && self.inner.config.enabled
             && let ListenAuth::Token { key, client, server } = &auth
         {
-            match self
-                .inner
-                .hubs
-                .acquire(*key, client, server, peer, &self.inner.shutdown)
-                .await
+            match tokio::time::timeout_at(
+                deadline,
+                self.inner
+                    .hubs
+                    .acquire(*key, client, server, peer, &self.inner.shutdown),
+            )
+            .await
+            .map_err(|_| OpenError::Unavailable)?
             {
                 Ok(Access::Push(held)) => {
                     honoured.tools_list_changed = request.tools_list_changed;
-                    let subscriptions = self.decide_subscriptions(&mut guard, server, candidates).await;
+                    let subscriptions = self
+                        .decide_subscriptions(&mut guard, server, candidates, deadline)
+                        .await;
                     held.configure(request.tools_list_changed, &subscriptions);
                     honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
                     // A stream with nothing to deliver holds no place on the hub.
@@ -346,8 +353,8 @@ impl ListenRegistry {
         guard: &mut StreamGuard,
         server: &Arc<McpServer>,
         candidates: Vec<(String, Subscribable)>,
+        deadline: tokio::time::Instant,
     ) -> Vec<(Arc<str>, SubKey)> {
-        let deadline = tokio::time::Instant::now() + decide::ACK_BUDGET;
         let mut waiting = candidates.into_iter();
         let mut granted: Vec<(Arc<str>, SubKey)> = Vec::new();
         loop {
