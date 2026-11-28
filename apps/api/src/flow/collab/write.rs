@@ -2926,7 +2926,7 @@ pub(crate) fn broadcast_committed_update(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod isolation_rejection_tests;
 
-// ---- Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // Mirrors the scratch-database convention `apps/api/src/routes/flow.rs::flow_database_tests` and
 // `apps/api/src/migrate/db_tests.rs` already use: own throwaway database per

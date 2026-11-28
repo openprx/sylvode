@@ -3278,7 +3278,7 @@ mod database_tests {
     use crate::flow::event_origin::{CommandOrigin, EventSurface};
     use crate::flow::repository;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

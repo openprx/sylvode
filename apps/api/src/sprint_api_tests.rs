@@ -1,7 +1,7 @@
 //! Sprint rules through the real router: the lifecycle, the single active sprint, dates, names,
 //! permissions and reading one sprint. Uses the fixture of `item_api_tests` (`alice` owns the
 //! workspace, `bob` is a member, `carol` belongs to another workspace) against a scratch
-//! `PostgreSQL` (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! `PostgreSQL` (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(
     clippy::indexing_slicing,
     clippy::too_many_lines,

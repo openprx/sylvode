@@ -296,7 +296,7 @@ mod tests;
 /// database exercises none of them. Each test here creates its own database, shapes it into the
 /// state under test and runs the real runner against it.
 ///
-/// Set `OPENPR_TEST_DATABASE_URL` to a maintenance connection string, for example
+/// Set `SYLVODE_TEST_DATABASE_URL` to a maintenance connection string, for example
 /// `postgres://user:pw@127.0.0.1:5432/postgres`. Without it these tests report that they were
 /// skipped instead of pretending to pass.
 #[cfg(test)]

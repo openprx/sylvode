@@ -476,7 +476,7 @@ mod tests {
         );
     }
 
-    // ---- Real-database tests (opt-in via OPENPR_TEST_DATABASE_URL) ----
+    // ---- Real-database tests (opt-in via SYLVODE_TEST_DATABASE_URL) ----
     //
     // These drive the `search` handler itself, so they fail if the scope guard
     // is dropped from the handler and not only from the SQL fragment.

@@ -2,7 +2,7 @@
 //! limit, idempotence, what a caller who cannot read a page learns, the trash and purge rules, the
 //! activity entries, the webhook payloads, the page side and a project-scoped bot. Uses the
 //! fixture of `item_api_tests` (`alice` owns the workspace, `bob` is a member, `carol` owns
-//! another workspace) against a scratch `PostgreSQL` (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! another workspace) against a scratch `PostgreSQL` (skipped without `SYLVODE_TEST_DATABASE_URL`).
 //! The pages are seeded straight into the tables, so the tests also run where the collaborative
 //! engine cannot.
 #![allow(

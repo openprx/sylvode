@@ -135,7 +135,7 @@ fn check_scan_budget(examined: u64) -> Result<(), ApiError> {
 #[allow(clippy::missing_const_for_fn, clippy::print_stderr)]
 fn candidate_is_policy_visible(is_visible: bool) -> bool {
     #[cfg(test)]
-    if std::env::var_os("OPENPR_FLOW_TEST_MUTATION_SEARCH_AUTHORIZE_ALL").is_some() {
+    if std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_SEARCH_AUTHORIZE_ALL").is_some() {
         eprintln!("WP28_MUTATION_SEARCH_AUTHORIZE_ALL_ACTIVE");
         return true;
     }

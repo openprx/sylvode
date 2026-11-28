@@ -1193,7 +1193,7 @@ mod tests {
     }
 }
 
-// ---- Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // Same scratch-database convention as `super::write`'s database tests: a throwaway database per
 // test, migrated from `migrations/*.sql` on disk, dropped on the way out. These exercise the
@@ -1231,7 +1231,7 @@ mod database_tests {
     /// One node past the limit: depth 33, which `gate-commands.md` requires to fail closed.
     const FIRST_ILLEGAL_CHAIN_NODES: usize = 35;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

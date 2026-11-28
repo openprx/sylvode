@@ -75,7 +75,7 @@ impl EgressSequencer {
         match seq.cmp(&self.next_expected_seq) {
             Ordering::Less => {
                 #[cfg(test)]
-                if std::env::var_os("OPENPR_FLOW_TEST_MUTATION_FORWARD_EGRESS_DUPLICATE").is_some() {
+                if std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_FORWARD_EGRESS_DUPLICATE").is_some() {
                     return SeqDecision::InOrder;
                 }
                 SeqDecision::Duplicate

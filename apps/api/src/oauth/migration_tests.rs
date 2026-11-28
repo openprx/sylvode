@@ -1,6 +1,6 @@
 //! The authorization server migration against a real PostgreSQL server.
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped. The file
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped. The file
 //! is located by its name suffix, so these tests do not change when the migration is renumbered.
 #![allow(
     clippy::expect_used,

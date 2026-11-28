@@ -1,6 +1,6 @@
 //! The hint triggers and the hint stream against PostgreSQL, through the real bot-token
 //! middleware, over a real socket. Every test starts its own scratch database and server (skipped
-//! without `OPENPR_TEST_DATABASE_URL`).
+//! without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -40,7 +40,7 @@ macro_rules! scratch_or_skip {
         match scratch($label).await {
             Some(scratch) => scratch,
             None => {
-                eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+                eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
                 return;
             }
         }
@@ -188,7 +188,7 @@ struct Rig {
 impl Rig {
     async fn start(label: &str, limits: HintLimits, tuning: HintTuning) -> Option<Self> {
         let scratch = scratch(label).await.or_else(|| {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             None
         })?;
         let tenant = seed_tenant(&scratch.db, "hint").await;

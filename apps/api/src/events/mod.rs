@@ -233,7 +233,7 @@ where
 }
 
 // -------------------------------------------------------------------------------------------
-// Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`), matching
+// Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`), matching
 // `apps/api/src/events/dispatcher/tests` scratch-per-run convention.
 // -------------------------------------------------------------------------------------------
 #[cfg(test)]
@@ -247,7 +247,7 @@ mod database_tests {
 
     use super::{BusinessEventInput, FlowDispatchSpec, insert_flow_event};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

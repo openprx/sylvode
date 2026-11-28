@@ -20,8 +20,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 const DATABASE_NAME: &str = "sylvode_v10_backup_source";
-const ADMIN_URL_ENV: &str = "OPENPR_BACKUP_RESTORE_ADMIN_URL";
-const SOURCE_URL_ENV: &str = "OPENPR_BACKUP_SOURCE_DATABASE_URL";
+const ADMIN_URL_ENV: &str = "SYLVODE_BACKUP_RESTORE_ADMIN_URL";
+const SOURCE_URL_ENV: &str = "SYLVODE_BACKUP_SOURCE_DATABASE_URL";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

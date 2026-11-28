@@ -79,7 +79,7 @@ async fn post(router: &axum::Router, token: Option<&str>) -> (StatusCode, Value)
 #[tokio::test]
 async fn the_production_router_accepts_a_source_credential_and_refuses_the_rest() {
     let Some(scratch) = scratch("inbound_router").await else {
-        eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+        eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
         return;
     };
     let db = scratch.connection().clone();

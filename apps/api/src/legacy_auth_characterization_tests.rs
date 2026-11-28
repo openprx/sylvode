@@ -182,7 +182,7 @@ struct LogRow {
 #[tokio::test]
 async fn bot_and_jwt_requests_answer_exactly_as_recorded_before_connected_applications() {
     let Some(scratch) = scratch("legacy_auth_characterization").await else {
-        eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+        eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
         return;
     };
     let db = scratch.connection().clone();

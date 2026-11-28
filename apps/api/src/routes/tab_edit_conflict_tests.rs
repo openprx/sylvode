@@ -30,7 +30,7 @@ async fn exec(db: &DatabaseConnection, sql: &str, values: Vec<sea_orm::Value>) {
 async fn fixture() -> Fixture {
     let scratch = tenant_fixture::scratch(&format!("tab_cas_{}", Uuid::new_v4().simple()))
         .await
-        .expect("explicit disposable OPENPR_TEST_DATABASE_URL required");
+        .expect("explicit disposable SYLVODE_TEST_DATABASE_URL required");
     let db = &scratch.db;
     let user = Uuid::new_v4();
     let workspace = Uuid::new_v4();

@@ -21,7 +21,7 @@ use crate::flow::collab::limits::MAX_REBASE_ATTEMPTS;
 use crate::flow::collab::registry::SessionRegistry;
 use crate::flow::command::{CreateObjectInput, ExecuteCommandInput, create_object, execute_command};
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
 struct Scratch {
     db: DatabaseConnection,

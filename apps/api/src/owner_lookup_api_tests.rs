@@ -1,7 +1,7 @@
 //! The two reads that tell a caller which project owns a comment or a form attachment
 //! (`GET /comments/{id}`, `GET /form-attachments/{id}`), through the real router. Uses the fixture
 //! of `item_api_tests` (`alice` owns the workspace, `carol` belongs to another workspace) against
-//! a scratch `PostgreSQL` (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! a scratch `PostgreSQL` (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(clippy::indexing_slicing)]
 
 use crate::item_api_tests::{Api, exec};

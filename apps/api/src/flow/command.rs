@@ -3150,7 +3150,7 @@ mod typed_error_mapping_tests {
     }
 }
 
-// ---- Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // Same throwaway-scratch-database convention as `super::collab::write`'s and
 // `super::collab::authz`'s database tests. These cover two properties that are only observable
@@ -3192,7 +3192,7 @@ mod database_tests {
     use crate::flow::model::AcceptedChange;
     use crate::flow::repository;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     /// `limits-v1.md`'s `tree_depth_max = 32`, written as a literal so
     /// these fixtures pin the *contract* rather than sliding along with any implementation
@@ -5101,7 +5101,7 @@ mod database_tests {
     }
 }
 
-// ---- Real-database idempotency-race tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database idempotency-race tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // Same scratch-database convention as `flow::collab::write::database_tests`: own throwaway
 // database per run, migrated from `migrations/*.sql` on disk, dropped on the way out.
@@ -5135,7 +5135,7 @@ mod idempotency_race_database_tests {
     use crate::flow::collab::authz;
     use crate::flow::repository;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

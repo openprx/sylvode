@@ -1,6 +1,6 @@
 //! Notification preferences, e-mail queuing, digests and the state/priority notifications, through
 //! the real router and the notification helper, against a scratch `PostgreSQL` (skipped without
-//! `OPENPR_TEST_DATABASE_URL`). Uses the fixture of `item_api_tests` (`alice` owns the workspace,
+//! `SYLVODE_TEST_DATABASE_URL`). Uses the fixture of `item_api_tests` (`alice` owns the workspace,
 //! `bob` is a member).
 #![allow(
     clippy::indexing_slicing,

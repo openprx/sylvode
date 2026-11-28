@@ -1,6 +1,6 @@
 //! Plugins and the restaurant template forms through the real router: one active version per plugin
 //! key, and the restaurant order line, which calculates its total itself. Uses the fixture
-//! of `item_api_tests` against a scratch `PostgreSQL` (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! of `item_api_tests` against a scratch `PostgreSQL` (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(
     clippy::indexing_slicing,
     clippy::too_many_lines,

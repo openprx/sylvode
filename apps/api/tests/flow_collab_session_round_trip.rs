@@ -128,13 +128,13 @@ const RESUMING_CLIENTS: usize = 3;
 /// path.
 const ROUND_PACING_MS: u64 = 120;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 /// The same variable name `flow_collab_load_harness.rs` uses: a measurement is admissible only
 /// when the caller has explicitly declared the `PostgreSQL` instance dedicated. Never inferred
-/// from `OPENPR_TEST_DATABASE_URL` being present.
-const DEDICATED_PG_CONTAINER_ENV: &str = "OPENPR_FLOW_DEDICATED_PG_CONTAINER";
-const QUIET_PG_QUALIFIED_ENV: &str = "OPENPR_FLOW_QUIET_PG_QUALIFIED";
-const EVIDENCE_OUT_ENV: &str = "OPENPR_FLOW_V05_SESSION_ROUND_TRIP_OUT";
+/// from `SYLVODE_TEST_DATABASE_URL` being present.
+const DEDICATED_PG_CONTAINER_ENV: &str = "SYLVODE_FLOW_DEDICATED_PG_CONTAINER";
+const QUIET_PG_QUALIFIED_ENV: &str = "SYLVODE_FLOW_QUIET_PG_QUALIFIED";
+const EVIDENCE_OUT_ENV: &str = "SYLVODE_FLOW_V05_SESSION_ROUND_TRIP_OUT";
 const TEST_ORIGIN: &str = "http://collab-v05-session.local";
 const JWT_SECRET: &str = "collab-v05-session-round-trip-secret";
 

@@ -48,7 +48,7 @@ struct Scratch {
 
 impl Scratch {
     async fn new(label: &str) -> Self {
-        let admin_url = std::env::var("OPENPR_TEST_DATABASE_URL").expect("set disposable OPENPR_TEST_DATABASE_URL");
+        let admin_url = std::env::var("SYLVODE_TEST_DATABASE_URL").expect("set disposable SYLVODE_TEST_DATABASE_URL");
         let admin = Database::connect(&admin_url).await.expect("maintenance connection");
         let name = format!("sv_wsdelete_{label}_{}", Uuid::new_v4().simple());
         admin

@@ -1498,10 +1498,10 @@ mod tests {
     /// rather than used as a hostname or a token.
     #[test]
     fn rejects_unexpanded_shell_templates_on_the_command_line() {
-        assert!(checked_api_url("${OPENPR_API_URL:-http://api:8080}").is_err());
-        assert!(checked_bot_token("${OPENPR_BOT_TOKEN:?set OPENPR_BOT_TOKEN}").is_err());
-        assert!(checked_workspace_id("${OPENPR_WORKSPACE_ID:?set OPENPR_WORKSPACE_ID}").is_err());
-        assert!(checked_bind_addr("${OPENPR_MCP_BIND_ADDR}").is_err());
+        assert!(checked_api_url("${SYLVODE_API_URL:-http://api:8080}").is_err());
+        assert!(checked_bot_token("${SYLVODE_BOT_TOKEN:?set SYLVODE_BOT_TOKEN}").is_err());
+        assert!(checked_workspace_id("${SYLVODE_WORKSPACE_ID:?set SYLVODE_WORKSPACE_ID}").is_err());
+        assert!(checked_bind_addr("${SYLVODE_MCP_BIND_ADDR}").is_err());
     }
 
     #[test]

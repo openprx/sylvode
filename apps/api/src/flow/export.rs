@@ -1614,7 +1614,7 @@ mod tests {
     #[tokio::test]
     async fn workspace_and_object_exports_reconstruct_exact_head_and_freeze_idempotency() {
         let Some((scratch, _state, workspace_id, owner_id)) = fixture("flow_export_roundtrip").await else {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             return;
         };
         #[derive(FromQueryResult)]
@@ -1778,7 +1778,7 @@ mod tests {
     #[tokio::test]
     async fn workspace_export_requires_admin_and_object_export_rechecks_effective_permission() {
         let Some((scratch, _state, workspace_id, _owner_id)) = fixture("flow_export_auth").await else {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             return;
         };
         #[derive(FromQueryResult)]

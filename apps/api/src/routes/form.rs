@@ -8077,9 +8077,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a reachable S3-compatible service such as MinIO and OPENPR_TEST_CONFIG pointing at an s3 configuration file"]
+    #[ignore = "requires a reachable S3-compatible service such as MinIO and SYLVODE_TEST_CONFIG pointing at an s3 configuration file"]
     async fn attachment_package_artifact_round_trips_against_minio_when_configured() {
-        let storage = test_object_storage().expect("OPENPR_TEST_CONFIG should describe the s3 backend");
+        let storage = test_object_storage().expect("SYLVODE_TEST_CONFIG should describe the s3 backend");
         assert_eq!(storage.reference("acceptance/probe.zip").backend, "s3");
         if test_should_create_bucket() {
             storage
@@ -8142,9 +8142,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a reachable S3-compatible service such as MinIO and OPENPR_TEST_CONFIG pointing at an s3 configuration file"]
+    #[ignore = "requires a reachable S3-compatible service such as MinIO and SYLVODE_TEST_CONFIG pointing at an s3 configuration file"]
     async fn import_file_artifact_round_trips_against_minio_when_configured() {
-        let storage = test_object_storage().expect("OPENPR_TEST_CONFIG should describe the s3 backend");
+        let storage = test_object_storage().expect("SYLVODE_TEST_CONFIG should describe the s3 backend");
         assert_eq!(storage.reference("acceptance/probe.csv").backend, "s3");
         if test_should_create_bucket() {
             storage
@@ -8271,7 +8271,7 @@ mod tests {
 /// the link is now written, that a declared field is still honoured, and that the tenant, target and
 /// permission checks the same code path carries were not relaxed with it.
 ///
-/// Set `OPENPR_TEST_DATABASE_URL` to a maintenance connection string, for example
+/// Set `SYLVODE_TEST_DATABASE_URL` to a maintenance connection string, for example
 /// `postgres://user:pw@127.0.0.1:5432/postgres`. Without it these tests report that they were
 /// skipped instead of pretending to pass.
 #[cfg(test)]
@@ -8290,7 +8290,7 @@ mod record_link_database_tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
-    pub(super) const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    pub(super) const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     /// A throwaway database that drops itself when the test is done.
     pub(super) struct Scratch {
@@ -8920,7 +8920,7 @@ mod record_link_database_tests {
 }
 
 /// Personal ("only me") views: who may write them, and that nobody but the creator ever sees one.
-/// DB-backed like `record_link_database_tests`; skipped when `OPENPR_TEST_DATABASE_URL` is unset.
+/// DB-backed like `record_link_database_tests`; skipped when `SYLVODE_TEST_DATABASE_URL` is unset.
 #[cfg(test)]
 #[allow(clippy::indexing_slicing)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]

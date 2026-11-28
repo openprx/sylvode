@@ -303,7 +303,7 @@ pub async fn render(
         producer: PackageProducer {
             product: "sylvode".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            source_head: env!("OPENPR_EMBEDDED_GIT_COMMIT").into(),
+            source_head: env!("SYLVODE_EMBEDDED_GIT_COMMIT").into(),
         },
         source: PackageSource {
             workspace_id: None,

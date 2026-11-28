@@ -352,8 +352,8 @@ async fn flow_delivery_failure_then_fresh_dispatcher_delivers_once_with_the_same
         }
     }
 
-    const CHILD_ROLE: &str = "OPENPR_DELIVERY_ATTEMPT_CHILD";
-    const CHILD_DATABASE_URL: &str = "OPENPR_DELIVERY_ATTEMPT_DATABASE_URL";
+    const CHILD_ROLE: &str = "SYLVODE_DELIVERY_ATTEMPT_CHILD";
+    const CHILD_DATABASE_URL: &str = "SYLVODE_DELIVERY_ATTEMPT_DATABASE_URL";
 
     // The same libtest binary is the dispatcher executable for this fixture. The parent starts
     // it as a separate OS process and kills that whole process after the receiver has read the

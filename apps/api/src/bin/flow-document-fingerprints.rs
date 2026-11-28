@@ -8,7 +8,7 @@ use sea_orm::Database;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let database_url =
-        std::env::var("OPENPR_DATABASE_URL").map_err(|_| anyhow::anyhow!("OPENPR_DATABASE_URL is required"))?;
+        std::env::var("SYLVODE_DATABASE_URL").map_err(|_| anyhow::anyhow!("SYLVODE_DATABASE_URL is required"))?;
     let db = Database::connect(database_url).await?;
     let fingerprints = all_document_fingerprints(&db)
         .await

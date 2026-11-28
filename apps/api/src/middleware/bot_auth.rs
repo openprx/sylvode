@@ -1192,7 +1192,7 @@ mod audit_failure_tests {
 }
 
 /// `bot_operation_logs` and `workspace_bots` against a real `PostgreSQL` server, opt-in via
-/// `OPENPR_TEST_DATABASE_URL` like the other scratch-database tests.
+/// `SYLVODE_TEST_DATABASE_URL` like the other scratch-database tests.
 ///
 /// The API accepts a bot surface from one list, [`EventSurface::BOT_CREDENTIAL_SURFACES`], while
 /// the tables restrict it with CHECK constraints written in SQL. The two drifted once: a
@@ -1206,7 +1206,7 @@ mod database_tests {
     use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, FromQueryResult, Statement};
     use uuid::Uuid;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

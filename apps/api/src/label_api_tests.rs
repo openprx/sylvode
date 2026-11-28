@@ -1,7 +1,7 @@
 //! Label rules through the real router: colours, names ignoring case, idempotent attach and
 //! detach, the events they send, and project creation from every built-in template. Uses the
 //! fixture of `item_api_tests` (`alice` owns the workspace) against a scratch `PostgreSQL`
-//! (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(
     clippy::indexing_slicing,
     clippy::too_many_lines,

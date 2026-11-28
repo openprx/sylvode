@@ -1,5 +1,5 @@
 //! The e-mail sender against a local SMTP sink and, for the outbox rules, `PostgreSQL`. Without
-//! `OPENPR_TEST_DATABASE_URL` the database tests report a skip and pass. No test contacts a real
+//! `SYLVODE_TEST_DATABASE_URL` the database tests report a skip and pass. No test contacts a real
 //! mail server: the sink listens on 127.0.0.1 and speaks just enough SMTP.
 #![allow(
     clippy::expect_used,
@@ -26,7 +26,7 @@ use uuid::Uuid;
 use super::{ERROR_MAX_CHARS, REFUSED_TEXT, SendError, Sender, backoff, scrub, send_due};
 
 const PASSWORD: &str = "sink-password-9f3a";
-const URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
 /// What the sink received for one message.
 #[derive(Debug, Default)]

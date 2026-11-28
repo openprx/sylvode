@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(after.get(&c.to_string()), before.get(&c.to_string()));
         let snapshot = engine.semantic_snapshot().unwrap();
         assert_eq!(snapshot.nodes.get(a.to_string().as_str()).unwrap().order_key, "m");
-        if let Some(path) = std::env::var_os("OPENPR_FLOW_NAVIGATOR_BRIDGE_OUTPUT") {
+        if let Some(path) = std::env::var_os("SYLVODE_FLOW_NAVIGATOR_BRIDGE_OUTPUT") {
             std::fs::write(path, engine.export_snapshot().unwrap()).unwrap();
         }
     }

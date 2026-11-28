@@ -2,7 +2,7 @@
 //!
 //! The first tests capture the REST requests the two clients make. The `after_block_id` tests at
 //! the end also run both clients against the real API handlers and a real database (set
-//! `OPENPR_TEST_DATABASE_URL`), and read the Page's block order back from its document.
+//! `SYLVODE_TEST_DATABASE_URL`), and read the Page's block order back from its document.
 #![allow(
     clippy::print_stderr,
     reason = "the harness prints an explicit notice when no test database is configured"
@@ -554,7 +554,7 @@ async fn cli_objects_create_after_block_matches_mcp_and_requires_embed_page() ->
 // `after_block_id` against the real command handler and a real database
 // -------------------------------------------------------------------------------------------------
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 const MCP_BOT_TOKEN: &str = "opr_embed_after_block_mcp_token";
 const CLI_BOT_TOKEN: &str = "opr_embed_after_block_cli_token";
 

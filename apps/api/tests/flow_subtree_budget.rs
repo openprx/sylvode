@@ -40,9 +40,9 @@
 //! document's `passed` field, exactly as in `flow_collab_load_harness.rs`.
 //!
 //! ```text
-//! OPENPR_TEST_DATABASE_URL=postgres://flowtest:flowtest@127.0.0.1:25434/openpr \
-//! OPENPR_FLOW_DEDICATED_PG_CONTAINER=flow-load-pg \
-//! OPENPR_FLOW_SUBTREE_BUDGET_OUT=/tmp/subtree-budget.json \
+//! SYLVODE_TEST_DATABASE_URL=postgres://flowtest:flowtest@127.0.0.1:25434/openpr \
+//! SYLVODE_FLOW_DEDICATED_PG_CONTAINER=flow-load-pg \
+//! SYLVODE_FLOW_SUBTREE_BUDGET_OUT=/tmp/subtree-budget.json \
 //!   cargo test -p api --all-features --test flow_subtree_budget \
 //!     move_subtree_nodes_max_cost_curve -- --exact --ignored --nocapture
 //! ```
@@ -108,7 +108,7 @@ const LADDER: &[usize] = &[1, 10, 100, 1_000, 5_000, 10_000];
 
 /// A comma-separated override for [`LADDER`], so the same binary can bisect a region of the curve
 /// without a source edit changing what was measured.
-const LADDER_OVERRIDE_ENV: &str = "OPENPR_FLOW_SUBTREE_LADDER";
+const LADDER_OVERRIDE_ENV: &str = "SYLVODE_FLOW_SUBTREE_LADDER";
 
 fn ladder() -> Vec<usize> {
     match std::env::var(LADDER_OVERRIDE_ENV) {
@@ -129,9 +129,9 @@ const NAIVE_CRDT_MAX_N: usize = 1_000;
 /// The anti-proof: a delay injected inside the locked phase. The instrument has to see it.
 const INJECTED_DELAY_MS: u64 = 40;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
-const DEDICATED_PG_CONTAINER_ENV: &str = "OPENPR_FLOW_DEDICATED_PG_CONTAINER";
-const EVIDENCE_OUT_ENV: &str = "OPENPR_FLOW_SUBTREE_BUDGET_OUT";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
+const DEDICATED_PG_CONTAINER_ENV: &str = "SYLVODE_FLOW_DEDICATED_PG_CONTAINER";
+const EVIDENCE_OUT_ENV: &str = "SYLVODE_FLOW_SUBTREE_BUDGET_OUT";
 
 /// Set to `1` to add the index migration `0056` does not create, before measuring.
 ///
@@ -146,7 +146,7 @@ const EVIDENCE_OUT_ENV: &str = "OPENPR_FLOW_SUBTREE_BUDGET_OUT";
 /// This flag exists so the frozen value is not derived against a fixable schema defect: the same
 /// ladder is measured with and without the index, and the report says which curve the value comes
 /// from.
-const ADD_FK_INDEX_ENV: &str = "OPENPR_FLOW_SUBTREE_ADD_FK_INDEX";
+const ADD_FK_INDEX_ENV: &str = "SYLVODE_FLOW_SUBTREE_ADD_FK_INDEX";
 
 fn add_fk_index_requested() -> bool {
     std::env::var(ADD_FK_INDEX_ENV).is_ok_and(|value| value == "1")

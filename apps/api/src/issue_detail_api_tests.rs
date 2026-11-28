@@ -1,6 +1,6 @@
 //! The activity log, comments and agent tasks of a work item: every change writes its entry, and
 //! the lists come newest first in pages. Real router, scratch `PostgreSQL` database (skipped without
-//! `OPENPR_TEST_DATABASE_URL`).
+//! `SYLVODE_TEST_DATABASE_URL`).
 #![allow(clippy::indexing_slicing, clippy::too_many_lines)]
 
 use crate::item_api_tests::{Api, exec};

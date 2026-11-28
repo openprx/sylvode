@@ -18,7 +18,7 @@
 //!    p50/p75/p90/p95/max per arm, so a magnitude claim can be made about a statistic that is not
 //!    hostage to one 300 ms outlier.
 //! 2. **Repetitions, not a single run.** The whole warm-vs-deleted comparison is repeated
-//!    `OPENPR_FLOW_DEGRADATION_REPS` times (default 5) on freshly created documents, and the
+//!    `SYLVODE_FLOW_DEGRADATION_REPS` times (default 5) on freshly created documents, and the
 //!    run-to-run spread of every ratio is reported as a coefficient of variation. A magnitude that
 //!    cannot be reproduced across repetitions is reported as *not freezable* rather than averaged
 //!    into looking stable.
@@ -77,10 +77,10 @@ use api::flow::collab::write::{AcceptOutcome, UpdateRequest, accept_update};
 use api::flow::collab::{authz, bootstrap};
 use api::flow::event_origin::{CommandOrigin, EventSurface};
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
-const OUT_ENV: &str = "OPENPR_FLOW_DEGRADATION_OUT";
-const REPS_ENV: &str = "OPENPR_FLOW_DEGRADATION_REPS";
-const WRITES_ENV: &str = "OPENPR_FLOW_DEGRADATION_WRITES";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
+const OUT_ENV: &str = "SYLVODE_FLOW_DEGRADATION_OUT";
+const REPS_ENV: &str = "SYLVODE_FLOW_DEGRADATION_REPS";
+const WRITES_ENV: &str = "SYLVODE_FLOW_DEGRADATION_WRITES";
 
 /// Repetitions of the whole warm-vs-deleted comparison, each on fresh documents.
 const DEFAULT_REPS: usize = 5;

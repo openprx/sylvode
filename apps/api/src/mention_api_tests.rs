@@ -1,6 +1,6 @@
 //! Mentions without ids: typed `@Name`, stored `{id, label}`, people shown live, and no id in any
 //! text meant for display. Drives the real router against a scratch database (skipped without
-//! `OPENPR_TEST_DATABASE_URL`).
+//! `SYLVODE_TEST_DATABASE_URL`).
 //!
 //! The cast comes from `item_api_tests`: `alice` owns workspace `ws`, `bob` is a member.
 #![allow(

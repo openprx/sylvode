@@ -2,7 +2,7 @@
 //! alone and enforces the documented status set. The execution settings of a connection are
 //! validated by the database too (checks of `project_bot_connections`, 0112).
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped. The file
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped. The file
 //! is located by its name suffix, so these tests do not change when the migration is renumbered.
 #![allow(clippy::expect_used, clippy::panic)]
 

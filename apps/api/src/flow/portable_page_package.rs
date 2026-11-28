@@ -397,7 +397,7 @@ pub async fn export(db: &DatabaseConnection, object: Uuid, actor: Uuid) -> Resul
         producer: PackageProducer {
             product: "sylvode".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            source_head: env!("OPENPR_EMBEDDED_GIT_COMMIT").into(),
+            source_head: env!("SYLVODE_EMBEDDED_GIT_COMMIT").into(),
         },
         source: PackageSource {
             workspace_id: source.workspace_id.map(|id| id.to_string()),

@@ -158,7 +158,7 @@ fn package_export_principal(id: Uuid, role: String, is_bot: bool) -> crate::flow
 }
 
 fn package_source_head() -> Result<String, ApiError> {
-    let head = env!("OPENPR_EMBEDDED_GIT_COMMIT");
+    let head = env!("SYLVODE_EMBEDDED_GIT_COMMIT");
     if head.len() != 40
         || !head
             .bytes()
@@ -1416,7 +1416,7 @@ pub async fn set_flow_feature(
     Ok(ApiResponse::success(view))
 }
 
-// ---- Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // These call the four handlers exactly the way the router does — through their public
 // `axum::extract` signatures — against a real, freshly migrated PostgreSQL database, so a
@@ -1600,7 +1600,7 @@ mod flow_database_tests {
 
     use axum::{Extension, Json};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     /// AO-1's transport-wide criterion at the production resolver. Middleware has already bound
     /// every represented surface to the bot credential before constructing this context.
@@ -2618,8 +2618,8 @@ mod flow_database_tests {
     const EVALUATION_REGRESSION_P95_MS_MAX: f64 = 10.0;
     const EVALUATION_REGRESSION_SINGLE_MS_MAX: f64 = 25.0;
 
-    const DEDICATED_PG_CONTAINER_ENV: &str = "OPENPR_FLOW_DEDICATED_PG_CONTAINER";
-    const QUIET_PG_QUALIFIED_ENV: &str = "OPENPR_FLOW_QUIET_PG_QUALIFIED";
+    const DEDICATED_PG_CONTAINER_ENV: &str = "SYLVODE_FLOW_DEDICATED_PG_CONTAINER";
+    const QUIET_PG_QUALIFIED_ENV: &str = "SYLVODE_FLOW_QUIET_PG_QUALIFIED";
 
     struct Depth32Measurements {
         evaluation_samples_ms: Vec<f64>,
@@ -2740,7 +2740,7 @@ mod flow_database_tests {
         );
 
         let document_id = document_id_for(&state, leaf).await;
-        let injected_delay_ms = std::env::var("OPENPR_TEST_AUTHZ_DEPTH32_DELAY_MS")
+        let injected_delay_ms = std::env::var("SYLVODE_TEST_AUTHZ_DEPTH32_DELAY_MS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(0);
@@ -2786,7 +2786,7 @@ mod flow_database_tests {
     }
 
     /// Whether the inheritance-evaluation regression ceilings are enforced: only when the run
-    /// attests a quiet `PostgreSQL` instance (`OPENPR_FLOW_QUIET_PG_QUALIFIED=1`, set for example by
+    /// attests a quiet `PostgreSQL` instance (`SYLVODE_FLOW_QUIET_PG_QUALIFIED=1`, set for example by
     /// `scripts/benchmark-flow-capacity.sh` and `scripts/run-flow-collab-load-harness-v0.5.sh`).
     fn regression_ceilings_qualified_environment() -> bool {
         std::env::var(QUIET_PG_QUALIFIED_ENV).as_deref() == Ok("1")

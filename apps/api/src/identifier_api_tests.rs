@@ -1,6 +1,6 @@
 //! The short work item identifier (`KEY-n`) in the answers the workspace page and the proposal
 //! page read, in the format the item answers use. Drives the real router against a scratch
-//! database (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! database (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(clippy::indexing_slicing, clippy::too_many_lines)]
 
 use crate::item_api_tests::{Api, exec};

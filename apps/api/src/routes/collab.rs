@@ -216,7 +216,7 @@ pub async fn verify_collab(
     }))
 }
 
-// ---- Real-database, real-WebSocket tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database, real-WebSocket tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // Unlike `apps/api/src/routes/flow.rs`'s database tests (which call handlers directly through
 // their `axum::extract` signatures), a WebSocket upgrade cannot be exercised that way -- there is
@@ -262,7 +262,7 @@ mod collab_database_tests {
         get_flow_v2_bootstrap, get_flow_v2_collab_diagnostics, get_flow_v2_ws, post_flow_v2_ticket,
     };
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
     const TEST_ORIGIN: &str = "http://collab-test.local";
 
     struct Scratch {

@@ -1,5 +1,5 @@
 //! The feed writer, the retention and the whole path from a database write to a stream, against
-//! PostgreSQL. Without `OPENPR_TEST_DATABASE_URL` these tests report a skip and pass.
+//! PostgreSQL. Without `SYLVODE_TEST_DATABASE_URL` these tests report a skip and pass.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use super::{BATCH, PRUNE_BATCH, WRITER_LOCK_KEY, process_batch, prune_daily, run, run_once, sweep_feed};
 
-const URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 const ISSUER: &str = "http://127.0.0.1:18097";
 const JWT_SECRET: &str = "wp4-worker-test-jwt-secret-0123456789abcdef";
 
