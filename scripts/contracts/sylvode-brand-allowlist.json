@@ -119,7 +119,8 @@
         "apps/api/src/flow/collab/authz.rs",
         "apps/api/src/flow/collab/fanout.rs",
         "apps/api/src/flow/collab/write.rs",
-        "apps/api/src/flow/scope.rs"
+        "apps/api/src/flow/scope.rs",
+        "apps/api/src/flow/collab/write/database_tests/publication_tests.rs"
       ],
       "pattern": "['\"]openpr_flow_(?:fanout|authz|scope_authz)['\"]",
       "explanation": "PostgreSQL LISTEN/NOTIFY channel names shared by every API process of a deployment; a rename would split a rolling upgrade, so they are database-level identifiers kept under D3."
@@ -551,16 +552,6 @@
       "explanation": "The webhook repository keeps its URL (ADR-0020 D4)."
     },
     {
-      "id": "sylvode-test-database-url",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "**"
-      ],
-      "pattern": "OPENPR_TEST_DATABASE_URL",
-      "explanation": "The database URL every database test reads; CI and developer environments set it."
-    },
-    {
       "id": "sylvode-legacy-compose-variables",
       "reason": "legacy_alias_documented",
       "repo": "sylvode",
@@ -569,43 +560,6 @@
       ],
       "pattern": "OPENPR_(?:BIND_HOST|API_PORT|FRONTEND_PORT|MCP_PORT|RUNTIME_BASE|FRONTEND_DOCKERFILE)\\b|`OPENPR_\\*`",
       "explanation": "Legacy compose variables that scripts/start.sh no longer reads; only history names them."
-    },
-    {
-      "id": "sylvode-script-environment-inputs",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "scripts/**",
-        "tests/**",
-        "frontend/scripts/**",
-        "frontend/tests/**",
-        "apps/*/tests/**",
-        "apps/api/src/**",
-        "apps/worker/src/**",
-        "apps/mcp-server/src/**",
-        "apps/api/build.rs",
-        "crates/**",
-        "spikes/**",
-        "Dockerfile",
-        "Dockerfile.prebuilt",
-        ".github/workflows/**",
-        "playwright.config.ts",
-        "skills/**",
-        "testing/**",
-        "migrations/*.sql"
-      ],
-      "pattern": "OPENPR_[A-Z0-9_]*|\\(SYLVODE\\|OPENPR\\)_",
-      "explanation": "Environment inputs of the gate scripts, smokes, test suites and build (for example OPENPR_V10_CAPACITY_RESULT, OPENPR_FRONTEND_URL, OPENPR_BUILD_GIT_COMMIT): CI jobs, release builds and frozen gate runs set them by these names, so renaming one needs an alias."
-    },
-    {
-      "id": "sylvode-backup-drill-environment",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "docs/operations.md"
-      ],
-      "pattern": "OPENPR_BACKUP_(?:SOURCE_DATABASE_URL|RESTORE_ADMIN_URL|RESTORE_DATABASE_NAME)\\b",
-      "explanation": "The three environment variables that scripts/verify-flow-backup-restore.sh reads; the operations guide names them so an operator can run the backup and restore drill."
     },
     {
       "id": "sylvode-rust-client-types",
