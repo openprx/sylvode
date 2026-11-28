@@ -450,7 +450,7 @@ struct HubsState {
 #[derive(Default)]
 pub(super) struct Hubs {
     state: Mutex<HubsState>,
-    /// Counts the credentials the API refused, per client address.
+    /// Counts refused listen attempts, including cached refusals, per client address.
     limiter: RefusalLimiter,
 }
 
@@ -488,15 +488,24 @@ impl Hubs {
     }
 
     /// What is already known about `key`: its refusal, or a registration on its live hub.
+    /// Cached authentication refusals count just like upstream refusals; live hubs and valid
+    /// credentials without push remain exempt.
     // The refusal check, the hub lookup, the registration and the removal of an ended hub must stay
     // under one guard; dropping it earlier would split the check-then-mutate.
     #[allow(clippy::significant_drop_tightening)]
-    fn known(self: &Arc<Self>, key: &CallerKey) -> Result<Option<Access>, AcquireError> {
+    fn known(self: &Arc<Self>, key: &CallerKey, peer: Option<Client>) -> Result<Option<Access>, AcquireError> {
         let mut state = self.state.lock();
         if let Some((until, refusal)) = state.refused.get(key).copied() {
             if until > Instant::now() {
                 return match refusal {
-                    Refusal::Unauthorized => Err(AcquireError::Unauthorized),
+                    Refusal::Unauthorized => {
+                        if let Some(client) = peer
+                            && self.limiter.admit(client).is_none()
+                        {
+                            return Err(AcquireError::Throttled);
+                        }
+                        Err(AcquireError::Unauthorized)
+                    }
                     Refusal::NotABot => Ok(Some(Access::NoPush)),
                 };
             }
@@ -528,7 +537,7 @@ impl Hubs {
         shutdown: &CancellationToken,
         deadline: tokio::time::Instant,
     ) -> Result<Access, AcquireError> {
-        if let Some(access) = self.known(&key)? {
+        if let Some(access) = self.known(&key, peer)? {
             return Ok(access);
         }
         // Past this point the credential costs the API a request.
@@ -556,7 +565,7 @@ impl Hubs {
         deadline: tokio::time::Instant,
     ) -> Result<Access, AcquireError> {
         // Another first listen may have finished while this one waited for the gate.
-        if let Some(access) = self.known(&key)? {
+        if let Some(access) = self.known(&key, peer)? {
             return Ok(access);
         }
         // The attempt is counted before the API is asked, so the limit holds under concurrency. It
@@ -800,6 +809,131 @@ fn jittered(base: Duration, fraction: f64) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sequential_cached_refusals_throttle_the_twenty_first_attempt() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::client::{ClientConfig, TRANSPORT_LABEL_HTTP};
+        use crate::listen::{ListenAuth, ListenConfig, ListenRegistry, OpenError};
+        use axum::{Router, http::StatusCode, routing::get};
+        use serde_json::json;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&requests);
+        let router = Router::new().route(
+            "/api/v1/bot/change-hints",
+            get(move || {
+                let counted = Arc::clone(&counted);
+                async move {
+                    counted.fetch_add(1, Ordering::Relaxed);
+                    StatusCode::UNAUTHORIZED
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let client = SylvodeClient::new(ClientConfig {
+            base_url: format!("http://{}", listener.local_addr()?),
+            credential: Some(platform::config::Secret::new("svb_invalid")),
+            workspace_id: None,
+            transport_label: TRANSPORT_LABEL_HTTP,
+        })?;
+        // Dropping the task set also stops the fixture if an assertion panics.
+        let mut api = tokio::task::JoinSet::new();
+        api.spawn(async move { axum::serve(listener, router).await });
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            let registry = ListenRegistry::new(ListenConfig::default());
+            let hubs = &registry.inner.hubs;
+            let key = [7; 32];
+            let peer = Some(Client::Address("192.0.2.7".parse()?));
+            let server = Arc::new(McpServer::new(client.clone(), platform::config::McpToolMode::Full));
+            let auth = |key| ListenAuth::Token {
+                key,
+                client: client.clone(),
+                server: Arc::clone(&server),
+            };
+            let id = json!(7);
+            let params = json!({"notifications": {"toolsListChanged": true}});
+            // The first refusal is upstream; all remaining ones reuse the same cached verdict.
+            for attempt in 1..=super::super::limiter::MAX_REFUSALS {
+                assert!(
+                    matches!(
+                        registry.open_from(peer, auth(key), &id, Some(&params)).await,
+                        Err(OpenError::Unauthorized)
+                    ),
+                    "attempt {attempt} must be an authentication refusal"
+                );
+            }
+            let Err(error) = registry.open_from(peer, auth(key), &id, Some(&params)).await else {
+                return Err("the twenty-first attempt opened a stream".into());
+            };
+            assert_eq!(error, OpenError::Throttled);
+            let rpc_error = error.into_rpc_error();
+            assert_eq!(
+                rpc_error.data.as_ref().and_then(|data| data.get("reason")),
+                Some(&json!("throttled"))
+            );
+            let response = crate::http_modern::error_response(Some(id.clone()), rpc_error, true);
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(response.headers()["Retry-After"], "30");
+            assert!(matches!(
+                registry.open_from(peer, auth([8; 32]), &id, Some(&params)).await,
+                Err(OpenError::Throttled)
+            ));
+
+            // Another address still gets its own twenty refusals. Exercise the post-gate cache
+            // lookup too, as if these requests waited for the first opener to finish.
+            let other = Some(Client::Address("192.0.2.8".parse()?));
+            assert!(matches!(
+                registry.open_from(other, auth(key), &id, Some(&params)).await,
+                Err(OpenError::Unauthorized)
+            ));
+            let shutdown = CancellationToken::new();
+            let deadline = tokio::time::Instant::now() + super::super::decide::ACK_BUDGET;
+            for _ in 1..super::super::limiter::MAX_REFUSALS {
+                assert!(matches!(
+                    hubs.open_locked(key, &client, &server, other, &shutdown, deadline)
+                        .await,
+                    Err(AcquireError::Unauthorized)
+                ));
+            }
+            assert!(matches!(
+                hubs.open_locked(key, &client, &server, other, &shutdown, deadline)
+                    .await,
+                Err(AcquireError::Throttled)
+            ));
+
+            // A live hub and a known valid credential without push remain exempt for this address.
+            let live_key = [9; 32];
+            let hub = Hub::new(live_key, Arc::clone(&server));
+            let _anchor = hub.register(hubs).ok_or("anchor registration failed")?;
+            hub.upstream_ready.send_replace(true);
+            hubs.state.lock().hubs.insert(live_key, hub);
+            assert!(
+                registry
+                    .open_from(peer, auth(live_key), &id, Some(&params))
+                    .await
+                    .is_ok()
+            );
+            hubs.refuse([10; 32], Refusal::NotABot);
+            assert!(
+                registry
+                    .open_from(peer, auth([10; 32]), &id, Some(&params))
+                    .await
+                    .is_ok()
+            );
+            assert_eq!(
+                requests.load(Ordering::Relaxed),
+                1,
+                "cached refusals must not reopen upstream"
+            );
+            assert!(hubs.state.lock().opening.is_empty());
+            assert_eq!(registry.open_streams(), 0);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await;
+        api.shutdown().await;
+        result?
+    }
 
     #[tokio::test]
     async fn a_reconnecting_hub_waits_before_ack_and_delivers_an_immediate_uri_hint()

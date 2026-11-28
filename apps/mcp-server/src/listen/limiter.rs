@@ -1,18 +1,18 @@
 //! A bound on the work made-up credentials can cost: refusals counted per client address.
 //!
 //! Every distinct bearer token that is not a live credential costs the API one request when it is
-//! offered to a listen request. This limiter counts the refusals the API answers per client
-//! address; an address with too many in its window gets no further API request for a credential
-//! the server does not already know, until the window ends. Credentials with a live hub are never
-//! affected. A client whose address cannot be told (a trusted proxy that sent no `X-Real-IP`) is
-//! bounded by one shared, much higher ceiling instead; a client with an address is bound only by its
-//! own limit, so one noisy client cannot throttle the others.
+//! offered to a listen request. This limiter counts refused listen attempts per client address,
+//! including cached authentication refusals; an address with too many in its window is throttled
+//! for cached refusals and credentials the server does not already know, until the window ends.
+//! Credentials with a live hub are never affected. A client whose address cannot be told (a trusted
+//! proxy that sent no `X-Real-IP`) is bounded by one shared, much higher ceiling instead; a client
+//! with an address is bound only by its own limit, so one noisy client cannot throttle the others.
 //!
-//! An attempt is counted when it is admitted, before the API is asked, and stays counted unless it is
-//! explicitly given back after a definite answer that is not a refusal of the credential. A request
-//! that is dropped half way (a client that hung up after the request reached the API) therefore keeps
-//! its attempt, so the limit holds however many requests arrive at once. Memory is bounded: a fixed
-//! number of addresses, the oldest dropped first.
+//! An attempt is counted when it is admitted, before a cached refusal or API request, and stays
+//! counted unless it is explicitly given back after a definite answer that is not a refusal of the
+//! credential. A request that is dropped half way (a client that hung up after the request reached
+//! the API) therefore keeps its attempt, so the limit holds however many requests arrive at once.
+//! Memory is bounded: a fixed number of addresses, the oldest dropped first.
 
 use super::RETRY_AFTER_SECS;
 use parking_lot::Mutex;
