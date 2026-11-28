@@ -19,8 +19,8 @@ const variants: Record<ButtonVariant, string> = {
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: "h-[var(--rf-control-height-sm)] px-3",
-  md: "h-[var(--rf-control-height)] px-4",
+  sm: "h-[var(--rf-control-height-sm)] min-h-[var(--rf-control-height-sm)] min-w-[var(--rf-control-min-width)] px-3",
+  md: "h-[var(--rf-control-height)] min-h-[var(--rf-control-height)] min-w-[var(--rf-control-min-width)] px-4",
 };
 
 export interface ButtonProps extends ComponentProps<typeof KButton> {
