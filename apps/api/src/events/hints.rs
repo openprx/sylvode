@@ -673,11 +673,11 @@ impl HintHub {
         let _ = self.signals.send(signal);
     }
 
-    /// Starts the shared listener once and waits until it listens (or the wait ran out, in which
-    /// case the streams' own timers still cover revocation and expiry).
-    async fn ensure_listening(self: &Arc<Self>, db: &DatabaseConnection) {
+    /// Starts the shared listener once. A timeout cannot establish delivery readiness: token
+    /// timers cover revocation, but cannot recover object hints lost before the first LISTEN.
+    async fn ensure_listening(self: &Arc<Self>, db: &DatabaseConnection) -> bool {
         if !self.tuning.listen {
-            return;
+            return true;
         }
         if !self.listener_started.swap(true, Ordering::AcqRel) {
             let hub = Arc::clone(self);
@@ -685,7 +685,10 @@ impl HintHub {
             tokio::spawn(async move { hub.listen_loop(db).await });
         }
         let mut ready = self.ready.subscribe();
-        let _ = tokio::time::timeout(LISTENER_READY_WAIT, ready.wait_for(|up| *up)).await;
+        matches!(
+            tokio::time::timeout(LISTENER_READY_WAIT, ready.wait_for(|up| *up)).await,
+            Ok(Ok(_))
+        )
     }
 
     async fn listen_loop(self: Arc<Self>, db: DatabaseConnection) {
@@ -1319,9 +1322,20 @@ pub async fn change_hints(
         }
     };
 
-    hub.ensure_listening(&state.db).await;
+    if !hub.ensure_listening(&state.db).await {
+        return Ok(limit_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "change hint listener is not ready",
+        ));
+    }
     // Subscribe before the first lookups, so nothing committed after them is missed.
     let signals = hub.signals.subscribe();
+    if hub.tuning.listen && !*hub.ready.borrow() {
+        return Ok(limit_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "change hint listener is not ready",
+        ));
+    }
     let token_hash = sha256_hex(&token);
     let expiry = match hub
         .shared_token(&state.db, &token_hash, bot.bot_id, Duration::ZERO)

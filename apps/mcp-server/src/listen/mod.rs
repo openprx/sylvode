@@ -310,6 +310,16 @@ impl ListenRegistry {
             .map_err(|()| OpenError::Unavailable)?
             {
                 Ok(Access::Push(held)) => {
+                    decide::until(deadline, async {
+                        tokio::select! {
+                            biased;
+                            () = self.inner.shutdown.cancelled() => Err(()),
+                            ready = held.wait_ready(deadline) => ready,
+                        }
+                    })
+                    .await
+                    .and_then(|ready| ready)
+                    .map_err(|()| OpenError::Unavailable)?;
                     honoured.tools_list_changed = request.tools_list_changed;
                     let subscriptions = self
                         .decide_subscriptions(&mut guard, server, candidates, deadline)
