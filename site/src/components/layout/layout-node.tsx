@@ -17,7 +17,7 @@ import type { LayoutNode as NodeSpec } from "../../lib/layout/types";
 import { evaluateWhen } from "../../lib/layout/when";
 import { useSite } from "../../lib/site/store";
 import { ListFailed, ListSkeleton } from "../list-state";
-import { Button } from "../ui";
+import { Button, FieldLabel, Table, TBody, TD, TH, THead, TR } from "../ui";
 import { useRuntime } from "./context";
 import { LayoutForm } from "./layout-form";
 
@@ -49,10 +49,12 @@ const COL_SPAN: Record<number, string> = {
   4: "sm:col-span-2 lg:col-span-4",
 };
 const TEXT_STYLE: Record<string, string> = {
-  body: "text-small text-text",
-  muted: "text-small text-secondary",
-  heading: "text-body font-semibold text-text",
-  caption: "text-meta text-secondary",
+  body: "text-body leading-relaxed text-text max-w-prose",
+  muted: "text-body leading-relaxed text-secondary max-w-prose",
+  heading: "text-title font-semibold leading-snug text-text text-balance",
+  page: "text-page font-semibold leading-snug text-text text-balance",
+  display: "text-display font-semibold tracking-tight text-text text-balance",
+  caption: "text-small text-secondary",
 };
 const TONE_CLASS: Record<string, string> = {
   neutral: "bg-surface text-text",
@@ -250,18 +252,18 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                     <Show
                       when={depth === 0}
                       fallback={
-                        <h3 class="m-0 truncate text-body font-semibold text-text">
+                        <h3 class="m-0 break-words text-subheading font-semibold text-text">
                           {text(cfg.title)}
                         </h3>
                       }
                     >
-                      <h2 class="m-0 truncate text-body font-semibold text-text">
+                      <h2 class="m-0 break-words text-subheading font-semibold text-text">
                         {text(cfg.title)}
                       </h2>
                     </Show>
                   </Show>
                   <Show when={cfg.subtitle}>
-                    <p class="m-0 text-meta text-secondary">{text(cfg.subtitle)}</p>
+                    <p class="m-0 text-small text-secondary">{text(cfg.subtitle)}</p>
                   </Show>
                 </div>
                 <Show when={cfg.collapsible === true}>
@@ -294,7 +296,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                     type="button"
                     role="tab"
                     aria-selected={activeTab() === index() ? "true" : "false"}
-                    class={`px-3 py-2 text-small cursor-pointer bg-transparent border-0 ${
+                    class={`px-3 py-2 text-body cursor-pointer bg-transparent border-0 ${
                       activeTab() === index()
                         ? "border-b-2 border-primary font-medium text-text"
                         : "text-secondary hover:text-text"
@@ -325,7 +327,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "markdown"}>
           <div
-            class="min-w-0 break-words text-small text-text sv-markdown"
+            class="min-w-0 break-words text-text sv-markdown"
             data-layout-node="markdown"
             innerHTML={renderMarkdown(text(cfg.value), site.t("md.newTab"))}
             ref={(element) => {
@@ -343,7 +345,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "stat"}>
           <div class="flex flex-col gap-1" data-layout-node="stat">
-            <span class="text-meta text-secondary">{text(cfg.label)}</span>
+            <span class="text-small text-secondary">{text(cfg.label)}</span>
             <Show
               when={sourceState(cfg.value) === "ready"}
               fallback={
@@ -366,12 +368,14 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                 </Show>
               }
             >
-              <span class="text-title font-semibold text-text">
+              <span class="tabular text-title font-semibold text-text">
                 {formatValue(value(cfg.value), cfg.format, loc)}
               </span>
             </Show>
             <Show when={cfg.trend !== undefined && sourceState(cfg.value) === "ready"}>
-              <span class="text-meta text-secondary">{displayValue(value(cfg.trend))}</span>
+              <span class="tabular text-small text-secondary">
+                {displayValue(value(cfg.trend))}
+              </span>
             </Show>
           </div>
         </Match>
@@ -384,7 +388,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           </span>
         </Match>
         <Match when={node.type === "table"}>
-          <div class="min-w-0 overflow-x-auto" data-layout-node="table">
+          <div class="min-w-0" data-layout-node="table">
             <Show
               when={sourceState(cfg.rows) === "ready"}
               fallback={
@@ -404,24 +408,19 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                   </p>
                 }
               >
-                <table class="w-full border-collapse text-left text-small">
-                  <thead>
-                    <tr class="border-b border-line text-meta text-secondary">
-                      <For each={columns()}>
-                        {(column) => <th class="px-2 py-1 font-medium">{columnLabel(column)}</th>}
-                      </For>
+                <Table density={cfg.density === "compact" ? "compact" : "comfortable"}>
+                  <THead>
+                    <tr>
+                      <For each={columns()}>{(column) => <TH>{columnLabel(column)}</TH>}</For>
                     </tr>
-                  </thead>
-                  <tbody>
+                  </THead>
+                  <TBody>
                     <For each={rows()}>
                       {(row) => (
-                        <tr
-                          class={`border-b border-line last:border-0 ${rowClick ? "cursor-pointer hover:bg-hover" : ""}`}
-                          onClick={() => rowClick && void runtime.run(rowClick)}
-                        >
+                        <TR onClick={rowClick ? () => void runtime.run(rowClick) : undefined}>
                           <For each={columns()}>
                             {(column, columnIndex) => (
-                              <td class="px-2 py-1 text-text">
+                              <TD>
                                 <Show
                                   when={rowClick && columnIndex() === 0}
                                   fallback={formatValue(
@@ -438,22 +437,22 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                     {formatValue(cell(row, column.field), column.format, loc)}
                                   </button>
                                 </Show>
-                              </td>
+                              </TD>
                             )}
                           </For>
-                        </tr>
+                        </TR>
                       )}
                     </For>
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
               </Show>
             </Show>
           </div>
         </Match>
         <Match when={node.type === "field-display"}>
-          <div class="min-w-0 text-small" data-layout-node="field-display">
+          <div class="min-w-0 text-body" data-layout-node="field-display">
             <Show when={cfg.label !== false && sourceState(cfg.record) === "ready"}>
-              <span class="text-meta text-secondary">{fieldLabel()}</span>
+              <FieldLabel>{fieldLabel()}</FieldLabel>
             </Show>
             <Show
               when={sourceState(cfg.record) === "ready"}
@@ -470,7 +469,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                 </Show>
               }
             >
-              <div class="break-words text-text">
+              <div class="tabular break-words text-text">
                 {displayValue(
                   (fieldRecord()?.values as Record<string, unknown> | undefined)?.[fieldKey],
                 )}

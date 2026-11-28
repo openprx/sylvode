@@ -4,6 +4,7 @@ import { Check, ChevronDown } from "lucide";
 import { createUniqueId, For, Show } from "solid-js";
 import { cn } from "./cn";
 import { Icon } from "./icon";
+import { labelClass } from "./label";
 
 export interface SelectOption {
   value: string;
@@ -32,7 +33,7 @@ export function Select(props: SelectProps): JSX.Element {
       itemComponent={(item) => (
         <KSelect.Item
           item={item.item}
-          class="flex items-center justify-between h-9 px-3 rounded-sm text-body cursor-pointer data-[highlighted]:bg-hover outline-none"
+          class="flex items-center justify-between h-[var(--rf-control-height-field)] px-3 rounded-sm text-body cursor-pointer data-[highlighted]:bg-hover outline-none"
         >
           <KSelect.ItemLabel>{item.item.rawValue.label}</KSelect.ItemLabel>
           <KSelect.ItemIndicator>
@@ -42,9 +43,9 @@ export function Select(props: SelectProps): JSX.Element {
       )}
     >
       <Show when={props.label}>
-        <KSelect.Label class="text-secondary font-medium">{props.label}</KSelect.Label>
+        <KSelect.Label class={labelClass}>{props.label}</KSelect.Label>
       </Show>
-      <KSelect.Trigger class="flex h-9 w-full items-center justify-between gap-2 bg-input text-text text-body border border-input-border rounded-input px-3 cursor-pointer">
+      <KSelect.Trigger class="flex h-[var(--rf-control-height-field)] w-full items-center justify-between gap-2 bg-input text-text text-body border border-input-border rounded-input px-3 cursor-pointer">
         <KSelect.Value<SelectOption>>{(state) => state.selectedOption()?.label}</KSelect.Value>
         <KSelect.Icon>
           <Icon icon={ChevronDown} />
@@ -90,7 +91,7 @@ export function NativeSelect(props: NativeSelectProps): JSX.Element {
       .join(" ") || undefined;
   return (
     <div class={cn("flex flex-col gap-1", props.class)}>
-      <label for={id()} class="text-secondary font-medium">
+      <label for={id()} class={labelClass}>
         {props.label}
         <Show when={props.required}>
           <span aria-hidden="true"> *</span>
@@ -99,7 +100,7 @@ export function NativeSelect(props: NativeSelectProps): JSX.Element {
       <select
         id={id()}
         class={cn(
-          "bg-input text-text text-body border border-input-border rounded-input px-3 h-9 focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-45",
+          "bg-input text-text text-body border border-input-border rounded-input px-3 h-[var(--rf-control-height-field)] focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-45",
           props.inline ? "" : "w-full",
           props.errorMessage ? "border-danger" : "",
         )}

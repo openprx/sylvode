@@ -4,6 +4,7 @@ export { Card } from "./card";
 export { Checkbox } from "./checkbox";
 export { Icon } from "./icon";
 export { Input, Textarea } from "./input";
+export { FieldLabel, labelClass } from "./label";
 export { Modal } from "./modal";
 export { NativeSelect, Select } from "./select";
 export { Table, TBody, TD, TH, THead, TR } from "./table";

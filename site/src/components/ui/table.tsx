@@ -1,10 +1,27 @@
 import type { JSX } from "@solidjs/web";
 import { cn } from "./cn";
 
-export function Table(props: { class?: string; children?: JSX.Element }): JSX.Element {
+/** `comfortable` is the public default (15px, 44px rows); `compact` is for dense operator data (13px). */
+export type TableDensity = "comfortable" | "compact";
+
+export type SortDirection = "ascending" | "descending" | "none";
+
+export function Table(props: {
+  class?: string;
+  density?: TableDensity;
+  children?: JSX.Element;
+}): JSX.Element {
+  const compact = () => props.density === "compact";
   return (
     <div class="w-full overflow-x-auto border border-line rounded-card bg-surface-white">
-      <table class={cn("w-full border-collapse text-small text-left", props.class)}>
+      <table
+        class={cn(
+          "group/table w-full border-collapse text-left",
+          compact() ? "text-small" : "text-body",
+          props.class,
+        )}
+        data-density={compact() ? "compact" : "comfortable"}
+      >
         {props.children}
       </table>
     </div>
@@ -33,14 +50,34 @@ export function TR(props: { onClick?: () => void; children?: JSX.Element }): JSX
   );
 }
 
-export function TH(props: { class?: string; children?: JSX.Element }): JSX.Element {
+export function TH(props: {
+  class?: string;
+  sort?: SortDirection;
+  children?: JSX.Element;
+}): JSX.Element {
   return (
-    <th scope="col" class={cn("px-4 h-10 font-medium", props.class)}>
+    <th
+      scope="col"
+      aria-sort={props.sort}
+      class={cn(
+        "px-4 h-10 font-medium group-data-[density=compact]/table:px-3 group-data-[density=compact]/table:h-9",
+        props.class,
+      )}
+    >
       {props.children}
     </th>
   );
 }
 
 export function TD(props: { class?: string; children?: JSX.Element }): JSX.Element {
-  return <td class={cn("px-4 h-11", props.class)}>{props.children}</td>;
+  return (
+    <td
+      class={cn(
+        "px-4 h-11 group-data-[density=compact]/table:px-3 group-data-[density=compact]/table:h-9",
+        props.class,
+      )}
+    >
+      {props.children}
+    </td>
+  );
 }
