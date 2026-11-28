@@ -7,6 +7,7 @@ until the owning batch adds the real migration.
 | Number | Purpose |
 |---|---|
 | 0128 | retire_reader_floor (landed: drops `flow_runtime_readers` and `flow_runtime_capabilities.minimum_reader_version`; sorts below 0144-0147, the runner applies unrecorded files in name order) |
+| 0129 | retired, never used (no migration file; stored identifier rename is 0158) |
 | 0133 | catalogue ids and old-plugin containment (landed with L1.1; the grant tables are 0138) |
 | 0134 | packages (added: `0134_packages.sql`) |
 | 0135 | layouts (added: `0135_layouts.sql`) |
@@ -32,3 +33,4 @@ until the owning batch adds the real migration.
 | 0155 | form_record_secrets (added: `0155_form_record_secrets.sql`; M18 S1: tables `form_record_secrets` (AES-256-GCM envelopes of `secret` field values) and the append-only `form_secret_audit`; any other batch takes 0156+) |
 | 0156 | installation_preview_digest (added: `0156_installation_preview_digest.sql`; M17: `installation_generations.request_digest` and `approved_digest`, the install preview digest that binds a request and an approval to what was shown) |
 | 0157 | form_secret_hard_delete_audit (added: `0157_form_secret_hard_delete_audit.sql`; M18 follow-up F5: audit `cleared` per stored secret on record/form hard deletes, including project/workspace cascades) |
+| 0158 | rename_stored_identifiers (added: `0158_rename_stored_identifiers.sql`; Sylvode plugin manifest ids and v3 CHECKs; retire old form protocols and disable/unbind/archive stored plugins for the renamed WASM ABI) |

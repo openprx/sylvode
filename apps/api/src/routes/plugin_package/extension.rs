@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::{
     APPLY, ActivePackage, ContributionTarget, Execution, PREVIEW, RecordContext, admin, binding_receipt,
-    contribution_unavailable, enabled, execute, insert_binding_receipt, is_v3, lock_admin, lock_binding, lock_project,
+    contribution_unavailable, enabled, execute, insert_binding_receipt, lock_admin, lock_binding, lock_project,
     read_allowed, record_context, require_extensions, stale_binding, statement, stored_layouts, stored_manifest_v3,
     supports_form, v3_record_target, write_allowed,
 };
@@ -36,9 +36,7 @@ use crate::{
     middleware::bot_auth::require_workspace_access_from_auth,
     plugins::{
         package::{Placement, bad, validate_key},
-        package_v3::{
-            ContributionV3, ManifestV3, Profile, READ_GRANT_PREFIX, SCHEMA_V3, Slot, UI_DISPLAY, plugin_error,
-        },
+        package_v3::{ContributionV3, ManifestV3, Profile, READ_GRANT_PREFIX, Slot, UI_DISPLAY, plugin_error},
     },
     response::ApiResponse,
     routes::form::{self, FormResponse},
@@ -279,14 +277,9 @@ async fn active_packages(state: &AppState, project_id: Uuid, key: Option<&str>) 
         "SELECT p.id AS package_id,p.key,p.version,b.generation,b.grants,p.manifest,p.package_sha256
            FROM form_plugin_bindings b JOIN form_plugin_packages p ON p.id=b.package_id
           WHERE b.project_id=$1 AND ($2::text IS NULL OR b.key=$2) AND p.library_revoked_at IS NULL
-            AND p.manifest->>'schema_version'=$3 AND $4=ANY(b.grants)
+            AND $3=ANY(b.grants)
           ORDER BY p.key",
-        vec![
-            project_id.into(),
-            key.map(str::to_owned).into(),
-            SCHEMA_V3.into(),
-            UI_DISPLAY.into(),
-        ],
+        vec![project_id.into(), key.map(str::to_owned).into(), UI_DISPLAY.into()],
     ))
     .all(&state.db)
     .await
@@ -945,7 +938,7 @@ async fn lock_data_binding(
     }
     let grants: Vec<String> = binding.try_get("", "grants")?;
     let manifest: Value = binding.try_get("", "manifest")?;
-    if !binding.try_get::<bool>("", "linked")? || !is_v3(&manifest) || !grants.iter().any(|grant| grant == UI_DISPLAY) {
+    if !binding.try_get::<bool>("", "linked")? || !grants.iter().any(|grant| grant == UI_DISPLAY) {
         return Err(contribution_unavailable());
     }
     let manifest = stored_manifest_v3(&manifest)?;
@@ -1183,13 +1176,11 @@ pub async fn invoke(
         .db
         .query_one(statement(
             "SELECT manifest FROM form_plugin_packages
-              WHERE project_id=$1 AND id=$2 AND key=$3 AND library_revoked_at IS NULL
-                AND manifest->>'schema_version'=$4",
+              WHERE project_id=$1 AND id=$2 AND key=$3 AND library_revoked_at IS NULL",
             vec![
                 context.form.project_id.into(),
                 request.package_id.into(),
                 key.clone().into(),
-                SCHEMA_V3.into(),
             ],
         ))
         .await?
@@ -1299,12 +1290,12 @@ mod tests {
 
     fn manifest(profile: &str) -> ManifestV3 {
         let wasm = if profile == "wasm" {
-            json!({"abi":"openpr.plugin.v1","path":"plugin.wasm","size":10,"sha256":"0".repeat(64),"form_key":"order_line"})
+            json!({"abi":"sylvode.plugin.v1","path":"plugin.wasm","size":10,"sha256":"0".repeat(64),"form_key":"order_line"})
         } else {
             Value::Null
         };
         serde_json::from_value(json!({
-            "schema_version": "openpr.plugin.v3", "key": "order_board", "name": "Order board",
+            "schema_version": "sylvode.plugin.v3", "key": "order_board", "name": "Order board",
             "version": "1.0.0", "publisher": "Author", "host_protocol": {"min": 3, "max": 3},
             "profile": profile, "bridge_version": 2,
             "entry": {"path": "panel.html", "size": 10, "sha256": "0".repeat(64)},

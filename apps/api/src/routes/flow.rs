@@ -1743,9 +1743,9 @@ mod flow_database_tests {
               (memory (export "memory") 1)
               (global $heap (mut i32) (i32.const 4096))
               (data (i32.const 1024) "{\"ok\":true}")
-              (func (export "openpr_plugin_abi_version") (result i32)
+              (func (export "sylvode_plugin_abi_version") (result i32)
                 i32.const 1)
-              (func (export "openpr_alloc") (param $len i32) (result i32)
+              (func (export "sylvode_alloc") (param $len i32) (result i32)
                 (local $ptr i32)
                 global.get $heap
                 local.set $ptr
@@ -1754,7 +1754,7 @@ mod flow_database_tests {
                 i32.add
                 global.set $heap
                 local.get $ptr)
-              (func (export "openpr_invoke") (param $ptr i32) (param $len i32) (result i64)
+              (func (export "sylvode_invoke") (param $ptr i32) (param $len i32) (result i64)
                 i64.const 1024
                 i64.const 32
                 i64.shl
@@ -3853,7 +3853,7 @@ mod flow_database_tests {
                 workspace_id.into(),
                 project_id.into(),
                 json!({
-                    "schema_version":"openpr.plugin.v1",
+                    "schema_version":"sylvode.plugin.v1",
                     "key":"bridge_validator",
                     "name":"Bridge validator",
                     "version":"1.0.0",

@@ -14,16 +14,17 @@ use uuid::Uuid;
 
 use crate::{
     catalogue::{Refusal, RefusalCode},
-    error::ApiError,
+    error::{ApiError, ApiErrorKind},
     events::{BusinessEventInput, insert_business_event},
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
     plugins::{
         limits,
         manifest::parse_manifest,
+        package_v3::plugin_error,
         redact,
         runtime::{
-            MAX_MODULE_BYTES, PluginFailureKind, PluginInvocationStatus, PluginRuntimeError, PluginRuntimeOutput,
-            invoke_wasm_plugin, validate_wasm_module_blocking,
+            MAX_MODULE_BYTES, PluginFailureKind, PluginInvocationStatus, PluginModuleError, PluginRuntimeError,
+            PluginRuntimeOutput, invoke_wasm_plugin, validate_wasm_module_blocking,
         },
     },
     response::{ApiResponse, PaginatedData},
@@ -785,7 +786,14 @@ async fn decode_and_validate_wasm(value: Option<&str>) -> Result<(Option<Vec<u8>
         .into();
     validate_wasm_module_blocking(Arc::clone(&bytes))
         .await
-        .map_err(ApiError::BadRequest)?;
+        .map_err(|error| match error {
+            PluginModuleError::InvalidModule(message) => ApiError::BadRequest(message),
+            PluginModuleError::AbiUnsupported => plugin_error(
+                ApiErrorKind::UnsupportedProtocol,
+                "plugin_abi_unsupported",
+                &error.to_string(),
+            ),
+        })?;
     let hash = Sha256::digest(&bytes);
     Ok((Some(bytes.to_vec()), Some(format!("{hash:x}"))))
 }
@@ -878,7 +886,7 @@ mod tests {
         };
         assert!(message.starts_with("invalid wasm module"), "{message}");
 
-        let valid = STANDARD.encode(wat::parse_str("(module)").expect("wat should compile"));
+        let valid = STANDARD.encode(include_bytes!("../../tests/fixtures/plugin-abi-v1.wasm"));
         let (bytes, hash) = decode_and_validate_wasm(Some(&valid))
             .await
             .expect("a small module is accepted");
@@ -933,14 +941,14 @@ mod invocation_record_database_tests {
         }
     }
 
-    /// A guest whose `openpr_invoke` loops forever.
+    /// A guest whose `sylvode_invoke` loops forever.
     fn spin_forever_wasm() -> Vec<u8> {
         wat::parse_str(
             r#"
             (module
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 (loop $again
                   br $again)
                 i64.const 0))
@@ -955,8 +963,8 @@ mod invocation_record_database_tests {
             r#"
             (module
               (memory (export "memory") 1)
-              (func (export "openpr_alloc") (param i32) (result i32) i32.const 0)
-              (func (export "openpr_invoke") (param i32) (param i32) (result i64)
+              (func (export "sylvode_alloc") (param i32) (result i32) i32.const 0)
+              (func (export "sylvode_invoke") (param i32) (param i32) (result i64)
                 (local $n i64)
                 i64.const {iterations}
                 local.set $n

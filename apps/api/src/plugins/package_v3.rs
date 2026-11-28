@@ -1,6 +1,6 @@
 //! Plugin manifest protocol 3: pure parsing and validation, with no database access.
 //!
-//! Protocol 3 is the only form plugin protocol. This module holds the `openpr.plugin.v3` manifest,
+//! Protocol 3 is the only form plugin protocol. This module holds the `sylvode.plugin.v3` manifest,
 //! the binding grant rules and the layout helpers; the shared pieces (capabilities, amount
 //! helpers, limits) live in [`super::package`].
 
@@ -15,11 +15,11 @@ use crate::{
     forms::schema::normalize_key,
 };
 
-pub const SCHEMA_V3: &str = "openpr.plugin.v3";
+pub const SCHEMA_V3: &str = "sylvode.plugin.v3";
 pub const UI_DISPLAY: &str = "ui.display";
 pub const READ_GRANT_PREFIX: &str = "read:";
 
-const WASM_ABI: &str = "openpr.plugin.v1";
+const WASM_ABI: &str = "sylvode.plugin.v1";
 const ENTRY_PATH: &str = "panel.html";
 const WASM_PATH: &str = "plugin.wasm";
 const ENTRY_MAX_BYTES: usize = 64 * 1024;
@@ -153,7 +153,7 @@ fn unsupported(message: &str) -> ApiError {
 }
 
 /// Parses a protocol 3 manifest. Every other `schema_version`, including the retired
-/// `openpr.plugin.v2`, is `manifest_protocol_unsupported`. Performs no semantic validation.
+/// `sylvode.plugin.v2`, is `manifest_protocol_unsupported`. Performs no semantic validation.
 pub fn parse_manifest(value: Value) -> Result<ManifestV3, ApiError> {
     let schema = value
         .get("schema_version")
@@ -161,7 +161,7 @@ pub fn parse_manifest(value: Value) -> Result<ManifestV3, ApiError> {
         .ok_or_else(|| malformed("manifest requires a string schema_version"))?;
     if schema != SCHEMA_V3 {
         return Err(unsupported(
-            "unsupported plugin manifest schema version; only openpr.plugin.v3 (protocol 3) is supported",
+            "unsupported plugin manifest schema version; only sylvode.plugin.v3 (protocol 3) is supported",
         ));
     }
     serde_json::from_value(value).map_err(|_| malformed("manifest does not match the plugin package schema"))
@@ -528,7 +528,7 @@ mod tests {
         let mut value = ui_json();
         *slot(&mut value, "/profile") = json!("wasm");
         *slot(&mut value, "/wasm") =
-            json!({"abi":"openpr.plugin.v1","path":"plugin.wasm","size":4492,"sha256":HASH,"form_key":"order_line"});
+            json!({"abi":"sylvode.plugin.v1","path":"plugin.wasm","size":4492,"sha256":HASH,"form_key":"order_line"});
         *slot(&mut value, "/capabilities") = json!([
             amount_capability(PREVIEW, "record.read"),
             amount_capability(APPLY, "record.update")
@@ -600,7 +600,7 @@ mod tests {
             assert_reason(mutated(ui_json(), edit), "manifest_protocol_unsupported");
         }
         let error = parse_manifest(mutated(ui_json(), |v| {
-            *slot(v, "/schema_version") = json!("openpr.plugin.v9")
+            *slot(v, "/schema_version") = json!("sylvode.plugin.v9")
         }))
         .expect_err("unknown schema is unsupported");
         assert_eq!(reason(error), "manifest_protocol_unsupported");
@@ -647,7 +647,7 @@ mod tests {
         assert_reason(
             mutated(
                 ui_json(),
-                |v| *slot(v, "/wasm") = json!({"abi":"openpr.plugin.v1","path":"plugin.wasm","size":1,"sha256":HASH,"form_key":"order_line"}),
+                |v| *slot(v, "/wasm") = json!({"abi":"sylvode.plugin.v1","path":"plugin.wasm","size":1,"sha256":HASH,"form_key":"order_line"}),
             ),
             "profile_mismatch",
         );
@@ -846,14 +846,14 @@ mod tests {
     #[test]
     fn protocol_1_and_2_manifests_are_unsupported() {
         for (schema, protocol) in [
-            ("openpr.plugin.v2", 1),
-            ("openpr.plugin.v2", 2),
-            ("openpr.plugin.v1", 1),
+            ("sylvode.plugin.v2", 1),
+            ("sylvode.plugin.v2", 2),
+            ("sylvode.plugin.v1", 1),
         ] {
             let manifest = json!({
                 "schema_version": schema, "key": "order_amount", "name": "Order amount controls",
                 "version": "3.0.0", "publisher": "Sylvode examples",
-                "host_protocol": {"min": protocol, "max": protocol}, "wasm_abi": "openpr.plugin.v1",
+                "host_protocol": {"min": protocol, "max": protocol}, "wasm_abi": "sylvode.plugin.v1",
                 "wasm": {"path": "plugin.wasm", "size": 4492, "sha256": HASH},
                 "ui": {"entry": {"path": "panel.html", "size": 4674, "sha256": HASH},
                        "slot": "form.record.detail", "bridge_version": 1, "form_key": "order_line"},
@@ -880,7 +880,7 @@ mod tests {
             "version": "3.0.0", "publisher": "Sylvode examples",
             "host_protocol": {"min": 3, "max": 3}, "profile": "wasm", "bridge_version": 2,
             "entry": {"path": "panel.html", "size": 4674, "sha256": HASH},
-            "wasm": {"abi": "openpr.plugin.v1", "path": "plugin.wasm", "size": 4492, "sha256": HASH,
+            "wasm": {"abi": "sylvode.plugin.v1", "path": "plugin.wasm", "size": 4492, "sha256": HASH,
                      "form_key": "order_line"},
             "contributions": [
                 {"id": "detail_panel", "kind": "panel", "slot": "form.record.detail",

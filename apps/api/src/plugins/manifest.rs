@@ -78,7 +78,7 @@ const fn default_memory_bytes() -> usize {
 }
 
 fn default_schema_version() -> String {
-    "openpr.plugin.v1".to_string()
+    "sylvode.plugin.v1".to_string()
 }
 
 pub fn parse_manifest(value: &Value) -> Result<PluginManifest, String> {
@@ -88,7 +88,7 @@ pub fn parse_manifest(value: &Value) -> Result<PluginManifest, String> {
 }
 
 fn validate_manifest(mut manifest: PluginManifest) -> Result<PluginManifest, String> {
-    if manifest.schema_version != "openpr.plugin.v1" {
+    if manifest.schema_version != "sylvode.plugin.v1" {
         return Err("unsupported plugin manifest schema_version".to_string());
     }
     manifest.key = normalize_key(&manifest.key)?;
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn parses_manifest_with_hooks_tools_and_runtime_policy() {
         let manifest = parse_manifest(&json!({
-            "schema_version": "openpr.plugin.v1",
+            "schema_version": "sylvode.plugin.v1",
             "key": "restaurant_calc",
             "name": "Restaurant Calc",
             "version": "0.1.0",
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn rejects_unscoped_tool_names() {
         let err = parse_manifest(&json!({
-            "schema_version": "openpr.plugin.v1",
+            "schema_version": "sylvode.plugin.v1",
             "key": "risk",
             "name": "Risk",
             "version": "0.1.0",

@@ -13,8 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    contribution_unavailable, extension::project_member, is_v3, statement, stored_layouts, stored_manifest_v3,
-    v3_layout,
+    contribution_unavailable, extension::project_member, statement, stored_layouts, stored_manifest_v3, v3_layout,
 };
 use crate::{
     error::{ApiError, ApiErrorKind},
@@ -109,7 +108,7 @@ pub async fn put(
         .ok_or_else(contribution_unavailable)?;
     let grants: Vec<String> = binding.try_get("", "grants")?;
     let manifest: Value = binding.try_get("", "manifest")?;
-    if !binding.try_get::<bool>("", "linked")? || !is_v3(&manifest) || !grants.iter().any(|grant| grant == UI_DISPLAY) {
+    if !binding.try_get::<bool>("", "linked")? || !grants.iter().any(|grant| grant == UI_DISPLAY) {
         return Err(contribution_unavailable());
     }
     let manifest = stored_manifest_v3(&manifest)?;

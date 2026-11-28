@@ -18,7 +18,7 @@ const EMPTY_WASM_BASE64: &str = "AGFzbQEAAAA=";
 
 fn manifest(key: &str, version: &str) -> Value {
     json!({
-        "schema_version": "openpr.plugin.v1",
+        "schema_version": "sylvode.plugin.v1",
         "key": key,
         "name": "Test plugin",
         "version": version,
