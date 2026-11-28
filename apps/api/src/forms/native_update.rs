@@ -15,7 +15,10 @@ use crate::{
         schema::{ensure_schema_field_ids, ensure_valid_schema},
         secrets::schema::SchemaCaller,
     },
-    routes::form::{FormResponse, find_form_with_conn, insert_form_event_with_idempotency, insert_schema_version},
+    routes::form::{
+        FormResponse, find_form_for_update, find_form_with_conn, insert_form_event_with_idempotency,
+        insert_schema_version,
+    },
 };
 
 pub struct NativeFormSchemaUpdate {
@@ -43,7 +46,8 @@ pub async fn update_form_schema_in_transaction(
 ) -> Result<FormResponse, ApiError> {
     let schema = match req.schema {
         Some(schema) => {
-            let current = find_form_with_conn(tx, req.form_id).await?;
+            // Lock order: the form row, then the policy rows (taken in `on_schema_change`).
+            let current = find_form_for_update(tx, req.form_id).await?;
             let schema = ensure_schema_field_ids(schema).map_err(ApiError::BadRequest)?;
             ensure_valid_schema(
                 &schema,

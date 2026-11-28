@@ -158,15 +158,21 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
-/// Serialises one reveal per user so the count and the audit insert are one atomic step.
-async fn lock_user(tx: &DatabaseTransaction, user_id: Uuid) -> Result<(), ApiError> {
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        vec![format!("sv.forms.secret.reveal:{user_id}").into()],
-    ))
-    .await?;
-    Ok(())
+/// Takes the per-user lock without waiting, so the count and the audit insert are one atomic
+/// step and parallel requests of one user never pin a pool connection while they wait. `false`
+/// means another reveal of this user is running.
+async fn try_lock_user(tx: &DatabaseTransaction, user_id: Uuid) -> Result<bool, ApiError> {
+    let row = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked",
+            vec![format!("sv.forms.secret.reveal:{user_id}").into()],
+        ))
+        .await?;
+    Ok(match row {
+        Some(row) => row.try_get::<bool>("", "locked")?,
+        None => false,
+    })
 }
 
 pub async fn reveal_secret(
@@ -197,9 +203,24 @@ pub async fn reveal_secret(
     };
     let scope = (form.workspace_id, form.project_id, form.id);
     let names = (field.field_id.as_str(), field.key.as_str());
+    // Step 3: `read` and the explicit `reveal` grant, read before the transaction opens so the
+    // locked section below uses only its own connection.
+    let denied_reason = if denied_read_field_keys(&state, form.id, &role)
+        .await?
+        .contains(&field.key)
+    {
+        Some("read_denied")
+    } else if !field_reveal_allowed(&state, form.id, &role, &field.key).await? {
+        Some("not_granted")
+    } else {
+        None
+    };
     let tx = state.db.begin().await?;
-    lock_user(&tx, user_id).await?;
-    // Step 4: rate limits, counted from the audit trail. Every attempt that wrote a row counts
+    if !try_lock_user(&tx, user_id).await? {
+        // Another reveal of this user is running: no row, no waiting.
+        return Ok(too_many(1));
+    }
+    // Step 4: lock and rate limits, counted from the audit trail. Every attempt that wrote a row counts
     // (a reveal, a denial, an unavailable value), so refusals cannot flood the append-only
     // table; a limited user gets one `reveal_rate_limited` row a minute and no more.
     let counts = RevealCounts::find_by_statement(Statement::from_sql_and_values(
@@ -231,17 +252,6 @@ pub async fn reveal_secret(
         tx.commit().await?;
         return Ok(too_many(retry_after_seconds(&counts)));
     }
-    // Step 3: `read` and the explicit `reveal` grant.
-    let denied_reason = if denied_read_field_keys(&state, form.id, &role)
-        .await?
-        .contains(&field.key)
-    {
-        Some("read_denied")
-    } else if !field_reveal_allowed(&state, form.id, &role, &field.key).await? {
-        Some("not_granted")
-    } else {
-        None
-    };
     if let Some(reason) = denied_reason {
         let row = audit_row(AuditEvent::RevealDenied, user_id, scope, record.id, names)
             .with_detail("reason", DetailValue::Code(reason));
