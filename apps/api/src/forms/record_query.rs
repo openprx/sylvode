@@ -9,7 +9,7 @@ use crate::{
         read_policy::QueryReadGuard,
         rules::ensure_queryable,
         schema::{FormField, normalize_key},
-        types::Outlet,
+        types::{FieldType, Outlet, QueryKind, field_type},
     },
 };
 
@@ -45,14 +45,6 @@ pub enum RecordFilterExpressionConfig {
 pub enum RecordFilterLogic {
     All,
     Any,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum QueryValueKind {
-    Text,
-    Decimal,
-    Bool,
-    Datetime,
 }
 
 pub fn query_filter_expression(
@@ -222,14 +214,8 @@ fn record_filter_config_from_json(filter: &serde_json::Map<String, Value>) -> Op
     })
 }
 
-pub fn indexed_value_kind(field_type: &str) -> Option<QueryValueKind> {
-    match field_type {
-        "amount" | "number" | "integer" => Some(QueryValueKind::Decimal),
-        "boolean" => Some(QueryValueKind::Bool),
-        "date" | "datetime" => Some(QueryValueKind::Datetime),
-        "text" | "textarea" | "rich_text" | "single_select" | "ai_summary" => Some(QueryValueKind::Text),
-        _ => None,
-    }
+pub fn indexed_value_kind(field_type_name: &str) -> Option<QueryKind> {
+    field_type(field_type_name).and_then(FieldType::query_kind)
 }
 
 fn normalize_filter_op(raw: &str) -> Result<String, ApiError> {
@@ -322,29 +308,29 @@ fn record_filter_expression_sql(
     }
 }
 
-fn filter_condition_sql(kind: QueryValueKind, op: &str, alias: &str, value_idx: usize) -> Result<String, ApiError> {
+fn filter_condition_sql(kind: QueryKind, op: &str, alias: &str, value_idx: usize) -> Result<String, ApiError> {
     match (kind, op) {
-        (QueryValueKind::Text, "eq") => Ok(format!("{alias}.value_text = ${value_idx}")),
-        (QueryValueKind::Text, "neq") => Ok(format!("{alias}.value_text <> ${value_idx}")),
-        (QueryValueKind::Text, "contains") => Ok(format!("{alias}.value_text ILIKE '%' || ${value_idx} || '%'")),
-        (QueryValueKind::Text, "not_empty") => Ok(format!("COALESCE({alias}.value_text, '') <> ''")),
-        (QueryValueKind::Decimal, "eq") => Ok(format!("{alias}.value_decimal = ${value_idx}::numeric")),
-        (QueryValueKind::Decimal, "neq") => Ok(format!("{alias}.value_decimal <> ${value_idx}::numeric")),
-        (QueryValueKind::Decimal, "gt") => Ok(format!("{alias}.value_decimal > ${value_idx}::numeric")),
-        (QueryValueKind::Decimal, "gte") => Ok(format!("{alias}.value_decimal >= ${value_idx}::numeric")),
-        (QueryValueKind::Decimal, "lt") => Ok(format!("{alias}.value_decimal < ${value_idx}::numeric")),
-        (QueryValueKind::Decimal, "lte") => Ok(format!("{alias}.value_decimal <= ${value_idx}::numeric")),
-        (QueryValueKind::Decimal, "not_empty") => Ok(format!("{alias}.value_decimal IS NOT NULL")),
-        (QueryValueKind::Bool, "eq") => Ok(format!("{alias}.value_bool = ${value_idx}::boolean")),
-        (QueryValueKind::Bool, "neq") => Ok(format!("{alias}.value_bool <> ${value_idx}::boolean")),
-        (QueryValueKind::Bool, "not_empty") => Ok(format!("{alias}.value_bool IS NOT NULL")),
-        (QueryValueKind::Datetime, "eq") => Ok(format!("{alias}.value_datetime = ${value_idx}::timestamptz")),
-        (QueryValueKind::Datetime, "neq") => Ok(format!("{alias}.value_datetime <> ${value_idx}::timestamptz")),
-        (QueryValueKind::Datetime, "gt") => Ok(format!("{alias}.value_datetime > ${value_idx}::timestamptz")),
-        (QueryValueKind::Datetime, "gte") => Ok(format!("{alias}.value_datetime >= ${value_idx}::timestamptz")),
-        (QueryValueKind::Datetime, "lt") => Ok(format!("{alias}.value_datetime < ${value_idx}::timestamptz")),
-        (QueryValueKind::Datetime, "lte") => Ok(format!("{alias}.value_datetime <= ${value_idx}::timestamptz")),
-        (QueryValueKind::Datetime, "not_empty") => Ok(format!("{alias}.value_datetime IS NOT NULL")),
+        (QueryKind::Text, "eq") => Ok(format!("{alias}.value_text = ${value_idx}")),
+        (QueryKind::Text, "neq") => Ok(format!("{alias}.value_text <> ${value_idx}")),
+        (QueryKind::Text, "contains") => Ok(format!("{alias}.value_text ILIKE '%' || ${value_idx} || '%'")),
+        (QueryKind::Text, "not_empty") => Ok(format!("COALESCE({alias}.value_text, '') <> ''")),
+        (QueryKind::Decimal, "eq") => Ok(format!("{alias}.value_decimal = ${value_idx}::numeric")),
+        (QueryKind::Decimal, "neq") => Ok(format!("{alias}.value_decimal <> ${value_idx}::numeric")),
+        (QueryKind::Decimal, "gt") => Ok(format!("{alias}.value_decimal > ${value_idx}::numeric")),
+        (QueryKind::Decimal, "gte") => Ok(format!("{alias}.value_decimal >= ${value_idx}::numeric")),
+        (QueryKind::Decimal, "lt") => Ok(format!("{alias}.value_decimal < ${value_idx}::numeric")),
+        (QueryKind::Decimal, "lte") => Ok(format!("{alias}.value_decimal <= ${value_idx}::numeric")),
+        (QueryKind::Decimal, "not_empty") => Ok(format!("{alias}.value_decimal IS NOT NULL")),
+        (QueryKind::Bool, "eq") => Ok(format!("{alias}.value_bool = ${value_idx}::boolean")),
+        (QueryKind::Bool, "neq") => Ok(format!("{alias}.value_bool <> ${value_idx}::boolean")),
+        (QueryKind::Bool, "not_empty") => Ok(format!("{alias}.value_bool IS NOT NULL")),
+        (QueryKind::Datetime, "eq") => Ok(format!("{alias}.value_datetime = ${value_idx}::timestamptz")),
+        (QueryKind::Datetime, "neq") => Ok(format!("{alias}.value_datetime <> ${value_idx}::timestamptz")),
+        (QueryKind::Datetime, "gt") => Ok(format!("{alias}.value_datetime > ${value_idx}::timestamptz")),
+        (QueryKind::Datetime, "gte") => Ok(format!("{alias}.value_datetime >= ${value_idx}::timestamptz")),
+        (QueryKind::Datetime, "lt") => Ok(format!("{alias}.value_datetime < ${value_idx}::timestamptz")),
+        (QueryKind::Datetime, "lte") => Ok(format!("{alias}.value_datetime <= ${value_idx}::timestamptz")),
+        (QueryKind::Datetime, "not_empty") => Ok(format!("{alias}.value_datetime IS NOT NULL")),
         _ => Err(ApiError::BadRequest(
             "filter_op is not supported for field type".to_string(),
         )),
@@ -389,10 +375,10 @@ pub fn record_sort_sql(
         "LEFT JOIN form_record_field_index sort_idx ON sort_idx.record_id = form_records.id AND sort_idx.form_id = form_records.form_id AND sort_idx.field_key = ${key_idx}"
     );
     let value_expr = match kind {
-        QueryValueKind::Text => "LOWER(sort_idx.value_text)",
-        QueryValueKind::Decimal => "sort_idx.value_decimal",
-        QueryValueKind::Bool => "sort_idx.value_bool",
-        QueryValueKind::Datetime => "sort_idx.value_datetime",
+        QueryKind::Text => "LOWER(sort_idx.value_text)",
+        QueryKind::Decimal => "sort_idx.value_decimal",
+        QueryKind::Bool => "sort_idx.value_bool",
+        QueryKind::Datetime => "sort_idx.value_datetime",
     };
     Ok((
         Some(join),

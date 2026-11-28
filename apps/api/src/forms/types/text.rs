@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sv_rules::{Operand, RuleKind};
 
 use super::{
-    CelType, DefError, FieldType, MaskRule, Outlet, OutletRule, StorageKind, TEXT_NORMALIZE_OPS, TEXT_RULES,
+    CelType, DefError, FieldType, IndexKind, MaskRule, Outlet, OutletRule, StorageKind, TEXT_NORMALIZE_OPS, TEXT_RULES,
     TEXT_TRANSFORM_OPS, TypeError, TypeSettings, opaque_outlet,
 };
 use crate::forms::schema::{FormField, SignatureFieldConfig, normalize_key};
@@ -26,7 +26,7 @@ fn text_cel(value: &Value) -> Option<Value> {
 
 /// A text-like type: a plain string with the full text rule set.
 macro_rules! text_like {
-    ($ty:ident, $name:literal, $transform:expr) => {
+    ($ty:ident, $name:literal, $transform:expr, $index:expr) => {
         pub struct $ty;
 
         impl FieldType for $ty {
@@ -35,6 +35,9 @@ macro_rules! text_like {
             }
             fn storage(&self) -> StorageKind {
                 StorageKind::Text
+            }
+            fn index_kind(&self) -> Option<IndexKind> {
+                $index
             }
             fn cel_type(&self) -> Option<CelType> {
                 Some(CelType::String)
@@ -64,11 +67,11 @@ macro_rules! text_like {
     };
 }
 
-text_like!(Text, "text", &["slug", "truncate"]);
-text_like!(Textarea, "textarea", TEXT_TRANSFORM_OPS);
-text_like!(Phone, "phone", TEXT_TRANSFORM_OPS);
-text_like!(Address, "address", TEXT_TRANSFORM_OPS);
-text_like!(Scan, "scan", TEXT_TRANSFORM_OPS);
+text_like!(Text, "text", &["slug", "truncate"], Some(IndexKind::Text));
+text_like!(Textarea, "textarea", TEXT_TRANSFORM_OPS, Some(IndexKind::Text));
+text_like!(Phone, "phone", TEXT_TRANSFORM_OPS, None);
+text_like!(Address, "address", TEXT_TRANSFORM_OPS, None);
+text_like!(Scan, "scan", TEXT_TRANSFORM_OPS, None);
 
 /// `email`: a trimmed string with one `@` that is neither first nor last.
 pub struct Email;
@@ -117,6 +120,9 @@ impl FieldType for RichText {
     fn name(&self) -> &'static str {
         "rich_text"
     }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Text)
+    }
     fn storage(&self) -> StorageKind {
         StorageKind::Text
     }
@@ -147,7 +153,7 @@ impl FieldType for RichText {
 
 /// A server-written or media string without rules (`autonumber`, `ai_summary`).
 macro_rules! system_string {
-    ($ty:ident, $name:literal) => {
+    ($ty:ident, $name:literal, $index:expr, $conversion_target:literal, $portable:literal) => {
         pub struct $ty;
 
         impl FieldType for $ty {
@@ -156,6 +162,15 @@ macro_rules! system_string {
             }
             fn storage(&self) -> StorageKind {
                 StorageKind::Text
+            }
+            fn index_kind(&self) -> Option<IndexKind> {
+                $index
+            }
+            fn conversion_target(&self) -> bool {
+                $conversion_target
+            }
+            fn portable(&self) -> bool {
+                $portable
             }
             fn cel_type(&self) -> Option<CelType> {
                 None
@@ -173,8 +188,8 @@ macro_rules! system_string {
     };
 }
 
-system_string!(Autonumber, "autonumber");
-system_string!(AiSummary, "ai_summary");
+system_string!(Autonumber, "autonumber", None, false, true);
+system_string!(AiSummary, "ai_summary", Some(IndexKind::Text), true, false);
 
 /// `signature`: the signature media string; its settings carry retention and consent.
 pub struct Signature;

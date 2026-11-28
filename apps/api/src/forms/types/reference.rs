@@ -1,10 +1,14 @@
 //! Reference and structured types: members, locations, files, record relations, child tables
 //! and formula outputs. None of them is exposed to CEL or carries built-in rules in the MVP.
 
+use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
 use sv_rules::RuleKind;
 
-use super::{CelType, FieldType, MaskRule, Outlet, OutletRule, StorageKind, TypeError, opaque_outlet};
+use super::{
+    CelType, FieldType, MaskRule, Outlet, OutletRule, StorageKind, TypeError, numeric::number_formula_output,
+    opaque_outlet,
+};
 use crate::forms::schema::FormField;
 
 /// `member`: `{"user_id", "name"?, "email"?}`; a bare string is a user id. CEL sees the user id.
@@ -108,7 +112,11 @@ impl FieldType for Location {
 /// A type whose value is kept as sent (its own services check it: attachment claims, relation
 /// targets, child rows, formula evaluation).
 macro_rules! opaque_type {
-    ($ty:ident, $name:literal, $storage:expr, $outlet:expr) => {
+    (
+        $ty:ident, $name:literal, $storage:expr, $outlet:expr,
+        files: $files:literal, conversion_target: $conversion:literal, portable: $portable:literal,
+        { $($extra:item)* }
+    ) => {
         pub struct $ty;
 
         impl FieldType for $ty {
@@ -134,6 +142,19 @@ macro_rules! opaque_type {
             fn server_written(&self) -> bool {
                 $name == "formula"
             }
+            fn import_cell(&self, trimmed: &str) -> Value {
+                serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(trimmed.to_string()))
+            }
+            fn holds_files(&self) -> bool {
+                $files
+            }
+            fn conversion_target(&self) -> bool {
+                $conversion
+            }
+            fn portable(&self) -> bool {
+                $portable
+            }
+            $($extra)*
         }
     };
 }
@@ -151,8 +172,33 @@ const fn derived_outlet(_outlet: Outlet) -> OutletRule {
     OutletRule::Value
 }
 
-opaque_type!(Attachment, "attachment", StorageKind::Blob, opaque_outlet);
-opaque_type!(Image, "image", StorageKind::Blob, opaque_outlet);
-opaque_type!(Relation, "relation", StorageKind::Ref, relation_outlet);
-opaque_type!(ChildTable, "child_table", StorageKind::Ref, opaque_outlet);
-opaque_type!(Formula, "formula", StorageKind::Json, derived_outlet);
+opaque_type!(
+    Attachment, "attachment", StorageKind::Blob, opaque_outlet,
+    files: true, conversion_target: true, portable: true, {}
+);
+opaque_type!(
+    Image, "image", StorageKind::Blob, opaque_outlet,
+    files: true, conversion_target: true, portable: true, {}
+);
+opaque_type!(
+    Relation, "relation", StorageKind::Ref, relation_outlet,
+    files: false, conversion_target: true, portable: true, {}
+);
+opaque_type!(
+    ChildTable, "child_table", StorageKind::Ref, opaque_outlet,
+    files: false, conversion_target: false, portable: false, {}
+);
+opaque_type!(
+    Formula, "formula", StorageKind::Json, derived_outlet,
+    files: false, conversion_target: true, portable: false,
+    {
+        fn formula_output(
+            &self,
+            _field: &FormField,
+            formula: &Map<String, Value>,
+            value: Decimal,
+        ) -> Result<Value, String> {
+            Ok(number_formula_output(formula, value))
+        }
+    }
+);

@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{error::ApiError, forms::schema::FormField};
+use crate::{
+    error::ApiError,
+    forms::{schema::FormField, types::field_type},
+};
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ImportRecordInput {
@@ -450,24 +453,7 @@ fn import_cell_value(field: &FormField, raw: &str) -> Option<Value> {
     if trimmed.is_empty() {
         return None;
     }
-    match field.field_type.as_str() {
-        "boolean" => Some(Value::Bool(matches!(
-            trimmed.to_ascii_lowercase().as_str(),
-            "true" | "1" | "yes" | "y"
-        ))),
-        "multi_select" => Some(Value::Array(
-            trimmed
-                .split([';', '|'])
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(|value| Value::String(value.to_string()))
-                .collect(),
-        )),
-        "attachment" | "image" | "relation" | "child_table" | "formula" => {
-            Some(serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(trimmed.to_string())))
-        }
-        _ => Some(Value::String(trimmed.to_string())),
-    }
+    Some(field_type(&field.field_type).map_or_else(|| Value::String(trimmed.to_string()), |ty| ty.import_cell(trimmed)))
 }
 
 fn import_file_source(file_url: &str, row_number: usize) -> Value {

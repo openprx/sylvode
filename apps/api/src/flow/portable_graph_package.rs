@@ -659,7 +659,9 @@ fn remap_form_schema(
                         json!(keys.get(target).ok_or_else(invalid)?);
                 }
             }
-            Some("child_table" | "formula" | "ai_summary") => {
+            Some(name)
+                if !crate::forms::types::field_type(name).is_none_or(crate::forms::types::FieldType::portable) =>
+            {
                 return Err(ApiError::unsupported_format(
                     "Selected Form field needs an unavailable portable mapping",
                 ));

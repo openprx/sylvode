@@ -203,6 +203,7 @@ fn parse_plan(schema: &Value, mode: Mode, issues: &mut SchemaIssues) -> Result<F
     }
     if matches!(mode, Mode::Strict(_)) {
         check_field_set(&fields, &objects, issues);
+        super::outlets::check_references(&fields, &objects, issues);
     }
     if structure_failed {
         return Ok(FormPlan { fields: Vec::new() });
@@ -555,6 +556,15 @@ fn check_plugin_ref(
 ) -> Result<(), SchemaIssue> {
     counters.plugins += 1;
     for dep in &rule.deps {
+        if let Some(issue) = super::outlets::reject_reference(
+            all,
+            dep,
+            Outlet::PluginInput,
+            format!("{path}/deps"),
+            "a dep names a field that cannot be read by a plugin rule",
+        ) {
+            return Err(issue);
+        }
         let valid = dep != &plan.field.key
             && all.iter().any(|field| {
                 &field.key == dep
@@ -604,6 +614,14 @@ fn parse_default(
         None | Some(Value::Null) => return None,
         Some(raw) => raw,
     };
+    if plan.ty.outlet(Outlet::DefaultValue) == OutletRule::Reject {
+        issues.errors.push(SchemaIssue::new(
+            path,
+            super::outlets::OUTLET_REJECTED,
+            "this field type cannot have a default",
+        ));
+        return None;
+    }
     let Some(object) = raw.as_object().filter(|object| object.len() == 1) else {
         issues.errors.push(SchemaIssue::new(
             path,

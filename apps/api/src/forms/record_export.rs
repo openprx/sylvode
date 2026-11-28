@@ -28,11 +28,6 @@ pub struct ExportColumnResponse {
     pub numeric: bool,
 }
 
-/// Field types whose values are numbers.
-pub fn is_numeric_field_type(field_type: &str) -> bool {
-    matches!(field_type, "number" | "integer" | "amount" | "rating" | "progress")
-}
-
 #[derive(Debug, Serialize)]
 pub struct ExportRecordRowResponse {
     pub record_id: Uuid,

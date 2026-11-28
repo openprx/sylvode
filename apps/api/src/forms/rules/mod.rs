@@ -3,10 +3,12 @@
 
 pub mod external;
 mod ops;
+mod outlets;
 mod pipeline;
 mod plan;
 mod report;
 
+pub use outlets::{OUTLET_REJECTED, ensure_title_template};
 pub use pipeline::{
     PipelineInput, PipelineOutput, RulePolicy, WriteContext, apply_defaults, ensure_queryable,
     ensure_read_only_untouched, read_only_errors, run,

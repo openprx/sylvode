@@ -9,7 +9,7 @@ use time::{
     macros::format_description,
 };
 
-use super::{CelType, FieldType, ORDERED_RULES, StorageKind, TypeError};
+use super::{CelType, FieldType, IndexKind, ORDERED_RULES, StorageKind, TypeError};
 use crate::forms::schema::FormField;
 
 fn string_value(raw: &Value) -> Result<Value, TypeError> {
@@ -45,6 +45,9 @@ impl FieldType for Date {
     fn name(&self) -> &'static str {
         "date"
     }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Datetime)
+    }
     fn storage(&self) -> StorageKind {
         StorageKind::Date
     }
@@ -74,6 +77,9 @@ pub struct DateTime;
 impl FieldType for DateTime {
     fn name(&self) -> &'static str {
         "datetime"
+    }
+    fn index_kind(&self) -> Option<IndexKind> {
+        Some(IndexKind::Datetime)
     }
     fn storage(&self) -> StorageKind {
         StorageKind::DateTime
