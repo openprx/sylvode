@@ -54,7 +54,7 @@ export function Modal(props: ModalProps): JSX.Element {
                 </Show>
               </div>
               <Dialog.CloseButton
-                class="inline-flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-button hover:bg-hover cursor-pointer"
+                class="inline-flex size-8 pointer-coarse:size-[44px] shrink-0 items-center justify-center rounded-button hover:bg-hover cursor-pointer"
                 aria-label={translate(detectLocale(), "common.close")}
               >
                 <Icon icon={X} />

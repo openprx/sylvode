@@ -7,6 +7,6 @@ export { Input, Textarea } from "./input";
 export { FieldLabel, labelClass } from "./label";
 export { Modal } from "./modal";
 export { NativeSelect, Select } from "./select";
-export { Table, TBody, TD, TH, THead, TR } from "./table";
+export { type SortDirection, Table, TBody, TD, TH, THead, TR } from "./table";
 export { ThemeToggle } from "./theme-toggle";
 export { showToast, Toaster } from "./toast";

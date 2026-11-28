@@ -1,15 +1,18 @@
-import { browserHistory, createRouter, hashHistory } from "@solidjs/router";
+import { browserHistory, createRouter, hashHistory, useLocation } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { For, lazy, Show } from "solid-js";
+import { Menu } from "lucide";
+import { createSignal, For, lazy, Show } from "solid-js";
 import { ConfirmHost } from "./components/confirm";
-import { Button, ThemeToggle, Toaster } from "./components/ui";
-import { isHashRouting, routerBase, withBase } from "./lib/base";
+import { Button, Icon, Modal, ThemeToggle, Toaster } from "./components/ui";
+import { isHashRouting, routerBase, stripBase, withBase } from "./lib/base";
 import { detectLocale, pickText, translate } from "./lib/i18n";
 import { resolveSlug, SiteProvider, useSite } from "./lib/site/store";
 import type { ManifestPage } from "./lib/site/types";
 
 const Home = lazy(() => import("./routes/home"));
-const Gallery = lazy(() => import("./routes/gallery"));
+/** The component gallery is a development and mock-build tool; a production build ships neither route nor chunk. */
+const showGallery = import.meta.env.DEV || import.meta.env.VITE_SV_SITE_MOCK === "1";
+const Gallery = showGallery ? lazy(() => import("./routes/gallery")) : null;
 const SitePage = lazy(() => import("./routes/page"));
 const Login = lazy(() => import("./routes/login"));
 const Mine = lazy(() => import("./routes/mine"));
@@ -27,7 +30,7 @@ export const Router = createRouter({
   base: routerBase,
   routes: [
     { path: "/", component: Home },
-    { path: "/gallery", component: Gallery },
+    ...(Gallery ? [{ path: "/gallery", component: Gallery }] : []),
     { path: "/login", component: Login },
     { path: "/mine/:binding", component: Mine },
     { path: "/operator/:binding", component: Operator },
@@ -52,22 +55,57 @@ function navPosition(page: ManifestPage): number {
   return nav && typeof nav === "object" && "position" in nav ? Number(nav.position ?? 0) : 0;
 }
 
+interface NavEntry {
+  href: string;
+  /** App route compared with the current location for `aria-current`. */
+  route: string;
+  label: string;
+}
+
+const NAV_LINK =
+  "inline-flex items-center border-0 border-b-2 border-transparent no-underline text-secondary hover:text-text aria-[current=page]:border-primary aria-[current=page]:font-medium aria-[current=page]:text-text pointer-coarse:min-h-[44px]";
+
+const SHEET_LINK =
+  "inline-flex min-h-[44px] items-center rounded-button px-3 no-underline text-secondary hover:text-text aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-text";
+
 function Header(): JSX.Element {
   const site = useSite();
-  const links = () => {
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  const entries = (): NavEntry[] => {
     const manifest = site.manifest();
     if (!manifest) return [];
-    return manifest.pages
+    const pages = manifest.pages
       .map((page) => ({ page, label: navLabel(page, site.locale) }))
       .filter((entry): entry is { page: ManifestPage; label: string } => entry.label !== null)
-      .sort((a, b) => navPosition(a.page) - navPosition(b.page));
+      .sort((a, b) => navPosition(a.page) - navPosition(b.page))
+      .map((entry) => ({
+        href: withBase(entry.page.route),
+        route: entry.page.route,
+        label: entry.label,
+      }));
+    const mine = manifest.bindings
+      .filter((binding) => binding.visitor.read_fields.length > 0)
+      .map((binding) => ({
+        href: withBase(`/mine/${binding.key}`),
+        route: `/mine/${binding.key}`,
+        label: site.t("nav.mine"),
+      }));
+    const operator = manifest.operator
+      ? manifest.bindings
+          .filter((binding) => binding.operator)
+          .map((binding) => ({
+            href: withBase(`/operator/${binding.key}`),
+            route: `/operator/${binding.key}`,
+            label: site.t("nav.operator"),
+          }))
+      : [];
+    return [...pages, ...mine, ...operator];
   };
-  const mine = () =>
-    (site.manifest()?.bindings ?? []).filter((binding) => binding.visitor.read_fields.length > 0);
-  const operatorBindings = () =>
-    (site.manifest()?.operator ? (site.manifest()?.bindings ?? []) : []).filter(
-      (binding) => binding.operator,
-    );
+  const current = (route: string) =>
+    stripBase(location.pathname).replace(/\/+$/, "") === route.replace(/\/+$/, "")
+      ? "page"
+      : undefined;
   const logout = async () => {
     try {
       await site.client.logout();
@@ -76,70 +114,83 @@ function Header(): JSX.Element {
       window.location.assign(withBase("/"));
     }
   };
+  const account = (): JSX.Element => (
+    <Show
+      when={site.manifest()?.operator}
+      fallback={
+        <a href={withBase("/login")} class={`${NAV_LINK} text-button`}>
+          {site.t("nav.login")}
+        </a>
+      }
+    >
+      {(operator) => (
+        <span class="flex items-center gap-2 text-small">
+          {operator().display_name}
+          <Button variant="ghost" size="sm" onClick={() => void logout()}>
+            {site.t("nav.logout")}
+          </Button>
+        </span>
+      )}
+    </Show>
+  );
   return (
-    <header class="flex flex-wrap items-center justify-between gap-4 px-6 min-h-14 border-b border-line bg-nav">
-      <nav class="flex flex-wrap items-center gap-5 text-button">
-        <a href={withBase("/")} class="font-semibold text-text no-underline">
+    <header class="flex items-center justify-between gap-3 border-b border-line bg-nav px-4 min-h-14 sm:px-6 sm:gap-4">
+      <nav class="flex min-w-0 items-center gap-5 text-button" aria-label={site.t("nav.menu")}>
+        <a
+          href={withBase("/")}
+          class="inline-flex items-center truncate font-semibold text-text no-underline pointer-coarse:min-h-[44px]"
+        >
           {pickText(site.manifest()?.site.title, site.locale) || "Sylvode"}
         </a>
-        <For each={links()}>
-          {(entry) => (
-            <a
-              href={withBase(entry.page.route)}
-              class="text-secondary no-underline hover:text-text"
-            >
-              {entry.label}
-            </a>
-          )}
-        </For>
-        <For each={mine()}>
-          {(binding) => (
-            <a
-              href={withBase(`/mine/${binding.key}`)}
-              class="text-secondary no-underline hover:text-text"
-            >
-              {site.t("nav.mine")}
-            </a>
-          )}
-        </For>
-        <For each={operatorBindings()}>
-          {(binding) => (
-            <a
-              href={withBase(`/operator/${binding.key}`)}
-              class="text-secondary no-underline hover:text-text"
-            >
-              {site.t("nav.operator")}
-            </a>
-          )}
-        </For>
+        <div class="hidden items-center gap-5 sm:flex">
+          <For each={entries()}>
+            {(entry) => (
+              <a href={entry.href} class={NAV_LINK} aria-current={current(entry.route)}>
+                {entry.label}
+              </a>
+            )}
+          </For>
+        </div>
       </nav>
-      <div class="flex items-center gap-3">
+      <div class="flex shrink-0 items-center gap-2 sm:gap-3">
         <Show when={import.meta.env.VITE_SV_SITE_MOCK === "1"}>
-          <span class="text-meta text-warning bg-warning-bg rounded-chip px-2" data-mock-banner>
+          <span
+            class="hidden text-meta text-warning bg-warning-bg rounded-chip px-2 sm:inline"
+            data-mock-banner
+          >
             {site.t("app.mock")}
           </span>
         </Show>
-        <Show
-          when={site.manifest()?.operator}
-          fallback={
-            <a
-              href={withBase("/login")}
-              class="text-secondary text-button no-underline hover:text-text"
-            >
-              {site.t("nav.login")}
-            </a>
-          }
-        >
-          {(operator) => (
-            <span class="flex items-center gap-2 text-small">
-              {operator().display_name}
-              <Button variant="ghost" size="sm" onClick={() => void logout()}>
-                {site.t("nav.logout")}
-              </Button>
-            </span>
-          )}
-        </Show>
+        <div class="hidden sm:block">{account()}</div>
         <ThemeToggle />
+        <div class="sm:hidden">
+          <Modal
+            open={menuOpen()}
+            onOpenChange={setMenuOpen}
+            title={site.t("nav.menu")}
+            trigger={
+              <Button variant="ghost" size="sm" aria-label={site.t("nav.menu")}>
+                <Icon icon={Menu} />
+              </Button>
+            }
+          >
+            <nav class="flex flex-col" aria-label={site.t("nav.menu")}>
+              <For each={entries()}>
+                {(entry) => (
+                  <a
+                    href={entry.href}
+                    class={SHEET_LINK}
+                    aria-current={current(entry.route)}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {entry.label}
+                  </a>
+                )}
+              </For>
+            </nav>
+            <div class="mt-4 border-t border-line pt-4">{account()}</div>
+          </Modal>
+        </div>
       </div>
     </header>
   );

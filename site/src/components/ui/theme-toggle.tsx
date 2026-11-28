@@ -1,45 +1,35 @@
 import type { JSX } from "@solidjs/web";
-import { Moon, Sun } from "lucide";
-import { createSignal } from "solid-js";
+import { Monitor, Moon, Sun } from "lucide";
+import { detectLocale, type MessageKey, translate } from "../../lib/i18n";
+import { chooseTheme, nextTheme, type ThemePreference, themePreference } from "../../lib/theme";
 import { Button } from "./button";
 import { Icon } from "./icon";
 
-export type Theme = "light" | "dark";
-const KEY = "sv-site-theme";
+const ICON = { system: Monitor, light: Sun, dark: Moon };
+const NAME: Record<ThemePreference, MessageKey> = {
+  system: "theme.system",
+  light: "theme.light",
+  dark: "theme.dark",
+};
 
-function systemTheme(): Theme {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-function currentTheme(): Theme {
-  const pinned = document.documentElement.dataset.theme;
-  return pinned === "light" || pinned === "dark" ? pinned : systemTheme();
-}
-
-export function applyTheme(theme: Theme): void {
-  document.documentElement.dataset.theme = theme;
-  try {
-    localStorage.setItem(KEY, theme);
-  } catch {
-    // storage may be unavailable; the choice then lasts for this page view only
-  }
-}
-
+/** Three states in a cycle: system, light, dark. The icon shows the state in effect. */
 export function ThemeToggle(): JSX.Element {
-  const [theme, setTheme] = createSignal<Theme>(currentTheme());
-  const toggle = () => {
-    const next: Theme = theme() === "dark" ? "light" : "dark";
-    applyTheme(next);
-    setTheme(next);
-  };
+  const locale = detectLocale();
+  const label = () =>
+    translate(locale, "theme.cycle", {
+      mode: translate(locale, NAME[themePreference()]),
+      next: translate(locale, NAME[nextTheme(themePreference())]),
+    });
   return (
     <Button
       variant="ghost"
       size="sm"
-      aria-label={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-      onClick={toggle}
+      aria-label={label()}
+      title={label()}
+      data-theme-preference={themePreference()}
+      onClick={() => chooseTheme(nextTheme(themePreference()))}
     >
-      <Icon icon={theme() === "dark" ? Sun : Moon} />
+      <Icon icon={ICON[themePreference()]} />
     </Button>
   );
 }

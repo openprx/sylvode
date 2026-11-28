@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import { detectLocale, type Locale, type MessageKey, translate } from "../i18n";
 import type { Viewer } from "../layout/types";
+import { resolvedTheme, setSiteTheme } from "../theme";
 import { type SiteClient, siteClient } from "./client";
 import type { Manifest } from "./types";
 
@@ -64,6 +65,7 @@ export function SiteProvider(props: { slug: string; children?: JSX.Element }): J
     try {
       const next = await client.manifest();
       setManifest(() => next);
+      setSiteTheme(next.site.theme);
       setStatus("ready");
     } catch {
       setStatus("error");
@@ -73,14 +75,13 @@ export function SiteProvider(props: { slug: string; children?: JSX.Element }): J
     void reload();
   });
 
-  const theme = () => document.documentElement.dataset.theme ?? "light";
   const viewer = createMemo<Viewer>(() => {
     const operator = manifest()?.operator;
     return {
       id: operator?.user_id ?? "",
       role: operator ? operator.role : "site_visitor",
       locale,
-      theme: theme(),
+      theme: resolvedTheme(),
     };
   });
 

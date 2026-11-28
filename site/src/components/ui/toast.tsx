@@ -34,7 +34,7 @@ export function showToast(options: {
         ) : null}
       </div>
       <Toast.CloseButton
-        class="inline-flex size-6 pointer-coarse:size-11 items-center justify-center rounded-button hover:bg-hover cursor-pointer"
+        class="inline-flex size-6 pointer-coarse:size-[44px] items-center justify-center rounded-button hover:bg-hover cursor-pointer"
         aria-label={translate(detectLocale(), "common.dismiss")}
       >
         <Icon icon={X} size={14} />

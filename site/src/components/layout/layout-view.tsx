@@ -1,8 +1,9 @@
 import type { JSX } from "@solidjs/web";
-import { onSettled, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 import { resolveText } from "../../lib/layout/refs";
 import { LayoutRuntime, type RuntimeEnv } from "../../lib/layout/runtime";
 import type { LayoutSpec } from "../../lib/layout/types";
+import { loadCel, specNeedsCel } from "../../lib/layout/when";
 import { useSite } from "../../lib/site/store";
 import { ListFailed } from "../list-state";
 import { PageTitle } from "../page-title";
@@ -18,8 +19,16 @@ export interface LayoutViewProps {
 /** Renders one `sv.layout.v1` spec; the runtime is built once per mounted view. */
 export function LayoutView(props: LayoutViewProps): JSX.Element {
   const runtime = new LayoutRuntime(props.spec, props.params, props.env);
+  // The CEL engine is its own chunk: fetched only for a spec that has `when` or `{cel}`.
+  const [celReady, setCelReady] = createSignal(!specNeedsCel(props.spec));
   onSettled(() => {
     void runtime.load();
+    if (!celReady()) {
+      // A failed chunk still lets the page render: expressions then fail closed.
+      void loadCel()
+        .catch(() => undefined)
+        .then(() => setCelReady(() => true));
+    }
   });
   const site = useSite();
   // Tables, stats and field displays show their own failure; a failed form source has no node of
@@ -41,7 +50,9 @@ export function LayoutView(props: LayoutViewProps): JSX.Element {
         <Show when={heading() && showHeading()}>
           <h1 class="m-0 mb-4 text-page font-semibold text-text">{heading()}</h1>
         </Show>
-        <LayoutNode node={props.spec.root} />
+        <Show when={celReady()}>
+          <LayoutNode node={props.spec.root} />
+        </Show>
         <Show when={formSourceFailed()}>
           <div class="mt-2" data-layout-source-error>
             <ListFailed
