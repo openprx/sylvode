@@ -1,46 +1,29 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import {
+  createForm,
+  formField,
+  formsPath as formsUrl,
+  provisionFormsProject,
+  runToken,
+  schemaV2,
+  signIn,
+  type FormsWorld,
+} from "./universal-forms-support";
 
-const email = process.env.TEST_EMAIL ?? "demo@sylvode.local";
-const password = process.env.TEST_PASSWORD ?? "SylvodeDemo123!";
-const workspaceId =
-  process.env.OPENPR_WORKSPACE_ID ?? "07f6e023-6b0a-425c-bdac-442b5d36cd0c";
-const projectId =
-  process.env.OPENPR_PROJECT_ID ?? "8f7f7726-948e-4ea4-b149-06f25753b525";
-const codeTaskFormId =
-  process.env.OPENPR_CODE_TASK_FORM_ID ??
-  "db4d73cc-9639-44b9-9875-21be69b0831f";
+/**
+ * CI-verified only. Needs the Web E2E stack. Each test builds its own workspace,
+ * custom_form project and a schema v2 form named "Code Task".
+ */
+
 const artifactDir =
   "test-results/artifacts/universal-forms-interaction-ia";
 
-async function login(page: Page) {
-  const response = await page.request.post("/api/v1/auth/login", {
-    data: { email, password },
-  });
-  expect(response.ok()).toBe(true);
-  const body = await response.json();
-  expect(body.code).toBe(0);
-  const { tokens, user } = body.data;
-
-  await page.addInitScript(
-    ({ accessToken, refreshToken, authUser }) => {
-      localStorage.setItem("auth_token", accessToken);
-      localStorage.setItem("refresh_token", refreshToken);
-      localStorage.setItem("auth_user", JSON.stringify(authUser));
-      localStorage.setItem("locale", "zh");
-    },
-    {
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      authUser: user,
-    },
-  );
-
-  return tokens;
-}
+let world: FormsWorld;
+let codeTaskFormId: string;
 
 function formsPath() {
-  return `/workspace/${workspaceId}/projects/${projectId}/forms?form=${codeTaskFormId}`;
+  return formsUrl(world, codeTaskFormId);
 }
 
 function artifactPath(name: string) {
@@ -66,8 +49,24 @@ async function pageHasNoDocumentHorizontalOverflow(page: Page) {
 }
 
 test.describe("Universal forms / interaction IA", () => {
-  test.beforeEach(async ({ page }) => {
-    await login(page);
+  test.beforeEach(async ({ page, request }) => {
+    const tag = runToken("ia");
+    world = await provisionFormsProject(request, tag);
+    const form = await createForm(request, world, {
+      key: "code_task",
+      name: "Code Task",
+      description: "Interaction IA fixture",
+      title_template: "{title}",
+      schema: schemaV2([
+        formField("fld_title", "title", "Title", "text", { required: true }),
+        formField("fld_repository", "repository", "Repository", "text"),
+        formField("fld_ci_status", "ci_status", "CI status", "single_select", {
+          options: ["open", "closed"],
+        }),
+      ]),
+    });
+    codeTaskFormId = form.id;
+    await signIn(page, world.owner);
     await page.goto(formsPath());
     await expect(page.locator("[data-form-data-list-toolbar]")).toBeVisible();
     await expect(page.locator("#form-switcher")).toHaveValue(codeTaskFormId);
@@ -417,16 +416,18 @@ test.describe("Universal forms / project type entry", () => {
   test("opens custom form projects directly on the form list", async ({
     page,
   }, testInfo) => {
-    const tokens = await login(page);
-    const suffix = Date.now().toString().slice(-7);
+    const tag = runToken("ent");
+    const entry = await provisionFormsProject(page.request, tag);
+    await signIn(page, entry.owner);
+    const suffix = tag.replace(/[^a-z0-9]/gi, "").slice(-7);
     const projectName = `表单入口回归 ${suffix}`;
     const createResponse = await page.request.post(
-      `/api/v1/workspaces/${workspaceId}/projects`,
+      `/api/v1/workspaces/${entry.workspaceId}/projects`,
       {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
+        headers: entry.auth,
         data: {
           name: projectName,
-          key: `F${suffix}`,
+          key: `F${suffix.toUpperCase()}`,
           description: "临时验证表单项目入口不会混入项目管理。",
           type_key: "custom_form",
         },
@@ -440,23 +441,15 @@ test.describe("Universal forms / project type entry", () => {
     const formResponse = await page.request.post(
       `/api/v1/projects/${project.id}/forms`,
       {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
+        headers: entry.auth,
         data: {
           key: `entry_${suffix}`,
           name: formName,
           description: "临时验证表单项目默认展示表单列表。",
           title_template: "{title}",
-          schema: {
-            version: "openpr.form.schema.v1",
-            fields: [
-              {
-                key: "title",
-                label: "标题",
-                type: "text",
-                required: true,
-              },
-            ],
-          },
+          schema: schemaV2([
+            formField("fld_title", "title", "标题", "text", { required: true }),
+          ]),
         },
       },
     );
@@ -465,10 +458,10 @@ test.describe("Universal forms / project type entry", () => {
     expect(formBody.code).toBe(0);
 
     try {
-      await page.goto(`/workspace/${workspaceId}/projects`);
+      await page.goto(`/workspace/${entry.workspaceId}/projects`);
       await page.getByRole("button", { name: project.name, exact: true }).click();
       await expect(page).toHaveURL(
-        new RegExp(`/workspace/${workspaceId}/projects/${project.id}/forms$`),
+        new RegExp(`/workspace/${entry.workspaceId}/projects/${project.id}/forms$`),
       );
       await expect(page.getByRole("heading", { name: "万能表单" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "表单列表" })).toBeVisible();
@@ -485,16 +478,16 @@ test.describe("Universal forms / project type entry", () => {
 
       await page.getByRole("button", { name: new RegExp(formName) }).click();
       await expect(page).toHaveURL(
-        new RegExp(`/workspace/${workspaceId}/projects/${project.id}/forms\\?form=`),
+        new RegExp(`/workspace/${entry.workspaceId}/projects/${project.id}/forms\\?form=`),
       );
       await expect(
         page.locator("[data-form-data-list-toolbar]"),
       ).toBeVisible();
       await expect(page.locator("#form-switcher")).toHaveValue(formBody.data.id);
 
-      await page.goto(`/workspace/${workspaceId}/projects/${project.id}`);
+      await page.goto(`/workspace/${entry.workspaceId}/projects/${project.id}`);
       await expect(page).toHaveURL(
-        new RegExp(`/workspace/${workspaceId}/projects/${project.id}/forms$`),
+        new RegExp(`/workspace/${entry.workspaceId}/projects/${project.id}/forms$`),
       );
       await expect(page.getByRole("heading", { name: "万能表单" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "表单列表" })).toBeVisible();
@@ -503,7 +496,7 @@ test.describe("Universal forms / project type entry", () => {
       ).toHaveCount(0);
     } finally {
       await page.request.delete(`/api/v1/projects/${project.id}`, {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
+        headers: entry.auth,
       });
     }
   });

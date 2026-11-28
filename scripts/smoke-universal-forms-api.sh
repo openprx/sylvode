@@ -270,7 +270,7 @@ async function main() {
     name: 'Order',
     title_template: '{table_no} {total_amount}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'table_no', label: 'Table No', type: 'text', required: true },
         {
@@ -278,7 +278,7 @@ async function main() {
           label: 'Total Amount',
           type: 'amount',
           required: true,
-          config: { currency: 'CNY', scale: 2, rounding: 'round_half_up' },
+          amount: { currency: 'CNY', scale: 2, rounding: 'half_up' },
         },
         { key: 'status', label: 'Status', type: 'single_select', options: ['open', 'paid'], required: true },
       ],
@@ -291,7 +291,7 @@ async function main() {
     name: 'Order Line',
     title_template: '{sku_name}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'sku_name', label: 'SKU', type: 'text', required: true },
         { key: 'quantity', label: 'Quantity', type: 'integer', required: true },
@@ -300,7 +300,7 @@ async function main() {
           label: 'Line Amount',
           type: 'amount',
           required: true,
-          config: { currency: 'CNY', scale: 2, rounding: 'round_half_up' },
+          amount: { currency: 'CNY', scale: 2, rounding: 'half_up' },
         },
       ],
     },
@@ -311,7 +311,7 @@ async function main() {
     name: 'Print Job',
     title_template: '{job_type} {status}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'order_id', label: 'Order ID', type: 'text', required: true },
         { key: 'job_type', label: 'Job Type', type: 'single_select', options: ['kitchen', 'receipt'], required: true },
@@ -333,7 +333,7 @@ async function main() {
     name: 'Write Audit',
     title_template: '{id}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [{ key: 'label', label: 'Label', type: 'text', required: true }],
     },
   });

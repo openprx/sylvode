@@ -335,7 +335,7 @@ async function main() {
     name: 'Customer',
     title_template: '{name}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'name', label: 'Name', type: 'text', required: true },
       ],
@@ -359,7 +359,7 @@ async function main() {
     name: 'Order',
     title_template: '{table_no} {total_amount}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'table_no', label: 'Table No', type: 'text', required: true },
         {
@@ -392,7 +392,7 @@ async function main() {
   const updatedForm = callTool('forms.update_schema', {
     form_id: formId,
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'table_no', label: 'Table No', type: 'text', required: true },
         {
@@ -597,7 +597,7 @@ async function main() {
     name: 'Order Line',
     title_template: '{item}',
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'item', label: 'Item', type: 'text', required: true },
         { key: 'qty', label: 'Qty', type: 'integer', required: true },
@@ -610,7 +610,7 @@ async function main() {
   const parentWithChildRelation = callTool('forms.update_schema', {
     form_id: formId,
     schema: {
-      version: 'openpr.form.schema.v1',
+      version: 'sv.form.schema.v2',
       fields: [
         { key: 'table_no', label: 'Table No', type: 'text', required: true },
         {

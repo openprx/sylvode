@@ -103,7 +103,7 @@ async function setupFixture() {
 			name: formName,
 			title_template: '{name}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [{ key: 'name', label: '名称', type: 'text', required: true }]
 			}
 		}

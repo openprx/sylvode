@@ -86,7 +86,7 @@ const forms = [
 ];
 
 function field(key, label, type, required = false, options = []) {
-	const item = { key, label, type, required };
+	const item = { field_id: `fld_${key}`, key, label, type, required };
 	if (options.length > 0) item.options = options;
 	if (type === 'amount') item.amount = { currency: 'CNY', scale: 2 };
 	return item;
@@ -104,7 +104,7 @@ function form(id, key, name, titleTemplate, fields) {
 		icon: null,
 		color: null,
 		title_template: titleTemplate,
-		schema: { version: 'openpr.form.schema.v1', fields },
+		schema: { version: 'sv.form.schema.v2', fields },
 		detail_layout: {},
 		created_by: 'user-smoke',
 		created_at: now,

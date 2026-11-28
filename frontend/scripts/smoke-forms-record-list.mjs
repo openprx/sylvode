@@ -152,7 +152,7 @@ const form = {
 	name: 'Field Gallery',
 	description: 'Every field type',
 	title_template: '{customer}',
-	schema: { version: 'openpr.form.schema.v1', fields },
+	schema: { version: 'sv.form.schema.v2', fields },
 	detail_layout: {
 		header: { badge_field: 'status' },
 		highlights: ['amount', 'due', 'owner', 'progress']

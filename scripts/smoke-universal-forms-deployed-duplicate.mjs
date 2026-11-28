@@ -90,7 +90,7 @@ async function setupFixture() {
 			description: 'Temporary deployed duplicate smoke source form.',
 			title_template: '{customer_name}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [
 					{ key: 'customer_name', label: '客户名称', type: 'text', required: true },
 					{

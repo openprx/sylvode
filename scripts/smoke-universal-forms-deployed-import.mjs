@@ -63,7 +63,7 @@ async function createFixture() {
 			name: formName,
 			title_template: '{dish}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [
 					{ key: 'dish', label: '菜品', type: 'text', required: true },
 					{ key: 'qty', label: '数量', type: 'integer', required: true },
