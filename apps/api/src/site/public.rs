@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use super::access::{LayoutViewer, require_layout_viewable};
 use super::http::{Bucket, ClientAddress, HOUR, SiteError, SiteJson, WINDOWS, empty_object, ok, set_cookie};
 use super::layouts;
 use super::projection::{Audience, effective_read, field_items};
@@ -51,15 +52,20 @@ pub async fn manifest(
         if page.audience == "operator" && operator.is_none() {
             continue;
         }
-        let layout_key = store::load_page_layout(&state.db, &caller.site, &page)
-            .await?
-            .map(|layout| layout.layout_key)
-            .unwrap_or_default();
+        let Some(layout) = store::load_page_layout(&state.db, &caller.site, &page).await? else {
+            continue;
+        };
+        if require_layout_viewable(&state, LayoutViewer::Site(&caller), &caller.site, &layout)
+            .await
+            .is_err()
+        {
+            continue;
+        }
         pages.push(json!({
             "route": page.route,
             "audience": page.audience,
             "nav": page.nav,
-            "layout_key": layout_key,
+            "layout_key": layout.layout_key,
         }));
     }
     let mut bindings = Vec::new();
@@ -141,6 +147,9 @@ pub async fn page(
     let layout = store::load_page_layout(&state.db, &caller.site, page)
         .await?
         .ok_or_else(SiteError::not_found)?;
+    require_layout_viewable(&state, LayoutViewer::Site(&caller), &caller.site, &layout)
+        .await
+        .map_err(|_| SiteError::not_found())?;
     let bindings = layouts::binding_keys(&state.db, caller.site.id).await?;
     layouts::validate_site_layout(&layout.spec, bindings).map_err(SiteError::from)?;
     Ok(ok(
