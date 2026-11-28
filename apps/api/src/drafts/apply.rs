@@ -16,6 +16,7 @@ use crate::{
         native_create::{NativeFormCreateRequest, create_form_in_transaction},
         native_update::{NativeFormSchemaUpdate, update_form_schema_in_transaction},
         permissions::form_action_allowed,
+        secrets::schema::SchemaCaller,
     },
     layouts::{access::Principal, access::require_write, apply::save_layout_draft},
 };
@@ -50,6 +51,7 @@ pub(super) async fn save(
                     changed_fields: vec!["schema"],
                     expected_schema_version: None,
                     actor_id: Some(approver),
+                    secret_caller: SchemaCaller::person(approver),
                     source,
                     change_summary: "schema from an approved draft".to_owned(),
                 },

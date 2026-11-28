@@ -221,7 +221,8 @@ pub async fn field_reveal_allowed(
         .is_some_and(|row| permission_policy_field_reveals(&row.policy, field_key)))
 }
 
-fn reveal_grants(policy: &Value) -> BTreeSet<String> {
+/// The field keys a policy grants `reveal` on.
+pub fn reveal_grants(policy: &Value) -> BTreeSet<String> {
     policy
         .get("fields")
         .and_then(Value::as_object)

@@ -942,6 +942,7 @@ pub async fn update_form(
                 changed_fields,
                 expected_schema_version: req.expected_schema_version,
                 actor_id: event_actor,
+                secret_caller: crate::forms::secrets::schema::SchemaCaller::for_request(actor_id, is_bot),
                 source,
                 change_summary: "schema updated".to_owned(),
             },
@@ -2886,6 +2887,9 @@ pub async fn update_form_permissions(
         vec![form.id.to_string().into()],
     ))
     .await?;
+    // The grant checks run against the schema as it is now: the form row is locked (before the
+    // policy rows, as in a schema save) so a concurrent schema save cannot change it meanwhile.
+    let form = find_form_for_update(&tx, form.id).await?;
     let mut updated_subjects = Vec::new();
     for policy in req.policies {
         let subject_type = normalize_permission_subject_type(&policy.subject_type)?;
@@ -6677,14 +6681,30 @@ pub(crate) async fn find_form_with_conn<C>(db: &C, form_id: Uuid) -> Result<Form
 where
     C: ConnectionTrait,
 {
+    find_form_with_lock(db, form_id, "").await
+}
+
+/// Reads the form and locks its row until the transaction ends. Lock order for a schema or
+/// permission write: the form row, then the `form_permissions` rows.
+pub(crate) async fn find_form_for_update<C>(db: &C, form_id: Uuid) -> Result<FormResponse, ApiError>
+where
+    C: ConnectionTrait,
+{
+    find_form_with_lock(db, form_id, " FOR UPDATE").await
+}
+
+async fn find_form_with_lock<C>(db: &C, form_id: Uuid, lock: &str) -> Result<FormResponse, ApiError>
+where
+    C: ConnectionTrait,
+{
+    let sql = format!(
+        "SELECT id, workspace_id, project_id, key, name, description, icon, color, \
+                title_template, schema, detail_layout, schema_version, created_by, archived_at, created_at, updated_at \
+         FROM project_forms WHERE id = $1{lock}"
+    );
     FormResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        r"
-            SELECT id, workspace_id, project_id, key, name, description, icon, color,
-                   title_template, schema, detail_layout, schema_version, created_by, archived_at, created_at, updated_at
-            FROM project_forms
-            WHERE id = $1
-        ",
+        &sql,
         vec![form_id.into()],
     ))
     .one(db)

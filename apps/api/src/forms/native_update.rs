@@ -13,8 +13,12 @@ use crate::{
     forms::{
         rules::{SchemaScope, ensure_title_template},
         schema::{ensure_schema_field_ids, ensure_valid_schema},
+        secrets::schema::SchemaCaller,
     },
-    routes::form::{FormResponse, find_form_with_conn, insert_form_event_with_idempotency, insert_schema_version},
+    routes::form::{
+        FormResponse, find_form_for_update, find_form_with_conn, insert_form_event_with_idempotency,
+        insert_schema_version,
+    },
 };
 
 pub struct NativeFormSchemaUpdate {
@@ -28,6 +32,8 @@ pub struct NativeFormSchemaUpdate {
     /// When set, the write is refused unless the form is still at this schema version.
     pub expected_schema_version: Option<i32>,
     pub actor_id: Option<Uuid>,
+    /// The principal the secret audit rows name, and whether it is an automated caller.
+    pub secret_caller: SchemaCaller,
     pub source: Value,
     pub change_summary: String,
 }
@@ -40,7 +46,8 @@ pub async fn update_form_schema_in_transaction(
 ) -> Result<FormResponse, ApiError> {
     let schema = match req.schema {
         Some(schema) => {
-            let current = find_form_with_conn(tx, req.form_id).await?;
+            // Lock order: the form row, then the policy rows (taken in `on_schema_change`).
+            let current = find_form_for_update(tx, req.form_id).await?;
             let schema = ensure_schema_field_ids(schema).map_err(ApiError::BadRequest)?;
             ensure_valid_schema(
                 &schema,
@@ -50,7 +57,7 @@ pub async fn update_form_schema_in_transaction(
                 }),
             )?;
             ensure_title_template(&current.title_template, &schema)?;
-            crate::forms::secrets::schema::on_schema_change(tx, &current, &schema, req.actor_id).await?;
+            crate::forms::secrets::schema::on_schema_change(tx, &current, &schema, req.secret_caller).await?;
             Some(schema)
         }
         None => None,

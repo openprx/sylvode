@@ -86,6 +86,7 @@ async fn schema_update_bumps_version_records_history_and_refuses_bad_writes() {
         changed_fields: vec!["schema"],
         expected_schema_version: expected,
         actor_id: Some(owner),
+        secret_caller: api::forms::secrets::schema::SchemaCaller::person(owner),
         source: source.clone(),
         change_summary: "schema from an approved draft".into(),
     };
