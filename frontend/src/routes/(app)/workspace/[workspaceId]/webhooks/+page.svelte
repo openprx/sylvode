@@ -569,10 +569,10 @@
 										type="checkbox"
 										value={eventName}
 										class="h-4 w-4 rounded border-input accent-primary"
-										checked={form.events.includes(eventName)}
 										aria-invalid={errors.get('events') && eventName === firstEvent
 											? 'true'
 											: undefined}
+										checked={form.events.includes(eventName)}
 										onchange={() => toggleEvent(eventName)}
 									/>
 									<span>{$t(webhookEventLabelKey(eventName))}</span>
