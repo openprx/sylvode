@@ -15,14 +15,22 @@ import {
 } from '../../src/lib/project/drafts/view';
 
 test('a draft names its target in one line', () => {
-	nodeAssert.equal(targetLine({ kind: 'form_schema', target: { form_id: 'f1' } }), 'form f1');
+	const words = (key: string, values?: Record<string, string>): string =>
+		`${key}${values ? ` ${Object.values(values).join(' ')}` : ''}`;
 	nodeAssert.equal(
-		targetLine({ kind: 'form_schema', target: { key: 'orders', name: 'Orders' } }),
-		'new form orders'
+		targetLine({ kind: 'form_schema', target: { form_id: 'f1' } }, words),
+		'drafts.target.form'
 	);
 	nodeAssert.equal(
-		targetLine({ kind: 'layout', target: { slot_id: 'form.record.detail', scope_kind: 'form' } }),
-		'form.record.detail / form'
+		targetLine({ kind: 'form_schema', target: { key: 'orders', name: 'Orders' } }, words),
+		'drafts.target.newForm Orders'
+	);
+	nodeAssert.equal(
+		targetLine(
+			{ kind: 'layout', target: { slot_id: 'form.record.detail', scope_kind: 'form' } },
+			words
+		),
+		'drafts.target.layout form.record.detail drafts.target.scope_form'
 	);
 });
 
@@ -58,8 +66,6 @@ test('a site page draft says whether it is a title, a new page or a page change'
 		),
 		'drafts.target.page_update /a'
 	);
-	// Without words the kind is the line, as before.
-	nodeAssert.equal(targetLine(title), 'site_page');
 });
 
 test('only an administrator approves a valid pending draft', () => {

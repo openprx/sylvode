@@ -2,7 +2,7 @@
 
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { t } from 'svelte-i18n';
+	import { locale, t } from 'svelte-i18n';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { formsApi, type UniversalForm } from '#lib/api/forms.js';
@@ -13,6 +13,7 @@
 	import DataTable from '#lib/ui/data-table/DataTable.svelte';
 	import type { Column } from '#lib/ui/data-table/data-table.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
+	import { plural } from '#lib/ui/foundations/plural.js';
 	import IconButton from '#lib/ui/icon-button/IconButton.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
@@ -49,14 +50,19 @@
 	const formName = (id: string): string =>
 		forms.find((form) => form.id === id)?.name ?? $t('sites.bindings.formUnavailable');
 
-	async function load(): Promise<void> {
-		phase = 'loading';
+	/** After the first load the list stays mounted (`silent`), so a save or delete keeps the focus. */
+	async function load(silent = false): Promise<void> {
+		if (!silent || phase !== 'ready') phase = 'loading';
 		const [list, formList, types] = await Promise.all([
 			sitesApi.bindings(site.id),
 			formsApi.list(projectId, { per_page: 200 }),
 			formsApi.getFieldTypes()
 		]);
 		if (list.code !== 0 || !list.data) {
+			if (silent && phase === 'ready') {
+				toast.error(describeResult(list));
+				return;
+			}
 			problem = describeResult(list);
 			phase = 'failed';
 			return;
@@ -94,7 +100,7 @@
 	function saved(): void {
 		editing = null;
 		toast.success($t('sites.bindings.saved'));
-		void load();
+		void load(true);
 	}
 
 	async function remove(binding: SiteBinding): Promise<void> {
@@ -119,7 +125,7 @@
 			toast.success($t('sites.bindings.deleted'));
 			if (typeof editing === 'object' && editing?.binding_key === binding.binding_key)
 				editing = null;
-			await load();
+			await load(true);
 		} else toast.error(errorText(result, $t));
 	}
 
@@ -127,9 +133,9 @@
 		const access = accessOf(binding.projection);
 		const parts: string[] = [];
 		if (access.submit > 0)
-			parts.push($t('sites.bindings.summary.submit', { values: { count: access.submit } }));
+			parts.push(plural($t, 'sites.bindings.summary.submit', access.submit, $locale));
 		if (access.visitorRead > 0)
-			parts.push($t('sites.bindings.summary.readOwn', { values: { count: access.visitorRead } }));
+			parts.push(plural($t, 'sites.bindings.summary.readOwn', access.visitorRead, $locale));
 		return parts.length > 0 ? parts.join(', ') : $t('sites.bindings.summary.none');
 	}
 
@@ -137,9 +143,9 @@
 		const access = accessOf(binding.projection);
 		const parts: string[] = [];
 		if (access.operatorRead > 0)
-			parts.push($t('sites.bindings.summary.readAll', { values: { count: access.operatorRead } }));
+			parts.push(plural($t, 'sites.bindings.summary.readAll', access.operatorRead, $locale));
 		if (access.update > 0)
-			parts.push($t('sites.bindings.summary.update', { values: { count: access.update } }));
+			parts.push(plural($t, 'sites.bindings.summary.update', access.update, $locale));
 		return parts.length > 0 ? parts.join(', ') : $t('sites.bindings.summary.none');
 	}
 
@@ -183,7 +189,7 @@
 			<p class="lead">{isAdmin ? $t('sites.bindings.lead') : $t('sites.bindings.readOnlyLead')}</p>
 			{#if isAdmin}
 				<Button
-					variant="primary"
+					variant="secondary"
 					disabled={phase !== 'ready'}
 					onclick={() => (editing = 'new')}
 					data-testid="add-binding"

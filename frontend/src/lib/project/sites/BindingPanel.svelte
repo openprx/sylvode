@@ -6,6 +6,7 @@
 	import Button from '#lib/ui/button/Button.svelte';
 	import Checkbox from '#lib/ui/checkbox/Checkbox.svelte';
 	import Segmented from '#lib/ui/segmented/Segmented.svelte';
+	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import Select from '#lib/ui/select/Select.svelte';
 	import SidePanel from '#lib/ui/side-panel/SidePanel.svelte';
 	import { defaultWidth } from '#lib/ui/side-panel/side-panel.js';
@@ -80,8 +81,26 @@
 	);
 	const formGone = $derived(!!binding && !form);
 
-	function pickForm(id: string | null): void {
+	/** True when the draft holds picks that belong to the current form's schema. */
+	const hasPicks = (): boolean =>
+		draft.submit.on ||
+		draft.update.on ||
+		draft.submit.fields.length > 0 ||
+		draft.update.fields.length > 0 ||
+		draft.visitorRead.scope !== 'none' ||
+		draft.operatorRead.scope !== 'none';
+
+	async function pickForm(id: string | null): Promise<void> {
 		if (id === draft.formId) return;
+		if (draft.formId && hasPicks()) {
+			const yes = await confirmAction({
+				tone: 'neutral',
+				title: $t('sites.bindings.formChangeTitle'),
+				body: $t('sites.bindings.formChangeBody'),
+				confirmLabel: $t('sites.bindings.formChangeConfirm')
+			});
+			if (!yes) return;
+		}
 		// Field lists belong to one form's schema.
 		draft = { ...emptyDraft(), key: draft.key, formId: id };
 		issues = [];
@@ -237,7 +256,7 @@
 			helper={forms.length === 0 ? $t('sites.bindings.noForms') : undefined}
 			error={formProblem || undefined}
 			searchable="auto"
-			onchange={pickForm}
+			onchange={(id) => void pickForm(id)}
 			testId="binding-form"
 		/>
 
@@ -299,9 +318,9 @@
 			</fieldset>
 
 			<fieldset class="group" data-testid="section-visitor-read">
-				<legend>{$t('sites.bindings.visitorReadTitle')}</legend>
+				<legend id="binding-visitor-read">{$t('sites.bindings.visitorReadTitle')}</legend>
 				<Segmented
-					label={$t('sites.bindings.visitorReadTitle')}
+					labelledby="binding-visitor-read"
 					width="fill"
 					value={draft.visitorRead.scope}
 					options={[
@@ -317,9 +336,9 @@
 			</fieldset>
 
 			<fieldset class="group" data-testid="section-operator-read">
-				<legend>{$t('sites.bindings.operatorReadTitle')}</legend>
+				<legend id="binding-operator-read">{$t('sites.bindings.operatorReadTitle')}</legend>
 				<Segmented
-					label={$t('sites.bindings.operatorReadTitle')}
+					labelledby="binding-operator-read"
 					width="fill"
 					value={draft.operatorRead.scope}
 					options={[

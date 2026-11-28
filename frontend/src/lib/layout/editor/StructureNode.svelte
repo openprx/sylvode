@@ -6,6 +6,7 @@
 	import MoveHorizontal from '@lucide/svelte/icons/move-horizontal';
 	import GripVertical from '@lucide/svelte/icons/grip-vertical';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { errorMessage, typeLabel } from './labels';
 	import StructureNode from './StructureNode.svelte';
 	import type { LayoutNode } from '../types';
 	import {
@@ -38,6 +39,7 @@
 	} = $props();
 
 	const children = $derived(node.children ?? []);
+	const typeName = $derived(typeLabel(node.type, $t));
 	const isGrid = $derived(node.type === 'grid');
 	const columns = $derived(columnsOf(node));
 	const errors = $derived(ctrl.errorsAt(path));
@@ -177,7 +179,7 @@
 	aria-posinset={index + 1}
 	aria-setsize={siblings}
 	aria-expanded={children.length > 0 ? true : undefined}
-	aria-label={summary ? `${node.type}: ${summary}` : node.type}
+	aria-label={summary ? `${typeName}: ${summary}` : typeName}
 	class="min-w-0 rounded-control border bg-raised p-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none {errors.length >
 	0
 		? 'border-danger'
@@ -190,9 +192,9 @@
 		{#if movable}
 			<button
 				type="button"
-				class="shrink-0 cursor-grab touch-none rounded-control p-1 text-fg-muted hover:text-fg"
+				class="inline-grid min-h-6 min-w-6 shrink-0 cursor-grab touch-none place-items-center rounded-control p-1 text-fg-muted hover:text-fg pointer-coarse:min-h-11 pointer-coarse:min-w-11"
 				data-grip={path}
-				aria-label={$t('layout.editor.structure.grip', { values: { type: node.type } })}
+				aria-label={$t('layout.editor.structure.grip', { values: { type: typeName } })}
 				aria-describedby="structure-help"
 				onpointerdown={gripDown}
 				onkeydown={gripKey}
@@ -200,7 +202,7 @@
 				<GripVertical size={16} aria-hidden="true" />
 			</button>
 		{/if}
-		<span class="shrink-0 font-mono text-xs text-fg">{node.type}</span>
+		<span class="shrink-0 text-xs font-medium text-fg">{typeName}</span>
 		{#if summary}
 			<span class="min-w-0 truncate text-xs text-fg-muted">{summary}</span>
 		{/if}
@@ -211,10 +213,10 @@
 			>
 				<span class="font-mono text-fg">{shownSpan}/{parentColumns}</span>
 				<div
-					class="cursor-ew-resize touch-none rounded-control border border-line px-1 hover:bg-selected"
+					class="inline-grid min-h-6 min-w-6 cursor-ew-resize touch-none place-items-center rounded-control border border-line px-1 hover:bg-selected pointer-coarse:min-h-11 pointer-coarse:min-w-11"
 					role="slider"
 					tabindex="0"
-					aria-label={$t('layout.editor.structure.spanLabel', { values: { type: node.type } })}
+					aria-label={$t('layout.editor.structure.spanLabel', { values: { type: typeName } })}
 					aria-valuemin={1}
 					aria-valuemax={parentColumns}
 					aria-valuenow={shownSpan}
@@ -233,8 +235,8 @@
 				type="button"
 				class="{inGrid && parentColumns && parentColumns > 1
 					? ''
-					: 'ml-auto'} shrink-0 rounded-control p-1 text-fg-muted hover:text-danger"
-				aria-label={$t('layout.editor.structure.remove', { values: { type: node.type } })}
+					: 'ml-auto'} inline-grid min-h-6 min-w-6 shrink-0 place-items-center rounded-control p-1 text-fg-muted hover:text-danger pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+				aria-label={$t('layout.editor.structure.remove', { values: { type: typeName } })}
 				onclick={() => ctrl.remove(path)}
 			>
 				<Trash2 size={16} aria-hidden="true" />
@@ -245,10 +247,7 @@
 	{#if errors.length > 0}
 		<ul class="mt-1 text-xs text-danger" role="alert" data-snode-errors={path}>
 			{#each errors as error, i (i)}
-				<li class="break-all font-mono">
-					{error.path.slice(path.length) || '/'}
-					{error.code}{error.message ? `  ${error.message}` : ''}
-				</li>
+				<li title={error.code}>{errorMessage(error, $t)}</li>
 			{/each}
 		</ul>
 	{/if}
@@ -259,7 +258,7 @@
 			<span>{$t('layout.editor.structure.columns')}</span>
 			<div
 				bind:this={rulerEl}
-				class="relative grid h-5 w-40 touch-none grid-cols-4 rounded-control border border-line"
+				class="relative grid h-6 w-40 touch-none pointer-coarse:h-11 grid-cols-4 rounded-control border border-line"
 				role="slider"
 				tabindex="0"
 				aria-label={$t('layout.editor.structure.columnsLabel')}
@@ -305,18 +304,20 @@
 
 	{#if palette.length > 0}
 		<details class="mt-2 text-xs" data-palette={path}>
-			<summary class="cursor-pointer text-fg-muted hover:text-fg">
+			<summary
+				class="inline-flex min-h-6 cursor-pointer items-center text-fg-muted hover:text-fg pointer-coarse:min-h-11"
+			>
 				{$t('layout.editor.structure.add')}
 			</summary>
 			<div class="mt-1 flex flex-wrap gap-1">
 				{#each palette as type (type)}
 					<button
 						type="button"
-						class="rounded-control border border-line px-2 py-0.5 font-mono hover:bg-selected"
+						class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-control border border-line px-2 py-0.5 hover:bg-selected pointer-coarse:min-h-11"
 						data-add={type}
 						onclick={() => ctrl.add(path, type)}
 					>
-						{type}
+						{typeLabel(type, $t)}
 					</button>
 				{/each}
 			</div>

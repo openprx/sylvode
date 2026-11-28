@@ -95,10 +95,30 @@
 				"undone": "已撤销：{what}",
 				"redone": "已重做：{what}",
 				"op": {
-					"set": "已修改 {path}",
-					"insert": "已添加 {path}",
-					"remove": "已删除 {path}",
-					"move": "已在 {path} 中移动节点"
+					"set": "已修改{type}的{what}",
+					"insert": "已在第 {position} 位添加{type}",
+					"remove": "已移除第 {position} 位的{type}",
+					"move": "已将{type}从第 {from} 位移到第 {to} 位",
+					"setPlain": "已修改{what}"
+				},
+				"item": "节点",
+				"type": {
+					"stack": "堆叠",
+					"grid": "网格",
+					"card": "卡片",
+					"text": "文本",
+					"markdown": "Markdown",
+					"stat": "数值",
+					"badge": "徽标",
+					"table": "表格",
+					"field-display": "字段值",
+					"form": "表单",
+					"button": "按钮",
+					"tabs": "标签页"
+				},
+				"prop": {
+					"columns": "列数",
+					"col_span": "跨列数"
 				}
 			},
 			"loading": "加载中...",
@@ -117,7 +137,30 @@
 			"remove": "移除",
 			"removeTitle": "从此插槽移除 {title}?",
 			"removeBody": "布局仍然保留,可以再次放置。",
-			"removeFailed": "无法移除该放置。"
+			"removeFailed": "无法移除该放置。",
+			"error": {
+				"generic": "布局的这一部分无效。",
+				"children_invalid": "此节点不能包含这些子节点。",
+				"props_invalid": "此节点的某项设置缺失或取值不对。",
+				"node_type_unknown": "不认识这种节点。",
+				"slot_node_not_allowed": "此插槽不允许在这里放这种节点。",
+				"ref_invalid": "此节点中的数据引用无效。",
+				"ref_unknown_source": "此节点读取的数据，插槽并未提供。",
+				"source_not_available": "此节点读取的数据在这里不可用。",
+				"binding_missing": "此节点使用的表单绑定不存在。",
+				"action_unknown": "此节点运行的动作不存在。",
+				"action_not_allowed_on_site": "站点上不允许这个动作。",
+				"limit_exceeded": "布局超过了允许的大小。",
+				"shape_invalid": "布局的结构不符合要求。",
+				"schema_unsupported": "不支持这种布局格式。",
+				"key_invalid": "布局键无效。",
+				"name_invalid": "布局中的某个名称无效。",
+				"request_failed": "无法检查布局，请重试。"
+			},
+			"placeNeedsLayout": "请先选择要放置的布局。",
+			"placeNeedsValid": "布局还不合法，请先修正。",
+			"placeNeedsMarket": "市场中的布局随其软件包一起放置。",
+			"placeValidating": "正在检查布局…"
 		}
 	}
 }

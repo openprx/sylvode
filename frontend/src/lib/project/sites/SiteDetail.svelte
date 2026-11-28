@@ -101,10 +101,14 @@
 			waiting = result.data.items.filter((draft) => draftOfSite(draft, siteId)).length;
 	}
 
-	// Re-read the count when the tab changes: a review in the Drafts tab changes it.
+	// Read the count once, then again when the person leaves the Drafts tab (only a review there
+	// changes it), so switching between the other tabs costs no request.
+	let countedFor: SiteTab | null = null;
 	$effect(() => {
-		void tab;
-		void loadWaiting();
+		const current = tab;
+		const previous = countedFor;
+		countedFor = current;
+		if (previous === null || previous === 'drafts') void loadWaiting();
 	});
 
 	onMount(() => {

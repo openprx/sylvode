@@ -95,10 +95,30 @@
 				"undone": "Undone: {what}",
 				"redone": "Redone: {what}",
 				"op": {
-					"set": "Changed {path}",
-					"insert": "Added {path}",
-					"remove": "Removed {path}",
-					"move": "Moved a node in {path}"
+					"set": "Changed {what} of {type}",
+					"insert": "Added {type} at position {position}",
+					"remove": "Removed {type} from position {position}",
+					"move": "Moved {type} from position {from} to {to}",
+					"setPlain": "Changed {what}"
+				},
+				"item": "item",
+				"type": {
+					"stack": "Stack",
+					"grid": "Grid",
+					"card": "Card",
+					"text": "Text",
+					"markdown": "Markdown",
+					"stat": "Number",
+					"badge": "Badge",
+					"table": "Table",
+					"field-display": "Field value",
+					"form": "Form",
+					"button": "Button",
+					"tabs": "Tabs"
+				},
+				"prop": {
+					"columns": "columns",
+					"col_span": "column span"
 				}
 			},
 			"loading": "Loading...",
@@ -117,7 +137,30 @@
 			"remove": "Remove",
 			"removeTitle": "Remove {title} from this slot?",
 			"removeBody": "The layout stays saved and can be placed again.",
-			"removeFailed": "The placement could not be removed."
+			"removeFailed": "The placement could not be removed.",
+			"error": {
+				"generic": "This part of the layout is not valid.",
+				"children_invalid": "This node cannot hold these children.",
+				"props_invalid": "A setting of this node is missing or has the wrong value.",
+				"node_type_unknown": "This kind of node is not known.",
+				"slot_node_not_allowed": "This slot does not allow this kind of node here.",
+				"ref_invalid": "A reference to data in this node is not valid.",
+				"ref_unknown_source": "This node reads data that the slot does not provide.",
+				"source_not_available": "The data this node reads is not available here.",
+				"binding_missing": "This node uses a form binding that does not exist.",
+				"action_unknown": "This node runs an action that does not exist.",
+				"action_not_allowed_on_site": "This action is not allowed on a site.",
+				"limit_exceeded": "The layout is larger than the allowed limit.",
+				"shape_invalid": "The layout is not shaped as expected.",
+				"schema_unsupported": "This layout format is not supported.",
+				"key_invalid": "The layout key is not valid.",
+				"name_invalid": "A name in the layout is not valid.",
+				"request_failed": "The layout could not be checked. Try again."
+			},
+			"placeNeedsLayout": "Choose a layout to place.",
+			"placeNeedsValid": "Fix the layout first: it is not valid yet.",
+			"placeNeedsMarket": "Layouts from the market are placed by their package.",
+			"placeValidating": "Checking the layout..."
 		}
 	}
 }

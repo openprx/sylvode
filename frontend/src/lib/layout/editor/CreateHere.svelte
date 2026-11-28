@@ -5,11 +5,13 @@
 	import { t } from 'svelte-i18n';
 	import { authStore } from '#lib/stores/auth.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import Segmented from '#lib/ui/segmented/Segmented.svelte';
 	import Select from '#lib/ui/select/Select.svelte';
 	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import { layoutApi } from '../api';
 	import LayoutView from '../LayoutView.svelte';
+	import { errorMessage } from './labels';
 	import StructureEditor from './StructureEditor.svelte';
 	import type {
 		LayoutSpec,
@@ -291,6 +293,22 @@
 		}
 	}
 
+	const modeOptions = $derived<{ value: Mode; label: string }[]>([
+		{ value: 'existing', label: $t('layout.editor.modeExisting') },
+		{ value: 'json', label: $t('layout.editor.modeJson') },
+		{ value: 'structure', label: $t('layout.editor.modeStructure') },
+		{ value: 'market', label: $t('layout.editor.modeMarket') }
+	]);
+
+	/** Why Place is off, in words; `undefined` while it is on or only busy. */
+	const placeReason = $derived.by<string | undefined>(() => {
+		if (canPlace || busy || scope === null) return undefined;
+		if (mode === 'market') return $t('layout.editor.placeNeedsMarket');
+		if (mode === 'existing') return $t('layout.editor.placeNeedsLayout');
+		if (validating) return $t('layout.editor.placeValidating');
+		return $t('layout.editor.placeNeedsValid');
+	});
+
 	const scopeOptions = $derived(
 		scopes.map((item) => ({
 			value: `${item.kind}:${item.id}`,
@@ -330,48 +348,18 @@
 					onchange={(value) => (scopeKey = value)}
 				/>
 			</div>
-			<div class="flex gap-1" role="group" aria-label={$t('layout.editor.modeLabel')}>
-				<Button
-					variant={mode === 'existing' ? 'primary' : 'secondary'}
-					aria-pressed={mode === 'existing'}
-					onclick={() => {
-						mode = 'existing';
+			<div class="min-w-72 flex-1">
+				<Segmented
+					label={$t('layout.editor.modeLabel')}
+					width="fill"
+					overflow="scroll"
+					value={mode}
+					options={modeOptions}
+					onchange={(value) => {
+						mode = value;
 						void pick(null);
 					}}
-				>
-					{$t('layout.editor.modeExisting')}
-				</Button>
-				<Button
-					variant={mode === 'json' ? 'primary' : 'secondary'}
-					aria-pressed={mode === 'json'}
-					onclick={() => {
-						mode = 'json';
-						void pick(null);
-					}}
-				>
-					{$t('layout.editor.modeJson')}
-				</Button>
-				<Button
-					variant={mode === 'structure' ? 'primary' : 'secondary'}
-					aria-pressed={mode === 'structure'}
-					data-layout-mode-structure
-					onclick={() => {
-						mode = 'structure';
-						void pick(null);
-					}}
-				>
-					{$t('layout.editor.modeStructure')}
-				</Button>
-				<Button
-					variant={mode === 'market' ? 'primary' : 'secondary'}
-					aria-pressed={mode === 'market'}
-					onclick={() => {
-						mode = 'market';
-						void pick(null);
-					}}
-				>
-					{$t('layout.editor.modeMarket')}
-				</Button>
+				/>
 			</div>
 		</div>
 
@@ -428,8 +416,8 @@
 								<p class="text-success">{$t('layout.editor.valid')}</p>
 							{:else if loose.length > 0}
 								<ul class="text-danger">
-									{#each errorLines(loose) as line, index (index)}
-										<li class="break-all font-mono">{line}</li>
+									{#each loose as error, index (index)}
+										<li title={error.code}>{errorMessage(error, $t)}</li>
 									{/each}
 								</ul>
 							{/if}
@@ -487,7 +475,13 @@
 					spellcheck={false}
 				/>
 			</div>
-			<Button variant="primary" loading={busy} disabled={!canPlace} onclick={() => void place()}>
+			<Button
+				variant="primary"
+				loading={busy}
+				disabled={!canPlace}
+				disabledReason={placeReason}
+				onclick={() => void place()}
+			>
 				{drafting ? $t('layout.editor.saveAndPlace') : $t('layout.editor.place')}
 			</Button>
 		</div>

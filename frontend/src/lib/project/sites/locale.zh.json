@@ -15,7 +15,7 @@
 		"list": {
 			"new": "新建站点",
 			"browseTemplates": "浏览模板",
-			"empty": "还没有站点。站点把选定的页面和表单展示给工作区之外的人。",
+			"empty": "站点把选定的页面和表单展示给工作区之外的人。可以新建站点，或从模板开始。",
 			"never": "从未发布",
 			"notServed": "此服务器不提供站点访问",
 			"manual": "在此创建",
@@ -28,7 +28,10 @@
 				"published": "最近发布",
 				"waiting": "待处理变更"
 			},
-			"waiting": "{count} 项变更"
+			"waiting": {
+				"other": "{count} 项变更"
+			},
+			"emptyReadOnly": "站点把选定的页面和表单展示给工作区之外的人。只有所有者和管理员可以创建站点。"
 		},
 		"create": {
 			"title": "新建站点",
@@ -68,7 +71,9 @@
 			"title": "发布 {title}？",
 			"thing": "将公开的内容",
 			"lead": "发布后，工作区之外的人可以打开此站点。以下内容将公开：",
-			"visitorPages": "{count, plural, =0 {没有访客页面} other {# 个访客页面}}",
+			"visitorPages": {
+				"other": "{count} 个访客页面"
+			},
 			"binding": "表单绑定 {key}：访客可提交 {submit} 个字段，可读取 {read} 个字段",
 			"summaryFailed": "无法加载将公开内容的清单，仍可继续发布。",
 			"agents": "智能体不能直接修改已发布的站点，它们的修改会在草稿中等待审核。",
@@ -79,7 +84,9 @@
 				"no_home_page": "没有访客页面位于“/”，站点首页是空的。",
 				"missing_binding": "页面 {route} 使用了绑定“{key}”，但此站点没有这个绑定。",
 				"no_url": "此服务器不提供站点访问，因此没有可打开的地址。"
-			}
+			},
+			"confirmAnyway": "仍然发布「{title}」",
+			"visitorPagesNone": "没有访客页面"
 		},
 		"unpublish": {
 			"title": "取消发布 {title}？",
@@ -120,7 +127,8 @@
 			"adminOnly": "所有者和管理员可以修改部署设置。",
 			"save": "保存",
 			"saveSlug": "重命名",
-			"saved": "已保存。"
+			"saved": "已保存。",
+			"noChanges": "还没有改动。"
 		},
 		"errors": {
 			"slug_invalid": "请使用 2-40 个小写字母、数字或连字符。",
@@ -256,10 +264,18 @@
 			},
 			"summary": {
 				"none": "无访问",
-				"submit": "提交 {count} 个字段",
-				"readOwn": "读取本人记录 {count} 个字段",
-				"readAll": "读取全部记录 {count} 个字段",
-				"update": "修改 {count} 个字段"
+				"submit": {
+					"other": "提交 {count} 个字段"
+				},
+				"readOwn": {
+					"other": "读取本人记录 {count} 个字段"
+				},
+				"readAll": {
+					"other": "读取全部记录 {count} 个字段"
+				},
+				"update": {
+					"other": "修改 {count} 个字段"
+				}
 			},
 			"key": "键名",
 			"keyHelper": "1 到 40 个小写字母、数字或下划线,以字母开头。布局通过该键名引用绑定,创建后不能修改。",
@@ -304,7 +320,10 @@
 				"field_not_readable": "筛选和排序的字段必须同时是读取字段。",
 				"field_not_filterable": "该字段不能用于筛选或排序。",
 				"captcha_unsupported": "暂不提供验证码。"
-			}
+			},
+			"formChangeTitle": "更换表单？",
+			"formChangeBody": "已选的字段属于当前表单，更换表单会清空它们。",
+			"formChangeConfirm": "更换表单"
 		}
 	}
 }

@@ -2,9 +2,10 @@
 
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { t } from 'svelte-i18n';
+	import { locale, t } from 'svelte-i18n';
 	import { layoutApi } from '#lib/layout/api.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import { plural } from '#lib/ui/foundations/plural.js';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
@@ -83,7 +84,11 @@
 		<div class="body">
 			<p>{$t('sites.publish.lead')}</p>
 			<ul class="facts">
-				<li>{$t('sites.publish.visitorPages', { values: { count: summary.visitorPages } })}</li>
+				<li>
+					{summary.visitorPages === 0
+						? $t('sites.publish.visitorPagesNone')
+						: plural($t, 'sites.publish.visitorPages', summary.visitorPages, $locale)}
+				</li>
 				{#each summary.publicBindings as binding (binding.key)}
 					<li>
 						{$t('sites.publish.binding', {
@@ -115,7 +120,9 @@
 			onclick={onconfirm}
 			data-testid="confirm-publish"
 		>
-			{$t('sites.publish.confirm')}
+			{phase === 'failed'
+				? $t('sites.publish.confirmAnyway', { values: { title } })
+				: $t('sites.publish.confirm')}
 		</Button>
 	{/snippet}
 </Dialog>
