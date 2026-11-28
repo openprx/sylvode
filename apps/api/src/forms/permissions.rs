@@ -209,18 +209,6 @@ fn permission_policy_field_allows_or(policy: &Value, field_key: &str, action: &s
         .unwrap_or(default)
 }
 
-/// Whether `role` may reveal the clear value of the secret field `field_key` of a form.
-pub async fn field_reveal_allowed(
-    state: &AppState,
-    form_id: Uuid,
-    role: &str,
-    field_key: &str,
-) -> Result<bool, ApiError> {
-    Ok(permission_policy_for_role(state, form_id, role)
-        .await?
-        .is_some_and(|row| permission_policy_field_reveals(&row.policy, field_key)))
-}
-
 /// The field keys a policy grants `reveal` on.
 pub fn reveal_grants(policy: &Value) -> BTreeSet<String> {
     policy

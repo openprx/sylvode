@@ -225,6 +225,20 @@ pub async fn create_record_as(
         });
     }
 
+    // Schema saves lock this row FOR UPDATE before checking/removing stored secrets. Keep the
+    // caller's schema stable through the insert, refusing a revision that changed before the lock.
+    let locked = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT schema_version FROM project_forms WHERE id = $1 FOR SHARE",
+            vec![form.id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::not_found("form not found"))?;
+    if locked.try_get::<i32>("", "schema_version")? != form.schema_version {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
+    }
+
     if let Some(role) = actor.policy_role {
         ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
     }

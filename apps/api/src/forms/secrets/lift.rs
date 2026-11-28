@@ -5,10 +5,11 @@
 //! titles and autonumbers never get the value. What is left is a [`SecretWrites`]: per field a
 //! `Set` of a [`SecretValue`] or a `Clear`. The clear text lives in a `Zeroizing` buffer from here
 //! to the encryption in [`super::write`]. The one short-lived copy is the operand the length and
-//! pattern rules compare; it is dropped as soon as the rule has answered.
+//! pattern rules compare; it is reused across rules and wiped when validation ends.
 
 use serde_json::{Map, Value, json};
 use sv_rules::{Operand, RuleSpecKind, check_builtin};
+use zeroize::Zeroize;
 
 use super::{
     crypto::{MAX_SECRET_BYTES, SecretValue},
@@ -191,6 +192,17 @@ impl SecretWrites {
     }
 }
 
+/// Owns the validator's plaintext copy and wipes it on every exit path.
+struct SecretOperand(Operand);
+
+impl Drop for SecretOperand {
+    fn drop(&mut self) {
+        if let Operand::Str(text) = &mut self.0 {
+            text.zeroize();
+        }
+    }
+}
+
 /// The rules of one field against a value to set.
 fn check_value(field: &FieldPlan, value: &SecretValue, errors: &mut FieldErrors) {
     let (key, field_id) = (field.field.key.as_str(), field.field.field_id.as_str());
@@ -203,12 +215,12 @@ fn check_value(field: &FieldPlan, value: &SecretValue, errors: &mut FieldErrors)
         );
         return;
     }
+    let operand = SecretOperand(Operand::Str(value.expose().to_owned()));
     for step in &field.validate {
         let RuleSpecKind::Builtin(rule) = &step.spec.kind else {
             continue;
         };
-        let operand = Operand::Str(value.expose().to_owned());
-        if let Err(code) = check_builtin(rule, &operand) {
+        if let Err(code) = check_builtin(rule, &operand.0) {
             let code: std::borrow::Cow<'static, str> = match &step.spec.code {
                 Some(custom) if code != "rule_invalid" => std::borrow::Cow::Owned(custom.clone()),
                 _ => std::borrow::Cow::Borrowed(code),
