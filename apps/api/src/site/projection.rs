@@ -123,6 +123,8 @@ pub struct SiteField {
     pub(crate) mask_rule: Option<Value>,
     /// The `rules.validate` entries the client mirror can evaluate (plugin references left out).
     pub(crate) rules_client: Vec<Value>,
+    /// The field's help text (`help_text` of the schema field), served as `description`.
+    pub(crate) description: Option<String>,
 }
 
 /// The fields of a form schema in schema order, with their site facts.
@@ -165,6 +167,12 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
                     .collect()
             })
             .unwrap_or_default();
+        let description = raw
+            .and_then(|raw| raw.get("help_text"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string);
         out.push(SiteField {
             key: field.key.clone(),
             label: field.label.clone(),
@@ -188,6 +196,7 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
                     |mask| json!({"keep_first": mask.keep_first, "keep_last": mask.keep_last, "char": mask.mask_char}),
                 ),
             rules_client,
+            description,
         });
     }
     Ok(out)
@@ -556,6 +565,11 @@ pub fn field_items(keys: &[String], fields: &[SiteField]) -> Vec<Value> {
                     && let Some(object) = item.as_object_mut()
                 {
                     object.insert("options".to_string(), json!(field.options));
+                }
+                if let Some(description) = &field.description
+                    && let Some(object) = item.as_object_mut()
+                {
+                    object.insert("description".to_string(), json!(description));
                 }
                 Some(item)
             }

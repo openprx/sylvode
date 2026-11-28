@@ -1,5 +1,6 @@
-import { type BuiltinRule, checkBuiltin, type Operand, parseRule } from "../rules";
+import { type BuiltinRule, checkBuiltin, type Operand, parseRule, ruleParams } from "../rules";
 import type { SiteField } from "../site/types";
+import type { FieldVerdict } from "./messages";
 import { inputKind } from "./types";
 
 /** `YYYY-MM-DD` of a `datetime-local` or RFC 3339 value is not derived here; the server decides. */
@@ -33,11 +34,11 @@ export function isEmptyValue(value: unknown): boolean {
 
 /**
  * Client-side hints only (required and the built-in rules of `rules_client`); the C2 error report of
- * the server is the verdict. Returns an error code or null. Rules the mirror cannot evaluate here
- * (CEL, plugin) are skipped.
+ * the server is the verdict. Returns the refused rule with its parameters, or null. Rules the
+ * mirror cannot evaluate here (CEL, plugin) are skipped.
  */
-export function validateField(field: SiteField, value: unknown): string | null {
-  if (isEmptyValue(value)) return field.required ? "required" : null;
+export function validateField(field: SiteField, value: unknown): FieldVerdict | null {
+  if (isEmptyValue(value)) return field.required ? { code: "required" } : null;
   const op = operand(field, value);
   if (!op) return null;
   for (const raw of field.rules_client ?? []) {
@@ -45,7 +46,13 @@ export function validateField(field: SiteField, value: unknown): string | null {
     if (!parsed.ok || parsed.rule.spec.type !== "builtin") continue;
     const rule: BuiltinRule = parsed.rule.spec.rule;
     const verdict = checkBuiltin(rule, op);
-    if (verdict !== null) return parsed.rule.code ?? verdict;
+    if (verdict === null) continue;
+    // A multi select counts options, not characters: say "choose", not "use N characters".
+    const code =
+      op.kind === "count" && verdict.endsWith("_length")
+        ? verdict.replace("_length", "_count")
+        : verdict;
+    return { code, params: ruleParams(rule), message: parsed.rule.message };
   }
   return null;
 }

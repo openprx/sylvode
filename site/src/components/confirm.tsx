@@ -1,7 +1,6 @@
-import { Dialog } from "@kobalte/core/dialog";
 import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
-import { Button } from "./ui";
+import { Button, Modal } from "./ui";
 
 interface Pending {
   message: string;
@@ -26,23 +25,19 @@ function settle(ok: boolean): void {
 /** Mount once near the app root. */
 export function ConfirmHost(props: { confirmLabel: string; cancelLabel: string }): JSX.Element {
   return (
-    <Dialog open={pending() !== null} onOpenChange={(open) => !open && settle(false)}>
-      <Dialog.Portal>
-        <Dialog.Overlay class="fixed inset-0 z-40 bg-scrim" />
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <Dialog.Content class="w-full max-w-sm bg-overlay border border-overlay-border rounded-dialog shadow-modal p-6 flex flex-col gap-4">
-            <Dialog.Title class="text-subheading font-semibold m-0">
-              {pending()?.message}
-            </Dialog.Title>
-            <div class="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => settle(false)}>
-                {props.cancelLabel}
-              </Button>
-              <Button onClick={() => settle(true)}>{props.confirmLabel}</Button>
-            </div>
-          </Dialog.Content>
-        </div>
-      </Dialog.Portal>
-    </Dialog>
+    <Modal
+      size="sm"
+      open={pending() !== null}
+      onOpenChange={(open) => !open && settle(false)}
+      title={pending()?.message ?? ""}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => settle(false)}>
+            {props.cancelLabel}
+          </Button>
+          <Button onClick={() => settle(true)}>{props.confirmLabel}</Button>
+        </>
+      }
+    />
   );
 }

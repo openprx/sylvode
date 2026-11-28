@@ -52,6 +52,8 @@ export interface SiteField {
   type: string;
   required?: boolean;
   options?: string[];
+  /** Help text of the field (optional, additive to C3); shown with the input. */
+  description?: string | I18nText;
   /** Client-side rule definitions (C2 mirror); optional hints, the server decides. */
   rules_client?: unknown[];
 }
@@ -103,5 +105,7 @@ export interface FieldIssue {
   field?: string;
   path?: string;
   code: string;
+  /** Schema constants of the failed rule (`{bound}` for min/max/length rules). */
+  params?: Record<string, unknown>;
   message?: string;
 }

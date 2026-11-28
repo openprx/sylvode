@@ -12,6 +12,9 @@ export interface FieldProps extends ComponentProps<typeof TextField> {
   errorMessage?: string;
   placeholder?: string;
   type?: string;
+  autocomplete?: string;
+  inputmode?: "text" | "email" | "tel" | "numeric" | "decimal" | "url";
+  step?: string;
 }
 
 function Field(props: FieldProps & { multiline: boolean }): JSX.Element {
@@ -22,6 +25,9 @@ function Field(props: FieldProps & { multiline: boolean }): JSX.Element {
     "errorMessage",
     "placeholder",
     "type",
+    "autocomplete",
+    "inputmode",
+    "step",
     "multiline",
     "class",
   );
@@ -32,7 +38,12 @@ function Field(props: FieldProps & { multiline: boolean }): JSX.Element {
       {...rest}
     >
       <Show when={props.label}>
-        <TextField.Label class="text-secondary font-medium">{props.label}</TextField.Label>
+        <TextField.Label class="text-secondary font-medium">
+          {props.label}
+          <Show when={props.required}>
+            <span aria-hidden="true"> *</span>
+          </Show>
+        </TextField.Label>
       </Show>
       <Show
         when={props.multiline}
@@ -40,6 +51,9 @@ function Field(props: FieldProps & { multiline: boolean }): JSX.Element {
           <TextField.Input
             type={props.type}
             placeholder={props.placeholder}
+            autocomplete={props.autocomplete}
+            inputmode={props.inputmode}
+            step={props.step}
             class={cn(control, "h-9")}
           />
         }
