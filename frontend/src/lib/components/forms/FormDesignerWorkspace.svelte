@@ -42,6 +42,8 @@
 		lockedFieldKeys?: string[];
 		usageLoading?: boolean;
 		saving?: boolean;
+		/** The field drafts differ from the saved schema. */
+		dirty?: boolean;
 		/** Issues of the last refused schema save, by field key (`''` for the schema). */
 		schemaIssues?: Record<string, FormSchemaIssue[]>;
 		checkContext: () => CheckContext;
@@ -55,6 +57,7 @@
 		onRemoveField?: (index: number) => void;
 		onMoveField?: (index: number, direction: -1 | 1) => void;
 		onSave?: () => void;
+		onDiscard?: () => void;
 	}
 
 	let {
@@ -68,6 +71,7 @@
 		lockedFieldKeys = [],
 		usageLoading = false,
 		saving = false,
+		dirty = false,
 		schemaIssues = {},
 		checkContext,
 		onCheckOnServer,
@@ -77,7 +81,8 @@
 		onDuplicateField,
 		onRemoveField,
 		onMoveField,
-		onSave
+		onSave,
+		onDiscard
 	}: Props = $props();
 
 	const selectedField = $derived(fieldDrafts[selectedIndex] ?? fieldDrafts[0] ?? null);
@@ -95,6 +100,13 @@
 	);
 	const selectedFieldLocked = $derived(
 		Boolean(selectedField?.key && lockedFieldKeySet.has(selectedField.key))
+	);
+	const removeDisabledReason = $derived(
+		fieldDrafts.length === 1
+			? $t('forms.removeDisabledLast')
+			: selectedBlockingDependencyCount > 0
+				? $t('forms.deleteBlockedByDependencies')
+				: null
 	);
 	let mobilePanel = $state<'library' | 'inspector' | null>(null);
 	// Below `md` the library and inspector are drawers over the page: they behave as modal
@@ -295,10 +307,28 @@
 					})}
 				</p>
 			</div>
-			<Button variant="primary" size="sm" loading={saving} onclick={onSave}>
-				<Save class="mr-2 h-4 w-4" aria-hidden="true" />
-				{$t('forms.saveDesign')}
-			</Button>
+			<div class="flex flex-wrap items-center gap-2">
+				<span
+					class="text-xs {dirty ? 'text-warning' : 'text-fg-muted'}"
+					role="status"
+					data-designer-save-state={saving ? 'saving' : dirty ? 'unsaved' : 'saved'}
+				>
+					{saving
+						? $t('forms.designState.saving')
+						: dirty
+							? $t('forms.designState.unsaved')
+							: $t('forms.designState.saved')}
+				</span>
+				{#if dirty && !saving}
+					<Button variant="secondary" size="sm" onclick={onDiscard} data-designer-discard>
+						{$t('forms.designState.discard')}
+					</Button>
+				{/if}
+				<Button variant="primary" size="sm" loading={saving} onclick={onSave}>
+					<Save class="mr-2 h-4 w-4" aria-hidden="true" />
+					{$t('forms.saveDesign')}
+				</Button>
+			</div>
 		</div>
 		{#if (schemaIssues['']?.length ?? 0) > 0}
 			<ul
@@ -1181,7 +1211,7 @@
 						</span>
 					</summary>
 					<div class="border-t border-line p-3">
-						{#key selectedField.key}
+						{#key selectedField.field_id ?? selectedIndex}
 							<FieldRulesEditor
 								field={selectedField}
 								fields={fieldDrafts}
@@ -1268,7 +1298,8 @@
 					<Button
 						size="md"
 						variant="danger-quiet"
-						disabled={fieldDrafts.length === 1 || selectedBlockingDependencyCount > 0}
+						disabled={removeDisabledReason !== null}
+						disabledReason={removeDisabledReason ?? undefined}
 						onclick={() => onRemoveField?.(selectedIndex)}
 					>
 						<Trash2 class="mr-2 h-4 w-4" aria-hidden="true" />

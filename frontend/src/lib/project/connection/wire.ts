@@ -237,6 +237,8 @@ function component(value: unknown): { state: ComponentState; version: string | n
 	return state === null ? null : { state, version: str(value.version) };
 }
 
+/** Most tmux member sessions one status keeps; the rest are dropped. */
+const TMUX_MEMBER_LIMIT = 8;
 const SESSION_STATES = ['running', 'absent', 'cli_not_running', 'ambiguous', 'dialog'] as const;
 const SESSION_ORIGINS = ['runner', 'operator'] as const;
 const SESSION_HOOKS = ['seen', 'none'] as const;
@@ -291,7 +293,7 @@ export function parseStatus(value: unknown): Status | null {
 		tmux_session: sessionRow(value.tmux_session),
 		tmux_members: Array.isArray(value.tmux_members)
 			? value.tmux_members
-					.slice(0, 8)
+					.slice(0, TMUX_MEMBER_LIMIT)
 					.map(sessionRow)
 					.filter((row): row is SessionRow => row !== null)
 			: [],

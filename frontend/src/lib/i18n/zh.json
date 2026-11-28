@@ -2260,6 +2260,22 @@
 		"indexedUsage": "索引",
 		"dependencyUsage": "依赖",
 		"blockingDependencies": "阻断",
+		"removeDisabledLast": "表单至少需要保留一个字段。",
+		"fieldRemoved": "已从草稿中移除字段“{label}”",
+		"fieldRestoreFailed": "无法恢复字段“{label}”：其键已被占用。",
+		"removeFieldConfirm": {
+			"title": "移除字段“{label}”？",
+			"body": "保存设计时，该字段已有的 {count} 个存储值将被删除。在此之前可撤销移除。",
+			"confirm": "移除字段“{label}”"
+		},
+		"designState": {
+			"saved": "所有更改已保存",
+			"unsaved": "有未保存的更改",
+			"saving": "正在保存...",
+			"discard": "放弃更改"
+		},
+		"discardDesignBody": "字段列表将恢复为已保存的设计，未保存的修改无法找回。",
+		"leaveDesignBody": "离开此页面后，这个表单设计中未保存的字段修改将丢失。",
 		"deleteBlockedByDependencies": "该字段存在阻断依赖，暂不能删除。",
 		"schemaChangeConfirmTitle": "Schema 变更需要确认",
 		"schemaChangeConfirmDescription": "这些变更可能影响已存记录、列表视图、公式、关联、MCP 载荷和 Webhook 事件。",
