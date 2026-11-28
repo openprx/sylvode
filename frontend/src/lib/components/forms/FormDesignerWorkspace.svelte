@@ -16,6 +16,9 @@
 	import { locale, t } from 'svelte-i18n';
 	import { onMount } from 'svelte';
 	import Button from '#lib/ui/button/Button.svelte';
+	import Select from '#lib/ui/select/Select.svelte';
+	import TextField from '#lib/ui/text-field/TextField.svelte';
+	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import { focusTrap } from '#lib/ui/foundations/focus-trap.js';
 	import type {
 		FormFieldDependency,
@@ -194,6 +197,39 @@
 			types: ['formula', 'ai_summary'] as FormFieldType[]
 		}
 	]);
+
+	const fieldTypeSelectOptions = $derived(
+		fieldTypeOptions.map((type) => ({ value: type, label: $t(`forms.fieldTypes.${type}`) }))
+	);
+	// Schema issues of the selected field that belong to one control are shown under it; the rest
+	// stay in the validation section.
+	const controlPaths = ['/label', '/key', '/type', '/amount/scale'];
+	const selectedIssues = $derived(selectedField ? (schemaIssues[selectedField.key] ?? []) : []);
+	const otherIssues = $derived(
+		selectedIssues.filter((issue) => !controlPaths.includes(issue.path))
+	);
+	function issueText(path: string): string | undefined {
+		const issue = selectedIssues.find((item) => item.path === path);
+		return issue ? errorMessage(undefined, issue, $t, lang) : undefined;
+	}
+	const defaultModeOptions = $derived<{ value: DefaultMode; label: string }[]>([
+		{ value: 'value', label: $t('lowcode.forms.designer.defaultFixed') },
+		{ value: 'cel', label: $t('lowcode.forms.designer.defaultCel') }
+	]);
+	const formulaOpOptions = [
+		'add',
+		'sum',
+		'subtract',
+		'multiply',
+		'divide',
+		'min',
+		'max',
+		'count',
+		'child_sum',
+		'child_count',
+		'child_min',
+		'child_max'
+	].map((op) => ({ value: op, label: op }));
 
 	function updateSelected(patch: Partial<FieldDraft>) {
 		if (!selectedField) return;
@@ -480,48 +516,26 @@
 						{/if}
 					</div>
 				{/if}
-				<label class="space-y-1">
-					<span class="text-xs font-medium text-fg-muted">{$t('forms.fieldLabel')}</span>
-					<input
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-						value={selectedField.label}
-						oninput={(event) =>
-							updateSelected({
-								label:
-									event.currentTarget instanceof HTMLInputElement ? event.currentTarget.value : ''
-							})}
-					/>
-				</label>
-				<label class="space-y-1">
-					<span class="text-xs font-medium text-fg-muted">{$t('forms.fieldKey')}</span>
-					<input
-						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-						value={selectedField.key}
-						oninput={(event) =>
-							updateSelected({
-								key:
-									event.currentTarget instanceof HTMLInputElement ? event.currentTarget.value : ''
-							})}
-					/>
-				</label>
-				<label class="space-y-1">
-					<span class="text-xs font-medium text-fg-muted">{$t('forms.fieldType')}</span>
-					<select
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-						value={selectedField.type}
-						onchange={(event) =>
-							updateSelected({
-								type:
-									event.currentTarget instanceof HTMLSelectElement
-										? (event.currentTarget.value as FormFieldType)
-										: 'text'
-							})}
-					>
-						{#each fieldTypeOptions as type, idx (idx)}
-							<option value={type}>{$t(`forms.fieldTypes.${type}`)}</option>
-						{/each}
-					</select>
-				</label>
+				<TextField
+					label={$t('forms.fieldLabel')}
+					error={issueText('/label')}
+					value={selectedField.label}
+					oninput={(event) => updateSelected({ label: event.currentTarget.value })}
+				/>
+				<TextField
+					label={$t('forms.fieldKey')}
+					error={issueText('/key')}
+					style="font-family: var(--font-mono)"
+					value={selectedField.key}
+					oninput={(event) => updateSelected({ key: event.currentTarget.value })}
+				/>
+				<Select
+					label={$t('forms.fieldType')}
+					error={issueText('/type')}
+					options={fieldTypeSelectOptions}
+					value={selectedField.type}
+					onchange={(next) => next !== null && updateSelected({ type: next as FormFieldType })}
+				/>
 				<label class="flex items-center gap-2 text-sm text-fg">
 					<input
 						type="checkbox"
@@ -538,130 +552,78 @@
 					{$t('forms.required')}
 				</label>
 				{#if selectedField.type === 'single_select' || selectedField.type === 'multi_select'}
-					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.optionList')}</span>
-						<textarea
-							class="min-h-28 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-							value={selectedField.optionsText}
-							oninput={(event) =>
-								updateSelected({
-									optionsText:
-										event.currentTarget instanceof HTMLTextAreaElement
-											? event.currentTarget.value
-											: ''
-								})}></textarea>
-					</label>
-					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.optionColors')}</span>
-						<textarea
-							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
-							value={selectedField.optionColorsText}
-							placeholder={$t('forms.optionColorsPlaceholder')}
-							oninput={(event) =>
-								updateSelected({
-									optionColorsText:
-										event.currentTarget instanceof HTMLTextAreaElement
-											? event.currentTarget.value
-											: ''
-								})}
-							data-option-colors-input={selectedField.key}></textarea>
-					</label>
-					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.optionDisabled')}</span>
-						<textarea
-							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
-							value={selectedField.optionDisabledText}
-							placeholder={$t('forms.optionDisabledPlaceholder')}
-							oninput={(event) =>
-								updateSelected({
-									optionDisabledText:
-										event.currentTarget instanceof HTMLTextAreaElement
-											? event.currentTarget.value
-											: ''
-								})}
-							data-option-disabled-input={selectedField.key}></textarea>
-					</label>
-					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.optionArchived')}</span>
-						<textarea
-							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
-							value={selectedField.optionArchivedText}
-							placeholder={$t('forms.optionArchivedPlaceholder')}
-							oninput={(event) =>
-								updateSelected({
-									optionArchivedText:
-										event.currentTarget instanceof HTMLTextAreaElement
-											? event.currentTarget.value
-											: ''
-								})}
-							data-option-archived-input={selectedField.key}
-							data-option-archived-state={selectedField.optionArchivedText}></textarea>
-					</label>
-					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.optionDescriptions')}</span>
-						<textarea
-							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
-							value={selectedField.optionDescriptionsText}
-							placeholder={$t('forms.optionDescriptionsPlaceholder')}
-							oninput={(event) =>
-								updateSelected({
-									optionDescriptionsText:
-										event.currentTarget instanceof HTMLTextAreaElement
-											? event.currentTarget.value
-											: ''
-								})}
-							data-option-descriptions-input={selectedField.key}></textarea>
-					</label>
-					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.optionGroups')}</span>
-						<textarea
-							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
-							value={selectedField.optionGroupsText}
-							placeholder={$t('forms.optionGroupsPlaceholder')}
-							oninput={(event) =>
-								updateSelected({
-									optionGroupsText:
-										event.currentTarget instanceof HTMLTextAreaElement
-											? event.currentTarget.value
-											: ''
-								})}
-							data-option-groups-input={selectedField.key}></textarea>
-					</label>
+					<Textarea
+						label={$t('forms.optionList')}
+						rows={5}
+						value={selectedField.optionsText}
+						oninput={(event) => updateSelected({ optionsText: event.currentTarget.value })}
+					/>
+					<Textarea
+						label={$t('forms.optionColors')}
+						rows={4}
+						style="font-family: var(--font-mono)"
+						value={selectedField.optionColorsText}
+						placeholder={$t('forms.optionColorsPlaceholder')}
+						oninput={(event) => updateSelected({ optionColorsText: event.currentTarget.value })}
+						data-option-colors-input={selectedField.key}
+					/>
+					<Textarea
+						label={$t('forms.optionDisabled')}
+						rows={4}
+						style="font-family: var(--font-mono)"
+						value={selectedField.optionDisabledText}
+						placeholder={$t('forms.optionDisabledPlaceholder')}
+						oninput={(event) => updateSelected({ optionDisabledText: event.currentTarget.value })}
+						data-option-disabled-input={selectedField.key}
+					/>
+					<Textarea
+						label={$t('forms.optionArchived')}
+						rows={4}
+						style="font-family: var(--font-mono)"
+						value={selectedField.optionArchivedText}
+						placeholder={$t('forms.optionArchivedPlaceholder')}
+						oninput={(event) => updateSelected({ optionArchivedText: event.currentTarget.value })}
+						data-option-archived-input={selectedField.key}
+						data-option-archived-state={selectedField.optionArchivedText}
+					/>
+					<Textarea
+						label={$t('forms.optionDescriptions')}
+						rows={4}
+						style="font-family: var(--font-mono)"
+						value={selectedField.optionDescriptionsText}
+						placeholder={$t('forms.optionDescriptionsPlaceholder')}
+						oninput={(event) =>
+							updateSelected({ optionDescriptionsText: event.currentTarget.value })}
+						data-option-descriptions-input={selectedField.key}
+					/>
+					<Textarea
+						label={$t('forms.optionGroups')}
+						rows={4}
+						style="font-family: var(--font-mono)"
+						value={selectedField.optionGroupsText}
+						placeholder={$t('forms.optionGroupsPlaceholder')}
+						oninput={(event) => updateSelected({ optionGroupsText: event.currentTarget.value })}
+						data-option-groups-input={selectedField.key}
+					/>
 				{/if}
 				{#if selectedField.type === 'amount'}
 					<div class="grid grid-cols-2 gap-3">
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.currency')}</span>
-							<input
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm uppercase text-fg"
-								maxlength="3"
-								value={selectedField.currency}
-								oninput={(event) =>
-									updateSelected({
-										currency:
-											event.currentTarget instanceof HTMLInputElement
-												? event.currentTarget.value
-												: 'CNY'
-									})}
-							/>
-						</label>
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.scale')}</span>
-							<input
-								type="number"
-								min="0"
-								max="8"
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-								value={selectedField.scale}
-								oninput={(event) =>
-									updateSelected({
-										scale:
-											event.currentTarget instanceof HTMLInputElement
-												? event.currentTarget.value
-												: '2'
-									})}
-							/>
-						</label>
+						<TextField
+							label={$t('forms.currency')}
+							style="text-transform: uppercase"
+							maxlength={3}
+							value={selectedField.currency}
+							oninput={(event) => updateSelected({ currency: event.currentTarget.value })}
+						/>
+						<TextField
+							label={$t('forms.scale')}
+							type="number"
+							min="0"
+							max="8"
+							error={issueText('/amount/scale')}
+							value={selectedField.scale}
+							oninput={(event) => updateSelected({ scale: event.currentTarget.value })}
+						/>
 					</div>
 				{/if}
 				{#if ['formula', 'amount', 'number', 'integer'].includes(selectedField.type)}
@@ -669,97 +631,47 @@
 						<p class="text-xs font-semibold uppercase text-fg-muted">
 							{$t('forms.formulaConfig')}
 						</p>
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.formulaOp')}</span>
-							<select
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-								value={selectedField.formulaOp}
-								onchange={(event) =>
-									updateSelected({
-										formulaOp:
-											event.currentTarget instanceof HTMLSelectElement
-												? event.currentTarget.value
-												: 'add'
-									})}
-							>
-								<option value="add">add</option>
-								<option value="sum">sum</option>
-								<option value="subtract">subtract</option>
-								<option value="multiply">multiply</option>
-								<option value="divide">divide</option>
-								<option value="min">min</option>
-								<option value="max">max</option>
-								<option value="count">count</option>
-								<option value="child_sum">child_sum</option>
-								<option value="child_count">child_count</option>
-								<option value="child_min">child_min</option>
-								<option value="child_max">child_max</option>
-							</select>
-						</label>
+						<Select
+							label={$t('forms.formulaOp')}
+							options={formulaOpOptions}
+							value={selectedField.formulaOp}
+							onchange={(next) => next !== null && updateSelected({ formulaOp: next })}
+						/>
 						{#if selectedField.formulaOp.startsWith('child_')}
 							<div class="grid grid-cols-2 gap-3">
-								<label class="space-y-1">
-									<span class="text-xs font-medium text-fg-muted">{$t('forms.relationKey')}</span>
-									<input
-										class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-										value={selectedField.formulaRelationKey}
-										oninput={(event) =>
-											updateSelected({
-												formulaRelationKey:
-													event.currentTarget instanceof HTMLInputElement
-														? event.currentTarget.value
-														: ''
-											})}
-									/>
-								</label>
-								<label class="space-y-1">
-									<span class="text-xs font-medium text-fg-muted">{$t('forms.childField')}</span>
-									<input
-										class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-										value={selectedField.formulaChildField}
-										oninput={(event) =>
-											updateSelected({
-												formulaChildField:
-													event.currentTarget instanceof HTMLInputElement
-														? event.currentTarget.value
-														: ''
-											})}
-									/>
-								</label>
+								<TextField
+									label={$t('forms.relationKey')}
+									style="font-family: var(--font-mono)"
+									value={selectedField.formulaRelationKey}
+									oninput={(event) =>
+										updateSelected({ formulaRelationKey: event.currentTarget.value })}
+								/>
+								<TextField
+									label={$t('forms.childField')}
+									style="font-family: var(--font-mono)"
+									value={selectedField.formulaChildField}
+									oninput={(event) =>
+										updateSelected({ formulaChildField: event.currentTarget.value })}
+								/>
 							</div>
 						{:else}
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.formulaArgs')}</span>
-								<textarea
-									class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-									value={selectedField.formulaArgsText}
-									oninput={(event) =>
-										updateSelected({
-											formulaArgsText:
-												event.currentTarget instanceof HTMLTextAreaElement
-													? event.currentTarget.value
-													: ''
-										})}></textarea>
-							</label>
+							<Textarea
+								label={$t('forms.formulaArgs')}
+								rows={4}
+								style="font-family: var(--font-mono)"
+								value={selectedField.formulaArgsText}
+								oninput={(event) => updateSelected({ formulaArgsText: event.currentTarget.value })}
+							/>
 						{/if}
 						{#if selectedField.type === 'formula'}
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.scale')}</span>
-								<input
-									type="number"
-									min="0"
-									max="8"
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.formulaScale}
-									oninput={(event) =>
-										updateSelected({
-											formulaScale:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: '2'
-										})}
-								/>
-							</label>
+							<TextField
+								label={$t('forms.scale')}
+								type="number"
+								min="0"
+								max="8"
+								value={selectedField.formulaScale}
+								oninput={(event) => updateSelected({ formulaScale: event.currentTarget.value })}
+							/>
 						{/if}
 					</div>
 				{/if}
@@ -769,71 +681,40 @@
 							{$t('forms.relationConfig')}
 						</p>
 						<div class="grid grid-cols-2 gap-3">
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.targetForm')}</span>
-								<input
-									class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-									value={selectedField.relationFormKey}
-									oninput={(event) =>
-										updateSelected({
-											relationFormKey:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
-								/>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.relationType')}</span>
-								<select
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.type === 'child_table'
-										? 'parent_child'
-										: selectedField.relationType}
-									disabled={selectedField.type === 'child_table'}
-									onchange={(event) =>
-										updateSelected({
-											relationType:
-												event.currentTarget instanceof HTMLSelectElement
-													? event.currentTarget.value
-													: 'relation'
-										})}
-								>
-									<option value="relation">relation</option>
-									<option value="parent_child">parent_child</option>
-									<option value="external_relation">external_relation</option>
-								</select>
-							</label>
+							<TextField
+								label={$t('forms.targetForm')}
+								style="font-family: var(--font-mono)"
+								value={selectedField.relationFormKey}
+								oninput={(event) => updateSelected({ relationFormKey: event.currentTarget.value })}
+							/>
+							<Select
+								label={$t('forms.relationType')}
+								options={[
+									{ value: 'relation', label: 'relation' },
+									{ value: 'parent_child', label: 'parent_child' },
+									{ value: 'external_relation', label: 'external_relation' }
+								]}
+								value={selectedField.type === 'child_table'
+									? 'parent_child'
+									: selectedField.relationType}
+								disabled={selectedField.type === 'child_table'}
+								onchange={(next) => next !== null && updateSelected({ relationType: next })}
+							/>
 						</div>
 						<div class="grid grid-cols-2 gap-3">
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.relationKey')}</span>
-								<input
-									class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-									value={selectedField.relationKey}
-									oninput={(event) =>
-										updateSelected({
-											relationKey:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
-								/>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.displayField')}</span>
-								<input
-									class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-									value={selectedField.relationDisplayField}
-									oninput={(event) =>
-										updateSelected({
-											relationDisplayField:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
-								/>
-							</label>
+							<TextField
+								label={$t('forms.relationKey')}
+								style="font-family: var(--font-mono)"
+								value={selectedField.relationKey}
+								oninput={(event) => updateSelected({ relationKey: event.currentTarget.value })}
+							/>
+							<TextField
+								label={$t('forms.displayField')}
+								style="font-family: var(--font-mono)"
+								value={selectedField.relationDisplayField}
+								oninput={(event) =>
+									updateSelected({ relationDisplayField: event.currentTarget.value })}
+							/>
 						</div>
 					</div>
 				{/if}
@@ -842,35 +723,22 @@
 						<p class="text-xs font-semibold uppercase text-fg-muted">
 							{$t('forms.attachmentConfig')}
 						</p>
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.acceptedTypes')}</span>
-							<textarea
-								class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-								value={selectedField.attachmentAcceptText}
-								oninput={(event) =>
-									updateSelected({
-										attachmentAcceptText:
-											event.currentTarget instanceof HTMLTextAreaElement
-												? event.currentTarget.value
-												: ''
-									})}></textarea>
-						</label>
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.maxSizeMb')}</span>
-							<input
-								type="number"
-								min="1"
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-								value={selectedField.attachmentMaxSizeMb}
-								oninput={(event) =>
-									updateSelected({
-										attachmentMaxSizeMb:
-											event.currentTarget instanceof HTMLInputElement
-												? event.currentTarget.value
-												: ''
-									})}
-							/>
-						</label>
+						<Textarea
+							label={$t('forms.acceptedTypes')}
+							rows={3}
+							style="font-family: var(--font-mono)"
+							value={selectedField.attachmentAcceptText}
+							oninput={(event) =>
+								updateSelected({ attachmentAcceptText: event.currentTarget.value })}
+						/>
+						<TextField
+							label={$t('forms.maxSizeMb')}
+							type="number"
+							min="1"
+							value={selectedField.attachmentMaxSizeMb}
+							oninput={(event) =>
+								updateSelected({ attachmentMaxSizeMb: event.currentTarget.value })}
+						/>
 						<div class="grid grid-cols-2 gap-2">
 							<label class="flex items-center gap-2 text-sm text-fg">
 								<input
@@ -904,114 +772,69 @@
 							</label>
 						</div>
 						<div class="grid gap-2 md:grid-cols-3">
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.thumbnailFormat')}</span>
-								<select
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.attachmentThumbnailFormat}
-									data-attachment-thumbnail-format={selectedField.key}
-									onchange={(event) =>
-										updateSelected({
-											attachmentThumbnailFormat:
-												event.currentTarget instanceof HTMLSelectElement
-													? event.currentTarget.value
-													: 'png'
-										})}
-								>
-									<option value="png">PNG</option>
-									<option value="jpeg">JPEG</option>
-									<option value="webp">WebP</option>
-								</select>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.previewFormat')}</span>
-								<select
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.attachmentPreviewFormat}
-									data-attachment-preview-format={selectedField.key}
-									onchange={(event) =>
-										updateSelected({
-											attachmentPreviewFormat:
-												event.currentTarget instanceof HTMLSelectElement
-													? event.currentTarget.value
-													: 'png'
-										})}
-								>
-									<option value="png">PNG</option>
-									<option value="jpeg">JPEG</option>
-									<option value="webp">WebP</option>
-								</select>
-							</label>
-							<label class="space-y-1 md:col-span-3">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.variantPolicies')}</span>
-								<textarea
-									class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
+							<Select
+								label={$t('forms.thumbnailFormat')}
+								options={[
+									{ value: 'png', label: 'PNG' },
+									{ value: 'jpeg', label: 'JPEG' },
+									{ value: 'webp', label: 'WebP' }
+								]}
+								value={selectedField.attachmentThumbnailFormat}
+								onchange={(next) =>
+									next !== null && updateSelected({ attachmentThumbnailFormat: next })}
+							/>
+							<Select
+								label={$t('forms.previewFormat')}
+								options={[
+									{ value: 'png', label: 'PNG' },
+									{ value: 'jpeg', label: 'JPEG' },
+									{ value: 'webp', label: 'WebP' }
+								]}
+								value={selectedField.attachmentPreviewFormat}
+								onchange={(next) =>
+									next !== null && updateSelected({ attachmentPreviewFormat: next })}
+							/>
+							<div class="md:col-span-3">
+								<Textarea
+									label={$t('forms.variantPolicies')}
+									rows={3}
+									style="font-family: var(--font-mono)"
 									value={selectedField.attachmentVariantsText}
 									placeholder={$t('forms.variantPolicyPlaceholder')}
 									data-attachment-variants={selectedField.key}
 									oninput={(event) =>
-										updateSelected({
-											attachmentVariantsText:
-												event.currentTarget instanceof HTMLTextAreaElement
-													? event.currentTarget.value
-													: ''
-										})}></textarea>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.storagePolicy')}</span>
-								<select
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.attachmentStoragePolicy}
-									data-attachment-storage-policy={selectedField.key}
-									onchange={(event) =>
-										updateSelected({
-											attachmentStoragePolicy:
-												event.currentTarget instanceof HTMLSelectElement
-													? event.currentTarget.value
-													: 'local'
-										})}
-								>
-									<option value="local">{$t('forms.storagePolicyLocal')}</option>
-									<option value="private">{$t('forms.storagePolicyPrivate')}</option>
-									<option value="external">{$t('forms.storagePolicyExternal')}</option>
-								</select>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.retentionDays')}</span>
-								<input
-									type="number"
-									min="1"
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.attachmentRetentionDays}
-									data-attachment-retention-days={selectedField.key}
-									oninput={(event) =>
-										updateSelected({
-											attachmentRetentionDays:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
+										updateSelected({ attachmentVariantsText: event.currentTarget.value })}
 								/>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted"
-									>{$t('forms.signedUrlTtlMinutes')}</span
-								>
-								<input
-									type="number"
-									min="1"
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-									value={selectedField.attachmentSignedUrlTtlMinutes}
-									data-attachment-signed-url-ttl={selectedField.key}
-									oninput={(event) =>
-										updateSelected({
-											attachmentSignedUrlTtlMinutes:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
-								/>
-							</label>
+							</div>
+							<Select
+								label={$t('forms.storagePolicy')}
+								options={[
+									{ value: 'local', label: $t('forms.storagePolicyLocal') },
+									{ value: 'private', label: $t('forms.storagePolicyPrivate') },
+									{ value: 'external', label: $t('forms.storagePolicyExternal') }
+								]}
+								value={selectedField.attachmentStoragePolicy}
+								onchange={(next) =>
+									next !== null && updateSelected({ attachmentStoragePolicy: next })}
+							/>
+							<TextField
+								label={$t('forms.retentionDays')}
+								type="number"
+								min="1"
+								value={selectedField.attachmentRetentionDays}
+								data-attachment-retention-days={selectedField.key}
+								oninput={(event) =>
+									updateSelected({ attachmentRetentionDays: event.currentTarget.value })}
+							/>
+							<TextField
+								label={$t('forms.signedUrlTtlMinutes')}
+								type="number"
+								min="1"
+								value={selectedField.attachmentSignedUrlTtlMinutes}
+								data-attachment-signed-url-ttl={selectedField.key}
+								oninput={(event) =>
+									updateSelected({ attachmentSignedUrlTtlMinutes: event.currentTarget.value })}
+							/>
 						</div>
 					</div>
 				{/if}
@@ -1028,86 +851,45 @@
 						</span>
 					</summary>
 					<div class="space-y-3 border-t border-line p-3">
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.placeholder')}</span>
-							<input
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-								value={selectedField.placeholder}
-								oninput={(event) =>
-									updateSelected({
-										placeholder:
-											event.currentTarget instanceof HTMLInputElement
-												? event.currentTarget.value
-												: ''
-									})}
+						<TextField
+							label={$t('forms.placeholder')}
+							value={selectedField.placeholder}
+							oninput={(event) => updateSelected({ placeholder: event.currentTarget.value })}
+						/>
+						<Textarea
+							label={$t('forms.helpText')}
+							rows={3}
+							value={selectedField.helpText}
+							oninput={(event) => updateSelected({ helpText: event.currentTarget.value })}
+						/>
+						<div class="space-y-3" data-field-default={selectedField.key}>
+							<Select
+								label={$t('lowcode.forms.designer.defaultMode')}
+								options={defaultModeOptions}
+								value={selectedField.defaultMode}
+								onchange={(next) => next !== null && updateSelected({ defaultMode: next })}
 							/>
-						</label>
-						<label class="space-y-1">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.helpText')}</span>
-							<textarea
-								class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
-								value={selectedField.helpText}
-								oninput={(event) =>
-									updateSelected({
-										helpText:
-											event.currentTarget instanceof HTMLTextAreaElement
-												? event.currentTarget.value
-												: ''
-									})}></textarea>
-						</label>
-						<div class="space-y-1" data-field-default={selectedField.key}>
-							<span class="flex items-center justify-between gap-2">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.defaultValue')}</span>
-								<select
-									class="rounded-control border border-input bg-field px-2 py-1 text-xs text-fg"
-									value={selectedField.defaultMode}
-									aria-label={$t('lowcode.forms.designer.defaultMode')}
-									onchange={(event) =>
-										updateSelected({
-											defaultMode: (event.currentTarget instanceof HTMLSelectElement
-												? event.currentTarget.value
-												: 'value') as DefaultMode
-										})}
-									data-field-default-mode
-								>
-									<option value="value">{$t('lowcode.forms.designer.defaultFixed')}</option>
-									<option value="cel">{$t('lowcode.forms.designer.defaultCel')}</option>
-								</select>
-							</span>
 							{#if selectedField.defaultMode === 'cel'}
-								<input
-									class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
+								<TextField
+									label={$t('lowcode.forms.designer.defaultCel')}
+									style="font-family: var(--font-mono)"
 									value={selectedField.defaultCel}
 									placeholder="now"
-									aria-label={$t('lowcode.forms.designer.defaultCel')}
-									oninput={(event) =>
-										updateSelected({
-											defaultCel:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
+									helper={defaultCelProblem
+										? undefined
+										: $t('lowcode.forms.designer.defaultCelHint')}
+									error={defaultCelProblem
+										? errorMessage(undefined, { code: defaultCelProblem }, $t, lang)
+										: undefined}
+									oninput={(event) => updateSelected({ defaultCel: event.currentTarget.value })}
 									data-field-default-cel
+									data-field-default-problem={defaultCelProblem ?? undefined}
 								/>
-								{#if defaultCelProblem}
-									<p class="text-xs text-danger" data-field-default-problem={defaultCelProblem}>
-										{errorMessage(undefined, { code: defaultCelProblem }, $t, lang)}
-									</p>
-								{:else}
-									<p class="text-xs text-fg-muted">{$t('lowcode.forms.designer.defaultCelHint')}</p>
-								{/if}
 							{:else}
-								<input
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								<TextField
+									label={$t('forms.defaultValue')}
 									value={selectedField.defaultValue}
-									aria-label={$t('forms.defaultValue')}
-									oninput={(event) =>
-										updateSelected({
-											defaultValue:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.value
-													: ''
-										})}
+									oninput={(event) => updateSelected({ defaultValue: event.currentTarget.value })}
 								/>
 							{/if}
 						</div>
@@ -1159,48 +941,33 @@
 							</label>
 						</div>
 						<div class="grid gap-3 md:grid-cols-2">
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">
-									{$t('forms.conditionalHiddenWhen')}
-								</span>
-								<textarea
-									class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-									value={selectedField.conditionalHiddenWhenText}
-									placeholder={$t('forms.conditionalRulePlaceholder')}
-									oninput={(event) =>
-										updateSelected({
-											conditionalHiddenWhenText:
-												event.currentTarget instanceof HTMLTextAreaElement
-													? event.currentTarget.value
-													: ''
-										})}
-									data-conditional-hidden-input={selectedField.key}></textarea>
-							</label>
-							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">
-									{$t('forms.conditionalReadOnlyWhen')}
-								</span>
-								<textarea
-									class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
-									value={selectedField.conditionalReadOnlyWhenText}
-									placeholder={$t('forms.conditionalRulePlaceholder')}
-									oninput={(event) =>
-										updateSelected({
-											conditionalReadOnlyWhenText:
-												event.currentTarget instanceof HTMLTextAreaElement
-													? event.currentTarget.value
-													: ''
-										})}
-									data-conditional-readonly-input={selectedField.key}></textarea>
-							</label>
+							<Textarea
+								label={$t('forms.conditionalHiddenWhen')}
+								rows={4}
+								style="font-family: var(--font-mono)"
+								value={selectedField.conditionalHiddenWhenText}
+								placeholder={$t('forms.conditionalRulePlaceholder')}
+								oninput={(event) =>
+									updateSelected({ conditionalHiddenWhenText: event.currentTarget.value })}
+								data-conditional-hidden-input={selectedField.key}
+							/>
+							<Textarea
+								label={$t('forms.conditionalReadOnlyWhen')}
+								rows={4}
+								style="font-family: var(--font-mono)"
+								value={selectedField.conditionalReadOnlyWhenText}
+								placeholder={$t('forms.conditionalRulePlaceholder')}
+								oninput={(event) =>
+									updateSelected({ conditionalReadOnlyWhenText: event.currentTarget.value })}
+								data-conditional-readonly-input={selectedField.key}
+							/>
 						</div>
 					</div>
 				</details>
 				<details
 					class="rounded-card border border-line bg-raised"
 					data-field-inspector-section="validation"
-					open={selectedField.rules.length > 0 ||
-						(schemaIssues[selectedField.key]?.length ?? 0) > 0}
+					open={selectedField.rules.length > 0 || otherIssues.length > 0}
 				>
 					<summary
 						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold uppercase text-fg-muted marker:hidden"
@@ -1215,7 +982,7 @@
 							<FieldRulesEditor
 								field={selectedField}
 								fields={fieldDrafts}
-								issues={schemaIssues[selectedField.key] ?? []}
+								issues={otherIssues}
 								{checkContext}
 								onchange={updateSelected}
 								oncheckserver={onCheckOnServer}
