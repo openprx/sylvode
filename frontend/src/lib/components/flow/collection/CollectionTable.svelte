@@ -222,7 +222,7 @@
 	{/if}
 	{#if status}
 		<span
-			class="ml-1 shrink-0 text-xs {status.state === 'saving' ? 'text-fg-muted' : 'text-danger'}"
+			class="ml-1 shrink-0 text-meta {status.state === 'saving' ? 'text-fg-muted' : 'text-danger'}"
 			data-cell-status={status.state}
 		>
 			{status.state === 'saving'
@@ -244,7 +244,7 @@
 			>
 				<dl class="space-y-1">
 					{#each fields as field (field.fieldId)}
-						<div class="flex min-w-0 gap-2 text-sm">
+						<div class="flex min-w-0 gap-2 text-support">
 							<dt class="w-28 shrink-0 truncate text-fg-muted">
 								{field.label}
 							</dt>
@@ -254,7 +254,7 @@
 				</dl>
 				<button
 					type="button"
-					class="mt-2 min-h-11 w-full rounded border border-fg bg-raised px-3 text-sm font-medium"
+					class="mt-2 min-h-11 w-full rounded border border-fg bg-raised px-3 text-label font-medium"
 					onclick={() => void controller.openPanel(row.recordId)}
 				>
 					{$t('flow.collection.table.openRecord')}
@@ -262,13 +262,13 @@
 			</li>
 		{/each}
 		{#if rows.length === 0 && !snapshot.loadingRecords}
-			<li class="text-sm text-fg-muted">{$t('flow.collection.table.empty')}</li>
+			<li class="text-support text-fg-muted">{$t('flow.collection.table.empty')}</li>
 		{/if}
 		{#if snapshot.nextCursor}
 			<li>
 				<button
 					type="button"
-					class="min-h-11 w-full rounded border border-fg px-3 text-sm bg-raised"
+					class="min-h-11 w-full rounded border border-fg px-3 text-label bg-raised"
 					disabled={snapshot.loadingRecords}
 					onclick={() => void controller.loadMore()}>{$t('flow.collection.table.loadMore')}</button
 				>
@@ -287,7 +287,7 @@
 			aria-label={snapshot.collection?.title}
 			aria-rowcount={rows.length + 1}
 			aria-colcount={columnCount}
-			class="min-w-max text-sm"
+			class="min-w-max text-support"
 			data-testid="collection-table"
 		>
 			<div
@@ -296,13 +296,13 @@
 				class="sticky top-0 z-10 grid border-b border-line bg-nav"
 				style:grid-template-columns={gridTemplate}
 			>
-				<div role="columnheader" class="px-2 py-2 text-xs text-fg-muted">
+				<div role="columnheader" class="px-2 py-2 text-meta text-fg-muted">
 					<span class="sr-only">{$t('flow.collection.table.openColumn')}</span>
 				</div>
 				{#each fields as field (field.fieldId)}
 					<div
 						role="columnheader"
-						class="relative flex items-center px-2 py-2 text-xs font-semibold text-fg-muted"
+						class="relative flex items-center px-2 py-2 text-meta font-semibold text-fg-muted"
 						data-field-id={field.fieldId}
 					>
 						<span class="truncate">{field.label}</span>
@@ -343,7 +343,7 @@
 						<button
 							type="button"
 							tabindex="-1"
-							class="min-h-11 min-w-11 rounded text-xs text-fg hover:bg-surface"
+							class="min-h-11 min-w-11 rounded text-meta text-fg hover:bg-surface"
 							aria-label={$t('flow.collection.table.openRecord')}
 							data-testid="collection-open-record"
 							onclick={() => void controller.openPanel(row.recordId)}>↗</button
@@ -372,7 +372,7 @@
 			<div style:height={`${windowed.padBottom}px`} aria-hidden="true"></div>
 		</div>
 		{#if rows.length === 0 && !snapshot.loadingRecords}
-			<p class="p-4 text-sm text-fg-muted">{$t('flow.collection.table.empty')}</p>
+			<p class="p-4 text-support text-fg-muted">{$t('flow.collection.table.empty')}</p>
 		{/if}
 	</div>
 {/if}
@@ -380,17 +380,17 @@
 <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2">
 	<button
 		type="button"
-		class="min-h-11 rounded px-3 text-sm font-medium text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
+		class="min-h-11 rounded px-3 text-label font-medium text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
 		disabled={creating}
 		data-testid="collection-new-record"
 		onclick={() => void createRecord()}
 	>
 		+ {$t('flow.collection.table.newRecord')}
 	</button>
-	<span class="text-xs text-fg-muted" aria-live="polite">
+	<span class="text-meta text-fg-muted" aria-live="polite">
 		{$t('flow.collection.table.count', { values: { loaded: rows.length } })}
 	</span>
 	{#if createError}
-		<span class="text-xs text-danger" role="alert">{$t(createError)}</span>
+		<span class="text-meta text-danger" role="alert">{$t(createError)}</span>
 	{/if}
 </div>

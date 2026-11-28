@@ -155,12 +155,12 @@
 	>
 		{#each jobsState.uploads as upload (upload.job.key)}{@const job = upload.job}
 			<div
-				class="rounded-card border border-line p-3 text-sm"
+				class="rounded-card border border-line p-3 text-support"
 				data-testid="flow-body-upload-job"
 				data-state={upload.state.phase}
 			>
 				<p class="truncate">{job.file.name}</p>
-				<p role="status" class="text-xs text-fg-muted">
+				<p role="status" class="text-meta text-fg-muted">
 					{$t(BODY_UPLOAD_LABELS[upload.state.phase])}
 				</p>
 				{#if upload.state.phase === 'uploading'}<progress
@@ -170,16 +170,16 @@
 						value={upload.state.total ? upload.state.loaded : undefined}
 					></progress><button
 						type="button"
-						class="mt-2 text-xs underline"
+						class="mt-2 text-meta underline"
 						onclick={() => job.cancel()}>{$t('common.cancel')}</button
 					>{/if}
-				{#if upload.state.error}<p role="alert" class="mt-1 text-xs text-danger">
+				{#if upload.state.error}<p role="alert" class="mt-1 text-meta text-danger">
 						{$t(BODY_ERROR_LABELS[upload.state.error], {
 							values: { limit: bytes(upload.state.maxBytes ?? 0) }
 						})}
 					</p>{/if}
 				{#if ['failed', 'canceled', 'staged'].includes(upload.state.phase)}<div
-						class="mt-2 flex gap-3 text-xs"
+						class="mt-2 flex gap-3 text-meta"
 					>
 						<button type="button" disabled={readOnly} onclick={() => jobs.retryUpload(job)}
 							>{$t('flow.body.retry')}</button
@@ -197,13 +197,13 @@
 			</div>{/each}
 		{#each jobsState.children as child (child.job.id)}{@const job = child.job}
 			<div
-				class="rounded-card border border-line p-3 text-sm"
+				class="rounded-card border border-line p-3 text-support"
 				data-testid="flow-body-child-job"
 				data-state={child.state.phase}
 			>
 				<p>{child.state.title}</p>
-				<p role="status" class="text-xs text-fg-muted">{$t('flow.body.creatingPage')}</p>
-				{#if child.state.error}<p role="alert" class="text-xs text-danger">
+				<p role="status" class="text-meta text-fg-muted">{$t('flow.body.creatingPage')}</p>
+				{#if child.state.error}<p role="alert" class="text-meta text-danger">
 						{$t(BODY_ERROR_LABELS[child.state.error])}
 					</p>
 					<button type="button" disabled={readOnly} onclick={() => jobs.retryChild(job)}
@@ -218,7 +218,7 @@
 							}}>{$t('flow.body.choosePosition')}</button
 						>{/if}{/if}{#if !child.state.inserted}<button
 						type="button"
-						class="ml-3 text-xs"
+						class="ml-3 text-meta"
 						onclick={() => jobs.cancelChild(job)}>{$t('common.cancel')}</button
 					>{/if}
 			</div>{/each}
@@ -247,7 +247,7 @@
 			}}
 			data-testid="flow-body-insert-form"
 		>
-			{#if draft.mode === 'child'}<label class="block text-sm"
+			{#if draft.mode === 'child'}<label class="block text-support"
 					>{$t('flow.body.pageTitle')}<input
 						class="mt-1 w-full rounded border px-3 py-2"
 						value={draft.title}
@@ -256,8 +256,8 @@
 						required
 					/></label
 				>
-				<p class="text-xs text-fg-muted">{$t('flow.body.childOwnership')}</p>
-			{:else if draft.mode === 'link'}<label class="block text-sm"
+				<p class="text-meta text-fg-muted">{$t('flow.body.childOwnership')}</p>
+			{:else if draft.mode === 'link'}<label class="block text-support"
 					>{$t('flow.body.findPage')}
 					<div class="mt-1 flex gap-2">
 						<input class="min-w-0 flex-1 rounded border px-3 py-2" bind:value={query} /><button
@@ -271,14 +271,14 @@
 					{#each results as page (page.id)}<li>
 							<button
 								type="button"
-								class="w-full rounded px-2 py-1 text-left text-sm hover:bg-surface"
+								class="w-full rounded px-2 py-1 text-left text-label hover:bg-surface"
 								aria-pressed={draft.targetId === page.id}
 								onclick={() => update({ targetId: page.id })}
 								>{page.title || $t('flow.nav.untitled')}</button
 							>
 						</li>{/each}
 				</ul>
-				<label class="block text-sm"
+				<label class="block text-support"
 					>{$t('flow.body.pageAddress')}<input
 						class="mt-1 w-full rounded border px-3 py-2"
 						value={draft.targetId}
@@ -286,9 +286,9 @@
 						required
 					/></label
 				>
-				<p class="text-xs text-fg-muted">{$t('flow.body.linkOwnership')}</p>
+				<p class="text-meta text-fg-muted">{$t('flow.body.linkOwnership')}</p>
 			{:else}
-				{#if draft.kind === 'image'}<label class="block text-sm"
+				{#if draft.kind === 'image'}<label class="block text-support"
 						>{$t('flow.body.altText')}<input
 							class="mt-1 w-full rounded border px-3 py-2"
 							value={draft.alt}
@@ -296,7 +296,7 @@
 							oninput={(event) => update({ alt: event.currentTarget.value })}
 						/></label
 					>{/if}
-				<label class="block text-sm"
+				<label class="block text-support"
 					>{$t('flow.body.caption')}<input
 						class="mt-1 w-full rounded border px-3 py-2"
 						value={draft.caption}
@@ -304,32 +304,32 @@
 						oninput={(event) => update({ caption: event.currentTarget.value })}
 					/></label
 				>
-				{#if draft.mode !== 'details'}<label class="block text-sm"
+				{#if draft.mode !== 'details'}<label class="block text-support"
 						>{$t('flow.body.chooseFile')}<input
 							type="file"
-							class="mt-2 block w-full text-sm"
+							class="mt-2 block w-full text-label"
 							accept={draft.kind === 'image' ? '.png,.jpg,.jpeg,.webp,.gif' : undefined}
 							oninput={(event) => {
 								const file = event.currentTarget.files?.[0];
 								if (file) update({ file });
 								event.currentTarget.value = '';
 							}}
-						/>{#if draft.file}<span class="mt-1 block text-xs text-fg-muted"
+						/>{#if draft.file}<span class="mt-1 block text-meta text-fg-muted"
 								>{draft.file.name} · {bytes(draft.file.size)}</span
 							>{/if}</label
 					>{/if}
 			{/if}
-			{#if error}<p role="alert" class="text-sm text-danger">{$t(BODY_ERROR_LABELS[error])}</p>
+			{#if error}<p role="alert" class="text-support text-danger">{$t(BODY_ERROR_LABELS[error])}</p>
 				{#if error === 'position'}<button
 						type="button"
-						class="text-sm underline"
+						class="text-label underline"
 						onclick={chooseCurrent}>{$t('flow.body.choosePosition')}</button
 					>{/if}{/if}
 			<div class="flex justify-end gap-3">
 				<button type="button" onclick={close}>{$t('common.cancel')}</button><button
 					type="submit"
 					disabled={submitting || readOnly}
-					class="rounded bg-primary rf-filled px-3 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted"
+					class="rounded bg-primary rf-filled px-3 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted"
 					>{$t(
 						draft.mode === 'details'
 							? 'common.save'

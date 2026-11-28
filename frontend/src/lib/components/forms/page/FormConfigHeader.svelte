@@ -18,11 +18,11 @@
 			class="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center sm:justify-between"
 		>
 			<div>
-				<h3 class="text-base font-semibold text-fg">
+				<h3 class="text-body font-semibold text-fg">
 					{$t('forms.formConfig')}
 				</h3>
 
-				<p class="mt-1 text-sm text-fg-muted">
+				<p class="mt-1 text-support text-fg-muted">
 					{$t(`forms.modeContext.${s.activeMode}`, {
 						values: { name: s.selectedForm.name }
 					})}

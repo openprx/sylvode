@@ -76,7 +76,7 @@
 		type="button"
 		onclick={openDialog}
 		data-testid="exercise-veto"
-		class="w-full rounded-control border border-danger px-3 py-2 text-sm text-danger hover:bg-danger-soft"
+		class="w-full rounded-control border border-danger px-3 py-2 text-label text-danger hover:bg-danger-soft"
 	>
 		{$t('vetoExercise.action')}
 	</button>
@@ -86,7 +86,7 @@
 	<button
 		type="button"
 		onclick={() => (open = false)}
-		class="rounded-control border border-fg px-4 py-2 text-sm text-fg hover:bg-surface"
+		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
 	>
 		{$t('common.cancel')}
 	</button>
@@ -95,7 +95,7 @@
 		onclick={submit}
 		disabled={saving}
 		data-testid="exercise-veto-submit"
-		class="rounded-control rf-filled bg-danger px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+		class="rounded-control rf-filled bg-danger px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 	>
 		{saving ? $t('vetoExercise.submitting') : $t('vetoExercise.submit')}
 	</button>
@@ -103,16 +103,16 @@
 
 <Modal bind:open title={$t('vetoExercise.title')} maxWidthClass="max-w-lg" {footer}>
 	<div class="space-y-4">
-		<p class="text-sm text-fg-muted">{$t('vetoExercise.intro')}</p>
+		<p class="text-support text-fg-muted">{$t('vetoExercise.intro')}</p>
 		{#if choices.length > 1}
 			<div>
-				<label for="veto-domain" class="mb-1 block text-sm font-medium text-fg"
+				<label for="veto-domain" class="mb-1 block text-support font-medium text-fg"
 					>{$t('vetoExercise.domain')}</label
 				>
 				<select
 					id="veto-domain"
 					bind:value={domain}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					{#each choices as key (key)}
 						<option value={key}>{key}</option>
@@ -120,13 +120,13 @@
 				</select>
 			</div>
 		{:else}
-			<p class="text-sm text-fg">
+			<p class="text-support text-fg">
 				<span class="text-fg-muted">{$t('vetoExercise.domain')}:</span>
 				{domain}
 			</p>
 		{/if}
 		<div>
-			<label for="veto-reason" class="mb-1 block text-sm font-medium text-fg"
+			<label for="veto-reason" class="mb-1 block text-support font-medium text-fg"
 				>{$t('vetoExercise.reason')}</label
 			>
 			<textarea
@@ -136,17 +136,17 @@
 				oninput={() => (reasonError = '')}
 				aria-invalid={reasonError ? 'true' : undefined}
 				aria-describedby="veto-reason-hint"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			></textarea>
-			<p id="veto-reason-hint" class="mt-1 text-xs text-fg-muted">
+			<p id="veto-reason-hint" class="mt-1 text-meta text-fg-muted">
 				{$t('vetoExercise.reasonCount', { values: { count, min: MIN_VETO_REASON } })}
 			</p>
 			{#if reasonError}
-				<p role="alert" class="mt-1 text-sm text-danger">{reasonError}</p>
+				<p role="alert" class="mt-1 text-support text-danger">{reasonError}</p>
 			{/if}
 		</div>
 		{#if submitError}
-			<p role="alert" class="text-sm text-danger">{submitError}</p>
+			<p role="alert" class="text-support text-danger">{submitError}</p>
 		{/if}
 	</div>
 </Modal>

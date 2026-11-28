@@ -17,6 +17,23 @@ describe('design-lint rules', () => {
 	});
 });
 
+describe('design-lint font-size', () => {
+	test('counts default-scale and arbitrary sizes and literal font-size, not tokens or colours', () => {
+		const text = '<p class="text-sm md:text-[13px] text-fg text-body text-support">x</p>';
+		assert.equal(countSource(text, 'a.svelte', ['font-size'])['font-size'], 2);
+		assert.equal(
+			countSource('a { font-size: 12px; font-size: var(--rf-size-meta); }', 'a.css', ['font-size'])[
+				'font-size'
+			],
+			1
+		);
+		assert.equal(
+			countSource('<i class="text-xs text-2xl">', 'a.svelte', ['font-size'])['font-size'],
+			2
+		);
+	});
+});
+
 describe('design-lint --rules', () => {
 	test('counts every category by default', async () => {
 		const { totals, rows } = await lintTree(root, { cwd });

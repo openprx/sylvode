@@ -41,7 +41,8 @@
 		}
 	}
 
-	const inputClass = 'min-h-11 w-full rounded border border-input bg-field px-2 text-sm text-fg';
+	const inputClass =
+		'min-h-11 w-full rounded border border-input bg-field px-2 text-support text-fg';
 
 	const selected = $derived(Array.isArray(value) ? (value as readonly string[]) : []);
 
@@ -88,7 +89,7 @@
 		onkeydown={onKeydown}
 	/>
 {:else if field.type === 'boolean'}
-	<label class="inline-flex min-h-11 items-center gap-2 text-sm" bind:this={host}>
+	<label class="inline-flex min-h-11 items-center gap-2 text-support" bind:this={host}>
 		<input
 			{id}
 			type="checkbox"
@@ -137,12 +138,12 @@
 		onkeydown={onKeydown}
 	>
 		{#if field.options.length === 0}
-			<span class="text-xs text-fg-muted">{$t('flow.collection.value.noOptions')}</span>
+			<span class="text-meta text-fg-muted">{$t('flow.collection.value.noOptions')}</span>
 		{/if}
 		{#each field.options as option (option)}
 			<button
 				type="button"
-				class="min-h-11 rounded border px-2 text-sm {selected.includes(option)
+				class="min-h-11 rounded border px-2 text-label {selected.includes(option)
 					? 'border-fg bg-selected text-fg'
 					: 'border-line-strong'}"
 				aria-pressed={selected.includes(option)}
@@ -151,5 +152,7 @@
 		{/each}
 	</div>
 {:else}
-	<span class="text-xs text-fg-muted" bind:this={host}>{$t('flow.collection.value.readOnly')}</span>
+	<span class="text-meta text-fg-muted" bind:this={host}
+		>{$t('flow.collection.value.readOnly')}</span
+	>
 {/if}

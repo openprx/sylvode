@@ -17,7 +17,7 @@
 </script>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttStartField')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.ganttStartField')}</span>
 
 	<select
 		value={s.viewDraft.ganttStartField}
@@ -36,7 +36,7 @@
 						: s.viewDraft.ganttDependencyField
 			};
 		}}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -47,7 +47,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttEndField')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.ganttEndField')}</span>
 
 	<select
 		value={s.viewDraft.ganttEndField}
@@ -62,7 +62,7 @@
 					s.viewDraft.ganttDependencyField === ganttEndField ? '' : s.viewDraft.ganttDependencyField
 			};
 		}}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="">{$t('forms.ganttNoEndField')}</option>
 
@@ -73,7 +73,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttGroupField')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.ganttGroupField')}</span>
 
 	<select
 		value={s.viewDraft.ganttGroupBy}
@@ -86,7 +86,7 @@
 						? ''
 						: s.viewDraft.ganttDependencyField
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -97,7 +97,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttDependencyField')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.ganttDependencyField')}</span>
 
 	<select
 		value={s.viewDraft.ganttDependencyField}
@@ -106,7 +106,7 @@
 				...s.viewDraft,
 				ganttDependencyField: selectValue(event)
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -117,7 +117,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttScale')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.ganttScale')}</span>
 
 	<select
 		value={s.viewDraft.ganttScale}
@@ -126,7 +126,7 @@
 				...s.viewDraft,
 				ganttScale: selectValue(event) as GanttScale
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="day">{$t('forms.ganttScaleDay')}</option>
 		<option value="week">{$t('forms.ganttScaleWeek')}</option>

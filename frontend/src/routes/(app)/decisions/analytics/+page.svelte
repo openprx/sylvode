@@ -67,13 +67,13 @@
 
 	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-4">
 		<div>
-			<label for="analytics-project" class="mb-1 block text-sm text-fg-muted"
+			<label for="analytics-project" class="mb-1 block text-support text-fg-muted"
 				>{$t('impactReview.project')}</label
 			>
 			<select
 				id="analytics-project"
 				bind:value={selectedProjectId}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				{#each groupedProjects as group, index (index)}
 					<optgroup label={group.workspaceName}>
@@ -85,32 +85,32 @@
 			</select>
 		</div>
 		<div>
-			<label for="analytics-start" class="mb-1 block text-sm text-fg-muted"
+			<label for="analytics-start" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceAuditLogs.startAt')}</label
 			>
 			<input
 				id="analytics-start"
 				bind:value={startAt}
 				type="datetime-local"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div>
-			<label for="analytics-end" class="mb-1 block text-sm text-fg-muted"
+			<label for="analytics-end" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceAuditLogs.endAt')}</label
 			>
 			<input
 				id="analytics-end"
 				bind:value={endAt}
 				type="datetime-local"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div class="flex items-end">
 			<button
 				type="button"
 				onclick={loadAnalytics}
-				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 			>
 				{$t('common.search')}
 			</button>
@@ -118,40 +118,40 @@
 	</div>
 
 	{#if loading}
-		<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+		<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 			{$t('common.loading')}
 		</div>
 	{:else if analytics}
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-4">
 			<div class="rounded-card border border-line bg-raised p-4">
-				<p class="text-xs text-fg-muted">{$t('governanceExt.totalDecisions')}</p>
-				<p class="mt-1 text-2xl font-semibold text-fg">
+				<p class="text-meta text-fg-muted">{$t('governanceExt.totalDecisions')}</p>
+				<p class="mt-1 text-page font-semibold text-fg">
 					{analytics.overview.total_decisions}
 				</p>
 			</div>
 			<div class="rounded-card border border-line bg-raised p-4">
-				<p class="text-xs text-fg-muted">{$t('governanceExt.passRate')}</p>
-				<p class="mt-1 text-2xl font-semibold text-success">
+				<p class="text-meta text-fg-muted">{$t('governanceExt.passRate')}</p>
+				<p class="mt-1 text-page font-semibold text-success">
 					{pct(analytics.overview.pass_rate)}
 				</p>
 			</div>
 			<div class="rounded-card border border-line bg-raised p-4">
-				<p class="text-xs text-fg-muted">{$t('governanceExt.avgCycleHours')}</p>
-				<p class="mt-1 text-2xl font-semibold text-fg">
+				<p class="text-meta text-fg-muted">{$t('governanceExt.avgCycleHours')}</p>
+				<p class="mt-1 text-page font-semibold text-fg">
 					{(analytics.overview.avg_cycle_hours ?? 0).toFixed(1)}h
 				</p>
 			</div>
 			<div class="rounded-card border border-line bg-raised p-4">
-				<p class="text-xs text-fg-muted">{$t('governanceExt.vetoedCount')}</p>
-				<p class="mt-1 text-2xl font-semibold text-danger">{analytics.overview.vetoed_count}</p>
+				<p class="text-meta text-fg-muted">{$t('governanceExt.vetoedCount')}</p>
+				<p class="mt-1 text-page font-semibold text-danger">{analytics.overview.vetoed_count}</p>
 			</div>
 		</div>
 
 		<div class="rounded-card border border-line bg-raised p-5">
-			<h2 class="mb-3 text-sm font-semibold text-fg">
+			<h2 class="mb-3 text-support font-semibold text-fg">
 				{$t('governanceExt.approvalChart')}
 			</h2>
-			<div class="space-y-2 text-xs">
+			<div class="space-y-2 text-meta">
 				<div>
 					<div class="mb-1 flex items-center justify-between">
 						<span>{$t('governance.status.approved')}</span>
@@ -205,11 +205,11 @@
 
 		<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
 			<div class="rounded-card border border-line bg-raised p-4">
-				<h2 class="mb-3 text-sm font-semibold text-fg">
+				<h2 class="mb-3 text-support font-semibold text-fg">
 					{$t('governanceExt.byType')}
 				</h2>
 				<div class="overflow-x-auto">
-					<table class="min-w-full text-left text-xs">
+					<table class="min-w-full text-left text-meta">
 						<thead>
 							<tr class="border-b border-line text-fg-muted">
 								<th class="px-2 py-2">{$t('governance.typeLabel')}</th>
@@ -233,11 +233,11 @@
 			</div>
 
 			<div class="rounded-card border border-line bg-raised p-4">
-				<h2 class="mb-3 text-sm font-semibold text-fg">
+				<h2 class="mb-3 text-support font-semibold text-fg">
 					{$t('governanceExt.byDomain')}
 				</h2>
 				<div class="overflow-x-auto">
-					<table class="min-w-full text-left text-xs">
+					<table class="min-w-full text-left text-meta">
 						<thead>
 							<tr class="border-b border-line text-fg-muted">
 								<th class="px-2 py-2">{$t('governance.domainLabel')}</th>

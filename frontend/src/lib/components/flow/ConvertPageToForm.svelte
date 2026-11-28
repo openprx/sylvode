@@ -64,9 +64,9 @@
 	let previewIntent: { signature: string; key: string } | null = null;
 	let commitKey = '';
 	let alive = true;
-	const input = 'min-h-11 w-full rounded-control border border-input bg-field px-2 text-sm';
+	const input = 'min-h-11 w-full rounded-control border border-input bg-field px-2 text-support';
 	const button =
-		'min-h-11 rounded-control border border-fg bg-raised px-3 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line';
+		'min-h-11 rounded-control border border-fg bg-raised px-3 text-support disabled:bg-surface disabled:text-fg-muted disabled:border-line';
 	onDestroy(() => {
 		alive = false;
 	});
@@ -202,16 +202,16 @@
 
 <section class="space-y-4 rounded-card border p-4" aria-busy={busy} data-testid="flow-create-form">
 	{#if !preview}
-		<h2 class="text-base font-semibold" tabindex="-1" bind:this={schemaHeading}>
+		<h2 class="text-body font-semibold" tabindex="-1" bind:this={schemaHeading}>
 			{$t('flow.createForm.definition')}
 		</h2>
-		<p class="text-sm">{$t('flow.createForm.definitionNote')}</p>
+		<p class="text-support">{$t('flow.createForm.definitionNote')}</p>
 		{#if projectsLoading}<p role="status">{$t('common.loading')}</p>
 		{:else if !projects.length}<p role="status">{$t('flow.createForm.noProject')}</p>
 		{:else}
 			<form onsubmit={prepare} class="space-y-4">
 				<fieldset disabled={busy} class="space-y-4">
-					<label class="block space-y-1 text-sm">
+					<label class="block space-y-1 text-support">
 						<span>{$t('flow.createForm.project')}</span>
 						<select class={input} bind:value={projectId} required>
 							<option value="">{$t('flow.graphPackage.chooseProject')}</option>
@@ -220,11 +220,11 @@
 								>{/each}
 						</select>
 					</label>
-					<label class="block space-y-1 text-sm">
+					<label class="block space-y-1 text-support">
 						<span>{$t('flow.createForm.name')}</span>
 						<input class={input} bind:value={name} required maxlength="120" />
 					</label>
-					<label class="block space-y-1 text-sm">
+					<label class="block space-y-1 text-support">
 						<span>{$t('flow.createForm.key')}</span>
 						<input
 							class={input}
@@ -234,19 +234,19 @@
 							pattern="[a-z][a-z0-9_]*"
 							aria-describedby={`${uid}-key`}
 						/>
-						<span id={`${uid}-key`} class="block text-xs">{$t('flow.createForm.keyHint')}</span>
+						<span id={`${uid}-key`} class="block text-meta">{$t('flow.createForm.keyHint')}</span>
 					</label>
 					{#each fields as field, index (field.id)}
 						<fieldset class="space-y-2 rounded border p-3">
-							<legend class="px-2 text-sm font-medium"
+							<legend class="px-2 text-support font-medium"
 								>{$t('flow.createForm.field', { values: { index: index + 1 } })}</legend
 							>
 							<div class="grid gap-3 sm:grid-cols-2">
-								<label class="block space-y-1 text-sm"
+								<label class="block space-y-1 text-support"
 									><span>{$t('flow.createForm.fieldLabel')}</span>
 									<input class={input} required maxlength="120" bind:value={field.label} /></label
 								>
-								<label class="block space-y-1 text-sm"
+								<label class="block space-y-1 text-support"
 									><span>{$t('flow.createForm.fieldKey')}</span>
 									<input
 										class={input}
@@ -258,14 +258,14 @@
 									/></label
 								>
 							</div>
-							<label class="block space-y-1 text-sm"
+							<label class="block space-y-1 text-support"
 								><span>{$t('flow.createForm.fieldType')}</span>
 								<select class={input} bind:value={field.type}>
 									{#each types as type (type)}<option value={type}>{$t(typeKeys[type])}</option
 										>{/each}
 								</select>
 							</label>
-							<label class="flex min-h-11 items-center gap-2 text-sm"
+							<label class="flex min-h-11 items-center gap-2 text-support"
 								><input type="checkbox" bind:checked={field.required} />{$t(
 									'flow.createForm.required'
 								)}</label
@@ -292,21 +292,21 @@
 			</form>
 		{/if}
 	{:else}
-		<h2 class="text-lg font-semibold" tabindex="-1" bind:this={reviewHeading}>
+		<h2 class="text-subhead font-semibold" tabindex="-1" bind:this={reviewHeading}>
 			{$t('flow.createForm.review')}
 		</h2>
-		<p class="text-sm font-medium">{preview.name} · {preview.project}</p>
-		<p class="break-all text-sm">{preview.key}</p>
+		<p class="text-support font-medium">{preview.name} · {preview.project}</p>
+		<p class="break-all text-support">{preview.key}</p>
 		<ul class="space-y-2 rounded border p-3">
 			{#each preview.fields as field (field.id)}
-				<li class="text-sm">
+				<li class="text-support">
 					{field.label} ({field.key}) · {$t(typeKeys[field.type])}
 					{#if field.required}· {$t('flow.createForm.required')}{/if}
 				</li>
 			{/each}
 		</ul>
 		{#each parseConversionWarnings(preview.response.warnings) as warning, index (index)}
-			<p class="text-sm">
+			<p class="text-support">
 				{$t(warning.messageKey, {
 					values: {
 						field:
@@ -315,7 +315,7 @@
 				})}
 			</p>
 		{/each}
-		<label class="flex min-h-11 items-center gap-2 text-sm">
+		<label class="flex min-h-11 items-center gap-2 text-support">
 			<input type="checkbox" disabled={busy} bind:checked={confirmed} />{$t(
 				'flow.createForm.confirm'
 			)}
@@ -329,6 +329,6 @@
 			>
 		</div>
 	{/if}
-	{#if busy}<p class="text-sm" role="status">{$t('common.loading')}</p>{/if}
-	{#if error}<p class="text-sm text-danger" role="alert">{$t(error)}</p>{/if}
+	{#if busy}<p class="text-support" role="status">{$t('common.loading')}</p>{/if}
+	{#if error}<p class="text-support text-danger" role="alert">{$t(error)}</p>{/if}
 </section>

@@ -25,12 +25,12 @@
 </script>
 
 <div class="rounded-card border border-line bg-raised p-5" data-testid="activity-panel">
-	<h3 class="mb-3 text-sm font-semibold text-fg">
+	<h3 class="mb-3 text-support font-semibold text-fg">
 		{$t('issue.activity')}
 	</h3>
 	<div class="space-y-3">
 		{#if activities.length === 0}
-			<p class="text-xs text-fg-muted">{$t('issue.noActivity')}</p>
+			<p class="text-meta text-fg-muted">{$t('issue.noActivity')}</p>
 		{:else}
 			{#each activities as activity, index (activity.id)}
 				<div class="flex items-start gap-3 py-2" data-testid="activity-entry">
@@ -42,13 +42,13 @@
 						></div>
 					</div>
 					<div>
-						<p class="text-sm text-fg">
+						<p class="text-support text-fg">
 							<span class="font-medium">{author(activity)}</span>
 							<!-- eslint-disable-next-line svelte/no-useless-mustaches -- keeps the space between the author and the activity text -->
 							{' '}
 							{text(activity)}
 						</p>
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{date(activity.created_at)}
 						</p>
 					</div>

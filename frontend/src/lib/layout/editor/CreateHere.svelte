@@ -330,14 +330,14 @@
 	aria-label={$t('layout.editor.title')}
 >
 	<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-		<h3 class="text-sm font-semibold text-fg">{$t('layout.editor.title')}</h3>
-		<button type="button" class="text-xs text-fg-muted hover:text-fg" onclick={onclose}>
+		<h3 class="text-support font-semibold text-fg">{$t('layout.editor.title')}</h3>
+		<button type="button" class="text-meta text-fg-muted hover:text-fg" onclick={onclose}>
 			{$t('layout.editor.close')}
 		</button>
 	</div>
 
 	{#if scopes.length === 0}
-		<p class="text-sm text-fg-muted">{$t('layout.editor.noScope')}</p>
+		<p class="text-support text-fg-muted">{$t('layout.editor.noScope')}</p>
 	{:else}
 		<div class="mb-3 flex flex-wrap items-end gap-3">
 			<div class="min-w-48">
@@ -366,13 +366,13 @@
 		<div class="grid min-w-0 gap-3 lg:grid-cols-2">
 			<div class="min-w-0">
 				{#if mode === 'market'}
-					<p class="mb-2 text-xs text-fg-muted" data-layout-editor-market-note>
+					<p class="mb-2 text-meta text-fg-muted" data-layout-editor-market-note>
 						{$t('market.fromMarketNote')}
 					</p>
 					{#if marketLoading}
-						<p class="text-sm text-fg-muted">{$t('layout.editor.loading')}</p>
+						<p class="text-support text-fg-muted">{$t('layout.editor.loading')}</p>
 					{:else if marketOptions.length === 0}
-						<p class="text-sm text-fg-muted" data-layout-editor-market-empty>
+						<p class="text-support text-fg-muted" data-layout-editor-market-empty>
 							{$t('market.fromMarketEmpty')}
 						</p>
 					{:else}
@@ -385,9 +385,9 @@
 					{/if}
 				{:else if mode === 'existing'}
 					{#if existingLoading}
-						<p class="text-sm text-fg-muted">{$t('layout.editor.loading')}</p>
+						<p class="text-support text-fg-muted">{$t('layout.editor.loading')}</p>
 					{:else if layoutOptions.length === 0}
-						<p class="text-sm text-fg-muted" data-layout-editor-empty>
+						<p class="text-support text-fg-muted" data-layout-editor-empty>
 							{$t('layout.editor.noLayouts')}
 						</p>
 					{:else}
@@ -409,7 +409,7 @@
 								jsonText = JSON.stringify(next, null, 2);
 							}}
 						/>
-						<div class="mt-2 text-xs" aria-live="polite" data-layout-editor-verdict>
+						<div class="mt-2 text-meta" aria-live="polite" data-layout-editor-verdict>
 							{#if validating}
 								<p class="text-fg-muted">{$t('layout.editor.validating')}</p>
 							{:else if verdict?.valid}
@@ -423,7 +423,7 @@
 							{/if}
 						</div>
 					{:else}
-						<p class="text-sm text-danger">{$t('layout.editor.syntax')}</p>
+						<p class="text-support text-danger">{$t('layout.editor.syntax')}</p>
 					{/if}
 				{:else}
 					<Textarea
@@ -432,7 +432,7 @@
 						spellcheck={false}
 						bind:value={jsonText}
 					/>
-					<div class="mt-2 text-xs" aria-live="polite" data-layout-editor-verdict>
+					<div class="mt-2 text-meta" aria-live="polite" data-layout-editor-verdict>
 						{#if syntaxError}
 							<p class="text-danger">{$t('layout.editor.syntax')}</p>
 						{:else if validating}
@@ -450,18 +450,18 @@
 				{/if}
 			</div>
 			<div class="min-w-0 rounded-control border border-dashed border-line p-2" data-layout-preview>
-				<p class="mb-1 text-xs text-fg-muted">{$t('layout.editor.preview')}</p>
+				<p class="mb-1 text-meta text-fg-muted">{$t('layout.editor.preview')}</p>
 				{#if previewSpec}
 					{#key previewKey}
 						<svelte:boundary>
 							<LayoutView spec={previewSpec} {context} {workspaceId} installations={{}} />
 							{#snippet failed()}
-								<p class="text-xs text-fg-muted">{$t('layout.failed')}</p>
+								<p class="text-meta text-fg-muted">{$t('layout.failed')}</p>
 							{/snippet}
 						</svelte:boundary>
 					{/key}
 				{:else}
-					<p class="text-sm text-fg-muted">{$t('layout.editor.previewEmpty')}</p>
+					<p class="text-support text-fg-muted">{$t('layout.editor.previewEmpty')}</p>
 				{/if}
 			</div>
 		</div>
@@ -487,7 +487,7 @@
 		</div>
 
 		{#if failure.length > 0}
-			<ul class="mt-2 text-xs text-danger" role="alert" data-layout-editor-error>
+			<ul class="mt-2 text-meta text-danger" role="alert" data-layout-editor-error>
 				{#each failure as line, index (index)}
 					<li class="break-all font-mono">{line}</li>
 				{/each}

@@ -128,12 +128,12 @@
 
 <Card>
 	<section aria-labelledby="flow-export-heading" data-testid="flow-export">
-		<h2 id="flow-export-heading" class="text-lg font-semibold text-fg">
+		<h2 id="flow-export-heading" class="text-subhead font-semibold text-fg">
 			{$t('flow.export.heading')}
 		</h2>
-		<p class="mt-1 text-sm text-fg-muted">{$t('flow.export.description')}</p>
+		<p class="mt-1 text-support text-fg-muted">{$t('flow.export.description')}</p>
 		<p
-			class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-sm text-fg"
+			class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-support text-fg"
 			data-testid="flow-package-history-notice"
 		>
 			{$t('flow.package.snapshotHistoryNotice')}
@@ -144,8 +144,8 @@
 		</p>
 
 		<fieldset class="mt-4 space-y-2" disabled={submitting}>
-			<legend class="text-sm font-medium text-fg">{$t('flow.package.kindsLabel')}</legend>
-			<p class="text-sm text-fg-muted">{$t('flow.package.kindsNotice')}</p>
+			<legend class="text-support font-medium text-fg">{$t('flow.package.kindsLabel')}</legend>
+			<p class="text-support text-fg-muted">{$t('flow.package.kindsNotice')}</p>
 			<div class="flex flex-wrap gap-4">
 				<label class="flex min-h-11 items-center gap-2"
 					><input type="checkbox" bind:group={objectTypes} value="page" />{$t(
@@ -158,18 +158,18 @@
 					)}</label
 				>
 			</div>
-			{#if objectTypes.length === 0}<p class="text-sm text-danger" role="alert">
+			{#if objectTypes.length === 0}<p class="text-support text-danger" role="alert">
 					{$t('flow.package.kindRequired')}
 				</p>{/if}
 		</fieldset>
 		<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
 			<div>
-				<label for="flow-export-project" class="block text-sm font-medium text-fg">
+				<label for="flow-export-project" class="block text-support font-medium text-fg">
 					{$t('flow.export.scopeLabel')}
 				</label>
 				<select
 					id="flow-export-project"
-					class="mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-sm"
+					class="mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-label"
 					bind:value={projectId}
 					disabled={submitting}
 				>
@@ -179,7 +179,7 @@
 					{/each}
 				</select>
 			</div>
-			<label class="flex min-h-11 cursor-pointer items-center gap-3 self-end text-sm text-fg">
+			<label class="flex min-h-11 cursor-pointer items-center gap-3 self-end text-support text-fg">
 				<input
 					type="checkbox"
 					class="h-5 w-5"
@@ -189,14 +189,14 @@
 				<span>{$t('flow.export.includeHistory')}</span>
 			</label>
 		</div>
-		{#if !allowHistory}<p class="mt-2 text-xs text-fg-muted">
+		{#if !allowHistory}<p class="mt-2 text-meta text-fg-muted">
 				{$t('flow.personal.packageHistoryUnavailable')}
 			</p>{/if}
 
 		<div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
 			<button
 				type="button"
-				class="min-h-11 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
+				class="min-h-11 rounded-control bg-primary rf-filled px-4 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
 				disabled={submitting || objectTypes.length === 0}
 				onclick={startExport}
 			>
@@ -206,7 +206,7 @@
 
 		{#if failure}
 			<div
-				class="mt-4 flex flex-col gap-3 rounded-card border border-line bg-danger-soft p-4 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+				class="mt-4 flex flex-col gap-3 rounded-card border border-line bg-danger-soft p-4 text-support text-danger sm:flex-row sm:items-center sm:justify-between"
 				role="alert"
 				data-testid="flow-export-error"
 			>
@@ -214,7 +214,7 @@
 				{#if failure.retryable}
 					<button
 						type="button"
-						class="min-h-11 rounded-control border border-danger px-4 text-sm font-medium"
+						class="min-h-11 rounded-control border border-danger px-4 text-label font-medium"
 						onclick={startExport}
 					>
 						{$t('flow.package.retry')}
@@ -225,24 +225,24 @@
 
 		{#if downloadFailure}
 			<div
-				class="mt-4 rounded-card border border-line bg-danger-soft p-4 text-sm text-danger"
+				class="mt-4 rounded-card border border-line bg-danger-soft p-4 text-support text-danger"
 				role="alert"
 			>
 				{$t(downloadFailure.messageKey, { values: downloadFailure.values })}
 			</div>
 		{/if}
 
-		<h3 class="mt-6 text-sm font-semibold text-fg">
+		<h3 class="mt-6 text-support font-semibold text-fg">
 			{$t('flow.export.recentHeading')}
 		</h3>
 		{#if jobs.length === 0}
-			<p class="mt-2 text-sm text-fg-muted">{$t('flow.export.recentEmpty')}</p>
+			<p class="mt-2 text-support text-fg-muted">{$t('flow.export.recentEmpty')}</p>
 		{:else}
 			<ul class="mt-2 space-y-3" data-testid="flow-export-jobs">
 				{#each jobs as view (view.jobId)}
 					{@const job = view.job}
 					<li
-						class="rounded-card border border-line p-4 text-sm"
+						class="rounded-card border border-line p-4 text-support"
 						data-testid="flow-export-job"
 						data-job-id={view.jobId}
 					>
@@ -253,7 +253,7 @@
 						<dl class="grid grid-cols-1 gap-2 md:grid-cols-2">
 							<div>
 								<dt class="text-fg-muted">{$t('flow.export.jobId')}</dt>
-								<dd class="break-all font-mono text-xs text-fg">
+								<dd class="break-all font-mono text-meta text-fg">
 									{view.jobId}
 								</dd>
 							</div>
@@ -272,7 +272,7 @@
 								<div class="md:col-span-2">
 									<dt class="text-fg-muted">{$t('flow.export.checksum')}</dt>
 									<dd
-										class="break-all font-mono text-xs text-fg"
+										class="break-all font-mono text-meta text-fg"
 										data-testid="flow-export-checksum"
 									>
 										{job.checksum}
@@ -289,7 +289,11 @@
 							{/if}
 						</dl>
 						{#if view.failure}
-							<p class="mt-2 text-sm text-danger" role="alert" data-testid="flow-export-job-error">
+							<p
+								class="mt-2 text-support text-danger"
+								role="alert"
+								data-testid="flow-export-job-error"
+							>
 								{$t(view.failure.messageKey, { values: view.failure.values })}
 							</p>
 						{/if}
@@ -297,7 +301,7 @@
 							{@const finished = job}
 							<button
 								type="button"
-								class="mt-3 min-h-11 rounded-control border border-fg px-4 text-sm font-medium text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
+								class="mt-3 min-h-11 rounded-control border border-fg px-4 text-label font-medium text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
 								disabled={downloading !== null}
 								onclick={() => void download(finished)}
 							>

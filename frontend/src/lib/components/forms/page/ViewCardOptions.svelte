@@ -22,7 +22,9 @@
 	<div class="grid gap-2 md:grid-cols-[minmax(0,1fr)_180px_auto]">
 		{#if s.viewDraft.view_type === 'calendar'}
 			<label class="space-y-1">
-				<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarExceptionRecord')}</span>
+				<span class="text-meta font-medium text-fg-muted"
+					>{$t('forms.calendarExceptionRecord')}</span
+				>
 
 				<select
 					value={s.viewDraft.calendarExceptionRecordId}
@@ -31,7 +33,7 @@
 							...s.viewDraft,
 							calendarExceptionRecordId: selectValue(event)
 						})}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 				>
 					<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -44,7 +46,7 @@
 
 		{#if s.viewDraft.view_type === 'card'}
 			<label class="space-y-1">
-				<span class="text-xs font-medium text-fg-muted">{$t('forms.cardFieldLimit')}</span>
+				<span class="text-meta font-medium text-fg-muted">{$t('forms.cardFieldLimit')}</span>
 
 				<select
 					value={String(s.viewDraft.cardFieldLimit)}
@@ -53,7 +55,7 @@
 							...s.viewDraft,
 							cardFieldLimit: viewCardFieldLimit(selectValue(event))
 						})}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 				>
 					<option value="3">{$t('forms.cardFieldLimitThree')}</option>
 					<option value="6">{$t('forms.cardFieldLimitSix')}</option>
@@ -63,7 +65,7 @@
 			</label>
 
 			<label
-				class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-sm text-fg"
+				class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-support text-fg"
 			>
 				<input
 					type="checkbox"
@@ -84,7 +86,7 @@
 			</label>
 
 			<label
-				class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-sm text-fg"
+				class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-support text-fg"
 			>
 				<input
 					type="checkbox"
@@ -105,7 +107,7 @@
 			</label>
 
 			<label
-				class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-sm text-fg"
+				class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-support text-fg"
 			>
 				<input
 					type="checkbox"
@@ -128,7 +130,7 @@
 
 		{#if s.viewDraft.view_type === 'calendar'}
 			<label class="space-y-1">
-				<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarExceptionDate')}</span>
+				<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarExceptionDate')}</span>
 
 				<input
 					type="date"
@@ -138,7 +140,7 @@
 							...s.viewDraft,
 							calendarExceptionDate: inputValue(event)
 						})}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 				/>
 			</label>
 		{/if}
@@ -148,7 +150,7 @@
 				type="button"
 				disabled={!s.viewDraft.calendarExceptionRecordId ||
 					!isIsoDate(s.viewDraft.calendarExceptionDate)}
-				class="inline-flex h-10 items-center gap-2 rounded-control rf-filled bg-primary text-on-primary px-3 text-sm font-medium disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex h-10 items-center gap-2 rounded-control rf-filled bg-primary text-on-primary px-3 text-label font-medium disabled:bg-surface disabled:text-fg-muted"
 				onclick={addViewDraftCalendarException}
 			>
 				<Plus class="h-4 w-4" aria-hidden="true" />
@@ -158,19 +160,19 @@
 	</div>
 
 	<div class="space-y-1">
-		<div class="text-xs font-medium text-fg-muted">
+		<div class="text-meta font-medium text-fg-muted">
 			{$t('forms.calendarExceptions')}
 		</div>
 
 		{#if viewDraftCalendarExceptionItems().length === 0}
-			<p class="text-xs text-fg-muted">
+			<p class="text-meta text-fg-muted">
 				{$t('forms.calendarNoExceptions')}
 			</p>
 		{:else}
 			<div class="flex flex-wrap gap-2">
 				{#each viewDraftCalendarExceptionItems() as exception (`${exception.recordId}:${exception.date}`)}
 					<span
-						class="inline-flex max-w-full items-center gap-2 rounded-control bg-surface px-2 py-1 text-xs text-fg"
+						class="inline-flex max-w-full items-center gap-2 rounded-control bg-surface px-2 py-1 text-meta text-fg"
 					>
 						<span class="truncate">{exception.label} · {exception.date}</span>
 
@@ -190,7 +192,7 @@
 
 {#if s.viewDraft.view_type === 'card'}
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardLayout')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.cardLayout')}</span>
 
 		<select
 			value={s.viewDraft.cardLayout}
@@ -199,7 +201,7 @@
 					...s.viewDraft,
 					cardLayout: selectValue(event) as CardLayoutMode
 				})}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		>
 			<option value="standard">{$t('forms.cardLayoutStandard')}</option>
 			<option value="gallery">{$t('forms.cardLayoutGallery')}</option>
@@ -209,7 +211,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardTitleField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.cardTitleField')}</span>
 
 		<select
 			value={s.viewDraft.cardTitleField}
@@ -232,7 +234,7 @@
 							: s.viewDraft.cardFieldKeys
 				};
 			}}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		>
 			<option value="">{$t('forms.recordTitle')}</option>
 
@@ -243,7 +245,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardSubtitleField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.cardSubtitleField')}</span>
 
 		<select
 			value={s.viewDraft.cardSubtitleField}
@@ -254,7 +256,7 @@
 					cardBadgeField:
 						s.viewDraft.cardBadgeField === selectValue(event) ? '' : s.viewDraft.cardBadgeField
 				})}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -265,7 +267,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardBadgeField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.cardBadgeField')}</span>
 
 		<select
 			value={s.viewDraft.cardBadgeField}
@@ -274,7 +276,7 @@
 					...s.viewDraft,
 					cardBadgeField: selectValue(event)
 				})}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -285,7 +287,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.cardCoverField')}</span>
 
 		<select
 			value={s.viewDraft.cardCoverField}
@@ -294,7 +296,7 @@
 					...s.viewDraft,
 					cardCoverField: selectValue(event)
 				})}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 

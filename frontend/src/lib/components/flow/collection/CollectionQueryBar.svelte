@@ -89,11 +89,11 @@
 		saveMessage = outcome.ok ? 'flow.collection.query.saved' : outcome.key;
 	}
 
-	const inputClass = 'min-h-11 rounded border border-input bg-field px-2 text-sm text-fg';
+	const inputClass = 'min-h-11 rounded border border-input bg-field px-2 text-support text-fg';
 </script>
 
 <div
-	class="flex flex-wrap items-end gap-3 border-b border-line px-4 py-2 text-xs text-fg-muted"
+	class="flex flex-wrap items-end gap-3 border-b border-line px-4 py-2 text-meta text-fg-muted"
 	data-testid="collection-query-bar"
 >
 	<label class="flex flex-col gap-1">
@@ -145,7 +145,7 @@
 	{/if}
 	<button
 		type="button"
-		class="min-h-11 rounded border border-fg px-3 text-sm bg-raised"
+		class="min-h-11 rounded border border-fg px-3 text-label bg-raised"
 		onclick={() => void applyFilter()}>{$t('flow.collection.query.applyFilter')}</button
 	>
 	{#if filterError}
@@ -205,14 +205,14 @@
 		</span>
 		<button
 			type="button"
-			class="min-h-11 rounded px-3 text-sm hover:bg-surface"
+			class="min-h-11 rounded px-3 text-label hover:bg-surface"
 			onclick={() => void controller.clearDraftQuery()}>{$t('flow.collection.query.reset')}</button
 		>
 	{/if}
 	{#if snapshot.mode === 'schema' && view}
 		<button
 			type="button"
-			class="min-h-11 rounded bg-primary rf-filled px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+			class="min-h-11 rounded bg-primary rf-filled px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 			disabled={snapshot.schemaBusy}
 			data-testid="collection-save-view"
 			onclick={() => void saveView()}>{$t('flow.collection.query.saveView')}</button

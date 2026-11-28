@@ -55,9 +55,9 @@
 	let review = $state.raw<Review | null>(null);
 	let receipt = $state.raw<PortableGraphReceipt | null>(null);
 	let heading = $state<HTMLElement | null>(null);
-	const field = 'min-h-11 w-full rounded-control border border-input bg-field px-2 text-sm';
+	const field = 'min-h-11 w-full rounded-control border border-input bg-field px-2 text-support';
 	const button =
-		'min-h-11 rounded-control border border-fg bg-raised px-3 text-sm underline-offset-2 hover:underline disabled:bg-surface disabled:text-fg-muted disabled:border-line';
+		'min-h-11 rounded-control border border-fg bg-raised px-3 text-support underline-offset-2 hover:underline disabled:bg-surface disabled:text-fg-muted disabled:border-line';
 	onDestroy(() => {
 		alive = false;
 	});
@@ -271,7 +271,7 @@
 </script>
 
 <section class="my-4 space-y-3 border-t pt-4" data-testid="flow-graph-package">
-	<h3 class="text-sm font-semibold">{$t('flow.graphPackage.title')}</h3>
+	<h3 class="text-support font-semibold">{$t('flow.graphPackage.title')}</h3>
 	<button
 		type="button"
 		class={button}
@@ -283,13 +283,14 @@
 	</button>
 	<div id={`${uid}-body`} hidden={!open} aria-busy={busy !== null} class="space-y-4">
 		<fieldset disabled={busy !== null} class="space-y-2">
-			<legend class="text-sm font-medium">{$t('flow.graphPackage.selectPages')}</legend>
-			<p class="text-xs">
+			<legend class="text-support font-medium">{$t('flow.graphPackage.selectPages')}</legend>
+			<p class="text-meta">
 				{$t('flow.graphPackage.selectionCount', {
 					values: { chosen: chosenPages.length + 1, max: maxPages }
 				})}
 			</p>
-			<label class="block text-sm" for={`${uid}-query`}>{$t('flow.graphPackage.search')}</label>
+			<label class="block text-support" for={`${uid}-query`}>{$t('flow.graphPackage.search')}</label
+			>
 			<div class="flex gap-2">
 				<input
 					id={`${uid}-query`}
@@ -308,13 +309,13 @@
 				>
 			</div>
 			{#if loading}<p role="status">{$t('common.loading')}</p>{/if}
-			<label class="flex items-center gap-2 text-sm"
+			<label class="flex items-center gap-2 text-support"
 				><input type="checkbox" checked disabled />{object.title || $t('flow.nav.untitled')}</label
 			>
 			<ul class="max-h-48 space-y-2 overflow-y-auto">
 				{#each pages as item (item.id)}
 					<li>
-						<label class="flex items-center gap-2 text-sm">
+						<label class="flex items-center gap-2 text-support">
 							<input
 								type="checkbox"
 								data-object-id={item.id}
@@ -335,7 +336,7 @@
 					onclick={() => discover(true)}>{$t('flow.history.loadMore')}</button
 				>{/if}
 			{#if chosenPages.length}
-				<ul class="space-y-1 text-sm">
+				<ul class="space-y-1 text-support">
 					{#each chosenPages as item (item.id)}
 						<li>
 							{pageLabel(item)}
@@ -354,13 +355,13 @@
 		</fieldset>
 		{#if object.workspace_id && projects.length}
 			<fieldset disabled={busy !== null} class="space-y-2">
-				<legend class="text-sm font-medium">{$t('flow.graphPackage.selectForms')}</legend>
-				<p class="text-xs">
+				<legend class="text-support font-medium">{$t('flow.graphPackage.selectForms')}</legend>
+				<p class="text-meta">
 					{$t('flow.graphPackage.selectionCount', {
 						values: { chosen: chosenForms.length, max: maxForms }
 					})}
 				</p>
-				<label class="block text-sm" for={`${uid}-project`}
+				<label class="block text-support" for={`${uid}-project`}
 					>{$t('flow.graphPackage.formsProject')}</label
 				>
 				<select
@@ -376,7 +377,7 @@
 				<ul class="max-h-48 space-y-2 overflow-y-auto">
 					{#each forms as form (form.id)}
 						<li>
-							<label class="flex items-center gap-2 text-sm">
+							<label class="flex items-center gap-2 text-support">
 								<input
 									type="checkbox"
 									data-form-id={form.id}
@@ -403,7 +404,7 @@
 						>{$t('flow.graphPackage.next')}</button
 					>{/if}
 				{#if chosenForms.length}
-					<ul class="space-y-1 text-sm">
+					<ul class="space-y-1 text-support">
 						{#each chosenForms as form (form.id)}
 							<li>
 								{formLabel(form)}<button
@@ -420,10 +421,10 @@
 				{/if}
 			</fieldset>
 		{/if}
-		{#if pickerError}<p role="alert" class="text-sm text-danger">
+		{#if pickerError}<p role="alert" class="text-support text-danger">
 				{$t('flow.graphPackage.discoveryFailed')}
 			</p>{/if}
-		<label class="flex items-center gap-2 text-sm"
+		<label class="flex items-center gap-2 text-support"
 			><input type="checkbox" bind:checked={includeHistory} disabled={busy !== null} />{$t(
 				'flow.graphPackage.includeHistory'
 			)}</label
@@ -431,8 +432,8 @@
 		<button type="button" class={button} disabled={busy !== null || !exportReady} onclick={prepare}
 			>{$t('flow.graphPackage.prepare')}</button
 		>
-		{#if !exportReady}<p class="text-sm">{$t('flow.history.restoreWait')}</p>{/if}
-		{#if canImport}<label class="block space-y-2 text-sm">
+		{#if !exportReady}<p class="text-support">{$t('flow.history.restoreWait')}</p>{/if}
+		{#if canImport}<label class="block space-y-2 text-support">
 				<span>{$t('flow.graphPackage.chooseZip')}</span>
 				<input
 					type="file"
@@ -442,11 +443,11 @@
 					onchange={chooseFile}
 				/>
 			</label>{/if}
-		{#if busy}<p class="text-sm" role="status">{$t('common.loading')}</p>{/if}
-		{#if error}<p class="text-sm text-danger" role="alert">{$t(error)}</p>{/if}
+		{#if busy}<p class="text-support" role="status">{$t('common.loading')}</p>{/if}
+		{#if error}<p class="text-support text-danger" role="alert">{$t(error)}</p>{/if}
 		{#if review && !receipt}
 			<section
-				class="space-y-3 rounded-card border p-3 text-sm"
+				class="space-y-3 rounded-card border p-3 text-support"
 				data-testid="flow-graph-package-review"
 				aria-labelledby={`${uid}-review`}
 			>
@@ -545,7 +546,7 @@
 			</section>
 		{:else if receipt}
 			<section
-				class="space-y-2 rounded-card border p-3 text-sm"
+				class="space-y-2 rounded-card border p-3 text-support"
 				data-testid="flow-graph-package-receipt"
 				aria-labelledby={`${uid}-receipt`}
 			>

@@ -216,7 +216,7 @@
 
 <div class="overflow-x-auto" data-view-renderer="grid">
 	<p id="record-table-hint" class="sr-only">{$t('forms.recordPanel.tableHint')}</p>
-	<table class="min-w-full divide-y divide-line text-sm" aria-describedby="record-table-hint">
+	<table class="min-w-full divide-y divide-line text-support" aria-describedby="record-table-hint">
 		<thead class="bg-nav">
 			<tr>
 				<th
@@ -251,7 +251,7 @@
 							{/if}
 							{#each headerBadges(field) as badge (badge.attr)}
 								<span
-									class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] font-medium {toneClass[
+									class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-caption font-medium {toneClass[
 										badge.tone
 									]}"
 									{...{ [`data-${badge.attr}`]: badge.value }}>{badge.label}</span
@@ -288,7 +288,7 @@
 							onfocus={() => (focusedId = record.id)}
 							onkeydown={(event) => onKeydown(event, record)}>{record.title}</a
 						>
-						<div class="mt-1 font-mono text-xs text-fg-muted" dir="ltr">
+						<div class="mt-1 font-mono text-meta text-fg-muted" dir="ltr">
 							{record.id.slice(0, 8)}
 						</div>
 					</td>
@@ -305,7 +305,7 @@
 								>
 								{#each cellBadges(field, record) as badge (badge.attr)}
 									<span
-										class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] font-medium {toneClass[
+										class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-caption font-medium {toneClass[
 											badge.tone
 										]}"
 										{...{ [`data-${badge.attr}`]: badge.value }}>{badge.label}</span
@@ -346,7 +346,7 @@
 
 {#if pageCount > 1}
 	<div
-		class="flex flex-col gap-2 border-t border-line px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+		class="flex flex-col gap-2 border-t border-line px-4 py-3 text-support sm:flex-row sm:items-center sm:justify-between"
 		data-record-pagination
 	>
 		<span class="text-fg-muted">

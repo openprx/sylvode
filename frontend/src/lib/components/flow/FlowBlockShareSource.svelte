@@ -166,17 +166,17 @@
 </script>
 
 <Modal bind:open taskScoped title={$t('flow.shared.manageSource')} maxWidthClass="max-w-2xl">
-	{#if !canManage}<p role="status" class="text-sm text-fg-muted">
+	{#if !canManage}<p role="status" class="text-support text-fg-muted">
 			{$t('flow.shared.sourceUnavailable')}
 		</p>
-	{:else if !draft || !manager}<p role="status" class="text-sm text-fg-muted">
+	{:else if !draft || !manager}<p role="status" class="text-support text-fg-muted">
 			{$t('common.loading')}
 		</p>
 	{:else}<div class="space-y-5" data-testid="flow-block-sharing-source">
-			<p class="text-sm text-fg-muted">{$t('flow.shared.sourceBoundary')}</p>
+			<p class="text-support text-fg-muted">{$t('flow.shared.sourceBoundary')}</p>
 			{#if rootCid && draft.form.rootCid && rootCid !== draft.form.rootCid}<p
 					role="status"
-					class="text-sm text-warning"
+					class="text-support text-warning"
 				>
 					{$t('flow.shared.finishSourceDraft')}
 				</p>{/if}
@@ -188,8 +188,8 @@
 					}}
 				>
 					<fieldset disabled={frozen} class="space-y-2">
-						<legend class="text-sm font-medium">{$t('flow.shared.selection')}</legend>
-						<label class="flex gap-2 text-sm"
+						<legend class="text-support font-medium">{$t('flow.shared.selection')}</legend>
+						<label class="flex gap-2 text-support"
 							><input
 								type="radio"
 								name="share-selection"
@@ -197,7 +197,7 @@
 								onchange={() => manager?.edit({ selection: 'block' })}
 							/>{$t('flow.shared.onlyBlock')}</label
 						>
-						<label class="flex gap-2 text-sm"
+						<label class="flex gap-2 text-support"
 							><input
 								type="radio"
 								name="share-selection"
@@ -206,7 +206,7 @@
 							/>{$t('flow.shared.currentSubtree')}</label
 						>
 					</fieldset>
-					<label class="block text-sm"
+					<label class="block text-support"
 						>{$t('flow.shared.workspace')}<select
 							class="mt-1 block w-full rounded border p-2"
 							disabled={frozen || !!draft.form.republishId}
@@ -227,10 +227,10 @@
 								>{/each}
 						</select></label
 					>
-					{#if workspaceFailed}<p role="alert" class="text-sm text-danger">
+					{#if workspaceFailed}<p role="alert" class="text-support text-danger">
 							{$t('flow.shared.targetsFailed')}
 						</p>{/if}
-					{#if draft.form.workspaceId}<label class="block text-sm"
+					{#if draft.form.workspaceId}<label class="block text-support"
 							>{$t('flow.shared.projectDisplay')}<select
 								class="mt-1 block w-full rounded border p-2"
 								disabled={frozen || !!draft.form.republishId || targetLoading}
@@ -252,21 +252,21 @@
 						>
 						{#if projectPage < projectPages}<button
 								type="button"
-								class="text-sm underline"
+								class="text-label underline"
 								disabled={targetLoading}
 								onclick={moreProjects}>{$t('common.loadMore')}</button
 							>{/if}
-						{#if targetLoading}<p role="status" class="text-sm text-fg-muted">
+						{#if targetLoading}<p role="status" class="text-support text-fg-muted">
 								{$t('common.loading')}
-							</p>{:else if targetFailed}<p role="alert" class="text-sm text-danger">
+							</p>{:else if targetFailed}<p role="alert" class="text-support text-danger">
 								{$t('flow.shared.targetsFailed')}
-							</p>{:else if !admin}<p role="status" class="text-sm text-warning">
+							</p>{:else if !admin}<p role="status" class="text-support text-warning">
 								{$t('flow.shared.targetAdminRequired')}
 							</p>{/if}
 					{/if}
 					<fieldset disabled={frozen || !admin} class="space-y-2">
-						<legend class="text-sm font-medium">{$t('flow.shared.audience')}</legend>
-						<label class="flex gap-2 text-sm"
+						<legend class="text-support font-medium">{$t('flow.shared.audience')}</legend>
+						<label class="flex gap-2 text-support"
 							><input
 								type="radio"
 								name="share-audience"
@@ -274,7 +274,7 @@
 								onchange={() => manager?.edit({ audience: 'users' })}
 							/>{$t('flow.shared.selectedMembers')}</label
 						>
-						<label class="flex gap-2 text-sm"
+						<label class="flex gap-2 text-support"
 							><input
 								type="radio"
 								name="share-audience"
@@ -285,7 +285,7 @@
 						>
 					</fieldset>
 					{#if draft.form.audience === 'users'}<div class="space-y-2">
-							<label class="block text-sm"
+							<label class="block text-support"
 								>{$t('flow.shared.findMember')}<input
 									class="mt-1 block w-full rounded border p-2"
 									type="search"
@@ -294,7 +294,7 @@
 							>
 							<div class="max-h-48 space-y-2 overflow-y-auto rounded border p-2">
 								{#each matching as member (member.user_id)}<label
-										class="flex items-center gap-2 text-sm"
+										class="flex items-center gap-2 text-support"
 										><input
 											type="checkbox"
 											disabled={frozen ||
@@ -309,15 +309,15 @@
 														: draft!.form.recipients.filter((id) => id !== member.user_id)
 												})}
 										/><span
-											>{member.name}<span class="ms-2 text-xs text-fg-muted">{member.email}</span
+											>{member.name}<span class="ms-2 text-meta text-fg-muted">{member.email}</span
 											></span
 										></label
 									>{/each}
-								{#if !matching.length}<p class="text-sm text-fg-muted">
+								{#if !matching.length}<p class="text-support text-fg-muted">
 										{$t('flow.shared.noMembers')}
 									</p>{/if}
 							</div>
-							{#each missing as id (id)}<div class="flex gap-2 text-sm text-warning">
+							{#each missing as id (id)}<div class="flex gap-2 text-support text-warning">
 									<span>{$t('flow.shared.memberUnavailable')}</span><button
 										type="button"
 										class="underline"
@@ -329,7 +329,7 @@
 									>
 								</div>{/each}
 						</div>{/if}
-					<label class="block text-sm"
+					<label class="block text-support"
 						>{$t('flow.shared.permission')}<select
 							class="mt-1 block rounded border p-2"
 							disabled={frozen}
@@ -343,43 +343,45 @@
 					>
 					<button
 						type="submit"
-						class="rounded border px-3 py-2 text-sm disabled:text-fg-muted disabled:hover:bg-transparent"
+						class="rounded border px-3 py-2 text-label disabled:text-fg-muted disabled:hover:bg-transparent"
 						data-testid="flow-share-review"
 						disabled={frozen || !targetValid}
 						>{draft.status === 'reviewing'
 							? $t('flow.shared.synchronizing')
 							: $t('flow.shared.reviewPublication')}</button
 					>
-				</form>{:else}<p class="text-sm text-fg-muted">{$t('flow.shared.chooseBodyBlock')}</p>{/if}
+				</form>{:else}<p class="text-support text-fg-muted">
+					{$t('flow.shared.chooseBodyBlock')}
+				</p>{/if}
 			{#if draft.review}<section
 					class="space-y-2 rounded border p-3"
 					data-testid="flow-share-fixed-review"
 				>
-					<h3 class="text-sm font-medium">
+					<h3 class="text-support font-medium">
 						{$t('flow.shared.fixedPreview', { values: { count: draft.review.members.length } })}
 					</h3>
-					<p class="text-xs text-fg-muted">{$t('flow.shared.futureChildrenPrivate')}</p>
-					<ol class="max-h-64 space-y-2 overflow-y-auto text-sm">
+					<p class="text-meta text-fg-muted">{$t('flow.shared.futureChildrenPrivate')}</p>
+					<ol class="max-h-64 space-y-2 overflow-y-auto text-support">
 						{#each draft.review.members as member (member.block_cid)}<li
 								style={`margin-inline-start:${member.depth * 16}px`}
 								data-review-block-id={member.block_cid}
 							>
-								{#if member.kind === 'image'}<span class="text-xs text-fg-muted"
+								{#if member.kind === 'image'}<span class="text-meta text-fg-muted"
 										>{$t('flow.shared.image')}</span
-									>{:else if member.kind === 'attachment'}<span class="text-xs text-fg-muted"
+									>{:else if member.kind === 'attachment'}<span class="text-meta text-fg-muted"
 										>{$t('flow.shared.file')}</span
-									>{:else if member.kind === 'childPage'}<span class="text-xs text-fg-muted"
+									>{:else if member.kind === 'childPage'}<span class="text-meta text-fg-muted"
 										>{$t('flow.shared.childPlaceholder')}</span
 									>{:else if member.kind === 'divider'}<hr />{/if}
 								<p class="whitespace-pre-wrap">{member.text}</p>
-								{#if member.truncated}<span class="text-xs text-fg-muted"
+								{#if member.truncated}<span class="text-meta text-fg-muted"
 										>{$t('flow.shared.previewShortened')}</span
 									>{/if}
 							</li>{/each}
 					</ol>
 					<button
 						type="button"
-						class="rounded bg-primary rf-filled px-3 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted"
+						class="rounded bg-primary rf-filled px-3 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted"
 						data-testid="flow-share-publish"
 						disabled={draft.busy || !targetValid}
 						onclick={() => manager?.publish()}
@@ -392,26 +394,26 @@
 									: $t('flow.shared.publish')}</button
 					>
 				</section>{/if}
-			{#if draft.error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
-			{#if draft.status === 'uncertain'}<p role="status" class="text-sm text-warning">
+			{#if draft.error}<p role="alert" class="text-support text-danger">{error}</p>{/if}
+			{#if draft.status === 'uncertain'}<p role="status" class="text-support text-warning">
 					{$t('flow.shared.uncertainPublication')}
-				</p>{:else if draft.status === 'saved'}<p role="status" class="text-sm text-success">
+				</p>{:else if draft.status === 'saved'}<p role="status" class="text-support text-success">
 					{$t('flow.shared.published')}
 				</p>{/if}
 			{#if draft.dirty}<button
 					type="button"
-					class="text-sm underline"
+					class="text-label underline"
 					disabled={draft.busy}
 					onclick={discard}>{$t('flow.shared.discardSourceDraft')}</button
 				>{/if}
 			<section class="space-y-3 border-t pt-4">
-				<h3 class="text-sm font-medium">{$t('flow.shared.existingShares')}</h3>
+				<h3 class="text-support font-medium">{$t('flow.shared.existingShares')}</h3>
 				<p role="status">{lifecycleNotice ? $t(lifecycleNotice) : ''}</p>
-				{#if !draft.managed.length}<p class="text-sm text-fg-muted">
+				{#if !draft.managed.length}<p class="text-support text-fg-muted">
 						{$t('flow.shared.noExistingShares')}
 					</p>{/if}
 				{#each draft.managed as share (share.share_id)}<article
-						class="space-y-2 rounded border p-3 text-sm"
+						class="space-y-2 rounded border p-3 text-support"
 						data-share-id={share.share_id}
 					>
 						<p>
@@ -474,6 +476,6 @@
 						{/if}
 					</article>{/each}
 			</section>
-			<p class="text-xs text-fg-muted">{$t('flow.shared.backgroundPublication')}</p>
+			<p class="text-meta text-fg-muted">{$t('flow.shared.backgroundPublication')}</p>
 		</div>{/if}
 </Modal>

@@ -84,7 +84,7 @@
 	<div class="flex items-center gap-2">
 		<input
 			type="search"
-			class="min-h-11 w-full rounded-control border border-input bg-field px-2 text-sm text-fg"
+			class="min-h-11 w-full rounded-control border border-input bg-field px-2 text-label text-fg"
 			aria-label={$t('pageLinks.picker.label')}
 			placeholder={$t('pageLinks.picker.placeholder')}
 			bind:value={query}
@@ -92,7 +92,7 @@
 		/>
 		<Button size="sm" onclick={onclose}>{$t('pageLinks.picker.close')}</Button>
 	</div>
-	<div aria-live="polite" class="text-sm">
+	<div aria-live="polite" class="text-support">
 		{#if searching}
 			<p class="text-fg-muted">{$t('pageLinks.picker.searching')}</p>
 		{:else if failed}
@@ -109,7 +109,7 @@
 				<li>
 					<button
 						type="button"
-						class="min-h-11 w-full truncate rounded-control px-2 text-left text-sm text-fg hover:bg-raised disabled:text-fg-muted"
+						class="min-h-11 w-full truncate rounded-control px-2 text-left text-label text-fg hover:bg-raised disabled:text-fg-muted"
 						disabled={choosingId !== null}
 						aria-label={$t('pageLinks.picker.choose', { values: { title: hit.title } })}
 						onclick={() => choose(hit.id)}>{hit.title}</button

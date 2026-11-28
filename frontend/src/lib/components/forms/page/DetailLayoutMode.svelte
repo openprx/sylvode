@@ -29,7 +29,7 @@
 		{#each detailLayoutModes as mode, index (index)}
 			<button
 				type="button"
-				class="inline-flex h-9 items-center rounded-control px-3 text-sm font-medium transition-colors {s.detailLayoutMode ===
+				class="inline-flex h-9 items-center rounded-control px-3 text-label font-medium transition-colors {s.detailLayoutMode ===
 				mode.key
 					? 'rf-filled bg-primary text-on-primary'
 					: 'text-fg-muted hover:bg-surface hover:text-fg'}"
@@ -47,25 +47,25 @@
 		data-detail-header-builder={s.selectedForm?.id ?? ''}
 	>
 		<div class="mb-3">
-			<h3 class="text-base font-semibold text-fg">
+			<h3 class="text-body font-semibold text-fg">
 				{$t('forms.detailHeader')}
 			</h3>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.detailHeaderDescription')}
 			</p>
 		</div>
 
 		<div class="grid gap-3">
 			<label class="space-y-1">
-				<span class="text-xs font-medium text-fg-muted"
+				<span class="text-meta font-medium text-fg-muted"
 					>{$t('forms.detailHeaderSubtitleField')}</span
 				>
 
 				<select
 					value={s.detailHeaderDraft.subtitleField}
 					disabled={s.detailHeaderSaving}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					data-detail-header-subtitle-field
 					onchange={(event) =>
 						setDetailHeaderDraft({
@@ -82,12 +82,13 @@
 			</label>
 
 			<label class="space-y-1">
-				<span class="text-xs font-medium text-fg-muted">{$t('forms.detailHeaderBadgeField')}</span>
+				<span class="text-meta font-medium text-fg-muted">{$t('forms.detailHeaderBadgeField')}</span
+				>
 
 				<select
 					value={s.detailHeaderDraft.badgeField}
 					disabled={s.detailHeaderSaving}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					data-detail-header-badge-field
 					onchange={(event) =>
 						setDetailHeaderDraft({
@@ -124,17 +125,17 @@
 	>
 		<div class="mb-3 flex items-start justify-between gap-3">
 			<div>
-				<h3 class="text-base font-semibold text-fg">
+				<h3 class="text-body font-semibold text-fg">
 					{$t('forms.detailHighlights')}
 				</h3>
 
-				<p class="mt-1 text-sm text-fg-muted">
+				<p class="mt-1 text-support text-fg-muted">
 					{$t('forms.detailHighlightsDescription')}
 				</p>
 			</div>
 
 			{#if s.detailHighlightSaving}
-				<span class="text-xs font-medium text-fg-muted">{$t('common.saving')}</span>
+				<span class="text-meta font-medium text-fg-muted">{$t('common.saving')}</span>
 			{/if}
 		</div>
 
@@ -168,11 +169,11 @@
 					</label>
 
 					<div class="min-w-0">
-						<div class="truncate text-sm font-medium text-fg">
+						<div class="truncate text-support font-medium text-fg">
 							{fieldLabel(field)}
 						</div>
 
-						<p class="mt-0.5 truncate font-mono text-xs text-fg-muted">
+						<p class="mt-0.5 truncate font-mono text-meta text-fg-muted">
 							{field.key}
 						</p>
 					</div>
@@ -207,7 +208,7 @@
 		</div>
 
 		<div class="mt-3 flex items-center justify-between gap-3">
-			<span class="text-xs text-fg-muted"
+			<span class="text-meta text-fg-muted"
 				>{$t('forms.detailHighlightsLimit', {
 					values: { count: s.detailHighlightDraft.fields.length }
 				})}</span
@@ -231,22 +232,22 @@
 		data-detail-page-composition-builder={s.selectedForm?.id ?? ''}
 	>
 		<div class="mb-3">
-			<h3 class="text-base font-semibold text-fg">
+			<h3 class="text-body font-semibold text-fg">
 				{$t('forms.detailPageComposition')}
 			</h3>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.detailPageCompositionDescription')}
 			</p>
 		</div>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.detailPageWidgetRegion')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.detailPageWidgetRegion')}</span>
 
 			<select
 				value={s.detailPageCompositionDraft.widgetRegion}
 				disabled={s.detailPageCompositionSaving}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				data-detail-page-widget-region
 				onchange={(event) =>
 					(s.detailPageCompositionDraft = {
@@ -263,12 +264,12 @@
 		</label>
 
 		<label class="mt-3 block space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.detailPageFieldColumns')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.detailPageFieldColumns')}</span>
 
 			<select
 				value={String(s.detailPageCompositionDraft.fieldColumns)}
 				disabled={s.detailPageCompositionSaving}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				data-detail-page-field-columns
 				onchange={(event) =>
 					(s.detailPageCompositionDraft = {

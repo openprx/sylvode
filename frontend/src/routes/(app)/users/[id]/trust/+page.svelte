@@ -125,10 +125,10 @@
 	<div class="rounded-card border border-line bg-raised p-4">
 		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
 			<div>
-				<h1 class="text-xl font-semibold text-fg">
+				<h1 class="text-page font-semibold text-fg">
 					{$t('trustProfile.title')}
 				</h1>
-				<p class="text-sm text-fg-muted">
+				<p class="text-support text-fg-muted">
 					{$t('trustProfile.subtitle', { values: { id: userId } })}
 				</p>
 			</div>
@@ -137,7 +137,7 @@
 					type="text"
 					bind:value={projectId}
 					placeholder={$t('trustProfile.projectIdPlaceholder')}
-					class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 				<Button variant="primary" onclick={loadAll} loading={loading || loadingAppeals}
 					>{$t('common.search')}</Button
@@ -152,39 +152,39 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
 				<div class="rounded-card border border-line p-4 lg:col-span-1">
-					<div class="text-xs text-fg-muted">
+					<div class="text-meta text-fg-muted">
 						{$t('trustProfile.globalSummary')}
 					</div>
-					<div class="mt-2 text-sm text-fg-muted">
+					<div class="mt-2 text-support text-fg-muted">
 						{$t('trustProfile.userType')}: {userType === 'ai'
 							? $t('trustBoard.typeAi')
 							: $t('trustBoard.typeHuman')}
 					</div>
-					<div class="mt-3 text-3xl font-semibold text-fg">
+					<div class="mt-3 text-metric font-semibold text-fg">
 						{globalScore?.score ?? 0}
 					</div>
-					<div class="mt-1 text-sm text-fg-muted">
+					<div class="mt-1 text-support text-fg-muted">
 						{$t('trustProfile.weightLabel')}: {(globalScore?.vote_weight ?? 1).toFixed(2)}x
 					</div>
 					<div class="mt-2">
 						<span
-							class={`rounded px-2 py-0.5 text-xs font-medium ${levelTone(globalScore?.level ?? 'observer')}`}
+							class={`rounded px-2 py-0.5 text-meta font-medium ${levelTone(globalScore?.level ?? 'observer')}`}
 							>{levelLabel(globalScore?.level ?? 'observer')}</span
 						>
 					</div>
 				</div>
 
 				<div class="rounded-card border border-line p-4 lg:col-span-2">
-					<div class="mb-3 text-xs text-fg-muted">
+					<div class="mb-3 text-meta text-fg-muted">
 						{$t('trustProfile.domainDistribution')}
 					</div>
 					{#if domainScores.length === 0}
-						<div class="text-sm text-fg-muted">{$t('trustProfile.noDomainData')}</div>
+						<div class="text-support text-fg-muted">{$t('trustProfile.noDomainData')}</div>
 					{:else}
 						<div class="space-y-2">
 							{#each domainScores as item (item.project_id + item.domain)}
 								<div>
-									<div class="mb-1 flex items-center justify-between text-xs text-fg-muted">
+									<div class="mb-1 flex items-center justify-between text-meta text-fg-muted">
 										<span>{item.domain}</span>
 										<span>{item.score}</span>
 									</div>
@@ -203,19 +203,19 @@
 
 			<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
 				<div class="rounded-card border border-line p-4">
-					<h2 class="text-sm font-semibold text-fg">
+					<h2 class="text-support font-semibold text-fg">
 						{$t('trustProfile.historyTitle')}
 					</h2>
 					<div class="mt-3 space-y-2">
 						{#each timeline as item (item.project_id + item.domain + item.updated_at)}
-							<div class="rounded border border-line px-3 py-2 text-sm">
+							<div class="rounded border border-line px-3 py-2 text-support">
 								<div class="flex items-center justify-between gap-2">
 									<div class="font-medium text-fg">{item.domain}</div>
-									<div class="text-xs text-fg-muted">
+									<div class="text-meta text-fg-muted">
 										{new Date(item.updated_at).toLocaleString()}
 									</div>
 								</div>
-								<div class="mt-1 text-xs text-fg-muted">
+								<div class="mt-1 text-meta text-fg-muted">
 									{$t('trustProfile.historyMeta', {
 										values: {
 											score: item.score,
@@ -230,27 +230,27 @@
 				</div>
 
 				<div class="rounded-card border border-line p-4">
-					<h2 class="text-sm font-semibold text-fg">
+					<h2 class="text-support font-semibold text-fg">
 						{$t('trustProfile.changeLogTitle')}
 					</h2>
 					{#if loadingAppeals}
-						<div class="mt-3 text-sm text-fg-muted">{$t('common.loading')}</div>
+						<div class="mt-3 text-support text-fg-muted">{$t('common.loading')}</div>
 					{:else if relatedAppeals.length === 0}
-						<div class="mt-3 text-sm text-fg-muted">{$t('trustProfile.noChangeLog')}</div>
+						<div class="mt-3 text-support text-fg-muted">{$t('trustProfile.noChangeLog')}</div>
 					{:else}
 						<div class="mt-3 space-y-2">
 							{#each relatedAppeals as item (item.id)}
-								<div class="rounded border border-line px-3 py-2 text-sm">
+								<div class="rounded border border-line px-3 py-2 text-support">
 									<div class="flex items-center justify-between gap-2">
 										<div class="font-medium text-fg">
 											{$t('trustProfile.appealWithLog', { values: { id: item.log_id } })}
 										</div>
-										<span class={`rounded px-2 py-0.5 text-xs ${appealTone(item.status)}`}
+										<span class={`rounded px-2 py-0.5 text-meta ${appealTone(item.status)}`}
 											>{appealStatusLabel(item.status)}</span
 										>
 									</div>
-									<p class="mt-1 text-xs text-fg-muted">{item.reason}</p>
-									<p class="mt-1 text-xs text-fg-muted">
+									<p class="mt-1 text-meta text-fg-muted">{item.reason}</p>
+									<p class="mt-1 text-meta text-fg-muted">
 										{new Date(item.created_at).toLocaleString()}
 									</p>
 								</div>

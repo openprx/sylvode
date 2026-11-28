@@ -180,10 +180,10 @@
 
 <div class="mx-auto max-w-3xl space-y-6">
 	<div>
-		<h1 class="text-2xl font-semibold text-fg">
+		<h1 class="text-page font-semibold text-fg">
 			{$t('flow.settings.title')}
 		</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('flow.settings.subtitle')}</p>
+		<p class="mt-1 text-support text-fg-muted">{$t('flow.settings.subtitle')}</p>
 	</div>
 
 	{#if view === 'loading'}
@@ -204,7 +204,7 @@
 		</div>
 	{:else if view === 'failed'}
 		<div
-			class="rounded-card border border-line bg-danger-soft p-6 text-sm text-danger"
+			class="rounded-card border border-line bg-danger-soft p-6 text-support text-danger"
 			role="alert"
 		>
 			{$t(loadErrorKey)}
@@ -215,11 +215,11 @@
 		</p>
 
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('flow.settings.status.heading')}
 			</h2>
 			<dl
-				class="mt-4 grid grid-cols-1 gap-4 text-sm md:grid-cols-2"
+				class="mt-4 grid grid-cols-1 gap-4 text-support md:grid-cols-2"
 				data-testid="flow-settings-status"
 			>
 				<div>
@@ -255,7 +255,7 @@
 					<dd class="mt-1 font-mono text-fg" data-testid="flow-settings-epoch">
 						{feature.authz_epoch}
 					</dd>
-					<dd class="mt-1 text-xs text-fg-muted">
+					<dd class="mt-1 text-meta text-fg-muted">
 						{$t('flow.settings.status.authzEpochHint')}
 					</dd>
 				</div>
@@ -267,7 +267,7 @@
 				</div>
 				<div class="md:col-span-2">
 					<dt class="text-fg-muted">{$t('flow.settings.status.updatedBy')}</dt>
-					<dd class="mt-1 break-all font-mono text-xs text-fg">
+					<dd class="mt-1 break-all font-mono text-meta text-fg">
 						{feature.updated_by ?? $t('flow.settings.status.never')}
 					</dd>
 				</div>
@@ -276,7 +276,7 @@
 
 		{#if errorKey}
 			<div
-				class="flex flex-col gap-3 rounded-card border border-line bg-danger-soft p-4 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+				class="flex flex-col gap-3 rounded-card border border-line bg-danger-soft p-4 text-support text-danger sm:flex-row sm:items-center sm:justify-between"
 				role="alert"
 			>
 				<span>{$t(errorKey)}</span>
@@ -284,7 +284,7 @@
 					{@const intent = retryIntent}
 					<button
 						type="button"
-						class="min-h-11 rounded-control border border-danger px-4 text-sm font-medium"
+						class="min-h-11 rounded-control border border-danger px-4 text-label font-medium"
 						onclick={() => void run(intent)}
 					>
 						{$t('flow.settings.retry')}
@@ -296,10 +296,10 @@
 		<Card>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div>
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('flow.settings.toggle.heading')}
 					</h2>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{feature.flow_enabled
 							? $t('flow.settings.toggle.descriptionOn')
 							: $t('flow.settings.toggle.descriptionOff')}
@@ -308,7 +308,7 @@
 				{#if feature.flow_enabled}
 					<button
 						type="button"
-						class="min-h-11 shrink-0 rounded-control bg-danger-soft px-4 text-sm font-medium text-danger disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
+						class="min-h-11 shrink-0 rounded-control bg-danger-soft px-4 text-label font-medium text-danger disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
 						disabled={saving}
 						onclick={requestDisable}
 					>
@@ -317,7 +317,7 @@
 				{:else}
 					<button
 						type="button"
-						class="min-h-11 shrink-0 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
+						class="min-h-11 shrink-0 rounded-control bg-primary rf-filled px-4 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
 						disabled={saving}
 						onclick={requestEnable}
 					>
@@ -330,10 +330,10 @@
 		<Card>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div>
-					<h2 id="flow-bridge-heading" class="text-lg font-semibold text-fg">
+					<h2 id="flow-bridge-heading" class="text-subhead font-semibold text-fg">
 						{$t('flow.settings.bridge.heading')}
 					</h2>
-					<p id="flow-bridge-description" class="mt-1 text-sm text-fg-muted">
+					<p id="flow-bridge-description" class="mt-1 text-support text-fg-muted">
 						{$t('flow.settings.bridge.description')}
 					</p>
 				</div>
@@ -344,7 +344,7 @@
 					aria-labelledby="flow-bridge-heading"
 					aria-describedby="flow-bridge-description"
 					data-testid="flow-settings-bridge-switch"
-					class="min-h-11 shrink-0 rounded-control border border-fg px-4 text-sm font-medium text-fg hover:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
+					class="min-h-11 shrink-0 rounded-control border border-fg px-4 text-label font-medium text-fg hover:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
 					disabled={saving}
 					onclick={toggleBridge}
 				>
@@ -356,20 +356,20 @@
 		</Card>
 
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('flow.settings.level.heading')}
 			</h2>
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('flow.settings.level.description')}
 			</p>
 			<div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
 				<div class="flex-1">
-					<label for="flow-default-member-level" class="block text-sm font-medium text-fg">
+					<label for="flow-default-member-level" class="block text-support font-medium text-fg">
 						{$t('flow.settings.level.label')}
 					</label>
 					<select
 						id="flow-default-member-level"
-						class="mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-sm"
+						class="mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-label"
 						bind:value={selectedLevel}
 						disabled={saving}
 					>
@@ -380,7 +380,7 @@
 				</div>
 				<button
 					type="button"
-					class="min-h-11 shrink-0 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
+					class="min-h-11 shrink-0 rounded-control bg-primary rf-filled px-4 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors"
 					disabled={saving || selectedLevel === feature.default_member_level}
 					onclick={requestLevelChange}
 				>
@@ -392,16 +392,16 @@
 		<Card>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div>
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('flow.settings.package.heading')}
 					</h2>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('flow.settings.package.description')}
 					</p>
 				</div>
 				<a
 					href={resolve('/(app)/workspace/[workspaceId]/settings/flow/package', { workspaceId })}
-					class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-fg px-4 text-sm font-medium text-fg hover:bg-surface motion-safe:transition-colors"
+					class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-fg px-4 text-support font-medium text-fg hover:bg-surface motion-safe:transition-colors"
 				>
 					{$t('flow.settings.package.open')}
 				</a>
@@ -411,16 +411,16 @@
 		<Card>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div>
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('flow.settings.operations.heading')}
 					</h2>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('flow.settings.operations.description')}
 					</p>
 				</div>
 				<a
 					href={resolve('/(app)/workspace/[workspaceId]/settings/flow/operations', { workspaceId })}
-					class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-fg px-4 text-sm font-medium text-fg hover:bg-surface motion-safe:transition-colors"
+					class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-fg px-4 text-support font-medium text-fg hover:bg-surface motion-safe:transition-colors"
 				>
 					{$t('flow.settings.operations.open')}
 				</a>
@@ -434,29 +434,29 @@
 	title={$t('flow.settings.disableConfirm.title')}
 	onclose={cancelDialogs}
 >
-	<p class="text-sm text-fg">
+	<p class="text-support text-fg">
 		{$t('flow.settings.disableConfirm.intro')}
 	</p>
-	<ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-fg">
+	<ul class="mt-3 list-disc space-y-1 pl-5 text-support text-fg">
 		<li>{$t('flow.settings.disableConfirm.consequenceNav')}</li>
 		<li>{$t('flow.settings.disableConfirm.consequenceSessions')}</li>
 		<li>{$t('flow.settings.disableConfirm.consequenceDirectUrl')}</li>
 	</ul>
-	<label class="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
+	<label class="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-support text-fg">
 		<input type="checkbox" class="h-5 w-5" bind:checked={acknowledged} />
 		<span>{$t('flow.settings.disableConfirm.acknowledge')}</span>
 	</label>
 	{#snippet footer()}
 		<button
 			type="button"
-			class="min-h-11 rounded-control px-4 text-sm font-medium text-fg hover:bg-surface"
+			class="min-h-11 rounded-control px-4 text-label font-medium text-fg hover:bg-surface"
 			onclick={cancelDialogs}
 		>
 			{$t('common.cancel')}
 		</button>
 		<button
 			type="button"
-			class="min-h-11 rounded-control bg-danger px-4 text-sm font-medium text-on-danger rf-filled disabled:bg-surface disabled:text-fg-muted"
+			class="min-h-11 rounded-control bg-danger px-4 text-label font-medium text-on-danger rf-filled disabled:bg-surface disabled:text-fg-muted"
 			disabled={!acknowledged}
 			onclick={confirmPending}
 		>
@@ -470,7 +470,7 @@
 	title={$t('flow.settings.levelConfirm.title')}
 	onclose={cancelDialogs}
 >
-	<p class="text-sm text-fg">
+	<p class="text-support text-fg">
 		{$t('flow.settings.levelConfirm.body', {
 			values: {
 				from: feature ? levelLabel(feature.default_member_level) : '',
@@ -478,24 +478,24 @@
 			}
 		})}
 	</p>
-	<p class="mt-3 text-sm text-fg">
+	<p class="mt-3 text-support text-fg">
 		{$t('flow.settings.levelConfirm.epoch')}
 	</p>
-	<label class="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
+	<label class="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-support text-fg">
 		<input type="checkbox" class="h-5 w-5" bind:checked={acknowledged} />
 		<span>{$t('flow.settings.levelConfirm.acknowledge')}</span>
 	</label>
 	{#snippet footer()}
 		<button
 			type="button"
-			class="min-h-11 rounded-control px-4 text-sm font-medium text-fg hover:bg-surface"
+			class="min-h-11 rounded-control px-4 text-label font-medium text-fg hover:bg-surface"
 			onclick={cancelDialogs}
 		>
 			{$t('common.cancel')}
 		</button>
 		<button
 			type="button"
-			class="min-h-11 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+			class="min-h-11 rounded-control bg-primary rf-filled px-4 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 			disabled={!acknowledged}
 			onclick={confirmPending}
 		>

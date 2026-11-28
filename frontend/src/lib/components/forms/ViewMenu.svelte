@@ -120,7 +120,7 @@
 	}
 
 	const itemClass =
-		'flex min-h-8 w-full items-center gap-2 rounded-row px-2 py-1.5 text-start text-sm text-fg hover:bg-surface focus:bg-surface';
+		'flex min-h-8 w-full items-center gap-2 rounded-row px-2 py-1.5 text-start text-support text-fg hover:bg-surface focus:bg-surface';
 </script>
 
 <button
@@ -161,9 +161,9 @@
 				}}
 			>
 				<label class="block space-y-1">
-					<span class="text-xs font-medium text-fg-muted">{$t('forms.views.renameTitle')}</span>
+					<span class="text-meta font-medium text-fg-muted">{$t('forms.views.renameTitle')}</span>
 					<input
-						class="h-8 w-full rounded-control border border-input bg-field px-2 text-sm"
+						class="h-8 w-full rounded-control border border-input bg-field px-2 text-label"
 						maxlength="80"
 						bind:value={renameValue}
 						data-view-rename-input
@@ -172,12 +172,12 @@
 				<div class="flex justify-end gap-2">
 					<button
 						type="button"
-						class="h-8 rounded-control px-3 text-sm hover:bg-surface"
+						class="h-8 rounded-control px-3 text-label hover:bg-surface"
 						onclick={() => (stage = 'menu')}>{$t('common.cancel')}</button
 					>
 					<button
 						type="submit"
-						class="h-8 rounded-control rf-filled bg-primary px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+						class="h-8 rounded-control rf-filled bg-primary px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 						disabled={!renameValue.trim()}
 						data-view-rename-save>{$t('common.save')}</button
 					>
@@ -185,7 +185,7 @@
 			</form>
 		{:else if stage === 'confirm-delete' && view}
 			<div class="space-y-3 p-1" role="alertdialog" aria-labelledby="view-delete-question">
-				<p id="view-delete-question" class="text-sm text-fg">
+				<p id="view-delete-question" class="text-support text-fg">
 					{isPrivate
 						? $t('forms.views.deletePrivateConfirm', { values: { name: view.name } })
 						: $t('forms.views.deleteConfirm', { values: { name: view.name } })}
@@ -193,13 +193,13 @@
 				<div class="flex justify-end gap-2">
 					<button
 						type="button"
-						class="h-8 rounded-control px-3 text-sm hover:bg-surface"
+						class="h-8 rounded-control px-3 text-label hover:bg-surface"
 						data-view-delete-cancel
 						onclick={() => (stage = 'menu')}>{$t('common.cancel')}</button
 					>
 					<button
 						type="button"
-						class="h-8 rounded-control bg-danger-soft px-3 text-sm font-medium text-danger"
+						class="h-8 rounded-control bg-danger-soft px-3 text-label font-medium text-danger"
 						data-view-delete-confirm
 						onclick={() => run(ondelete)}>{$t('common.delete')}</button
 					>

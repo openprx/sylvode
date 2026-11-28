@@ -204,14 +204,14 @@
 		<div class="rounded-card border border-line bg-raised p-4 lg:col-span-2">
 			<div class="mb-3 flex items-center justify-between gap-3">
 				<div class="flex-1">
-					<label for="proposal-template-project" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-template-project" class="mb-1 block text-support text-fg-muted"
 						>{$t('impactReview.project')}</label
 					>
 					<select
 						id="proposal-template-project"
 						bind:value={selectedProjectId}
 						onchange={onProjectChange}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					>
 						{#each groupedProjects as group, index (index)}
 							<optgroup label={group.workspaceName}>
@@ -225,44 +225,44 @@
 				<button
 					type="button"
 					onclick={startCreate}
-					class="rounded-control border border-fg bg-raised px-3 py-2 text-sm hover:bg-surface"
+					class="rounded-control border border-fg bg-raised px-3 py-2 text-label hover:bg-surface"
 				>
 					{$t('proposalTemplates.new')}
 				</button>
 			</div>
 
 			{#if loading}
-				<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+				<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 			{:else if templates.length === 0}
-				<p class="text-sm text-fg-muted">{$t('proposalTemplates.empty')}</p>
+				<p class="text-support text-fg-muted">{$t('proposalTemplates.empty')}</p>
 			{:else}
 				<div class="space-y-2">
 					{#each templates as item (item.id)}
 						<div class="rounded-control border border-line p-3">
 							<div class="mb-2 flex flex-wrap items-center gap-2">
-								<p class="text-sm font-medium text-fg">{item.name}</p>
-								<span class="rounded bg-surface px-2 py-0.5 text-xs text-fg-muted"
+								<p class="text-support font-medium text-fg">{item.name}</p>
+								<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg-muted"
 									>{item.template_type}</span
 								>
 								{#if item.is_default}
-									<span class="rounded bg-surface px-2 py-0.5 text-xs text-fg"
+									<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg"
 										>{$t('proposalTemplates.default')}</span
 									>
 								{/if}
 								{#if !item.is_active}
-									<span class="rounded bg-warning-soft px-2 py-0.5 text-xs text-warning"
+									<span class="rounded bg-warning-soft px-2 py-0.5 text-meta text-warning"
 										>{$t('proposalTemplates.inactive')}</span
 									>
 								{/if}
 							</div>
 							{#if item.description}
-								<p class="mb-2 text-xs text-fg-muted">{item.description}</p>
+								<p class="mb-2 text-meta text-fg-muted">{item.description}</p>
 							{/if}
 							<div class="flex flex-wrap gap-2">
 								<button
 									type="button"
 									onclick={() => startEdit(item)}
-									class="rounded border border-fg bg-raised px-2 py-1 text-xs hover:bg-surface"
+									class="rounded border border-fg bg-raised px-2 py-1 text-meta hover:bg-surface"
 								>
 									{$t('common.edit')}
 								</button>
@@ -270,7 +270,7 @@
 									<button
 										type="button"
 										onclick={() => setDefault(item)}
-										class="rounded border px-2 py-1 text-xs text-success hover:bg-surface"
+										class="rounded border px-2 py-1 text-meta text-success hover:bg-surface"
 									>
 										{$t('proposalTemplates.setDefault')}
 									</button>
@@ -278,7 +278,7 @@
 								<button
 									type="button"
 									onclick={() => removeTemplate(item)}
-									class="rounded border px-2 py-1 text-xs text-danger hover:bg-danger-soft"
+									class="rounded border px-2 py-1 text-meta text-danger hover:bg-danger-soft"
 								>
 									{$t('common.delete')}
 								</button>
@@ -290,60 +290,60 @@
 		</div>
 
 		<div class="rounded-card border border-line bg-raised p-4">
-			<h2 class="mb-3 text-sm font-semibold text-fg">
+			<h2 class="mb-3 text-support font-semibold text-fg">
 				{editingId ? $t('proposalTemplates.editTitle') : $t('proposalTemplates.createTitle')}
 			</h2>
 			<div class="space-y-3">
 				<div>
-					<label for="proposal-template-name" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-template-name" class="mb-1 block text-support text-fg-muted"
 						>{$t('proposalTemplates.name')}</label
 					>
 					<input
 						id="proposal-template-name"
 						bind:value={formName}
 						type="text"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					/>
 				</div>
 				<div>
-					<label for="proposal-template-description" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-template-description" class="mb-1 block text-support text-fg-muted"
 						>{$t('proposalTemplates.description')}</label
 					>
 					<input
 						id="proposal-template-description"
 						bind:value={formDescription}
 						type="text"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					/>
 				</div>
 				<div>
-					<label for="proposal-template-type" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-template-type" class="mb-1 block text-support text-fg-muted"
 						>{$t('proposalTemplates.templateType')}</label
 					>
 					<input
 						id="proposal-template-type"
 						bind:value={formTemplateType}
 						type="text"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					/>
 				</div>
 				<div>
-					<label for="proposal-template-content" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-template-content" class="mb-1 block text-support text-fg-muted"
 						>{$t('proposalTemplates.content')}</label
 					>
 					<textarea
 						id="proposal-template-content"
 						bind:value={formContentText}
 						rows="12"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
 					></textarea>
 				</div>
 				<div class="grid grid-cols-2 gap-3">
-					<label class="flex items-center gap-2 text-xs text-fg-muted">
+					<label class="flex items-center gap-2 text-meta text-fg-muted">
 						<input type="checkbox" bind:checked={formIsDefault} />
 						{$t('proposalTemplates.default')}
 					</label>
-					<label class="flex items-center gap-2 text-xs text-fg-muted">
+					<label class="flex items-center gap-2 text-meta text-fg-muted">
 						<input type="checkbox" bind:checked={formIsActive} />
 						{$t('proposalTemplates.active')}
 					</label>
@@ -352,7 +352,7 @@
 					<button
 						type="button"
 						onclick={submitForm}
-						class="flex-1 rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+						class="flex-1 rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 						disabled={saving}
 					>
 						{saving ? $t('common.saving') : $t('common.save')}
@@ -360,7 +360,7 @@
 					<button
 						type="button"
 						onclick={resetForm}
-						class="rounded-control border border-fg bg-raised px-3 py-2 text-sm hover:bg-surface"
+						class="rounded-control border border-fg bg-raised px-3 py-2 text-label hover:bg-surface"
 					>
 						{$t('common.cancel')}
 					</button>

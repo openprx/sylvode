@@ -19,15 +19,15 @@
 </script>
 
 <fieldset class="space-y-2 rounded-card border border-line p-3" {disabled}>
-	<legend class="px-1 text-sm font-medium">{$t('plugins.projectLayout')}</legend>
-	<p id={hint} class="text-sm text-fg-muted">
+	<legend class="px-1 text-support font-medium">{$t('plugins.projectLayout')}</legend>
+	<p id={hint} class="text-support text-fg-muted">
 		{$t('plugins.layoutOrderHint')}
 	</p>
 	{#each contributions as contribution (contribution.id)}
 		{@const placement = placements.find((item) => item.id === contribution.id)}
 		{#if placement}
 			<div
-				class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-sm"
+				class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-support"
 			>
 				<label class="flex min-w-0 items-start gap-2">
 					<input
@@ -39,7 +39,7 @@
 					/>
 					<span>
 						{contribution.label}
-						<span class="block text-xs text-fg-muted"
+						<span class="block text-meta text-fg-muted"
 							>{$t(slotLabelKey(contribution.slot))}{#if 'kind' in contribution}
 								· {$t(`plugins.layoutV3.kind.${contribution.kind}`)}
 								· {contribution.route
@@ -70,6 +70,6 @@
 		{/if}
 	{/each}
 	{#if !placements.some((placement) => placement.enabled)}
-		<p class="text-sm" role="status">{$t('plugins.layoutAllHidden')}</p>
+		<p class="text-support" role="status">{$t('plugins.layoutAllHidden')}</p>
 	{/if}
 </fieldset>

@@ -107,7 +107,7 @@
 		</div>
 	{:else}
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('workspace.basicInfo')}
 			</h2>
 			<div class="mt-4 grid grid-cols-1 gap-4">
@@ -128,10 +128,10 @@
 		</Card>
 
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('workspace.labelManagement')}
 			</h2>
-			<p class="mt-2 text-sm text-fg-muted">
+			<p class="mt-2 text-support text-fg-muted">
 				{$t('workspace.labelManagementDesc')}
 			</p>
 			<div class="mt-4">
@@ -147,10 +147,10 @@
 		<Card>
 			<div class="flex items-center justify-between">
 				<div>
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('workflow.settingsTitle')}
 					</h2>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('workflow.settingsDesc')}
 					</p>
 				</div>
@@ -167,10 +167,10 @@
 			<Card>
 				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<h2 class="text-lg font-semibold text-fg">
+						<h2 class="text-subhead font-semibold text-fg">
 							{$t('flow.settings.entry.title')}
 						</h2>
-						<p class="mt-1 text-sm text-fg-muted">
+						<p class="mt-1 text-support text-fg-muted">
 							{$t('flow.settings.entry.description')}
 						</p>
 					</div>
@@ -187,8 +187,8 @@
 		<ConnectedAppsWorkspace {workspaceId} workspaceName={workspace?.name ?? ''} />
 
 		<Card>
-			<h2 class="text-lg font-semibold text-danger">{$t('workspace.dangerZone')}</h2>
-			<p class="mt-2 text-sm text-fg-muted">{$t('workspace.deleteDesc')}</p>
+			<h2 class="text-subhead font-semibold text-danger">{$t('workspace.dangerZone')}</h2>
+			<p class="mt-2 text-support text-fg-muted">{$t('workspace.deleteDesc')}</p>
 			<div class="mt-4">
 				<Button variant="danger-quiet" loading={deleting} onclick={handleDeleteWorkspace}
 					>{$t('workspace.deleteWorkspace')}</Button

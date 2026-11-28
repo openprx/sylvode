@@ -16,11 +16,11 @@
 	<div class="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
 		<div>
 			<div class="flex flex-wrap items-center gap-2">
-				<h3 class="text-base font-semibold text-fg">
+				<h3 class="text-body font-semibold text-fg">
 					{$t('forms.recordsList')}
 				</h3>
 
-				<span class="rounded-control bg-surface px-2 py-0.5 text-xs text-fg-muted">
+				<span class="rounded-control bg-surface px-2 py-0.5 text-meta text-fg-muted">
 					{#if s.recordsLoading}
 						{$t('common.loading')}
 					{:else if s.viewRecords.length === s.records.length}
@@ -35,14 +35,14 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-1.5">
-			<label class="inline-flex items-center gap-2 text-xs font-medium text-fg-muted">
+			<label class="inline-flex items-center gap-2 text-meta font-medium text-fg-muted">
 				<span>{$t('forms.dataTableSwitcher')}</span>
 
 				<select
 					id="form-switcher"
 					value={s.selectedFormId}
 					onchange={handleFormChange}
-					class="h-8 min-w-40 rounded-control border border-input bg-field px-2 text-xs text-fg"
+					class="h-8 min-w-40 rounded-control border border-input bg-field px-2 text-meta text-fg"
 				>
 					{#each s.forms as form (form.id)}
 						<option value={form.id}>{form.name}</option>
@@ -63,7 +63,7 @@
 
 			<button
 				type="button"
-				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-surface"
 				onclick={() => handleModeChange('design')}
 			>
 				<TableProperties class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -72,7 +72,7 @@
 
 			<button
 				type="button"
-				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-surface"
 				onclick={() => handleModeChange('layout')}
 			>
 				<FileText class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -81,7 +81,7 @@
 
 			<button
 				type="button"
-				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-surface"
 				onclick={() => handleModeChange('permissions')}
 			>
 				<Shield class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -90,7 +90,7 @@
 
 			<button
 				type="button"
-				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-surface"
 				onclick={() => handleModeChange('importExport')}
 			>
 				<FileUp class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

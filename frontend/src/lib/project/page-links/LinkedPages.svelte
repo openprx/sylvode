@@ -94,10 +94,10 @@
 	aria-labelledby="linked-pages-title"
 >
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-		<h2 id="linked-pages-title" class="text-lg font-semibold text-fg">
+		<h2 id="linked-pages-title" class="text-subhead font-semibold text-fg">
 			{$t('pageLinks.title')}
 			{#if loaded && !failed}
-				<span class="text-sm font-normal text-fg-muted">
+				<span class="text-support font-normal text-fg-muted">
 					({$t('pageLinks.count', { values: { count: links.length, max: MAX_PAGE_LINKS } })})
 				</span>
 			{/if}
@@ -132,9 +132,11 @@
 			action={{ run: () => load(issueId) }}
 		/>
 	{:else if !loaded}
-		<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+		<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 	{:else if views.length === 0}
-		<p class="text-sm text-fg-muted" data-testid="linked-pages-empty">{$t('pageLinks.empty')}</p>
+		<p class="text-support text-fg-muted" data-testid="linked-pages-empty">
+			{$t('pageLinks.empty')}
+		</p>
 	{:else}
 		<ul class="space-y-2" data-testid="linked-pages-list">
 			{#each views as view (view.objectId)}
@@ -143,7 +145,7 @@
 					data-testid="linked-page"
 					data-state={view.restricted ? 'restricted' : 'visible'}
 				>
-					<span class="flex min-w-0 items-center gap-2 text-sm">
+					<span class="flex min-w-0 items-center gap-2 text-support">
 						<FileText class="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
 						{#if view.restricted}
 							<span class="truncate text-fg-muted">{titleOf(view)}</span>
@@ -156,7 +158,7 @@
 						{/if}
 						{#if view.inTrash}
 							<span
-								class="shrink-0 rounded-control border border-line px-1.5 text-xs text-fg-muted"
+								class="shrink-0 rounded-control border border-line px-1.5 text-meta text-fg-muted"
 								data-testid="linked-page-trash">{$t('pageLinks.inTrash')}</span
 							>
 						{/if}

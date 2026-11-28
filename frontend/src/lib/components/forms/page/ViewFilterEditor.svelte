@@ -71,7 +71,7 @@
 
 <div class="space-y-2">
 	<div class="flex items-center justify-between gap-3">
-		<h5 class="text-xs font-semibold text-fg-muted">
+		<h5 class="text-meta font-semibold text-fg-muted">
 			{$t('forms.filterConditions')}
 		</h5>
 
@@ -100,7 +100,7 @@
 
 	{#if visibleViewDraftFilterGroups().every((group) => group.filters.length === 0)}
 		<p
-			class="rounded-card border border-dashed border-input bg-raised px-3 py-2 text-xs text-fg-muted"
+			class="rounded-card border border-dashed border-input bg-raised px-3 py-2 text-meta text-fg-muted"
 		>
 			{$t('forms.noFilterConditions')}
 		</p>
@@ -116,13 +116,13 @@
 
 		<div class="flex flex-wrap items-end gap-2">
 			<label class="block max-w-xs flex-1 space-y-1">
-				<span class="text-xs font-medium text-fg-muted">{$t('forms.filterGroupLogic')}</span>
+				<span class="text-meta font-medium text-fg-muted">{$t('forms.filterGroupLogic')}</span>
 
 				<select
 					value={s.viewDraft.filterRootLogic}
 					onchange={(event) =>
 						updateViewDraftFilterRootLogic(selectValue(event) as ViewFilterLogic)}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('forms.filterGroupsMatchAll')}</option>
 					<option value="any">{$t('forms.filterGroupsMatchAny')}</option>
@@ -130,7 +130,7 @@
 			</label>
 
 			<span
-				class="rounded-control border border-line bg-surface px-2.5 py-2 text-xs font-semibold text-fg-muted"
+				class="rounded-control border border-line bg-surface px-2.5 py-2 text-meta font-semibold text-fg-muted"
 				data-filter-expression-match-count
 				data-record-count={expressionMatchCount ?? ''}
 			>
@@ -143,7 +143,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => copyViewDraftFilterExpressionRecordIds(expressionMatchingRecords)}
 				disabled={!expressionRecordIdsText}
 				aria-label={$t('forms.copyFilterExpressionRecordIds')}
@@ -158,7 +158,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => copyViewDraftFilterExpressionJson(expressionJsonText)}
 				disabled={!expressionJsonText}
 				aria-label={$t('forms.copyFilterExpressionJson')}
@@ -173,7 +173,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => exportViewDraftFilterExpressionConfigJson(expressionJsonText)}
 				disabled={!expressionJsonText}
 				aria-label={$t('forms.exportFilterExpressionJson')}
@@ -189,7 +189,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => copyViewDraftFilterExpressionSummary(expressionSummaryText)}
 				disabled={!expressionSummaryText}
 				aria-label={$t('forms.copyFilterExpressionSummary')}
@@ -205,7 +205,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => exportViewDraftFilterExpressionSummary(expressionSummaryText)}
 				disabled={!expressionSummaryText}
 				aria-label={$t('forms.exportFilterExpressionSummary')}
@@ -221,7 +221,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => focusViewDraftFilterExpressionRecords(expressionMatchingRecords)}
 				disabled={!expressionRecordIdsText}
 				data-filter-expression-focus-records
@@ -233,7 +233,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => exportViewDraftFilterExpressionCsv(expressionMatchingRecords)}
 				disabled={!expressionRecordIdsText}
 				data-filter-expression-export-csv
@@ -249,7 +249,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => copyViewDraftFilterExpressionCsvRecords(expressionMatchingRecords)}
 				disabled={!expressionRecordIdsText}
 				data-filter-expression-copy-matches-csv
@@ -265,7 +265,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => copyViewDraftFilterExpressionJsonRecords(expressionMatchingRecords)}
 				disabled={!expressionRecordIdsText}
 				data-filter-expression-copy-matches-json
@@ -281,7 +281,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+				class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-2 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 				onclick={() => exportViewDraftFilterExpressionJson(expressionMatchingRecords)}
 				disabled={!expressionRecordIdsText}
 				data-filter-expression-export-json
@@ -308,7 +308,7 @@
 		>
 			<div class="flex flex-wrap items-end gap-2">
 				<label class="min-w-36 flex-1 space-y-1">
-					<span class="text-xs font-medium text-fg-muted"
+					<span class="text-meta font-medium text-fg-muted"
 						>{$t('forms.filterGroup')} {groupIndex + 1}</span
 					>
 
@@ -316,7 +316,7 @@
 						value={group.logic}
 						onchange={(event) =>
 							updateViewDraftFilterGroupLogic(groupIndex, selectValue(event) as ViewFilterLogic)}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						<option value="all">{$t('forms.filterMatchAll')}</option>
 						<option value="any">{$t('forms.filterMatchAny')}</option>
@@ -334,7 +334,7 @@
 				</Button>
 
 				<span
-					class="self-end rounded-control border border-line bg-nav px-2.5 py-2 text-xs font-medium text-fg-muted"
+					class="self-end rounded-control border border-line bg-nav px-2.5 py-2 text-meta font-medium text-fg-muted"
 					data-filter-group-match-count={groupIndex + 1}
 					data-record-count={groupMatchCount ?? ''}
 				>
@@ -427,7 +427,7 @@
 					data-filter-disabled-state={filter.disabled ? 'true' : 'false'}
 				>
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted"
+						<span class="text-meta font-medium text-fg-muted"
 							>{$t('forms.filterField')}
 							{filterLabelSuffix(groupIndex, filterIndex)}</span
 						>
@@ -436,7 +436,7 @@
 							value={filter.field}
 							onchange={(event) =>
 								updateViewDraftFilter(filterIndex, { field: selectValue(event) }, groupIndex)}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 						>
 							<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -447,7 +447,7 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted"
+						<span class="text-meta font-medium text-fg-muted"
 							>{$t('forms.filterOperator')}
 							{filterLabelSuffix(groupIndex, filterIndex)}</span
 						>
@@ -463,7 +463,7 @@
 									},
 									groupIndex
 								)}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 						>
 							<option value="contains">{$t('forms.filterContains')}</option>
 							<option value="equals">{$t('forms.filterEquals')}</option>
@@ -473,13 +473,13 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted"
+						<span class="text-meta font-medium text-fg-muted"
 							>{$t('forms.filterValue')}
 							{filterLabelSuffix(groupIndex, filterIndex)}</span
 						>
 
 						<input
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 							value={filter.value}
 							disabled={!filter.field || filter.operator === 'not_empty'}
 							oninput={(event) =>
@@ -488,7 +488,7 @@
 					</label>
 
 					<span
-						class="self-end rounded-control border border-line bg-raised px-2.5 py-2 text-xs font-medium text-fg-muted"
+						class="self-end rounded-control border border-line bg-raised px-2.5 py-2 text-meta font-medium text-fg-muted"
 						data-filter-match-count={`${groupIndex + 1}.${filterIndex + 1}`}
 						data-record-count={filterMatchCount ?? ''}
 					>

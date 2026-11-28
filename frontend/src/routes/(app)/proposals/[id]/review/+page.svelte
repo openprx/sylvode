@@ -143,20 +143,20 @@
 <div class="mx-auto max-w-4xl space-y-4">
 	<div class="rounded-card border border-line bg-raised p-5">
 		<div class="mb-2 flex items-center justify-between gap-3">
-			<h1 class="text-xl font-semibold text-fg">
+			<h1 class="text-page font-semibold text-fg">
 				{$t('impactReview.title')}
 			</h1>
 			<a
 				href={resolve('/(app)/proposals/[id]', { id: proposalId })}
-				class="text-sm text-fg underline">{$t('impactReview.backToProposal')}</a
+				class="text-support text-fg underline">{$t('impactReview.backToProposal')}</a
 			>
 		</div>
-		<p class="text-sm text-fg-muted">{$t('impactReview.detailSubtitle')}</p>
+		<p class="text-support text-fg-muted">{$t('impactReview.detailSubtitle')}</p>
 	</div>
 
 	<div class="rounded-card border border-line bg-raised p-5">
 		{#if loading}
-			<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 		{:else if loadFailure === 'failed'}
 			<StateBlock
 				kind="loadFailed"
@@ -172,26 +172,26 @@
 				data-testid="proposal-review-not-found"
 			/>
 		{:else}
-			<div class="mb-3 text-xs text-fg-muted">
+			<div class="mb-3 text-meta text-fg-muted">
 				<p>{$t('impactReview.proposalId')}: {proposal.id}</p>
 				<p>{$t('governance.createdAtLabel')}: {new Date(proposal.created_at).toLocaleString()}</p>
 			</div>
 
 			{#if loadingImpactReview}
-				<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+				<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 			{:else if !impactReviewDetail}
-				<p class="text-sm text-fg-muted">{$t('impactReview.notCreated')}</p>
+				<p class="text-support text-fg-muted">{$t('impactReview.notCreated')}</p>
 				{#if proposal.status === 'approved'}
 					<button
 						type="button"
 						onclick={createImpactReview}
-						class="mt-3 rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+						class="mt-3 rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 					>
 						{$t('impactReview.create')}
 					</button>
 				{/if}
 			{:else}
-				<div class="mb-3 grid grid-cols-1 gap-2 text-xs text-fg-muted md:grid-cols-4">
+				<div class="mb-3 grid grid-cols-1 gap-2 text-meta text-fg-muted md:grid-cols-4">
 					<p>{$t('impactReview.reviewId')}: {impactReviewDetail.review.id}</p>
 					<p>
 						{$t('impactReview.scheduledAt')}: {impactReviewDetail.review.scheduled_at
@@ -212,13 +212,13 @@
 				<div class="space-y-3">
 					<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
 						<div>
-							<label for="proposal-review-status" class="mb-1 block text-sm text-fg-muted"
+							<label for="proposal-review-status" class="mb-1 block text-support text-fg-muted"
 								>{$t('common.status')}</label
 							>
 							<select
 								id="proposal-review-status"
 								bind:value={impactStatus}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							>
 								<option value="pending">{$t('impactReview.status.pending')}</option>
 								<option value="collecting">{$t('impactReview.status.collecting')}</option>
@@ -227,13 +227,13 @@
 							</select>
 						</div>
 						<div>
-							<label for="proposal-review-rating" class="mb-1 block text-sm text-fg-muted"
+							<label for="proposal-review-rating" class="mb-1 block text-support text-fg-muted"
 								>{$t('impactReview.rating')}</label
 							>
 							<select
 								id="proposal-review-rating"
 								bind:value={impactRating}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							>
 								<option value="">{`- ${$t('impactReview.ratingAll')} -`}</option>
 								<option value="S">S</option>
@@ -245,43 +245,43 @@
 						</div>
 					</div>
 					<div>
-						<label for="proposal-review-goals" class="mb-1 block text-sm text-fg-muted"
+						<label for="proposal-review-goals" class="mb-1 block text-support text-fg-muted"
 							>{$t('impactReview.goalAchievements')}</label
 						>
 						<textarea
 							id="proposal-review-goals"
 							bind:value={impactGoalAchievementsText}
 							rows="6"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
 						></textarea>
 					</div>
 					<div>
-						<label for="proposal-review-achievements" class="mb-1 block text-sm text-fg-muted"
+						<label for="proposal-review-achievements" class="mb-1 block text-support text-fg-muted"
 							>{$t('impactReview.achievements')}</label
 						>
 						<textarea
 							id="proposal-review-achievements"
 							bind:value={impactAchievements}
 							rows="4"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						></textarea>
 					</div>
 					<div>
-						<label for="proposal-review-lessons" class="mb-1 block text-sm text-fg-muted"
+						<label for="proposal-review-lessons" class="mb-1 block text-support text-fg-muted"
 							>{$t('impactReview.lessons')}</label
 						>
 						<textarea
 							id="proposal-review-lessons"
 							bind:value={impactLessons}
 							rows="4"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						></textarea>
 					</div>
 					<div class="flex justify-end">
 						<button
 							type="button"
 							onclick={saveImpactReview}
-							class="rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+							class="rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 							disabled={impactSaving}
 						>
 							{impactSaving ? $t('common.saving') : $t('common.save')}

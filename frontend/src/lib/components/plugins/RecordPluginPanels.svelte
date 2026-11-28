@@ -302,13 +302,13 @@
 {#if details.length || notice || slot.frame || active || v3Items.length}
 	<section class="space-y-2 border-b border-line p-4" aria-labelledby={componentId}>
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<h3 id={componentId} bind:this={heading} tabindex="-1" class="text-sm font-semibold">
+			<h3 id={componentId} bind:this={heading} tabindex="-1" class="text-support font-semibold">
 				{$t('plugins.recordPlugins')}
 			</h3>
 			{#if projectId}<PluginPreferenceMenu {projectId} items={v3Items} />{/if}
 		</div>
 		{#if notice}
-			<p class="text-sm text-fg-muted" role="status">{$t(notice)}</p>
+			<p class="text-support text-fg-muted" role="status">{$t(notice)}</p>
 		{/if}
 		{#if details.length}
 			<ul class="flex flex-wrap gap-2" data-plugin-slot="form.record.detail">
@@ -327,7 +327,7 @@
 					<li>
 						<details class="relative">
 							<summary
-								class="cursor-pointer rounded-control border border-input px-3 py-1.5 text-sm"
+								class="cursor-pointer rounded-control border border-input px-3 py-1.5 text-support"
 								>{$t('plugins.host.more')}</summary
 							>
 							<ul
@@ -357,14 +357,15 @@
 		{#if active}
 			<div id={componentId + '-panel'} class="overflow-hidden rounded-card border border-line">
 				<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1">
-					<h4 class="text-sm font-medium">
+					<h4 class="text-support font-medium">
 						{frame?.heading ?? active.item.name}
 					</h4>
 					<button
 						type="button"
 						bind:this={closeButton}
 						onclick={() => close()}
-						class="rounded-control px-2 py-1 text-sm underline">{$t('plugins.closePanel')}</button
+						class="rounded-control px-2 py-1 text-label underline"
+						>{$t('plugins.closePanel')}</button
 					>
 				</div>
 				{#if frame && context}
@@ -385,7 +386,7 @@
 						/>
 					{/key}
 				{:else}
-					<p class="px-3 pb-2 text-sm text-fg-muted" role="status">
+					<p class="px-3 pb-2 text-support text-fg-muted" role="status">
 						{$t('plugins.host.loading')}
 					</p>
 				{/if}
@@ -400,11 +401,11 @@
 	class="max-w-md rounded-float border border-overlay-line bg-overlay p-5 text-fg shadow-overlay backdrop:bg-scrim"
 	onclose={() => confirming.settle(false)}
 >
-	<h3 id={`${componentId}-confirm`} class="text-base font-semibold">
+	<h3 id={`${componentId}-confirm`} class="text-body font-semibold">
 		{$t('plugins.confirmAmount')}
 	</h3>
 	{#if preview !== null}
-		<p class="mt-2 text-sm">
+		<p class="mt-2 text-support">
 			{$t('plugins.confirmAmountBody', { values: { amount: (preview / 100).toFixed(2) } })}
 		</p>
 	{/if}

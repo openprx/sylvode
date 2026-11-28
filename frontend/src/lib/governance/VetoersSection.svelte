@@ -131,32 +131,32 @@
 </script>
 
 <section class="rounded-card border border-line bg-raised p-5" aria-labelledby="vetoers-heading">
-	<h2 id="vetoers-heading" class="text-lg font-semibold text-fg">{$t('vetoers.title')}</h2>
-	<p class="mt-1 text-sm text-fg-muted">{$t('vetoers.subtitle')}</p>
+	<h2 id="vetoers-heading" class="text-subhead font-semibold text-fg">{$t('vetoers.title')}</h2>
+	<p class="mt-1 text-support text-fg-muted">{$t('vetoers.subtitle')}</p>
 
 	{#if loading}
-		<p class="mt-4 text-sm text-fg-muted">{$t('common.loading')}</p>
+		<p class="mt-4 text-support text-fg-muted">{$t('common.loading')}</p>
 	{:else}
 		{#if loadError}
-			<p role="alert" class="mt-4 text-sm text-danger">{loadError}</p>
+			<p role="alert" class="mt-4 text-support text-danger">{loadError}</p>
 		{/if}
 
 		{#if vetoers.length === 0}
-			<p class="mt-4 text-sm text-fg-muted">{$t('vetoers.empty')}</p>
+			<p class="mt-4 text-support text-fg-muted">{$t('vetoers.empty')}</p>
 		{:else}
 			<ul class="mt-4 divide-y divide-line" data-testid="vetoer-list">
 				{#each vetoers as row (rowKey(row))}
 					<li class="flex flex-wrap items-center justify-between gap-2 py-2">
 						<div class="min-w-0">
-							<p class="truncate text-sm font-medium text-fg">
+							<p class="truncate text-support font-medium text-fg">
 								{nameOf(row.user_id)}
 								{#if memberById.get(row.user_id)?.entity_type === 'bot'}
-									<span class="ml-1 rounded bg-surface px-1.5 py-0.5 text-xs text-fg-muted"
+									<span class="ml-1 rounded bg-surface px-1.5 py-0.5 text-meta text-fg-muted"
 										>{$t('vetoers.bot')}</span
 									>
 								{/if}
 							</p>
-							<p class="text-xs text-fg-muted">
+							<p class="text-meta text-fg-muted">
 								{$t('vetoers.domain')}: {row.domain} · {$t(`vetoers.grantedBy.${row.granted_by}`)}
 								· {grantedOn(row.granted_at)}
 							</p>
@@ -165,7 +165,7 @@
 							type="button"
 							onclick={() => remove(row)}
 							disabled={removingKey === rowKey(row)}
-							class="rounded-control border border-fg px-3 py-1.5 text-xs text-fg hover:bg-surface disabled:cursor-not-allowed disabled:text-fg-muted"
+							class="rounded-control border border-fg px-3 py-1.5 text-meta text-fg hover:bg-surface disabled:cursor-not-allowed disabled:text-fg-muted"
 						>
 							{$t('vetoers.remove')}
 						</button>
@@ -176,13 +176,13 @@
 
 		<form class="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3" onsubmit={add}>
 			<div>
-				<label for="vetoer-member" class="mb-1 block text-sm text-fg-muted"
+				<label for="vetoer-member" class="mb-1 block text-support text-fg-muted"
 					>{$t('vetoers.member')}</label
 				>
 				<select
 					id="vetoer-member"
 					bind:value={userId}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="">{$t('vetoers.chooseMember')}</option>
 					{#each members as member (member.user_id)}
@@ -191,7 +191,7 @@
 				</select>
 			</div>
 			<div>
-				<label for="vetoer-domain" class="mb-1 block text-sm text-fg-muted"
+				<label for="vetoer-domain" class="mb-1 block text-support text-fg-muted"
 					>{$t('vetoers.domain')}</label
 				>
 				<input
@@ -200,18 +200,20 @@
 					bind:value={domain}
 					placeholder={$t('vetoers.domainPlaceholder')}
 					aria-describedby="vetoer-domain-hint"
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 				/>
-				<p id="vetoer-domain-hint" class="mt-1 text-xs text-fg-muted">{$t('vetoers.domainHint')}</p>
+				<p id="vetoer-domain-hint" class="mt-1 text-meta text-fg-muted">
+					{$t('vetoers.domainHint')}
+				</p>
 			</div>
 			<div>
-				<label for="vetoer-grant" class="mb-1 block text-sm text-fg-muted"
+				<label for="vetoer-grant" class="mb-1 block text-support text-fg-muted"
 					>{$t('vetoers.grant')}</label
 				>
 				<select
 					id="vetoer-grant"
 					bind:value={grant}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					{#each GRANTS as option (option)}
 						<option value={option}>{$t(`vetoers.grantedBy.${option}`)}</option>
@@ -219,13 +221,13 @@
 				</select>
 			</div>
 			{#if formError}
-				<p role="alert" class="text-sm text-danger md:col-span-3">{formError}</p>
+				<p role="alert" class="text-support text-danger md:col-span-3">{formError}</p>
 			{/if}
 			<div class="flex justify-end md:col-span-3">
 				<button
 					type="submit"
 					disabled={adding}
-					class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+					class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 				>
 					{adding ? $t('vetoers.adding') : $t('vetoers.add')}
 				</button>

@@ -128,20 +128,20 @@
 			>
 				<span
 					class={s.selectedCardLayout === 'gallery'
-						? 'block truncate text-base font-semibold text-fg'
+						? 'block truncate text-body font-semibold text-fg'
 						: s.selectedCardLayout === 'compact' || s.selectedCardLayout === 'list'
-							? 'block truncate text-sm font-semibold text-fg'
+							? 'block truncate text-support font-semibold text-fg'
 							: 'block truncate font-medium text-fg'}
 					data-card-title={record.id}>{cardTitle(record)}</span
 				>
 
-				<span class="mt-1 block truncate text-xs text-fg-muted" data-card-subtitle={record.id}
+				<span class="mt-1 block truncate text-meta text-fg-muted" data-card-subtitle={record.id}
 					>{cardSubtitle(record)}</span
 				>
 
 				{#if s.selectedCardShowTimestamps}
 					<span
-						class="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-fg-muted"
+						class="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-caption text-fg-muted"
 						data-card-timestamps={record.id}
 					>
 						<span data-card-created-at={record.id}
@@ -155,7 +155,7 @@
 
 				{#if s.selectedCardShowRecordId}
 					<span
-						class="mt-1 block truncate font-mono text-[11px] text-fg-muted"
+						class="mt-1 block truncate font-mono text-caption text-fg-muted"
 						data-card-record-id={record.id}>{$t('forms.cardRecordId')}: {record.id}</span
 					>
 				{/if}
@@ -176,7 +176,7 @@
 					>
 
 					<div
-						class="absolute right-0 z-20 mt-2 w-40 overflow-hidden rounded-float border border-line bg-overlay py-1 text-sm shadow-overlay"
+						class="absolute right-0 z-20 mt-2 w-40 overflow-hidden rounded-float border border-line bg-overlay py-1 text-support shadow-overlay"
 					>
 						<button
 							type="button"
@@ -233,20 +233,20 @@
 			{#each cardDisplayFields(record) as field (field.key)}
 				<div
 					class={s.selectedCardLayout === 'compact' || s.selectedCardLayout === 'list'
-						? 'min-w-0 text-xs'
-						: 'grid grid-cols-[7rem_minmax(0,1fr)] gap-3 text-sm'}
+						? 'min-w-0 text-meta'
+						: 'grid grid-cols-[7rem_minmax(0,1fr)] gap-3 text-support'}
 					data-card-field={`${record.id}:${field.key}`}
 				>
 					<dt
 						class={s.selectedCardLayout === 'compact' || s.selectedCardLayout === 'list'
-							? 'flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-medium text-fg-muted'
-							: 'flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted'}
+							? 'flex min-w-0 flex-wrap items-center gap-1 text-caption font-medium text-fg-muted'
+							: 'flex flex-wrap items-center gap-1.5 text-meta font-medium text-fg-muted'}
 					>
 						<span class="min-w-0 truncate">{fieldLabel(field)}</span>
 
 						{#if memberFieldHidden(field)}
 							<span
-								class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+								class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 								data-card-field-permission-hidden={`${record.id}:${field.key}`}
 								>{$t('forms.fieldHiddenBadge')}</span
 							>
@@ -254,7 +254,7 @@
 
 						{#if memberFieldLocked(field)}
 							<span
-								class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+								class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 								data-card-field-permission-locked={`${record.id}:${field.key}`}
 								>{$t('forms.fieldLockedBadge')}</span
 							>
@@ -262,7 +262,7 @@
 
 						{#if recordFieldHiddenByCondition(field, record)}
 							<span
-								class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+								class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 								data-card-field-conditional-hidden={`${record.id}:${field.key}`}
 								>{$t('forms.fieldConditionHiddenBadge')}</span
 							>
@@ -270,7 +270,7 @@
 
 						{#if recordFieldReadOnlyByCondition(field, record)}
 							<span
-								class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+								class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 								data-card-field-conditional-readonly={`${record.id}:${field.key}`}
 								>{$t('forms.fieldConditionReadOnlyBadge')}</span
 							>
@@ -288,12 +288,12 @@
 			<div class="mt-4 space-y-2 border-t border-line px-4 py-3">
 				{#each s.cardEditableSelectFields as field (field.key)}
 					<label class="block space-y-1">
-						<span class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted">
+						<span class="flex flex-wrap items-center gap-1.5 text-meta font-medium text-fg-muted">
 							<span>{fieldLabel(field)}</span>
 
 							{#if memberFieldHidden(field)}
 								<span
-									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 									data-card-select-permission-hidden={`${record.id}:${field.key}`}
 									>{$t('forms.fieldHiddenBadge')}</span
 								>
@@ -301,7 +301,7 @@
 
 							{#if memberFieldLocked(field)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 									data-card-select-permission-locked={`${record.id}:${field.key}`}
 									>{$t('forms.fieldLockedBadge')}</span
 								>
@@ -309,7 +309,7 @@
 
 							{#if recordFieldHiddenByCondition(field, record)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 									data-card-select-conditional-hidden={`${record.id}:${field.key}`}
 									>{$t('forms.fieldConditionHiddenBadge')}</span
 								>
@@ -317,7 +317,7 @@
 
 							{#if recordFieldReadOnlyByCondition(field, record)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 									data-card-select-conditional-readonly={`${record.id}:${field.key}`}
 									>{$t('forms.fieldConditionReadOnlyBadge')}</span
 								>
@@ -330,7 +330,7 @@
 							aria-label={`${$t('forms.cardUpdateField')} ${fieldLabel(field)}`}
 							data-card-select={`${record.id}:${field.key}`}
 							onchange={(event) => updateCardRecordSelectField(record, field, selectValue(event))}
-							class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg disabled:bg-surface disabled:text-fg-muted"
+							class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg disabled:bg-surface disabled:text-fg-muted"
 						>
 							{#each kanbanMoveOptions(field) as option, index (index)}
 								<option value={option}>{option}</option>
@@ -378,19 +378,19 @@
 			>
 				<div class="mb-3 flex items-center justify-between gap-3">
 					<div class="min-w-0">
-						<div class="text-xs font-medium text-fg-muted">
+						<div class="text-meta font-medium text-fg-muted">
 							{$t('forms.viewGroupBy', {
 								values: { field: fieldLabel(s.cardGroupField) }
 							})}
 						</div>
 
-						<h4 class="truncate text-sm font-semibold text-fg">
+						<h4 class="truncate text-support font-semibold text-fg">
 							{group.label}
 						</h4>
 					</div>
 
 					<div class="flex shrink-0 items-center gap-2">
-						<span class="rounded bg-raised px-2 py-0.5 text-xs text-fg-muted"
+						<span class="rounded bg-raised px-2 py-0.5 text-meta text-fg-muted"
 							>{$t('forms.groupRecordCount', {
 								values: { count: group.records.length }
 							})}</span
@@ -460,7 +460,7 @@
 
 				{#if collapsed}
 					<p
-						class="rounded-card border border-dashed border-line bg-raised px-3 py-2 text-xs text-fg-muted"
+						class="rounded-card border border-dashed border-line bg-raised px-3 py-2 text-meta text-fg-muted"
 					>
 						{$t('forms.cardGroupCollapsed', {
 							values: { count: group.records.length }

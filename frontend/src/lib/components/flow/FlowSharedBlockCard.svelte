@@ -31,14 +31,14 @@
 </script>
 
 <p class="font-medium">{$t('flow.shared.blocks')}</p>
-{#if !loaded}<p class="text-xs text-fg-muted">{$t('common.loading')}</p>{:else if !available}<p
-		class="text-xs text-fg-muted"
+{#if !loaded}<p class="text-meta text-fg-muted">{$t('common.loading')}</p>{:else if !available}<p
+		class="text-meta text-fg-muted"
 	>
 		{$t('flow.shared.unavailable')}
-	</p>{:else if excerpt}<p class="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-fg-muted">
+	</p>{:else if excerpt}<p class="mt-1 line-clamp-2 whitespace-pre-wrap text-support text-fg-muted">
 		{excerpt}
 	</p>{/if}
-<p class="mt-1 text-xs text-fg-muted">
+<p class="mt-1 text-meta text-fg-muted">
 	{(permission ?? item.effective_permission) === 'edit'
 		? $t('flow.shared.canEditLimited')
 		: $t('flow.shared.viewOnly')}

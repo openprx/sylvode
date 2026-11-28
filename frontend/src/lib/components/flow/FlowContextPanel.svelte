@@ -375,9 +375,9 @@
 	}
 
 	const linkButtonClass =
-		'min-h-11 text-xs font-medium text-fg underline disabled:text-fg-muted disabled:hover:bg-transparent';
+		'min-h-11 text-meta font-medium text-fg underline disabled:text-fg-muted disabled:hover:bg-transparent';
 	const selectClass =
-		'min-h-11 w-full rounded-control border border-input bg-field px-2 text-sm text-fg';
+		'min-h-11 w-full rounded-control border border-input bg-field px-2 text-support text-fg';
 </script>
 
 <aside
@@ -410,7 +410,7 @@
 					aria-selected={activeTab === tab}
 					aria-controls={`${panelId}-${tab}`}
 					tabindex={activeTab === tab ? 0 : -1}
-					class={`min-h-11 border-b-2 px-1 text-xs font-medium ${
+					class={`min-h-11 border-b-2 px-1 text-meta font-medium ${
 						activeTab === tab
 							? 'border-fg text-fg'
 							: 'border-transparent text-fg-muted hover:text-fg'
@@ -432,25 +432,25 @@
 		class="space-y-6"
 	>
 		<div>
-			<h2 class="mb-3 text-sm font-semibold text-fg">
+			<h2 class="mb-3 text-support font-semibold text-fg">
 				{$t('flow.panel.title')}
 			</h2>
-			<dl class="space-y-2 text-sm">
+			<dl class="space-y-2 text-support">
 				<div>
 					<details>
-						<summary class="cursor-pointer text-xs text-fg-muted">
+						<summary class="cursor-pointer text-meta text-fg-muted">
 							{$t('flow.panel.technicalDetails')}
 						</summary>
 						<dl class="mt-2">
 							<div class="flex items-center justify-between gap-2">
 								<dt class="text-fg-muted">{$t('flow.panel.objectId')}</dt>
 								<dd class="flex items-center gap-2">
-									<code class="truncate text-xs text-fg-muted" title={object.id}>
+									<code class="truncate text-meta text-fg-muted" title={object.id}>
 										{object.id.slice(0, 8)}…
 									</code>
 									<button
 										type="button"
-										class="text-xs font-medium text-fg underline"
+										class="text-meta font-medium text-fg underline"
 										onclick={copyReference}
 									>
 										{$t('flow.panel.copyReference')}
@@ -475,12 +475,12 @@
 			{#if conversionAvailability( { ...object, permitted_actions: currentActions ? [...currentActions] : undefined } ).mode !== 'unavailable'}
 				<a
 					href={resolve('/(app)/flow/[objectId]/convert', { objectId: object.id })}
-					class="flex min-h-11 items-center justify-center rounded-control border border-fg bg-raised px-3 text-sm font-medium text-fg hover:bg-surface"
+					class="flex min-h-11 items-center justify-center rounded-control border border-fg bg-raised px-3 text-support font-medium text-fg hover:bg-surface"
 					data-testid="flow-panel-convert"
 				>
 					{$t('flow.bridge.convert.panelAction')}
 				</a>
-			{:else}<p class="text-xs text-fg-muted" role="status">
+			{:else}<p class="text-meta text-fg-muted" role="status">
 					{$t('flow.personal.conversionUnavailable')}
 				</p>{/if}
 		{/if}
@@ -506,21 +506,22 @@
 			{/key}
 		{/if}
 
-		<div class="space-y-3 text-sm" data-testid="flow-panel-export">
-			<h2 class="text-sm font-semibold text-fg">
+		<div class="space-y-3 text-support" data-testid="flow-panel-export">
+			<h2 class="text-support font-semibold text-fg">
 				{$t('flow.panel.export.heading')}
 			</h2>
-			{#if (object.minimum_editor_model ?? 1) >= 5}<p class="text-xs text-fg-muted">
+			{#if (object.minimum_editor_model ?? 1) >= 5}<p class="text-meta text-fg-muted">
 					{$t('flow.body.referenceExportOnly')}
 				</p>
 				{#if !formats.includes('package') && !((portablePackagesReady || portableGraphReady) && portablePackageAvailable)}<p
-						class="text-xs text-fg-muted"
+						class="text-meta text-fg-muted"
 					>
 						{$t('flow.body.rawPackageUnavailable')}
 					</p>{/if}{/if}
 			{#if formats.length > 0}
 				<label class="block">
-					<span class="mb-1 block text-xs text-fg-muted">{$t('flow.panel.export.formatLabel')}</span
+					<span class="mb-1 block text-meta text-fg-muted"
+						>{$t('flow.panel.export.formatLabel')}</span
 					>
 					<select
 						aria-label={$t('flow.panel.export.formatLabel')}
@@ -543,7 +544,7 @@
 					/>
 					<span>{$t('flow.panel.export.includeHistory')}</span>
 				</label>
-				<p id="flow-panel-export-history-hint" class="text-xs text-fg-muted">
+				<p id="flow-panel-export-history-hint" class="text-meta text-fg-muted">
 					{$t(
 						historyExportSupported
 							? 'flow.panel.export.historyPackageOnly'
@@ -553,7 +554,7 @@
 			{/if}
 			{#if exportFormat === 'package' && formats.includes('package')}
 				<p
-					class="my-3 rounded-card border border-line bg-warning-soft p-3 text-sm text-fg"
+					class="my-3 rounded-card border border-line bg-warning-soft p-3 text-support text-fg"
 					data-testid="flow-object-package-history-notice"
 				>
 					{$t('flow.package.snapshotHistoryNotice')}
@@ -561,7 +562,7 @@
 			{/if}
 			<button
 				type="button"
-				class="min-h-11 w-full rounded-control bg-primary rf-filled px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+				class="min-h-11 w-full rounded-control bg-primary rf-filled px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 				disabled={exporting || formats.length === 0 || exportState.job?.polling === true}
 				aria-describedby={formats.length === 0 ? 'flow-panel-export-unavailable' : undefined}
 				onclick={startExport}
@@ -573,7 +574,7 @@
 						: $t('flow.panel.export.start')}
 			</button>
 			{#if formats.length === 0}
-				<p id="flow-panel-export-unavailable" class="text-xs text-fg-muted" role="status">
+				<p id="flow-panel-export-unavailable" class="text-meta text-fg-muted" role="status">
 					{$t(exportUnavailableKey)}
 				</p>
 			{/if}
@@ -624,7 +625,7 @@
 		data-tab-label="flow-panel-tab-comments"
 		hidden={activeTab !== 'comments'}
 	>
-		<h2 class="mb-3 text-sm font-semibold text-fg">
+		<h2 class="mb-3 text-support font-semibold text-fg">
 			{$t('flow.comments.title')}
 		</h2>
 		{#if visited.comments}
@@ -647,7 +648,7 @@
 		data-tab-label="flow-panel-tab-share"
 		hidden={activeTab !== 'share'}
 	>
-		<h2 class="mb-3 text-sm font-semibold text-fg">
+		<h2 class="mb-3 text-support font-semibold text-fg">
 			{$t('flow.share.title')}
 		</h2>
 		{#if visited.share}
@@ -660,7 +661,7 @@
 			{#if !object.workspace_id && currentActions?.includes('manage')}
 				{#if object.object_type !== 'record' || object.record_context_supported === true}<FlowMountPanel
 						objectId={object.id}
-					/>{:else}<p class="text-sm text-fg-muted">
+					/>{:else}<p class="text-support text-fg-muted">
 						{$t('flow.personal.recordContextUnavailable')}
 					</p>{/if}
 			{/if}
@@ -674,7 +675,7 @@
 		data-tab-label="flow-panel-tab-relations"
 		hidden={activeTab !== 'relations'}
 	>
-		<h2 class="mb-3 text-sm font-semibold text-fg">
+		<h2 class="mb-3 text-support font-semibold text-fg">
 			{$t('flow.relations.title')}
 		</h2>
 		{#if visited.relations}
@@ -692,22 +693,26 @@
 		data-tab-label="flow-panel-tab-history"
 		hidden={activeTab !== 'history'}
 	>
-		<h2 class="mb-3 text-sm font-semibold text-fg">
+		<h2 class="mb-3 text-support font-semibold text-fg">
 			{$t('flow.history.title')}
 		</h2>
 		{#if object.historical_asset_reads_supported === false && (object.minimum_editor_model ?? 1) >= 5}<p
-				class="mb-3 text-xs text-fg-muted"
+				class="mb-3 text-meta text-fg-muted"
 			>
 				{$t('flow.body.historyPreviewUnavailable')}
 			</p>{/if}
 		{#if historyFailure}
-			<p role="alert" class="text-sm text-danger">{$t(historyFailure)}</p>
+			<p role="alert" class="text-support text-danger">{$t(historyFailure)}</p>
 			<button type="button" class={linkButtonClass} onclick={() => loadHistory()}
 				>{$t('flow.mounts.retry')}</button
 			>
 		{/if}
 		{#if restoreReceipt}
-			<p role="status" class="mb-3 text-sm font-medium" data-testid="flow-history-restore-receipt">
+			<p
+				role="status"
+				class="mb-3 text-support font-medium"
+				data-testid="flow-history-restore-receipt"
+			>
 				{$t(
 					restoreReceipt.changed ? 'flow.history.restoreChanged' : 'flow.history.restoreUnchanged',
 					{
@@ -717,23 +722,23 @@
 			</p>
 		{/if}
 		{#if restoreRefreshNeeded}
-			<p role="status" class="mb-3 text-sm">{$t('flow.history.restoreRefreshNeeded')}</p>
+			<p role="status" class="mb-3 text-support">{$t('flow.history.restoreRefreshNeeded')}</p>
 			<button type="button" class={linkButtonClass} onclick={refreshRestoredPage}
 				>{$t('flow.history.refreshPage')}</button
 			>
 		{/if}
-		{#if canRestore && !historyRestoreReady}<p class="mb-3 text-sm">
+		{#if canRestore && !historyRestoreReady}<p class="mb-3 text-support">
 				{$t('flow.history.restoreWait')}
 			</p>{/if}
 		{#if historyLoading && history.length === 0}
-			<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 		{:else if history.length === 0}
-			<p class="text-sm text-fg-muted">{$t('flow.history.empty')}</p>
+			<p class="text-support text-fg-muted">{$t('flow.history.empty')}</p>
 		{:else}
 			<ul class="space-y-3" data-testid="flow-history-list">
 				{#each history as entry (entry.seq)}
 					<li
-						class="border-l-2 border-line pl-3 text-sm"
+						class="border-l-2 border-line pl-3 text-support"
 						data-testid="flow-history-entry"
 						data-version-seq={entry.seq}
 					>
@@ -746,7 +751,7 @@
 						<p class="text-fg">
 							{formatSummary(entry.semantic_summary)}
 						</p>
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{$t('flow.history.entry', {
 								values: {
 									actor: entry.actor ?? $t('flow.history.actorUnknown'),
@@ -756,7 +761,7 @@
 						</p>
 						{#if canRestore}
 							{#if selectedRestoreSeq === entry.seq}
-								<p class="mt-2 text-sm" id={`${panelId}-restore-${entry.seq}`}>
+								<p class="mt-2 text-support" id={`${panelId}-restore-${entry.seq}`}>
 									{$t('flow.history.restoreConfirm', { values: { version: entry.seq } })}
 								</p>
 								<div class="flex flex-wrap gap-2">
@@ -809,7 +814,7 @@
 				{/each}
 			</ul>
 			{#if restoreFailureKey}
-				<p class="text-sm text-danger" role="alert">{$t(restoreFailureKey)}</p>
+				<p class="text-support text-danger" role="alert">{$t(restoreFailureKey)}</p>
 			{/if}
 			{#if nextBeforeSeq}
 				<button

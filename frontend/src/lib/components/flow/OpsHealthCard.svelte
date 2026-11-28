@@ -44,12 +44,12 @@
 >
 	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 		<div class="flex flex-wrap items-center gap-3">
-			<h2 id="flow-ops-health-heading" class="text-lg font-semibold text-fg">
+			<h2 id="flow-ops-health-heading" class="text-subhead font-semibold text-fg">
 				{$t('flow.operations.health.heading')}
 			</h2>
 			{#if health}
 				<span
-					class={`rounded-full px-3 py-1 text-xs font-semibold ${health.status === 'healthy' ? 'bg-surface text-fg' : 'bg-warning-soft text-warning'}`}
+					class={`rounded-full px-3 py-1 text-meta font-semibold ${health.status === 'healthy' ? 'bg-surface text-fg' : 'bg-warning-soft text-warning'}`}
 					data-testid="flow-ops-health-status"
 				>
 					{$t(statusKey(HEALTH_STATUS_KEYS, health.status))}
@@ -59,7 +59,7 @@
 		<div class="flex flex-wrap gap-2">
 			<button
 				type="button"
-				class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+				class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 				disabled={snapshot.loading}
 				onclick={onrefresh}
 			>
@@ -68,7 +68,7 @@
 			{#if snapshot.paused}
 				<button
 					type="button"
-					class="min-h-11 rounded-control border border-fg px-4 text-sm font-medium text-fg hover:bg-surface"
+					class="min-h-11 rounded-control border border-fg px-4 text-label font-medium text-fg hover:bg-surface"
 					onclick={onresume}
 					data-testid="flow-ops-health-resume"
 				>
@@ -77,7 +77,7 @@
 			{:else}
 				<button
 					type="button"
-					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm font-medium text-fg hover:bg-surface"
+					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label font-medium text-fg hover:bg-surface"
 					onclick={onpause}
 					data-testid="flow-ops-health-pause"
 				>
@@ -87,7 +87,7 @@
 		</div>
 	</div>
 
-	<p class="mt-2 text-xs text-fg-muted" role="status" aria-live="polite">
+	<p class="mt-2 text-meta text-fg-muted" role="status" aria-live="polite">
 		{#if snapshot.paused}
 			{$t('flow.operations.health.paused')}
 		{:else}
@@ -100,7 +100,7 @@
 
 	{#if snapshot.stale}
 		<p
-			class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-sm text-warning"
+			class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-support text-warning"
 			role="alert"
 			data-testid="flow-ops-health-stale"
 		>
@@ -108,7 +108,7 @@
 		</p>
 	{:else if !health && snapshot.failure}
 		<p
-			class="mt-3 rounded-card border border-line bg-danger-soft p-3 text-sm text-danger"
+			class="mt-3 rounded-card border border-line bg-danger-soft p-3 text-support text-danger"
 			role="alert"
 		>
 			{$t('flow.operations.health.loadFailed')}
@@ -119,14 +119,14 @@
 	{#if health}
 		{#if health.status !== 'healthy'}
 			<p
-				class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-sm text-warning"
+				class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-support text-warning"
 				data-testid="flow-ops-health-degraded"
 			>
 				{$t('flow.operations.health.degradedNotice')}
 			</p>
 		{/if}
 		<dl
-			class="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3"
+			class="mt-4 grid grid-cols-1 gap-4 text-support sm:grid-cols-2 lg:grid-cols-3"
 			data-testid="flow-ops-health-metrics"
 		>
 			<div>
@@ -183,10 +183,10 @@
 				data-testid="flow-ops-dead-letter"
 				data-alert={alert ? 'true' : 'false'}
 			>
-				<h3 class={`text-sm font-semibold ${alert ? 'text-danger' : 'text-fg'}`}>
+				<h3 class={`text-support font-semibold ${alert ? 'text-danger' : 'text-fg'}`}>
 					{$t('flow.operations.health.deadLetter.heading')}
 				</h3>
-				<dl class="mt-2 grid grid-cols-2 gap-2 text-sm">
+				<dl class="mt-2 grid grid-cols-2 gap-2 text-support">
 					<dt class="text-fg-muted">
 						{$t('flow.operations.health.deadLetter.total')}
 					</dt>
@@ -207,19 +207,19 @@
 					<dd class="font-mono">{seconds(health.dead_letter.oldest_failed_age)}</dd>
 				</dl>
 				{#if !alert}
-					<p class="mt-2 text-xs text-fg-muted">
+					<p class="mt-2 text-meta text-fg-muted">
 						{$t('flow.operations.health.deadLetter.clear')}
 					</p>
 				{/if}
 			</div>
 			<div class="rounded-card border border-line bg-surface p-4" data-testid="flow-ops-cancelled">
-				<h3 class="text-sm font-semibold text-fg">
+				<h3 class="text-support font-semibold text-fg">
 					{$t('flow.operations.health.cancelled.heading')}
 				</h3>
-				<p class="mt-2 font-mono text-sm" data-testid="flow-ops-cancelled-count">
+				<p class="mt-2 font-mono text-support" data-testid="flow-ops-cancelled-count">
 					{health.delivery_cancelled}
 				</p>
-				<p class="mt-2 text-xs text-fg-muted">
+				<p class="mt-2 text-meta text-fg-muted">
 					{$t('flow.operations.health.cancelled.note')}
 				</p>
 			</div>

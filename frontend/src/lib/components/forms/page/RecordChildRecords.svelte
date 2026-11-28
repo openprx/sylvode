@@ -29,7 +29,7 @@
 		<div class="flex items-center gap-2">
 			<TableProperties class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-			<h4 class="text-sm font-semibold text-fg">
+			<h4 class="text-support font-semibold text-fg">
 				{$t('forms.childRecords')}
 			</h4>
 		</div>
@@ -66,14 +66,14 @@
 					>
 						<div class="min-w-0">
 							<div
-								class="truncate text-xs font-semibold text-fg-muted"
+								class="truncate text-meta font-semibold text-fg-muted"
 								data-child-table-grid-title={relationField.key}
 							>
 								{fieldLabel(relationField)}
 							</div>
 
 							<div
-								class="mt-0.5 text-[11px] text-fg-muted"
+								class="mt-0.5 text-caption text-fg-muted"
 								data-child-table-grid-meta={relationField.key}
 							>
 								{childForm?.name ?? childRelationKeyForField(relationField)} · {childRelationKeyForField(
@@ -83,7 +83,7 @@
 						</div>
 
 						<span
-							class="rounded bg-raised px-2 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-line"
+							class="rounded bg-raised px-2 py-0.5 text-caption font-medium text-fg-muted ring-1 ring-line"
 							data-child-table-grid-count={`${relationField.key}:${childRecords.length}`}
 							>{$t('forms.groupRecordCount', {
 								values: { count: childRecords.length }
@@ -94,7 +94,7 @@
 					{#if childRecords.length > 0}
 						<div class="overflow-x-auto">
 							<table
-								class="min-w-full divide-y divide-line text-xs"
+								class="min-w-full divide-y divide-line text-meta"
 								data-child-table-grid-table={relationField.key}
 							>
 								<thead class="bg-nav">
@@ -161,7 +161,7 @@
 						</div>
 					{:else}
 						<p
-							class="px-3 py-3 text-sm text-fg-muted"
+							class="px-3 py-3 text-support text-fg-muted"
 							data-child-table-grid-empty={relationField.key}
 						>
 							{$t('forms.noChildRecords')}
@@ -172,7 +172,7 @@
 		</div>
 	{:else if s.selectedRecordChildren.length > 0}
 		<div class="overflow-hidden rounded-control border border-line">
-			<table class="min-w-full divide-y divide-line text-xs">
+			<table class="min-w-full divide-y divide-line text-meta">
 				<thead class="bg-nav">
 					<tr>
 						<th class="px-3 py-2 text-left font-medium text-fg-muted">{$t('forms.recordTitle')}</th>
@@ -232,7 +232,7 @@
 			</table>
 		</div>
 	{:else}
-		<p class="text-sm text-fg-muted">
+		<p class="text-support text-fg-muted">
 			{$t('forms.noChildRecords')}
 		</p>
 	{/if}

@@ -23,7 +23,7 @@
 </script>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarEndField')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarEndField')}</span>
 
 	<select
 		value={s.viewDraft.calendarEndField}
@@ -32,7 +32,7 @@
 				...s.viewDraft,
 				calendarEndField: selectValue(event)
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -43,7 +43,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarResourceField')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarResourceField')}</span>
 
 	<select
 		value={s.viewDraft.calendarResourceBy}
@@ -52,7 +52,7 @@
 				...s.viewDraft,
 				calendarResourceBy: selectValue(event)
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -63,7 +63,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarRange')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarRange')}</span>
 
 	<select
 		value={s.viewDraft.calendarRange}
@@ -72,7 +72,7 @@
 				...s.viewDraft,
 				calendarRange: selectValue(event) as ViewCalendarRange
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="week">{$t('forms.calendarRangeWeek')}</option>
 		<option value="month">{$t('forms.calendarRangeMonth')}</option>
@@ -80,7 +80,7 @@
 </label>
 
 <div class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarFocusDate')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarFocusDate')}</span>
 
 	<div class="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1">
 		<button
@@ -102,7 +102,7 @@
 					...s.viewDraft,
 					calendarFocusDate: inputValue(event)
 				})}
-			class="min-w-0 rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="min-w-0 rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		/>
 
 		<button
@@ -117,7 +117,7 @@
 </div>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarRecurrence')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarRecurrence')}</span>
 
 	<select
 		value={s.viewDraft.calendarRecurrence}
@@ -126,7 +126,7 @@
 				...s.viewDraft,
 				calendarRecurrence: selectValue(event) as ViewCalendarRecurrence
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="none">{$t('forms.calendarRecurrenceNone')}</option>
 		<option value="daily">{$t('forms.calendarRecurrenceDaily')}</option>
@@ -136,7 +136,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarDayScope')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarDayScope')}</span>
 
 	<select
 		value={s.viewDraft.calendarDayScope}
@@ -145,7 +145,7 @@
 				...s.viewDraft,
 				calendarDayScope: selectValue(event) as ViewCalendarDayScope
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="all">{$t('forms.calendarDayScopeAll')}</option>
 		<option value="workweek">{$t('forms.calendarDayScopeWorkweek')}</option>
@@ -153,7 +153,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium text-fg-muted">{$t('forms.calendarLayout')}</span>
+	<span class="text-meta font-medium text-fg-muted">{$t('forms.calendarLayout')}</span>
 
 	<select
 		value={s.viewDraft.calendarLayout}
@@ -162,7 +162,7 @@
 				...s.viewDraft,
 				calendarLayout: selectValue(event) as ViewCalendarLayout
 			})}
-		class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+		class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 	>
 		<option value="grid">{$t('forms.calendarLayoutGrid')}</option>
 		<option value="agenda">{$t('forms.calendarLayoutAgenda')}</option>
@@ -170,7 +170,7 @@
 </label>
 
 <label
-	class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-sm text-fg"
+	class="flex items-center gap-2 rounded-control border border-line bg-nav px-3 py-2 text-support text-fg"
 >
 	<input
 		type="checkbox"

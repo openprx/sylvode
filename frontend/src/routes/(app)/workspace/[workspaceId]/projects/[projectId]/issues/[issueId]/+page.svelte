@@ -1153,7 +1153,7 @@
 			<div
 				class="flex flex-col gap-3 rounded-card border border-line bg-raised p-4 sm:flex-row sm:items-center sm:justify-between"
 			>
-				<div class="text-sm text-fg-muted">
+				<div class="text-support text-fg-muted">
 					<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 					<span class="mx-1 text-fg-muted">/</span>
 					<a
@@ -1197,7 +1197,7 @@
 			<div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
 				<div class="space-y-4 lg:col-span-7">
 					<div class="rounded-card border border-line bg-raised p-5">
-						<p class="mb-2 text-xs font-mono text-fg-muted">
+						<p class="mb-2 text-meta font-mono text-fg-muted">
 							{formatIssueCode(issue)}
 						</p>
 						{#if issue.proposal_id || issue.governance_exempt}
@@ -1205,14 +1205,14 @@
 								{#if issue.proposal_id}
 									<a
 										href={resolve('/(app)/proposals/[id]', { id: issue.proposal_id })}
-										class="inline-flex items-center rounded-full border bg-surface px-2 py-0.5 text-xs font-medium text-fg"
+										class="inline-flex items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 									>
 										{$t('issue.sourceProposal')}: {issue.proposal_id}
 									</a>
 								{/if}
 								{#if issue.governance_exempt}
 									<span
-										class="inline-flex items-center rounded-full border bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning"
+										class="inline-flex items-center rounded-full border bg-warning-soft px-2 py-0.5 text-meta font-medium text-warning"
 										title={issue.governance_exempt_reason || ''}
 									>
 										{$t('issue.governanceExempt')}
@@ -1243,7 +1243,7 @@
 									onupload={handleDescriptionUpload}
 								/>
 								{#if existingIssueAttachments.length > 0}
-									<div class="rounded-control border border-line bg-surface px-3 py-2 text-sm">
+									<div class="rounded-control border border-line bg-surface px-3 py-2 text-support">
 										<p class="mb-1 font-medium text-fg">
 											{$t('issue.existingAttachments')}
 										</p>
@@ -1273,17 +1273,17 @@
 								</div>
 							</div>
 						{:else}
-							<h1 class="mb-4 text-2xl font-semibold text-fg">
+							<h1 class="mb-4 text-page font-semibold text-fg">
 								{issue.title}
 							</h1>
 							<div class="rounded-control border border-line bg-surface p-4">
 								{#if issue.description?.trim()}
-									<div class="prose prose-sm max-w-none markdown-body text-sm text-fg">
+									<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
 										<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
 										{@html renderMarkdown(issue.description)}
 									</div>
 								{:else}
-									<p class="text-sm text-fg-muted">
+									<p class="text-support text-fg-muted">
 										{$t('issue.noDescriptionPreview')}
 									</p>
 								{/if}
@@ -1304,21 +1304,21 @@
 					<LinkedPages {issueId} {workspaceId} onchange={reloadActivities} />
 
 					<div class="rounded-card border border-line bg-raised p-5">
-						<h2 class="mb-4 text-lg font-semibold text-fg">
+						<h2 class="mb-4 text-subhead font-semibold text-fg">
 							{$t('issue.comments')}（{commentsTotal}）
 						</h2>
 						<div class="space-y-4">
 							{#if comments.length === 0}
-								<p class="text-sm text-fg-muted">{$t('issue.noComments')}</p>
+								<p class="text-support text-fg-muted">{$t('issue.noComments')}</p>
 							{:else}
 								{#each comments as comment (comment.id)}
 									<div class="rounded-card border border-line p-4">
 										<div class="mb-2 flex items-start justify-between gap-3">
 											<div>
-												<p class="text-sm font-medium text-fg">
+												<p class="text-support font-medium text-fg">
 													{personLabel(comment.author, $t)}
 												</p>
-												<p class="text-xs text-fg-muted">
+												<p class="text-meta text-fg-muted">
 													{formatDate(comment.created_at)}
 												</p>
 											</div>
@@ -1348,7 +1348,7 @@
 													>
 														{#each filteredEditMentionMembers as member (member.user_id)}
 															<button
-																class="w-full px-3 py-2 text-left text-sm hover:bg-surface"
+																class="w-full px-3 py-2 text-left text-label hover:bg-surface"
 																onclick={() => selectEditMention(member)}
 															>
 																<span class="font-medium inline-flex items-center gap-1">
@@ -1386,7 +1386,7 @@
 												</div>
 											</div>
 										{:else}
-											<div class="prose prose-sm max-w-none markdown-body text-sm text-fg">
+											<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
 												<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
 												{@html renderCommentContent(comment)}
 											</div>
@@ -1451,12 +1451,12 @@
 						/>
 
 						<div class="space-y-2">
-							<p class="text-sm font-medium text-fg">
+							<p class="text-support font-medium text-fg">
 								{$t('issue.labels')}
 							</p>
 							<div class="flex flex-wrap gap-2">
 								{#if issueLabels.length === 0}
-									<span class="text-xs text-fg-muted">{$t('issue.noLabels')}</span>
+									<span class="text-meta text-fg-muted">{$t('issue.noLabels')}</span>
 								{:else}
 									{#each issueLabels as label (label.id)}
 										<Tag
@@ -1537,7 +1537,7 @@
 						>
 							{#each filteredMentionMembers as member (member.user_id)}
 								<button
-									class="w-full px-3 py-2 text-left text-sm hover:bg-surface"
+									class="w-full px-3 py-2 text-left text-label hover:bg-surface"
 									onclick={() => selectMention(member)}
 								>
 									<span class="font-medium inline-flex items-center gap-1">
@@ -1616,7 +1616,7 @@
 	}
 
 	:global(.markdown-body code) {
-		font-size: 0.85em;
+		font-size: var(--rf-size-meta);
 	}
 
 	:global(.markdown-body ul),

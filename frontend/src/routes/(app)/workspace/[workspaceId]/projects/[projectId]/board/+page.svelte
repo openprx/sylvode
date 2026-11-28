@@ -311,7 +311,7 @@
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
 		<div class="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-			<div class="text-sm text-fg-muted">
+			<div class="text-support text-fg-muted">
 				<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 				<span class="mx-1 text-fg-muted">/</span>
 				<a
@@ -332,7 +332,7 @@
 		</div>
 		{#if sprintFilterId}
 			<div
-				class="mb-4 flex items-center justify-between rounded-control border bg-surface px-3 py-2 text-sm"
+				class="mb-4 flex items-center justify-between rounded-control border bg-surface px-3 py-2 text-support"
 			>
 				<span class="text-fg"
 					>{$t('board.filterBySprint', {
@@ -361,13 +361,13 @@
 				/>
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="priorityFilter"
+				<label class="mb-1 block text-support font-medium text-fg" for="priorityFilter"
 					>{$t('common.priority')}</label
 				>
 				<select
 					id="priorityFilter"
 					bind:value={priorityFilter}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('issue.all')}</option>
 					<option value="low">{$t('issue.low')}</option>
@@ -377,13 +377,13 @@
 				</select>
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="assigneeFilter"
+				<label class="mb-1 block text-support font-medium text-fg" for="assigneeFilter"
 					>{$t('common.assignee')}</label
 				>
 				<select
 					id="assigneeFilter"
 					bind:value={assigneeFilter}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('issue.all')}</option>
 					{#each assigneeOptions as assigneeId, idx (idx)}
@@ -403,7 +403,7 @@
 				type="text"
 				bind:value={quickTitle}
 				placeholder={$t('issue.quickCreatePlaceholder')}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
 			<Button variant="primary" loading={creatingQuick} onclick={handleQuickCreate}
 				>+ {$t('issue.create')}</Button
@@ -438,10 +438,10 @@
 					ondrop={(event) => handleDrop(event, column)}
 				>
 					<div class="mb-3 flex items-center justify-between">
-						<h2 class="text-sm font-semibold text-fg">
+						<h2 class="text-support font-semibold text-fg">
 							{getColumnName(column)}
 						</h2>
-						<span class="rounded-full bg-surface px-2 py-1 text-xs text-fg-muted">
+						<span class="rounded-full bg-surface px-2 py-1 text-meta text-fg-muted">
 							{getIssuesByStatus(column).length}
 						</span>
 					</div>
@@ -465,12 +465,12 @@
 												'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
 												{ workspaceId, projectId, issueId: issue.id }
 											)}
-											class="line-clamp-2 text-sm font-medium text-fg hover:underline"
+											class="line-clamp-2 text-support font-medium text-fg hover:underline"
 										>
 											{issue.title}
 										</a>
 										{#if updatingIssueId === issue.id}
-											<span class="text-[10px] text-fg-muted">{$t('common.updating')}</span>
+											<span class="text-caption text-fg-muted">{$t('common.updating')}</span>
 										{/if}
 									</div>
 									{#if issue.labels?.length}
@@ -482,7 +482,7 @@
 									{/if}
 									{#if issue.sprint_id}
 										<span
-											class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-xs font-medium text-fg"
+											class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 										>
 											<svg
 												class="mr-1 h-3.5 w-3.5"
@@ -503,7 +503,7 @@
 									<div class="flex items-center justify-between gap-2">
 										<div class="flex items-center gap-2">
 											<Badge kind="priority" value={issue.priority} />
-											<span class="font-mono text-xs text-fg-muted">{getIssueCode(issue)}</span>
+											<span class="font-mono text-meta text-fg-muted">{getIssueCode(issue)}</span>
 										</div>
 										{#if issue.assignee_id}
 											<div class="flex items-center gap-1.5">
@@ -520,7 +520,7 @@
 
 						{#if getIssuesByStatus(column).length === 0}
 							<div
-								class="rounded-control border border-dashed border-input bg-raised p-4 text-center text-sm text-fg-muted"
+								class="rounded-control border border-dashed border-input bg-raised p-4 text-center text-support text-fg-muted"
 							>
 								{$t('issue.none')}
 							</div>

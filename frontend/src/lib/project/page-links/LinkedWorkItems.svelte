@@ -66,7 +66,7 @@
 	data-testid="flow-work-items"
 	aria-labelledby="flow-work-items-title"
 >
-	<h2 id="flow-work-items-title" class="text-sm font-semibold text-fg">
+	<h2 id="flow-work-items-title" class="text-support font-semibold text-fg">
 		{$t('pageLinks.workItems.title')}
 	</h2>
 	{#if failed}
@@ -76,10 +76,10 @@
 			action={{ run: () => load(objectId) }}
 		/>
 	{:else if !data || !summary}
-		<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+		<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 	{:else}
 		{#if summary.empty}
-			<p class="text-sm text-fg-muted" data-testid="flow-work-items-empty">
+			<p class="text-support text-fg-muted" data-testid="flow-work-items-empty">
 				{$t('pageLinks.workItems.empty')}
 			</p>
 		{/if}
@@ -87,7 +87,7 @@
 			<ul class="space-y-2" data-testid="flow-work-items-list">
 				{#each data.items as item (item.id)}
 					<li
-						class="flex items-center justify-between gap-2 rounded-control border border-line px-2 py-1 text-sm"
+						class="flex items-center justify-between gap-2 rounded-control border border-line px-2 py-1 text-support"
 					>
 						<span class="min-w-0">
 							{#if workspaceId}
@@ -107,7 +107,7 @@
 							{/if}
 							<span class="ml-1 break-words text-fg">{item.title}</span>
 							<span
-								class="ml-1 rounded-control border border-line px-1.5 text-xs text-fg-muted"
+								class="ml-1 rounded-control border border-line px-1.5 text-meta text-fg-muted"
 								data-testid="flow-work-item-state"
 								>{workflowStateLabel({ key: item.state }, (key) => $t(key))}</span
 							>
@@ -127,12 +127,12 @@
 			</ul>
 		{/if}
 		{#if summary.hiddenCount > 0}
-			<p class="text-xs text-fg-muted" data-testid="flow-work-items-hidden">
+			<p class="text-meta text-fg-muted" data-testid="flow-work-items-hidden">
 				{$t('pageLinks.workItems.hidden', { values: { count: summary.hiddenCount } })}
 			</p>
 		{/if}
 		{#if summary.truncated}
-			<p class="text-xs text-fg-muted" data-testid="flow-work-items-truncated">
+			<p class="text-meta text-fg-muted" data-testid="flow-work-items-truncated">
 				{$t('pageLinks.workItems.truncated')}
 			</p>
 		{/if}

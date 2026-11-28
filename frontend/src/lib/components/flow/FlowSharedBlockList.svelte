@@ -140,18 +140,18 @@
 		data-testid="flow-shared-target-list"
 	>
 		<div class="mb-3 flex items-center justify-between gap-3">
-			<h2 class="text-lg font-semibold">{$t('flow.shared.sharedHere')}</h2>
-			<button type="button" class="text-sm underline" disabled={loading} onclick={() => load()}
+			<h2 class="text-subhead font-semibold">{$t('flow.shared.sharedHere')}</h2>
+			<button type="button" class="text-label underline" disabled={loading} onclick={() => load()}
 				>{$t('flow.shared.refresh')}</button
 			>
 		</div>
-		<p class="mb-3 text-xs text-fg-muted">{$t('flow.shared.targetBoundary')}</p>
-		{#if failed}<p role="alert" class="mb-3 text-sm text-danger">
+		<p class="mb-3 text-meta text-fg-muted">{$t('flow.shared.targetBoundary')}</p>
+		{#if failed}<p role="alert" class="mb-3 text-support text-danger">
 				{$t('flow.shared.targetListFailed')}
 			</p>{/if}
-		{#if loading && !items.length}<p role="status" class="text-sm text-fg-muted">
+		{#if loading && !items.length}<p role="status" class="text-support text-fg-muted">
 				{$t('common.loading')}
-			</p>{:else if !items.length}<p class="text-sm text-fg-muted">
+			</p>{:else if !items.length}<p class="text-support text-fg-muted">
 				{$t('flow.shared.noSharedHere')}
 			</p>{/if}
 		<ul class="space-y-3">
@@ -189,7 +189,7 @@
 							/>{/key}</a
 					>
 					<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					{#if admin}<div class="mt-2 text-xs">
+					{#if admin}<div class="mt-2 text-meta">
 							{#if confirmRemove === item.share_id}<p class="mb-2 text-warning">
 									{$t('flow.shared.removeTargetWarning')}
 								</p>
@@ -215,7 +215,7 @@
 		</ul>
 		{#if items.length > limit || discoveryMore}<button
 				type="button"
-				class="mt-3 text-sm underline"
+				class="mt-3 text-label underline"
 				onclick={moreShares}>{$t('common.loadMore')}</button
 			>{/if}
 		{#if admin}<details
@@ -225,11 +225,13 @@
 					if (event.currentTarget.open) void loadManagement();
 				}}
 			>
-				<summary class="cursor-pointer text-sm">{$t('flow.shared.manageTargetPlacements')}</summary>
-				<p class="mt-2 text-xs text-fg-muted">{$t('flow.shared.metadataOnly')}</p>
+				<summary class="cursor-pointer text-support"
+					>{$t('flow.shared.manageTargetPlacements')}</summary
+				>
+				<p class="mt-2 text-meta text-fg-muted">{$t('flow.shared.metadataOnly')}</p>
 				<ul class="mt-3 space-y-2">
 					{#each management as item (item.placement_id)}<li
-							class="rounded border p-3 text-sm"
+							class="rounded border p-3 text-support"
 							data-placement-id={item.placement_id}
 							data-can-read={item.can_read ? 'true' : 'false'}
 						>
@@ -246,10 +248,10 @@
 									class="me-3 underline"
 									href={resolve('/(app)/shared-blocks/[shareId]', { shareId: item.share_id })}
 									>{$t('flow.shared.openAudienceView')}</a
-								>{:else}<p class="text-xs text-fg-muted">
+								>{:else}<p class="text-meta text-fg-muted">
 									{$t('flow.shared.noContentGrant')}
 								</p>{/if}
-							{#if confirmRemove === item.share_id}<p class="mt-2 text-xs text-warning">
+							{#if confirmRemove === item.share_id}<p class="mt-2 text-meta text-warning">
 									{$t('flow.shared.removeTargetWarning')}
 								</p>
 								<button
@@ -273,7 +275,7 @@
 				</ul>
 				{#if managementMore}<button
 						type="button"
-						class="mt-2 text-sm underline"
+						class="mt-2 text-label underline"
 						onclick={() => loadManagement(true)}>{$t('common.loadMore')}</button
 					>{/if}
 			</details>{/if}

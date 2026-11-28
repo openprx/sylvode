@@ -35,13 +35,13 @@
 	}
 
 	h1 {
-		font-size: 3rem;
+		font-size: var(--rf-size-metric);
 		font-weight: bold;
 		margin-bottom: 1rem;
 	}
 
 	p {
-		font-size: 1.2rem;
+		font-size: var(--rf-size-subheading);
 		color: var(--rf-secondary);
 	}
 </style>

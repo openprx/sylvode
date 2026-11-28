@@ -210,9 +210,9 @@
 	}
 
 	const selectClass =
-		'mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-sm text-fg';
+		'mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-support text-fg';
 	const buttonClass =
-		'inline-flex min-h-11 items-center rounded-control px-4 text-sm font-medium disabled:text-fg-muted disabled:hover:bg-transparent';
+		'inline-flex min-h-11 items-center rounded-control px-4 text-support font-medium disabled:text-fg-muted disabled:hover:bg-transparent';
 </script>
 
 <div class="sr-only" aria-live="polite" data-testid="flow-page-blocks-live">{announcement}</div>
@@ -229,10 +229,10 @@
 					data-status={card.provisional.status}
 					aria-busy="true"
 				>
-					<p class="text-sm font-semibold text-fg">
+					<p class="text-support font-semibold text-fg">
 						{card.provisional.title}
 					</p>
-					<p class="text-xs text-fg-muted">
+					<p class="text-meta text-fg-muted">
 						{$t('flow.canvas.slashMenu.collectionPending')}
 					</p>
 				</section>
@@ -249,7 +249,7 @@
 					data-testid="flow-bridge-card-unavailable"
 					data-reference-id={card.referenceId}
 				>
-					<p class="flex-1 text-sm text-fg-muted">
+					<p class="flex-1 text-support text-fg-muted">
 						{$t('flow.bridge.card.unavailable')}
 					</p>
 					<button
@@ -265,7 +265,7 @@
 
 		{#if embedSnap.failure}
 			<div
-				class="not-prose my-3 flex flex-wrap items-center gap-3 rounded-card border border-line bg-danger-soft p-3 text-sm text-danger"
+				class="not-prose my-3 flex flex-wrap items-center gap-3 rounded-card border border-line bg-danger-soft p-3 text-support text-danger"
 				role="alert"
 				data-testid="flow-embed-failed"
 				data-error-code={embedSnap.failure.code}
@@ -300,7 +300,7 @@
 		{/if}
 
 		{#if referencesFailure}
-			<p class="not-prose my-3 text-sm text-danger" role="alert">
+			<p class="not-prose my-3 text-support text-danger" role="alert">
 				{$t(referencesFailure.key)}
 			</p>
 		{/if}
@@ -313,10 +313,10 @@
 	onclose={() => (collectionOpen = false)}
 >
 	<form class="space-y-4" onsubmit={submitCollection} data-testid="flow-slash-collection-dialog">
-		<p class="text-sm text-fg-muted">
+		<p class="text-support text-fg-muted">
 			{$t('flow.canvas.slashMenu.collectionNote')}
 		</p>
-		<label class="block text-sm font-medium text-fg">
+		<label class="block text-support font-medium text-fg">
 			{$t('flow.canvas.slashMenu.collectionTitleLabel')}
 			<input
 				class={selectClass}
@@ -326,7 +326,7 @@
 			/>
 		</label>
 		{#if collectionInvalid}
-			<p class="text-sm text-danger" role="alert">{$t(collectionInvalid)}</p>
+			<p class="text-support text-danger" role="alert">{$t(collectionInvalid)}</p>
 		{/if}
 		<div class="flex justify-end gap-2">
 			<button
@@ -364,7 +364,7 @@
 		data-testid="flow-slash-forms-dialog"
 		data-mode={formsMode}
 	>
-		<p class="text-sm text-fg-muted" data-testid="flow-slash-forms-note">
+		<p class="text-support text-fg-muted" data-testid="flow-slash-forms-note">
 			{$t(
 				formsMode === 'embed'
 					? 'flow.canvas.slashMenu.embedNote'
@@ -372,7 +372,7 @@
 			)}
 		</p>
 		{#if pickerSnap}
-			<label class="block text-sm font-medium text-fg">
+			<label class="block text-support font-medium text-fg">
 				{$t('flow.bridge.card.picker.project')}
 				<select
 					class={selectClass}
@@ -388,10 +388,10 @@
 				</select>
 			</label>
 			{#if pickerSnap.projectsState === 'ready' && pickerSnap.projects.length === 0}
-				<p class="text-sm text-fg-muted">{$t('flow.bridge.card.picker.noProjects')}</p>
+				<p class="text-support text-fg-muted">{$t('flow.bridge.card.picker.noProjects')}</p>
 			{/if}
 			{#if pickerSnap.projectId}
-				<label class="block text-sm font-medium text-fg">
+				<label class="block text-support font-medium text-fg">
 					{$t('flow.bridge.card.picker.form')}
 					<select
 						class={selectClass}
@@ -407,13 +407,13 @@
 					</select>
 				</label>
 				{#if pickerSnap.formsState === 'failed'}
-					<p class="text-sm text-danger" role="alert">
+					<p class="text-support text-danger" role="alert">
 						{$t('flow.bridge.card.picker.loadFailed')}
 					</p>
 				{/if}
 			{/if}
 			{#if pickerSnap.formId}
-				<label class="block text-sm font-medium text-fg">
+				<label class="block text-support font-medium text-fg">
 					{$t('flow.bridge.card.picker.record')}
 					<select
 						class={selectClass}
@@ -429,7 +429,7 @@
 					</select>
 				</label>
 				{#if pickerSnap.recordsState === 'failed'}
-					<p class="text-sm text-danger" role="alert">
+					<p class="text-support text-danger" role="alert">
 						{$t('flow.bridge.card.picker.loadFailed')}
 					</p>
 				{/if}
@@ -437,7 +437,7 @@
 		{/if}
 		{#if formsFailure}
 			<p
-				class="text-sm text-danger"
+				class="text-support text-danger"
 				role="alert"
 				data-error-code={formsFailure.code}
 				data-failure-kind={formsFailure.kind}
@@ -479,9 +479,9 @@
 	onclose={() => (removingId = null)}
 >
 	<div class="space-y-4" data-testid="flow-bridge-remove-dialog">
-		<p class="text-sm text-fg">{$t('flow.bridge.card.removeBody')}</p>
+		<p class="text-support text-fg">{$t('flow.bridge.card.removeBody')}</p>
 		{#if removeFailure}
-			<p class="text-sm text-danger" role="alert">{$t(removeFailure.key)}</p>
+			<p class="text-support text-danger" role="alert">{$t(removeFailure.key)}</p>
 		{/if}
 		<div class="flex justify-end gap-2">
 			<button

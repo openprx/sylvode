@@ -46,7 +46,7 @@
 </script>
 
 <div class="overflow-x-auto p-4" data-view-renderer="calendar">
-	<div class="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+	<div class="mb-3 flex flex-wrap items-center gap-1.5 text-meta text-fg-muted">
 		{$t('forms.viewDateBy', {
 			values: {
 				field: s.calendarDateField ? fieldLabel(s.calendarDateField) : $t('forms.updated')
@@ -55,7 +55,7 @@
 
 		{#if s.calendarDateField && memberFieldHidden(s.calendarDateField)}
 			<span
-				class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+				class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 				data-calendar-date-field-permission-hidden={s.calendarDateField.key}
 				>{$t('forms.fieldHiddenBadge')}</span
 			>
@@ -63,7 +63,7 @@
 
 		{#if s.calendarDateField && memberFieldLocked(s.calendarDateField)}
 			<span
-				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+				class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 				data-calendar-date-field-permission-locked={s.calendarDateField.key}
 				>{$t('forms.fieldLockedBadge')}</span
 			>
@@ -71,7 +71,7 @@
 
 		{#if s.calendarDateField && fieldHasConditionalHidden(s.calendarDateField)}
 			<span
-				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+				class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 				data-calendar-date-field-conditional-hidden={s.calendarDateField.key}
 				>{$t('forms.fieldConditionHiddenBadge')}</span
 			>
@@ -79,7 +79,7 @@
 
 		{#if s.calendarDateField && fieldHasConditionalReadOnly(s.calendarDateField)}
 			<span
-				class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+				class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 				data-calendar-date-field-conditional-readonly={s.calendarDateField.key}
 				>{$t('forms.fieldConditionReadOnlyBadge')}</span
 			>
@@ -103,14 +103,14 @@
 				{#if s.calendarResourceField}
 					<div class="mb-3 flex items-center justify-between gap-3">
 						<div class="min-w-0">
-							<div class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted">
+							<div class="flex flex-wrap items-center gap-1.5 text-meta font-medium text-fg-muted">
 								{$t('forms.viewCalendarResourceBy', {
 									values: { field: fieldLabel(s.calendarResourceField) }
 								})}
 
 								{#if memberFieldHidden(s.calendarResourceField)}
 									<span
-										class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+										class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 										data-calendar-resource-field-permission-hidden={s.calendarResourceField.key}
 										>{$t('forms.fieldHiddenBadge')}</span
 									>
@@ -118,7 +118,7 @@
 
 								{#if memberFieldLocked(s.calendarResourceField)}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-calendar-resource-field-permission-locked={s.calendarResourceField.key}
 										>{$t('forms.fieldLockedBadge')}</span
 									>
@@ -126,7 +126,7 @@
 
 								{#if fieldHasConditionalHidden(s.calendarResourceField)}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-calendar-resource-field-conditional-hidden={s.calendarResourceField.key}
 										>{$t('forms.fieldConditionHiddenBadge')}</span
 									>
@@ -134,19 +134,19 @@
 
 								{#if fieldHasConditionalReadOnly(s.calendarResourceField)}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-calendar-resource-field-conditional-readonly={s.calendarResourceField.key}
 										>{$t('forms.fieldConditionReadOnlyBadge')}</span
 									>
 								{/if}
 							</div>
 
-							<h4 class="truncate text-sm font-semibold text-fg">
+							<h4 class="truncate text-support font-semibold text-fg">
 								{resource.label}
 							</h4>
 						</div>
 
-						<span class="rounded bg-raised px-2 py-0.5 text-xs text-fg-muted"
+						<span class="rounded bg-raised px-2 py-0.5 text-meta text-fg-muted"
 							>{$t('forms.groupRecordCount', {
 								values: { count: resource.records.length }
 							})}</span
@@ -167,7 +167,7 @@
 								data-record-count={group.records.length}
 							>
 								<div class="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-									<h4 class="truncate text-sm font-semibold text-fg">
+									<h4 class="truncate text-support font-semibold text-fg">
 										{group.label}
 									</h4>
 
@@ -186,7 +186,7 @@
 												: undefined}><Filter class="h-3.5 w-3.5" aria-hidden="true" /></button
 										>
 
-										<span class="rounded bg-nav px-2 py-0.5 text-xs text-fg-muted"
+										<span class="rounded bg-nav px-2 py-0.5 text-meta text-fg-muted"
 											>{$t('forms.groupRecordCount', {
 												values: { count: group.records.length }
 											})}</span
@@ -217,7 +217,7 @@
 												? 'true'
 												: undefined}
 										>
-											<div class="min-w-0 text-xs font-medium text-fg-muted">
+											<div class="min-w-0 text-meta font-medium text-fg-muted">
 												<div class="truncate">{occurrence.startDate}</div>
 
 												{#if occurrence.spanDays > 1}
@@ -238,11 +238,11 @@
 												onclick={() => selectRecord(record)}
 												aria-label={`${$t('forms.openRecord')}: ${record.title}`}
 											>
-												<span class="block truncate text-sm font-semibold text-fg"
+												<span class="block truncate text-support font-semibold text-fg"
 													>{record.title}</span
 												>
 
-												<span class="mt-0.5 block truncate text-xs text-fg-muted">
+												<span class="mt-0.5 block truncate text-meta text-fg-muted">
 													{s.visibleFields[0]
 														? recordDisplay(record, s.visibleFields[0])
 														: record.id.slice(0, 8)}
@@ -250,7 +250,7 @@
 
 												{#if s.visibleFields[0] && recordFieldHiddenByCondition(s.visibleFields[0], record)}
 													<span
-														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 														data-calendar-summary-conditional-hidden={`${record.id}:${s.visibleFields[0].key}`}
 														>{$t('forms.fieldConditionHiddenBadge')}</span
 													>
@@ -258,7 +258,7 @@
 
 												{#if s.visibleFields[0] && recordFieldReadOnlyByCondition(s.visibleFields[0], record)}
 													<span
-														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+														class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 														data-calendar-summary-conditional-readonly={`${record.id}:${s.visibleFields[0].key}`}
 														>{$t('forms.fieldConditionReadOnlyBadge')}</span
 													>
@@ -266,7 +266,7 @@
 
 												{#if occurrence.recurring}
 													<span
-														class="mt-2 inline-flex rounded bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted"
+														class="mt-2 inline-flex rounded bg-surface px-2 py-0.5 text-meta font-medium text-fg-muted"
 														>{$t('forms.calendarRecurringOccurrence')}</span
 													>
 												{/if}
@@ -340,7 +340,7 @@
 								ondrop={(event) => handleCalendarDrop(event, group.date)}
 							>
 								<div class="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-									<h4 class="truncate text-sm font-semibold text-fg">
+									<h4 class="truncate text-support font-semibold text-fg">
 										{group.label}
 									</h4>
 
@@ -359,7 +359,7 @@
 												: undefined}><Filter class="h-3.5 w-3.5" aria-hidden="true" /></button
 										>
 
-										<span class="rounded bg-raised px-2 py-0.5 text-xs text-fg-muted"
+										<span class="rounded bg-raised px-2 py-0.5 text-meta text-fg-muted"
 											>{$t('forms.groupRecordCount', {
 												values: { count: group.records.length }
 											})}</span
@@ -403,11 +403,11 @@
 													onclick={() => selectRecord(record)}
 													aria-label={`${$t('forms.openRecord')}: ${record.title}`}
 												>
-													<span class="block truncate text-sm font-medium text-fg"
+													<span class="block truncate text-support font-medium text-fg"
 														>{record.title}</span
 													>
 
-													<span class="mt-0.5 block truncate text-xs text-fg-muted">
+													<span class="mt-0.5 block truncate text-meta text-fg-muted">
 														{s.visibleFields[0]
 															? recordDisplay(record, s.visibleFields[0])
 															: record.id.slice(0, 8)}
@@ -415,7 +415,7 @@
 
 													{#if s.visibleFields[0] && recordFieldHiddenByCondition(s.visibleFields[0], record)}
 														<span
-															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 															data-calendar-summary-conditional-hidden={`${record.id}:${s.visibleFields[0].key}`}
 															>{$t('forms.fieldConditionHiddenBadge')}</span
 														>
@@ -423,7 +423,7 @@
 
 													{#if s.visibleFields[0] && recordFieldReadOnlyByCondition(s.visibleFields[0], record)}
 														<span
-															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+															class="mt-1 inline-flex rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 															data-calendar-summary-conditional-readonly={`${record.id}:${s.visibleFields[0].key}`}
 															>{$t('forms.fieldConditionReadOnlyBadge')}</span
 														>
@@ -479,14 +479,14 @@
 											{#if occurrence.recurring}
 												<div class="mt-3 space-y-2">
 													<span
-														class="inline-flex rounded bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted"
+														class="inline-flex rounded bg-surface px-2 py-0.5 text-meta font-medium text-fg-muted"
 														>{$t('forms.calendarRecurringOccurrence')}</span
 													>
 
 													{#if s.calendarDateField && ['date', 'datetime'].includes(s.calendarDateField.type ?? 'text')}{@const calendarField =
 															s.calendarDateField}
 														<label class="block space-y-1">
-															<span class="text-[11px] font-medium text-fg-muted"
+															<span class="text-caption font-medium text-fg-muted"
 																>{$t('forms.calendarSeriesDate')}</span
 															>
 
@@ -502,7 +502,7 @@
 																		calendarField,
 																		inputValue(event)
 																	)}
-																class="w-full rounded-control border border-input bg-selected px-2 py-1.5 text-xs text-fg disabled:bg-surface disabled:text-fg-muted"
+																class="w-full rounded-control border border-input bg-selected px-2 py-1.5 text-meta text-fg disabled:bg-surface disabled:text-fg-muted"
 															/>
 														</label>
 													{/if}
@@ -511,7 +511,7 @@
 
 											{#if occurrence.spanDays > 1}
 												<div
-													class="mt-3 inline-flex max-w-full items-center gap-1 rounded bg-success-soft px-2 py-0.5 text-xs font-medium text-success"
+													class="mt-3 inline-flex max-w-full items-center gap-1 rounded bg-success-soft px-2 py-0.5 text-meta font-medium text-success"
 												>
 													<span class="truncate">
 														{$t('forms.calendarDateSpan', {
@@ -533,14 +533,14 @@
 													aria-label={`${$t('forms.calendarSetDate')} ${fieldLabel(s.calendarDateField)}`}
 													onchange={(event) =>
 														updateCalendarRecordDate(record, calendarField, inputValue(event))}
-													class="mt-3 w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg disabled:bg-surface disabled:text-fg-muted"
+													class="mt-3 w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg disabled:bg-surface disabled:text-fg-muted"
 												/>
 											{/if}
 
 											{#if s.calendarDateField && s.calendarEndField && ['date', 'datetime'].includes(s.calendarEndField.type ?? 'text') && occurrence.startDate === calendarRecordIsoDate(record, s.calendarDateField)}{@const calendarEnd =
 													s.calendarEndField}
 												<label class="mt-3 block space-y-1">
-													<span class="text-[11px] font-medium text-fg-muted"
+													<span class="text-caption font-medium text-fg-muted"
 														>{$t('forms.calendarEndDate')}</span
 													>
 
@@ -552,7 +552,7 @@
 														data-calendar-end-date={`${record.id}:${occurrence.startDate}`}
 														onchange={(event) =>
 															updateCalendarRecordEndDate(record, calendarEnd, inputValue(event))}
-														class="w-full rounded-control border border-line bg-success-soft px-2 py-1.5 text-xs text-success disabled:bg-surface disabled:text-fg-muted"
+														class="w-full rounded-control border border-line bg-success-soft px-2 py-1.5 text-meta text-success disabled:bg-surface disabled:text-fg-muted"
 													/>
 												</label>
 											{/if}

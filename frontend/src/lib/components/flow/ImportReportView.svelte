@@ -32,7 +32,7 @@
 
 <div class="space-y-6" data-testid="flow-import-report">
 	<Card>
-		<dl class="grid grid-cols-1 gap-4 text-sm md:grid-cols-2">
+		<dl class="grid grid-cols-1 gap-4 text-support md:grid-cols-2">
 			<div>
 				<dt class="text-fg-muted">{$t('flow.import.report.statusLabel')}</dt>
 				<dd class="mt-1 font-medium text-fg" data-testid="flow-import-report-status">
@@ -52,7 +52,7 @@
 			</div>
 			<div class="md:col-span-2">
 				<dt class="text-fg-muted">{$t('flow.package.sourceProvenance')}</dt>
-				<dd class="mt-1 break-all font-mono text-xs text-fg">
+				<dd class="mt-1 break-all font-mono text-meta text-fg">
 					{#if report.source_scope_id}<span class="block"
 							>{$t('flow.package.sourceScope')}: {report.source_scope_id}</span
 						>{/if}
@@ -67,13 +67,13 @@
 			</div>
 			<div class="md:col-span-2">
 				<dt class="text-fg-muted">{$t('flow.import.packageSha256')}</dt>
-				<dd class="mt-1 break-all font-mono text-xs text-fg">
+				<dd class="mt-1 break-all font-mono text-meta text-fg">
 					{report.package_sha256}
 				</dd>
 			</div>
 			<div class="md:col-span-2">
 				<dt class="text-fg-muted">{$t('flow.import.mappingHash')}</dt>
-				<dd class="mt-1 break-all font-mono text-xs text-fg">
+				<dd class="mt-1 break-all font-mono text-meta text-fg">
 					{report.mapping_hash}
 				</dd>
 			</div>
@@ -87,13 +87,13 @@
 			</div>
 			<div>
 				<dt class="text-fg-muted">{$t('flow.import.report.actor')}</dt>
-				<dd class="mt-1 break-all font-mono text-xs text-fg">
+				<dd class="mt-1 break-all font-mono text-meta text-fg">
 					{report.actor}
 				</dd>
 			</div>
 			<div>
 				<dt class="text-fg-muted">{$t('flow.import.report.auditEvent')}</dt>
-				<dd class="mt-1 break-all font-mono text-xs text-fg">
+				<dd class="mt-1 break-all font-mono text-meta text-fg">
 					{report.audit_event_id}
 				</dd>
 			</div>
@@ -101,18 +101,18 @@
 	</Card>
 
 	<Card>
-		<h2 class="text-lg font-semibold text-fg">
+		<h2 class="text-subhead font-semibold text-fg">
 			{$t('flow.import.report.countsHeading')}
 		</h2>
 		<dl
-			class="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-5"
+			class="mt-3 grid grid-cols-2 gap-3 text-support md:grid-cols-5"
 			data-testid="flow-import-report-counts"
 		>
 			{#each IMPORT_REPORT_COUNT_KEYS as key (key)}
 				<div class="rounded-card border border-line p-3">
 					<dt class="text-fg-muted">{$t(IMPORT_COUNT_LABEL_KEYS[key])}</dt>
 					<dd
-						class="mt-1 text-xl font-semibold text-fg"
+						class="mt-1 text-title font-semibold text-fg"
 						data-testid={`flow-import-report-count-${key}`}
 					>
 						{report.counts[key] ?? 0}
@@ -123,15 +123,15 @@
 	</Card>
 
 	<Card>
-		<h2 class="text-lg font-semibold text-fg">
+		<h2 class="text-subhead font-semibold text-fg">
 			{$t('flow.import.report.objectMappingHeading')}
 		</h2>
 		{#if objectRows.length === 0}
-			<p class="mt-2 text-sm text-fg-muted">
+			<p class="mt-2 text-support text-fg-muted">
 				{$t('flow.import.preview.none')}
 			</p>
 		{:else}
-			<table class="mt-3 hidden w-full text-left text-sm md:table">
+			<table class="mt-3 hidden w-full text-left text-support md:table">
 				<thead>
 					<tr class="border-b border-line">
 						<th scope="col" class="py-2 pr-4 font-medium text-fg-muted">
@@ -145,15 +145,15 @@
 				<tbody>
 					{#each objectRows as [source, target] (source)}
 						<tr class="border-b border-line">
-							<td class="break-all py-2 pr-4 font-mono text-xs">{source}</td>
-							<td class="break-all py-2 font-mono text-xs">{target}</td>
+							<td class="break-all py-2 pr-4 font-mono text-meta">{source}</td>
+							<td class="break-all py-2 font-mono text-meta">{target}</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
 			<ul class="mt-3 space-y-2 md:hidden">
 				{#each objectRows as [source, target] (source)}
-					<li class="rounded-card border border-line p-3 text-xs">
+					<li class="rounded-card border border-line p-3 text-meta">
 						<p class="text-fg-muted">
 							{$t('flow.import.report.sourceObject')}
 						</p>
@@ -169,27 +169,27 @@
 	</Card>
 
 	<Card>
-		<h2 class="text-lg font-semibold text-fg">
+		<h2 class="text-subhead font-semibold text-fg">
 			{$t('flow.import.report.detachedHeading')}
 		</h2>
 		{#if report.detached_references.length === 0}
-			<p class="mt-2 text-sm text-fg-muted">
+			<p class="mt-2 text-support text-fg-muted">
 				{$t('flow.import.preview.none')}
 			</p>
 		{:else}
-			<ul class="mt-2 space-y-1 break-all font-mono text-xs">
+			<ul class="mt-2 space-y-1 break-all font-mono text-meta">
 				{#each report.detached_references as reference (reference)}<li>{reference}</li>{/each}
 			</ul>
 		{/if}
-		<h2 class="mt-6 text-lg font-semibold text-fg">
+		<h2 class="mt-6 text-subhead font-semibold text-fg">
 			{$t('flow.import.preview.warnings')}
 		</h2>
 		{#if report.warnings.length === 0}
-			<p class="mt-2 text-sm text-fg-muted">
+			<p class="mt-2 text-support text-fg-muted">
 				{$t('flow.import.preview.none')}
 			</p>
 		{:else}
-			<ul class="mt-2 list-disc space-y-1 pl-5 text-sm">
+			<ul class="mt-2 list-disc space-y-1 pl-5 text-support">
 				{#each report.warnings as warning (warning)}<li>{warning}</li>{/each}
 			</ul>
 		{/if}

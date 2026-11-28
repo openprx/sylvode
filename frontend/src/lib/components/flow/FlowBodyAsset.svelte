@@ -121,10 +121,10 @@
 	data-state={status}
 >
 	{#if kind === 'image'}
-		{#if status === 'loading'}<p role="status" class="text-sm text-fg-muted">
+		{#if status === 'loading'}<p role="status" class="text-support text-fg-muted">
 				{$t('flow.body.loadingImage')}
 			</p>
-		{:else if status === 'error'}<div role="status" class="text-sm text-fg-muted">
+		{:else if status === 'error'}<div role="status" class="text-support text-fg-muted">
 				<span>{$t('flow.body.unavailableImage')}</span><button
 					type="button"
 					class="ml-2 underline"
@@ -147,18 +147,18 @@
 			/>{/if}
 	{:else}<button
 			type="button"
-			class="flex max-w-full items-center gap-2 text-left text-sm underline"
+			class="flex max-w-full items-center gap-2 text-left text-label underline"
 			disabled={status === 'loading'}
 			onclick={download}
 			data-testid="flow-body-file-download">📎 {name || $t('flow.body.file')}</button
-		>{#if status === 'error'}<p role="status" class="text-sm text-danger">
+		>{#if status === 'error'}<p role="status" class="text-support text-danger">
 				{$t('flow.body.downloadFailed')}
 			</p>{/if}{/if}
-	{#if caption}<figcaption class="mt-2 whitespace-pre-wrap text-sm text-fg-muted">
+	{#if caption}<figcaption class="mt-2 whitespace-pre-wrap text-support text-fg-muted">
 			{caption}
 		</figcaption>{/if}
 	{#if onReplace || onDetails || onContinue}<div
-			class="mt-2 flex flex-wrap gap-3 text-xs text-fg-muted"
+			class="mt-2 flex flex-wrap gap-3 text-meta text-fg-muted"
 		>
 			{#if onReplace}<button type="button" onclick={onReplace}>{$t('flow.body.replace')}</button
 				>{/if}

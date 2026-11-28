@@ -470,21 +470,21 @@
 	<section class="rounded-card border border-line bg-raised p-5">
 		<div class="flex items-start justify-between gap-4">
 			<div>
-				<h1 class="text-2xl font-semibold text-fg">
+				<h1 class="text-page font-semibold text-fg">
 					{$t('governanceCenter.title')}
 				</h1>
-				<p class="mt-1 text-sm text-fg-muted">{$t('governanceCenter.subtitle')}</p>
+				<p class="mt-1 text-support text-fg-muted">{$t('governanceCenter.subtitle')}</p>
 			</div>
 			{#if projectOptions.length > 0}
 				<div class="w-full max-w-xs">
-					<label for="governance-center-project" class="mb-1 block text-xs text-fg-muted"
+					<label for="governance-center-project" class="mb-1 block text-meta text-fg-muted"
 						>{$t('governanceCenter.currentProject')}</label
 					>
 					<select
 						id="governance-center-project"
 						bind:value={selectedProjectId}
 						onchange={handleProjectChange}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						{#each groupedProjectOptions as group, index (index)}
 							<optgroup label={group.workspaceName}>
@@ -501,12 +501,12 @@
 		<div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			{#each overviewMetrics as metric, index (index)}
 				<div class="rounded-card border border-line bg-surface p-4">
-					<p class="text-xs text-fg-muted">{$t(metric.labelKey)}</p>
-					<p class="mt-2 text-2xl font-semibold text-fg">
+					<p class="text-meta text-fg-muted">{$t(metric.labelKey)}</p>
+					<p class="mt-2 text-page font-semibold text-fg">
 						{loading ? '...' : formatMetricValue(metric)}
 					</p>
 					{#if metric.hintKey}
-						<p class="mt-1 text-xs text-fg-muted">{$t(metric.hintKey)}</p>
+						<p class="mt-1 text-meta text-fg-muted">{$t(metric.hintKey)}</p>
 					{/if}
 				</div>
 			{/each}
@@ -514,7 +514,7 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-sm font-semibold text-fg-muted">
+		<h2 class="text-support font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.core')}
 		</h2>
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -691,17 +691,17 @@
 									</svg>
 								{/if}
 							</span>
-							<h3 class="mt-3 text-base font-semibold text-fg">
+							<h3 class="mt-3 text-body font-semibold text-fg">
 								{$t(module.titleKey)}
 							</h3>
-							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
+							<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
 								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
 							{:else}
-								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
+								<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
+						<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -710,7 +710,7 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-sm font-semibold text-fg-muted">
+		<h2 class="text-support font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.reviewAndTemplate')}
 		</h2>
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -889,22 +889,22 @@
 									</svg>
 								{/if}
 							</span>
-							<h3 class="mt-3 text-base font-semibold text-fg">
+							<h3 class="mt-3 text-body font-semibold text-fg">
 								{$t(module.titleKey)}
 							</h3>
-							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
+							<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
 								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
 							{:else}
-								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
+								<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 							{#if module.disabled}
-								<p class="mt-2 text-xs text-fg-muted">
+								<p class="mt-2 text-meta text-fg-muted">
 									{$t('governanceCenter.auditReportsProjectHint')}
 								</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
+						<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -913,7 +913,7 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-sm font-semibold text-fg-muted">
+		<h2 class="text-support font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.system')}
 		</h2>
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -1090,17 +1090,17 @@
 									</svg>
 								{/if}
 							</span>
-							<h3 class="mt-3 text-base font-semibold text-fg">
+							<h3 class="mt-3 text-body font-semibold text-fg">
 								{$t(module.titleKey)}
 							</h3>
-							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
+							<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
 								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
 							{:else}
-								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
+								<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
+						<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->

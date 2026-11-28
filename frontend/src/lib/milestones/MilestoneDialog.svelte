@@ -78,7 +78,7 @@
 	<button
 		type="button"
 		onclick={() => (open = false)}
-		class="rounded-control border border-fg px-4 py-2 text-sm text-fg hover:bg-surface"
+		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
 	>
 		{$t('common.cancel')}
 	</button>
@@ -87,7 +87,7 @@
 		onclick={submit}
 		disabled={saving}
 		data-testid="milestone-dialog-save"
-		class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+		class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 	>
 		{#if milestone}
 			{saving ? $t('common.saving') : $t('common.save')}
@@ -105,7 +105,7 @@
 >
 	<div class="space-y-4">
 		<div>
-			<label for="milestone-name" class="mb-1 block text-sm font-medium text-fg"
+			<label for="milestone-name" class="mb-1 block text-support font-medium text-fg"
 				>{$t('milestones.name')}</label
 			>
 			<input
@@ -117,14 +117,16 @@
 				aria-invalid={nameError ? 'true' : undefined}
 				aria-describedby={nameError ? 'milestone-name-error' : undefined}
 				placeholder={$t('milestones.namePlaceholder')}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 			/>
 			{#if nameError}
-				<p id="milestone-name-error" role="alert" class="mt-1 text-sm text-danger">{nameError}</p>
+				<p id="milestone-name-error" role="alert" class="mt-1 text-support text-danger">
+					{nameError}
+				</p>
 			{/if}
 		</div>
 		<div>
-			<label for="milestone-description" class="mb-1 block text-sm font-medium text-fg"
+			<label for="milestone-description" class="mb-1 block text-support font-medium text-fg"
 				>{$t('milestones.description')}</label
 			>
 			<textarea
@@ -132,18 +134,18 @@
 				bind:value={description}
 				rows="3"
 				placeholder={$t('milestones.descriptionPlaceholder')}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 			></textarea>
 		</div>
 		<div>
-			<label for="milestone-target-date" class="mb-1 block text-sm font-medium text-fg"
+			<label for="milestone-target-date" class="mb-1 block text-support font-medium text-fg"
 				>{$t('milestones.targetDate')}</label
 			>
 			<input
 				id="milestone-target-date"
 				type="date"
 				bind:value={targetDate}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
 		</div>
 	</div>

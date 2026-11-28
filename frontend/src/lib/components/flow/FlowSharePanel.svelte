@@ -148,9 +148,9 @@
 	}
 
 	const selectClass =
-		'min-h-11 w-full rounded-control border border-input bg-field px-2 text-sm text-fg';
+		'min-h-11 w-full rounded-control border border-input bg-field px-2 text-support text-fg';
 	const linkButtonClass =
-		'min-h-11 rounded-control px-2 text-xs font-medium text-fg underline disabled:text-fg-muted disabled:hover:bg-transparent';
+		'min-h-11 rounded-control px-2 text-meta font-medium text-fg underline disabled:text-fg-muted disabled:hover:bg-transparent';
 </script>
 
 {#if !workspaceId && ready?.canManage && permittedToManage}
@@ -161,7 +161,7 @@
 			void controller?.load();
 		}}
 	>
-		<label for="flow-share-recipient-query" class="block text-sm"
+		<label for="flow-share-recipient-query" class="block text-support"
 			>{$t('flow.personal.findUser')}</label
 		>
 		<input
@@ -177,13 +177,13 @@
 			class="min-h-11 px-2 underline"
 			disabled={recipientQuery.trim().length < 3}>{$t('flow.personal.search')}</button
 		>
-		{#if directoryError}<p role="alert" class="text-sm text-danger">
+		{#if directoryError}<p role="alert" class="text-support text-danger">
 				{$t('flow.personal.recipientSearchFailed')}
 			</p>{/if}
 	</form>
 {/if}
 
-<div class="space-y-4 text-sm" data-testid="flow-share-panel">
+<div class="space-y-4 text-support" data-testid="flow-share-panel">
 	<p class="sr-only" aria-live="polite">{liveMessage}</p>
 	{#if !snapshot || snapshot.load.status === 'loading'}
 		<p class="text-fg-muted">{$t('flow.share.loading')}</p>
@@ -219,7 +219,7 @@
 		{:else}
 			<button
 				type="button"
-				class="min-h-11 w-full rounded-control border border-fg bg-raised px-3 text-sm font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+				class="min-h-11 w-full rounded-control border border-fg bg-raised px-3 text-label font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 				disabled={busy}
 				onclick={() =>
 					run({ kind: 'inheritance', inherit_from_parent: !ready.view.inherit_from_parent })}
@@ -230,7 +230,7 @@
 			</button>
 
 			<section aria-labelledby="flow-share-inherited">
-				<h3 id="flow-share-inherited" class="mb-2 text-xs font-semibold uppercase text-fg-muted">
+				<h3 id="flow-share-inherited" class="mb-2 text-meta font-semibold uppercase text-fg-muted">
 					{$t('flow.share.inheritedHeading')}
 				</h3>
 				{#if ready.view.inherited.length === 0}
@@ -241,7 +241,7 @@
 							<li class="flex items-center justify-between gap-2">
 								<span class="truncate text-fg">
 									{nameOf(grant.principal_kind, grant.principal_id)}
-									<span class="text-xs text-fg-muted">· {kindLabel(grant.principal_kind)}</span>
+									<span class="text-meta text-fg-muted">· {kindLabel(grant.principal_kind)}</span>
 								</span>
 								<span class="text-fg-muted">{$t(shareLevelKey(grant.level))}</span>
 							</li>
@@ -251,7 +251,7 @@
 			</section>
 
 			<section aria-labelledby="flow-share-explicit">
-				<h3 id="flow-share-explicit" class="mb-2 text-xs font-semibold uppercase text-fg-muted">
+				<h3 id="flow-share-explicit" class="mb-2 text-meta font-semibold uppercase text-fg-muted">
 					{$t('flow.share.explicitHeading')}
 				</h3>
 				{#if ready.view.items.length === 0}
@@ -263,7 +263,7 @@
 							<li class="flex flex-col gap-1" data-testid="flow-share-grant">
 								<span class="truncate text-fg">
 									{name}
-									<span class="text-xs text-fg-muted">· {kindLabel(grant.principal_kind)}</span>
+									<span class="text-meta text-fg-muted">· {kindLabel(grant.principal_kind)}</span>
 								</span>
 								<div class="flex items-center gap-2">
 									<select
@@ -313,11 +313,11 @@
 			</section>
 
 			<section aria-labelledby="flow-share-add" class="space-y-2">
-				<h3 id="flow-share-add" class="text-xs font-semibold uppercase text-fg-muted">
+				<h3 id="flow-share-add" class="text-meta font-semibold uppercase text-fg-muted">
 					{$t('flow.share.add.heading')}
 				</h3>
 				<label class="block">
-					<span class="mb-1 block text-xs text-fg-muted">{$t('flow.share.add.subject')}</span>
+					<span class="mb-1 block text-meta text-fg-muted">{$t('flow.share.add.subject')}</span>
 					<select
 						aria-label={$t('flow.share.add.subject')}
 						class={selectClass}
@@ -347,7 +347,7 @@
 					</select>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-xs text-fg-muted">{$t('flow.share.add.level')}</span>
+					<span class="mb-1 block text-meta text-fg-muted">{$t('flow.share.add.level')}</span>
 					<select
 						aria-label={$t('flow.share.add.level')}
 						class={selectClass}
@@ -361,7 +361,7 @@
 				</label>
 				<button
 					type="button"
-					class="min-h-11 w-full rounded-control bg-primary rf-filled px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+					class="min-h-11 w-full rounded-control bg-primary rf-filled px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 					disabled={busy || addPrincipal === ''}
 					onclick={submitAdd}
 				>
@@ -384,7 +384,7 @@
 			{/if}
 
 			{#if snapshot.receipt}
-				<p class="text-xs text-fg-muted" data-testid="flow-share-receipt">
+				<p class="text-meta text-fg-muted" data-testid="flow-share-receipt">
 					{$t('flow.share.receipt', {
 						values: { count: snapshot.receipt.changes.affected.length }
 					})}
@@ -399,7 +399,7 @@
 
 <Modal open={dialogOpen} title={$t('flow.share.confirm.title')} onclose={cancelChange}>
 	{#if pending}
-		<div class="space-y-3 text-sm text-fg" data-testid="flow-share-confirm">
+		<div class="space-y-3 text-support text-fg" data-testid="flow-share-confirm">
 			{#if pending.phase === 'previewing'}
 				<p aria-live="polite">{$t('flow.share.confirm.previewing')}</p>
 			{/if}
@@ -451,7 +451,7 @@
 					<span>{$t('flow.share.confirm.acknowledge')}</span>
 				</label>
 			{/if}
-			<p class="text-xs text-fg-muted">
+			<p class="text-meta text-fg-muted">
 				{$t('flow.share.confirm.previewNote')}
 			</p>
 			{#if pending.phase === 'failed' && pending.failure}
@@ -462,14 +462,14 @@
 	{#snippet footer()}
 		<button
 			type="button"
-			class="min-h-11 rounded-control px-4 text-sm font-medium text-fg hover:bg-surface"
+			class="min-h-11 rounded-control px-4 text-label font-medium text-fg hover:bg-surface"
 			onclick={cancelChange}
 		>
 			{$t('common.cancel')}
 		</button>
 		<button
 			type="button"
-			class="min-h-11 rounded-control bg-danger px-4 text-sm font-medium text-on-danger rf-filled disabled:bg-surface disabled:text-fg-muted"
+			class="min-h-11 rounded-control bg-danger px-4 text-label font-medium text-on-danger rf-filled disabled:bg-surface disabled:text-fg-muted"
 			disabled={!permittedToManage ||
 				!pending ||
 				pending.phase === 'previewing' ||

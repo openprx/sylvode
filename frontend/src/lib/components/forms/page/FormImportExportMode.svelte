@@ -24,7 +24,7 @@
 			<div class="flex items-center gap-2">
 				<FileUp class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-				<h3 class="text-base font-semibold text-fg">
+				<h3 class="text-body font-semibold text-fg">
 					{$t('forms.modes.importExport')}
 				</h3>
 			</div>
@@ -39,7 +39,7 @@
 	<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
 		<button
 			type="button"
-			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-sm hover:border-input hover:bg-surface"
+			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-label hover:border-input hover:bg-surface"
 			onclick={exportImportTemplate}
 			disabled={!s.selectedForm || s.visibleFields.length === 0}
 			data-import-template-export
@@ -52,7 +52,7 @@
 
 		<button
 			type="button"
-			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-sm hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-label hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 			onclick={exportCurrentView}
 			disabled={s.exportingRecords}
 		>
@@ -63,7 +63,7 @@
 
 		<button
 			type="button"
-			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-sm hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-label hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 			onclick={exportCurrentViewJson}
 			disabled={s.exportingRecords}
 			data-current-view-export-json
@@ -76,7 +76,7 @@
 
 		<button
 			type="button"
-			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-sm hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-label hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 			onclick={exportAttachmentManifest}
 			disabled={s.exportingRecords}
 			data-attachment-manifest-export
@@ -89,7 +89,7 @@
 
 		<button
 			type="button"
-			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-sm hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-label hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 			onclick={() => void exportAttachmentBundle()}
 			disabled={s.exportingRecords}
 			data-attachment-bundle-export
@@ -102,7 +102,7 @@
 
 		<button
 			type="button"
-			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-sm hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+			class="flex min-h-24 flex-col items-start justify-between rounded-card border border-line bg-nav p-3 text-left text-label hover:border-input hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 			onclick={() => void exportAttachmentPackage()}
 			disabled={s.exportingRecords}
 			data-attachment-package-export

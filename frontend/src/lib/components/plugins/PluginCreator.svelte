@@ -345,7 +345,7 @@
 </script>
 
 {#snippet fieldEditor(field: keyof CreatorDraft)}
-	<label class="flex flex-col gap-1 text-sm">
+	<label class="flex flex-col gap-1 text-support">
 		<span class="font-medium">{$t(`plugins.creator.field.${field}`)}</span>
 		<input
 			class="rounded-control border border-input bg-transparent px-3 py-2"
@@ -367,7 +367,7 @@
 	max = 120,
 	invalidName = field
 )}
-	<label class="flex flex-col gap-1 text-sm">
+	<label class="flex flex-col gap-1 text-support">
 		<span class="font-medium">{$t(`plugins.creatorV3.field.${field}`)}</span>
 		<input
 			class="rounded-control border border-input bg-transparent px-3 py-2"
@@ -383,26 +383,26 @@
 
 <div class="mx-auto max-w-5xl space-y-5 px-1">
 	<header class="space-y-2">
-		<a href={settingsUrl} class="text-sm text-fg underline"
+		<a href={settingsUrl} class="text-support text-fg underline"
 			>{$t(personal ? 'plugins.library.title' : 'plugins.projectSettings')}</a
 		>
-		<h1 class="text-2xl font-semibold">{$t('plugins.creator.title')}</h1>
-		<p class="text-sm text-fg-muted">
+		<h1 class="text-page font-semibold">{$t('plugins.creator.title')}</h1>
+		<p class="text-support text-fg-muted">
 			{$t(isUi ? 'plugins.creatorV3.templateHelp' : 'plugins.creator.template')}
 		</p>
 	</header>
 	{#if error}
-		<p role="alert" class="rounded-control border border-danger px-3 py-2 text-sm text-danger">
+		<p role="alert" class="rounded-control border border-danger px-3 py-2 text-support text-danger">
 			{$t(error)}
 			{backendMessage}
 		</p>
 	{/if}
-	{#if checking}<p role="status" class="text-sm">{$t('common.loading')}</p>{/if}
+	{#if checking}<p role="status" class="text-support">{$t('common.loading')}</p>{/if}
 	{#if allowed}
 		<section class="space-y-4 rounded-card border border-line bg-raised p-4">
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<h2 class="font-semibold">{$t('plugins.creator.draft')}</h2>
-				<label class="flex items-center gap-2 text-sm">
+				<label class="flex items-center gap-2 text-support">
 					<span>{$t('plugins.creatorV3.template')}</span>
 					<select
 						value={templateId}
@@ -416,12 +416,12 @@
 					</select>
 				</label>
 			</div>
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{$t('plugins.creator.origin', { values: { slot: $t(slotLabelKey(origin)) } })}
 				{$t(personal ? 'plugins.library.localDraft' : 'plugins.creator.localDraft')}
 			</p>
 			{#if !extensionSupported}
-				<p role="status" class="text-sm">
+				<p role="status" class="text-support">
 					{$t(isUi ? 'plugins.creatorV3.extensionsUnavailable' : 'plugins.creator.unavailable')}
 				</p>
 			{/if}
@@ -434,22 +434,22 @@
 			>
 				{#if isUi}
 					<fieldset class="grid gap-3 sm:grid-cols-2">
-						<legend class="pb-2 text-sm font-semibold">{$t('plugins.creator.package')}</legend>
+						<legend class="pb-2 text-support font-semibold">{$t('plugins.creator.package')}</legend>
 						{#each uiMetadata as field (field)}
 							{@render uiInput(field, uiDraft[field], (value) => editUi({ [field]: value }))}
 						{/each}
 					</fieldset>
-					<p id="creator-field-help" class="text-xs text-fg-muted">
+					<p id="creator-field-help" class="text-meta text-fg-muted">
 						{$t('plugins.creatorV3.fieldHelp')}
 					</p>
-					<p class="text-sm">{$t('plugins.creatorV3.uiIntro')}</p>
+					<p class="text-support">{$t('plugins.creatorV3.uiIntro')}</p>
 					<div class="grid gap-3 sm:grid-cols-2">
 						{#each uiViewSlots as slot (slot)}
 							{@const item = uiDraft.contributions.find((entry) => entry.slot === slot)}
 							{#if item}
 								<fieldset class="space-y-2 rounded-card border border-line p-3">
-									<legend class="px-1 text-sm font-medium">{$t(slotLabelKey(slot))}</legend>
-									<label class="flex items-start gap-2 text-sm">
+									<legend class="px-1 text-support font-medium">{$t(slotLabelKey(slot))}</legend>
+									<label class="flex items-start gap-2 text-support">
 										<input
 											type="checkbox"
 											class="mt-1"
@@ -494,11 +494,11 @@
 							{/if}
 						{/each}
 					</div>
-					{#if invalid.includes('contributions')}<p role="status" class="text-sm">
+					{#if invalid.includes('contributions')}<p role="status" class="text-support">
 							{$t('plugins.creatorV3.needLocation')}
 						</p>{/if}
 					<fieldset class="grid gap-3 rounded-card border border-line p-3 sm:grid-cols-2">
-						<legend class="px-1 text-sm font-medium">{$t('plugins.creatorV3.reads')}</legend>
+						<legend class="px-1 text-support font-medium">{$t('plugins.creatorV3.reads')}</legend>
 						{@render uiInput(
 							'readFormKey',
 							uiDraft.readFormKey,
@@ -511,10 +511,10 @@
 							(value) => editUi({ readFields: value }),
 							640
 						)}
-						<p class="text-xs text-fg-muted sm:col-span-2">
+						<p class="text-meta text-fg-muted sm:col-span-2">
 							{$t('plugins.creatorV3.readHelp')}
 						</p>
-						<label class="flex flex-col gap-1 text-sm">
+						<label class="flex flex-col gap-1 text-support">
 							<span class="font-medium">{$t('plugins.creatorV3.presentationLabel')}</span>
 							<select
 								value={uiDraft.presentation}
@@ -540,16 +540,16 @@
 					</fieldset>
 				{:else}
 					<fieldset class="grid gap-3 sm:grid-cols-2">
-						<legend class="pb-2 text-sm font-semibold">{$t('plugins.creator.package')}</legend>
+						<legend class="pb-2 text-support font-semibold">{$t('plugins.creator.package')}</legend>
 						{#each metadata as field (field)}{@render fieldEditor(field)}{/each}
 					</fieldset>
-					<p id="creator-field-help" class="text-xs text-fg-muted">
+					<p id="creator-field-help" class="text-meta text-fg-muted">
 						{$t('plugins.creator.fieldHelp')}
 					</p>
 					<div class="grid gap-3 sm:grid-cols-2">
 						{#each recordOrigin === actionSlot ? [actionSlot, detailSlot] : [detailSlot, actionSlot] as slot (slot)}
 							<fieldset class="space-y-2 rounded-card border border-line p-3">
-								<legend class="px-1 text-sm font-medium">{$t(`plugins.slot.${slot}`)}</legend>
+								<legend class="px-1 text-support font-medium">{$t(`plugins.slot.${slot}`)}</legend>
 								{#each slot === actionSlot ? actions : details as field (field)}{@render fieldEditor(
 										field
 									)}{/each}
@@ -557,7 +557,7 @@
 						{/each}
 					</div>
 				{/if}
-				{#if invalid.length}<p role="status" class="text-sm">
+				{#if invalid.length}<p role="status" class="text-support">
 						{$t('plugins.creator.invalidDraft')}
 					</p>{/if}
 				<Button
@@ -575,7 +575,7 @@
 					{$t('plugins.creator.review')}
 				</h2>
 				{#if review}
-					<p class="text-sm">
+					<p class="text-support">
 						{$t(
 							isUi
 								? personal
@@ -584,10 +584,10 @@
 								: 'plugins.creator.previewRecord'
 						)}
 					</p>
-					{#if schemaFailed}<p role="status" class="text-sm">
+					{#if schemaFailed}<p role="status" class="text-support">
 							{$t('plugins.creatorV3.previewSchemaFailed')}
 						</p>{/if}
-					<label class="flex flex-wrap items-center gap-2 text-sm">
+					<label class="flex flex-wrap items-center gap-2 text-support">
 						{$t('plugins.creatorV3.slotChoice')}
 						<select
 							bind:value={previewContribution}
@@ -618,7 +618,7 @@
 						{/if}
 					{/key}
 				{/if}
-				<div class="space-y-2 border-t border-line pt-3 text-sm">
+				<div class="space-y-2 border-t border-line pt-3 text-support">
 					<h3 class="font-medium">
 						{bundle.upload.manifest.name} · v{bundle.upload.manifest.version}
 					</h3>
@@ -667,7 +667,7 @@
 						/>
 						<span>{$t('plugins.creator.reviewed')}</span>
 					</label>
-					{#if !sampleRan}<p role="status" class="text-sm">
+					{#if !sampleRan}<p role="status" class="text-support">
 							{$t(isUi ? 'plugins.creatorV3.previewUi' : 'plugins.creator.previewFirst')}
 						</p>{/if}
 					<div class="flex flex-wrap items-center gap-2">

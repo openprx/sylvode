@@ -28,7 +28,7 @@
 		)}
 		data-plugin-creator-slot={slot}
 		aria-label={$t('plugins.creator.launchFrom', { values: { slot: $t(slotLabelKey(slot)) } })}
-		class="inline-flex items-center rounded-control px-2 py-1 text-sm text-fg underline"
+		class="inline-flex items-center rounded-control px-2 py-1 text-support text-fg underline"
 		>{$t('plugins.creator.launch')}</a
 	>
 {/if}

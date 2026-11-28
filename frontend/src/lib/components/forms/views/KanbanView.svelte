@@ -39,7 +39,7 @@
 </script>
 
 <div class="overflow-x-auto p-4" data-view-renderer="kanban">
-	<div class="mb-3 text-xs text-fg-muted">
+	<div class="mb-3 text-meta text-fg-muted">
 		{$t('forms.viewGroupBy', {
 			values: {
 				field: s.kanbanGroupField ? fieldLabel(s.kanbanGroupField) : $t('forms.recordTitle')
@@ -51,7 +51,7 @@
 		<div
 			class="mb-3 flex min-w-[760px] flex-wrap items-end gap-2 rounded-control border border-line bg-raised p-2"
 		>
-			<div class="min-w-40 flex-1 text-xs text-fg-muted">
+			<div class="min-w-40 flex-1 text-meta text-fg-muted">
 				<span class="font-medium text-fg"
 					>{$t('forms.kanbanSelected', {
 						values: { count: selectedKanbanRecords().length }
@@ -60,7 +60,7 @@
 			</div>
 
 			<label class="min-w-56 space-y-1">
-				<span class="text-xs font-medium text-fg-muted"
+				<span class="text-meta font-medium text-fg-muted"
 					>{$t('forms.kanbanBulkTarget', {
 						values: { field: fieldLabel(s.kanbanGroupField) }
 					})}</span
@@ -69,7 +69,7 @@
 				<select
 					value={s.bulkKanbanTarget}
 					onchange={(event) => (s.bulkKanbanTarget = selectValue(event))}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -110,18 +110,18 @@
 				{#if s.kanbanSwimlaneField}
 					<div class="mb-3 flex items-center justify-between gap-3">
 						<div class="min-w-0">
-							<div class="text-xs font-medium text-fg-muted">
+							<div class="text-meta font-medium text-fg-muted">
 								{$t('forms.viewSwimlaneBy', {
 									values: { field: fieldLabel(s.kanbanSwimlaneField) }
 								})}
 							</div>
 
-							<h4 class="truncate text-sm font-semibold text-fg">
+							<h4 class="truncate text-support font-semibold text-fg">
 								{swimlane.label}
 							</h4>
 						</div>
 
-						<span class="rounded bg-raised px-2 py-0.5 text-xs text-fg-muted"
+						<span class="rounded bg-raised px-2 py-0.5 text-meta text-fg-muted"
 							>{$t('forms.groupRecordCount', {
 								values: { count: swimlane.records.length }
 							})}</span
@@ -143,12 +143,12 @@
 							ondrop={(event) => handleKanbanDrop(event, group.label)}
 						>
 							<div class="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
-								<h4 class="truncate text-sm font-semibold text-fg">
+								<h4 class="truncate text-support font-semibold text-fg">
 									{group.label}
 								</h4>
 
 								<span
-									class={`rounded px-2 py-0.5 text-xs ${
+									class={`rounded px-2 py-0.5 text-meta ${
 										kanbanColumnWipExceeded(group.label)
 											? 'bg-warning-soft text-warning'
 											: 'bg-raised text-fg-muted'
@@ -185,7 +185,7 @@
 
 												<button
 													type="button"
-													class="min-w-0 text-left text-sm font-medium text-fg"
+													class="min-w-0 text-left text-label font-medium text-fg"
 													onclick={() => selectRecord(record)}
 													aria-label={`${$t('forms.openRecord')}: ${record.title}`}
 													><span class="block truncate">{record.title}</span></button
@@ -204,13 +204,13 @@
 
 										<div class="mt-2 space-y-1">
 											{#each s.cardFields.slice(0, 3) as field (field.key)}
-												<p class="truncate text-xs text-fg-muted">
+												<p class="truncate text-meta text-fg-muted">
 													<span class="inline-flex items-center gap-1 font-medium">
 														<span>{fieldLabel(field)}:</span>
 
 														{#if memberFieldHidden(field)}
 															<span
-																class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+																class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 																data-kanban-card-field-permission-hidden={`${record.id}:${field.key}`}
 																>{$t('forms.fieldHiddenBadge')}</span
 															>
@@ -218,7 +218,7 @@
 
 														{#if memberFieldLocked(field)}
 															<span
-																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+																class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 																data-kanban-card-field-permission-locked={`${record.id}:${field.key}`}
 																>{$t('forms.fieldLockedBadge')}</span
 															>
@@ -226,7 +226,7 @@
 
 														{#if recordFieldHiddenByCondition(field, record)}
 															<span
-																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+																class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 																data-kanban-card-field-conditional-hidden={`${record.id}:${field.key}`}
 																>{$t('forms.fieldConditionHiddenBadge')}</span
 															>
@@ -234,7 +234,7 @@
 
 														{#if recordFieldReadOnlyByCondition(field, record)}
 															<span
-																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+																class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 																data-kanban-card-field-conditional-readonly={`${record.id}:${field.key}`}
 																>{$t('forms.fieldConditionReadOnlyBadge')}</span
 															>
@@ -254,7 +254,7 @@
 												aria-label={`${$t('forms.kanbanMoveTo')} ${fieldLabel(s.kanbanGroupField)}`}
 												onchange={(event) =>
 													updateKanbanRecordField(record, kanbanField, selectValue(event))}
-												class="mt-3 w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg disabled:bg-surface disabled:text-fg-muted"
+												class="mt-3 w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg disabled:bg-surface disabled:text-fg-muted"
 											>
 												{#each kanbanMoveOptions(s.kanbanGroupField) as option, index (index)}
 													<option value={option}>{option}</option>

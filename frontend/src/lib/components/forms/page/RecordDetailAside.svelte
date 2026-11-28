@@ -29,15 +29,15 @@
 		<div class="border-b border-line p-4">
 			<div class="flex items-start justify-between gap-3">
 				<div class="min-w-0">
-					<h3 class="truncate text-base font-semibold text-fg">
+					<h3 class="truncate text-body font-semibold text-fg">
 						{s.selectedRecord.title}
 					</h3>
 
-					<p class="mt-1 font-mono text-xs text-fg-muted">
+					<p class="mt-1 font-mono text-meta text-fg-muted">
 						{s.selectedRecord.id}
 					</p>
 
-					<p class="mt-2 text-xs text-fg-muted">
+					<p class="mt-2 text-meta text-fg-muted">
 						{$t('forms.updatedAt', {
 							values: { date: formatDate(s.selectedRecord.updated_at) }
 						})}
@@ -103,7 +103,7 @@
 			<RecordDetailActivity />
 		</div>
 	{:else}
-		<div class="p-6 text-sm text-fg-muted">
+		<div class="p-6 text-support text-fg-muted">
 			{$t('forms.selectRecordPrompt')}
 		</div>
 	{/if}

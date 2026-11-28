@@ -20,13 +20,13 @@
 </script>
 
 <Card>
-	<h2 class="text-lg font-semibold text-fg">{$t('notificationPrefs.testEmail.title')}</h2>
-	<p class="mt-1 text-sm text-fg-muted">{$t('notificationPrefs.testEmail.description')}</p>
+	<h2 class="text-subhead font-semibold text-fg">{$t('notificationPrefs.testEmail.title')}</h2>
+	<p class="mt-1 text-support text-fg-muted">{$t('notificationPrefs.testEmail.description')}</p>
 	<div class="mt-4 flex flex-wrap items-center gap-3">
 		<Button variant="secondary" loading={sending} onclick={send} data-testid="send-test-email"
 			>{$t('notificationPrefs.testEmail.send')}</Button
 		>
-		<span class="text-sm text-fg-muted" role="status" data-testid="test-email-outcome">
+		<span class="text-support text-fg-muted" role="status" data-testid="test-email-outcome">
 			{#if outcome?.kind === 'queued'}
 				{$t('notificationPrefs.testEmail.queued')}
 			{:else if outcome?.kind === 'not_set_up'}

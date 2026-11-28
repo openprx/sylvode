@@ -109,12 +109,12 @@
 					name={content.name}
 					caption={content.caption}
 				/>
-			{:else}<div class="rounded border border-line px-3 py-2 text-sm text-fg-muted">
+			{:else}<div class="rounded border border-line px-3 py-2 text-support text-fg-muted">
 					{$t('flow.shared.childPlaceholder')}
 				</div>{/if}
 			{#if read.effective_permission === 'edit' && onEdit && 'text' in content}<button
 					type="button"
-					class="mt-1 rounded px-2 py-1 text-xs text-fg-muted hover:bg-surface"
+					class="mt-1 rounded px-2 py-1 text-meta text-fg-muted hover:bg-surface"
 					onclick={() => onEdit?.(row.member)}>{$t('flow.shared.editMember')}</button
 				>{/if}
 		</article>

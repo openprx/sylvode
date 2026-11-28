@@ -60,15 +60,17 @@
 
 <svelte:head><title>{$t('flow.shared.blocks')}</title></svelte:head>
 <main class="mx-auto w-full max-w-4xl px-6 py-8" data-testid="flow-shared-view">
-	<h1 class="text-xl font-semibold">{$t('flow.shared.blocks')}</h1>
-	{#if supported === null}<p role="status" class="mt-4 text-sm text-fg-muted">
+	<h1 class="text-page font-semibold">{$t('flow.shared.blocks')}</h1>
+	{#if supported === null}<p role="status" class="mt-4 text-support text-fg-muted">
 			{$t('common.loading')}
 		</p>
-	{:else if !supported}<p role="status" class="mt-4 text-sm text-fg-muted">
+	{:else if !supported}<p role="status" class="mt-4 text-support text-fg-muted">
 			{$t('flow.shared.unavailableFeature')}
 		</p>
 	{:else}
-		<div class="mt-2 mb-5 flex flex-wrap items-center justify-between gap-3 text-sm text-fg-muted">
+		<div
+			class="mt-2 mb-5 flex flex-wrap items-center justify-between gap-3 text-support text-fg-muted"
+		>
 			<p>{$t('flow.shared.scopeNotice')}</p>
 			<button
 				type="button"
@@ -77,10 +79,10 @@
 				onclick={() => session?.refresh(context)}>{$t('flow.shared.refresh')}</button
 			>
 		</div>
-		{#if viewState.loading && !remote}<p role="status" class="text-sm text-fg-muted">
+		{#if viewState.loading && !remote}<p role="status" class="text-support text-fg-muted">
 				{$t('common.loading')}
 			</p>
-		{:else if !remote}<div role="alert" class="rounded border border-line p-4 text-sm">
+		{:else if !remote}<div role="alert" class="rounded border border-line p-4 text-support">
 				<p>
 					{viewState.loadError === 'failed'
 						? $t('flow.shared.loadFailed')
@@ -98,7 +100,7 @@
 		{:else}
 			{#if remote.display_context}<nav
 					aria-label={$t('flow.shared.targetLocation')}
-					class="mb-3 flex flex-wrap gap-2 text-sm text-fg-muted"
+					class="mb-3 flex flex-wrap gap-2 text-support text-fg-muted"
 				>
 					<a
 						href={resolve('/(app)/workspace/[workspaceId]', {
@@ -114,7 +116,7 @@
 							class="underline">{remote.display_context.project_name}</a
 						>{/if}
 				</nav>{/if}
-			<p class="mb-4 text-xs text-fg-muted" data-testid="flow-shared-permission">
+			<p class="mb-4 text-meta text-fg-muted" data-testid="flow-shared-permission">
 				{remote.effective_permission === 'edit'
 					? remote.projection.members.some((member) => 'text' in member.content)
 						? $t('flow.shared.canEditLimited')
@@ -128,7 +130,7 @@
 			/>
 			{#if viewState.issue}<div
 					role="status"
-					class="mt-4 rounded border border-warning p-3 text-sm"
+					class="mt-4 rounded border border-warning p-3 text-support"
 				>
 					<p>
 						{viewState.issue === 'structure'
@@ -147,7 +149,7 @@
 				</div>{/if}
 			{#if viewState.draft?.phase === 'conflict'}<section
 					role="alert"
-					class="mt-4 rounded border border-warning p-4 text-sm"
+					class="mt-4 rounded border border-warning p-4 text-support"
 					data-testid="flow-shared-conflict"
 				>
 					<p>{$t('flow.shared.conflict')}</p>
@@ -163,13 +165,13 @@
 					</div>
 				</section>{:else if viewState.draft?.phase === 'failed'}<p
 					role="alert"
-					class="mt-3 text-sm text-danger"
+					class="mt-3 text-support text-danger"
 				>
 					{$t('flow.shared.saveFailed')}
 				</p>{/if}
 			{#if viewState.draft?.ack}<div
 					role="status"
-					class="mt-4 rounded border border-line p-3 text-sm"
+					class="mt-4 rounded border border-line p-3 text-support"
 				>
 					<p>
 						{viewState.draft.ack.newerContent

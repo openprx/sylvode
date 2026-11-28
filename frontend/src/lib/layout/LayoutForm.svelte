@@ -54,13 +54,14 @@
 		if (await runtime.run(submitName, values)) draft = {};
 	}
 
-	const input = 'w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg';
+	const input =
+		'w-full rounded-control border border-input bg-field px-3 py-2 text-support text-fg';
 </script>
 
 <form class="flex min-w-0 flex-col gap-3" data-layout-node="form" onsubmit={submit}>
 	{#each fields as field (field.key)}
-		<label class="flex flex-col gap-1 text-sm">
-			<span class="text-xs font-medium text-fg-muted"
+		<label class="flex flex-col gap-1 text-support">
+			<span class="text-meta font-medium text-fg-muted"
 				>{field.label}{field.required ? ' *' : ''}</span
 			>
 			{#if field.type === 'boolean'}
@@ -100,7 +101,7 @@
 			{/if}
 		</label>
 	{/each}
-	{#if failed}<p class="text-xs text-danger" role="alert">{$t('layout.actionFailed')}</p>{/if}
+	{#if failed}<p class="text-meta text-danger" role="alert">{$t('layout.actionFailed')}</p>{/if}
 	<div title={unavailable ?? undefined}>
 		<Button type="submit" variant="primary" disabled={unavailable !== null} loading={busy}>
 			{props.submit_label

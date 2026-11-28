@@ -965,11 +965,11 @@
 					workspaceId: integrationWorkspaceId
 				})
 			: resolve('/(app)/flow/package')}
-		class="block min-h-11 px-3 py-2 text-sm text-fg-muted underline"
+		class="block min-h-11 px-3 py-2 text-support text-fg-muted underline"
 		>{$t('flow.personal.packages')}</a
 	>
 	<div class="flex items-center justify-between border-b border-line p-3">
-		<span class="text-sm font-semibold text-fg">{$t('flow.nav.title')}</span>
+		<span class="text-support font-semibold text-fg">{$t('flow.nav.title')}</span>
 		<div class="relative flex items-center gap-1">
 			<button
 				type="button"
@@ -1015,7 +1015,7 @@
 				></div>
 				<div
 					bind:this={newMenuEl}
-					class="absolute right-0 top-full z-50 mt-1 w-48 rounded-float border border-overlay-line bg-overlay py-1 text-sm shadow-overlay"
+					class="absolute right-0 top-full z-50 mt-1 w-48 rounded-float border border-overlay-line bg-overlay py-1 text-support shadow-overlay"
 					role="menu"
 					tabindex="-1"
 					aria-label={$t('flow.nav.newMenu')}
@@ -1043,7 +1043,7 @@
 	</div>
 
 	<p
-		class="border-b border-line px-3 py-1 text-xs {lagState.kind === 'lagging'
+		class="border-b border-line px-3 py-1 text-meta {lagState.kind === 'lagging'
 			? 'text-warning'
 			: 'text-fg-muted'}"
 		role="status"
@@ -1078,11 +1078,11 @@
 			aria-activedescendant={searchOpen && searchState.activeIndex >= 0
 				? searchOptionId(searchState.activeIndex)
 				: undefined}
-			class="min-h-11 w-full rounded-control border border-input bg-field px-3 text-sm text-fg"
+			class="min-h-11 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
 			data-testid="flow-search-input"
 		/>
 		{#if searchOpen}
-			<label class="mt-1 flex min-h-11 items-center gap-2 text-xs text-fg-muted">
+			<label class="mt-1 flex min-h-11 items-center gap-2 text-meta text-fg-muted">
 				<input
 					type="checkbox"
 					checked={searchState.freshness === 'require_current'}
@@ -1098,12 +1098,12 @@
 		{#if searchOpen}
 			<div data-testid="flow-search-panel">
 				{#if searchState.status === 'pending' || searchState.status === 'loading'}
-					<p class="p-2 text-sm text-fg-muted">
+					<p class="p-2 text-support text-fg-muted">
 						{$t('flow.search.searching')}
 					</p>
 				{:else if searchState.status === 'error' && searchState.failureKey}
 					<p
-						class="p-2 text-sm text-danger"
+						class="p-2 text-support text-danger"
 						role="alert"
 						data-testid="flow-search-error"
 						data-error-code={searchState.failureCode ?? ''}
@@ -1111,12 +1111,12 @@
 						{$t(searchState.failureKey)}
 					</p>
 				{:else if searchState.status === 'ready' && searchState.rows.length === 0}
-					<p class="p-2 text-sm text-fg-muted" data-testid="flow-search-empty">
+					<p class="p-2 text-support text-fg-muted" data-testid="flow-search-empty">
 						{$t('flow.search.empty')}
 					</p>
 				{/if}
 				{#if searchState.status === 'ready' && searchState.frontierStale}
-					<p class="px-2 pb-1 text-xs text-warning" data-testid="flow-search-frontier-stale">
+					<p class="px-2 pb-1 text-meta text-warning" data-testid="flow-search-frontier-stale">
 						{$t('flow.search.frontierStale', { values: { lag: searchState.frontierLag } })}
 					</p>
 				{/if}
@@ -1134,7 +1134,7 @@
 							id={searchOptionId(index)}
 							role="option"
 							aria-selected={index === searchState.activeIndex}
-							class={`min-h-11 cursor-pointer rounded px-2 py-1.5 text-sm ${
+							class={`min-h-11 cursor-pointer rounded px-2 py-1.5 text-support ${
 								index === searchState.activeIndex
 									? 'bg-selected text-fg'
 									: 'text-fg hover:bg-selected'
@@ -1150,7 +1150,7 @@
 								<span class="flex-1 truncate font-medium"
 									>{row.title || $t('flow.nav.untitled')}</span
 								>
-								<span class="shrink-0 text-xs text-fg-muted"
+								<span class="shrink-0 text-meta text-fg-muted"
 									>{$t(
 										row.objectType === 'collection'
 											? 'flow.search.type.collection'
@@ -1161,7 +1161,7 @@
 								>
 								{#if row.stale}
 									<span
-										class="shrink-0 rounded bg-warning-soft px-1 text-xs text-warning"
+										class="shrink-0 rounded bg-warning-soft px-1 text-meta text-warning"
 										data-testid="flow-search-stale"
 										title={$t('flow.search.staleHint', { values: { lag: row.lag } })}
 									>
@@ -1170,7 +1170,7 @@
 								{/if}
 							</span>
 							{#if row.snippet.length > 0}
-								<span class="mt-0.5 block truncate text-xs text-fg-muted"
+								<span class="mt-0.5 block truncate text-meta text-fg-muted"
 									>{#each row.snippet as segment, segmentIndex (segmentIndex)}{#if segment.match}<mark
 												class="bg-warning-soft text-inherit">{segment.text}</mark
 											>{:else}{segment.text}{/if}{/each}</span
@@ -1186,7 +1186,7 @@
 				</p>
 			</div>
 		{:else if !navRenderer}
-			<p class="p-2 text-sm text-fg-muted">{$t('flow.canvas.unsupported')}</p>
+			<p class="p-2 text-support text-fg-muted">{$t('flow.canvas.unsupported')}</p>
 		{:else if loading}
 			<div class="space-y-2 p-2" role="status" aria-label={$t('flow.nav.loading')}>
 				<Skeleton width="70%" height="14px" />
@@ -1194,7 +1194,7 @@
 				<Skeleton width="80%" height="14px" />
 			</div>
 		{:else if tree.length === 0}
-			<div class="p-3 text-sm text-fg-muted">
+			<div class="p-3 text-support text-fg-muted">
 				<p class="mb-2">{$t('flow.nav.empty')}</p>
 				<button type="button" class="font-medium text-fg underline" onclick={() => createPage()}>
 					{$t('flow.nav.createFirst')}
@@ -1213,7 +1213,7 @@
 						aria-expanded={parentIds.has(node.object.id) ? expanded.has(node.object.id) : undefined}
 						aria-selected={selectedObjectId === node.object.id}
 						draggable={canReorderPage(node.object.id)}
-						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-sm text-fg outline-none ${
+						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-support text-fg outline-none ${
 							selectedObjectId === node.object.id ? 'bg-selected' : 'hover:bg-surface'
 						} ${liftedId === node.object.id ? 'ring-2 ring-warning' : ''} ${
 							focusedId === node.object.id ? 'ring-2 ring-focus' : ''
@@ -1253,7 +1253,7 @@
 						<span class="truncate">{node.object.title || $t('flow.nav.untitled')}</span>
 						{#if node.object.object_type === 'collection'}
 							<span
-								class="ml-auto shrink-0 text-xs text-fg-muted"
+								class="ml-auto shrink-0 text-meta text-fg-muted"
 								data-testid="flow-nav-collection-badge">{$t('flow.nav.collectionBadge')}</span
 							>
 						{/if}
@@ -1280,7 +1280,7 @@
 				aria-labelledby="flow-placements-heading"
 				data-testid="flow-nav-placements"
 			>
-				<h2 id="flow-placements-heading" class="px-2 text-xs font-semibold text-fg-muted">
+				<h2 id="flow-placements-heading" class="px-2 text-meta font-semibold text-fg-muted">
 					{$t('flow.mounts.sharedObjects')}
 				</h2>
 				<ul class="mt-1 space-y-1">
@@ -1288,7 +1288,7 @@
 						<li
 							data-mount-id={placement.mountId}
 							data-source-scope={placement.scopeId}
-							class="rounded px-2 text-sm"
+							class="rounded px-2 text-support"
 						>
 							{#if placement.status === 'source_archived'}
 								<p class="py-2 text-fg-muted">
@@ -1311,30 +1311,31 @@
 									<span class="min-w-0 flex-1 truncate"
 										>{placement.title || $t('flow.nav.untitled')}</span
 									>
-									<span class="shrink-0 text-xs text-fg-muted">{$t('flow.mounts.sharedBadge')}</span
+									<span class="shrink-0 text-meta text-fg-muted"
+										>{$t('flow.mounts.sharedBadge')}</span
 									>
 								</a>
 							{/if}
 							{#if placement.canRemove}
 								{#if confirmingPlacement === placement.mountId}
-									<p class="text-xs">{$t('flow.mounts.confirm')}</p>
+									<p class="text-meta">{$t('flow.mounts.confirm')}</p>
 									<button
 										type="button"
-										class="min-h-11 px-1 text-xs text-danger underline"
+										class="min-h-11 px-1 text-meta text-danger underline"
 										disabled={removingPlacement}
 										onclick={() => removePlacement(placement.objectId, placement.mountId)}
 										>{$t('flow.mounts.remove')}</button
 									>
 									<button
 										type="button"
-										class="min-h-11 px-1 text-xs"
+										class="min-h-11 px-1 text-meta"
 										disabled={removingPlacement}
 										onclick={() => (confirmingPlacement = null)}>{$t('flow.mounts.cancel')}</button
 									>
 								{:else}
 									<button
 										type="button"
-										class="min-h-11 text-xs text-fg-muted underline"
+										class="min-h-11 text-meta text-fg-muted underline"
 										onclick={() => (confirmingPlacement = placement.mountId)}
 										>{$t('flow.mounts.remove')}</button
 									>
@@ -1345,14 +1346,14 @@
 				</ul>
 			</section>
 		{/if}
-		{#if navigatorFailureKey}<p class="p-2 text-xs text-danger" role="alert">
+		{#if navigatorFailureKey}<p class="p-2 text-meta text-danger" role="alert">
 				{$t(navigatorFailureKey)}
 			</p>{/if}
 
 		<div class="mt-3 border-t border-line pt-2" data-testid="flow-trash">
 			<button
 				type="button"
-				class="flex min-h-11 w-full items-center px-2 text-left text-sm text-fg-muted"
+				class="flex min-h-11 w-full items-center px-2 text-left text-label text-fg-muted"
 				aria-expanded={trashOpen}
 				onclick={() => {
 					trashOpen = !trashOpen;
@@ -1363,16 +1364,16 @@
 			</button>
 			{#if trashOpen}
 				{#if trashItems.length === 0 && !trashLoading && !trashFailureKey}
-					<p class="px-2 py-1 text-xs text-fg-muted">{$t('flow.trash.noItems')}</p>
+					<p class="px-2 py-1 text-meta text-fg-muted">{$t('flow.trash.noItems')}</p>
 				{/if}
 				<ul class="space-y-1">
 					{#each trashItems as item (item.id)}
-						<li class="flex items-center gap-1 px-2 py-1 text-sm">
+						<li class="flex items-center gap-1 px-2 py-1 text-support">
 							<FlowObjectIcon appearance={item.appearance} objectId={item.id} />
 							<span class="min-w-0 flex-1 truncate">{item.title || $t('flow.nav.untitled')}</span>
 							<button
 								type="button"
-								class="text-xs underline"
+								class="text-meta underline"
 								disabled={trashBusy}
 								onclick={() => restoreArchived(item.id)}
 							>
@@ -1381,7 +1382,7 @@
 							{#if confirmingDelete === item.id}
 								<button
 									type="button"
-									class="text-xs text-danger underline"
+									class="text-meta text-danger underline"
 									disabled={trashBusy}
 									onclick={() => purgeArchived(item.id)}
 								>
@@ -1390,7 +1391,7 @@
 							{:else}
 								<button
 									type="button"
-									class="text-xs underline"
+									class="text-meta underline"
 									disabled={trashBusy}
 									onclick={() => (confirmingDelete = item.id)}
 								>
@@ -1409,13 +1410,13 @@
 				{#if trashNextCursor}
 					<button
 						type="button"
-						class="min-h-11 px-2 text-sm underline"
+						class="min-h-11 px-2 text-label underline"
 						disabled={trashLoading || trashBusy}
 						onclick={() => loadTrash(trashNextCursor)}>{$t('common.loadMore')}</button
 					>
 				{/if}
 				{#if trashFailureKey}
-					<p class="px-2 text-xs text-danger" role="alert">{$t(trashFailureKey)}</p>
+					<p class="px-2 text-meta text-danger" role="alert">{$t(trashFailureKey)}</p>
 				{/if}
 			{/if}
 		</div>
@@ -1474,14 +1475,14 @@
 		onclose={() => (moveInsideFor = null)}
 	>
 		{#if insideChoices.length === 0}
-			<p class="text-sm text-fg-muted">{$t('flow.nav.move.empty')}</p>
+			<p class="text-support text-fg-muted">{$t('flow.nav.move.empty')}</p>
 		{:else}
 			<ul class="max-h-64 space-y-1 overflow-y-auto">
 				{#each insideChoices as choice (choice.id)}
 					<li>
 						<button
 							type="button"
-							class="w-full rounded-row px-2 py-1.5 text-left text-sm text-fg hover:bg-surface"
+							class="w-full rounded-row px-2 py-1.5 text-left text-label text-fg hover:bg-surface"
 							onclick={() => {
 								const sourceId = moveInsideFor;
 								moveInsideFor = null;
@@ -1494,7 +1495,11 @@
 				{/each}
 			</ul>
 		{/if}
-		<button type="button" class="mt-3 text-sm text-fg-muted" onclick={() => (moveInsideFor = null)}>
+		<button
+			type="button"
+			class="mt-3 text-label text-fg-muted"
+			onclick={() => (moveInsideFor = null)}
+		>
 			{$t('common.cancel')}
 		</button>
 	</Modal>

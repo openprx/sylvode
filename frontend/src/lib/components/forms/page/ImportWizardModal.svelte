@@ -53,12 +53,12 @@
 					data-import-step={step}
 					data-import-step-active={current ? 'true' : undefined}
 				>
-					<p class="text-xs font-semibold">
+					<p class="text-meta font-semibold">
 						{$t('forms.importStepCounter', { values: { step: index + 1 } })}
 					</p>
 
-					<p class="mt-1 text-sm font-medium">{$t(`forms.importSteps.${step}.title`)}</p>
-					<p class="mt-1 text-xs">{$t(`forms.importSteps.${step}.description`)}</p>
+					<p class="mt-1 text-support font-medium">{$t(`forms.importSteps.${step}.title`)}</p>
+					<p class="mt-1 text-meta">{$t(`forms.importSteps.${step}.description`)}</p>
 				</div>
 			{/each}
 		</div>
@@ -66,13 +66,13 @@
 		{#if s.importWizardStep === 'source'}
 			<section class="space-y-3" data-import-wizard-panel="source">
 				<div class="flex flex-wrap items-center justify-between gap-2">
-					<label class="block text-sm font-medium text-fg" for="form-import-text"
+					<label class="block text-support font-medium text-fg" for="form-import-text"
 						>{$t('forms.importPayload')}</label
 					>
 
 					<div class="flex flex-wrap items-center gap-2">
 						<label
-							class="inline-flex cursor-pointer items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface"
+							class="inline-flex cursor-pointer items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 							for="form-import-file"
 						>
 							<FileUp class="h-3.5 w-3.5" aria-hidden="true" />
@@ -92,7 +92,7 @@
 
 						<button
 							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+							class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 							onclick={exportImportTemplate}
 							disabled={!s.selectedForm || s.visibleFields.length === 0}
 							data-import-template-export
@@ -105,14 +105,14 @@
 				</div>
 
 				{#if s.importedImportFileName}
-					<p class="text-xs text-fg-muted">
+					<p class="text-meta text-fg-muted">
 						{$t('forms.importFileLoadedName', { values: { name: s.importedImportFileName } })}
 					</p>
 				{/if}
 
 				<textarea
 					id="form-import-text"
-					class="min-h-72 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
+					class="min-h-72 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-label text-fg"
 					value={s.importText}
 					oninput={(event) => {
 						s.importText = inputValue(event);
@@ -122,7 +122,7 @@
 						refreshImportMappingFromText();
 					}}></textarea>
 
-				<p class="text-xs text-fg-muted">{$t('forms.importPayloadHint')}</p>
+				<p class="text-meta text-fg-muted">{$t('forms.importPayloadHint')}</p>
 			</section>
 		{/if}
 
@@ -140,11 +140,11 @@
 			>
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div>
-						<h3 class="text-sm font-medium text-fg">
+						<h3 class="text-support font-medium text-fg">
 							{$t('forms.importMapping')}
 						</h3>
 
-						<p class="mt-1 text-xs text-fg-muted">
+						<p class="mt-1 text-meta text-fg-muted">
 							{$t('forms.importMappingHint')}
 						</p>
 					</div>
@@ -152,14 +152,14 @@
 					<div class="flex flex-wrap items-center gap-2">
 						<button
 							type="button"
-							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface"
+							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 							onclick={saveImportMappingTemplate}
 							data-import-mapping-template-save>{$t('forms.saveImportMappingTemplate')}</button
 						>
 
 						<button
 							type="button"
-							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 							onclick={restoreImportMappingTemplate}
 							disabled={!s.importMappingTemplateAvailable}
 							data-import-mapping-template-restore
@@ -168,7 +168,7 @@
 
 						<button
 							type="button"
-							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface"
+							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 							onclick={applyImportMapping}
 							data-import-mapping-apply>{$t('forms.applyImportMapping')}</button
 						>
@@ -177,13 +177,13 @@
 
 				<div class="grid max-h-[46vh] gap-2 overflow-auto pr-1 sm:grid-cols-2">
 					{#each s.importMappingHeaders as header, index (index)}
-						<label class="block space-y-1 text-xs" data-import-mapping-row={index}>
+						<label class="block space-y-1 text-meta" data-import-mapping-row={index}>
 							<span class="font-medium text-fg-muted"
 								>{header || $t('forms.importUnnamedColumn')}</span
 							>
 
 							<select
-								class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+								class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 								bind:value={s.importMappingSelections[index]}
 								onchange={() => {
 									s.importMappingApplied = false;
@@ -201,7 +201,7 @@
 							<span class="font-medium text-fg-muted">{$t('forms.importMappingTransform')}</span>
 
 							<select
-								class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+								class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 								bind:value={s.importMappingTransforms[index]}
 								onchange={() => {
 									s.importMappingApplied = false;
@@ -233,29 +233,29 @@
 				{#if s.importPreview}
 					<div class="grid gap-2 sm:grid-cols-3">
 						<div class="rounded-card border border-line bg-raised p-3">
-							<p class="text-xs text-fg-muted">
+							<p class="text-meta text-fg-muted">
 								{$t('forms.importTotalRows')}
 							</p>
 
-							<p class="mt-1 text-2xl font-semibold text-fg">
+							<p class="mt-1 text-page font-semibold text-fg">
 								{s.importPreview.total_rows}
 							</p>
 						</div>
 
 						<div class="rounded-card border border-line bg-success-soft p-3">
-							<p class="text-xs text-success">
+							<p class="text-meta text-success">
 								{$t('forms.importValidRows')}
 							</p>
 
-							<p class="mt-1 text-2xl font-semibold text-success">
+							<p class="mt-1 text-page font-semibold text-success">
 								{s.importPreview.valid_rows}
 							</p>
 						</div>
 
 						<div class="rounded-card border border-line bg-danger-soft p-3">
-							<p class="text-xs text-danger">{$t('forms.importInvalidRows')}</p>
+							<p class="text-meta text-danger">{$t('forms.importInvalidRows')}</p>
 
-							<p class="mt-1 text-2xl font-semibold text-danger">
+							<p class="mt-1 text-page font-semibold text-danger">
 								{s.importPreview.invalid_rows}
 							</p>
 						</div>
@@ -263,7 +263,7 @@
 
 					<div class="rounded-control border border-line">
 						<div
-							class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 text-sm"
+							class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 text-support"
 						>
 							<span class="font-medium text-fg">{$t('forms.importPreview')}</span>
 
@@ -279,8 +279,8 @@
 						</div>
 
 						<div class="max-h-64 overflow-auto">
-							<table class="min-w-full divide-y divide-line text-sm">
-								<thead class="bg-nav text-left text-xs font-medium text-fg-muted">
+							<table class="min-w-full divide-y divide-line text-support">
+								<thead class="bg-nav text-left text-meta font-medium text-fg-muted">
 									<tr>
 										<th class="px-3 py-2">{$t('forms.importRow')}</th>
 										<th class="px-3 py-2">{$t('common.status')}</th>
@@ -292,13 +292,13 @@
 								<tbody class="divide-y divide-line">
 									{#each s.importPreview.rows as row, idx (idx)}
 										<tr>
-											<td class="px-3 py-2 font-mono text-xs text-fg-muted">{row.row_number}</td>
+											<td class="px-3 py-2 font-mono text-meta text-fg-muted">{row.row_number}</td>
 
 											<td class="px-3 py-2">
 												<span
 													class={row.valid
-														? 'rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success'
-														: 'rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger'}
+														? 'rounded-full bg-success-soft px-2 py-0.5 text-meta font-medium text-success'
+														: 'rounded-full bg-danger-soft px-2 py-0.5 text-meta font-medium text-danger'}
 													>{row.valid ? $t('forms.importValid') : $t('forms.importInvalid')}</span
 												>
 											</td>
@@ -321,11 +321,11 @@
 				class="rounded-card border border-line bg-success-soft p-4"
 				data-import-wizard-panel="commit"
 			>
-				<p class="text-sm font-semibold text-success">
+				<p class="text-support font-semibold text-success">
 					{$t('forms.importReadyToCommit')}
 				</p>
 
-				<p class="mt-1 text-sm text-success">
+				<p class="mt-1 text-support text-success">
 					{#if s.importPreview}
 						{$t('forms.importReadyToCommitDescription', {
 							values: { count: s.importPreview.valid_rows }

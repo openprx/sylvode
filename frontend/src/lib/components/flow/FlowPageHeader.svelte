@@ -259,7 +259,7 @@
 				/>
 			{/if}
 			{#if !readOnly}
-				<p class="absolute right-4 bottom-3 rounded bg-black/40 px-2 py-1 text-xs text-white">
+				<p class="absolute right-4 bottom-3 rounded bg-black/40 px-2 py-1 text-meta text-white">
 					{$t('flow.header.reposition')}
 				</p>
 			{/if}
@@ -269,7 +269,7 @@
 	<div class="mx-auto w-full max-w-3xl px-6 pt-6 sm:px-8 2xl:px-16">
 		{#if crumbs.length > 0}
 			<nav
-				class="mb-3 flex flex-wrap items-center gap-1 text-sm text-fg-muted"
+				class="mb-3 flex flex-wrap items-center gap-1 text-support text-fg-muted"
 				aria-label={$t('flow.header.breadcrumbs')}
 			>
 				{#each crumbs as crumb, index (crumb.id)}
@@ -292,7 +292,7 @@
 			{#if !readOnly}
 				<button
 					type="button"
-					class="appearance-action mt-1 text-sm text-fg-muted hover:text-fg"
+					class="appearance-action mt-1 text-label text-fg-muted hover:text-fg"
 					onclick={() => (menu = menu === 'icon' ? null : 'icon')}
 				>
 					{appearance?.icon ? $t('flow.header.changeIcon') : $t('flow.header.addIcon')}
@@ -306,17 +306,17 @@
 						{#each PAGE_EMOJIS as emoji (emoji)}
 							<button
 								type="button"
-								class="rounded p-1 text-xl hover:bg-surface"
+								class="rounded p-1 text-title hover:bg-surface"
 								onclick={() => save(withAppearance({ icon: { kind: 'emoji', emoji } }))}
 							>
 								{emoji}
 							</button>
 						{/each}
 					</div>
-					<label class="mt-2 block text-xs text-fg-muted">
+					<label class="mt-2 block text-meta text-fg-muted">
 						{$t('flow.header.uploadIcon')}
 						<input
-							class="mt-1 block w-full text-sm"
+							class="mt-1 block w-full text-label"
 							type="file"
 							accept="image/png,image/jpeg,image/webp,image/gif"
 							onchange={(event) => onUpload(event, 'icon')}
@@ -325,7 +325,7 @@
 					{#if appearance?.icon}
 						<button
 							type="button"
-							class="mt-2 text-xs text-fg-muted"
+							class="mt-2 text-meta text-fg-muted"
 							onclick={() => save(withAppearance({ icon: null }))}
 						>
 							{$t('flow.header.removeIcon')}
@@ -356,7 +356,7 @@
 				readonly={readOnly}
 				placeholder={$t('flow.titlePlaceholder')}
 				aria-label={$t('flow.personal.pageTitle')}
-				class="page-title w-full min-w-0 resize-none overflow-hidden border-none bg-transparent text-4xl leading-tight font-semibold text-fg"
+				class="page-title w-full min-w-0 resize-none overflow-hidden border-none bg-transparent text-metric leading-tight font-semibold text-fg"
 			></textarea>
 		</div>
 
@@ -364,7 +364,7 @@
 			<div class="relative mt-2">
 				<button
 					type="button"
-					class="appearance-action text-sm text-fg-muted hover:text-fg"
+					class="appearance-action text-label text-fg-muted hover:text-fg"
 					onclick={() => (menu = menu === 'cover' ? null : 'cover')}
 				>
 					{cover ? $t('flow.header.changeCover') : $t('flow.header.addCover')}
@@ -373,7 +373,7 @@
 					<div
 						class="absolute z-20 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
 					>
-						<p class="mb-2 text-xs text-fg-muted">{$t('flow.header.gallery')}</p>
+						<p class="mb-2 text-meta text-fg-muted">{$t('flow.header.gallery')}</p>
 						<div class="grid grid-cols-3 gap-2">
 							{#each COVER_GALLERIES as entry (entry.id)}
 								<button
@@ -390,10 +390,10 @@
 								></button>
 							{/each}
 						</div>
-						<label class="mt-2 block text-xs text-fg-muted">
+						<label class="mt-2 block text-meta text-fg-muted">
 							{$t('flow.header.uploadCover')}
 							<input
-								class="mt-1 block w-full text-sm"
+								class="mt-1 block w-full text-label"
 								type="file"
 								accept="image/png,image/jpeg,image/webp,image/gif"
 								onchange={(event) => onUpload(event, 'cover')}
@@ -402,7 +402,7 @@
 						{#if cover}
 							<button
 								type="button"
-								class="mt-2 text-xs text-fg-muted"
+								class="mt-2 text-meta text-fg-muted"
 								onclick={() => save(withAppearance({ cover: null }))}
 							>
 								{$t('flow.header.removeCover')}
@@ -413,7 +413,7 @@
 			</div>
 		{/if}
 		{#if failureKey}
-			<p class="mt-2 text-sm text-danger" role="alert">{$t(failureKey)}</p>
+			<p class="mt-2 text-support text-danger" role="alert">{$t(failureKey)}</p>
 		{/if}
 	</div>
 </header>

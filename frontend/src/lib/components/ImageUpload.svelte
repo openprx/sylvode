@@ -107,7 +107,7 @@
 </script>
 
 <div class="space-y-2">
-	<label class="inline-flex cursor-pointer items-center gap-1 text-sm text-fg">
+	<label class="inline-flex cursor-pointer items-center gap-1 text-support text-fg">
 		<span class="inline-flex items-center gap-1">
 			<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 				<path
@@ -130,7 +130,7 @@
 					style={`width: ${progress}%;`}
 				></div>
 			</div>
-			<p class="text-xs text-fg-muted">{$t('search.searching')} {progress}%</p>
+			<p class="text-meta text-fg-muted">{$t('search.searching')} {progress}%</p>
 		</div>
 	{/if}
 

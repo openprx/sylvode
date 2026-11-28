@@ -105,7 +105,7 @@
 	<section class="rounded-card border border-line bg-raised p-4">
 		<div class="grid gap-3 md:grid-cols-[1fr_1fr_180px_auto] md:items-end">
 			<div>
-				<label for="operation-bot-filter" class="mb-1 block text-sm font-medium text-fg"
+				<label for="operation-bot-filter" class="mb-1 block text-support font-medium text-fg"
 					>{$t('connections.bot')}</label
 				>
 				<Input
@@ -115,7 +115,7 @@
 				/>
 			</div>
 			<div>
-				<label for="operation-tool-filter" class="mb-1 block text-sm font-medium text-fg"
+				<label for="operation-tool-filter" class="mb-1 block text-support font-medium text-fg"
 					>{$t('connections.tool')}</label
 				>
 				<Input
@@ -125,13 +125,13 @@
 				/>
 			</div>
 			<div>
-				<label for="operation-outcome-filter" class="mb-1 block text-sm font-medium text-fg"
+				<label for="operation-outcome-filter" class="mb-1 block text-support font-medium text-fg"
 					>{$t('connections.result')}</label
 				>
 				<select
 					id="operation-outcome-filter"
 					bind:value={outcomeFilter}
-					class="h-10 w-full rounded-control border border-input bg-field px-3 text-sm text-fg"
+					class="h-10 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
 				>
 					<option value="">{$t('connections.allResults')}</option>
 					<option value="ok">{$t('connections.resultOk')}</option>
@@ -151,17 +151,17 @@
 
 	<section class="overflow-hidden rounded-card border border-line bg-raised">
 		{#if loading}
-			<div class="p-8 text-center text-sm text-fg-muted">
+			<div class="p-8 text-center text-support text-fg-muted">
 				{$t('common.loading')}
 			</div>
 		{:else if logs.length === 0}
-			<div class="p-8 text-center text-sm text-fg-muted">
+			<div class="p-8 text-center text-support text-fg-muted">
 				{$t('connections.noOperationLogs')}
 			</div>
 		{:else}
 			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-line text-sm">
-					<thead class="bg-surface text-left text-xs font-semibold text-fg-muted">
+				<table class="min-w-full divide-y divide-line text-support">
+					<thead class="bg-surface text-left text-meta font-semibold text-fg-muted">
 						<tr>
 							<th class="px-4 py-3">{$t('connections.time')}</th>
 							<th class="px-4 py-3">{$t('connections.bot')}</th>
@@ -181,24 +181,24 @@
 									<div class="font-medium text-fg">{botLabel(log)}</div>
 								</td>
 								<td class="px-4 py-3">
-									<div class="font-mono text-xs font-medium text-fg">
+									<div class="font-mono text-meta font-medium text-fg">
 										{log.tool_name || $t('connections.directRest')}
 									</div>
-									<div class="mt-1 max-w-md truncate font-mono text-xs text-fg-muted">
+									<div class="mt-1 max-w-md truncate font-mono text-meta text-fg-muted">
 										{log.method}
 										{log.path}
 									</div>
 								</td>
 
 								<td class="px-4 py-3">
-									<span class="rounded bg-surface px-2 py-1 font-mono text-xs text-fg"
+									<span class="rounded bg-surface px-2 py-1 font-mono text-meta text-fg"
 										>{log.surface}</span
 									>
 								</td>
 
 								<td class="px-4 py-3">
 									<span
-										class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 {log.outcome ===
+										class="inline-flex rounded-full px-2 py-0.5 text-meta font-medium ring-1 {log.outcome ===
 										'ok'
 											? 'bg-success-soft text-success'
 											: 'bg-danger-soft text-danger'}"
@@ -207,7 +207,7 @@
 											? $t('connections.resultOk')
 											: $t('connections.resultError')}
 									</span>
-									{#if log.business_code !== 0}<div class="mt-1 text-xs text-fg-muted">
+									{#if log.business_code !== 0}<div class="mt-1 text-meta text-fg-muted">
 											{log.business_code} · {log.error_message || '-'}
 										</div>{/if}
 								</td>
@@ -223,7 +223,7 @@
 	</section>
 
 	<div class="flex items-center justify-between">
-		<span class="text-sm text-fg-muted"
+		<span class="text-support text-fg-muted"
 			>{$t('connections.page', { values: { page: pageIndex + 1 } })}</span
 		>
 		<div class="flex gap-2">

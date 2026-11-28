@@ -17,7 +17,7 @@
 	class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between"
 >
 	<div>
-		<div class="text-sm text-fg-muted">
+		<div class="text-support text-fg-muted">
 			<a href={resolve('/(app)/workspace')} class="hover:text-fg">{$t('forms.workspace')}</a>
 			<span class="mx-1 text-fg-muted">/</span>
 
@@ -37,7 +37,7 @@
 			>
 		</div>
 
-		<h1 class="mt-2 text-2xl font-semibold text-fg">
+		<h1 class="mt-2 text-page font-semibold text-fg">
 			{$t('forms.title')}
 		</h1>
 	</div>

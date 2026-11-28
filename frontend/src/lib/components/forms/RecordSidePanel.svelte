@@ -477,7 +477,7 @@
 	const iconButton =
 		'inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-fg-muted hover:bg-surface hover:text-fg disabled:cursor-not-allowed disabled:text-fg-muted';
 	const menuItem =
-		'flex min-h-8 w-full items-center gap-2 rounded-row px-2 py-1.5 text-start text-sm text-fg hover:bg-surface focus:bg-surface';
+		'flex min-h-8 w-full items-center gap-2 rounded-row px-2 py-1.5 text-start text-support text-fg hover:bg-surface focus:bg-surface';
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- links are full record page paths built by the caller -->
@@ -547,7 +547,7 @@
 				onclick={onnext}><ChevronDown class="h-4 w-4" aria-hidden="true" /></button
 			>
 			{#if position && inView}
-				<span class="px-1 text-xs tabular-nums text-fg-muted" data-record-panel-position
+				<span class="px-1 text-meta tabular-nums text-fg-muted" data-record-panel-position
 					>{$t('forms.recordPanel.position', {
 						values: { index: position.index, total: position.total }
 					})}</span
@@ -557,7 +557,7 @@
 			{#if canEdit && record && status === 'ready'}
 				<button
 					type="button"
-					class="inline-flex h-8 items-center gap-1.5 rounded-control border border-input px-2.5 text-sm font-medium text-fg hover:bg-surface"
+					class="inline-flex h-8 items-center gap-1.5 rounded-control border border-input px-2.5 text-label font-medium text-fg hover:bg-surface"
 					data-record-panel-edit
 					onclick={onedit}
 				>
@@ -694,13 +694,13 @@
 
 	<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
 		{#if !online}
-			<p class="border-b border-line px-4 py-1.5 text-xs text-fg-muted">
+			<p class="border-b border-line px-4 py-1.5 text-meta text-fg-muted">
 				{$t('forms.recordPanel.offline')}
 			</p>
 		{/if}
 		{#if record && !inView && status === 'ready'}
 			<div
-				class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-sm text-fg"
+				class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-support text-fg"
 				data-record-panel-not-in-view
 			>
 				<span>{$t('forms.recordPanel.notInView')}</span>
@@ -713,7 +713,7 @@
 		{/if}
 		{#if changedElsewhere && status === 'ready'}
 			<div
-				class="flex items-center gap-2 border-b border-line bg-warning-soft px-4 py-2 text-sm text-warning"
+				class="flex items-center gap-2 border-b border-line bg-warning-soft px-4 py-2 text-support text-warning"
 			>
 				<span>{$t('forms.recordPanel.updatedElsewhere')}</span>
 				<button
@@ -747,17 +747,17 @@
 					id={headingId}
 					tabindex="-1"
 					bind:this={heading}
-					class="flex items-center gap-2 text-base font-semibold"
+					class="flex items-center gap-2 text-body font-semibold"
 				>
 					<AlertTriangle class="h-4 w-4 text-warning" aria-hidden="true" />
 					{$t('forms.recordPanel.loadError')}
 				</h2>
 				{#if errorMessage}
-					<p class="text-sm text-fg-muted">{errorMessage}</p>
+					<p class="text-support text-fg-muted">{errorMessage}</p>
 				{/if}
 				<button
 					type="button"
-					class="inline-flex h-8 items-center rounded-control border border-input px-3 text-sm font-medium hover:bg-surface"
+					class="inline-flex h-8 items-center rounded-control border border-input px-3 text-label font-medium hover:bg-surface"
 					onclick={onretry}>{$t('forms.recordPanel.retry')}</button
 				>
 			</div>
@@ -767,7 +767,7 @@
 					id={headingId}
 					tabindex="-1"
 					bind:this={heading}
-					class="flex items-center gap-2 text-base font-semibold"
+					class="flex items-center gap-2 text-body font-semibold"
 				>
 					<Lock class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 					{$t('forms.recordPanel.forbidden')}
@@ -775,13 +775,13 @@
 			</div>
 		{:else if status === 'missing'}
 			<div class="space-y-3 p-4">
-				<h2 id={headingId} tabindex="-1" bind:this={heading} class="text-base font-semibold">
+				<h2 id={headingId} tabindex="-1" bind:this={heading} class="text-body font-semibold">
 					{$t('forms.recordPanel.deleted')}
 				</h2>
 				{#if canRestore}
 					<button
 						type="button"
-						class="inline-flex h-8 items-center rounded-control border border-input px-3 text-sm font-medium hover:bg-surface"
+						class="inline-flex h-8 items-center rounded-control border border-input px-3 text-label font-medium hover:bg-surface"
 						onclick={onrestore}>{$t('forms.recordPanel.restore')}</button
 					>
 				{/if}
@@ -794,13 +794,13 @@
 							id={headingId}
 							tabindex="-1"
 							bind:this={heading}
-							class="text-base font-semibold leading-snug break-words"
+							class="text-body font-semibold leading-snug break-words"
 							style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;"
 							title={record.title}
 						>
 							{record.title}
 						</h2>
-						<div class="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+						<div class="flex flex-wrap items-center gap-2 text-meta text-fg-muted">
 							{#if identifier}
 								<span
 									class="font-mono [unicode-bidi:isolate]"
@@ -829,7 +829,7 @@
 								/>
 							{/if}
 						</div>
-						<p class="text-xs text-fg-muted" data-record-panel-subtitle>
+						<p class="text-meta text-fg-muted" data-record-panel-subtitle>
 							{#if header.subtitle && hasValue(header.subtitle)}
 								<FieldValue
 									field={header.subtitle}
@@ -861,10 +861,10 @@
 						>
 							{#each header.highlights as field (field.key)}
 								<div class="min-w-0">
-									<dt class="text-xs font-medium text-fg-muted">
+									<dt class="text-meta font-medium text-fg-muted">
 										{fieldLabel(field)}
 									</dt>
-									<dd class="mt-0.5 text-base font-semibold">
+									<dd class="mt-0.5 text-body font-semibold">
 										<FieldValue
 											{field}
 											value={record.values?.[field.key]}
@@ -881,12 +881,12 @@
 					{/if}
 
 					{#if noValues}
-						<div class="space-y-2 px-4 py-4 text-sm text-fg-muted">
+						<div class="space-y-2 px-4 py-4 text-support text-fg-muted">
 							<p>{$t('forms.recordPanel.noValues')}</p>
 							{#if canEdit}
 								<button
 									type="button"
-									class="inline-flex h-8 items-center rounded-control rf-filled bg-primary px-3 text-sm font-medium text-on-primary"
+									class="inline-flex h-8 items-center rounded-control rf-filled bg-primary px-3 text-label font-medium text-on-primary"
 									onclick={onedit}>{$t('forms.recordPanel.edit')}</button
 								>
 							{/if}
@@ -903,7 +903,7 @@
 								}}
 							>
 								<summary
-									class="flex min-h-10 list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2 {entry
+									class="flex min-h-10 list-none items-center gap-1.5 px-4 py-2 text-meta font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2 {entry
 										.section.collapsible
 										? 'cursor-pointer'
 										: 'cursor-default'}"
@@ -929,14 +929,14 @@
 											data-field-type={field.type ?? 'text'}
 										>
 											<dt
-												class="pt-0.5 text-xs font-medium text-fg-muted break-words {wide
+												class="pt-0.5 text-meta font-medium text-fg-muted break-words {wide
 													? ''
 													: 'col-start-1 row-start-1'}"
 											>
 												{fieldLabel(field)}
 												{#if field.type === 'ai_summary'}
 													<span
-														class="ms-1 rounded-control bg-surface px-1 text-[10px] font-semibold text-fg normal-case"
+														class="ms-1 rounded-control bg-surface px-1 text-caption font-semibold text-fg normal-case"
 														aria-label={$t('forms.fieldValue.aiGenerated')}
 														title={$t('forms.fieldValue.aiGenerated')}
 														>{$t('forms.fieldValue.aiLabel')}</span
@@ -950,12 +950,12 @@
 												{/if}
 												{#each badges as badge (badge)}
 													<span
-														class="ms-1 rounded-control bg-surface px-1 text-[10px] text-fg-muted normal-case"
+														class="ms-1 rounded-control bg-surface px-1 text-caption text-fg-muted normal-case"
 														>{badge}</span
 													>
 												{/each}
 											</dt>
-											<dd class="min-w-0 text-sm text-fg {wide ? '' : 'col-span-2'}">
+											<dd class="min-w-0 text-support text-fg {wide ? '' : 'col-span-2'}">
 												{#if field.type === 'child_table'}
 													{@const table = childTable(field)}
 													{#if detailsLoading && table.rows.length === 0}
@@ -973,7 +973,7 @@
 													{:else}
 														<div class="overflow-x-auto rounded-card border border-line">
 															<table
-																class="w-full text-xs"
+																class="w-full text-meta"
 																data-record-panel-child-table={field.key}
 															>
 																<thead class="bg-nav text-fg-muted">
@@ -1013,7 +1013,7 @@
 															{#if onmoredetails}
 																<button
 																	type="button"
-																	class="mt-1 inline-block text-xs text-fg hover:underline"
+																	class="mt-1 inline-block text-meta text-fg hover:underline"
 																	onclick={onmoredetails}
 																	>{$t('forms.fieldValue.viewAllChildren', {
 																		values: { count: table.rows.length }
@@ -1023,7 +1023,7 @@
 														{:else if table.rows.length > 5}
 															<a
 																href={fullPageHref}
-																class="mt-1 inline-block text-xs text-fg hover:underline"
+																class="mt-1 inline-block text-meta text-fg hover:underline"
 																>{$t('forms.fieldValue.viewAllChildren', {
 																	values: { count: table.rows.length }
 																})}</a
@@ -1077,7 +1077,7 @@
 							ontoggle={(event) => (appsOpen = (event.currentTarget as HTMLDetailsElement).open)}
 						>
 							<summary
-								class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2"
+								class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-meta font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2"
 							>
 								<ChevronRight
 									class="h-3.5 w-3.5 transition-transform {appsOpen
@@ -1118,7 +1118,7 @@
 
 					<details class="border-b border-line" data-record-panel-details>
 						<summary
-							class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2"
+							class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-meta font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2"
 						>
 							<ChevronRight
 								class="details-chevron h-3.5 w-3.5 transition-transform rtl:-scale-x-100"
@@ -1127,29 +1127,29 @@
 							{$t('forms.recordPanel.details')}
 						</summary>
 						<dl
-							class="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 pb-4 text-sm"
+							class="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 pb-4 text-support"
 						>
-							<dt class="text-xs text-fg-muted">
+							<dt class="text-meta text-fg-muted">
 								{$t('forms.recordPanel.created')}
 							</dt>
 							<dd>{formatInstant(record.created_at)}</dd>
-							<dt class="text-xs text-fg-muted">
+							<dt class="text-meta text-fg-muted">
 								{$t('forms.recordPanel.createdBy')}
 							</dt>
 							<dd>{record.created_by ? memberName(record.created_by) : '—'}</dd>
-							<dt class="text-xs text-fg-muted">
+							<dt class="text-meta text-fg-muted">
 								{$t('forms.recordPanel.updated')}
 							</dt>
 							<dd>{formatInstant(record.updated_at)}</dd>
-							<dt class="text-xs text-fg-muted">
+							<dt class="text-meta text-fg-muted">
 								{$t('forms.recordPanel.updatedByLabel')}
 							</dt>
 							<dd>{record.updated_by ? memberName(record.updated_by) : '—'}</dd>
-							<dt class="text-xs text-fg-muted">
+							<dt class="text-meta text-fg-muted">
 								{$t('forms.recordPanel.recordId')}
 							</dt>
 							<dd class="flex min-w-0 items-center gap-1">
-								<span class="truncate font-mono text-xs" dir="ltr">{record.id}</span>
+								<span class="truncate font-mono text-meta" dir="ltr">{record.id}</span>
 								<button
 									type="button"
 									class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-fg-muted hover:bg-surface"
@@ -1191,7 +1191,7 @@
 				alt={item.alt}
 				class="max-h-[80dvh] max-w-full rounded-control bg-raised object-contain"
 			/>
-			<div class="flex items-center gap-2 text-sm text-fg">
+			<div class="flex items-center gap-2 text-support text-fg">
 				{#if preview.items.length > 1}
 					<button
 						type="button"

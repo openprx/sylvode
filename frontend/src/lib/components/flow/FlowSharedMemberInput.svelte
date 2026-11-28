@@ -58,8 +58,8 @@
 	aria-label={$t('flow.shared.localDraft')}
 	data-testid="flow-shared-draft"
 >
-	<h2 class="mb-2 text-sm font-medium">{$t('flow.shared.localDraft')}</h2>
-	<p class="mb-3 text-xs text-fg-muted">{$t('flow.shared.editorLimit')}</p>
+	<h2 class="mb-2 text-support font-medium">{$t('flow.shared.localDraft')}</h2>
+	<p class="mb-3 text-meta text-fg-muted">{$t('flow.shared.editorLimit')}</p>
 	{#if !code}<div
 			role="toolbar"
 			aria-label={$t('flow.shared.formatting')}
@@ -107,7 +107,7 @@
 			>
 			<button
 				type="button"
-				class="rounded border px-2 py-1 text-sm"
+				class="rounded border px-2 py-1 text-label"
 				disabled={!ready || !editable}
 				aria-expanded={linkOpen}
 				onmousedown={(event) => event.preventDefault()}
@@ -122,7 +122,7 @@
 				if (!linkError) linkOpen = false;
 			}}
 		>
-			<label class="text-sm"
+			<label class="text-support"
 				>{$t('flow.shared.linkUrl')}<input
 					class="block rounded border px-2 py-1"
 					type="text"
@@ -130,19 +130,21 @@
 					disabled={!editable}
 				/></label
 			>
-			<button type="submit" class="rounded border px-2 py-1 text-sm" disabled={!ready || !editable}
-				>{$t('common.confirm')}</button
+			<button
+				type="submit"
+				class="rounded border px-2 py-1 text-label"
+				disabled={!ready || !editable}>{$t('common.confirm')}</button
 			>
 			<button
 				type="button"
-				class="px-2 py-1 text-sm"
+				class="px-2 py-1 text-label"
 				disabled={!ready || !editable}
 				onclick={() => {
 					linkError = !editor.link(null);
 					if (!linkError) linkOpen = false;
 				}}>{$t('flow.shared.removeLink')}</button
 			>
-			{#if linkError}<p role="alert" class="w-full text-xs text-danger">
+			{#if linkError}<p role="alert" class="w-full text-meta text-danger">
 					{$t('flow.shared.linkError')}
 				</p>{/if}
 		</form>{/if}
@@ -150,12 +152,12 @@
 		bind:this={host}
 		class="shared-member-input rounded border border-line p-3 whitespace-pre-wrap focus-within:ring-2 focus-within:ring-focus"
 	></div>
-	{#if failed}<p role="alert" class="mt-2 text-sm text-danger">
+	{#if failed}<p role="alert" class="mt-2 text-support text-danger">
 			{$t('flow.shared.editorFailed')}
-		</p>{:else if !ready}<p role="status" class="mt-2 text-sm text-fg-muted">
+		</p>{:else if !ready}<p role="status" class="mt-2 text-support text-fg-muted">
 			{$t('common.loading')}
 		</p>{/if}
-	{#if snapshot.editing?.member.content.kind === 'todo'}<label class="mt-3 flex gap-2 text-sm"
+	{#if snapshot.editing?.member.content.kind === 'todo'}<label class="mt-3 flex gap-2 text-support"
 			><input
 				type="checkbox"
 				checked={snapshot.editing.checked}
@@ -163,7 +165,8 @@
 				onchange={(event) => session.setChecked(event.currentTarget.checked)}
 			/>{$t('flow.shared.savedChecked')}</label
 		>{/if}
-	{#if snapshot.editing?.member.content.kind === 'toggle'}<label class="mt-3 flex gap-2 text-sm"
+	{#if snapshot.editing?.member.content.kind === 'toggle'}<label
+			class="mt-3 flex gap-2 text-support"
 			><input
 				type="checkbox"
 				checked={snapshot.editing.collapsed}
@@ -171,7 +174,7 @@
 				onchange={(event) => session.setCollapsed(event.currentTarget.checked)}
 			/>{$t('flow.shared.savedCollapsed')}</label
 		>{/if}
-	<div class="mt-4 flex flex-wrap items-center gap-3 text-sm">
+	<div class="mt-4 flex flex-wrap items-center gap-3 text-support">
 		<button
 			type="button"
 			class="rounded bg-primary rf-filled px-3 py-2 text-on-primary disabled:bg-surface disabled:text-fg-muted"

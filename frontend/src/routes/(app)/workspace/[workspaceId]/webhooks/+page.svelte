@@ -405,22 +405,22 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.url')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.events')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.linkedBot')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.status')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.createdAt')}</th
 							>
-							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-right text-meta font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -429,12 +429,12 @@
 						{#each webhooks as webhook (webhook.id)}
 							{@const lock = managedLock(parseManagedBy(webhook.managed_by))}
 							<tr>
-								<td class="max-w-xs px-4 py-3 text-sm text-fg">{webhook.url}</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{webhook.events.join(', ')}</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">
+								<td class="max-w-xs px-4 py-3 text-support text-fg">{webhook.url}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">{webhook.events.join(', ')}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">
 									{#if webhook.bot_user_id}
 										<div
-											class="inline-flex items-center gap-1.5 rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-fg"
+											class="inline-flex items-center gap-1.5 rounded-full bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 										>
 											<BotIcon class="h-3.5 w-3.5" title={$t('admin.botBadge')} />
 											<span
@@ -451,20 +451,22 @@
 										{/if}
 									{/if}
 								</td>
-								<td class="px-4 py-3 text-sm">
+								<td class="px-4 py-3 text-support">
 									<span
-										class="inline-flex rounded-full px-2.5 py-1 text-xs font-medium {(webhook.is_active ??
+										class="inline-flex rounded-full px-2.5 py-1 text-meta font-medium {(webhook.is_active ??
 										webhook.active)
 											? 'bg-success-soft text-success'
 											: 'bg-surface text-fg'}"
 										>{(webhook.is_active ?? webhook.active) ? 'active' : 'inactive'}</span
 									>
 								</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{formatDate(webhook.created_at)}</td>
+								<td class="px-4 py-3 text-support text-fg-muted"
+									>{formatDate(webhook.created_at)}</td
+								>
 								<td class="px-4 py-3 text-right">
 									<div class="flex items-center justify-end gap-3">
 										<button
-											class="text-sm text-fg-muted hover:text-fg motion-safe:transition-colors"
+											class="text-label text-fg-muted hover:text-fg motion-safe:transition-colors"
 											onclick={() => viewDeliveries(webhook)}>{$t('webhook.records')}</button
 										>
 
@@ -479,12 +481,12 @@
 											<Button variant="text" size="sm" disabled>{$t('common.delete')}</Button>
 										{:else}
 											<button
-												class="text-sm text-fg-muted hover:text-fg motion-safe:transition-colors"
+												class="text-label text-fg-muted hover:text-fg motion-safe:transition-colors"
 												onclick={() => editWebhook(webhook)}>{$t('common.edit')}</button
 											>
 
 											<button
-												class="text-sm text-fg-muted hover:text-danger motion-safe:transition-colors disabled:text-fg-muted disabled:cursor-not-allowed"
+												class="text-label text-fg-muted hover:text-danger motion-safe:transition-colors disabled:text-fg-muted disabled:cursor-not-allowed"
 												disabled={deletingId === webhook.id}
 												onclick={() => deleteWebhook(webhook)}
 											>
@@ -525,13 +527,13 @@
 		/>
 		<Input label={$t('webhook.secretOptional')} bind:value={form.secret} />
 		<div>
-			<label class="mb-1 block text-sm font-medium text-fg" for="botUserId"
+			<label class="mb-1 block text-support font-medium text-fg" for="botUserId"
 				>{$t('webhook.linkedBot')}</label
 			>
 			<select
 				id="botUserId"
 				bind:value={botUserId}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="">{$t('webhook.noBot')}</option>
 				{#each choosableBots as bot (bot.user_id)}
@@ -539,7 +541,7 @@
 				{/each}
 			</select>
 		</div>
-		<label class="flex items-center gap-2 text-sm text-fg">
+		<label class="flex items-center gap-2 text-support text-fg">
 			<input
 				type="checkbox"
 				class="h-4 w-4 rounded border-input accent-primary"
@@ -549,16 +551,16 @@
 		</label>
 
 		<fieldset>
-			<legend class="mb-2 text-sm font-medium text-fg">{$t('webhook.eventTypes')}</legend>
+			<legend class="mb-2 text-support font-medium text-fg">{$t('webhook.eventTypes')}</legend>
 			<div class="space-y-3">
 				{#each WEBHOOK_EVENT_GROUPS as entry (entry.group)}
 					<fieldset data-testid="webhook-event-group" data-group={entry.group}>
-						<legend class="mb-1 text-xs font-semibold text-fg-muted">
+						<legend class="mb-1 text-meta font-semibold text-fg-muted">
 							{$t(webhookEventGroupKey(entry.group))}
 						</legend>
 						<div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
 							{#each entry.events as eventName (eventName)}
-								<label class="flex items-center gap-2 text-sm text-fg">
+								<label class="flex items-center gap-2 text-support text-fg">
 									<input
 										type="checkbox"
 										value={eventName}
@@ -567,7 +569,7 @@
 										onchange={() => toggleEvent(eventName)}
 									/>
 									<span>{$t(webhookEventLabelKey(eventName))}</span>
-									<code class="text-xs text-fg-muted">{eventName}</code>
+									<code class="text-meta text-fg-muted">{eventName}</code>
 								</label>
 							{/each}
 						</div>
@@ -599,31 +601,31 @@
 >
 	<div class="space-y-4">
 		{#if deliveriesLoading}
-			<div class="rounded-control border border-line p-4 text-sm text-fg-muted">
+			<div class="rounded-control border border-line p-4 text-support text-fg-muted">
 				{$t('webhook.loadingDeliveries')}
 			</div>
 		{:else if deliveries.length === 0}
-			<div class="rounded-control border border-line p-4 text-sm text-fg-muted">
+			<div class="rounded-control border border-line p-4 text-support text-fg-muted">
 				{$t('webhook.noDeliveries')}
 			</div>
 		{:else}
 			<div class="overflow-x-auto rounded-card border border-line">
-				<table class="min-w-full divide-y divide-line text-sm">
+				<table class="min-w-full divide-y divide-line text-support">
 					<thead class="bg-nav">
 						<tr>
-							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
+							<th class="px-3 py-2 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.deliveryTime')}</th
 							>
-							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
+							<th class="px-3 py-2 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.deliveryEvent')}</th
 							>
-							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
+							<th class="px-3 py-2 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.deliveryStatus')}</th
 							>
-							<th class="px-3 py-2 text-left text-xs font-medium text-fg-muted"
+							<th class="px-3 py-2 text-left text-meta font-medium text-fg-muted"
 								>{$t('webhook.deliveryDuration')}</th
 							>
-							<th class="px-3 py-2 text-right text-xs font-medium text-fg-muted"
+							<th class="px-3 py-2 text-right text-meta font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -639,7 +641,7 @@
 								<td class="px-3 py-2 text-fg">{formatDuration(delivery.duration_ms)}</td>
 								<td class="px-3 py-2 text-right">
 									<button
-										class="text-sm text-fg-muted hover:text-fg motion-safe:transition-colors"
+										class="text-label text-fg-muted hover:text-fg motion-safe:transition-colors"
 										onclick={() => openDeliveryDetail(delivery)}
 									>
 										{$t('webhook.deliveryDetail')}
@@ -651,7 +653,7 @@
 				</table>
 			</div>
 
-			<div class="flex items-center justify-between text-sm">
+			<div class="flex items-center justify-between text-support">
 				<div class="text-fg-muted">
 					{$t('webhook.deliveryPagination', {
 						values: { total: deliveriesTotal, page: deliveriesPage, pages: deliveriesTotalPages }
@@ -702,19 +704,19 @@
 	maxWidthClass="max-w-4xl"
 >
 	{#if deliveryDetailLoading}
-		<div class="text-sm text-fg-muted">{$t('webhook.loadingDetail')}</div>
+		<div class="text-support text-fg-muted">{$t('webhook.loadingDetail')}</div>
 	{:else if selectedDelivery}
 		<div class="space-y-4">
 			<div class="flex items-center gap-2 border-b border-line pb-2">
 				<button
-					class={`px-3 py-1 text-sm rounded-control motion-safe:transition-colors ${
+					class={`px-3 py-1 text-label rounded-control motion-safe:transition-colors ${
 						deliveryTab === 'request' ? 'bg-selected text-fg' : 'text-fg-muted hover:text-fg'
 					}`}
 					onclick={() => (deliveryTab = 'request')}>{$t('webhook.request')}</button
 				>
 
 				<button
-					class={`px-3 py-1 text-sm rounded-control motion-safe:transition-colors ${
+					class={`px-3 py-1 text-label rounded-control motion-safe:transition-colors ${
 						deliveryTab === 'response' ? 'bg-selected text-fg' : 'text-fg-muted hover:text-fg'
 					}`}
 					onclick={() => (deliveryTab = 'response')}>{$t('webhook.response')}</button
@@ -723,12 +725,12 @@
 
 			{#if deliveryTab === 'request'}
 				<pre
-					class="max-h-[480px] overflow-auto rounded-card bg-surface p-4 text-fg font-mono text-xs sm:text-sm whitespace-pre-wrap">{buildRequestText(
+					class="max-h-[480px] overflow-auto rounded-card bg-surface p-4 text-fg font-mono text-meta sm:text-support whitespace-pre-wrap">{buildRequestText(
 						selectedDelivery
 					)}</pre>
 			{:else}
 				<pre
-					class="max-h-[480px] overflow-auto rounded-card bg-surface p-4 text-fg font-mono text-xs sm:text-sm whitespace-pre-wrap">{buildResponseText(
+					class="max-h-[480px] overflow-auto rounded-card bg-surface p-4 text-fg font-mono text-meta sm:text-support whitespace-pre-wrap">{buildResponseText(
 						selectedDelivery
 					)}</pre>
 			{/if}

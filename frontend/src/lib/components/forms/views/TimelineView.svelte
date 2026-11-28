@@ -83,11 +83,11 @@
 >
 	{#if selectedTimelineSource() === 'events'}
 		{#if s.eventsLoading}
-			<div class="px-4 py-6 text-sm text-fg-muted">
+			<div class="px-4 py-6 text-support text-fg-muted">
 				{$t('common.loading')}
 			</div>
 		{:else if s.timelineEvents.length === 0}
-			<div class="px-4 py-6 text-sm text-fg-muted">
+			<div class="px-4 py-6 text-support text-fg-muted">
 				{$t('forms.noRecords')}
 			</div>
 		{:else}
@@ -95,7 +95,7 @@
 				class="flex items-center justify-between gap-3 border-b border-line px-4 py-2"
 				data-timeline-event-export-toolbar
 			>
-				<div class="min-w-0 text-xs text-fg-muted">
+				<div class="min-w-0 text-meta text-fg-muted">
 					{$t('forms.groupRecordCount', {
 						values: { count: s.timelineEventRows.length }
 					})}
@@ -104,7 +104,7 @@
 				<div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 						disabled={s.timelineEventRows.length === 0}
 						onclick={() => copyTimelineEventIds(s.timelineEventRows)}
 						data-timeline-copy-event-ids
@@ -115,7 +115,7 @@
 
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 						disabled={timelineEventAggregateKeys(s.timelineEventRows).length === 0}
 						onclick={() => copyTimelineAggregateIds(s.timelineEventRows)}
 						data-timeline-copy-aggregate-ids
@@ -126,7 +126,7 @@
 
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 						disabled={timelineEventLinkedRecordIds(s.timelineEventRows).length === 0}
 						onclick={() => focusTimelineEventRecords(s.timelineEventRows)}
 						data-timeline-focus-event-records
@@ -137,7 +137,7 @@
 
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 						disabled={s.timelineEventRows.length === 0}
 						onclick={() => exportTimelineEventsJson(s.timelineEventRows)}
 						data-timeline-export-events-json
@@ -148,7 +148,7 @@
 
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+						class="inline-flex items-center gap-2 rounded-control border border-line px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 						disabled={s.timelineEventRows.length === 0}
 						onclick={() => exportTimelineEventsCsv(s.timelineEventRows)}
 						data-timeline-export-events-csv
@@ -169,7 +169,7 @@
 					data-timeline-event-type={event.event_type}
 					data-timeline-event-pinned={pinned ? 'true' : 'false'}
 				>
-					<div class="text-xs text-fg-muted">
+					<div class="text-meta text-fg-muted">
 						{formatDate(event.created_at)}
 					</div>
 
@@ -182,18 +182,19 @@
 								>
 
 								<span
-									class="mt-1 block truncate text-xs text-fg-muted"
+									class="mt-1 block truncate text-meta text-fg-muted"
 									data-timeline-event-subtitle={event.id}>{timelineEventSubtitle(event)}</span
 								>
 							</div>
 
 							<div class="flex shrink-0 items-center gap-2">
-								<span class="rounded bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted"
+								<span class="rounded bg-surface px-2 py-0.5 text-meta font-medium text-fg-muted"
 									>{event.event_type}</span
 								>
 
 								{#if pinned}
-									<span class="rounded bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning"
+									<span
+										class="rounded bg-warning-soft px-2 py-0.5 text-meta font-medium text-warning"
 										>{$t('forms.timelineEventPinnedBadge')}</span
 									>
 								{/if}
@@ -219,7 +220,7 @@
 									>
 
 									<div
-										class="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-float border border-line bg-overlay py-1 text-sm shadow-overlay"
+										class="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-float border border-line bg-overlay py-1 text-support shadow-overlay"
 									>
 										<button
 											type="button"
@@ -353,13 +354,13 @@
 							open={selectedTimelineEventLayout() === 'detailed'}
 						>
 							<summary
-								class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-medium text-fg hover:bg-surface"
+								class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-meta font-medium text-fg hover:bg-surface"
 							>
 								<span>{$t('forms.timelineEventDetails')}</span>
 								<span class="text-fg-muted">{event.id}</span>
 							</summary>
 
-							<div class="space-y-3 border-t border-line p-3 text-xs">
+							<div class="space-y-3 border-t border-line p-3 text-meta">
 								<div class="grid gap-2 sm:grid-cols-2">
 									<div>
 										<div class="font-medium text-fg-muted">
@@ -389,7 +390,7 @@
 										</div>
 
 										<pre
-											class="max-h-44 overflow-auto rounded bg-raised p-2 text-[11px] leading-relaxed text-fg"
+											class="max-h-44 overflow-auto rounded bg-raised p-2 text-caption leading-relaxed text-fg"
 											data-timeline-event-payload={event.id}>{timelineEventJson(
 												event.payload
 											)}</pre>
@@ -401,7 +402,7 @@
 										</div>
 
 										<pre
-											class="max-h-44 overflow-auto rounded bg-raised p-2 text-[11px] leading-relaxed text-fg"
+											class="max-h-44 overflow-auto rounded bg-raised p-2 text-caption leading-relaxed text-fg"
 											data-timeline-event-metadata={event.id}>{timelineEventJson(
 												event.metadata
 											)}</pre>
@@ -413,7 +414,7 @@
 										</div>
 
 										<pre
-											class="max-h-44 overflow-auto rounded bg-raised p-2 text-[11px] leading-relaxed text-fg"
+											class="max-h-44 overflow-auto rounded bg-raised p-2 text-caption leading-relaxed text-fg"
 											data-timeline-event-source-detail={event.id}>{timelineEventJson(
 												event.source
 											)}</pre>
@@ -428,7 +429,7 @@
 	{:else}
 		{#each s.timelineRecords as record (record.id)}
 			<article class="grid grid-cols-[8rem_minmax(0,1fr)] gap-4 px-4 py-3">
-				<div class="text-xs text-fg-muted">
+				<div class="text-meta text-fg-muted">
 					{formatDate(record.updated_at)}
 				</div>
 
@@ -448,7 +449,7 @@
 								<span class="mt-1 flex flex-wrap items-center gap-1.5">
 									{#if memberFieldHidden(s.timelineTitlePermissionField)}
 										<span
-											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 											data-timeline-title-permission-hidden={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldHiddenBadge')}</span
 										>
@@ -456,7 +457,7 @@
 
 									{#if memberFieldLocked(s.timelineTitlePermissionField)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-timeline-title-permission-locked={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldLockedBadge')}</span
 										>
@@ -464,7 +465,7 @@
 
 									{#if recordFieldHiddenByCondition(s.timelineTitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-timeline-title-conditional-hidden={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -472,7 +473,7 @@
 
 									{#if recordFieldReadOnlyByCondition(s.timelineTitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-timeline-title-conditional-readonly={`${record.id}:${s.timelineTitlePermissionField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>
@@ -481,7 +482,7 @@
 							{/if}
 
 							<span
-								class="mt-1 block truncate text-xs text-fg-muted"
+								class="mt-1 block truncate text-meta text-fg-muted"
 								data-timeline-subtitle={record.id}>{timelineSubtitle(record)}</span
 							>
 
@@ -489,7 +490,7 @@
 								<span class="mt-1 flex flex-wrap items-center gap-1.5">
 									{#if memberFieldHidden(s.timelineSubtitlePermissionField)}
 										<span
-											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+											class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 											data-timeline-subtitle-permission-hidden={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldHiddenBadge')}</span
 										>
@@ -497,7 +498,7 @@
 
 									{#if memberFieldLocked(s.timelineSubtitlePermissionField)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-timeline-subtitle-permission-locked={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldLockedBadge')}</span
 										>
@@ -505,7 +506,7 @@
 
 									{#if recordFieldHiddenByCondition(s.timelineSubtitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-timeline-subtitle-conditional-hidden={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -513,7 +514,7 @@
 
 									{#if recordFieldReadOnlyByCondition(s.timelineSubtitlePermissionField, record)}
 										<span
-											class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-timeline-subtitle-conditional-readonly={`${record.id}:${s.timelineSubtitlePermissionField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>
@@ -537,13 +538,13 @@
 							{#each s.timelineEditableSelectFields as field (field.key)}
 								<label class="block space-y-1">
 									<span
-										class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted"
+										class="flex flex-wrap items-center gap-1.5 text-meta font-medium text-fg-muted"
 									>
 										<span>{fieldLabel(field)}</span>
 
 										{#if memberFieldHidden(field)}
 											<span
-												class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+												class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 												data-timeline-select-permission-hidden={`${record.id}:${field.key}`}
 												>{$t('forms.fieldHiddenBadge')}</span
 											>
@@ -551,7 +552,7 @@
 
 										{#if memberFieldLocked(field)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-timeline-select-permission-locked={`${record.id}:${field.key}`}
 												>{$t('forms.fieldLockedBadge')}</span
 											>
@@ -559,7 +560,7 @@
 
 										{#if recordFieldHiddenByCondition(field, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-timeline-select-conditional-hidden={`${record.id}:${field.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -567,7 +568,7 @@
 
 										{#if recordFieldReadOnlyByCondition(field, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-timeline-select-conditional-readonly={`${record.id}:${field.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>
@@ -581,7 +582,7 @@
 										data-timeline-select={`${record.id}:${field.key}`}
 										onchange={(event) =>
 											updateTimelineRecordSelectField(record, field, selectValue(event))}
-										class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg disabled:bg-surface disabled:text-fg-muted"
+										class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg disabled:bg-surface disabled:text-fg-muted"
 									>
 										{#each kanbanMoveOptions(field) as option, index (index)}
 											<option value={option}>{option}</option>

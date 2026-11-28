@@ -187,12 +187,12 @@
 	}
 
 	const controlClass =
-		'w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg';
+		'w-full rounded-control border border-input bg-field px-3 py-2 text-support text-fg';
 </script>
 
 <div class="space-y-3" data-field-rules={field.key}>
 	{#if issues.length > 0}
-		<ul class="space-y-1 rounded-control bg-danger-soft p-2 text-xs text-danger" role="alert">
+		<ul class="space-y-1 rounded-control bg-danger-soft p-2 text-meta text-danger" role="alert">
 			{#each issues as issue, index (index)}
 				<li data-field-schema-issue={issue.code}>
 					<span class="font-mono">{issue.path || '/'}</span>
@@ -204,12 +204,12 @@
 
 	{#if descriptor.normalizeOps.length > 0}
 		<fieldset class="space-y-1">
-			<legend class="text-xs font-medium text-fg-muted">
+			<legend class="text-meta font-medium text-fg-muted">
 				{$t('lowcode.forms.rules.normalize')}
 			</legend>
 			<div class="flex flex-wrap gap-3">
 				{#each descriptor.normalizeOps as op (op)}
-					<label class="flex items-center gap-1.5 text-sm text-fg">
+					<label class="flex items-center gap-1.5 text-support text-fg">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded-control border-input"
@@ -225,7 +225,7 @@
 	{/if}
 
 	{#if descriptor.allowedRules.length === 0}
-		<p class="text-xs text-fg-muted">{$t('lowcode.forms.rules.noneForType')}</p>
+		<p class="text-meta text-fg-muted">{$t('lowcode.forms.rules.noneForType')}</p>
 	{/if}
 
 	{#each field.rules as rule, index (index)}
@@ -236,7 +236,7 @@
 			data-rule-kind={rule.kind}
 		>
 			<div class="flex items-center justify-between gap-2">
-				<span class="text-xs font-semibold text-fg">
+				<span class="text-meta font-semibold text-fg">
 					{$t(`lowcode.forms.rules.kinds.${rule.kind}`)}
 				</span>
 				<span class="flex items-center gap-1">
@@ -278,7 +278,7 @@
 					aria-label={$t('lowcode.forms.rules.celExpression')}
 					oninput={(event) => updateRule(index, { value: inputText(event) })}
 					data-rule-cel={index}></textarea>
-				<label class="flex items-center gap-1.5 text-xs text-fg">
+				<label class="flex items-center gap-1.5 text-meta text-fg">
 					<input
 						type="checkbox"
 						class="h-4 w-4 rounded-control border-input"
@@ -288,7 +288,7 @@
 					{$t('lowcode.forms.rules.runOnEmpty')}
 				</label>
 			{:else if rule.kind === 'plugin'}
-				<p class="font-mono text-xs text-fg-muted">{pluginLabel(rule)}</p>
+				<p class="font-mono text-meta text-fg-muted">{pluginLabel(rule)}</p>
 			{:else if rule.kind === 'min' || rule.kind === 'max'}
 				<input
 					class={controlClass}
@@ -321,7 +321,7 @@
 					oninput={(event) => updateRule(index, { value: inputText(event) })}
 					data-rule-value={index}
 				/>
-				<label class="flex items-center gap-1.5 text-xs text-fg">
+				<label class="flex items-center gap-1.5 text-meta text-fg">
 					<input
 						type="checkbox"
 						class="h-4 w-4 rounded-control border-input"
@@ -340,7 +340,7 @@
 			{:else if rule.kind === 'url'}
 				<div class="flex gap-3">
 					{#each ['https', 'http'] as scheme (scheme)}
-						<label class="flex items-center gap-1.5 text-xs text-fg">
+						<label class="flex items-center gap-1.5 text-meta text-fg">
 							<input
 								type="checkbox"
 								class="h-4 w-4 rounded-control border-input"
@@ -360,7 +360,7 @@
 				</div>
 			{/if}
 
-			<details class="text-xs">
+			<details class="text-meta">
 				<summary class="cursor-pointer text-fg-muted">{$t('lowcode.forms.rules.failure')}</summary>
 				<div class="mt-2 grid gap-2">
 					<input
@@ -385,7 +385,7 @@
 			</details>
 
 			{#if problem}
-				<p class="text-xs text-danger" data-rule-problem={problem.code}>
+				<p class="text-meta text-danger" data-rule-problem={problem.code}>
 					{message({ code: problem.code })}
 				</p>
 			{/if}
@@ -418,14 +418,14 @@
 	{/if}
 
 	{#if transformCount > 0}
-		<p class="text-xs text-fg-muted">
+		<p class="text-meta text-fg-muted">
 			{$t('lowcode.forms.rules.transformKept', { values: { count: transformCount } })}
 		</p>
 	{/if}
 
 	{#if descriptor.allowedRules.length > 0}
 		<div class="space-y-2 rounded-control bg-surface p-2" data-rule-preview={field.key}>
-			<p class="text-xs font-semibold text-fg">{$t('lowcode.forms.rules.preview')}</p>
+			<p class="text-meta font-semibold text-fg">{$t('lowcode.forms.rules.preview')}</p>
 			<input
 				class={controlClass}
 				value={sample}
@@ -438,7 +438,7 @@
 				data-rule-preview-sample
 			/>
 			<textarea
-				class="{controlClass} min-h-12 font-mono text-xs"
+				class="{controlClass} min-h-12 font-mono text-meta"
 				value={recordText}
 				placeholder={$t('lowcode.forms.rules.otherFields')}
 				aria-label={$t('lowcode.forms.rules.otherFields')}
@@ -448,9 +448,9 @@
 				}}
 				data-rule-preview-record></textarea>
 			{#if !otherValues.ok}
-				<p class="text-xs text-danger">{$t('lowcode.forms.rules.otherFieldsInvalid')}</p>
+				<p class="text-meta text-danger">{$t('lowcode.forms.rules.otherFieldsInvalid')}</p>
 			{/if}
-			<div class="text-xs" data-rule-preview-client={codes(clientVerdict) || 'pass'}>
+			<div class="text-meta" data-rule-preview-client={codes(clientVerdict) || 'pass'}>
 				<span class="font-medium text-fg">{$t('lowcode.forms.rules.clientVerdict')}</span>
 				{#if clientVerdict.length === 0}
 					<span class="text-success">{$t('lowcode.forms.rules.pass')}</span>
@@ -475,11 +475,11 @@
 			{/if}
 			{#if serverResult}
 				{#if 'failure' in serverResult}
-					<p class="text-xs text-danger" data-rule-preview-server="failure">
+					<p class="text-meta text-danger" data-rule-preview-server="failure">
 						{serverResult.failure}
 					</p>
 				{:else}
-					<div class="text-xs" data-rule-preview-server={codes(serverFieldErrors) || 'pass'}>
+					<div class="text-meta" data-rule-preview-server={codes(serverFieldErrors) || 'pass'}>
 						<span class="font-medium text-fg">{$t('lowcode.forms.rules.serverVerdict')}</span>
 						{#if serverFieldErrors.length === 0}
 							<span class="text-success">{$t('lowcode.forms.rules.pass')}</span>

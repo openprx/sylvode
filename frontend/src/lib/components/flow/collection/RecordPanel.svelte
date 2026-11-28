@@ -95,7 +95,7 @@
 		onkeydown={onKeydown}
 	>
 		<header class="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
-			<h2 id={headingId} class="truncate text-base font-semibold text-fg">
+			<h2 id={headingId} class="truncate text-body font-semibold text-fg">
 				{$t('flow.record.title')}
 			</h2>
 			{#if !standalone}
@@ -110,17 +110,20 @@
 		</header>
 
 		{#if panel.status === 'opening'}
-			<p class="p-4 text-sm text-fg-muted" aria-live="polite">{$t('flow.record.opening')}</p>
+			<p class="p-4 text-support text-fg-muted" aria-live="polite">{$t('flow.record.opening')}</p>
 		{:else if panel.status === 'error'}
-			<p class="p-4 text-sm text-danger" role="alert">
+			<p class="p-4 text-support text-danger" role="alert">
 				{$t(panel.errorKey ?? 'flow.record.openFailed')}
 			</p>
 		{:else}
-			{#if !canEdit}<p class="px-4 py-3 text-sm text-fg-muted" role="status">
+			{#if !canEdit}<p class="px-4 py-3 text-support text-fg-muted" role="status">
 					{$t(readOnlyKey)}
 				</p>{/if}
 			{#if panel.contextReviewRequired}
-				<div class="space-y-2 border-t border-line bg-warning-soft px-4 py-3 text-sm" role="status">
+				<div
+					class="space-y-2 border-t border-line bg-warning-soft px-4 py-3 text-support"
+					role="status"
+				>
 					<p>{$t('flow.personal.recordReviewRequired')}</p>
 					<button
 						type="button"
@@ -130,7 +133,7 @@
 						>{$t('flow.personal.recordReviewAction')}</button
 					>
 					{#if bodyDraft !== undefined && !panel.bodyWithheld}<p
-							class="whitespace-pre-wrap break-words text-xs"
+							class="whitespace-pre-wrap break-words text-meta"
 						>
 							{$t('flow.personal.recordCurrentValue')}: {panel.body ?? ''}
 						</p>{/if}
@@ -141,18 +144,18 @@
 				class="space-y-3 overflow-y-auto px-4 py-3"
 				aria-label={$t('flow.record.properties')}
 			>
-				<h3 class="text-xs font-semibold tracking-wide text-fg-muted uppercase">
+				<h3 class="text-meta font-semibold tracking-wide text-fg-muted uppercase">
 					{$t('flow.record.properties')}
 				</h3>
 				{#if !row}
-					<p class="text-sm text-fg-muted">{$t('flow.record.notLoaded')}</p>
+					<p class="text-support text-fg-muted">{$t('flow.record.notLoaded')}</p>
 				{:else}
 					{#each fields as field (field.fieldId)}
 						{@const draft = draftIn(snapshot, panel.recordId, field.fieldId)}
 						{@const status = snapshot.cellStatus[`${panel.recordId}:${field.fieldId}`]}
 						{@const editorId = `record-panel-${panel.recordId}-${field.fieldId}`}
 						<div class="space-y-1" data-testid="record-panel-field" data-field-id={field.fieldId}>
-							<label for={editorId} class="block text-xs font-medium text-fg-muted">
+							<label for={editorId} class="block text-meta font-medium text-fg-muted">
 								{field.label}
 							</label>
 							{#if isEditableField(field)}
@@ -170,7 +173,7 @@
 									<div class="flex items-center gap-2">
 										<button
 											type="button"
-											class="min-h-11 rounded bg-primary rf-filled px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+											class="min-h-11 rounded bg-primary rf-filled px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 											disabled={!canEdit ||
 												panel.contextReviewRequired ||
 												status?.state === 'saving'}
@@ -180,20 +183,20 @@
 										>
 										<button
 											type="button"
-											class="min-h-11 rounded px-3 text-sm text-fg-muted hover:bg-surface"
+											class="min-h-11 rounded px-3 text-label text-fg-muted hover:bg-surface"
 											onclick={() => controller.cancelDraft(panel.recordId, field.fieldId)}
 											>{$t('flow.record.discard')}</button
 										>
-										<span class="text-xs text-warning">{$t('flow.record.unsaved')}</span>
+										<span class="text-meta text-warning">{$t('flow.record.unsaved')}</span>
 									</div>
 								{/if}
 							{:else}
-								<div id={editorId} class="text-sm">
+								<div id={editorId} class="text-support">
 									<CollectionCellValue {field} values={row.values} {scopeId} />
 								</div>
 							{/if}
 							{#if panel.contextReviewRequired && draft !== null}<div
-									class="rounded border border-warning p-2 text-xs"
+									class="rounded border border-warning p-2 text-meta"
 								>
 									<span>{$t('flow.personal.recordCurrentValue')}</span><CollectionCellValue
 										{field}
@@ -202,7 +205,7 @@
 									/>
 								</div>{/if}
 							{#if status && status.state !== 'saving'}
-								<p class="text-xs text-danger" role="alert">
+								<p class="text-meta text-danger" role="alert">
 									{status.state === 'conflict'
 										? $t('flow.collection.cell.conflict')
 										: $t(status.key)}
@@ -215,11 +218,11 @@
 
 			<section class="space-y-2 border-t border-line px-4 py-3" aria-label={$t('flow.record.body')}>
 				{#if panel.bodyWithheld}
-					<h3 class="text-xs font-semibold tracking-wide text-fg-muted uppercase">
+					<h3 class="text-meta font-semibold tracking-wide text-fg-muted uppercase">
 						{$t('flow.record.body')}
 					</h3>
 					<p
-						class="rounded border border-dashed border-line-strong p-3 text-sm text-fg-muted bg-field"
+						class="rounded border border-dashed border-line-strong p-3 text-support text-fg-muted bg-field"
 						data-testid="record-panel-body-withheld"
 					>
 						{$t('flow.record.bodyWithheld')}
@@ -227,13 +230,13 @@
 				{:else}
 					<label
 						for={`record-body-${panel.recordId}`}
-						class="block text-xs font-semibold tracking-wide text-fg-muted uppercase"
+						class="block text-meta font-semibold tracking-wide text-fg-muted uppercase"
 					>
 						{$t('flow.record.body')}
 					</label>
 					<textarea
 						id={`record-body-${panel.recordId}`}
-						class="min-h-40 w-full rounded border border-input bg-field p-2 text-sm text-fg"
+						class="min-h-40 w-full rounded border border-input bg-field p-2 text-label text-fg"
 						placeholder={$t('flow.record.bodyPlaceholder')}
 						value={bodyValue}
 						readonly={!canEdit}
@@ -243,7 +246,7 @@
 					<div class="flex flex-wrap items-center gap-2">
 						<button
 							type="button"
-							class="min-h-11 rounded bg-primary rf-filled px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+							class="min-h-11 rounded bg-primary rf-filled px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 							disabled={!canEdit ||
 								panel.contextReviewRequired ||
 								bodyDraft === undefined ||
@@ -255,12 +258,12 @@
 						{#if bodyDraft !== undefined}
 							<button
 								type="button"
-								class="min-h-11 rounded px-3 text-sm text-fg-muted hover:bg-surface"
+								class="min-h-11 rounded px-3 text-label text-fg-muted hover:bg-surface"
 								onclick={() => controller.discardBodyDraft(panel.recordId)}
 								>{$t('flow.record.discard')}</button
 							>
 						{/if}
-						<span class="text-xs" aria-live="polite" data-testid="record-panel-body-status">
+						<span class="text-meta" aria-live="polite" data-testid="record-panel-body-status">
 							{#if panel.bodyStatus?.state === 'saving'}
 								{$t('flow.collection.cell.saving')}
 							{:else if panel.bodyStatus?.state === 'conflict'}
@@ -281,24 +284,24 @@
 				class="space-y-2 border-t border-line px-4 py-3"
 				aria-label={$t('flow.record.archive')}
 			>
-				{#if !canArchive}<p class="text-xs text-fg-muted">
+				{#if !canArchive}<p class="text-meta text-fg-muted">
 						{$t(readOnlyKey)}
 					</p>{:else if archiveConfirming}
 					<div class="space-y-2" role="group" aria-labelledby={`record-archive-${panel.recordId}`}>
-						<p id={`record-archive-${panel.recordId}`} class="text-sm text-fg">
+						<p id={`record-archive-${panel.recordId}`} class="text-support text-fg">
 							{$t('flow.record.archiveConfirmBody')}
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
 							<button
 								type="button"
-								class="min-h-11 rounded bg-danger-soft px-3 text-sm font-medium text-danger disabled:bg-surface disabled:text-fg-muted"
+								class="min-h-11 rounded bg-danger-soft px-3 text-label font-medium text-danger disabled:bg-surface disabled:text-fg-muted"
 								disabled={archiveBusy || !canArchive}
 								data-testid="record-panel-archive-confirm"
 								onclick={() => void archive()}>{$t('flow.record.archiveConfirm')}</button
 							>
 							<button
 								type="button"
-								class="min-h-11 rounded px-3 text-sm text-fg-muted hover:bg-surface"
+								class="min-h-11 rounded px-3 text-label text-fg-muted hover:bg-surface"
 								disabled={archiveBusy || !canArchive}
 								onclick={() => {
 									archiveConfirming = false;
@@ -310,12 +313,12 @@
 				{:else}
 					<button
 						type="button"
-						class="min-h-11 rounded px-3 text-sm text-danger hover:bg-danger-soft"
+						class="min-h-11 rounded px-3 text-label text-danger hover:bg-danger-soft"
 						data-testid="record-panel-archive"
 						onclick={() => (archiveConfirming = true)}>{$t('flow.record.archive')}</button
 					>
 				{/if}
-				<p class="text-xs text-danger" aria-live="polite">
+				<p class="text-meta text-danger" aria-live="polite">
 					{#if archiveBusy}
 						<span class="text-fg-muted">{$t('flow.record.archiving')}</span>
 					{:else if archiveErrorKey}

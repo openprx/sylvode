@@ -353,12 +353,12 @@
 
 <div class="mx-auto max-w-3xl">
 	<div class="rounded-card border border-line bg-raised p-5">
-		<h1 class="mb-4 text-xl font-semibold text-fg">
+		<h1 class="mb-4 text-page font-semibold text-fg">
 			{$t('governance.createTitle')}
 		</h1>
 		<div class="space-y-4">
 			<div>
-				<label for="proposal-title" class="mb-1 block text-sm text-fg-muted"
+				<label for="proposal-title" class="mb-1 block text-support text-fg-muted"
 					>{$t('governance.field.title')}</label
 				>
 				<input
@@ -366,20 +366,20 @@
 					type="text"
 					bind:value={title}
 					placeholder={$t('governance.titlePlaceholder')}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 				/>
 			</div>
 
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<div>
-					<label for="proposal-template-project" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-template-project" class="mb-1 block text-support text-fg-muted"
 						>{$t('proposalTemplates.project')}</label
 					>
 					<select
 						id="proposal-template-project"
 						bind:value={selectedProjectId}
 						onchange={onProjectChange}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					>
 						<option value="">{`- ${$t('proposalTemplates.project')} -`}</option>
 						{#each groupedProjectOptions as group, index (index)}
@@ -392,14 +392,14 @@
 					</select>
 				</div>
 				<div>
-					<label for="proposal-type" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-type" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.type')}</label
 					>
 					<select
 						id="proposal-type"
 						bind:value={proposalType}
 						onchange={handleTypeChange}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					>
 						{#each proposalTypeOptions as option, index (index)}
 							<option value={option.value}>{$t(option.labelKey)}</option>
@@ -407,57 +407,57 @@
 					</select>
 				</div>
 				<div>
-					<label for="proposal-voting-rule" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-voting-rule" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.votingRule')}</label
 					>
 					<select
 						id="proposal-voting-rule"
 						bind:value={votingRule}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					>
 						{#each votingRuleOptions as option, index (index)}
 							<option value={option.value}>{$t(option.labelKey)}</option>
 						{/each}
 					</select>
-					<p class="mt-1 text-xs text-fg-muted">
+					<p class="mt-1 text-meta text-fg-muted">
 						{$t(`governance.votingRuleDescription.${votingRule}`)}
 					</p>
 				</div>
 				<div>
-					<label for="proposal-cycle-template" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-cycle-template" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.cycleTemplate')}</label
 					>
 					<select
 						id="proposal-cycle-template"
 						bind:value={cycleTemplate}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					>
 						{#each cycleTemplateOptions as option, index (index)}
 							<option value={option.value}>{$t(option.labelKey)}</option>
 						{/each}
 					</select>
-					<p class="mt-1 text-xs text-fg-muted">
+					<p class="mt-1 text-meta text-fg-muted">
 						{$t('governance.recommendedCycle', {
 							values: {
 								cycle: $t(`governance.cycleTemplate.${recommendedCycleByType[proposalType]}`)
 							}
 						})}
 					</p>
-					<p class="mt-1 text-xs text-fg-muted">
+					<p class="mt-1 text-meta text-fg-muted">
 						{$t(`governance.cycleDescription.${cycleTemplate}`)}
 					</p>
 				</div>
 			</div>
 
 			<div>
-				<label for="proposal-template-id" class="mb-1 block text-sm text-fg-muted"
+				<label for="proposal-template-id" class="mb-1 block text-support text-fg-muted"
 					>{$t('proposalTemplates.applyTemplate')}</label
 				>
 				<select
 					id="proposal-template-id"
 					bind:value={selectedTemplateId}
 					onchange={onTemplateChange}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					disabled={loadingTemplates || templateOptions.length === 0}
 				>
 					<option value="">{`- ${$t('proposalTemplates.none')} -`}</option>
@@ -472,7 +472,7 @@
 			</div>
 
 			<div>
-				<label for="proposal-domains" class="mb-1 block text-sm text-fg-muted"
+				<label for="proposal-domains" class="mb-1 block text-support text-fg-muted"
 					>{$t('governance.field.domains')}</label
 				>
 				<input
@@ -480,16 +480,16 @@
 					type="text"
 					bind:value={domains}
 					placeholder={$t('governance.domainsPlaceholder')}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 				/>
 			</div>
 
 			<div>
-				<label for="proposal-content" class="mb-1 block text-sm text-fg-muted"
+				<label for="proposal-content" class="mb-1 block text-support text-fg-muted"
 					>{$t('governance.field.content')}</label
 				>
 				<div
-					class="mb-2 inline-flex overflow-hidden rounded-control border border-input bg-field text-xs"
+					class="mb-2 inline-flex overflow-hidden rounded-control border border-input bg-field text-meta"
 				>
 					<button
 						type="button"
@@ -513,10 +513,12 @@
 						bind:this={contentTextareaEl}
 						rows="12"
 						placeholder={$t('governance.contentPlaceholder')}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						onpaste={handleContentPaste}></textarea>
 					<div class="mt-2">
-						<label class="inline-flex cursor-pointer items-center gap-1 text-sm text-fg underline">
+						<label
+							class="inline-flex cursor-pointer items-center gap-1 text-support text-fg underline"
+						>
 							<span>{uploadingContentImage ? $t('search.searching') : $t('issue.uploadImage')}</span
 							>
 							<input
@@ -530,7 +532,7 @@
 					</div>
 				{:else}
 					<div
-						class="markdown-body min-h-[280px] rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
+						class="markdown-body min-h-[280px] rounded-control border border-line bg-surface px-3 py-2 text-support text-fg"
 					>
 						{#if content.trim()}
 							<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
@@ -545,14 +547,14 @@
 			<div class="flex items-center justify-end gap-2">
 				<a
 					href={resolve('/(app)/proposals')}
-					class="rounded-control border border-input bg-field px-4 py-2 text-sm"
+					class="rounded-control border border-input bg-field px-4 py-2 text-label"
 					>{$t('common.cancel')}</a
 				>
 				<button
 					type="button"
 					onclick={submit}
 					disabled={submitting}
-					class="rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+					class="rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 				>
 					{submitting ? $t('common.processing') : $t('governance.saveDraft')}
 				</button>

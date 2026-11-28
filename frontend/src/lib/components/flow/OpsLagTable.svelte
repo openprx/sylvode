@@ -68,12 +68,12 @@
 	data-testid="flow-ops-lag"
 >
 	<div class="flex flex-wrap items-center gap-3">
-		<h2 id="flow-ops-lag-heading" class="text-lg font-semibold text-fg">
+		<h2 id="flow-ops-lag-heading" class="text-subhead font-semibold text-fg">
 			{$t('flow.operations.lag.heading')}
 		</h2>
 		{#if projection}
 			<span
-				class={`rounded-full px-3 py-1 text-xs font-semibold ${projection.max_lag > 0 ? 'bg-warning-soft text-warning' : 'bg-surface text-fg'}`}
+				class={`rounded-full px-3 py-1 text-meta font-semibold ${projection.max_lag > 0 ? 'bg-warning-soft text-warning' : 'bg-surface text-fg'}`}
 				data-testid="flow-ops-lag-badge"
 			>
 				{projection.max_lag > 0
@@ -84,7 +84,7 @@
 	</div>
 
 	{#if lagErrorKey}
-		<p class="mt-3 text-sm text-danger" role="alert">
+		<p class="mt-3 text-support text-danger" role="alert">
 			{$t('flow.operations.lag.loadFailed')}
 			{$t(lagErrorKey)}
 		</p>
@@ -94,8 +94,8 @@
 		<dl class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="flow-ops-lag-groups">
 			{#each groups as item (item.id)}
 				<div class="rounded-card border border-line p-3">
-					<dt class="text-sm font-medium text-fg">{$t(item.label)}</dt>
-					<dd class="mt-2 grid grid-cols-2 gap-1 text-sm">
+					<dt class="text-support font-medium text-fg">{$t(item.label)}</dt>
+					<dd class="mt-2 grid grid-cols-2 gap-1 text-support">
 						<span class="text-fg-muted">{$t('flow.operations.lag.max')}</span>
 						<span class="font-mono" data-testid={`flow-ops-lag-${item.id}-max`}
 							>{item.group.max}</span
@@ -107,19 +107,19 @@
 			{/each}
 		</dl>
 
-		<h3 class="mt-6 text-sm font-semibold text-fg">
+		<h3 class="mt-6 text-support font-semibold text-fg">
 			{$t('flow.operations.lag.documentsHeading')}
 		</h3>
 		{#if documentRows.length === 0}
-			<p class="mt-2 text-sm text-fg-muted">
+			<p class="mt-2 text-support text-fg-muted">
 				{$t('flow.operations.lag.documentsEmpty')}
 			</p>
 		{:else}
 			<table
-				class="mt-2 hidden w-full text-left text-sm md:table"
+				class="mt-2 hidden w-full text-left text-support md:table"
 				data-testid="flow-ops-lag-documents"
 			>
-				<thead class="text-xs uppercase text-fg-muted">
+				<thead class="text-meta uppercase text-fg-muted">
 					<tr>
 						<th scope="col" class="py-2 pr-4">{$t('flow.operations.lag.documentId')}</th>
 						<th scope="col" class="py-2 pr-4">{$t('flow.operations.lag.headSeq')}</th>
@@ -132,8 +132,8 @@
 					{#each documentRows as row (row.documentId)}
 						<tr class="border-t border-line" data-document-id={row.documentId}>
 							<td class="py-2 pr-4">
-								<p class="break-all font-mono text-xs">{row.documentId}</p>
-								<p class="mt-1 break-all font-mono text-xs text-fg-muted">
+								<p class="break-all font-mono text-meta">{row.documentId}</p>
+								<p class="mt-1 break-all font-mono text-meta text-fg-muted">
 									{$t('flow.operations.lag.objectId')}: {row.objectId}
 								</p>
 							</td>
@@ -149,8 +149,8 @@
 			</table>
 			<ul class="mt-2 space-y-2 md:hidden">
 				{#each documentRows as row (row.documentId)}
-					<li class="rounded-card border border-line p-3 text-sm">
-						<p class="break-all font-mono text-xs">{row.documentId}</p>
+					<li class="rounded-card border border-line p-3 text-support">
+						<p class="break-all font-mono text-meta">{row.documentId}</p>
 						<p class="mt-1">
 							{$t('flow.operations.lag.projectionLag')}:
 							<span class="font-mono">{lagCell(row.projection)}</span> ·
@@ -171,19 +171,19 @@
 			>
 				<button
 					type="button"
-					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 					disabled={documentsBusy || !documentsHasPrevious}
 					data-testid="flow-ops-lag-documents-pager-previous"
 					onclick={ondocumentsprevious}
 				>
 					{$t('flow.operations.lag.previous')}
 				</button>
-				<span class="text-sm text-fg-muted" aria-live="polite">
+				<span class="text-support text-fg-muted" aria-live="polite">
 					{$t('flow.operations.lag.page', { values: { n: documentsPage } })}
 				</span>
 				<button
 					type="button"
-					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 					disabled={documentsBusy || !documentsHasNext}
 					data-testid="flow-ops-lag-documents-pager-next"
 					onclick={ondocumentsnext}
@@ -194,12 +194,12 @@
 		{/if}
 	{/if}
 
-	<h3 class="mt-6 text-sm font-semibold text-fg">
+	<h3 class="mt-6 text-support font-semibold text-fg">
 		{$t('flow.operations.lag.itemsHeading')}
 	</h3>
 	{#if projectionUnavailable}
 		<p
-			class="mt-2 text-sm text-fg-muted"
+			class="mt-2 text-support text-fg-muted"
 			role="status"
 			data-testid="flow-ops-projection-unavailable"
 		>
@@ -207,16 +207,19 @@
 		</p>
 	{/if}
 	{#if projectionErrorKey}
-		<p class="mt-2 text-sm text-danger" role="alert">{$t(projectionErrorKey)}</p>
+		<p class="mt-2 text-support text-danger" role="alert">{$t(projectionErrorKey)}</p>
 	{/if}
 	{#if projection}
 		{#if projection.items.length === 0}
-			<p class="mt-2 text-sm text-fg-muted">
+			<p class="mt-2 text-support text-fg-muted">
 				{$t('flow.operations.lag.empty')}
 			</p>
 		{:else}
-			<table class="mt-2 hidden w-full text-left text-sm md:table" data-testid="flow-ops-lag-items">
-				<thead class="text-xs uppercase text-fg-muted">
+			<table
+				class="mt-2 hidden w-full text-left text-support md:table"
+				data-testid="flow-ops-lag-items"
+			>
+				<thead class="text-meta uppercase text-fg-muted">
 					<tr>
 						<th scope="col" class="py-2 pr-4">{$t('flow.operations.lag.objectId')}</th>
 						<th scope="col" class="py-2 pr-4">{$t('flow.operations.lag.headSeq')}</th>
@@ -227,7 +230,7 @@
 				<tbody>
 					{#each projection.items as item (item.object_id)}
 						<tr class="border-t border-line">
-							<td class="break-all py-2 pr-4 font-mono text-xs">{item.object_id}</td>
+							<td class="break-all py-2 pr-4 font-mono text-meta">{item.object_id}</td>
 							<td class="py-2 pr-4 font-mono">{item.head_seq}</td>
 							<td class="py-2 pr-4 font-mono">{item.projection_seq}</td>
 							<td class="py-2 font-mono">{item.lag}</td>
@@ -237,8 +240,8 @@
 			</table>
 			<ul class="mt-2 space-y-2 md:hidden">
 				{#each projection.items as item (item.object_id)}
-					<li class="rounded-card border border-line p-3 text-sm">
-						<p class="break-all font-mono text-xs">{item.object_id}</p>
+					<li class="rounded-card border border-line p-3 text-support">
+						<p class="break-all font-mono text-meta">{item.object_id}</p>
 						<p class="mt-1">
 							{$t('flow.operations.lag.headSeq')}: <span class="font-mono">{item.head_seq}</span> ·
 							{$t('flow.operations.lag.projectionSeq')}:
@@ -253,18 +256,18 @@
 		<nav class="mt-3 flex items-center gap-2" aria-label={$t('flow.operations.lag.itemsHeading')}>
 			<button
 				type="button"
-				class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+				class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 				disabled={busy || !hasPrevious}
 				onclick={onprevious}
 			>
 				{$t('flow.operations.lag.previous')}
 			</button>
-			<span class="text-sm text-fg-muted">
+			<span class="text-support text-fg-muted">
 				{$t('flow.operations.lag.page', { values: { n: pageNumber } })}
 			</span>
 			<button
 				type="button"
-				class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+				class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 				disabled={busy || !hasNext}
 				onclick={onnext}
 			>

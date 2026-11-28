@@ -18,7 +18,7 @@
 
 <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.sortField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.sortField')}</span>
 
 		<select
 			value={s.viewDraft.sortField}
@@ -27,7 +27,7 @@
 					...s.viewDraft,
 					sortField: selectValue(event)
 				})}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -38,7 +38,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.sortDirection')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.sortDirection')}</span>
 
 		<select
 			value={s.viewDraft.sortDirection}
@@ -48,7 +48,7 @@
 					...s.viewDraft,
 					sortDirection: selectValue(event) as ViewSortDirection
 				})}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 		>
 			<option value="asc">{$t('forms.sortAscending')}</option>
 			<option value="desc">{$t('forms.sortDescending')}</option>
@@ -56,7 +56,7 @@
 	</label>
 
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.groupField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.groupField')}</span>
 
 		<select
 			value={s.viewDraft.groupBy}
@@ -70,7 +70,7 @@
 					wipLimits: {}
 				};
 			}}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -90,7 +90,7 @@
 
 	{#if s.viewDraft.view_type === 'kanban'}
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.swimlaneField')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.swimlaneField')}</span>
 
 			<select
 				value={s.viewDraft.swimlaneBy}
@@ -99,7 +99,7 @@
 						...s.viewDraft,
 						swimlaneBy: selectValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -111,7 +111,7 @@
 	{/if}
 
 	<label class="space-y-1 sm:col-span-2 xl:col-span-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.dateField')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.dateField')}</span>
 
 		<select
 			value={s.viewDraft.dateField}
@@ -127,7 +127,7 @@
 						s.viewDraft.calendarResourceBy === dateField ? '' : s.viewDraft.calendarResourceBy
 				};
 			}}
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 

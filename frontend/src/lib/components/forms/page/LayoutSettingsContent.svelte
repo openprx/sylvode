@@ -24,11 +24,11 @@
 
 				<div class="space-y-3 rounded-card border border-line bg-nav p-3" data-view-config-panel>
 					<div>
-						<h4 class="text-sm font-semibold text-fg">
+						<h4 class="text-support font-semibold text-fg">
 							{$t('forms.viewRules')}
 						</h4>
 
-						<p class="mt-1 text-xs text-fg-muted">
+						<p class="mt-1 text-meta text-fg-muted">
 							{$t('forms.viewRulesDescription')}
 						</p>
 					</div>

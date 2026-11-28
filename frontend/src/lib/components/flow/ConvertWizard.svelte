@@ -180,22 +180,22 @@
 	}
 
 	const buttonPrimary =
-		'min-h-[44px] min-w-[44px] rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors';
+		'min-h-[44px] min-w-[44px] rounded-control bg-primary rf-filled px-4 text-support font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors';
 	const buttonSecondary =
-		'min-h-[44px] min-w-[44px] rounded-control border border-fg bg-raised px-4 text-sm font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line';
+		'min-h-[44px] min-w-[44px] rounded-control border border-fg bg-raised px-4 text-support font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line';
 	const fieldClass =
-		'mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-sm';
-	const labelClass = 'block text-sm font-medium text-fg';
+		'mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-support';
+	const labelClass = 'block text-support font-medium text-fg';
 	const dtClass = 'text-fg-muted';
 	const ddClass = 'text-fg';
 </script>
 
 <Card>
 	<section aria-labelledby="flow-convert-heading" data-testid="flow-convert">
-		<h2 id="flow-convert-heading" class="text-lg font-semibold text-fg">
+		<h2 id="flow-convert-heading" class="text-subhead font-semibold text-fg">
 			{$t('flow.bridge.convert.heading')}
 		</h2>
-		<p class="mt-1 text-sm text-fg-muted">
+		<p class="mt-1 text-support text-fg-muted">
 			{$t('flow.bridge.convert.description')}
 		</p>
 
@@ -205,16 +205,16 @@
 
 		{#if snap}
 			{#if snap.sourceState === 'loading'}
-				<p class="mt-6 text-sm text-fg-muted">{$t('common.loading')}</p>
+				<p class="mt-6 text-support text-fg-muted">{$t('common.loading')}</p>
 			{:else if snap.sourceState === 'unsupported'}
 				<div
 					class="mt-6 rounded-card border border-line p-6 text-center"
 					data-testid="flow-convert-unsupported"
 				>
-					<h3 class="text-base font-semibold text-fg">
+					<h3 class="text-body font-semibold text-fg">
 						{$t('flow.bridge.convert.unsupported.title')}
 					</h3>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('flow.bridge.convert.unsupported.body')}
 					</p>
 				</div>
@@ -223,16 +223,16 @@
 					class="mt-6 rounded-card border border-line p-6 text-center"
 					data-testid="flow-convert-not-found"
 				>
-					<h3 class="text-base font-semibold text-fg">
+					<h3 class="text-body font-semibold text-fg">
 						{$t('flow.bridge.convert.notFound.title')}
 					</h3>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('flow.bridge.convert.notFound.body')}
 					</p>
 				</div>
 			{:else if snap.sourceState === 'failed' && !snap.source}
 				<div class="mt-6 space-y-3" role="alert">
-					<p class="text-sm text-danger">
+					<p class="text-support text-danger">
 						{$t('flow.bridge.convert.error.sourceUnavailable')}
 					</p>
 					<button type="button" class={buttonSecondary} onclick={() => wizard.load()}>
@@ -246,7 +246,7 @@
 							<li class="flex-1">
 								<button
 									type="button"
-									class="flex min-h-11 w-full items-center gap-2 rounded-control border px-3 text-left text-sm disabled:cursor-not-allowed {index ===
+									class="flex min-h-11 w-full items-center gap-2 rounded-control border px-3 text-left text-label disabled:cursor-not-allowed {index ===
 									stepIndex
 										? 'border-fg bg-selected font-semibold text-fg'
 										: 'border-line text-fg-muted'}"
@@ -266,7 +266,7 @@
 					<h3
 						bind:this={stepHeading}
 						tabindex="-1"
-						class="text-base font-semibold text-fg"
+						class="text-body font-semibold text-fg"
 						data-testid="flow-convert-step"
 					>
 						{$t('flow.bridge.convert.stepOf', {
@@ -280,7 +280,7 @@
 
 					{#if snap.step === 'source'}
 						<div class="mt-3 space-y-4" data-testid="flow-convert-source">
-							<dl class="grid grid-cols-1 gap-3 text-sm md:grid-cols-3">
+							<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-3">
 								<div>
 									<dt class={dtClass}>{$t('flow.bridge.convert.source.title')}</dt>
 									<dd class={ddClass} data-testid="flow-convert-source-title">
@@ -296,14 +296,14 @@
 								<div>
 									<dt class={dtClass}>{$t('flow.bridge.convert.source.frontier')}</dt>
 									<dd
-										class="break-all font-mono text-xs {ddClass}"
+										class="break-all font-mono text-meta {ddClass}"
 										data-testid="flow-convert-source-frontier"
 									>
 										{snap.source.frontier}
 									</dd>
 								</div>
 							</dl>
-							<div class="rounded-card bg-surface p-4 text-sm text-fg">
+							<div class="rounded-card bg-surface p-4 text-support text-fg">
 								<p class="font-medium">{$t('flow.bridge.convert.ownership.title')}</p>
 								<ul class="mt-2 list-disc space-y-1 pl-5">
 									<li>{$t('flow.bridge.convert.ownership.source')}</li>
@@ -331,7 +331,7 @@
 										{/each}
 									</select>
 									{#if snap.projects.length === 0}
-										<p class="mt-1 text-xs text-fg-muted">
+										<p class="mt-1 text-meta text-fg-muted">
 											{$t('flow.bridge.convert.mapping.noProjects')}
 										</p>
 									{/if}
@@ -353,15 +353,15 @@
 										{/each}
 									</select>
 									{#if snap.formsState === 'loading'}
-										<p class="mt-1 text-xs text-fg-muted">
+										<p class="mt-1 text-meta text-fg-muted">
 											{$t('common.loading')}
 										</p>
 									{:else if snap.formsState === 'failed'}
-										<p class="mt-1 text-xs text-danger" role="alert">
+										<p class="mt-1 text-meta text-danger" role="alert">
 											{$t('flow.bridge.convert.mapping.formsFailed')}
 										</p>
 									{:else if snap.formsState === 'ready' && snap.forms.length === 0}
-										<p class="mt-1 text-xs text-fg-muted">
+										<p class="mt-1 text-meta text-fg-muted">
 											{$t('flow.bridge.convert.mapping.noForms')}
 										</p>
 									{/if}
@@ -381,17 +381,17 @@
 										oninput={(event) => wizard.setTitle(event.currentTarget.value)}
 										aria-describedby="flow-convert-title-hint"
 									/>
-									<p id="flow-convert-title-hint" class="mt-1 text-xs text-fg-muted">
+									<p id="flow-convert-title-hint" class="mt-1 text-meta text-fg-muted">
 										{$t('flow.bridge.convert.mapping.recordTitleHint')}
 									</p>
 								</div>
 
-								<p class="text-sm text-fg-muted">
+								<p class="text-support text-fg-muted">
 									{$t('flow.bridge.convert.mapping.valuesHint')}
 								</p>
 
 								{#if snap.fields.length === 0}
-									<p class="text-sm text-fg-muted">
+									<p class="text-support text-fg-muted">
 										{$t('flow.bridge.convert.mapping.noFields')}
 									</p>
 								{:else}
@@ -410,7 +410,9 @@
 															</legend>
 															<div class="mt-1 flex flex-wrap gap-3">
 																{#each field.options as option (option)}
-																	<label class="flex min-h-11 items-center gap-2 text-sm text-fg">
+																	<label
+																		class="flex min-h-11 items-center gap-2 text-support text-fg"
+																	>
 																		<input
 																			type="checkbox"
 																			class="h-5 w-5"
@@ -487,14 +489,14 @@
 													{/if}
 												{:else}
 													<p class={labelClass}>{field.label}{field.required ? ' *' : ''}</p>
-													<p class="mt-1 text-xs text-fg-muted">
+													<p class="mt-1 text-meta text-fg-muted">
 														{field.disposition.kind === 'server'
 															? $t('flow.bridge.convert.mapping.serverFilled')
 															: $t('flow.bridge.convert.mapping.unsupportedField')}
 													</p>
 												{/if}
 												{#if problem}
-													<p id={hintId} class="mt-1 text-xs text-danger">
+													<p id={hintId} class="mt-1 text-meta text-danger">
 														{$t(FIELD_PROBLEM_KEYS[problem])}
 													</p>
 												{/if}
@@ -507,14 +509,14 @@
 					{:else if snap.step === 'preview'}
 						<div class="mt-3 space-y-4" data-testid="flow-convert-preview">
 							{#if snap.previewState === 'running' || snap.refreshingSource}
-								<p class="text-sm text-fg-muted">
+								<p class="text-support text-fg-muted">
 									{$t('flow.bridge.convert.preview.running')}
 								</p>
 							{/if}
 
 							{#if snap.repreviewedAfter}
 								<p
-									class="rounded-card border border-line bg-warning-soft p-4 text-sm text-fg"
+									class="rounded-card border border-line bg-warning-soft p-4 text-support text-fg"
 									role="status"
 									data-testid="flow-convert-repreviewed"
 									data-reason={snap.repreviewedAfter}
@@ -531,11 +533,11 @@
 									data-kind={snap.previewFailure.kind}
 									data-reason={snap.previewFailure.reason ?? undefined}
 								>
-									<p class="text-sm text-danger">
+									<p class="text-support text-danger">
 										{$t(snap.previewFailure.messageKey)}
 									</p>
 									{#if snap.previewFailure.permissionState}
-										<ul class="list-disc space-y-1 pl-5 text-sm text-danger">
+										<ul class="list-disc space-y-1 pl-5 text-support text-danger">
 											{#each permissionExplanation(snap.previewFailure.permissionState) as key (key)}
 												<li>{$t(key)}</li>
 											{/each}
@@ -565,7 +567,7 @@
 										role="alert"
 										data-testid="flow-convert-expired"
 									>
-										<p class="text-sm text-fg">
+										<p class="text-support text-fg">
 											{$t('flow.bridge.convert.preview.expired')}
 										</p>
 										<button type="button" class={buttonSecondary} onclick={rePreview}>
@@ -573,10 +575,10 @@
 										</button>
 									</div>
 								{/if}
-								<p class="text-sm text-fg-muted">
+								<p class="text-support text-fg-muted">
 									{$t('flow.bridge.convert.preview.notCommitted')}
 								</p>
-								<dl class="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+								<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-2">
 									<div>
 										<dt class={dtClass}>{$t('flow.bridge.convert.preview.schemaVersion')}</dt>
 										<dd class={ddClass} data-testid="flow-convert-schema-version">
@@ -604,18 +606,18 @@
 									</div>
 									<div>
 										<dt class={dtClass}>{$t('flow.bridge.convert.preview.sourceFrontier')}</dt>
-										<dd class="break-all font-mono text-xs {ddClass}">
+										<dd class="break-all font-mono text-meta {ddClass}">
 											{snap.preview.source_frontier}
 										</dd>
 									</div>
 								</dl>
 
 								<div>
-									<h4 class="text-sm font-semibold text-fg">
+									<h4 class="text-support font-semibold text-fg">
 										{$t('flow.bridge.convert.preview.permission')}
 									</h4>
 									<ul
-										class="mt-2 list-disc space-y-1 pl-5 text-sm text-fg"
+										class="mt-2 list-disc space-y-1 pl-5 text-support text-fg"
 										data-testid="flow-convert-permission"
 									>
 										{#each permissionExplanation(snap.preview.permission_decision) as key (key)}
@@ -625,10 +627,10 @@
 								</div>
 
 								<div>
-									<h4 class="text-sm font-semibold text-fg">
+									<h4 class="text-support font-semibold text-fg">
 										{$t('flow.bridge.convert.preview.mapping')}
 									</h4>
-									<dl class="mt-2 space-y-1 text-sm">
+									<dl class="mt-2 space-y-1 text-support">
 										<div class="flex flex-col gap-1 sm:flex-row sm:gap-2">
 											<dt class={dtClass}>{$t('flow.bridge.convert.mapping.recordTitle')}</dt>
 											<dd class={ddClass}>
@@ -647,16 +649,16 @@
 								</div>
 
 								<div>
-									<h4 class="text-sm font-semibold text-fg">
+									<h4 class="text-support font-semibold text-fg">
 										{$t('flow.bridge.convert.preview.warnings')}
 									</h4>
 									{#if snap.warnings.length === 0}
-										<p class="mt-1 text-sm text-fg-muted">
+										<p class="mt-1 text-support text-fg-muted">
 											{$t('flow.bridge.convert.preview.noWarnings')}
 										</p>
 									{:else}
 										<ul
-											class="mt-1 list-disc space-y-1 pl-5 text-sm text-warning"
+											class="mt-1 list-disc space-y-1 pl-5 text-support text-warning"
 											data-testid="flow-convert-warnings"
 										>
 											{#each snap.warnings as warning, index (index)}
@@ -674,7 +676,7 @@
 						</div>
 					{:else if snap.step === 'commit' && snap.preview}
 						<div class="mt-3 space-y-4" data-testid="flow-convert-commit">
-							<dl class="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+							<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-2">
 								<div>
 									<dt class={dtClass}>{$t('flow.bridge.convert.commit.source')}</dt>
 									<dd class={ddClass}>{snap.source.title}</dd>
@@ -697,7 +699,7 @@
 								</div>
 								<div class="md:col-span-2">
 									<dt class={dtClass}>{$t('flow.bridge.convert.preview.sourceFrontier')}</dt>
-									<dd class="break-all font-mono text-xs {ddClass}">
+									<dd class="break-all font-mono text-meta {ddClass}">
 										{snap.preview.source_frontier}
 									</dd>
 								</div>
@@ -709,7 +711,7 @@
 									role="alert"
 									data-testid="flow-convert-commit-expired"
 								>
-									<p class="text-sm text-fg">
+									<p class="text-support text-fg">
 										{$t('flow.bridge.convert.commit.expired')}
 									</p>
 									<button
@@ -721,14 +723,14 @@
 									</button>
 								</div>
 							{:else if secondsLeft !== null}
-								<p class="text-sm text-fg-muted">
+								<p class="text-support text-fg-muted">
 									{$t('flow.bridge.convert.preview.countdown', {
 										values: { time: formatCountdown(secondsLeft) }
 									})}
 								</p>
 							{/if}
 
-							<label class="flex min-h-11 items-start gap-3 text-sm text-fg">
+							<label class="flex min-h-11 items-start gap-3 text-support text-fg">
 								<input
 									type="checkbox"
 									class="mt-0.5 h-5 w-5"
@@ -748,11 +750,11 @@
 									data-kind={snap.commitFailure.kind}
 									data-reason={snap.commitFailure.reason ?? undefined}
 								>
-									<p class="text-sm text-danger">
+									<p class="text-support text-danger">
 										{$t(snap.commitFailure.messageKey)}
 									</p>
 									{#if snap.commitFailure.permissionState}
-										<ul class="list-disc space-y-1 pl-5 text-sm text-danger">
+										<ul class="list-disc space-y-1 pl-5 text-support text-danger">
 											{#each permissionExplanation(snap.commitFailure.permissionState) as key (key)}
 												<li>{$t(key)}</li>
 											{/each}

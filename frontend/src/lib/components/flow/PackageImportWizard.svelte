@@ -213,15 +213,15 @@
 	}
 
 	const buttonPrimary =
-		'min-h-11 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors';
+		'min-h-11 rounded-control bg-primary rf-filled px-4 text-support font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted motion-safe:transition-colors';
 	const buttonSecondary =
-		'min-h-11 rounded-control border border-fg bg-raised px-4 text-sm font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line';
+		'min-h-11 rounded-control border border-fg bg-raised px-4 text-support font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line';
 	const fieldClass =
-		'mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-sm';
+		'mt-1 block min-h-11 w-full rounded-control border border-input bg-field px-3 text-support';
 </script>
 
 <p
-	class="mb-4 rounded-card border border-line bg-warning-soft p-3 text-sm text-fg"
+	class="mb-4 rounded-card border border-line bg-warning-soft p-3 text-support text-fg"
 	data-testid="flow-import-snapshot-history-notice"
 >
 	{$t('flow.package.snapshotHistoryNotice')}
@@ -229,10 +229,10 @@
 
 <Card>
 	<section aria-labelledby="flow-import-heading" data-testid="flow-import">
-		<h2 id="flow-import-heading" class="text-lg font-semibold text-fg">
+		<h2 id="flow-import-heading" class="text-subhead font-semibold text-fg">
 			{$t('flow.import.heading')}
 		</h2>
-		<p class="mt-1 text-sm text-fg-muted">{$t('flow.import.description')}</p>
+		<p class="mt-1 text-support text-fg-muted">{$t('flow.import.description')}</p>
 
 		<p class="sr-only" role="status" aria-live="polite" data-testid="flow-import-live">
 			{liveKey ? $t(liveKey, { values: liveValues }) : ''}
@@ -245,7 +245,7 @@
 						<li class="flex-1">
 							<button
 								type="button"
-								class="flex min-h-11 w-full items-center gap-2 rounded-control border px-3 text-left text-sm disabled:cursor-not-allowed {index ===
+								class="flex min-h-11 w-full items-center gap-2 rounded-control border px-3 text-left text-label disabled:cursor-not-allowed {index ===
 								stepIndex
 									? 'border-fg bg-selected font-semibold text-fg'
 									: 'border-line text-fg-muted'}"
@@ -265,7 +265,7 @@
 				<h3
 					bind:this={stepHeading}
 					tabindex="-1"
-					class="text-base font-semibold text-fg"
+					class="text-body font-semibold text-fg"
 					data-testid="flow-import-step"
 				>
 					{$t('flow.import.stepOf', {
@@ -279,30 +279,30 @@
 
 				{#if snap.step === 'file'}
 					<div class="mt-3 space-y-3">
-						<label for="flow-import-file" class="block text-sm font-medium text-fg">
+						<label for="flow-import-file" class="block text-support font-medium text-fg">
 							{$t('flow.import.file.label', { values: { ext: PACKAGE_FILE_EXTENSION } })}
 						</label>
 						<input
 							id="flow-import-file"
 							type="file"
 							accept=".zip"
-							class="block min-h-11 w-full text-sm text-fg file:mr-3 file:min-h-11 file:rounded-control file:border-0 file:bg-surface file:px-4 file:text-sm file:font-medium"
+							class="block min-h-11 w-full text-label text-fg file:mr-3 file:min-h-11 file:rounded-control file:border-0 file:bg-surface file:px-4 file:font-medium"
 							onchange={onFileChange}
 						/>
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{$t('flow.import.file.hint', {
 								values: { max: formatBytes(IMPORT_ARCHIVE_BYTES_MAX) }
 							})}
 						</p>
 						{#if snap.fileName !== null && snap.fileSize !== null}
-							<p class="text-sm text-fg" data-testid="flow-import-file">
+							<p class="text-support text-fg" data-testid="flow-import-file">
 								{$t('flow.import.file.selected', {
 									values: { name: snap.fileName, size: formatBytes(snap.fileSize) }
 								})}
 							</p>
 						{/if}
 						{#if snap.fileRejection}
-							<p class="text-sm text-danger" role="alert">
+							<p class="text-support text-danger" role="alert">
 								{$t(FILE_REJECTION_KEYS[snap.fileRejection], {
 									values: {
 										max: formatBytes(IMPORT_ARCHIVE_BYTES_MAX),
@@ -314,14 +314,14 @@
 					</div>
 				{:else if snap.step === 'upload'}
 					<div class="mt-3 space-y-3">
-						<p class="text-sm text-fg">
+						<p class="text-support text-fg">
 							{$t('flow.import.file.selected', {
 								values: { name: snap.fileName ?? '', size: formatBytes(snap.fileSize ?? 0) }
 							})}
 						</p>
 						{#if snap.progress}
 							<div>
-								<label for="flow-import-progress" class="block text-sm text-fg">
+								<label for="flow-import-progress" class="block text-support text-fg">
 									{$t('flow.import.upload.progress', {
 										values: {
 											loaded: formatBytes(snap.progress.loaded),
@@ -337,16 +337,16 @@
 								></progress>
 							</div>
 						{/if}
-						<p class="text-sm text-fg" data-testid="flow-import-upload-state">
+						<p class="text-support text-fg" data-testid="flow-import-upload-state">
 							{$t(UPLOAD_STATE_KEYS[snap.uploadState])}
 						</p>
 						{#if snap.artifact}
-							<dl class="grid grid-cols-1 gap-2 text-sm">
+							<dl class="grid grid-cols-1 gap-2 text-support">
 								<div>
 									<dt class="text-fg-muted">
 										{$t('flow.import.packageSha256')}
 									</dt>
-									<dd class="break-all font-mono text-xs text-fg">
+									<dd class="break-all font-mono text-meta text-fg">
 										{snap.artifact.package_sha256}
 									</dd>
 								</div>
@@ -374,11 +374,11 @@
 				{:else if snap.step === 'options'}
 					<div class="mt-3 space-y-5">
 						<fieldset>
-							<legend class="text-sm font-medium text-fg">
+							<legend class="text-support font-medium text-fg">
 								{$t('flow.import.options.externalLegend')}
 							</legend>
 							{#each ['reject', 'detach'] as const as policy (policy)}
-								<label class="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+								<label class="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-support">
 									<input
 										type="radio"
 										name="flow-import-external"
@@ -393,11 +393,11 @@
 							{/each}
 						</fieldset>
 						<fieldset>
-							<legend class="text-sm font-medium text-fg">
+							<legend class="text-support font-medium text-fg">
 								{$t('flow.import.options.conflictLegend')}
 							</legend>
 							{#each ['reject_existing', 'reuse_import_lineage'] as const as policy (policy)}
-								<label class="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+								<label class="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-support">
 									<input
 										type="radio"
 										name="flow-import-conflict"
@@ -411,7 +411,7 @@
 								</label>
 							{/each}
 						</fieldset>
-						<label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+						<label class="flex min-h-11 cursor-pointer items-center gap-3 text-support">
 							<input
 								type="checkbox"
 								class="h-5 w-5"
@@ -426,19 +426,19 @@
 								{$t('flow.import.options.includeHistory')}
 							</span>
 						</label>
-						{#if !allowHistory}<p class="text-xs text-fg-muted">
+						{#if !allowHistory}<p class="text-meta text-fg-muted">
 								{$t('flow.personal.packageHistoryUnavailable')}
 							</p>{/if}
 						<fieldset>
-							<legend class="text-sm font-medium text-fg">
+							<legend class="text-support font-medium text-fg">
 								{$t('flow.import.options.mappingLegend')}
 							</legend>
-							<p class="mt-1 text-xs text-fg-muted">
+							<p class="mt-1 text-meta text-fg-muted">
 								{$t('flow.import.options.mappingHint')}
 							</p>
 							{#if snap.unmappedProjects.length > 0}
 								<div
-									class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-sm text-fg"
+									class="mt-3 rounded-card border border-line bg-warning-soft p-3 text-support text-fg"
 									role="alert"
 									data-testid="flow-import-unmapped"
 								>
@@ -459,22 +459,22 @@
 								>
 									<div>
 										{#if row.title !== undefined}
-											<p class="block text-xs text-fg-muted">
+											<p class="block text-meta text-fg-muted">
 												{$t('flow.import.options.sourceProject')}
 											</p>
 											<p
-												class="mt-1 flex min-h-11 flex-col justify-center text-sm text-fg"
+												class="mt-1 flex min-h-11 flex-col justify-center text-support text-fg"
 												data-testid="flow-import-mapping-source"
 											>
 												<span>{projectLabel(row.sourceProjectId, row.title)}</span>
-												<span class="break-all font-mono text-xs text-fg-muted"
+												<span class="break-all font-mono text-meta text-fg-muted"
 													>{row.sourceProjectId}</span
 												>
 											</p>
 										{:else}
 											<label
 												for={`flow-import-source-${index}`}
-												class="block text-xs text-fg-muted"
+												class="block text-meta text-fg-muted"
 											>
 												{$t('flow.import.options.sourceProject')}
 											</label>
@@ -488,7 +488,10 @@
 										{/if}
 									</div>
 									<div>
-										<label for={`flow-import-target-${index}`} class="block text-xs text-fg-muted">
+										<label
+											for={`flow-import-target-${index}`}
+											class="block text-meta text-fg-muted"
+										>
 											{$t('flow.import.options.targetProject')}
 										</label>
 										<select
@@ -518,7 +521,7 @@
 								{$t('flow.import.options.addMapping')}
 							</button>
 							{#if !snap.optionsValid}
-								<p class="mt-2 text-sm text-danger" role="alert">
+								<p class="mt-2 text-support text-danger" role="alert">
 									{$t('flow.import.options.mappingInvalid')}
 								</p>
 							{/if}
@@ -527,7 +530,7 @@
 				{:else if snap.step === 'preview'}
 					<div class="mt-3 space-y-4" data-testid="flow-import-preview">
 						{#if snap.previewState === 'running'}
-							<p class="text-sm text-fg-muted">
+							<p class="text-support text-fg-muted">
 								{$t('flow.import.preview.running')}
 							</p>
 						{/if}
@@ -537,7 +540,7 @@
 							{@const summary = preview.manifest_summary}
 							{#if snap.previewHold}
 								<div
-									class="space-y-3 rounded-card border border-line bg-warning-soft p-4 text-sm text-fg"
+									class="space-y-3 rounded-card border border-line bg-warning-soft p-4 text-support text-fg"
 									role="alert"
 									data-testid="flow-import-hold"
 									data-hold={snap.previewHold}
@@ -559,7 +562,7 @@
 							{#if summary}
 								<section
 									aria-labelledby="flow-import-manifest-heading"
-									class="rounded-card border border-line p-3 text-sm"
+									class="rounded-card border border-line p-3 text-support"
 									data-testid="flow-import-manifest"
 								>
 									<h4 id="flow-import-manifest-heading" class="font-medium text-fg">
@@ -610,7 +613,7 @@
 													{$t('flow.package.sourceProvenance')}
 												</dt>
 												<dd
-													class="break-all font-mono text-xs text-fg"
+													class="break-all font-mono text-meta text-fg"
 													data-testid="flow-import-source-provenance"
 												>
 													{#if summary.source.scope_id}<span class="block"
@@ -644,13 +647,13 @@
 									</dl>
 								</section>
 							{/if}
-							<dl class="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+							<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-2">
 								<div class="md:col-span-2">
 									<dt class="text-fg-muted">
 										{$t('flow.import.packageSha256')}
 									</dt>
 									<dd
-										class="break-all font-mono text-xs text-fg"
+										class="break-all font-mono text-meta text-fg"
 										data-testid="flow-import-preview-sha"
 									>
 										{preview.package_sha256}
@@ -660,20 +663,20 @@
 									<dt class="text-fg-muted">
 										{$t('flow.import.mappingHash')}
 									</dt>
-									<dd class="break-all font-mono text-xs text-fg">
+									<dd class="break-all font-mono text-meta text-fg">
 										{preview.mapping_hash}
 									</dd>
 								</div>
 								<div class="md:col-span-2">
 									<details>
-										<summary class="cursor-pointer text-xs text-fg-muted">
+										<summary class="cursor-pointer text-meta text-fg-muted">
 											{$t('flow.panel.technicalDetails')}
 										</summary>
 										<dl class="mt-2">
 											<dt class="text-fg-muted">
 												{$t('flow.import.preview.packageId')}
 											</dt>
-											<dd class="break-all font-mono text-xs text-fg">
+											<dd class="break-all font-mono text-meta text-fg">
 												{preview.package_id}
 											</dd>
 										</dl>
@@ -722,14 +725,17 @@
 											{#if preview.conflicts.length === 0}
 												{$t('flow.import.preview.none')}
 											{:else}
-												<ul class="break-all font-mono text-xs">
+												<ul class="break-all font-mono text-meta">
 													{#each preview.conflicts as conflict (conflict)}<li>{conflict}</li>{/each}
 												</ul>
 											{/if}
 										{:else}
 											<ul class="space-y-1">
 												{#each conflicts.lineage as conflict (conflict.source_object_id)}
-													<li class="break-all text-xs" data-testid="flow-import-conflict-lineage">
+													<li
+														class="break-all text-meta"
+														data-testid="flow-import-conflict-lineage"
+													>
 														{$t('flow.import.preview.conflict.lineage', {
 															values: {
 																source: conflict.source_object_id,
@@ -739,7 +745,10 @@
 													</li>
 												{/each}
 												{#each conflicts.unmapped as conflict (conflict.source_project_id)}
-													<li class="break-all text-xs" data-testid="flow-import-conflict-unmapped">
+													<li
+														class="break-all text-meta"
+														data-testid="flow-import-conflict-unmapped"
+													>
 														{$t('flow.import.preview.conflict.unmapped', {
 															values: {
 																project: projectLabel(conflict.source_project_id, conflict.title)
@@ -782,13 +791,13 @@
 					{@const preview = snap.preview}
 					<div class="mt-3 space-y-4">
 						<div>
-							<label for="flow-import-confirm-hash" class="block text-sm font-medium text-fg">
+							<label for="flow-import-confirm-hash" class="block text-support font-medium text-fg">
 								{$t('flow.import.packageSha256')}
 							</label>
 							<div class="mt-1 flex flex-col gap-2 sm:flex-row">
 								<input
 									id="flow-import-confirm-hash"
-									class="{fieldClass} font-mono text-xs"
+									class="{fieldClass} font-mono text-meta"
 									readonly
 									value={preview.package_sha256}
 									data-testid="flow-import-confirm-hash"
@@ -802,7 +811,7 @@
 								</button>
 							</div>
 						</div>
-						<p class="text-sm text-fg">
+						<p class="text-support text-fg">
 							{$t('flow.import.confirm.summary', {
 								values: {
 									objects: String(countEntries(preview.mapping.object_map)),
@@ -810,7 +819,7 @@
 								}
 							})}
 						</p>
-						<label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+						<label class="flex min-h-11 cursor-pointer items-center gap-3 text-support">
 							<input
 								type="checkbox"
 								class="h-5 w-5"
@@ -821,11 +830,11 @@
 							<span class="text-fg">{$t('flow.import.confirm.acknowledge')}</span>
 						</label>
 						{#if snap.expired}
-							<p class="text-sm text-warning" role="alert">
+							<p class="text-support text-warning" role="alert">
 								{$t('flow.import.confirm.expired')}
 							</p>
 						{:else}
-							<p class="text-xs text-fg-muted">
+							<p class="text-meta text-fg-muted">
 								{$t('flow.import.confirm.expiresIn', {
 									values: { time: formatCountdown(secondsLeft ?? 0) }
 								})}
@@ -841,7 +850,7 @@
 
 				{#if snap.blockingFailure}
 					<div
-						class="mt-4 rounded-card border border-line bg-danger-soft p-4 text-sm text-danger"
+						class="mt-4 rounded-card border border-line bg-danger-soft p-4 text-support text-danger"
 						role="alert"
 						data-testid="flow-import-blocking"
 					>
@@ -852,7 +861,7 @@
 					</div>
 				{:else if snap.failure}
 					<div
-						class="mt-4 rounded-card border border-line bg-danger-soft p-4 text-sm text-danger"
+						class="mt-4 rounded-card border border-line bg-danger-soft p-4 text-support text-danger"
 						role="alert"
 						data-testid="flow-import-error"
 					>

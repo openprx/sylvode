@@ -4,6 +4,9 @@
 //   dark      `dark:` variants
 //   hex       literal hex colours
 //   rounded   rounded-sm, rounded-md, rounded-lg, rounded-xl (any variant prefix)
+//   font-size hard-coded sizes: Tailwind's default scale (text-xs ... text-9xl), arbitrary text-[12px],
+//             and literal `font-size: 12px` (use the type-scale tokens: text-caption, meta, support, label,
+//             body, subhead, title, page, metric)
 //   confirm   native window.confirm calls
 //   toast     toast.<method>( calls
 //
@@ -32,6 +35,11 @@ export const RULES = {
 	dark: /(?<![\w-])dark:(?=[^\s'"`,;)\]}])/g,
 	hex: /(?<![\w&#/.:-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g,
 	rounded: /(?<![\w-])rounded-(?:sm|md|lg|xl)(?![\w-])/g,
+	'font-size': [
+		/(?<![\w-])(?:[\w[\]&>*.=-]+:)*text-(?:xs|sm|base|lg|xl|[2-9]xl)(?![\w-])/g,
+		/(?<![\w-])(?:[\w[\]&>*.=-]+:)*text-\[\d*\.?\d+(?:px|rem|em|pt)\](?![\w-])/g,
+		/(?<![\w-])font-size\s*:\s*\d*\.?\d+(?:px|rem|em|pt)(?![\w-])/g
+	],
 	confirm: /(?<![\w.$])(?:window\.)?confirm\s*\(/g,
 	toast: /(?<![\w.$])toast\.[a-zA-Z]+\s*\(/g
 };
@@ -40,12 +48,17 @@ const EXTENSIONS = new Set(['.svelte', '.ts', '.js', '.css', '.html']);
 // The token file is the source of the colours, not a use of them.
 const SKIP_FILES = new Set(['tokens.css']);
 
+/** One pattern or a list of patterns; every match counts once. */
+function countMatches(text, pattern) {
+	return [].concat(pattern).reduce((sum, re) => sum + (text.match(re) ?? []).length, 0);
+}
+
 /** `confirm` is counted in Svelte files only: in TypeScript it also names methods and comments. */
 export function countSource(text, file = '.svelte', keys = ALL_KEYS) {
 	const counts = {};
 	for (const key of keys) {
 		counts[key] =
-			key === 'confirm' && !file.endsWith('.svelte') ? 0 : (text.match(RULES[key]) ?? []).length;
+			key === 'confirm' && !file.endsWith('.svelte') ? 0 : countMatches(text, RULES[key]);
 	}
 	counts.total = keys.reduce((sum, key) => sum + counts[key], 0);
 	return counts;
