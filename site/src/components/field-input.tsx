@@ -1,11 +1,10 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
+import { fieldDescription } from "../lib/fields/messages";
 import { inputKind } from "../lib/fields/types";
+import { useSite } from "../lib/site/store";
 import type { SiteField } from "../lib/site/types";
-import { cn } from "./ui/cn";
-
-const control =
-  "w-full bg-input text-text text-body border border-input-border rounded-input px-3 h-9 placeholder:text-secondary focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-45";
+import { Checkbox, Input, NativeSelect, Textarea } from "./ui";
 
 export interface FieldInputProps {
   field: SiteField;
@@ -13,7 +12,7 @@ export interface FieldInputProps {
   onChange: (value: unknown) => void;
   error?: string | undefined;
   disabled?: boolean;
-  /** Form wide id prefix so labels stay unique when several forms are on one page. */
+  /** Form wide id prefix so ids stay unique when several forms are on one page. */
   idPrefix?: string;
 }
 
@@ -37,150 +36,159 @@ function fromLocalInput(text: string): string {
   return Number.isNaN(date.getTime()) ? text : date.toISOString();
 }
 
-/** Public editor of one field; blocked types render nothing (C2 outlets `Reject`). */
+const AUTOCOMPLETE: Record<string, string> = { email: "email", phone: "tel" };
+
+type InputMode = "text" | "email" | "tel" | "numeric" | "decimal";
+
+/**
+ * Public editor of one field, built on the kit controls: label with a required marker, the
+ * field's help text and rule limits as a description, the error tied to the control
+ * (`aria-invalid`, `aria-describedby`). Blocked types render nothing (C2 outlets `Reject`).
+ */
 export function FieldInput(props: FieldInputProps): JSX.Element {
+  const site = useSite();
   const kind = () => inputKind(props.field.type);
   const id = () => `${props.idPrefix ?? "f"}-${props.field.key}`;
-  const invalid = () => (props.error ? "true" : undefined);
   const options = () => props.field.options ?? [];
+  const description = () => fieldDescription(site.t, site.locale, props.field) || undefined;
+  const required = () => props.field.required === true;
+  const decimal = () => props.field.type === "number" || props.field.type === "amount";
+  const inputType = () => {
+    switch (kind()) {
+      case "number":
+        return "number";
+      case "date":
+        return "date";
+      case "datetime":
+        return "datetime-local";
+      default:
+        return props.field.type === "email"
+          ? "email"
+          : props.field.type === "phone"
+            ? "tel"
+            : "text";
+    }
+  };
+  const inputMode = (): InputMode | undefined => {
+    if (kind() === "number") return decimal() ? "decimal" : "numeric";
+    if (props.field.type === "email") return "email";
+    if (props.field.type === "phone") return "tel";
+    return undefined;
+  };
+  const text = () =>
+    inputType() === "datetime-local" ? toLocalInput(props.value) : asString(props.value);
+  const write = (raw: string) => {
+    if (kind() === "number") {
+      if (raw === "") return props.onChange(undefined);
+      const n = Number(raw);
+      return props.onChange(Number.isFinite(n) ? n : raw);
+    }
+    props.onChange(kind() === "datetime" ? fromLocalInput(raw) : raw);
+  };
   return (
     <Show when={kind()}>
-      <div
-        class="flex flex-col gap-1"
-        data-field={props.field.key}
-        data-field-type={props.field.type}
-      >
+      <div data-field={props.field.key} data-field-type={props.field.type}>
         <Show
-          when={kind() === "boolean"}
-          fallback={
-            <label for={id()} class="text-secondary font-medium">
-              {props.field.label}
-              {props.field.required ? " *" : ""}
-            </label>
+          when={
+            kind() === "text" || kind() === "number" || kind() === "date" || kind() === "datetime"
           }
         >
-          <span class="sr-only">{props.field.label}</span>
-        </Show>
-        <Show when={kind() === "text"}>
-          <input
-            id={id()}
-            class={control}
-            type={
-              props.field.type === "email" ? "email" : props.field.type === "phone" ? "tel" : "text"
-            }
-            value={asString(props.value)}
+          <Input
+            label={props.field.label}
+            type={inputType()}
+            required={required()}
             disabled={props.disabled}
-            aria-invalid={invalid()}
-            onInput={(event) => props.onChange(event.currentTarget.value)}
+            description={description()}
+            errorMessage={props.error}
+            value={text()}
+            autocomplete={AUTOCOMPLETE[props.field.type]}
+            inputmode={inputMode()}
+            step={kind() === "number" ? (decimal() ? "any" : "1") : undefined}
+            onChange={write}
           />
         </Show>
         <Show when={kind() === "textarea"}>
-          <textarea
-            id={id()}
-            class={cn(control, "min-h-24 py-2 h-auto resize-y")}
+          <Textarea
+            label={props.field.label}
+            required={required()}
+            disabled={props.disabled}
+            description={description()}
+            errorMessage={props.error}
             value={asString(props.value)}
-            disabled={props.disabled}
-            aria-invalid={invalid()}
-            onInput={(event) => props.onChange(event.currentTarget.value)}
-          />
-        </Show>
-        <Show when={kind() === "number"}>
-          <input
-            id={id()}
-            class={control}
-            type="number"
-            step={props.field.type === "number" || props.field.type === "amount" ? "any" : "1"}
-            value={asString(props.value)}
-            disabled={props.disabled}
-            aria-invalid={invalid()}
-            onInput={(event) => {
-              const raw = event.currentTarget.value;
-              if (raw === "") return props.onChange(undefined);
-              const n = Number(raw);
-              props.onChange(Number.isFinite(n) ? n : raw);
-            }}
-          />
-        </Show>
-        <Show when={kind() === "date"}>
-          <input
-            id={id()}
-            class={control}
-            type="date"
-            value={asString(props.value)}
-            disabled={props.disabled}
-            aria-invalid={invalid()}
-            onInput={(event) => props.onChange(event.currentTarget.value)}
-          />
-        </Show>
-        <Show when={kind() === "datetime"}>
-          <input
-            id={id()}
-            class={control}
-            type="datetime-local"
-            value={toLocalInput(props.value)}
-            disabled={props.disabled}
-            aria-invalid={invalid()}
-            onInput={(event) => props.onChange(fromLocalInput(event.currentTarget.value))}
+            onChange={write}
           />
         </Show>
         <Show when={kind() === "single_select"}>
-          <select
+          <NativeSelect
             id={id()}
-            class={control}
-            value={asString(props.value)}
+            label={props.field.label}
+            required={required()}
             disabled={props.disabled}
-            aria-invalid={invalid()}
-            onChange={(event) => props.onChange(event.currentTarget.value)}
-          >
-            <option value="" />
-            <For each={options()}>{(option) => <option value={option}>{option}</option>}</For>
-          </select>
+            description={description()}
+            errorMessage={props.error}
+            emptyLabel={site.t("form.noneOption")}
+            value={asString(props.value)}
+            options={options().map((option) => ({ value: option, label: option }))}
+            onChange={(value) => props.onChange(value)}
+          />
         </Show>
         <Show when={kind() === "multi_select"}>
           <fieldset
             id={id()}
-            class="flex flex-wrap gap-3 border-0 p-0 m-0"
-            aria-label={props.field.label}
+            class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+            aria-describedby={
+              [description() ? `${id()}-description` : "", props.error ? `${id()}-error` : ""]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
           >
-            <For each={options()}>
-              {(option) => (
-                <label class="inline-flex items-center gap-2 text-body">
-                  <input
-                    type="checkbox"
-                    checked={Array.isArray(props.value) && props.value.includes(option)}
+            <legend class="mb-1 p-0 text-secondary font-medium">
+              {props.field.label}
+              <Show when={required()}>
+                <span aria-hidden="true"> *</span>
+              </Show>
+            </legend>
+            <div class="flex flex-wrap gap-x-4 gap-y-2">
+              <For each={options()}>
+                {(option) => (
+                  <Checkbox
+                    label={option}
                     disabled={props.disabled}
-                    onChange={(event) => {
+                    checked={Array.isArray(props.value) && props.value.includes(option)}
+                    onChange={(checked: boolean) => {
                       const current = Array.isArray(props.value) ? (props.value as string[]) : [];
                       props.onChange(
-                        event.currentTarget.checked
-                          ? [...current, option]
+                        checked
+                          ? [...current.filter((item) => item !== option), option]
                           : current.filter((item) => item !== option),
                       );
                     }}
                   />
-                  {option}
-                </label>
-              )}
-            </For>
+                )}
+              </For>
+            </div>
+            <Show when={description()}>
+              <p id={`${id()}-description`} class="m-0 text-meta text-secondary">
+                {description()}
+              </p>
+            </Show>
+            <Show when={props.error}>
+              <p id={`${id()}-error`} class="m-0 text-meta text-danger">
+                {props.error}
+              </p>
+            </Show>
           </fieldset>
         </Show>
         <Show when={kind() === "boolean"}>
-          <label class="inline-flex items-center gap-2 text-body">
-            <input
-              id={id()}
-              type="checkbox"
-              checked={props.value === true}
-              disabled={props.disabled}
-              onChange={(event) => props.onChange(event.currentTarget.checked)}
-            />
-            {props.field.label}
-            {props.field.required ? " *" : ""}
-          </label>
-        </Show>
-        <Show when={props.error}>
-          <p class="text-meta text-danger m-0" role="alert">
-            {props.error}
-          </p>
+          <Checkbox
+            label={props.field.label}
+            required={required()}
+            disabled={props.disabled}
+            description={description()}
+            errorMessage={props.error}
+            checked={props.value === true}
+            onChange={(checked: boolean) => props.onChange(checked)}
+          />
         </Show>
       </div>
     </Show>

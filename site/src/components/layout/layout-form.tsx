@@ -1,12 +1,18 @@
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { withBase } from "../../lib/base";
+import { createCountdown } from "../../lib/countdown";
+import { waitSeconds } from "../../lib/errors";
+import { issueMessage, verdictMessage } from "../../lib/fields/messages";
 import { isEditableType } from "../../lib/fields/types";
 import { isEmptyValue, validateField } from "../../lib/fields/validate";
 import { resolveText, resolveValue } from "../../lib/layout/refs";
 import { issueField } from "../../lib/site/client";
 import { useSite } from "../../lib/site/store";
 import type { SiteField } from "../../lib/site/types";
+import { ErrorNotice } from "../error-notice";
 import { FieldInput } from "../field-input";
+import { FieldValue } from "../field-value";
 import { Button } from "../ui";
 import { useRuntime } from "./context";
 
@@ -14,7 +20,27 @@ interface FormFieldDef extends SiteField {
   read_only?: boolean;
 }
 
+interface Sent {
+  rows: { key: string; label: string; type: string; value: unknown }[];
+}
+
 let formCounter = 0;
+
+/** Moves focus to the first invalid control of a form (after the error state has rendered). */
+export function focusFirstInvalid(form: HTMLFormElement | undefined, keys: string[]): void {
+  if (!form) return;
+  requestAnimationFrame(() => {
+    for (const key of keys) {
+      const control = form.querySelector<HTMLElement>(
+        `[data-field="${CSS.escape(key)}"] :is(input, select, textarea)`,
+      );
+      if (control) {
+        control.focus();
+        return;
+      }
+    }
+  });
+}
 
 /** The `form` node: a `form` data source as editors, one `submit` action (contract section 1.4). */
 export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Element {
@@ -64,80 +90,211 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
 
   const [edits, setEdits] = createSignal<Record<string, unknown>>({});
   const [hints, setHints] = createSignal<Record<string, string>>({});
+  const [checked, setChecked] = createSignal(false);
+  const [sent, setSent] = createSignal<Sent | null>(null);
+  const countdown = createCountdown();
+  let form: HTMLFormElement | undefined;
+  let resultHeading: HTMLHeadingElement | undefined;
   const currentValue = (key: string) => (key in edits() ? edits()[key] : stored()[key]);
 
   const state = () => runtime.actions()[submitName()];
   const unavailable = () => runtime.unavailable(submitName());
   const busy = () => state()?.status === "running";
+  const reasonId = `${idPrefix}-reason`;
   const issues = createMemo(() => {
     const map: Record<string, string> = {};
     const general: string[] = [];
     for (const issue of state()?.issues ?? []) {
       const key = issueField(issue);
-      const text = issue.message ?? issue.code;
+      const text = issueMessage(site.t, site.locale, issue);
       if (key && fields().some((field) => field.key === key)) map[key] = text;
       else general.push(text);
     }
     return { map, general };
   });
+  const hasFieldErrors = () =>
+    fields().some((field) => Boolean(hints()[field.key] ?? issues().map[field.key]));
+  const anyRequired = () => fields().some((field) => field.required);
+  const canViewMine = () =>
+    mode() === "create" &&
+    (site.manifest()?.bindings ?? []).some(
+      (binding) => binding.key === bindingKey() && binding.visitor.read_fields.length > 0,
+    );
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
+    setChecked(true);
     const nextHints: Record<string, string> = {};
     for (const field of fields()) {
       const verdict = validateField(field, currentValue(field.key));
-      if (verdict)
-        nextHints[field.key] = verdict === "required" ? site.t("form.required") : verdict;
+      if (verdict) nextHints[field.key] = verdictMessage(site.t, site.locale, verdict);
     }
     setHints(() => nextHints);
-    if (Object.keys(nextHints).length > 0) return;
+    const invalid = fields()
+      .map((field) => field.key)
+      .filter((key) => nextHints[key]);
+    if (invalid.length > 0) return focusFirstInvalid(form, invalid);
     const values: Record<string, unknown> = {};
     for (const field of fields()) {
       const value = currentValue(field.key);
       if (mode() === "update" ? field.key in edits() : !isEmptyValue(value))
         values[field.key] = value;
     }
-    if (await runtime.run(submitName(), values)) setEdits(() => ({}));
+    const snapshot: Sent = {
+      rows: fields()
+        .filter((field) => !isEmptyValue(values[field.key]))
+        .map((field) => ({
+          key: field.key,
+          label: field.label,
+          type: field.type,
+          value: values[field.key],
+        })),
+    };
+    const ok = await runtime.run(submitName(), values);
+    if (ok) {
+      setEdits(() => ({}));
+      setChecked(false);
+      if (mode() === "create") {
+        setSent(() => snapshot);
+        requestAnimationFrame(() => resultHeading?.focus());
+      }
+      return;
+    }
+    const outcome = runtime.outcome(submitName());
+    const wait = waitSeconds(
+      outcome?.error ? { code: outcome.error, retryAfter: outcome.retryAfter } : undefined,
+    );
+    if (wait > 0) countdown.start(wait);
+    const serverInvalid = (outcome?.issues ?? [])
+      .map(issueField)
+      .filter((key): key is string => Boolean(key));
+    if (serverInvalid.length > 0) focusFirstInvalid(form, serverInvalid);
   };
 
   const failure = () => {
     const current = state();
-    if (current?.status !== "error") return "";
-    if (current.error === "conflict") return site.t("form.conflict");
-    if (current.error === "http_429" || current.error === "rate_limited")
-      return site.t("form.rateLimited");
-    if (current.error === "validation_failed" && issues().general.length === 0) return "";
-    return issues().general.join(" ") || site.t("form.failed", { code: current.error ?? "error" });
+    if (current?.status !== "error") return null;
+    // Field issues are shown at their fields (and in `general` when none can be named).
+    if (current.error === "validation_failed" && (current.issues?.length ?? 0) > 0) return null;
+    return { code: current.error ?? "request_failed", retryAfter: current.retryAfter };
   };
+  const waiting = () => countdown.left() > 0;
+
+  const buttonLabel = () =>
+    props.props.submit_label
+      ? resolveText(props.props.submit_label, runtime.scope(), runtime.locale)
+      : site.t("layout.submit");
 
   return (
-    <form class="flex min-w-0 flex-col gap-3" data-layout-node="form" onSubmit={submit} novalidate>
-      <For each={fields()}>
-        {(field) => (
-          <FieldInput
-            field={field}
-            idPrefix={idPrefix}
-            value={currentValue(field.key)}
-            error={hints()[field.key] ?? issues().map[field.key]}
-            onChange={(value) => {
-              setEdits((current) => ({ ...current, [field.key]: value }));
-              setHints((current) => ({ ...current, [field.key]: "" }));
-            }}
-          />
+    <>
+      <Show when={sent()}>
+        {(result) => (
+          <section
+            class="flex min-w-0 flex-col gap-3 rounded-card border border-success bg-success-bg p-4"
+            role="status"
+            data-layout-node="form-result"
+          >
+            <h2
+              class="m-0 text-subheading font-semibold text-text outline-none"
+              tabindex="-1"
+              ref={(element) => {
+                resultHeading = element;
+              }}
+            >
+              {site.t("form.sentTitle")}
+            </h2>
+            <p class="m-0 text-small text-secondary">{site.t("form.sentBody")}</p>
+            <dl class="m-0 flex min-w-0 flex-col gap-2">
+              <For each={result().rows}>
+                {(row) => (
+                  <div class="flex min-w-0 flex-col" data-result-field={row.key}>
+                    <dt class="text-meta text-secondary">{row.label}</dt>
+                    <dd class="m-0 min-w-0 break-words text-small text-text">
+                      <FieldValue type={row.type} value={row.value} locale={site.locale} />
+                    </dd>
+                  </div>
+                )}
+              </For>
+            </dl>
+            <div class="flex flex-wrap items-center gap-3">
+              <Show when={canViewMine()}>
+                <a
+                  class="text-primary underline underline-offset-2"
+                  href={withBase(`/mine/${bindingKey()}`)}
+                >
+                  {site.t("form.viewMine")}
+                </a>
+              </Show>
+              <Button variant="secondary" onClick={() => setSent(() => null)}>
+                {site.t("form.sendAnother")}
+              </Button>
+            </div>
+          </section>
         )}
-      </For>
-      <Show when={failure()}>
-        <p class="text-meta text-danger m-0" role="alert">
-          {failure()}
-        </p>
       </Show>
-      <div title={unavailable() ?? undefined}>
-        <Button type="submit" disabled={unavailable() !== null || busy()}>
-          {props.props.submit_label
-            ? resolveText(props.props.submit_label, runtime.scope(), runtime.locale)
-            : site.t("layout.submit")}
-        </Button>
-      </div>
-    </form>
+      <Show when={!sent()}>
+        <form
+          class="flex min-w-0 flex-col gap-3"
+          data-layout-node="form"
+          onSubmit={submit}
+          novalidate
+          ref={(element) => {
+            form = element;
+          }}
+        >
+          <Show when={anyRequired()}>
+            <p class="m-0 text-meta text-secondary">{site.t("form.requiredNote")}</p>
+          </Show>
+          <For each={fields()}>
+            {(field) => (
+              <FieldInput
+                field={field}
+                idPrefix={idPrefix}
+                value={currentValue(field.key)}
+                error={hints()[field.key] ?? issues().map[field.key]}
+                onChange={(value) => {
+                  setEdits((current) => ({ ...current, [field.key]: value }));
+                  setHints((current) => ({ ...current, [field.key]: "" }));
+                }}
+              />
+            )}
+          </For>
+          <Show when={(checked() || state()?.status === "error") && hasFieldErrors()}>
+            <p class="m-0 text-small text-danger" role="alert" data-form-summary>
+              {site.t("form.fixFields")}
+            </p>
+          </Show>
+          <Show when={issues().general.length > 0 && state()?.status === "error"}>
+            <p class="m-0 text-small text-danger" role="alert">
+              {issues().general.join(" ")}
+            </p>
+          </Show>
+          <Show when={failure()}>
+            {(current) => (
+              <ErrorNotice
+                failure={current()}
+                liveSeconds={current().retryAfter !== undefined ? countdown.left() : undefined}
+              />
+            )}
+          </Show>
+          <div class="flex flex-col items-start gap-1">
+            <Button
+              type="submit"
+              disabled={unavailable() !== null || waiting()}
+              busy={busy()}
+              busyLabel={site.t("form.sending")}
+              aria-describedby={unavailable() !== null ? reasonId : undefined}
+            >
+              {buttonLabel()}
+            </Button>
+            <Show when={unavailable() !== null}>
+              <p id={reasonId} class="m-0 text-meta text-secondary">
+                {site.t("layout.notAvailable")}
+              </p>
+            </Show>
+          </div>
+        </form>
+      </Show>
+    </>
   );
 }

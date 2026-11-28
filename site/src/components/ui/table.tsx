@@ -19,12 +19,26 @@ export function TBody(props: { children?: JSX.Element }): JSX.Element {
   return <tbody>{props.children}</tbody>;
 }
 
-export function TR(props: { children?: JSX.Element }): JSX.Element {
-  return <tr class="border-b border-line last:border-b-0 hover:bg-hover">{props.children}</tr>;
+export function TR(props: { onClick?: () => void; children?: JSX.Element }): JSX.Element {
+  return (
+    <tr
+      class={cn(
+        "border-b border-line last:border-b-0 hover:bg-hover",
+        props.onClick ? "cursor-pointer" : "",
+      )}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </tr>
+  );
 }
 
 export function TH(props: { class?: string; children?: JSX.Element }): JSX.Element {
-  return <th class={cn("px-4 h-10 font-medium", props.class)}>{props.children}</th>;
+  return (
+    <th scope="col" class={cn("px-4 h-10 font-medium", props.class)}>
+      {props.children}
+    </th>
+  );
 }
 
 export function TD(props: { class?: string; children?: JSX.Element }): JSX.Element {

@@ -5,6 +5,7 @@ import type { ListStatus } from "../components/list-state";
 import { PageTitle } from "../components/page-title";
 import { RecordTable } from "../components/record-table";
 import { Button } from "../components/ui";
+import { failureMessage, failureOf } from "../lib/errors";
 import { ManifestGate, useSite } from "../lib/site/store";
 import type { Manifest, Paginated, SiteField, SiteRecord } from "../lib/site/types";
 
@@ -17,6 +18,7 @@ function Mine(props: { binding: string; manifest: Manifest }): JSX.Element {
   const [result, setResult] = createSignal<Paginated<SiteRecord> | null>(null);
   const [page, setPage] = createSignal(1);
   const [status, setStatus] = createSignal<ListStatus>("loading");
+  const [message, setMessage] = createSignal("");
 
   const loadFields = async () => {
     if (fields().length > 0) return;
@@ -47,7 +49,8 @@ function Mine(props: { binding: string; manifest: Manifest }): JSX.Element {
       setResult(() => data);
       setPage(next);
       setStatus("ready");
-    } catch {
+    } catch (error) {
+      setMessage(failureMessage(site.t, failureOf(error)));
       setStatus("failed");
     }
   };
@@ -78,6 +81,7 @@ function Mine(props: { binding: string; manifest: Manifest }): JSX.Element {
           locale={site.locale}
           empty={site.t("mine.empty")}
           status={status()}
+          failedMessage={message()}
           onRetry={retry}
         />
         <Show when={pages() > 1}>

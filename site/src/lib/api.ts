@@ -25,8 +25,10 @@ export class ApiError extends Error {
   /** Typed refusal code of the envelope (`validation_failed`, `operator_required`, ...). */
   readonly errorCode: string | undefined;
   readonly details: unknown;
+  /** Seconds the server asks the client to wait (`Retry-After` of a 429/503), when it sent one. */
+  readonly retryAfter: number | undefined;
 
-  constructor(status: number, body: unknown) {
+  constructor(status: number, body: unknown, retryAfter?: number) {
     const envelope = isEnvelope(body) ? body : undefined;
     super(envelope?.message || `request failed with status ${status}`);
     this.name = "ApiError";
@@ -34,7 +36,21 @@ export class ApiError extends Error {
     this.body = body;
     this.errorCode = envelope?.error_code;
     this.details = envelope?.details;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** `Retry-After` is delay-seconds or an HTTP date; returns whole seconds (at least 1) or undefined. */
+export function parseRetryAfter(
+  header: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  const text = header?.trim();
+  if (!text) return undefined;
+  if (/^\d+$/.test(text)) return Math.max(Number(text), 1);
+  const at = Date.parse(text);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(Math.ceil((at - now) / 1000), 1);
 }
 
 function isEnvelope(value: unknown): value is Partial<Envelope<unknown>> {
@@ -82,7 +98,13 @@ export async function request<T>(
   } catch {
     parsed = undefined;
   }
-  if (!response.ok) throw new ApiError(response.status, parsed);
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      parsed,
+      parseRetryAfter(response.headers.get("retry-after")),
+    );
+  }
   if (isEnvelope(parsed) && "data" in parsed) return parsed.data as T;
   return parsed as T;
 }

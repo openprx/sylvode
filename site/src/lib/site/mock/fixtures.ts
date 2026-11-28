@@ -46,6 +46,7 @@ const FIELDS: SiteField[] = [
     label: "Title",
     type: "text",
     required: true,
+    description: "A few words that say what is wrong.",
     rules_client: [{ rule: "max_length", value: 80 }],
   },
   { key: "description", label: "Description", type: "textarea" },
@@ -112,7 +113,10 @@ const HOME: LayoutSpec = {
       page_size: 10,
     },
   },
-  actions: { go_new: { kind: "navigate", to: { route: "/requests/new" } } },
+  actions: {
+    go_new: { kind: "navigate", to: { route: "/requests/new" } },
+    export_all: { kind: "invoke", operation: "export" },
+  },
   root: {
     type: "stack",
     props: { gap: "md" },
@@ -134,6 +138,11 @@ const HOME: LayoutSpec = {
         on_click: "go_new",
       },
       {
+        type: "button",
+        props: { label: { en: "Export", zh: "导出" }, variant: "secondary" },
+        on_click: "export_all",
+      },
+      {
         type: "card",
         props: { title: { en: "My requests", zh: "我的请求" } },
         children: [
@@ -147,6 +156,7 @@ const HOME: LayoutSpec = {
                 { field: "created_at", format: "datetime" },
               ],
               empty: { en: "Nothing yet", zh: "暂无" },
+              row_click: "go_new",
             },
           },
         ],

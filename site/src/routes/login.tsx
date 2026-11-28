@@ -1,13 +1,12 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
+import { ErrorNotice } from "../components/error-notice";
 import { PageTitle } from "../components/page-title";
-import { Button, Card } from "../components/ui";
-import { ApiError } from "../lib/api";
+import { Button, Card, Input } from "../components/ui";
 import { useAppNavigate } from "../lib/base";
+import { createCountdown } from "../lib/countdown";
+import { type Failure, failureOf, waitSeconds } from "../lib/errors";
 import { useSite } from "../lib/site/store";
-
-const field =
-  "w-full bg-input text-text text-body border border-input-border rounded-input px-3 h-9 focus-visible:outline-2 focus-visible:outline-focus";
 
 /** Operator sign in (`POST /auth/operator/login`); the cookie `sv_site_op` is set by the server. */
 export default function Login(): JSX.Element {
@@ -15,13 +14,14 @@ export default function Login(): JSX.Element {
   const navigate = useAppNavigate();
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
-  const [error, setError] = createSignal("");
+  const [error, setError] = createSignal<Failure | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const countdown = createCountdown();
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setBusy(true);
-    setError("");
+    setError(() => null);
     try {
       await site.client.login(email(), password());
       setPassword("");
@@ -29,14 +29,19 @@ export default function Login(): JSX.Element {
       const first = site.manifest()?.bindings.find((binding) => binding.operator);
       navigate(first ? `/operator/${first.key}` : "/");
     } catch (failure) {
-      setError(
-        failure instanceof ApiError && failure.status === 429
-          ? site.t("login.rate")
-          : site.t("login.failed"),
-      );
+      const next = failureOf(failure);
+      setError(() => next);
+      const wait = waitSeconds(next);
+      if (wait > 0) countdown.start(wait);
     } finally {
       setBusy(false);
     }
+  };
+
+  /** A wrong email or password is the visitor's to fix; every other failure uses the shared sentences. */
+  const badCredentials = () => {
+    const failure = error();
+    return failure !== null && (failure.code === "login_failed" || failure.code === "http_401");
   };
 
   return (
@@ -45,36 +50,48 @@ export default function Login(): JSX.Element {
       <h1 class="text-page font-semibold m-0">{site.t("login.title")}</h1>
       <Card>
         <form class="flex flex-col gap-3" onSubmit={submit}>
-          <label class="flex flex-col gap-1">
-            <span class="text-secondary font-medium">{site.t("login.email")}</span>
-            <input
-              class={field}
-              type="email"
-              name="email"
-              autocomplete="username"
-              required
-              value={email()}
-              onInput={(event) => setEmail(event.currentTarget.value)}
-            />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-secondary font-medium">{site.t("login.password")}</span>
-            <input
-              class={field}
-              type="password"
-              name="password"
-              autocomplete="current-password"
-              required
-              value={password()}
-              onInput={(event) => setPassword(event.currentTarget.value)}
-            />
-          </label>
+          <Input
+            label={site.t("login.email")}
+            type="email"
+            name="email"
+            autocomplete="username"
+            inputmode="email"
+            required
+            value={email()}
+            onChange={(value: string) => setEmail(value)}
+          />
+          <Input
+            label={site.t("login.password")}
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            required
+            value={password()}
+            onChange={(value: string) => setPassword(value)}
+          />
           <Show when={error()}>
-            <p class="text-meta text-danger m-0" role="alert">
-              {error()}
-            </p>
+            {(failure) => (
+              <Show
+                when={badCredentials()}
+                fallback={
+                  <ErrorNotice
+                    failure={failure()}
+                    liveSeconds={failure().retryAfter !== undefined ? countdown.left() : undefined}
+                  />
+                }
+              >
+                <p class="text-small text-danger m-0" role="alert">
+                  {site.t("login.badCredentials")}
+                </p>
+              </Show>
+            )}
           </Show>
-          <Button type="submit" disabled={busy()}>
+          <Button
+            type="submit"
+            disabled={countdown.left() > 0}
+            busy={busy()}
+            busyLabel={site.t("login.signingIn")}
+          >
             {site.t("login.submit")}
           </Button>
         </form>

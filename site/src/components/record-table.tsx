@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
 import { isBlockedType } from "../lib/fields/types";
+import { useSite } from "../lib/site/store";
 import type { SiteField, SiteRecord } from "../lib/site/types";
 import { FieldValue } from "./field-value";
 import { ListFailed, ListSkeleton, type ListStatus } from "./list-state";
@@ -19,11 +20,23 @@ export interface RecordTableProps {
   /** Click on a header sorts by that field (`field`, then `-field`); omitted for a plain list. */
   sort?: string | undefined;
   onSort?: (field: string) => void;
+  /** One action per row: a single "Edit" button in the last column; a click on the row does the same. */
   onRowClick?: (record: SiteRecord) => void;
+}
+
+/** What names a record to assistive technology: its title, else the first non-empty shown value. */
+function recordName(row: SiteRecord, fields: SiteField[]): string {
+  if (row.title) return row.title;
+  for (const field of fields) {
+    const value = row.values[field.key];
+    if (typeof value === "string" && value) return value;
+  }
+  return row.id;
 }
 
 /** A plain list of binding records; blocked field types are never shown. */
 export function RecordTable(props: RecordTableProps): JSX.Element {
+  const site = useSite();
   const shown = () => props.fields.filter((field) => !isBlockedType(field.type));
   return (
     <Switch>
@@ -65,41 +78,41 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                   </TH>
                 )}
               </For>
+              <Show when={props.onRowClick}>
+                <TH>
+                  <span class="sr-only">{site.t("op.actions")}</span>
+                </TH>
+              </Show>
             </tr>
           </THead>
           <TBody>
             <For each={props.rows}>
               {(row) => (
-                <TR>
+                <TR onClick={props.onRowClick ? () => props.onRowClick?.(row) : undefined}>
                   <For each={shown()}>
                     {(field) => (
                       <TD>
-                        <Show
-                          when={props.onRowClick}
-                          fallback={
-                            <FieldValue
-                              type={field.type}
-                              value={row.values[field.key]}
-                              locale={props.locale}
-                            />
-                          }
-                        >
-                          <button
-                            type="button"
-                            class="bg-transparent border-0 p-0 text-left text-text cursor-pointer"
-                            data-record-id={row.id}
-                            onClick={() => props.onRowClick?.(row)}
-                          >
-                            <FieldValue
-                              type={field.type}
-                              value={row.values[field.key]}
-                              locale={props.locale}
-                            />
-                          </button>
-                        </Show>
+                        <FieldValue
+                          type={field.type}
+                          value={row.values[field.key]}
+                          locale={props.locale}
+                        />
                       </TD>
                     )}
                   </For>
+                  <Show when={props.onRowClick}>
+                    <TD class="text-right">
+                      {/* The only tab stop of the row; its click bubbles to the row handler. */}
+                      <button
+                        type="button"
+                        class="cursor-pointer rounded-button border border-line-strong bg-transparent px-3 py-1 text-text hover:bg-hover"
+                        data-record-id={row.id}
+                        aria-label={site.t("op.editRecord", { name: recordName(row, shown()) })}
+                      >
+                        {site.t("op.edit")}
+                      </button>
+                    </TD>
+                  </Show>
                 </TR>
               )}
             </For>

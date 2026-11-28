@@ -1,5 +1,5 @@
 import { type Accessor, createSignal } from "solid-js";
-import { ApiError } from "../api";
+import { failureCode, failureOf } from "../errors";
 import type { SiteClient } from "../site/client";
 import { fieldIssues } from "../site/client";
 import type { FieldIssue, Manifest, SiteField, SiteRecord } from "../site/types";
@@ -13,6 +13,8 @@ export interface ActionState {
   output?: unknown;
   /** Typed code of the refusal (`validation_failed`, `conflict`, `request_failed`, ...). */
   error?: string;
+  /** Seconds the server asked the client to wait (`Retry-After` of a rate limit). */
+  retryAfter?: number | undefined;
   issues?: FieldIssue[];
 }
 
@@ -72,15 +74,6 @@ function matchesFilter(record: SiteRecord, filter: FilterSpec, value: unknown): 
     default:
       return true;
   }
-}
-
-function errorCode(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.errorCode) return error.errorCode;
-    if (error.status === 409 || error.status === 412) return "conflict";
-    return `http_${error.status}`;
-  }
-  return "request_failed";
 }
 
 /**
@@ -241,6 +234,7 @@ export class LayoutRuntime {
             required: Boolean(field.required),
             read_only: false,
             ...(field.options?.length ? { options: field.options } : {}),
+            ...(field.description ? { description: field.description } : {}),
             ...(field.rules_client ? { rules_client: field.rules_client } : {}),
           }));
         return { ok: true, value: { form_id: key, fields } };
@@ -259,7 +253,7 @@ export class LayoutRuntime {
         try {
           return [name, await this.#loadSource(source, base)] as const;
         } catch (error) {
-          return [name, { ok: false, code: errorCode(error) } as const] as const;
+          return [name, { ok: false, code: failureCode(error) } as const] as const;
         }
       }),
     );
@@ -291,6 +285,21 @@ export class LayoutRuntime {
     return null;
   }
 
+  #failed(error: unknown): ActionState {
+    const failure = failureOf(error);
+    return {
+      status: "error",
+      error: failure.code,
+      retryAfter: failure.retryAfter,
+      issues: fieldIssues(error),
+    };
+  }
+
+  /** The latest state of an action, readable right after `run` settled (the signal lags a tick). */
+  outcome(name: string): ActionState | undefined {
+    return this.#actionsNow[name];
+  }
+
   #set(name: string, state: ActionState): void {
     this.#actionsNow = { ...this.#actionsNow, [name]: state };
     this.#setActions(this.#actionsNow);
@@ -320,11 +329,7 @@ export class LayoutRuntime {
       }
       return outcome.status === "ok";
     } catch (error) {
-      this.#set(name, {
-        status: "error",
-        error: errorCode(error),
-        issues: fieldIssues(error),
-      });
+      this.#set(name, this.#failed(error));
       return false;
     }
   }
@@ -369,11 +374,11 @@ export class LayoutRuntime {
         this.#env.notify("saved", "success");
         return { status: "ok", output: result };
       }
+      // A create is answered inline by the form (what was sent), not by a toast.
       const result = await this.#env.client.submit(key, body);
-      this.#env.notify("submitted", "success");
       return { status: "ok", output: result };
     } catch (error) {
-      return { status: "error", error: errorCode(error), issues: fieldIssues(error) };
+      return this.#failed(error);
     }
   }
 }

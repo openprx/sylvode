@@ -21,6 +21,8 @@ import { Button } from "../ui";
 import { useRuntime } from "./context";
 import { LayoutForm } from "./layout-form";
 
+let buttonCounter = 0;
+
 const GAP: Record<string, string> = {
   none: "gap-0",
   xs: "gap-1",
@@ -200,6 +202,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
     column.label
       ? text(column.label)
       : (sourceLabels().find((item) => item.key === column.field)?.label ?? humanize(column.field));
+  const buttonId = `lb${++buttonCounter}`;
   const unavailable = () => runtime.unavailable(node.on_click);
   const running = () =>
     node.on_click ? runtime.actions()[node.on_click]?.status === "running" : false;
@@ -417,9 +420,24 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                           onClick={() => rowClick && void runtime.run(rowClick)}
                         >
                           <For each={columns()}>
-                            {(column) => (
+                            {(column, columnIndex) => (
                               <td class="px-2 py-1 text-text">
-                                {formatValue(cell(row, column.field), column.format, loc)}
+                                <Show
+                                  when={rowClick && columnIndex() === 0}
+                                  fallback={formatValue(
+                                    cell(row, column.field),
+                                    column.format,
+                                    loc,
+                                  )}
+                                >
+                                  {/* Keyboard entry to the row: the click bubbles to the row handler. */}
+                                  <button
+                                    type="button"
+                                    class="cursor-pointer border-0 bg-transparent p-0 text-left text-primary underline underline-offset-2"
+                                  >
+                                    {formatValue(cell(row, column.field), column.format, loc)}
+                                  </button>
+                                </Show>
                               </td>
                             )}
                           </For>
@@ -464,18 +482,25 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           <LayoutForm props={cfg} />
         </Match>
         <Match when={node.type === "button"}>
-          <span title={unavailable() ?? undefined} data-layout-node="button">
+          <span class="inline-flex flex-col items-start gap-1" data-layout-node="button">
             <Button
               variant={
                 typeof cfg.variant === "string" && BUTTON_VARIANT.has(cfg.variant)
                   ? (cfg.variant as "primary" | "secondary" | "danger" | "ghost")
                   : "secondary"
               }
-              disabled={unavailable() !== null || running()}
+              disabled={unavailable() !== null}
+              busy={running()}
+              aria-describedby={unavailable() !== null ? `${buttonId}-reason` : undefined}
               onClick={() => node.on_click && void runtime.run(node.on_click)}
             >
               {text(cfg.label)}
             </Button>
+            <Show when={unavailable() !== null}>
+              <span id={`${buttonId}-reason`} class="text-meta text-secondary">
+                {site.t("layout.notAvailable")}
+              </span>
+            </Show>
           </span>
         </Match>
       </Switch>

@@ -1,7 +1,7 @@
 import { Select as KSelect } from "@kobalte/core/select";
 import type { JSX } from "@solidjs/web";
 import { Check, ChevronDown } from "lucide";
-import { Show } from "solid-js";
+import { createUniqueId, For, Show } from "solid-js";
 import { cn } from "./cn";
 import { Icon } from "./icon";
 
@@ -56,5 +56,77 @@ export function Select(props: SelectProps): JSX.Element {
         </KSelect.Content>
       </KSelect.Portal>
     </KSelect>
+  );
+}
+
+export interface NativeSelectProps {
+  options: SelectOption[];
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  /** Text of the empty choice; omitted for a required choice without one. */
+  emptyLabel?: string;
+  description?: string | undefined;
+  errorMessage?: string | undefined;
+  required?: boolean | undefined;
+  disabled?: boolean | undefined;
+  /** Stable id; a unique one is generated when omitted. */
+  id?: string;
+  class?: string;
+  /** Narrow trigger (a list filter) instead of the full-width field. */
+  inline?: boolean;
+}
+
+/**
+ * The browser's own select in the kit's field frame (label, help line, error line, invalid
+ * border). The platform picker is the right control on phones and keeps the keyboard model.
+ */
+export function NativeSelect(props: NativeSelectProps): JSX.Element {
+  const generated = createUniqueId();
+  const id = () => props.id ?? `select-${generated}`;
+  const describedBy = () =>
+    [props.description ? `${id()}-description` : "", props.errorMessage ? `${id()}-error` : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  return (
+    <div class={cn("flex flex-col gap-1", props.class)}>
+      <label for={id()} class="text-secondary font-medium">
+        {props.label}
+        <Show when={props.required}>
+          <span aria-hidden="true"> *</span>
+        </Show>
+      </label>
+      <select
+        id={id()}
+        class={cn(
+          "bg-input text-text text-body border border-input-border rounded-input px-3 h-9 focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-45",
+          props.inline ? "" : "w-full",
+          props.errorMessage ? "border-danger" : "",
+        )}
+        value={props.value}
+        disabled={props.disabled}
+        aria-required={props.required ? "true" : undefined}
+        aria-invalid={props.errorMessage ? "true" : undefined}
+        aria-describedby={describedBy()}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      >
+        <Show when={props.emptyLabel !== undefined}>
+          <option value="">{props.emptyLabel}</option>
+        </Show>
+        <For each={props.options}>
+          {(option) => <option value={option.value}>{option.label}</option>}
+        </For>
+      </select>
+      <Show when={props.description}>
+        <p id={`${id()}-description`} class="m-0 text-meta text-secondary">
+          {props.description}
+        </p>
+      </Show>
+      <Show when={props.errorMessage}>
+        <p id={`${id()}-error`} class="m-0 text-meta text-danger">
+          {props.errorMessage}
+        </p>
+      </Show>
+    </div>
   );
 }
