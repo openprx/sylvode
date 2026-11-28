@@ -43,7 +43,7 @@
 //!
 //! # Anti-proof knobs
 //!
-//! `OPENPR_FLOW_CACHE_EVIDENCE_MUTANT` deliberately breaks one measurement at a time so a reviewer
+//! `SYLVODE_FLOW_CACHE_EVIDENCE_MUTANT` deliberately breaks one measurement at a time so a reviewer
 //! can confirm each assertion is load-bearing rather than decorative. See [`Mutant`].
 //!
 //! # Honest failure
@@ -103,10 +103,10 @@ use api::flow::projection;
 // Environment
 // ---------------------------------------------------------------------------------------------
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
-const EVIDENCE_OUT_ENV: &str = "OPENPR_FLOW_CACHE_EVIDENCE_OUT";
-const PG_CONTAINER_ENV: &str = "OPENPR_FLOW_PG_LOG_CONTAINER";
-const MUTANT_ENV: &str = "OPENPR_FLOW_CACHE_EVIDENCE_MUTANT";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
+const EVIDENCE_OUT_ENV: &str = "SYLVODE_FLOW_CACHE_EVIDENCE_OUT";
+const PG_CONTAINER_ENV: &str = "SYLVODE_FLOW_PG_LOG_CONTAINER";
+const MUTANT_ENV: &str = "SYLVODE_FLOW_CACHE_EVIDENCE_MUTANT";
 const DEFAULT_PG_CONTAINER: &str = "flow-load-pg";
 
 /// The cache module this harness makes claims about; re-read at runtime for the static half of the

@@ -1,7 +1,7 @@
 //! Project export and import through the real router: the document exported from one project is
 //! imported into another, and the answers, refusals and permissions are checked. Uses the fixture
 //! of `item_api_tests` (`alice` owns the workspace, `bob` is a member, `carol` is outside it)
-//! against a scratch `PostgreSQL` (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! against a scratch `PostgreSQL` (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(
     clippy::indexing_slicing,
     clippy::too_many_lines,

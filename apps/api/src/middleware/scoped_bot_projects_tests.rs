@@ -4,7 +4,7 @@
 //! `project-access` endpoints and `auth/me` for a bot token, through the real handlers and the real
 //! bot authentication.
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #![cfg(test)]
 #![allow(
     clippy::expect_used,

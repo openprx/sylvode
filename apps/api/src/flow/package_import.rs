@@ -2191,7 +2191,7 @@ mod tests {
             return;
         }
         let Some(scratch) = scratch("flow_package_import_roundtrip").await else {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             return;
         };
         let state = state_for(scratch.db.clone());
@@ -2392,7 +2392,7 @@ mod tests {
             return;
         }
         let Some(scratch) = scratch("flow_package_import_rollback").await else {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             return;
         };
         let state = state_for(scratch.db.clone());
@@ -2491,7 +2491,7 @@ mod tests {
             return;
         }
         let Some(scratch) = scratch("flow_package_import_limit").await else {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             return;
         };
         let state = state_for(scratch.db.clone());
@@ -2532,7 +2532,7 @@ mod tests {
             return;
         }
         let Some(scratch) = scratch("flow_package_import_platform").await else {
-            eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+            eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
             return;
         };
         let state = state_for(scratch.db.clone());

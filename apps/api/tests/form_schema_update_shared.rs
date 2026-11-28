@@ -1,5 +1,5 @@
 //! The shared form schema write used by draft apply: version bump, history row, event, and
-//! refusal of an invalid schema or a stale expected version. Needs `OPENPR_TEST_DATABASE_URL`.
+//! refusal of an invalid schema or a stale expected version. Needs `SYLVODE_TEST_DATABASE_URL`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use api::forms::{
     native_create::{NativeFormCreateRequest, create_form_in_transaction},
@@ -32,7 +32,7 @@ async fn count(db: &DatabaseConnection, sql: &str, form: Uuid) -> i64 {
 #[allow(clippy::print_stderr, reason = "report the skip without a tracing subscriber")]
 async fn schema_update_bumps_version_records_history_and_refuses_bad_writes() {
     let Some(scratch) = fixture::scratch(&format!("formupd_{}", Uuid::new_v4().simple())).await else {
-        eprintln!("NOT EXECUTED: OPENPR_TEST_DATABASE_URL is not set");
+        eprintln!("NOT EXECUTED: SYLVODE_TEST_DATABASE_URL is not set");
         return;
     };
     let db = &scratch.db;

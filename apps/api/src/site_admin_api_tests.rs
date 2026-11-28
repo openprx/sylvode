@@ -1,7 +1,7 @@
 //! Console site rules through the real router: slug rename while a draft, `published_at`, delete only
 //! when not published, and the `url` fields. Uses the fixture of `item_api_tests` (`alice` owns the
 //! workspace, `bob` is a member) against a scratch `PostgreSQL` (skipped without
-//! `OPENPR_TEST_DATABASE_URL`).
+//! `SYLVODE_TEST_DATABASE_URL`).
 #![allow(clippy::indexing_slicing, clippy::too_many_lines, clippy::doc_markdown)]
 
 use super::item_api_tests::{Answer, Api};

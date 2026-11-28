@@ -658,7 +658,7 @@ mod tests {
     }
 }
 
-// ---- Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`) ----
+// ---- Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`) ----
 //
 // Gate 7 (`minimal_snapshot_advancement_bounds_tail`) and gate 8 (`snapshot_tail_restart_recovery`)
 // evidence, plus one concurrency-safety test paving toward gate 9. Mirrors the scratch-database
@@ -695,7 +695,7 @@ mod database_tests {
     use crate::flow::collab::write::{self, AcceptOutcome, UpdateRequest};
     use crate::flow::command::{CreateObjectInput, create_object};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
     /// One request-level retry for each bounded internal rebase attempt. This keeps the race test
     /// tolerant of the protocol's explicitly retryable lock outcome without retrying forever.
     const RACING_WRITE_CONTENTION_RETRIES: u32 = super::super::limits::MAX_REBASE_ATTEMPTS;

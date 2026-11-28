@@ -1,5 +1,5 @@
 //! `target_permission` against a scratch `PostgreSQL`: workspace owners and admins hold every form
-//! permission unless a policy row names their role (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! permission unless a policy row names their role (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![cfg(test)]
 #![allow(clippy::indexing_slicing, clippy::print_stderr)]
 
@@ -9,7 +9,7 @@ use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statemen
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
 struct Fixture {
     db: DatabaseConnection,

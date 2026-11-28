@@ -103,7 +103,7 @@ mod tests {
 
     use super::{TickReport, run_tick_with_thresholds};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

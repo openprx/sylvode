@@ -217,7 +217,7 @@ mod tests {
 /// filters, that an unattributed proposal stays administrator only, and that the total agrees
 /// with the page.
 ///
-/// Set `OPENPR_TEST_DATABASE_URL` to a maintenance connection string, for example
+/// Set `SYLVODE_TEST_DATABASE_URL` to a maintenance connection string, for example
 /// `postgres://user:pw@127.0.0.1:5432/postgres`. Without it these tests report that they were
 /// skipped instead of pretending to pass.
 #[cfg(test)]
@@ -241,7 +241,7 @@ mod decision_scope_database_tests {
     use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
     use uuid::Uuid;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     /// A throwaway database that drops itself when the test is done.
     struct Scratch {

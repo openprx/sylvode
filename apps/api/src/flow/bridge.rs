@@ -39,7 +39,7 @@ pub const BRIDGE_ACTIONS: [&str; 6] = [
 
 #[cfg(test)]
 fn bridge_test_mutation(name: &str) -> bool {
-    std::env::var("OPENPR_FLOW_TEST_BRIDGE_MUTATION").is_ok_and(|value| value == name)
+    std::env::var("SYLVODE_FLOW_TEST_BRIDGE_MUTATION").is_ok_and(|value| value == name)
 }
 
 #[cfg(not(test))]
@@ -1247,7 +1247,7 @@ fn conversion_fault(preview_id: Uuid, point: &str) -> bool {
         4 => matches!(point, "before_target_create" | "record_failure"),
         _ => false,
     };
-    selected_point || std::env::var("OPENPR_FLOW_TEST_CONVERSION_FAULT").is_ok_and(|value| value == point)
+    selected_point || std::env::var("SYLVODE_FLOW_TEST_CONVERSION_FAULT").is_ok_and(|value| value == point)
 }
 
 /// Fault points armed per preview, so tests running in parallel never see each other's faults.

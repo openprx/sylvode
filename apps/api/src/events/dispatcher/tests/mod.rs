@@ -1,4 +1,4 @@
-//! Real-database tests of the dispatcher (opt-in via `OPENPR_TEST_DATABASE_URL`): own throwaway
+//! Real-database tests of the dispatcher (opt-in via `SYLVODE_TEST_DATABASE_URL`): own throwaway
 //! database per run, migrated from `migrations/*.sql` on disk, dropped on the way out.
 //! Colocated with the private functions of the dispatcher so tests can call `expand_one`, `send_one`
 //! and `build_delivery_body` directly rather than only through the public `run_tick` surface.
@@ -35,10 +35,10 @@ use crate::events::dispatcher::{
 use crate::events::{BusinessEventInput, insert_business_event};
 use crate::flow::collab::limits::SUBSCRIBERS_PER_WORKSPACE_MAX;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
 fn frozen_delivery_fixture(name: &str) -> Value {
-    let root = std::env::var_os("OPENPR_TEST_FLOW_EVENT_FIXTURE_DIR").map_or_else(
+    let root = std::env::var_os("SYLVODE_TEST_FLOW_EVENT_FIXTURE_DIR").map_or_else(
         || {
             std::path::PathBuf::from(concat!(
                 env!("CARGO_MANIFEST_DIR"),

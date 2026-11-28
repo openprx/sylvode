@@ -372,7 +372,7 @@ mod database_tests {
     use super::{rebuild_projection, rebuild_search};
     use crate::error::ApiErrorKind;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

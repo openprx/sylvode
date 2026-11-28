@@ -566,7 +566,8 @@ fn build_navigator_update(
     // Test builds can disable the production delete-generation branch so the tombstone gate proves
     // it observes broken product behaviour rather than perturbing the test's own arithmetic.
     #[cfg(test)]
-    let suppress_navigator_deletes = std::env::var_os("OPENPR_FLOW_TEST_MUTATION_SUPPRESS_NAVIGATOR_DELETES").is_some();
+    let suppress_navigator_deletes =
+        std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_SUPPRESS_NAVIGATOR_DELETES").is_some();
     #[cfg(not(test))]
     let suppress_navigator_deletes = false;
     if batch.remove && !suppress_navigator_deletes {
@@ -1066,7 +1067,7 @@ async fn run_locked_phase(
     )
     .await?;
     #[cfg(test)]
-    let skip_locked_reauthorization = std::env::var_os("OPENPR_FLOW_TEST_MUTATION_SKIP_MOVE_REAUTH").is_some();
+    let skip_locked_reauthorization = std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_SKIP_MOVE_REAUTH").is_some();
     #[cfg(not(test))]
     let skip_locked_reauthorization = false;
     if !skip_locked_reauthorization && caller_before < authz::PermissionLevel::FullAccess {
@@ -2316,7 +2317,7 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`)
+// Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`)
 // ---------------------------------------------------------------------------------------------
 //
 // Everything asserted below is a rule that only exists once rows can be written and two callers
@@ -2354,7 +2355,7 @@ mod database_tests {
     use crate::flow::grants::{Caller, GrantRequest, SetGrantsInput, set_grants};
     use crate::flow::model::AcceptedChange;
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
     /// One request-level retry for each bounded internal rebase attempt. The race test accepts
     /// only the protocol's explicit, safe contention result and never retries indefinitely.
     const RACING_MOVE_CONTENTION_RETRIES: u32 = super::MAX_REBASE_ATTEMPTS;
@@ -5616,11 +5617,11 @@ mod database_tests {
             queried_document_count,
             "every database-authoritative navigator document must be decoded and measured"
         );
-        if let Some(path) = std::env::var_os("OPENPR_FLOW_NAVIGATOR_TOMBSTONE_EVIDENCE_OUT") {
+        if let Some(path) = std::env::var_os("SYLVODE_FLOW_NAVIGATOR_TOMBSTONE_EVIDENCE_OUT") {
             let source_head =
-                std::env::var("OPENPR_FLOW_SOURCE_HEAD").expect("evidence output requires OPENPR_FLOW_SOURCE_HEAD");
-            let generated_at = std::env::var("OPENPR_FLOW_EVIDENCE_GENERATED_AT")
-                .expect("evidence output requires OPENPR_FLOW_EVIDENCE_GENERATED_AT");
+                std::env::var("SYLVODE_FLOW_SOURCE_HEAD").expect("evidence output requires SYLVODE_FLOW_SOURCE_HEAD");
+            let generated_at = std::env::var("SYLVODE_FLOW_EVIDENCE_GENERATED_AT")
+                .expect("evidence output requires SYLVODE_FLOW_EVIDENCE_GENERATED_AT");
             let evidence = json!({
                 "schema_version": "sylvode.flow.navigator-tombstone-evidence.v1",
                 "source_head": source_head,

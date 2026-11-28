@@ -1,7 +1,7 @@
 //! Workflow state positions through the real router: an insert or a move into a taken position
 //! shifts the others, an out-of-range position appends and a negative one is a 400, never a 500.
 //! Uses the fixture of `item_api_tests` against a scratch `PostgreSQL` (skipped without
-//! `OPENPR_TEST_DATABASE_URL`).
+//! `SYLVODE_TEST_DATABASE_URL`).
 #![allow(clippy::indexing_slicing)]
 
 use crate::item_api_tests::{Answer, Api};

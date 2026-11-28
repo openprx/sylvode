@@ -4,7 +4,7 @@
 //! ordinary bot is unchanged.
 //!
 //! Rows are seeded directly (no Flow write path), so these tests do not need the isolated apply
-//! worker. Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+//! worker. Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #![cfg(test)]
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::too_many_lines)]
 

@@ -1,7 +1,7 @@
 //! Work item answers and update semantics through the real router.
 //!
 //! Every test drives `build_router` with user tokens against a scratch PostgreSQL database that has
-//! every migration applied (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! every migration applied (skipped without `SYLVODE_TEST_DATABASE_URL`).
 //!
 //! The cast: `alice` owns workspace `ws`, `bob` is a member of it, and `carol` belongs to another
 //! workspace only. `ws` has project `QLB`.
@@ -67,7 +67,7 @@ pub async fn exec(db: &DatabaseConnection, sql: &str, values: Vec<sea_orm::Value
 impl Api {
     pub(super) async fn new(label: &str) -> Option<Self> {
         let Some(scratch) = scratch(label).await else {
-            eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+            eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
             return None;
         };
         let db = scratch.connection().clone();

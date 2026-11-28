@@ -1161,7 +1161,7 @@ async fn replay(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`)
+// Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`)
 // ---------------------------------------------------------------------------------------------
 //
 // Same scratch-database convention as `super::command`'s and `super::collab::authz`'s database
@@ -1282,7 +1282,7 @@ mod database_tests {
     use crate::flow::event_origin::{CommandOrigin, EventSource, EventSurface};
     use crate::middleware::bot_auth::{BotAuthContext, bot_role_from_permissions};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

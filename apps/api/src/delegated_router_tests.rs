@@ -190,7 +190,7 @@ struct World {
 impl World {
     async fn new(label: &str) -> Option<Self> {
         let Some(scratch) = scratch(label).await else {
-            eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+            eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
             return None;
         };
         let db = scratch.connection().clone();

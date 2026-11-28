@@ -184,7 +184,7 @@ const fn source_surface_for_serialization(surface: EventSurface) -> EventSurface
 #[cfg(test)]
 #[allow(clippy::print_stderr)]
 fn source_surface_for_serialization(surface: EventSurface) -> EventSurface {
-    if std::env::var_os("OPENPR_FLOW_TEST_MUTATION_EVENT_SOURCE_FORCE_REST").is_some() {
+    if std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_EVENT_SOURCE_FORCE_REST").is_some() {
         eprintln!("WP28_MUTATION_EVENT_SOURCE_FORCE_REST_ACTIVE");
         EventSurface::Rest
     } else {

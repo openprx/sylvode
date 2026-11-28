@@ -165,15 +165,15 @@ fn write_build_info() -> anyhow::Result<()> {
 }
 
 fn embedded_build_info() -> BuildInfo {
-    let commit = env!("OPENPR_EMBEDDED_GIT_COMMIT");
-    let dirty = env!("OPENPR_EMBEDDED_GIT_DIRTY");
-    let committer_date = env!("OPENPR_EMBEDDED_GIT_COMMITTER_DATE");
+    let commit = env!("SYLVODE_EMBEDDED_GIT_COMMIT");
+    let dirty = env!("SYLVODE_EMBEDDED_GIT_DIRTY");
+    let committer_date = env!("SYLVODE_EMBEDDED_GIT_COMMITTER_DATE");
     BuildInfo {
         schema_version: "openpr.build-info.v1",
         git_commit: (commit != "unknown").then_some(commit),
         git_dirty: embedded_git_dirty(dirty),
         git_committer_date: (committer_date != "unknown").then_some(committer_date),
-        source: env!("OPENPR_EMBEDDED_PROVENANCE_SOURCE"),
+        source: env!("SYLVODE_EMBEDDED_PROVENANCE_SOURCE"),
     }
 }
 
@@ -251,7 +251,7 @@ mod build_info_tests {
     #[test]
     fn embedded_build_info_preserves_dirty_true() {
         assert_eq!(embedded_git_dirty("true"), Some(true));
-        if std::env::var_os("OPENPR_PROVENANCE_VERIFY_GIT_DIRTY").is_some() {
+        if std::env::var_os("SYLVODE_PROVENANCE_VERIFY_GIT_DIRTY").is_some() {
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let status = Command::new("git")
                 .arg("-C")
@@ -378,7 +378,7 @@ mod router;
 /// workspace is not readable, and reading a proposal whose voting window has expired no longer
 /// settles it. Settlement belongs to the worker tick, which is driven explicitly.
 ///
-/// Uses the same `OPENPR_TEST_DATABASE_URL` as the migration tests.
+/// Uses the same `SYLVODE_TEST_DATABASE_URL` as the migration tests.
 #[cfg(test)]
 // Test modules index fixtures directly, print skip reasons, and mirror wire shapes;
 // panicking there is the assertion rather than a defect.
@@ -397,7 +397,7 @@ mod proposal_scope_database_tests;
 /// `routes::flow_surface::seal` is the one place that switches this on, and [`build_router`]
 /// applies it to [`flow_surface_routes`] only. The first test needs no database: it drives every
 /// registered route and checks, on the responses, which ones are behind the boundary. The second
-/// injects real `PostgreSQL` failures (same `OPENPR_TEST_DATABASE_URL` as the migration tests).
+/// injects real `PostgreSQL` failures (same `SYLVODE_TEST_DATABASE_URL` as the migration tests).
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,

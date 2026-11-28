@@ -1,6 +1,6 @@
 //! Instance-administrator user creation (agent types, no `agent_config`) and the first-run
 //! `setup-status` answer, through the real router against a scratch `PostgreSQL` (skipped without
-//! `OPENPR_TEST_DATABASE_URL`).
+//! `SYLVODE_TEST_DATABASE_URL`).
 #![allow(
     clippy::indexing_slicing,
     clippy::too_many_lines,
@@ -141,7 +141,7 @@ async fn agent_config_is_an_unknown_field() {
 #[tokio::test]
 async fn setup_status_is_true_only_until_the_first_registration() {
     let Some(scratch) = crate::migrate::db_tests::scratch("setup_status").await else {
-        eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+        eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
         return;
     };
     let db = scratch.connection().clone();

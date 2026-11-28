@@ -22,8 +22,8 @@ struct Scratch {
 }
 impl Scratch {
     async fn new() -> Self {
-        let url = std::env::var("OPENPR_TEST_DATABASE_URL")
-            .expect("set disposable OPENPR_TEST_DATABASE_URL; no implicit database use");
+        let url = std::env::var("SYLVODE_TEST_DATABASE_URL")
+            .expect("set disposable SYLVODE_TEST_DATABASE_URL; no implicit database use");
         let admin = Database::connect(&url).await.unwrap();
         let name = format!("sv_flow_backend_gate_{}", Uuid::new_v4().simple());
         admin

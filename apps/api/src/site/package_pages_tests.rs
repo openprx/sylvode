@@ -1,6 +1,6 @@
 //! Package pages against `PostgreSQL`: which `site_pages` rows the site store shows (admin list and
 //! public routes both read `list_pages`) and which layout a page is served with. Every test starts
-//! its own scratch database (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! its own scratch database (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, FromQueryResult};

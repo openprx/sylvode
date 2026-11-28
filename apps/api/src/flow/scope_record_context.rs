@@ -534,7 +534,7 @@ mod tests {
     async fn fixture(secret: bool) -> Fixture {
         let scratch = tenant_fixture::scratch(&format!("record_ctx_{}", Uuid::new_v4().simple()))
             .await
-            .expect("explicit disposable OPENPR_TEST_DATABASE_URL required");
+            .expect("explicit disposable SYLVODE_TEST_DATABASE_URL required");
         let db = &scratch.db;
         db.execute_unprepared(
             "UPDATE flow_runtime_capabilities SET personal_provisioning=true,personal_writes=true WHERE singleton",

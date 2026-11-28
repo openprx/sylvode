@@ -1199,7 +1199,7 @@ mod tests {
 
     #[test]
     fn locked_package_fixture_rebuilds_to_the_frozen_archive_hash() {
-        let path = std::env::var_os("OPENPR_TEST_FLOW_PACKAGE_FIXTURE_DIR").map_or_else(
+        let path = std::env::var_os("SYLVODE_TEST_FLOW_PACKAGE_FIXTURE_DIR").map_or_else(
             || {
                 std::path::PathBuf::from(concat!(
                     env!("CARGO_MANIFEST_DIR"),

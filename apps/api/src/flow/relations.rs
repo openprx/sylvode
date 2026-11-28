@@ -643,7 +643,7 @@ fn cursor_key(secret: &str) -> Result<LessSafeKey, ApiError> {
 #[allow(clippy::print_stderr)]
 pub(crate) fn encode_cursor(secret: &str, created_at: Timestamp, id: Uuid) -> Result<String, ApiError> {
     #[cfg(test)]
-    if std::env::var_os("OPENPR_FLOW_TEST_MUTATION_RELATION_CURSOR_PLAINTEXT").is_some() {
+    if std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_RELATION_CURSOR_PLAINTEXT").is_some() {
         eprintln!("WP28_MUTATION_RELATION_CURSOR_PLAINTEXT_ACTIVE");
         return Ok(BASE64_URL.encode(format!("{}|{id}", created_at.to_rfc3339())));
     }
@@ -772,7 +772,7 @@ mod database_tests {
     use crate::flow::command::{CreateObjectInput, ExecuteCommandInput, create_object, execute_command};
     use crate::flow::event_origin::{CommandOrigin, EventSurface};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

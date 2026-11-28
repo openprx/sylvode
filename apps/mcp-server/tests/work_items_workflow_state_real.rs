@@ -34,7 +34,7 @@ use support::{ConfigFile, McpSettings, write_config};
 use tokio::process::Command;
 use uuid::Uuid;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 const TOKEN: &str = "opr_work_items_workflow_state_cli";
 
 type TestResult = Result<(), Box<dyn Error>>;

@@ -2317,7 +2317,7 @@ mod tests {
     }
 
     /// The caps `reconcile_10k_blocks_under_production_statement_caps` runs under: the production
-    /// ones when the machine is qualified for timing assertions (`OPENPR_FLOW_QUIET_PG_QUALIFIED=1`),
+    /// ones when the machine is qualified for timing assertions (`SYLVODE_FLOW_QUIET_PG_QUALIFIED=1`),
     /// otherwise a 1 s statement and 800 ms lock timeout so CI load cannot fail the structural checks.
     async fn begin_for_timing_mode(db: &DatabaseConnection) -> DatabaseTransaction {
         if quiet_qualified() {
@@ -2335,7 +2335,7 @@ mod tests {
     const STAGING_BUDGET: Duration = crate::flow::collab::write::LOCKED_PHASE_STAGING_BUDGET;
 
     fn quiet_qualified() -> bool {
-        std::env::var("OPENPR_FLOW_QUIET_PG_QUALIFIED").is_ok_and(|value| value == "1")
+        std::env::var("SYLVODE_FLOW_QUIET_PG_QUALIFIED").is_ok_and(|value| value == "1")
     }
 
     /// One capped transaction of a completion-style registration: at least one chunk group, the

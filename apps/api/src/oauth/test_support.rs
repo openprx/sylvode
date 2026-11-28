@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::tokens::{TokenKind, mint};
 use crate::routes::context::tenant_fixture::exec;
 
-pub const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+pub const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
 /// The migration under test is found by this suffix, so the tests do not name its number.
 const OAUTH_MIGRATION_SUFFIX: &str = "_oauth_authorization_server.sql";

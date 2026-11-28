@@ -496,15 +496,15 @@ fn hex_sha256(data: &[u8]) -> String {
 
 /// Environment variable naming the configuration file the S3 acceptance tests read.
 ///
-/// Test scaffolding in the same spirit as `OPENPR_TEST_DATABASE_URL`, and compiled only into the
+/// Test scaffolding in the same spirit as `SYLVODE_TEST_DATABASE_URL`, and compiled only into the
 /// test binary: those tests need a reachable S3 compatible service, which no committed
 /// configuration file can describe. The service itself reads nothing from the environment.
 #[cfg(test)]
-pub const TEST_CONFIG_PATH_ENV: &str = "OPENPR_TEST_CONFIG";
+pub const TEST_CONFIG_PATH_ENV: &str = "SYLVODE_TEST_CONFIG";
 
 /// Set to `1` to have the S3 acceptance tests create their bucket before using it.
 #[cfg(test)]
-pub const TEST_S3_CREATE_BUCKET_ENV: &str = "OPENPR_TEST_S3_CREATE_BUCKET";
+pub const TEST_S3_CREATE_BUCKET_ENV: &str = "SYLVODE_TEST_S3_CREATE_BUCKET";
 
 /// The object storage described by the configuration file [`TEST_CONFIG_PATH_ENV`] names.
 #[cfg(test)]
@@ -622,9 +622,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a reachable S3-compatible service such as MinIO and OPENPR_TEST_CONFIG pointing at an s3 configuration file"]
+    #[ignore = "requires a reachable S3-compatible service such as MinIO and SYLVODE_TEST_CONFIG pointing at an s3 configuration file"]
     async fn s3_backend_round_trips_against_minio_when_configured() {
-        let storage = test_object_storage().expect("OPENPR_TEST_CONFIG should describe the s3 backend");
+        let storage = test_object_storage().expect("SYLVODE_TEST_CONFIG should describe the s3 backend");
         assert_eq!(storage.reference("acceptance/probe.txt").backend, "s3");
         if test_should_create_bucket() {
             storage

@@ -3,7 +3,7 @@
 //! new one, a second run changes nothing, and the unique index allows one tmux connection per CLI
 //! type in a project.
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #![allow(clippy::expect_used, clippy::panic)]
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};

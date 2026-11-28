@@ -24,7 +24,7 @@ impl Scratch {
     }
 }
 pub async fn scratch(label: &str) -> Option<Scratch> {
-    let admin_url = std::env::var("OPENPR_TEST_DATABASE_URL").ok()?;
+    let admin_url = std::env::var("SYLVODE_TEST_DATABASE_URL").ok()?;
     let name = format!("sv_p3_{label}");
     assert!(name.len() < 63 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
     let admin = Database::connect(&admin_url)

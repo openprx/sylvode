@@ -957,9 +957,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a reachable S3-compatible service such as MinIO and OPENPR_TEST_CONFIG pointing at an s3 configuration file"]
+    #[ignore = "requires a reachable S3-compatible service such as MinIO and SYLVODE_TEST_CONFIG pointing at an s3 configuration file"]
     async fn attachment_media_derivatives_round_trip_against_minio_when_configured() {
-        let storage = test_object_storage().expect("OPENPR_TEST_CONFIG should describe the s3 backend");
+        let storage = test_object_storage().expect("SYLVODE_TEST_CONFIG should describe the s3 backend");
         assert_eq!(storage.reference("acceptance/probe.png").backend, "s3");
         if test_should_create_bucket() {
             storage

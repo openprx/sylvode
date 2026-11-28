@@ -1,7 +1,7 @@
 //! Rows made by a project bot connection, as the Bots, Webhooks and Members endpoints see them:
 //! reported as managed, protected from edit and delete, and free of secrets in every event.
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped. The
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped. The
 //! connection rows are inserted directly: the connection service itself arrives later.
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 

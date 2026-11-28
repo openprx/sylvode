@@ -1,7 +1,7 @@
 //! Several bot connections in one project: each bot keeps its own settings, tasks and state, at
 //! most one tmux connection per CLI type exists, and removing or disabling one leaves the others.
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #![cfg(test)]
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::too_many_lines)]
 

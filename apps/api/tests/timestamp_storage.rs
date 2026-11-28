@@ -4,7 +4,7 @@ use serde_json::json;
 
 #[tokio::test]
 async fn historical_timestamptz_and_sql_null_use_the_native_timestamp_binding() {
-    let Ok(url) = std::env::var("OPENPR_TEST_DATABASE_URL") else {
+    let Ok(url) = std::env::var("SYLVODE_TEST_DATABASE_URL") else {
         return;
     };
     let db = Database::connect(url).await.unwrap();

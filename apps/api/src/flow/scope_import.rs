@@ -677,7 +677,7 @@ mod tests {
         let label = format!("scope_import_{}", Uuid::new_v4().simple());
         let scratch = scratch(&label)
             .await
-            .expect("explicit disposable OPENPR_TEST_DATABASE_URL is required");
+            .expect("explicit disposable SYLVODE_TEST_DATABASE_URL is required");
         let db = &scratch.db;
 
         let user = Uuid::new_v4();

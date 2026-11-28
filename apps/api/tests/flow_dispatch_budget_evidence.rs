@@ -86,8 +86,8 @@ use uuid::Uuid;
 
 use api::events::dispatcher::run_tick;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
-const OUT_ENV: &str = "OPENPR_FLOW_DISPATCH_BUDGET_OUT";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
+const OUT_ENV: &str = "SYLVODE_FLOW_DISPATCH_BUDGET_OUT";
 
 /// Subscriber counts the expansion cost is sampled at. The point is to find where expansion stops
 /// fitting inside a lease, not to confirm that eight subscribers are cheap, so the ladder doubles

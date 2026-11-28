@@ -4,7 +4,7 @@
 //! page total. A project-scoped bot sees the projects it can read, an ordinary bot everything, and
 //! the workspace-level routes that stay closed are still refused.
 //!
-//! Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+//! Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #![cfg(test)]
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::too_many_lines)]
 

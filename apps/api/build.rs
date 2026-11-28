@@ -6,9 +6,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-const COMMIT_ENV: &str = "OPENPR_BUILD_GIT_COMMIT";
-const DIRTY_ENV: &str = "OPENPR_BUILD_GIT_DIRTY";
-const COMMITTER_DATE_ENV: &str = "OPENPR_BUILD_GIT_COMMITTER_DATE";
+const COMMIT_ENV: &str = "SYLVODE_BUILD_GIT_COMMIT";
+const DIRTY_ENV: &str = "SYLVODE_BUILD_GIT_DIRTY";
+const COMMITTER_DATE_ENV: &str = "SYLVODE_BUILD_GIT_COMMITTER_DATE";
 
 fn main() -> Result<(), String> {
     write_migration_registry()?;
@@ -52,10 +52,10 @@ fn main() -> Result<(), String> {
         }
     };
 
-    println!("cargo:rustc-env=OPENPR_EMBEDDED_GIT_COMMIT={commit}");
-    println!("cargo:rustc-env=OPENPR_EMBEDDED_GIT_DIRTY={dirty}");
-    println!("cargo:rustc-env=OPENPR_EMBEDDED_GIT_COMMITTER_DATE={committer_date}");
-    println!("cargo:rustc-env=OPENPR_EMBEDDED_PROVENANCE_SOURCE={source}");
+    println!("cargo:rustc-env=SYLVODE_EMBEDDED_GIT_COMMIT={commit}");
+    println!("cargo:rustc-env=SYLVODE_EMBEDDED_GIT_DIRTY={dirty}");
+    println!("cargo:rustc-env=SYLVODE_EMBEDDED_GIT_COMMITTER_DATE={committer_date}");
+    println!("cargo:rustc-env=SYLVODE_EMBEDDED_PROVENANCE_SOURCE={source}");
     Ok(())
 }
 

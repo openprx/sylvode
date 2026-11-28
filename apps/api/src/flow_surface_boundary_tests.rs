@@ -513,7 +513,7 @@ fn assert_legacy_database_error(answer: &Answer, context: &str) {
 #[tokio::test]
 async fn real_database_failures_are_typed_on_flow_routes_and_unchanged_elsewhere() {
     let Some(scratch) = scratch("flow_surface_boundary").await else {
-        eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+        eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
         return;
     };
     let db = scratch.connection().clone();
@@ -606,7 +606,7 @@ async fn bot_credential_database_failures_are_typed_on_flow_routes_and_unchanged
     use sha2::{Digest as _, Sha256};
 
     let Some(scratch) = scratch("flow_surface_bot").await else {
-        eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+        eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
         return;
     };
     let db = scratch.connection().clone();

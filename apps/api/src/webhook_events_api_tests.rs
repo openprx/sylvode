@@ -1,7 +1,7 @@
 //! Webhook events added to the subscribable list, through the real router: the sprint events, the
 //! form record events' dispatch rows, and the subscription rules. Uses the fixture of
 //! `item_api_tests` (`alice` owns the workspace, `bob` is a member) against a scratch `PostgreSQL`
-//! (skipped without `OPENPR_TEST_DATABASE_URL`).
+//! (skipped without `SYLVODE_TEST_DATABASE_URL`).
 #![cfg(test)]
 #![allow(
     clippy::indexing_slicing,

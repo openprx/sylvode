@@ -4,7 +4,7 @@
 //! and replays the attack through the real handlers behind the real bot authentication.
 //!
 //! Rows are seeded directly, so these tests do not need the isolated apply worker. Needs
-//! `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+//! `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #![cfg(test)]
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::too_many_lines)]
 

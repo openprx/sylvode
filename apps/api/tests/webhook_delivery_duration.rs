@@ -1,7 +1,7 @@
 //! The delivery log reports the time a legacy webhook delivery really took.
 //!
 //! A real local receiver that answers after 200 ms, a real `PostgreSQL` with every migration
-//! applied, and the real `trigger_webhooks`. Skipped without `OPENPR_TEST_DATABASE_URL`.
+//! applied, and the real `trigger_webhooks`. Skipped without `SYLVODE_TEST_DATABASE_URL`.
 //!
 //! This is its own test binary because the outbound allowlist (which admits the loopback receiver)
 //! is process-wide and can be installed only once.
@@ -24,7 +24,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 const RECEIVER_DELAY: Duration = Duration::from_millis(200);
 
 async fn exec(db: &DatabaseConnection, sql: &str, values: Vec<sea_orm::Value>) {

@@ -18,7 +18,7 @@ macro_rules! scratch_or_skip {
         match scratch($label).await {
             Some(scratch) => scratch,
             None => {
-                eprintln!("skipped: OPENPR_TEST_DATABASE_URL is not set");
+                eprintln!("skipped: SYLVODE_TEST_DATABASE_URL is not set");
                 return;
             }
         }

@@ -1529,7 +1529,7 @@ async fn plan_resume(
             return Err(ResumeRefusal::FrontierMismatch);
         }
         #[cfg(test)]
-        if std::env::var_os("OPENPR_FLOW_TEST_MUTATION_EMPTY_RESUME_ZERO_FRAMES").is_some() {
+        if std::env::var_os("SYLVODE_FLOW_TEST_MUTATION_EMPTY_RESUME_ZERO_FRAMES").is_some() {
             return Ok(Vec::new());
         }
         return Ok(vec![confirmation]);
@@ -3044,7 +3044,7 @@ mod tests {
 
     // -----------------------------------------------------------------------------------------
     // Live-WebSocket boundary tests for `websocket_frame_bytes`/`presence_payload_bytes`/
-    // `presence_ttl_seconds` (opt-in via `OPENPR_TEST_DATABASE_URL`, matching every other
+    // `presence_ttl_seconds` (opt-in via `SYLVODE_TEST_DATABASE_URL`, matching every other
     // real-database suite in this crate). Unlike `frame_rate`/`update_rate` above, these three
     // checks have no lower-level entry point this file exposes to call directly: they live inside
     // [`super::run`]'s live connection loop itself (the frame-length pre-decode gate, the presence
@@ -3084,7 +3084,7 @@ mod tests {
         use crate::flow::collab::limits::UPDATE_BURST_MAX;
         use crate::routes::flow::{get_flow_v2_ws, post_flow_v2_ticket};
 
-        const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+        const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
         const TEST_ORIGIN: &str = "http://session-live-ws-test.local";
         const JWT_SECRET: &str = "session-live-ws-test-secret";
 
@@ -5117,7 +5117,7 @@ mod tests {
             assert_eq!(confirmed_document, document_id);
             assert_eq!(confirmed_seq, head_seq);
             assert_eq!(confirmed_frontier, head_frontier);
-            if let Some(path) = std::env::var_os("OPENPR_FLOW_RESUME_AT_HEAD_EVIDENCE_OUT") {
+            if let Some(path) = std::env::var_os("SYLVODE_FLOW_RESUME_AT_HEAD_EVIDENCE_OUT") {
                 let evidence = serde_json::json!({
                     "request_position": {
                         "document_id": document_id,
@@ -7138,7 +7138,7 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Real-database tests (opt-in via `OPENPR_TEST_DATABASE_URL`, matching
+// Real-database tests (opt-in via `SYLVODE_TEST_DATABASE_URL`, matching
 // `flow::collab::write::database_tests`'s scratch-per-run convention). Colocated here (not only
 // exercised end-to-end via `routes::collab`'s real WebSocket harness) so `plan_gap_resolution` --
 // the `SeqDecision::Gap` backfill/resync decision -- is directly, deterministically testable: the
@@ -7171,7 +7171,7 @@ mod database_tests {
     use crate::flow::collab::{bootstrap, limits};
     use crate::flow::command::{CreateObjectInput, create_object};
 
-    const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
+    const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
     struct Scratch {
         db: DatabaseConnection,

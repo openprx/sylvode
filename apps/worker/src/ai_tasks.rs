@@ -1278,7 +1278,7 @@ mod tests {
 
 /// Pick-up and delivery settlement against a migrated scratch database.
 ///
-/// Needs `OPENPR_TEST_DATABASE_URL`; without it every test reports that it was skipped.
+/// Needs `SYLVODE_TEST_DATABASE_URL`; without it every test reports that it was skipped.
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, clippy::print_stderr)]
 mod database_tests {
@@ -1307,10 +1307,10 @@ mod database_tests {
     }
 
     async fn scratch(label: &str) -> Option<Scratch> {
-        let admin_url = std::env::var("OPENPR_TEST_DATABASE_URL").ok()?;
+        let admin_url = std::env::var("SYLVODE_TEST_DATABASE_URL").ok()?;
         let admin = Database::connect(&admin_url)
             .await
-            .unwrap_or_else(|err| panic!("OPENPR_TEST_DATABASE_URL is set but unusable: {err}"));
+            .unwrap_or_else(|err| panic!("SYLVODE_TEST_DATABASE_URL is set but unusable: {err}"));
         let name = format!("sylvode_worker_{label}");
         admin
             .execute_unprepared(&format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"))
@@ -1346,7 +1346,7 @@ mod database_tests {
             match scratch($label).await {
                 Some(scratch) => scratch,
                 None => {
-                    eprintln!("SKIPPED (no database): set OPENPR_TEST_DATABASE_URL to run this test");
+                    eprintln!("SKIPPED (no database): set SYLVODE_TEST_DATABASE_URL to run this test");
                     return;
                 }
             }

@@ -127,7 +127,7 @@ use api::routes::flow::{get_flow_v2_bootstrap, get_flow_v2_ws, post_flow_v2_tick
 /// 250 ms". The literal name the verifier greps for (`10_client`, `ten_client`,
 /// `concurrent_client`) is deliberate — this constant is that gate's subject.
 const CONCURRENT_CLIENTS: usize = 10;
-const CAPACITY_CLIENTS_ENV: &str = "OPENPR_FLOW_CAPACITY_CLIENTS";
+const CAPACITY_CLIENTS_ENV: &str = "SYLVODE_FLOW_CAPACITY_CLIENTS";
 
 fn configured_clients() -> usize {
     match std::env::var(CAPACITY_CLIENTS_ENV).as_deref() {
@@ -232,20 +232,20 @@ const CALIBRATION_RESOLUTION_MULTIPLE_MIN: f64 = 2.0;
 const CALIBRATION_ITERATIONS: usize = 10;
 const HARVEST_RETRY_MS: u64 = 500;
 
-const TEST_DATABASE_URL_ENV: &str = "OPENPR_TEST_DATABASE_URL";
-const PG_LOG_ENGINE_ENV: &str = "OPENPR_FLOW_PG_LOG_ENGINE";
-const DEDICATED_PG_CONTAINER_ENV: &str = "OPENPR_FLOW_DEDICATED_PG_CONTAINER";
-const PG_LOG_CONTAINER_ENV: &str = "OPENPR_FLOW_PG_LOG_CONTAINER";
-const QUIET_PG_QUALIFIED_ENV: &str = "OPENPR_FLOW_QUIET_PG_QUALIFIED";
-const EVIDENCE_OUT_ENV: &str = "OPENPR_FLOW_LOAD_HARNESS_OUT";
-const DROP_LOG_EVERY_ENV: &str = "OPENPR_FLOW_TEST_DROP_LOG_EVERY";
+const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
+const PG_LOG_ENGINE_ENV: &str = "SYLVODE_FLOW_PG_LOG_ENGINE";
+const DEDICATED_PG_CONTAINER_ENV: &str = "SYLVODE_FLOW_DEDICATED_PG_CONTAINER";
+const PG_LOG_CONTAINER_ENV: &str = "SYLVODE_FLOW_PG_LOG_CONTAINER";
+const QUIET_PG_QUALIFIED_ENV: &str = "SYLVODE_FLOW_QUIET_PG_QUALIFIED";
+const EVIDENCE_OUT_ENV: &str = "SYLVODE_FLOW_LOAD_HARNESS_OUT";
+const DROP_LOG_EVERY_ENV: &str = "SYLVODE_FLOW_TEST_DROP_LOG_EVERY";
 const TEST_ORIGIN: &str = "http://collab-load.local";
 const JWT_SECRET: &str = "collab-load-harness-secret";
 
 /// A distribution is admissible only when the caller explicitly declares the
 /// `PostgreSQL` instance dedicated and binds log harvesting to that same
 /// container. In particular, never infer the shared workspace-test container
-/// as a default merely because `OPENPR_TEST_DATABASE_URL` is present.
+/// as a default merely because `SYLVODE_TEST_DATABASE_URL` is present.
 fn load_environment_problem() -> Option<(&'static str, String)> {
     let dedicated = std::env::var(DEDICATED_PG_CONTAINER_ENV).unwrap_or_default();
     let log_container = std::env::var(PG_LOG_CONTAINER_ENV).unwrap_or_default();

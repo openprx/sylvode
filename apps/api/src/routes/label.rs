@@ -829,7 +829,7 @@ mod tests {
         assert!(ensure_label_mutation_allowed("", true, "delete").is_err());
     }
 
-    // ---- Real-database tests (opt-in via OPENPR_TEST_DATABASE_URL) ----
+    // ---- Real-database tests (opt-in via SYLVODE_TEST_DATABASE_URL) ----
     //
     // These drive the `update_label` / `delete_label` handlers themselves, so
     // they fail if the guard is removed from a handler and not only from
