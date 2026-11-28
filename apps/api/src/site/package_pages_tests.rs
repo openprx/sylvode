@@ -91,8 +91,8 @@ async fn seed_installation_in(
              disabled_reason, active_generation, created_by_kind, created_by) \
            VALUES ($1, $2, 'project', $3, $4, $5, $6, $7, 'user', $8) RETURNING id) \
          INSERT INTO installation_generations (installation_id, generation, package_row_id, status, \
-           requested_capabilities, requested_by_kind, requested_by, reviewed_by, reviewed_at) \
-         SELECT inst.id, g, $9::uuid, 'approved', '{}'::text[], 'user', $8::uuid, $8::uuid, now() \
+           requested_capabilities, requested_by_kind, requested_by, reviewed_by, reviewed_at, request_digest) \
+         SELECT inst.id, g, $9::uuid, 'approved', '{}'::text[], 'user', $8::uuid, $8::uuid, now(), '' \
            FROM inst, generate_series(1, $10::int) AS g",
         vec![
             id.into(),

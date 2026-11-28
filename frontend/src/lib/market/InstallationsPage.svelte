@@ -33,7 +33,7 @@
 	} from './api';
 	import { indexApi } from './index-api';
 	import { updateAvailable } from './index-logic';
-	import { dataAccess, groupRequests, opCounts, publicPages, riskTone } from './logic';
+	import { dataAccess, groupRequests, opCounts, riskTone } from './logic';
 
 	let {
 		workspaceId,
@@ -68,6 +68,8 @@
 	/** The package, scope and binds `checked` was computed for. */
 	let checkedFor = $state('');
 	let busy = $state(false);
+	/** The server refused a request or an approval because the installation changed since it was shown. */
+	let changedNotice = $state(false);
 
 	// Review dialog.
 	let reviewOpen = $state(false);
@@ -188,6 +190,7 @@
 	const fresh = $derived(checked !== null && checkedFor === selectionKey());
 
 	function openRequest() {
+		changedNotice = false;
 		digest = '';
 		detail = null;
 		checked = null;
@@ -199,6 +202,7 @@
 	}
 
 	async function choosePackage() {
+		changedNotice = false;
 		checked = null;
 		detail = null;
 		if (!digest) return;
@@ -214,6 +218,7 @@
 	}
 
 	async function check() {
+		changedNotice = false;
 		const key = selectionKey();
 		busy = true;
 		const response = await marketApi.preview(workspaceId, {
@@ -232,14 +237,21 @@
 	}
 
 	async function submitRequest() {
-		if (!fresh) return;
+		if (!checked || !fresh) return;
 		busy = true;
 		const response = await marketApi.request(workspaceId, {
 			package_digest: digest,
 			scope: scopeBody(),
-			bind_map: bindMap()
+			bind_map: bindMap(),
+			preview_digest: checked.preview_digest
 		});
 		busy = false;
+		if (response.error_code === 'installation_preview_stale') {
+			// Never retried silently: the administrator checks the changed installation again.
+			checked = null;
+			changedNotice = true;
+			return;
+		}
 		if (response.code !== 0) {
 			toast.error(describeResult(response, get(t)('market.requestFailed')));
 			return;
@@ -258,6 +270,7 @@
 
 	async function openReview(installation: Installation) {
 		const token = ++reviewToken;
+		changedNotice = false;
 		reviewing = installation;
 		review = null;
 		reviewDetail = null;
@@ -308,10 +321,17 @@
 		const response = await marketApi.approve(
 			reviewing.id,
 			review.generation,
+			review.preview_digest,
 			grantsFor(review.requests, ticked),
 			confirmedFor(review.requests, ticked)
 		);
 		busy = false;
+		if (response.error_code === 'installation_preview_stale') {
+			// Reload what the installation is now; the ticks start again, for the administrator to confirm.
+			await openReview(reviewing);
+			changedNotice = true;
+			return;
+		}
 		if (response.code !== 0) {
 			toast.error(describeResult(response, get(t)('market.actionFailed')));
 			return;
@@ -650,6 +670,9 @@
 					</fieldset>
 				{/if}
 
+				{#if changedNotice}
+					<TipBar tone="warning" data-market-preview-changed>{$t('market.previewChanged')}</TipBar>
+				{/if}
 				{#if checked && fresh}
 					{@render previewBody(checked, false, detail)}
 				{:else if checked}
@@ -688,6 +711,11 @@
 					}}
 					data-market-details-unavailable>{$t('market.detailsUnavailable')}</TipBar
 				>
+			</div>
+		{/if}
+		{#if changedNotice}
+			<div class="mb-4">
+				<TipBar tone="warning" data-market-preview-changed>{$t('market.previewChanged')}</TipBar>
 			</div>
 		{/if}
 		{@render previewBody(review, true, reviewDetail)}
@@ -918,11 +946,11 @@
 			</div>
 		{/if}
 
-		{#if info && publicPages(info).length > 0}
+		{#if preview.public.length > 0}
 			<div class="rounded-card border border-warning p-3 text-support text-fg" data-market-public>
 				<div class="font-medium">{$t('market.publicExposure')}</div>
 				<p class="mt-1 text-fg-muted">
-					{$t('market.publicPages', { values: { list: publicPages(info).join(', ') } })}
+					{$t('market.publicPages', { values: { list: preview.public.join(', ') } })}
 				</p>
 			</div>
 		{/if}

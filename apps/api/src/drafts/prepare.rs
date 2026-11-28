@@ -157,7 +157,13 @@ pub(super) fn review_digest(
         "public": public,
         "base": base.to_value(),
     });
-    let bytes = serde_jcs::to_vec(&document).map_err(|_| ApiError::internal())?;
+    jcs_digest(&document)
+}
+
+/// `"sha256:" + hex(sha256(JCS(document)))`: the one canonical digest of a review document, shared by
+/// the draft review and the install preview.
+pub fn jcs_digest(document: &Value) -> Result<String, ApiError> {
+    let bytes = serde_jcs::to_vec(document).map_err(|_| ApiError::internal())?;
     Ok(format!("sha256:{}", hex::encode(Sha256::digest(bytes))))
 }
 

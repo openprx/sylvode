@@ -1,4 +1,4 @@
-import type { CatalogueCapability, PackageDetail, PreviewRequest, Risk } from './api';
+import type { CatalogueCapability, PreviewRequest, Risk } from './api';
 
 export const KINDS = ['form-template', 'page-template', 'app', 'plugin'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -51,13 +51,6 @@ export function dataAccess(
 		(request.risk === 'read' ? entry.reads : entry.writes).push(label(request.capability));
 	}
 	return [...byTarget.values()];
-}
-
-/** Pages a visitor can open without an account. */
-export function publicPages(detail: Pick<PackageDetail, 'analysis'>): string[] {
-	return detail.analysis.pages
-		.filter((page) => page.audience === 'visitor')
-		.map((page) => page.route);
 }
 
 /** The three tiers a review groups requests into; admin, secret and unknown ids count as destructive. */

@@ -30,3 +30,4 @@ until the owning batch adds the real migration.
 | 0151 | extension_invocation_calls (added: `0151_extension_invocation_calls.sql`; per-call plugin audit table and `extension_invocations.read_calls`; design M10 §3.6, which names 0150) |
 | 0154 | artefact_draft_source (added: `0154_artefact_draft_source.sql`; M14-4: nullable `artefact_drafts.source` with the plugin installation, generation and package key of a draft written by a plugin call) |
 | 0155 | form_record_secrets (added: `0155_form_record_secrets.sql`; M18 S1: tables `form_record_secrets` (AES-256-GCM envelopes of `secret` field values) and the append-only `form_secret_audit`; any other batch takes 0156+) |
+| 0156 | installation_preview_digest (added: `0156_installation_preview_digest.sql`; M17: `installation_generations.request_digest` and `approved_digest`, the install preview digest that binds a request and an approval to what was shown) |

@@ -9,5 +9,5 @@ mod apply;
 mod base;
 mod diff;
 pub mod handlers;
-mod prepare;
+pub(crate) mod prepare;
 mod store;

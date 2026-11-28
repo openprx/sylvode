@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::artefacts::{PlacementScope, create_layouts, create_pages};
+use super::review;
 use super::store::{self, GenerationRow, InstallationRow};
 use super::validate::{self, Check, Resolution};
 use crate::catalogue::{Refusal, RefusalCode};
@@ -187,6 +188,8 @@ struct Prepared {
     stored: open::StoredPackage,
     opened: open::Opened,
     checked: Check,
+    /// The review digest of the generation as it is now.
+    digest: String,
 }
 
 /// Loads and checks what `request.generation` of the installation brings; `conn` is the database or
@@ -229,10 +232,24 @@ async fn prepare(
         &manifest.id,
         &manifest.rules,
     );
+    let existing = review::existing_of(conn, tx_probe.workspace_id, tx_probe.project_id, &tx_probe.package_key).await?;
+    let digest = review::preview_digest(
+        &opened,
+        &checked,
+        &stored,
+        &review::DigestScope {
+            workspace_id: tx_probe.workspace_id,
+            kind: &tx_probe.scope_kind,
+            project_id: tx_probe.project_id,
+        },
+        generation.generation,
+        &existing.view,
+    )?;
     Ok(Prepared {
         stored,
         opened,
         checked,
+        digest,
     })
 }
 
@@ -243,10 +260,11 @@ pub async fn refresh_rules(state: &AppState) {
     }
 }
 
-/// Approves `request.generation` of the installation as `admin`.
+/// Approves `request.generation` of the installation as `admin`, for the review whose digest is
+/// `preview_digest`.
 ///
 /// # Errors
-/// `installation_revoked`, `installation_generation_stale`, `installation_package_revoked`,
+/// `installation_revoked`, `installation_generation_stale`, `installation_preview_stale`, `installation_package_revoked`,
 /// `install_invalid` (the package no longer fits), the grant refusals, `form_key_taken`,
 /// `layout_key_taken`, `slot_occupied`, or a database failure.
 pub async fn approve(
@@ -254,11 +272,12 @@ pub async fn approve(
     admin: Uuid,
     installation_id: Uuid,
     request: &ApproveRequest,
+    preview_digest: &str,
 ) -> Result<(), ApiError> {
     let outcome = async {
         let prepared = prepare(state, &state.db, installation_id, request).await?;
         let tx = state.db.begin().await?;
-        write(&tx, admin, installation_id, request, &prepared).await?;
+        write(&tx, admin, installation_id, request, &prepared, Some(preview_digest)).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -283,7 +302,7 @@ pub async fn approve_in(
     request: &ApproveRequest,
 ) -> Result<(), ApiError> {
     let prepared = prepare(state, tx, installation_id, request).await?;
-    write(tx, admin, installation_id, request, &prepared).await
+    write(tx, admin, installation_id, request, &prepared, None).await
 }
 
 /// Takes the share lock on the package's publisher key.
@@ -333,11 +352,13 @@ async fn write(
     installation_id: Uuid,
     request: &ApproveRequest,
     prepared: &Prepared,
+    approved_digest: Option<&str>,
 ) -> Result<(), ApiError> {
     let Prepared {
         stored,
         opened,
         checked,
+        digest,
     } = prepared;
     // Lock order: the publisher key first, then the installation (see `store::lock_installation`).
     // The key was checked before the (slow) verification; check it again under a lock that makes a
@@ -356,6 +377,17 @@ async fn write(
     let reapproval = generation.status == "approved" && installation.active_generation == Some(generation.generation);
     if generation.status != "pending" && !reapproval {
         return Err(refuse(RefusalCode::InstallationGenerationStale));
+    }
+    // The generation names the row; the digest proves the approver saw its content as it is now.
+    if let Some(approved) = approved_digest {
+        if approved != digest {
+            return Err(ApiError::conflict_coded(
+                "installation_preview_stale",
+                "the installation changed since it was previewed; preview again",
+                Some(json!({ "preview_digest": digest })),
+            ));
+        }
+        store::set_approved_digest(tx, generation.id, approved).await?;
     }
 
     // Forms of `create` binds first: a grant selector may name them.
