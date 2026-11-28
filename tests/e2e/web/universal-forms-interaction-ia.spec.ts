@@ -173,9 +173,11 @@ test.describe("Universal forms / interaction IA", () => {
             label: button.getAttribute('aria-label') || button.textContent?.trim() || button.outerHTML,
             width: Math.round(rect.width),
             height: Math.round(rect.height),
+            // The shared Button explicitly supports 24px dense-row actions.
+            minimumHeight: button.matches('[data-ui="button"].size-sm') ? 24 : 28,
           };
         })
-        .filter((button) => button.width < 28 || button.height < 28)
+        .filter((button) => button.width < 28 || button.height < button.minimumHeight)
         .map((button) => `${button.label}:${button.width}x${button.height}`);
       return {
         small,

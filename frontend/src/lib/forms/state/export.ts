@@ -21,8 +21,9 @@ export class ExportController extends FormsController {
 		this.s.exportingRecords = true;
 
 		const response = await formsApi.exportRecords(this.s.selectedForm.id, {
-			view_id: this.s.selectedViewId || undefined,
-			columns: this.s.selectedViewId ? undefined : this.exportColumnKeys(),
+			// The built-in All records view has no server-side UUID.
+			view_id: this.s.savedView?.id,
+			columns: this.s.savedView ? undefined : this.exportColumnKeys(),
 			format: 'csv'
 		});
 
@@ -53,8 +54,8 @@ export class ExportController extends FormsController {
 		this.s.exportingRecords = true;
 
 		const response = await formsApi.exportRecords(this.s.selectedForm.id, {
-			view_id: this.s.selectedViewId || undefined,
-			columns: this.s.selectedViewId ? undefined : this.exportColumnKeys(),
+			view_id: this.s.savedView?.id,
+			columns: this.s.savedView ? undefined : this.exportColumnKeys(),
 			format: 'json'
 		});
 

@@ -61,11 +61,16 @@ test.describe('Universal forms / import export', () => {
 			await page.goto(formsPath(world, form.id));
 			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
 			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
+			await expect(page.locator('[data-view-switcher]')).toContainText('全部记录');
 			await page.getByRole('button', { name: '导入导出' }).click();
-			await expect(page.locator('[data-form-mode="import-export"]')).toBeVisible();
+			const importExport = page.locator('[data-form-mode="import-export"]');
+			await expect(importExport).toBeVisible();
 
-			await page.getByRole('button', { name: '导入记录' }).click();
-			const dialog = page.getByRole('dialog', { name: '导入记录', exact: true });
+			await importExport.getByRole('button', { name: '导入记录', exact: true }).click();
+			const dialog = page.getByRole('dialog', {
+				name: '导入记录',
+				exact: true
+			});
 			const wizard = dialog.locator('[data-import-wizard]');
 			await expect(dialog.getByRole('heading', { name: '导入记录', exact: true })).toBeVisible();
 			await expect(wizard).toHaveAttribute('data-import-wizard-step', 'source');
@@ -91,9 +96,12 @@ test.describe('Universal forms / import export', () => {
 			await page.getByRole('button', { name: '返回记录列表' }).click();
 			await expect(page.getByRole('row', { name: new RegExp(repo) })).toBeVisible();
 
-			const recordsResponse = await page.request.get(`/api/v1/forms/${form.id}/records?per_page=20`, {
-				headers: world.auth
-			});
+			const recordsResponse = await page.request.get(
+				`/api/v1/forms/${form.id}/records?per_page=20`,
+				{
+					headers: world.auth
+				}
+			);
 			expect(recordsResponse.ok()).toBe(true);
 			const recordsBody = await recordsResponse.json();
 			expect(recordsBody.code).toBe(0);
@@ -103,15 +111,46 @@ test.describe('Universal forms / import export', () => {
 			expect(importedRecord).toBeTruthy();
 			importedRecordId = importedRecord?.id ?? null;
 
-			const downloadPromise = page.waitForEvent('download');
 			await page.getByRole('button', { name: '导入导出' }).click();
-			await page.getByRole('button', { name: '导出当前视图 JSON' }).click();
-			const download = await downloadPromise;
+			await expect(importExport).toBeVisible();
+			const exportJson = importExport.getByRole('button', {
+				name: '导出当前视图 JSON',
+				exact: true
+			});
+			await expect(exportJson).toBeEnabled();
+			const [download] = await Promise.all([
+				page.waitForEvent('download', { timeout: 10_000 }),
+				page
+					.waitForResponse(
+						(response) => {
+							const url = new URL(response.url());
+							return (
+								url.pathname === `/api/v1/forms/${form.id}/records/export` &&
+								url.searchParams.get('format') === 'json'
+							);
+						},
+						{ timeout: 10_000 }
+					)
+					.then(async (response) => {
+						expect(response.ok(), await response.text()).toBe(true);
+						const query = new URL(response.url()).searchParams;
+						expect(query.has('view_id')).toBe(false);
+						expect(query.get('columns')).toBe('repo,status');
+						const body = await response.json();
+						expect(body.code).toBe(0);
+					}),
+				exportJson.click()
+			]);
+			await expect(exportJson).toHaveAttribute('data-current-view-json-record-count', '1');
 			expect(download.suggestedFilename()).toContain(form.key);
 			const downloadPath = await download.path();
 			expect(downloadPath).toBeTruthy();
 			const exported = JSON.parse(readFileSync(downloadPath as string, 'utf8')) as {
-				rows: Array<{ record_id: string; title: string; values: Record<string, string> }>;
+				rows: Array<{
+					record_id: string;
+					title: string;
+					values: Record<string, string>;
+				}>;
 			};
 			expect(exported.rows).toEqual(
 				expect.arrayContaining([
