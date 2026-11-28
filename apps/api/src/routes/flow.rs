@@ -4006,6 +4006,7 @@ mod flow_database_tests {
         );
         assert_eq!(proof.try_get::<i64>("", "validator_calls").expect("validator calls"), 1);
 
+        // Migration 0157's row-level BEFORE DELETE audit triggers (tgtype=11) do no synchronization.
         let trigger_probe = state
             .db
             .query_one(Statement::from_string(
@@ -4023,7 +4024,10 @@ mod flow_database_tests {
                     (c.relname IN ('flow_conversion_previews','flow_conversion_jobs') \
                        AND p.proname='flow_conversion_bind_request_key'))) \
                  AND NOT (c.relname='form_records' AND t.tgname='trg_sv_site_record_guard' \
-                       AND p.proname='sv_site_record_guard')",
+                       AND p.proname='sv_site_record_guard') \
+                 AND NOT (p.proname='form_secret_audit_hard_delete' AND t.tgtype=11 AND (\
+                    (c.relname='form_records' AND t.tgname='form_record_secrets_hard_delete_audit') OR \
+                    (c.relname='project_forms' AND t.tgname='form_secrets_hard_delete_audit')))",
             ))
             .await
             .expect("pg_trigger probe")

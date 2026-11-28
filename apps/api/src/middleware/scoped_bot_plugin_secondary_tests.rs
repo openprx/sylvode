@@ -124,6 +124,7 @@ async fn plugin_installations_cannot_write_another_workspace_or_use_person_only_
         vec![other.workspace_id.into(), s.c.w.owner.into()],
     )
     .await;
+    let other_form = form_in(&scratch.db, other.workspace_id, other.project_id, "target_foreign").await;
     for project in [Some(s.p1), None] {
         // MF-1: the invoker is an owner in W2, but the installation belongs to W1.
         let answer = plugin_call(
@@ -136,7 +137,7 @@ async fn plugin_installations_cannot_write_another_workspace_or_use_person_only_
         )
         .await;
         denied(&answer);
-        // MF-2: conversion previews are person-only, even with a valid primary object.
+        // Workspace conversions follow the installation's project and grant cover (M10 §2).
         let answer = plugin_call(
             &s,
             project,
@@ -144,6 +145,23 @@ async fn plugin_installations_cannot_write_another_workspace_or_use_person_only_
             "/api/v2/flow/conversions/preview",
             "/api/v2/flow/conversions/preview",
             Some(preview_body(s.page1, s.form2, "foreign")),
+        )
+        .await;
+        if project.is_some() {
+            denied(&answer);
+        } else {
+            assert_eq!(answer["code"], 0, "workspace-wide grant: {answer}");
+        }
+        // MF-2: the cross-workspace conversion branch is person-only, even for a W2 owner.
+        let mut body = preview_body(s.page1, other_form, "foreign-workspace");
+        body["destination_workspace_id"] = json!(other.workspace_id);
+        let answer = plugin_call(
+            &s,
+            project,
+            "POST",
+            "/api/v2/flow/conversions/preview",
+            "/api/v2/flow/conversions/preview",
+            Some(body),
         )
         .await;
         denied(&answer);
@@ -164,7 +182,8 @@ async fn plugin_installations_cannot_write_another_workspace_or_use_person_only_
             vec![]
         )
         .await,
-        0
+        1,
+        "only the workspace-wide same-workspace preview is permitted"
     );
     scratch.drop_self().await;
 }
