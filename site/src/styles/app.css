@@ -1,6 +1,28 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
+/* Latin subsets of Hanken Grotesk and JetBrains Mono (SIL OFL), self-hosted; CJK uses the platform face. */
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/hanken-grotesk-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme inline {
   --color-*: initial;
   --color-bg: var(--rf-bg);
@@ -61,6 +83,8 @@
   --text-subheading: var(--rf-size-subheading);
   --text-title: var(--rf-size-title);
   --text-page: var(--rf-size-page);
+  --text-display: 32px;
+  --text-display--line-height: 1.2;
 }
 
 @layer base {
@@ -79,6 +103,32 @@
   :focus-visible {
     outline: var(--rf-border-width-focus) solid var(--rf-focus);
     outline-offset: 2px;
+  }
+  /* Browser surfaces: selection, caret, native controls and scrollbars follow the palette. */
+  ::selection {
+    background: var(--rf-primary);
+    color: var(--rf-on-primary);
+  }
+  input,
+  textarea,
+  select {
+    caret-color: var(--rf-primary);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--rf-primary);
+    inline-size: 20px;
+    block-size: 20px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rf-control) transparent;
+  }
+  /* Numbers line up in columns, stats and dates. */
+  td,
+  th,
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -100,16 +150,40 @@
     transform: translateY(0);
   }
 }
+/* Reduced motion keeps the fade and drops the 8px travel. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes site-slide-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
 
-/* Markdown component output (sanitised HTML from lib/layout/markdown.ts). */
+/* Markdown component output (sanitised HTML from lib/layout/markdown.ts): 15px, a 70ch measure. */
+.sv-markdown {
+  max-inline-size: 70ch;
+  font-size: var(--rf-size-body);
+  line-height: 1.6;
+}
 .sv-markdown :where(h1, h2, h3) {
-  margin: 0 0 0.5em;
+  margin: 1.25em 0 0.5em;
   font-weight: var(--rf-weight-semibold);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.sv-markdown :where(h1, h2, h3):first-child {
+  margin-top: 0;
 }
 .sv-markdown h1 {
-  font-size: var(--rf-size-title);
+  font-size: var(--rf-size-page);
 }
 .sv-markdown h2 {
+  font-size: var(--rf-size-title);
+}
+.sv-markdown h3 {
   font-size: var(--rf-size-subheading);
 }
 .sv-markdown :where(p, ul, pre) {
@@ -121,6 +195,7 @@
 }
 .sv-markdown a {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .sv-markdown code {
   font-family: var(--rf-font-mono-stack);

@@ -1,4 +1,4 @@
-import { type CelProgram, compile } from "../rules";
+import type { CelProgram } from "../rules/cel";
 import type { RefScope } from "./types";
 
 /**
@@ -7,7 +7,31 @@ import type { RefScope } from "./types";
  * server decides access on every read and action; this only hides, shows or fills in. Any compile
  * or evaluation failure fails closed: hidden for `when`, empty for text. Mirror of
  * `frontend/src/lib/layout/when.ts`.
+ *
+ * The CEL engine is a separate chunk. A layout that uses `when` or `{cel}` calls `loadCel()` before
+ * it renders (see `specNeedsCel`); until the engine is loaded every expression fails closed.
  */
+
+type CelModule = typeof import("../rules/cel");
+
+let engine: CelModule | null = null;
+
+/** Whether a spec holds a `when` expression or a computed `{cel}` value anywhere. */
+export function specNeedsCel(spec: unknown): boolean {
+  if (Array.isArray(spec)) return spec.some(specNeedsCel);
+  if (spec === null || typeof spec !== "object") return false;
+  for (const [key, value] of Object.entries(spec)) {
+    if (key === "cel" && typeof value === "string") return true;
+    if (key === "when" && typeof value === "string" && value.trim() !== "") return true;
+    if (specNeedsCel(value)) return true;
+  }
+  return false;
+}
+
+/** Loads the CEL engine once; resolves when expressions can be evaluated. */
+export async function loadCel(): Promise<void> {
+  engine ??= await import("../rules/cel");
+}
 
 type Vars = Pick<RefScope, "params" | "data" | "slot" | "viewer">;
 
@@ -15,9 +39,10 @@ const CACHE_LIMIT = 256;
 const programs = new Map<string, CelProgram | null>();
 
 function program(source: string): CelProgram | null {
+  if (!engine) return null;
   const cached = programs.get(source);
   if (cached !== undefined) return cached;
-  const compiled = compile(source, "layout_when");
+  const compiled = engine.compile(source, "layout_when");
   if (programs.size >= CACHE_LIMIT) programs.clear();
   const value = compiled.ok ? compiled.program : null;
   programs.set(source, value);

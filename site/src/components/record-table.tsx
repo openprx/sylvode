@@ -1,11 +1,13 @@
 import type { JSX } from "@solidjs/web";
+import { ArrowDown, ArrowUp } from "lucide";
 import { For, Match, Show, Switch } from "solid-js";
 import { isBlockedType } from "../lib/fields/types";
+import { createMedia } from "../lib/media";
 import { useSite } from "../lib/site/store";
 import type { SiteField, SiteRecord } from "../lib/site/types";
 import { FieldValue } from "./field-value";
 import { ListFailed, ListSkeleton, type ListStatus } from "./list-state";
-import { Table, TBody, TD, TH, THead, TR } from "./ui";
+import { FieldLabel, Icon, type SortDirection, Table, TBody, TD, TH, THead, TR } from "./ui";
 
 export interface RecordTableProps {
   fields: SiteField[];
@@ -38,6 +40,10 @@ function recordName(row: SiteRecord, fields: SiteField[]): string {
 export function RecordTable(props: RecordTableProps): JSX.Element {
   const site = useSite();
   const shown = () => props.fields.filter((field) => !isBlockedType(field.type));
+  /** Below `sm` a record is a stacked row (title plus two key fields), not a cramped table row. */
+  const narrow = createMedia("(max-width: 639px)");
+  const sortOf = (key: string): SortDirection =>
+    props.sort === key ? "ascending" : props.sort === `-${key}` ? "descending" : "none";
   return (
     <Switch>
       <Match when={props.status === "loading"}>
@@ -54,25 +60,71 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
           {props.empty}
         </p>
       </Match>
+      <Match when={narrow()}>
+        <ul class="m-0 flex list-none flex-col gap-3 p-0" data-list-state="stacked">
+          <For each={props.rows}>
+            {(row) => (
+              <li
+                class="flex min-w-0 flex-col gap-2 rounded-card border border-line bg-surface-white p-4"
+                data-record-id={row.id}
+              >
+                <p class="m-0 break-words text-body font-semibold text-text">
+                  {recordName(row, shown())}
+                </p>
+                <dl class="m-0 flex flex-col gap-1">
+                  <For
+                    each={shown()
+                      .filter((field) => row.values[field.key] !== recordName(row, shown()))
+                      .slice(0, 2)}
+                  >
+                    {(field) => (
+                      <div class="flex min-w-0 flex-col">
+                        <dt>
+                          <FieldLabel>{field.label}</FieldLabel>
+                        </dt>
+                        <dd class="m-0 min-w-0 text-body text-text">
+                          <FieldValue
+                            type={field.type}
+                            value={row.values[field.key]}
+                            locale={props.locale}
+                          />
+                        </dd>
+                      </div>
+                    )}
+                  </For>
+                </dl>
+                <Show when={props.onRowClick}>
+                  <button
+                    type="button"
+                    class="h-[var(--rf-control-height-sm)] w-fit cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
+                    aria-label={site.t("op.editRecord", { name: recordName(row, shown()) })}
+                    onClick={() => props.onRowClick?.(row)}
+                  >
+                    {site.t("op.edit")}
+                  </button>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Match>
       <Match when={true}>
         <Table>
           <THead>
             <tr>
               <For each={shown()}>
                 {(field) => (
-                  <TH>
+                  <TH {...(props.onSort ? { sort: sortOf(field.key) } : {})}>
                     <Show when={props.onSort} fallback={field.label}>
                       <button
                         type="button"
-                        class="bg-transparent border-0 p-0 font-medium text-secondary cursor-pointer hover:text-text"
+                        class="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-medium text-secondary hover:text-text"
                         onClick={() => props.onSort?.(field.key)}
                       >
                         {field.label}
-                        {props.sort === field.key
-                          ? " ▲"
-                          : props.sort === `-${field.key}`
-                            ? " ▼"
-                            : ""}
+                        <Show when={sortOf(field.key) !== "none"}>
+                          <Icon icon={sortOf(field.key) === "ascending" ? ArrowUp : ArrowDown} />
+                        </Show>
                       </button>
                     </Show>
                   </TH>
@@ -105,7 +157,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                       {/* The only tab stop of the row; its click bubbles to the row handler. */}
                       <button
                         type="button"
-                        class="cursor-pointer rounded-button border border-line-strong bg-transparent px-3 py-1 text-text hover:bg-hover"
+                        class="h-[var(--rf-control-height-sm)] cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
                         data-record-id={row.id}
                         aria-label={site.t("op.editRecord", { name: recordName(row, shown()) })}
                       >

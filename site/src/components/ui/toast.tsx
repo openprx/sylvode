@@ -23,7 +23,7 @@ export function showToast(options: {
   return toaster.show((props) => (
     <Toast
       toastId={props.toastId}
-      class={`flex items-start gap-3 w-80 max-w-[calc(100vw-2rem)] bg-overlay border ${toneBorder[tone]} rounded-md shadow-overlay p-4 animate-[site-slide-in_150ms_ease-out]`}
+      class={`flex items-start gap-3 w-80 max-w-[calc(100vw-2rem)] bg-overlay border ${toneBorder[tone]} rounded-md shadow-overlay p-4 motion-safe:animate-[site-slide-in_var(--rf-duration-base)_var(--rf-ease-standard)]`}
     >
       <div class="flex-1 flex flex-col gap-1">
         <Toast.Title class="font-semibold text-body">{options.title}</Toast.Title>
@@ -34,7 +34,7 @@ export function showToast(options: {
         ) : null}
       </div>
       <Toast.CloseButton
-        class="inline-flex size-6 items-center justify-center rounded-button hover:bg-hover cursor-pointer"
+        class="inline-flex size-6 pointer-coarse:size-[44px] items-center justify-center rounded-button hover:bg-hover cursor-pointer"
         aria-label={translate(detectLocale(), "common.dismiss")}
       >
         <Icon icon={X} size={14} />

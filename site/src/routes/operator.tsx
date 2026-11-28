@@ -8,7 +8,7 @@ import { focusFirstInvalid } from "../components/layout/layout-form";
 import type { ListStatus } from "../components/list-state";
 import { PageTitle } from "../components/page-title";
 import { RecordTable } from "../components/record-table";
-import { Button, Modal, NativeSelect } from "../components/ui";
+import { Button, FieldLabel, Modal, NativeSelect } from "../components/ui";
 import { createCountdown } from "../lib/countdown";
 import { type Failure, failureMessage, failureOf, waitSeconds } from "../lib/errors";
 import { issueMessage, verdictMessage } from "../lib/fields/messages";
@@ -238,7 +238,7 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
           <For each={readOnly()}>
             {(field) => (
               <div class="flex flex-col gap-1">
-                <span class="text-secondary font-medium">{field.label}</span>
+                <FieldLabel>{field.label}</FieldLabel>
                 <FieldValue
                   type={field.type}
                   value={editing()?.values[field.key]}

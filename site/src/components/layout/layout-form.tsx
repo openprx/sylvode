@@ -13,7 +13,7 @@ import type { SiteField } from "../../lib/site/types";
 import { ErrorNotice } from "../error-notice";
 import { FieldInput } from "../field-input";
 import { FieldValue } from "../field-value";
-import { Button } from "../ui";
+import { Button, labelClass } from "../ui";
 import { useRuntime } from "./context";
 
 interface FormFieldDef extends SiteField {
@@ -208,7 +208,7 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
               <For each={result().rows}>
                 {(row) => (
                   <div class="flex min-w-0 flex-col" data-result-field={row.key}>
-                    <dt class="text-meta text-secondary">{row.label}</dt>
+                    <dt class={labelClass}>{row.label}</dt>
                     <dd class="m-0 min-w-0 break-words text-small text-text">
                       <FieldValue type={row.type} value={row.value} locale={site.locale} />
                     </dd>

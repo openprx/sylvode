@@ -83,6 +83,13 @@
   --rf-border-width-focus: 2px;
   --rf-disabled-opacity: 0.45;
   --rf-control-height: 36px;
+  --rf-control-height-sm: 32px;
+  --rf-control-height-field: 36px;
+  --rf-duration-fast: 120ms;
+  --rf-duration-base: 180ms;
+  --rf-duration-slow: 240ms;
+  --rf-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --rf-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --rf-shadow-overlay: 0 8px 24px var(--rf-shadow);
   --rf-shadow-modal: 0 16px 48px var(--rf-shadow);
   --rf-hover: var(--rf-surface);
@@ -94,9 +101,9 @@
     color-scheme: dark;
     --rf-bg: #171716;
     --rf-nav: #121211;
-    --rf-surface: #212121;
-    --rf-surface-white: #1e1e1e;
-    --rf-selected: #222221;
+    --rf-surface: #2a2a29;
+    --rf-surface-white: #1f1f1e;
+    --rf-selected: #303030;
     --rf-overlay: #1e1e1e;
     --rf-overlay-border: #303030;
     --rf-input: #1c1c1c;
@@ -130,9 +137,9 @@
   color-scheme: dark;
   --rf-bg: #171716;
   --rf-nav: #121211;
-  --rf-surface: #212121;
-  --rf-surface-white: #1e1e1e;
-  --rf-selected: #222221;
+  --rf-surface: #2a2a29;
+  --rf-surface-white: #1f1f1e;
+  --rf-selected: #303030;
   --rf-overlay: #1e1e1e;
   --rf-overlay-border: #303030;
   --rf-input: #1c1c1c;
@@ -159,4 +166,22 @@
   --rf-on-danger: #121211;
   --rf-shadow-overlay: 0 8px 24px var(--rf-shadow);
   --rf-shadow-modal: 0 16px 48px var(--rf-shadow);
+}
+
+/* Touch: the spec sets 44 as the minimum target and 48 for fields (spec 1.8, 3.12). */
+@media (pointer: coarse) {
+  :root {
+    --rf-control-height: 44px;
+    --rf-control-height-sm: 44px;
+    --rf-control-height-field: 48px;
+  }
+}
+
+/* Reduced motion: durations go to zero; the keyframes in app.css keep only the fade. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --rf-duration-fast: 0ms;
+    --rf-duration-base: 0ms;
+    --rf-duration-slow: 0ms;
+  }
 }

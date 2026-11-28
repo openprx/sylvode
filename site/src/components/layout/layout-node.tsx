@@ -1,9 +1,12 @@
+import { Tabs } from "@kobalte/core/tabs";
 import type { JSX } from "@solidjs/web";
 import {
   createContext,
   createSignal,
   Errored,
   For,
+  Loading,
+  lazy,
   Match,
   Show,
   Switch,
@@ -17,9 +20,13 @@ import type { LayoutNode as NodeSpec } from "../../lib/layout/types";
 import { evaluateWhen } from "../../lib/layout/when";
 import { useSite } from "../../lib/site/store";
 import { ListFailed, ListSkeleton } from "../list-state";
-import { Button } from "../ui";
+import { Button, FieldLabel, Table, TBody, TD, TH, THead, TR } from "../ui";
 import { useRuntime } from "./context";
-import { LayoutForm } from "./layout-form";
+
+/** The form pulls in field validation and the CEL engine; pages without a form never fetch them. */
+const LayoutForm = lazy(() =>
+  import("./layout-form").then((module) => ({ default: module.LayoutForm })),
+);
 
 let buttonCounter = 0;
 
@@ -36,23 +43,29 @@ const ALIGN: Record<string, string> = {
   end: "items-end",
   stretch: "items-stretch",
 };
+/**
+ * Grid breakpoints follow the grid's own width (container queries), not the viewport, so a grid in
+ * a narrow card collapses like a grid on a phone: one column, two from `@xl`, the full count from `@3xl`.
+ */
 const COLUMNS: Record<number, string> = {
   1: "grid-cols-1",
-  2: "grid-cols-1 sm:grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-  4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+  2: "grid-cols-1 @xl:grid-cols-2",
+  3: "grid-cols-1 @xl:grid-cols-2 @3xl:grid-cols-3",
+  4: "grid-cols-1 @xl:grid-cols-2 @3xl:grid-cols-4",
 };
 /** Static class names so Tailwind sees them; the 2-column breakpoint clamps a wider span to 2. */
 const COL_SPAN: Record<number, string> = {
-  2: "sm:col-span-2",
-  3: "sm:col-span-2 lg:col-span-3",
-  4: "sm:col-span-2 lg:col-span-4",
+  2: "@xl:col-span-2",
+  3: "@xl:col-span-2 @3xl:col-span-3",
+  4: "@xl:col-span-2 @3xl:col-span-4",
 };
 const TEXT_STYLE: Record<string, string> = {
-  body: "text-small text-text",
-  muted: "text-small text-secondary",
-  heading: "text-body font-semibold text-text",
-  caption: "text-meta text-secondary",
+  body: "text-body leading-relaxed text-text max-w-prose",
+  muted: "text-body leading-relaxed text-secondary max-w-prose",
+  heading: "text-title font-semibold leading-snug text-text text-balance",
+  page: "text-page font-semibold leading-snug text-text text-balance",
+  display: "text-display font-semibold tracking-tight text-text text-balance",
+  caption: "text-small text-secondary",
 };
 const TONE_CLASS: Record<string, string> = {
   neutral: "bg-surface text-text",
@@ -75,6 +88,16 @@ function humanize(key: string): string {
 /** Developer-facing placeholders are for operators and previews, never for a public visitor. */
 function showDiagnostics(role: string): boolean {
   return role !== "site_visitor";
+}
+
+/** Stable tab id: the author's key, else the position (also used to keep keys unique). */
+function tabKey(tab: { key?: string } | undefined, index: number): string {
+  return `${tab?.key ?? "tab"}-${index}`;
+}
+
+/** Whether a node or any descendant is a form (its draft must survive being hidden). */
+function holdsForm(node: NodeSpec): boolean {
+  return node.type === "form" || (node.children ?? []).some(holdsForm);
 }
 
 export const KNOWN_TYPES = new Set([
@@ -148,10 +171,12 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
   const depth = useContext(CardDepth);
   const navigate = useAppNavigate();
   const [collapsed, setCollapsed] = createSignal(false);
-  const [activeTab, setActiveTab] = createSignal(0);
+  const [activeTab, setActiveTab] = createSignal<string | null>(null);
 
   const tabs = () =>
     Array.isArray(cfg.tabs) ? (cfg.tabs as { key?: string; label?: unknown }[]) : [];
+  /** The selected tab key; the first tab until the visitor picks another. */
+  const activeTabKey = () => activeTab() ?? (tabs()[0] ? tabKey(tabs()[0], 0) : "");
   const rows = () => {
     const resolved = value(cfg.rows);
     return Array.isArray(resolved) ? (resolved as Record<string, unknown>[]) : [];
@@ -231,11 +256,13 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           </div>
         </Match>
         <Match when={node.type === "grid"}>
-          <div
-            class={`grid min-w-0 ${COLUMNS[Number(cfg.columns)] ?? COLUMNS[2]} ${gap}`}
-            data-layout-node="grid"
-          >
-            <GridChildren nodes={node.children} />
+          <div class="min-w-0 @container">
+            <div
+              class={`grid min-w-0 ${COLUMNS[Number(cfg.columns)] ?? COLUMNS[2]} ${gap}`}
+              data-layout-node="grid"
+            >
+              <GridChildren nodes={node.children} />
+            </div>
           </div>
         </Match>
         <Match when={node.type === "card"}>
@@ -250,24 +277,24 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                     <Show
                       when={depth === 0}
                       fallback={
-                        <h3 class="m-0 truncate text-body font-semibold text-text">
+                        <h3 class="m-0 break-words text-subheading font-semibold text-text">
                           {text(cfg.title)}
                         </h3>
                       }
                     >
-                      <h2 class="m-0 truncate text-body font-semibold text-text">
+                      <h2 class="m-0 break-words text-subheading font-semibold text-text">
                         {text(cfg.title)}
                       </h2>
                     </Show>
                   </Show>
                   <Show when={cfg.subtitle}>
-                    <p class="m-0 text-meta text-secondary">{text(cfg.subtitle)}</p>
+                    <p class="m-0 text-small text-secondary">{text(cfg.subtitle)}</p>
                   </Show>
                 </div>
                 <Show when={cfg.collapsible === true}>
                   <button
                     type="button"
-                    class="text-meta text-secondary hover:text-text cursor-pointer bg-transparent border-0"
+                    class="text-small text-secondary hover:text-text cursor-pointer bg-transparent border-0 pointer-coarse:min-h-[44px]"
                     aria-expanded={collapsed() ? "false" : "true"}
                     onClick={() => setCollapsed((current) => !current)}
                   >
@@ -286,34 +313,41 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           </section>
         </Match>
         <Match when={node.type === "tabs"}>
-          <div class="min-w-0" data-layout-node="tabs">
-            <div class="mb-3 flex gap-1 border-b border-line" role="tablist">
+          <Tabs
+            class="min-w-0"
+            data-layout-node="tabs"
+            value={activeTabKey()}
+            onChange={(next: string) => setActiveTab(() => next)}
+          >
+            <Tabs.List class="mb-3 flex gap-1 overflow-x-auto border-b border-line">
               <For each={tabs()}>
                 {(tab, index) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab() === index() ? "true" : "false"}
-                    class={`px-3 py-2 text-small cursor-pointer bg-transparent border-0 ${
-                      activeTab() === index()
-                        ? "border-b-2 border-primary font-medium text-text"
-                        : "text-secondary hover:text-text"
-                    }`}
-                    onClick={() => setActiveTab(index())}
+                  <Tabs.Trigger
+                    value={tabKey(tab, index())}
+                    class="min-h-9 cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-body text-secondary hover:text-text data-[selected]:border-primary data-[selected]:font-medium data-[selected]:text-text pointer-coarse:min-h-[44px]"
                   >
                     {text(tab.label) || tab.key}
-                  </button>
+                  </Tabs.Trigger>
                 )}
               </For>
-            </div>
-            <Show when={node.children?.[activeTab()]}>
-              {(child) => (
-                <div role="tabpanel">
-                  <LayoutNode node={child()} />
-                </div>
+            </Tabs.List>
+            <For each={tabs()}>
+              {(tab, index) => (
+                <Show when={node.children?.[index()]}>
+                  {(child) => (
+                    // A panel that holds a form stays mounted while hidden, so a draft survives a tab switch.
+                    <Tabs.Content
+                      value={tabKey(tab, index())}
+                      forceMount={holdsForm(child())}
+                      hidden={activeTabKey() !== tabKey(tab, index())}
+                    >
+                      <LayoutNode node={child()} />
+                    </Tabs.Content>
+                  )}
+                </Show>
               )}
-            </Show>
-          </div>
+            </For>
+          </Tabs>
         </Match>
         <Match when={node.type === "text"}>
           <p
@@ -325,7 +359,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "markdown"}>
           <div
-            class="min-w-0 break-words text-small text-text sv-markdown"
+            class="min-w-0 break-words text-text sv-markdown"
             data-layout-node="markdown"
             innerHTML={renderMarkdown(text(cfg.value), site.t("md.newTab"))}
             ref={(element) => {
@@ -343,7 +377,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "stat"}>
           <div class="flex flex-col gap-1" data-layout-node="stat">
-            <span class="text-meta text-secondary">{text(cfg.label)}</span>
+            <span class="text-small text-secondary">{text(cfg.label)}</span>
             <Show
               when={sourceState(cfg.value) === "ready"}
               fallback={
@@ -366,12 +400,14 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                 </Show>
               }
             >
-              <span class="text-title font-semibold text-text">
+              <span class="tabular text-title font-semibold text-text">
                 {formatValue(value(cfg.value), cfg.format, loc)}
               </span>
             </Show>
             <Show when={cfg.trend !== undefined && sourceState(cfg.value) === "ready"}>
-              <span class="text-meta text-secondary">{displayValue(value(cfg.trend))}</span>
+              <span class="tabular text-small text-secondary">
+                {displayValue(value(cfg.trend))}
+              </span>
             </Show>
           </div>
         </Match>
@@ -384,7 +420,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           </span>
         </Match>
         <Match when={node.type === "table"}>
-          <div class="min-w-0 overflow-x-auto" data-layout-node="table">
+          <div class="min-w-0" data-layout-node="table">
             <Show
               when={sourceState(cfg.rows) === "ready"}
               fallback={
@@ -404,24 +440,19 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                   </p>
                 }
               >
-                <table class="w-full border-collapse text-left text-small">
-                  <thead>
-                    <tr class="border-b border-line text-meta text-secondary">
-                      <For each={columns()}>
-                        {(column) => <th class="px-2 py-1 font-medium">{columnLabel(column)}</th>}
-                      </For>
+                <Table density={cfg.density === "compact" ? "compact" : "comfortable"}>
+                  <THead>
+                    <tr>
+                      <For each={columns()}>{(column) => <TH>{columnLabel(column)}</TH>}</For>
                     </tr>
-                  </thead>
-                  <tbody>
+                  </THead>
+                  <TBody>
                     <For each={rows()}>
                       {(row) => (
-                        <tr
-                          class={`border-b border-line last:border-0 ${rowClick ? "cursor-pointer hover:bg-hover" : ""}`}
-                          onClick={() => rowClick && void runtime.run(rowClick)}
-                        >
+                        <TR onClick={rowClick ? () => void runtime.run(rowClick) : undefined}>
                           <For each={columns()}>
                             {(column, columnIndex) => (
-                              <td class="px-2 py-1 text-text">
+                              <TD>
                                 <Show
                                   when={rowClick && columnIndex() === 0}
                                   fallback={formatValue(
@@ -438,22 +469,22 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                     {formatValue(cell(row, column.field), column.format, loc)}
                                   </button>
                                 </Show>
-                              </td>
+                              </TD>
                             )}
                           </For>
-                        </tr>
+                        </TR>
                       )}
                     </For>
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
               </Show>
             </Show>
           </div>
         </Match>
         <Match when={node.type === "field-display"}>
-          <div class="min-w-0 text-small" data-layout-node="field-display">
+          <div class="min-w-0 text-body" data-layout-node="field-display">
             <Show when={cfg.label !== false && sourceState(cfg.record) === "ready"}>
-              <span class="text-meta text-secondary">{fieldLabel()}</span>
+              <FieldLabel>{fieldLabel()}</FieldLabel>
             </Show>
             <Show
               when={sourceState(cfg.record) === "ready"}
@@ -470,7 +501,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                 </Show>
               }
             >
-              <div class="break-words text-text">
+              <div class="tabular break-words text-text">
                 {displayValue(
                   (fieldRecord()?.values as Record<string, unknown> | undefined)?.[fieldKey],
                 )}
@@ -479,7 +510,9 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           </div>
         </Match>
         <Match when={node.type === "form"}>
-          <LayoutForm props={cfg} />
+          <Loading fallback={<ListSkeleton columns={2} rows={2} />}>
+            <LayoutForm props={cfg} />
+          </Loading>
         </Match>
         <Match when={node.type === "button"}>
           <span class="inline-flex flex-col items-start gap-1" data-layout-node="button">

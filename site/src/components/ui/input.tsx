@@ -2,6 +2,7 @@ import { TextField } from "@kobalte/core/text-field";
 import type { ComponentProps, JSX } from "@solidjs/web";
 import { omit, Show } from "solid-js";
 import { cn } from "./cn";
+import { labelClass } from "./label";
 
 const control =
   "w-full bg-input text-text text-body border border-input-border rounded-input px-3 placeholder:text-secondary focus-visible:outline-2 focus-visible:outline-focus data-[invalid]:border-danger disabled:opacity-45";
@@ -38,7 +39,7 @@ function Field(props: FieldProps & { multiline: boolean }): JSX.Element {
       {...rest}
     >
       <Show when={props.label}>
-        <TextField.Label class="text-secondary font-medium">
+        <TextField.Label class={labelClass}>
           {props.label}
           <Show when={props.required}>
             <span aria-hidden="true"> *</span>
@@ -54,7 +55,7 @@ function Field(props: FieldProps & { multiline: boolean }): JSX.Element {
             autocomplete={props.autocomplete}
             inputmode={props.inputmode}
             step={props.step}
-            class={cn(control, "h-9")}
+            class={cn(control, "h-[var(--rf-control-height-field)]")}
           />
         }
       >

@@ -33,11 +33,11 @@ export function Modal(props: ModalProps): JSX.Element {
         </Dialog.Trigger>
       </Show>
       <Dialog.Portal>
-        <Dialog.Overlay class="fixed inset-0 z-40 bg-scrim motion-safe:animate-[site-fade-in_150ms_ease-out]" />
+        <Dialog.Overlay class="fixed inset-0 z-40 bg-scrim motion-safe:animate-[site-fade-in_var(--rf-duration-base)_var(--rf-ease-standard)]" />
         <div class="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
           <Dialog.Content
             class={cn(
-              "flex max-h-[calc(100dvh-2rem)] w-full flex-col gap-4 overflow-hidden bg-overlay border border-overlay-border rounded-dialog shadow-modal p-6 motion-safe:animate-[site-slide-in_150ms_ease-out]",
+              "flex max-h-[calc(100dvh-2rem)] w-full flex-col gap-4 overflow-hidden bg-overlay border border-overlay-border rounded-dialog shadow-modal p-6 motion-safe:animate-[site-slide-in_var(--rf-duration-base)_var(--rf-ease-standard)]",
               props.size === "sm" ? "max-w-sm" : "max-w-md",
               props.class,
             )}
@@ -54,7 +54,7 @@ export function Modal(props: ModalProps): JSX.Element {
                 </Show>
               </div>
               <Dialog.CloseButton
-                class="inline-flex size-8 shrink-0 items-center justify-center rounded-button hover:bg-hover cursor-pointer"
+                class="inline-flex size-8 pointer-coarse:size-[44px] shrink-0 items-center justify-center rounded-button hover:bg-hover cursor-pointer"
                 aria-label={translate(detectLocale(), "common.close")}
               >
                 <Icon icon={X} />

@@ -1,9 +1,11 @@
 import type { JSX } from "@solidjs/web";
+import { Check, Minus } from "lucide";
 import { Show } from "solid-js";
 import { isBlockedType } from "../lib/fields/types";
 import { formatValue } from "../lib/layout/format";
 import { displayValue } from "../lib/layout/refs";
-import { Badge } from "./ui";
+import { useSite } from "../lib/site/store";
+import { Badge, Icon } from "./ui";
 
 export interface FieldValueProps {
   type: string;
@@ -13,11 +15,21 @@ export interface FieldValueProps {
 
 /** Read-only presentation of one value by field type. Always text, never HTML. */
 export function FieldValue(props: FieldValueProps): JSX.Element {
+  const site = useSite();
   return (
     <Show when={!isBlockedType(props.type)} fallback={<span class="text-secondary">-</span>}>
       <Show
         when={props.type !== "boolean"}
-        fallback={<span>{props.value === true ? "✓" : props.value === false ? "-" : ""}</span>}
+        fallback={
+          <Show when={typeof props.value === "boolean"}>
+            <span class="inline-flex items-center">
+              <Icon icon={props.value === true ? Check : Minus} />
+              <span class="sr-only">
+                {site.t(props.value === true ? "common.yes" : "common.no")}
+              </span>
+            </span>
+          </Show>
+        }
       >
         <Show
           when={props.type !== "multi_select" || !Array.isArray(props.value)}
