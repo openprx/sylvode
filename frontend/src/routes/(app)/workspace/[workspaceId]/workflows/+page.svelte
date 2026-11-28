@@ -400,6 +400,7 @@
 <!-- Create Workflow Modal -->
 <Modal bind:open={showCreateModal} title={$t('workflow.newWorkflow')}>
 	<form
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			handleCreate();
@@ -438,6 +439,7 @@
 <!-- Edit Workflow Modal -->
 <Modal bind:open={showEditModal} title={$t('workflow.editWorkflow')}>
 	<form
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			handleEdit();

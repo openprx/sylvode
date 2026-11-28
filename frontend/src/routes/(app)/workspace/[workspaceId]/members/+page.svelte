@@ -681,6 +681,7 @@
 
 <Modal bind:open={showCreateTokenModal} title={$t('members.createToken')}>
 	<form
+		novalidate
 		onsubmit={(event) => {
 			event.preventDefault();
 			createToken();

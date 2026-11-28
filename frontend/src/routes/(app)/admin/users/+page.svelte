@@ -499,6 +499,7 @@
 
 <Modal bind:open={showCreateModal} title={$t('admin.createNewUser')}>
 	<form
+		novalidate
 		onsubmit={(event) => {
 			event.preventDefault();
 			handleCreateUser();
@@ -573,6 +574,7 @@
 <Modal bind:open={showEditModal} title={$t('admin.editUser')}>
 	{#if editingUserId}
 		<form
+			novalidate
 			onsubmit={(event) => {
 				event.preventDefault();
 				saveUserProfile();
@@ -620,6 +622,7 @@
 <Modal bind:open={showPasswordModal} title={$t('admin.changePassword')}>
 	{#if passwordUser}
 		<form
+			novalidate
 			onsubmit={(event) => {
 				event.preventDefault();
 				savePassword();

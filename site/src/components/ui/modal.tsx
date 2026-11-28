@@ -28,7 +28,10 @@ export function Modal(props: ModalProps): JSX.Element {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <Show when={props.trigger}>
-        <Dialog.Trigger as="span" class="inline-flex">
+        <Dialog.Trigger
+          as="span"
+          class="inline-flex min-h-[var(--rf-control-height-sm)] min-w-[var(--rf-control-min-width)]"
+        >
           {props.trigger}
         </Dialog.Trigger>
       </Show>

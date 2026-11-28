@@ -85,6 +85,8 @@
   --rf-control-height: 36px;
   --rf-control-height-sm: 32px;
   --rf-control-height-field: 36px;
+  /* Icon buttons take their width from padding, so the floor matches the height. */
+  --rf-control-min-width: var(--rf-control-height-sm);
   --rf-duration-fast: 120ms;
   --rf-duration-base: 180ms;
   --rf-duration-slow: 240ms;
@@ -174,6 +176,7 @@
     --rf-control-height: 44px;
     --rf-control-height-sm: 44px;
     --rf-control-height-field: 48px;
+    --rf-control-min-width: 44px;
   }
 }
 
