@@ -22,6 +22,7 @@
 	import Button from '#lib/ui/button/Button.svelte';
 	import FileUpload from './FileUpload.svelte';
 	import Input from './Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import Modal from './Modal.svelte';
 	import Tag from './Tag.svelte';
 
@@ -161,12 +162,16 @@
 		selectedLabelIds = [...selectedLabelIds, labelId];
 	}
 
+	const errors = new FieldErrors<'title'>();
+
 	async function handleCreate(): Promise<void> {
 		if (creating) {
 			return;
 		}
+		errors.clear();
 		if (!form.title.trim()) {
-			toast.error($t('issue.enterTitle'));
+			errors.set('title', $t('issue.enterTitle'));
+			void focusFirstInvalid();
 			return;
 		}
 		creating = true;
@@ -302,6 +307,8 @@
 				label={$t('issue.title')}
 				required
 				bind:value={form.title}
+				error={errors.get('title')}
+				oninput={() => errors.clear('title')}
 				placeholder={$t('issue.titleExample')}
 			/>
 

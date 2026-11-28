@@ -19,6 +19,7 @@
 	import Button from '#lib/ui/button/Button.svelte';
 	import BotIcon from '#lib/components/BotIcon.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import ManagedNotice from '#lib/project/connection/ManagedNotice.svelte';
 	import {
@@ -84,7 +85,10 @@
 		loading = false;
 	}
 
+	const errors = new FieldErrors<'url'>();
+
 	function openCreate() {
+		errors.clear();
 		editingWebhook = null;
 		form = { url: '', events: ['issue.created'], is_active: true, secret: '' };
 		botUserId = '';
@@ -92,6 +96,7 @@
 	}
 
 	function openEdit(webhook: Webhook) {
+		errors.clear();
 		editingWebhook = webhook;
 		form = {
 			url: webhook.url,
@@ -126,8 +131,10 @@
 	}
 
 	async function saveWebhook() {
+		errors.clear();
 		if (!form.url.trim()) {
-			toast.error(get(t)('webhook.enterUrl'));
+			errors.set('url', get(t)('webhook.enterUrl'));
+			void focusFirstInvalid();
 			return;
 		}
 		if (form.events.length === 0) {
@@ -517,6 +524,8 @@
 			type="url"
 			label={$t('webhook.url')}
 			bind:value={form.url}
+			error={errors.get('url')}
+			oninput={() => errors.clear('url')}
 			required
 			placeholder={$t('placeholders.webhookUrl')}
 		/>

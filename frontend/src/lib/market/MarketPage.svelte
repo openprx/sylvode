@@ -145,6 +145,7 @@
 			if (value === 'discover') installDigest = null;
 		}}
 		width={520}
+		overflow="scroll"
 	/>
 
 	{#if tab === 'discover'}
@@ -158,6 +159,7 @@
 				value={kind}
 				onchange={(value) => (kind = value)}
 				width={520}
+				overflow="scroll"
 			/>
 		</div>
 

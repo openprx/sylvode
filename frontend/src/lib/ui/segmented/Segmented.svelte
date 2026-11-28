@@ -13,6 +13,11 @@
 		labelledby?: string;
 		/** Track width in px (240 by default) or `fill` to take the width of the container. */
 		width?: number | 'fill';
+		/**
+		 * What a track narrower than its options does: `truncate` (default) cuts each label with an
+		 * ellipsis; `scroll` keeps the labels whole and scrolls the track sideways.
+		 */
+		overflow?: 'truncate' | 'scroll';
 		disabled?: boolean;
 		id?: string;
 	}
@@ -24,6 +29,7 @@
 		label,
 		labelledby,
 		width = 240,
+		overflow = 'truncate',
 		disabled = false,
 		id = uid('segmented')
 	}: Props = $props();
@@ -46,6 +52,7 @@
 	aria-disabled={disabled || undefined}
 	class="ui-segmented"
 	class:fill={width === 'fill'}
+	class:scroll={overflow === 'scroll'}
 	style:width={typeof width === 'number' ? `${width}px` : undefined}
 	data-ui="segmented"
 	use:roving={{
@@ -87,6 +94,20 @@
 	.ui-segmented.fill {
 		display: flex;
 		width: 100%;
+	}
+	/* A fixed track never outgrows its container (a phone is narrower than 520px). */
+	.ui-segmented {
+		max-width: 100%;
+	}
+	.ui-segmented.scroll {
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.ui-segmented.scroll::-webkit-scrollbar {
+		display: none;
+	}
+	.scroll .segment {
+		flex: 1 0 auto;
 	}
 	.segment {
 		flex: 1 1 0;

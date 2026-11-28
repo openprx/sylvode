@@ -7,6 +7,8 @@
 	import { focusTrap } from '../foundations/focus-trap';
 	import { uid } from '../foundations/ids';
 	import { pushLayer } from '../foundations/layers';
+	import { registerDialogFeedback, type DialogFeedbackTone } from '../foundations/dialog-feedback';
+	import DialogFeedbackBar from './DialogFeedbackBar.svelte';
 	import { enterModal } from '../foundations/modal';
 	import { portal } from '../foundations/portal';
 	import { lockScroll } from '../foundations/scroll-lock';
@@ -32,6 +34,11 @@
 		 * then also described by the body text. Default `dialog`.
 		 */
 		role?: 'dialog' | 'alertdialog';
+		/**
+		 * An error the caller owns, shown above the actions. Errors reported through the page-level
+		 * feedback while this dialog is topmost appear in the same place.
+		 */
+		error?: string | null;
 		children: Snippet;
 		/** Right-aligned action row: Cancel first, the confirming action last. */
 		actions?: Snippet;
@@ -48,6 +55,7 @@
 		initialFocus,
 		testId,
 		role = 'dialog',
+		error = null,
 		children,
 		actions
 	}: Props = $props();
@@ -56,6 +64,8 @@
 	const bodyId = uid('dialog-body');
 	let restoreFocus: (() => void) | null = null;
 	let wasOpen = false;
+	let reported = $state<{ message: string; tone: DialogFeedbackTone } | null>(null);
+	const feedback = $derived(error ? { message: error, tone: 'danger' as const } : reported);
 
 	// Runs before the DOM updates, so the opener still has focus when it is remembered.
 	$effect.pre(() => {
@@ -66,11 +76,20 @@
 	$effect(() => {
 		if (!open) return;
 		const stopLayer = pushLayer({ onEscape: () => onclose() });
+		reported = null;
+		const stopFeedback = registerDialogFeedback({
+			show: (message, tone) => {
+				// A warning never replaces an error that is still standing.
+				if (tone === 'warning' && reported?.tone === 'danger') return;
+				reported = { message, tone };
+			}
+		});
 		const unlock = lockScroll();
 		// New toasts wait while the dialog is open (toast design: nothing appears behind a scrim).
 		const leaveModal = enterModal();
 		return () => {
 			stopLayer();
+			stopFeedback();
 			unlock();
 			leaveModal();
 			const restore = restoreFocus;
@@ -100,6 +119,13 @@
 				<IconButton icon={X} label={$t('ui.dialog.close')} onclick={() => onclose()} />
 			</header>
 			<div class="body" id={bodyId}>{@render children()}</div>
+			{#if feedback}
+				<DialogFeedbackBar
+					message={feedback.message}
+					tone={feedback.tone}
+					ondismiss={() => (reported = null)}
+				/>
+			{/if}
 			{#if actions}<footer>{@render actions()}</footer>{/if}
 		</div>
 	</div>

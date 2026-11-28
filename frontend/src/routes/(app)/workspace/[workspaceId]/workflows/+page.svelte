@@ -16,6 +16,7 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import Card from '#lib/components/Card.svelte';
 
 	const workspaceId = requireRouteParam(page.params.workspaceId, 'workspaceId');
@@ -62,14 +63,20 @@
 		loading = false;
 	}
 
+	const createErrors = new FieldErrors<'name'>();
+	const editErrors = new FieldErrors<'name'>();
+
 	function openCreateModal() {
+		createErrors.clear();
 		createForm = { name: '', description: '' };
 		showCreateModal = true;
 	}
 
 	async function handleCreate() {
+		createErrors.clear();
 		if (!createForm.name.trim()) {
-			toast.error(get(t)('workflow.nameRequired'));
+			createErrors.set('name', get(t)('workflow.nameRequired'));
+			void focusFirstInvalid();
 			return;
 		}
 		saving = true;
@@ -88,14 +95,18 @@
 	}
 
 	function openEditModal(wf: WorkflowSummary) {
+		editErrors.clear();
 		editingWorkflow = wf;
 		editForm = { name: wf.name, description: wf.description };
 		showEditModal = true;
 	}
 
 	async function handleEdit() {
-		if (!editingWorkflow || !editForm.name.trim()) {
-			toast.error(get(t)('workflow.nameRequired'));
+		if (!editingWorkflow) return;
+		editErrors.clear();
+		if (!editForm.name.trim()) {
+			editErrors.set('name', get(t)('workflow.nameRequired'));
+			void focusFirstInvalid();
 			return;
 		}
 		saving = true;
@@ -391,6 +402,8 @@
 			label={$t('workflow.name')}
 			placeholder={$t('workflow.namePlaceholder')}
 			bind:value={createForm.name}
+			error={createErrors.get('name')}
+			oninput={() => createErrors.clear('name')}
 			required
 		/>
 		<div class="space-y-1">
@@ -427,6 +440,8 @@
 			label={$t('workflow.name')}
 			placeholder={$t('workflow.namePlaceholder')}
 			bind:value={editForm.name}
+			error={editErrors.get('name')}
+			oninput={() => editErrors.clear('name')}
 			required
 		/>
 		<div class="space-y-1">

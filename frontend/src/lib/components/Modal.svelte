@@ -20,6 +20,11 @@
 	import { focusTrap } from '#lib/ui/foundations/focus-trap.js';
 	import { uid } from '#lib/ui/foundations/ids.js';
 	import { pushLayer } from '#lib/ui/foundations/layers.js';
+	import {
+		registerDialogFeedback,
+		type DialogFeedbackTone
+	} from '#lib/ui/foundations/dialog-feedback.js';
+	import DialogFeedbackBar from '#lib/ui/dialog/DialogFeedbackBar.svelte';
 	import { enterModal } from '#lib/ui/foundations/modal.js';
 	import { TASK_EDIT_SURFACE, taskEditorAction } from '#lib/workbench/edit-surface.js';
 
@@ -29,6 +34,8 @@
 		title: string;
 		maxWidthClass?: string;
 		onclose?: () => void;
+		/** An error the caller owns, shown above the actions. */
+		error?: string | null;
 		children?: Snippet;
 		footer?: Snippet;
 	}
@@ -39,6 +46,7 @@
 		title,
 		maxWidthClass = 'max-w-md',
 		onclose,
+		error = null,
 		children,
 		footer
 	}: Props = $props();
@@ -59,6 +67,8 @@
 	const titleId = uid('modal-title');
 	let restoreFocus: (() => void) | null = null;
 	let wasOpen = false;
+	let reported = $state<{ message: string; tone: DialogFeedbackTone } | null>(null);
+	const feedback = $derived(error ? { message: error, tone: 'danger' as const } : reported);
 
 	$effect.pre(() => {
 		if (scoped && open && !wasOpen) restoreFocus = captureFocus();
@@ -69,8 +79,17 @@
 		if (!scoped || !open) return;
 		const stopLayer = pushLayer({ onEscape: close });
 		const leaveModal = enterModal();
+		reported = null;
+		const stopFeedback = registerDialogFeedback({
+			show: (message, tone) => {
+				// A warning never replaces an error that is still standing.
+				if (tone === 'warning' && reported?.tone === 'danger') return;
+				reported = { message, tone };
+			}
+		});
 		return () => {
 			stopLayer();
+			stopFeedback();
 			leaveModal();
 			const restore = restoreFocus;
 			restoreFocus = null;
@@ -95,12 +114,19 @@
 					<IconButton icon={X} label={$t('common.close')} onclick={close} />
 				</header>
 				<div class="body">{@render children?.()}</div>
+				{#if feedback}
+					<DialogFeedbackBar
+						message={feedback.message}
+						tone={feedback.tone}
+						ondismiss={() => (reported = null)}
+					/>
+				{/if}
 				{#if footer}<footer>{@render footer()}</footer>{/if}
 			</div>
 		</div>
 	{/if}
 {:else}
-	<Dialog {open} {title} size={dialogSize(maxWidthClass)} onclose={close} actions={footer}>
+	<Dialog {open} {title} {error} size={dialogSize(maxWidthClass)} onclose={close} actions={footer}>
 		{@render children?.()}
 	</Dialog>
 {/if}
