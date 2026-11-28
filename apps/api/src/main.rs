@@ -93,6 +93,15 @@ async fn main() -> anyhow::Result<()> {
     let db = connect_db(&config.database_runtime()?).await?;
     migrate::run_migrations(&db).await?;
     migrate::verify_governance_schema(&db).await?;
+    // Stored secret values must be openable with the configured key ring, or the API does not start.
+    let unavailable = api::forms::secrets::startup_check(&db, &api::config::runtime().forms_secrets).await?;
+    if !unavailable.is_empty() {
+        tracing::warn!(
+            key_ids = %unavailable.join(", "),
+            "stored secret values use key ids missing from [forms.secrets]; they stay unavailable \
+             (forms.secrets.allow_missing_keys is on)"
+        );
+    }
     // Every router route has exactly one catalogue entry, or the API does not start.
     match api::catalogue::boot::check(router::ROUTER_SOURCES, &db).await {
         Ok(report) => tracing::info!(

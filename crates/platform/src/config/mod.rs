@@ -46,6 +46,7 @@
 mod cidr;
 mod email;
 mod error;
+mod forms;
 mod inbound;
 mod oauth;
 mod packages;
@@ -61,6 +62,7 @@ use uuid::Uuid;
 pub use cidr::IpCidr;
 pub use email::{DEFAULT_EMAIL_DIGEST_HOUR_UTC, EmailConfig, EmailTls, MAX_EMAIL_DIGEST_HOUR_UTC};
 pub use error::{ConfigError, EXAMPLE_CONFIG_PATH};
+pub use forms::{FormsSecretsConfig, MAX_SECRET_KEYS, SECRET_KEY_HEX_LEN, decode_key_hex, key_id_ok};
 pub use inbound::InboundConfig;
 pub use oauth::{
     DEFAULT_ACCESS_TOKEN_TTL_SECONDS, DEFAULT_AUTHORIZATION_CODE_TTL_SECONDS, DEFAULT_EVENT_BACKFILL_MAX_AGE_HOURS,
@@ -231,6 +233,8 @@ pub struct OpenPrConfig {
     pub flow: FlowConfig,
     /// `None` unless `[oauth] issuer` is set: the authorization server is off by default.
     pub oauth: Option<OAuthConfig>,
+    /// `[forms.secrets]`: the key ring of the `secret` field type; no keys means the feature is off.
+    pub forms_secrets: FormsSecretsConfig,
     /// `[inbound]`: the alert chain's inbound endpoint, off unless `enabled = true`.
     pub inbound: InboundConfig,
     /// `[packages]`: the built-in publisher key and the built-in package directory.

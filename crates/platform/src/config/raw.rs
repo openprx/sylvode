@@ -19,6 +19,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::email::{RawEmail, validate_public_url};
+use super::forms::RawForms;
 use super::inbound::RawInbound;
 use super::oauth::{RawOAuth, UrlRole, validate_forward_secret, validate_url};
 use super::packages::RawPackages;
@@ -90,6 +91,8 @@ pub(super) struct RawConfig {
     flow: RawFlow,
     #[serde(default)]
     oauth: RawOAuth,
+    #[serde(default)]
+    forms: RawForms,
     #[serde(default)]
     inbound: RawInbound,
     #[serde(default)]
@@ -279,6 +282,7 @@ impl RawConfig {
         let mcp = self.mcp.validate(&mut issues);
         let flow = self.flow.validate(&mut issues);
         let oauth = self.oauth.validate(&mut issues);
+        let forms_secrets = self.forms.validate(auth.jwt_secret.as_ref(), &mut issues);
         let inbound = self.inbound.validate(&mut issues);
         let packages = self.packages.validate(&mut issues);
         let site = self.site.validate(&mut issues);
@@ -310,6 +314,7 @@ impl RawConfig {
             mcp,
             flow,
             oauth,
+            forms_secrets,
             inbound,
             packages,
             site,

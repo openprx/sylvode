@@ -433,6 +433,32 @@ enabled = false
 
 
 # ---------------------------------------------------------------------------------------------
+# [forms.secrets] — the key ring of the `secret` form field type. Optional; off by default.
+#
+# Without keys the feature does not exist: a schema cannot add a `secret` field and nothing else
+# changes. With keys, values of `secret` fields are encrypted (AES-256-GCM, a data key derived per
+# configured key) into their own table and never appear in record values, events, exports or logs.
+# A key is 32 random bytes as 64 hex characters: `openssl rand -hex 32`. Keys are independent of
+# auth.jwt_secret (an equal key is refused) and never logged. The ring is part of the data: back up
+# this file separately from the database, because losing a key loses every value encrypted with it.
+#
+# active_key         Id of the key that encrypts new values; must name an entry of `keys`.
+#                    Ids match ^[a-z0-9][a-z0-9_-]{0,31}$. Keep an older key listed until no stored
+#                    value uses it. Rotate the active key about yearly.
+# keys               Inline table of key id = 64 hex characters.
+# allow_plain_http   Accept secret values and reveals over plain HTTP. Default false: a request is
+#                    treated as TLS only when it comes from a trusted proxy with
+#                    `X-Forwarded-Proto: https`. Turn it on for local and QA stacks only.
+# allow_missing_keys Start although stored values use a key id that is not in `keys`; those values
+#                    stay unavailable. Default false: the API refuses to start and names the ids.
+# ---------------------------------------------------------------------------------------------
+[forms.secrets]
+# active_key = "k2026a"
+# keys = { k2026a = "replace_with_64_hex_characters" }
+# allow_plain_http = false
+# allow_missing_keys = false
+
+# ---------------------------------------------------------------------------------------------
 # [packages] — the package store. Optional.
 #
 # builtin_public_key is the Ed25519 public key (32 bytes, base64url without padding) of the

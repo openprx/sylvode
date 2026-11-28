@@ -21,6 +21,12 @@ name.
   filled meanwhile, a newer package version), so approving a stale review answers `409
   draft_stale`; rejecting a draft now takes `review_digest` too and answers the same `409`.
   Approving a layout draft whose key is taken in its scope answers `409 layout_key_taken`.
+- **Key ring for secret form fields (M18 S1).** New `[forms.secrets]` section (`active_key`, `keys`,
+  `allow_plain_http`, `allow_missing_keys`): 32-byte keys given as 64 hex characters, independent of
+  `auth.jwt_secret`. Values are sealed with AES-256-GCM under a per-key HKDF-SHA256 data key, bound to
+  workspace, form, record, field and key id. Migration 0155 adds `form_record_secrets` and the
+  append-only `form_secret_audit`. The API refuses to start when a stored key id is missing from the
+  ring unless `allow_missing_keys` is set. Without keys nothing changes.
 - **Public plugin index, API side (M15-3).** `[packages]` gains `index_sources` (default: the
   official `openprx/sylvode-plugins` index), `index_refresh_secs` and `index_download_hosts`. A
   background task in the `api` fetches each source through the outbound address policy (https only,

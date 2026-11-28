@@ -68,6 +68,8 @@
       "event_backfill_max_age_hours",
       "max_streams_per_process"
     ],
+    "forms": ["secrets"],
+    "forms.secrets": ["active_key", "allow_plain_http", "allow_missing_keys", "keys"],
     "inbound": [
       "enabled",
       "max_body_bytes",

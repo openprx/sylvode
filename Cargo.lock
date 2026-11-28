@@ -183,6 +183,7 @@ dependencies = [
  "uuid",
  "wasmtime",
  "wat",
+ "zeroize",
  "zip",
 ]
 

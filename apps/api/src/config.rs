@@ -22,6 +22,7 @@ use platform::config::{
     OpenPrConfig, OutboundConfig, PackagesConfig, SiteConfig, StorageBackend, StorageConfig,
 };
 
+use crate::forms::secrets::SecretsRuntime;
 use crate::security::default_trusted_proxies;
 
 /// The sections of the configuration file reached from outside `AppState`.
@@ -50,12 +51,16 @@ pub struct RuntimeConfig {
     pub site: SiteConfig,
     /// `[server] public_url`: the origin this server is reached at, `None` when not configured.
     pub public_url: Option<String>,
+    /// `[forms.secrets]`: the key ring of the `secret` field type and its switches; no ring when unset.
+    pub forms_secrets: Arc<SecretsRuntime>,
 }
 
 impl RuntimeConfig {
     /// Projects a validated configuration file onto the sections this module publishes.
-    pub fn from_config(config: &OpenPrConfig) -> Self {
-        Self {
+    pub fn from_config(config: &OpenPrConfig) -> Result<Self, String> {
+        let forms_secrets = SecretsRuntime::from_config(&config.forms_secrets)
+            .map_err(|error| format!("forms.secrets cannot be loaded: {error}"))?;
+        Ok(Self {
             storage: config.storage.clone(),
             outbound: config.outbound.clone(),
             flow: config.flow.clone(),
@@ -73,7 +78,8 @@ impl RuntimeConfig {
             packages: config.packages.clone(),
             site: config.site.clone(),
             public_url: config.server.public_url.clone(),
-        }
+            forms_secrets: Arc::new(forms_secrets),
+        })
     }
 
     /// The settings a process that never called [`install`] runs with.
@@ -106,6 +112,7 @@ impl RuntimeConfig {
             packages: PackagesConfig::default(),
             site: SiteConfig::default(),
             public_url: None,
+            forms_secrets: Arc::new(SecretsRuntime::default()),
         }
     }
 }
@@ -119,7 +126,7 @@ static RUNTIME: OnceLock<RuntimeConfig> = OnceLock::new();
 /// service runs on settings the operator cannot see.
 pub fn install(config: &OpenPrConfig) -> Result<(), String> {
     RUNTIME
-        .set(RuntimeConfig::from_config(config))
+        .set(RuntimeConfig::from_config(config)?)
         .map_err(|_| "configuration has already been installed for this process".to_string())
 }
 
