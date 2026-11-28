@@ -48,6 +48,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 collab-core = { path = "../../crates/collab-core" }
 hex = "0.4"
 sea-orm.workspace = true

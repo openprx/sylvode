@@ -2,6 +2,7 @@
 
 use super::uris::{Subscribable, Verdict};
 use crate::server::McpServer;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
@@ -19,15 +20,25 @@ pub const RECHECK_BUDGET: Duration = Duration::from_secs(30);
 /// change that every hub reacts to at once cannot flood the API.
 pub static RECHECK_PERMITS: Semaphore = Semaphore::const_new(32);
 
+/// A ready future may win Tokio's timeout poll after expiry. Check the absolute clock as well.
+pub(super) async fn until<T>(deadline: Instant, future: impl Future<Output = T>) -> Result<T, ()> {
+    let value = tokio::time::timeout_at(deadline, future).await.map_err(|_| ())?;
+    check_deadline(deadline)?;
+    Ok(value)
+}
+
+pub(super) fn check_deadline(deadline: Instant) -> Result<(), ()> {
+    if Instant::now() >= deadline { Err(()) } else { Ok(()) }
+}
+
 /// The verdict of each item, in order; `None` for one not decided in time. The checks that are
 /// still running when the budget ends are abandoned.
 pub async fn decide(
     server: &Arc<McpServer>,
     items: &[(Arc<str>, Subscribable)],
-    budget: Duration,
+    deadline: Instant,
     process_wide: Option<&'static Semaphore>,
 ) -> Vec<Option<Verdict>> {
-    let deadline = Instant::now() + budget;
     let permits = Arc::new(Semaphore::new(PARALLEL_CHECKS));
     let mut checks = JoinSet::new();
     for (index, (uri, subscribable)) in items.iter().enumerate() {
@@ -50,7 +61,7 @@ pub async fn decide(
         });
     }
     let mut verdicts = vec![None; items.len()];
-    while let Ok(Some(finished)) = tokio::time::timeout_at(deadline, checks.join_next()).await {
+    while let Ok(Some(finished)) = until(deadline, checks.join_next()).await {
         if let Ok((index, verdict)) = finished
             && let Some(slot) = verdicts.get_mut(index)
         {
@@ -58,4 +69,38 @@ pub async fn decide(
         }
     }
     verdicts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::{Context, Poll, Waker};
+
+    #[tokio::test(start_paused = true)]
+    async fn delayed_poll_rejects_ready_setup_and_decisions_at_or_after_deadline() {
+        for elapsed_secs in [3, 4, 6] {
+            let start = Instant::now();
+            let deadline = start + ACK_BUDGET;
+            let (release, ready) = tokio::sync::oneshot::channel();
+            let checked = until(deadline, ready);
+            tokio::pin!(checked);
+
+            // Setup/decision collection is first polled while pending, then becomes ready while
+            // its waiter is not polled. Advance only Tokio's injected clock: no sleep or network.
+            assert!(matches!(
+                checked.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+                Poll::Pending
+            ));
+            tokio::time::advance(Duration::from_secs(3)).await;
+            release.send(()).expect("the pending setup still owns its receiver");
+            tokio::time::advance(Duration::from_secs(elapsed_secs - 3)).await;
+
+            let result = checked.await;
+            if elapsed_secs < ACK_BUDGET.as_secs() {
+                assert!(matches!(result, Ok(Ok(()))));
+            } else {
+                assert!(result.is_err(), "a ready result at {elapsed_secs}s is too late");
+            }
+        }
+    }
 }

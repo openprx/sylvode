@@ -300,20 +300,20 @@ impl ListenRegistry {
             && self.inner.config.enabled
             && let ListenAuth::Token { key, client, server } = &auth
         {
-            match tokio::time::timeout_at(
+            match decide::until(
                 deadline,
                 self.inner
                     .hubs
-                    .acquire(*key, client, server, peer, &self.inner.shutdown),
+                    .acquire(*key, client, server, peer, &self.inner.shutdown, deadline),
             )
             .await
-            .map_err(|_| OpenError::Unavailable)?
+            .map_err(|()| OpenError::Unavailable)?
             {
                 Ok(Access::Push(held)) => {
                     honoured.tools_list_changed = request.tools_list_changed;
                     let subscriptions = self
                         .decide_subscriptions(&mut guard, server, candidates, deadline)
-                        .await;
+                        .await?;
                     held.configure(request.tools_list_changed, &subscriptions);
                     honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
                     // A stream with nothing to deliver holds no place on the hub.
@@ -329,7 +329,7 @@ impl ListenRegistry {
             }
         }
         let ack = acknowledgment(id, &request, &honoured);
-        Ok(ListenHandle {
+        let handle = ListenHandle {
             id: id.clone(),
             pending_ack: Some(ack),
             cancel: CancellationToken::new(),
@@ -337,7 +337,9 @@ impl ListenRegistry {
             finished: false,
             registration,
             _guard: guard,
-        })
+        };
+        decide::check_deadline(deadline).map_err(|()| OpenError::Unavailable)?;
+        Ok(handle)
     }
 
     /// The requested URIs the caller may follow, in request order, each with its key: decided as
@@ -354,13 +356,13 @@ impl ListenRegistry {
         server: &Arc<McpServer>,
         candidates: Vec<(String, Subscribable)>,
         deadline: tokio::time::Instant,
-    ) -> Vec<(Arc<str>, SubKey)> {
+    ) -> Result<Vec<(Arc<str>, SubKey)>, OpenError> {
         let mut waiting = candidates.into_iter();
         let mut granted: Vec<(Arc<str>, SubKey)> = Vec::new();
         loop {
+            decide::check_deadline(deadline).map_err(|()| OpenError::Unavailable)?;
             let room = self.subscription_room(guard).saturating_sub(granted.len());
-            let budget = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if room == 0 || budget.is_zero() {
+            if room == 0 {
                 break;
             }
             let items: Vec<(Arc<str>, Subscribable)> = waiting
@@ -371,7 +373,8 @@ impl ListenRegistry {
             if items.is_empty() {
                 break;
             }
-            let verdicts = decide::decide(server, &items, budget, None).await;
+            let verdicts = decide::decide(server, &items, deadline, None).await;
+            decide::check_deadline(deadline).map_err(|()| OpenError::Unavailable)?;
             granted.extend(
                 items
                     .into_iter()
@@ -384,7 +387,7 @@ impl ListenRegistry {
         }
         let allowed = self.reserve_subscriptions(guard, granted.len());
         granted.truncate(allowed);
-        granted
+        Ok(granted)
     }
 
     /// Ends every stream with its final result.
