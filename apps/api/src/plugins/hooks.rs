@@ -12,7 +12,7 @@ use crate::{
     catalogue::{Refusal, RefusalCode},
     error::ApiError,
     events::{BusinessEventInput, insert_business_event},
-    forms::{permissions::ensure_field_write_policy_allows, schema::parse_fields},
+    forms::{permissions::ensure_field_write_policy_allows_with_conn, schema::parse_fields},
     plugins::{
         limits,
         manifest::{PluginHook, PluginRuntimePolicy, parse_manifest},
@@ -104,11 +104,35 @@ pub async fn run_field_validator_hooks(
     schema: &Value,
     values: &Value,
 ) -> Result<(), ApiError> {
+    run_field_validator_hooks_with_conn(
+        &state.db,
+        state,
+        workspace_id,
+        project_id,
+        form_id,
+        form_key,
+        schema,
+        values,
+    )
+    .await
+}
+
+/// Runs field validators with hook reads on the caller's connection.
+pub async fn run_field_validator_hooks_with_conn<C: ConnectionTrait>(
+    db: &C,
+    state: &AppState,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    form_id: Uuid,
+    form_key: &str,
+    schema: &Value,
+    values: &Value,
+) -> Result<(), ApiError> {
     let Some(values_object) = values.as_object() else {
         return Ok(());
     };
     let fields = parse_fields(schema).map_err(ApiError::BadRequest)?;
-    let plugins = load_active_plugins(state, workspace_id, project_id).await?;
+    let plugins = load_active_plugins_with_conn(db, workspace_id, project_id).await?;
 
     for plugin in plugins.into_iter().map(Arc::new) {
         let manifest = parse_manifest(&plugin.manifest).map_err(ApiError::BadRequest)?;
@@ -187,11 +211,35 @@ pub async fn run_formula_hooks(
     role: &str,
     values: Value,
 ) -> Result<Value, ApiError> {
+    run_formula_hooks_with_conn(
+        &state.db,
+        state,
+        workspace_id,
+        project_id,
+        form_id,
+        form_key,
+        role,
+        values,
+    )
+    .await
+}
+
+/// Runs formula hooks with metadata, component and patch-policy reads on the caller's connection.
+pub async fn run_formula_hooks_with_conn<C: ConnectionTrait>(
+    db: &C,
+    state: &AppState,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    form_id: Uuid,
+    form_key: &str,
+    role: &str,
+    values: Value,
+) -> Result<Value, ApiError> {
     let mut values = values;
     if !values.is_object() {
         return Ok(values);
     }
-    let plugins = load_active_plugins(state, workspace_id, project_id).await?;
+    let plugins = load_active_plugins_with_conn(db, workspace_id, project_id).await?;
 
     for plugin in plugins.into_iter().map(Arc::new) {
         let manifest = parse_manifest(&plugin.manifest).map_err(ApiError::BadRequest)?;
@@ -235,7 +283,7 @@ pub async fn run_formula_hooks(
             match run {
                 Ok((output, _)) => {
                     let patch = formula_patch_from_output(&output.output, hook.field_key.as_deref())?;
-                    ensure_patch_allowed(state, form_id, role, hook.field_key.as_deref(), &patch).await?;
+                    ensure_patch_allowed_with_conn(db, form_id, role, hook.field_key.as_deref(), &patch).await?;
                     merge_patch(&mut values, patch)?;
                 }
                 Err(_) => {
@@ -467,8 +515,8 @@ fn patch_within_hook_field(hook_field_key: Option<&str>, patch: &Value) -> bool 
 
 /// A formula patch may touch only the hook's own field when it declares one, and only keys the
 /// caller may write under the form's field write policy; checked before the merge.
-async fn ensure_patch_allowed(
-    state: &AppState,
+async fn ensure_patch_allowed_with_conn<C: ConnectionTrait>(
+    db: &C,
     form_id: Uuid,
     role: &str,
     hook_field_key: Option<&str>,
@@ -479,7 +527,7 @@ async fn ensure_patch_allowed(
     }
     // A secret never takes a value from a plugin.
     if crate::forms::secrets::markers::names_secret_field(
-        &state.db,
+        db,
         form_id,
         patch
             .as_object()
@@ -490,7 +538,7 @@ async fn ensure_patch_allowed(
     {
         return Err(patch_denied());
     }
-    ensure_field_write_policy_allows(state, form_id, role, patch)
+    ensure_field_write_policy_allows_with_conn(db, form_id, role, patch)
         .await
         .map_err(|error| match error {
             ApiError::Forbidden(_) => patch_denied(),
@@ -537,14 +585,17 @@ static WASM: std::sync::LazyLock<parking_lot::Mutex<WasmCache>> =
     std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
 const WASM_CACHE_PLUGINS: usize = 64;
 
-async fn wasm_of(state: &AppState, plugin_id: Uuid, version: &str) -> Result<Option<Arc<Vec<u8>>>, ApiError> {
+async fn wasm_of_with_conn<C: ConnectionTrait>(
+    db: &C,
+    plugin_id: Uuid,
+    version: &str,
+) -> Result<Option<Arc<Vec<u8>>>, ApiError> {
     if let Some((cached, bytes)) = WASM.lock().get(&plugin_id)
         && cached == version
     {
         return Ok(Some(Arc::clone(bytes)));
     }
-    let row = state
-        .db
+    let row = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT wasm_bytes FROM plugins WHERE id = $1 AND updated_at::text = $2",
@@ -571,6 +622,15 @@ async fn load_active_plugins(
     workspace_id: Uuid,
     project_id: Uuid,
 ) -> Result<Vec<PluginHookRow>, ApiError> {
+    load_active_plugins_with_conn(&state.db, workspace_id, project_id).await
+}
+
+/// Loads hook metadata and cache misses on the caller's connection.
+async fn load_active_plugins_with_conn<C: ConnectionTrait>(
+    db: &C,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> Result<Vec<PluginHookRow>, ApiError> {
     let mut rows = PluginHookRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"SELECT id, workspace_id, project_id, key, manifest, NULL::bytea AS wasm_bytes, updated_at::text AS version
@@ -582,10 +642,10 @@ async fn load_active_plugins(
             ORDER BY key ASC",
         vec![workspace_id.into(), project_id.into()],
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
     for row in &mut rows {
-        row.wasm_bytes = wasm_of(state, row.id, &row.version)
+        row.wasm_bytes = wasm_of_with_conn(db, row.id, &row.version)
             .await?
             .map(|bytes| bytes.as_ref().clone());
     }

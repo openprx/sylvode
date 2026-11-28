@@ -97,8 +97,8 @@ use crate::{
     plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks, run_formula_hooks},
     response::{ApiResponse, PaginatedData},
     routes::upload::{
-        UploadObjectOwner, resolve_upload_object_owner, signature_object_key_claimed_by_record_value,
-        upload_object_key_from_path,
+        UploadObjectOwner, resolve_upload_object_owner, resolve_upload_object_owner_with_conn,
+        signature_object_key_claimed_by_record_value, upload_object_key_from_path,
     },
     services::object_storage::ObjectStorage,
 };
@@ -3024,8 +3024,18 @@ pub(crate) async fn ensure_record_objects_claimable(
     values: &Value,
     existing_values: Option<&Value>,
 ) -> Result<(), ApiError> {
+    ensure_record_objects_claimable_with_conn(&state.db, workspace_id, values, existing_values).await
+}
+
+/// Checks record object ownership on the connection that holds the form lock.
+pub(crate) async fn ensure_record_objects_claimable_with_conn<C: ConnectionTrait>(
+    db: &C,
+    workspace_id: Uuid,
+    values: &Value,
+    existing_values: Option<&Value>,
+) -> Result<(), ApiError> {
     for object_key in record_claimed_object_keys(values, existing_values) {
-        match resolve_upload_object_owner(state, &object_key).await? {
+        match resolve_upload_object_owner_with_conn(db, &object_key).await? {
             UploadObjectOwner::Unowned => {}
             UploadObjectOwner::Owned(owner_workspace_id) if owner_workspace_id == workspace_id => {}
             UploadObjectOwner::Owned(_) | UploadObjectOwner::Ambiguous => {

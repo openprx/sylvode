@@ -14,7 +14,7 @@ use hmac::{Hmac, Mac};
 use image::{ImageFormat, ImageReader};
 use platform::timestamp::Timestamp;
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{DbBackend, FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
@@ -832,10 +832,18 @@ pub(crate) async fn resolve_upload_object_owner(
     state: &AppState,
     object_key: &str,
 ) -> Result<UploadObjectOwner, ApiError> {
+    resolve_upload_object_owner_with_conn(&state.db, object_key).await
+}
+
+/// Resolves ownership without acquiring a second connection inside a record transaction.
+pub(crate) async fn resolve_upload_object_owner_with_conn<C: ConnectionTrait>(
+    db: &C,
+    object_key: &str,
+) -> Result<UploadObjectOwner, ApiError> {
     if let Some(file_name) = object_key.strip_prefix("signatures/") {
-        return resolve_signature_object_owner(state, file_name).await;
+        return resolve_signature_object_owner(db, file_name).await;
     }
-    resolve_attachment_object_owner(state, object_key).await
+    resolve_attachment_object_owner(db, object_key).await
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -844,7 +852,10 @@ struct WorkspaceIdRow {
 }
 
 /// Look up the owning workspace of a form attachment source file or one of its derivatives.
-async fn resolve_attachment_object_owner(state: &AppState, object_key: &str) -> Result<UploadObjectOwner, ApiError> {
+async fn resolve_attachment_object_owner<C: ConnectionTrait>(
+    db: &C,
+    object_key: &str,
+) -> Result<UploadObjectOwner, ApiError> {
     let api_url = format!("/api/v1/uploads/{object_key}");
     let legacy_url = format!("/uploads/{object_key}");
     let thumbnail_match = json!({ "thumbnail": { "object_key": object_key } }).to_string();
@@ -870,7 +881,7 @@ async fn resolve_attachment_object_owner(state: &AppState, object_key: &str) -> 
             variant_match.into(),
         ],
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
     Ok(UploadObjectOwner::from_workspace_ids(
         rows.into_iter().map(|row| row.workspace_id).collect(),
@@ -881,7 +892,10 @@ async fn resolve_attachment_object_owner(state: &AppState, object_key: &str) -> 
 ///
 /// Signature values are stored on the record itself, so the record that currently references the
 /// image identifies the tenant. The lookup rides the `gin(values jsonb_path_ops)` index.
-async fn resolve_signature_object_owner(state: &AppState, file_name: &str) -> Result<UploadObjectOwner, ApiError> {
+async fn resolve_signature_object_owner<C: ConnectionTrait>(
+    db: &C,
+    file_name: &str,
+) -> Result<UploadObjectOwner, ApiError> {
     let Some(field_key) = signature_field_key_from_file_name(file_name) else {
         return Ok(UploadObjectOwner::Unowned);
     };
@@ -894,7 +908,7 @@ async fn resolve_signature_object_owner(state: &AppState, file_name: &str) -> Re
             LIMIT 2"#,
         vec![value_match.into()],
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
     Ok(UploadObjectOwner::from_workspace_ids(
         rows.into_iter().map(|row| row.workspace_id).collect(),
