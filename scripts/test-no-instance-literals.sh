@@ -4,7 +4,7 @@
 # Deployment details stay out of an open-source repository: a private address (10.0.0.0/8,
 # 172.16.0.0/12, 192.168.0.0/16) is some maintainer's LAN, VPN or container network and is
 # meaningless, or misleading, anywhere else; a default must be `localhost`/`127.0.0.1` with an
-# override. A bot token (`opr_` followed by 20 or more letters and digits) is a credential, and one
+# override. A bot token (`svb_` followed by 20 or more letters and digits) is a credential, and one
 # committed to a public history must be revoked, so none may be added again.
 #
 # Every tracked text file is scanned (binary files are skipped). A range in CIDR notation
@@ -16,7 +16,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OCTET='[0-9]{1,3}'
 PRIVATE_IPV4="(^|[^0-9.])(10\\.${OCTET}\\.${OCTET}\\.${OCTET}|172\\.(1[6-9]|2[0-9]|3[01])\\.${OCTET}\\.${OCTET}|192\\.168\\.${OCTET}\\.${OCTET})([^0-9/]|$)"
-TOKEN_LITERAL='opr_[A-Za-z0-9]{20,}'
+TOKEN_LITERAL='svb_[A-Za-z0-9]{20,}'
 PATTERN="${PRIVATE_IPV4}|${TOKEN_LITERAL}"
 
 # path<TAB>exact line text<TAB>reason
@@ -90,9 +90,9 @@ mkdir -p "$WORK/mutant/docs"
   printf 'BASE_URL=http://%s.%s.0.3:3000\n' 10 72
   printf 'DB_HOST=%s.%s.4.2\n' 172 20
   printf 'NAS=%s.%s.1.10\n' 192 168
-  printf 'token = "opr_%s"\n' 0123456789abcdefABCDEF0123
+  printf 'token = "svb_%s"\n' 0123456789abcdefABCDEF0123
   printf 'BASE_URL=http://127.0.0.1:3000 or http://localhost:3000 or 8.8.8.8 or 172.32.0.1\n'
-  printf 'version 110.72.0.30 and token = "opr_short" and bot_token = "opr_<token>"\n'
+  printf 'version 110.72.0.30 and token = "svb_short" and bot_token = "svb_<token>"\n'
   printf 'the private ranges are 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16\n'
 } >"$WORK/mutant/docs/deploy.md"
 printf 'docs/deploy.md\n' >"$WORK/mutant/files"

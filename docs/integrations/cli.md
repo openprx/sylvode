@@ -28,7 +28,7 @@ in [configuration.md](../configuration.md).
 ```toml
 [mcp]
 api_url = "https://sylvode.example.com"
-bot_token = "opr_your_token_here"
+bot_token = "svb_your_token_here"
 workspace_id = "your-workspace-uuid"
 allow_write_call = true
 ```
@@ -45,7 +45,7 @@ Global options, accepted anywhere on the line:
 | `--config PATH` | yes | yes | Configuration file |
 | `--format json\|table` | yes | yes | Output format; `json` is the default |
 | `--api-url URL` | yes | yes | Overrides `[mcp] api_url` |
-| `--bot-token TOKEN` | yes | yes, not with `flow call` | Overrides `[mcp] bot_token`; must start with `opr_` |
+| `--bot-token TOKEN` | yes | yes, not with `flow call` | Overrides `[mcp] bot_token`; must start with `svb_` |
 | `--workspace-id UUID` | yes | no | Overrides `[mcp] workspace_id` |
 | `--access-token TOKEN`, `--access-token-file PATH` | no | `flow call` only | The user credential of the [Flow-only profile](#flow-only-profile) |
 

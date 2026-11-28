@@ -2846,6 +2846,7 @@
 		"error": {
 			"unauthenticated": "登录状态已失效，请重新登录",
 			"forbidden": "你没有权限执行该操作",
+			"origin_not_allowlisted": "此地址不能进行实时编辑。请从本服务器允许的地址打开 Flow。",
 			"feature_disabled": "Flow 尚未在此工作区启用",
 			"not_found": "未找到该对象",
 			"unknown": "出了点问题。请重试，或刷新页面。",
@@ -2969,6 +2970,7 @@
 			"handshakeFailedRetry": "重试",
 			"disabledTitle": "Flow 未启用",
 			"disabledBody": "该工作区尚未启用 Flow。",
+			"originTitle": "此地址无法编辑",
 			"notFoundTitle": "未找到",
 			"notFoundBody": "该页面不存在，或你没有访问权限。",
 			"authTitle": "请重新登录",

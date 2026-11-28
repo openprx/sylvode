@@ -302,10 +302,18 @@ export function drainDisposition(
  * the client cannot interpret it -- NOT to silently render it as `contention`, which is what a
  * `reason === 'drain' ? drain : contention` ternary does and which would understate a real drain.
  */
+/** `forbidden` whose `details.reason` is an origin the collab allow-list refused. */
+export function isOriginNotAllowlisted(error: Pick<FlowError, 'code' | 'details'>): boolean {
+	if (error.code !== 'forbidden') return false;
+	if (typeof error.details !== 'object' || error.details === null) return false;
+	return (error.details as { reason?: unknown }).reason === 'origin_not_allowlisted';
+}
+
 export function flowErrorI18nKey(error: Pick<FlowError, 'code' | 'details'>): string {
 	if (error.code === 'server_draining') {
 		return drainDisposition(error)?.i18nKey ?? 'flow.error.unsupported_protocol';
 	}
+	if (isOriginNotAllowlisted(error)) return 'flow.error.origin_not_allowlisted';
 	const known: readonly string[] = [...FLOW_ERROR_CODES, ...FLOW_LOCAL_ERROR_CODES];
 	// An unlisted or missing code (a newer server, a malformed frame) must not leak as a raw key.
 	return known.includes(error.code) ? `flow.error.${error.code}` : 'flow.error.unknown';

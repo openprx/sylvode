@@ -13,8 +13,8 @@ configuration and agent types are described in the [runner README](../../apps/ru
 
 | Kind | Created where | Agent type | Token |
 |---|---|---|---|
-| Token bot | workspace settings, **Members and bots**, section **API Tokens**, **Create Token** | `mcp` | one `opr_` token, shown once |
-| Connection bot | a project's **Execution** settings, **Connect a bot** | `mcp` | one `opr_` token for `mcp_stdio`, inside the configuration block, shown once |
+| Token bot | workspace settings, **Members and bots**, section **API Tokens**, **Create Token** | `mcp` | one `svb_` token, shown once |
+| Connection bot | a project's **Execution** settings, **Connect a bot** | `mcp` | one `svb_` token for `mcp_stdio`, inside the configuration block, shown once |
 | Bot user created by an administrator | instance administration, users | `runner`, `openclaw`, `openprx`, `webhook` or `custom` | none |
 
 Every token creates its own bot user: the token's name is the bot's display name in activity
@@ -44,7 +44,7 @@ a new token instead.
 
 | Surface | UI label | Where the token works |
 |---|---|---|
-| `rest` | REST API | direct REST calls with `Authorization: Bearer opr_...` |
+| `rest` | REST API | direct REST calls with `Authorization: Bearer svb_...` |
 | `mcp_http` | MCP over HTTP | the MCP server's HTTP endpoint, sent by the client |
 | `mcp_sse` | MCP over SSE | the MCP server's SSE endpoint |
 | `mcp_stdio` | MCP over stdio | an MCP server started over stdio, such as the one the runner starts for a CLI agent |

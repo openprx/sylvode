@@ -19,7 +19,7 @@
     "payload": {"changed_block_ids": ["<changed_block_1>", "<changed_block_2>"]},
     "project_id": null,
     "source": {"surface": "rest"},
-    "version": "openpr.event.v1",
+    "version": "sylvode.event.v1",
     "workspace_id": "<workspace_id>"
   }
 }

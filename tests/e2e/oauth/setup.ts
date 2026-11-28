@@ -73,7 +73,7 @@ async function ensureLogin(
 }
 
 /** The token a connect answer carries inside its configuration block. */
-const TOKEN_IN_BLOCK = /token = "(opr_[0-9a-f]{64})"/;
+const TOKEN_IN_BLOCK = /token = "(svb_[0-9a-f]{64})"/;
 
 async function connectProject(
 	admin: FirstParty,

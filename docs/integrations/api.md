@@ -39,7 +39,7 @@ credential is recognised by its form:
 | Credential | Form | Who holds it | Where it is accepted |
 |---|---|---|---|
 | User access token | JWT, returned by login | A person | Every endpoint that takes a caller. |
-| Workspace bot token | `opr_...` | A bot of one workspace | Endpoints that accept bots; see below. |
+| Workspace bot token | `svb_...` | A bot of one workspace | Endpoints that accept bots; see below. |
 | Delegated access token | `sva_...` | A connected application acting for a person | Only the endpoints on the delegated allow-list; see [OAuth](oauth.md). Header only, never a cookie or query parameter. |
 | Inbound source token | `svi_...` | A security product posting alerts | Only `POST /api/v1/inbound/events`; see [Alerts](alerts.md). |
 

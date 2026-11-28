@@ -93,7 +93,7 @@ if isinstance(node, str):
 }
 
 # The MCP verification below posts to /mcp/rpc, which is served as whoever called it: the request
-# carries a workspace bot token in `Authorization: Bearer opr_...` and the MCP server forwards it
+# carries a workspace bot token in `Authorization: Bearer svb_...` and the MCP server forwards it
 # to the API. There is no shared inbound secret. /health is exempt and stays unauthenticated.
 # The default identity is the demo bot this run creates or reuses, so the verification proves the
 # credentials it just wrote actually work; SYLVODE_MCP_BOT_TOKEN overrides it for this script only.
@@ -237,7 +237,7 @@ async function ensureProject(token, workspaceId) {
 }
 
 async function tokenCanAccessWorkspace(botToken, workspaceId) {
-  if (!botToken || !botToken.startsWith('opr_')) return false;
+  if (!botToken || !botToken.startsWith('svb_')) return false;
   const result = await rawRequest(
     'GET',
     `/api/v1/workspaces/${workspaceId}/projects`,
@@ -610,7 +610,7 @@ async function verify() {
   // not usable — which is the failure this whole check exists to catch.
   const callerBotToken = overrideBotToken || state.mcp_bot_token || '';
   if (!callerBotToken) {
-    const message = 'MCP HTTP verification has no caller bot token: /mcp/rpc rejects a request without an Authorization: Bearer opr_... header';
+    const message = 'MCP HTTP verification has no caller bot token: /mcp/rpc rejects a request without an Authorization: Bearer svb_... header';
     if (verifyMode === '1') throw new Error(message);
     console.log(`${message}. The demo bootstrap normally supplies the demo bot it created; export SYLVODE_MCP_BOT_TOKEN to name another one.`);
     return;

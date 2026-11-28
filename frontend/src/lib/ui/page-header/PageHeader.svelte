@@ -239,6 +239,12 @@
 		line-height: 24px;
 		font-weight: var(--rf-weight-semibold);
 	}
+	/* Page titles are 24px (`--rf-size-page`), the same size as market and forms.
+	   Compact headers stay on the subheading size: they sit on data surfaces. */
+	.v-standard .title {
+		font-size: var(--rf-size-page);
+		line-height: var(--rf-leading-page);
+	}
 	.v-compact .title {
 		max-width: 60%;
 		flex: 0 1 auto;

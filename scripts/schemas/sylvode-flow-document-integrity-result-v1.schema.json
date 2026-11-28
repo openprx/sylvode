@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openpr.dev/schemas/sylvode-flow-document-integrity-result-v1.schema.json",
+  "$id": "urn:sylvode:schema:sylvode-flow-document-integrity-result-v1",
   "title": "Sylvode Flow v0.4 document integrity verifier result",
   "type": "object",
   "additionalProperties": false,

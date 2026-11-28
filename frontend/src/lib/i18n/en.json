@@ -2846,6 +2846,7 @@
 		"error": {
 			"unauthenticated": "Your session has expired. Please sign in again.",
 			"forbidden": "You do not have permission to do that.",
+			"origin_not_allowlisted": "Live editing is not allowed from this address. Open Flow from an address this server allows.",
 			"feature_disabled": "Flow is not enabled for this workspace.",
 			"not_found": "This object could not be found.",
 			"unknown": "Something went wrong. Try again, or reload the page.",
@@ -2969,6 +2970,7 @@
 			"handshakeFailedRetry": "Try again",
 			"disabledTitle": "Flow is not enabled",
 			"disabledBody": "This workspace has not enabled Flow.",
+			"originTitle": "This address cannot edit",
 			"notFoundTitle": "Not found",
 			"notFoundBody": "This page does not exist, or you do not have access.",
 			"authTitle": "Sign in again",

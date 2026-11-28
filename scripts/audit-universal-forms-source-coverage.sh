@@ -396,9 +396,9 @@ contains "AI task service emits business events" "apps/api/src/services/ai_task_
 contains "MCP smoke covers generic CLI" "scripts/smoke-forms-mcp.sh" "tools call"
 contains "MCP smoke covers forms.duplicate" "scripts/smoke-forms-mcp.sh" "forms.duplicate"
 contains "Phase 5 release readiness smoke covers MCP readiness" "scripts/smoke-phase5-release-readiness.sh" "release.readiness.get"
-contains "project release readiness schema exists" "scripts/schemas/openpr-project-release-readiness.schema.json" "openpr.project.release_readiness.v1"
-contains "project release readiness schema pins next action shape" "scripts/schemas/openpr-project-release-readiness.schema.json" '"next_actions"'
-contains "project release readiness schema pins gate order" "scripts/schemas/openpr-project-release-readiness.schema.json" '"no_pending_ai_tasks"'
+contains "project release readiness schema exists" "scripts/schemas/sylvode-project-release-readiness.schema.json" "sylvode.project.release_readiness.v1"
+contains "project release readiness schema pins next action shape" "scripts/schemas/sylvode-project-release-readiness.schema.json" '"next_actions"'
+contains "project release readiness schema pins gate order" "scripts/schemas/sylvode-project-release-readiness.schema.json" '"no_pending_ai_tasks"'
 contains "project release readiness API emits schema version" "apps/api/src/routes/release_readiness.rs" "RELEASE_READINESS_SCHEMA_VERSION"
 contains "project release readiness API emits schema path" "apps/api/src/routes/release_readiness.rs" "RELEASE_READINESS_SCHEMA_PATH"
 contains "Phase 5 release readiness API emits next actions" "apps/api/src/routes/release_readiness.rs" "next_actions_for_gates"
@@ -451,9 +451,9 @@ contains "MCP test script requires relation tools" "scripts/test-mcp.sh" "form_r
 contains "MCP test script requires child lifecycle tools" "scripts/test-mcp.sh" "form_records.child_archive"
 contains "MCP test script checks plugin invocations" "scripts/test-mcp.sh" "plugin_invocations.list"
 contains "dev-up exposes PostgreSQL on localhost only" "scripts/dev-up.sh" "127.0.0.1:\${POSTGRES_PORT}:5432"
-contains "dev-up prints host database url for the config file" "scripts/dev-up.sh" "url = \\\"postgres://openpr:\${POSTGRES_PASSWORD}@127.0.0.1:\${POSTGRES_PORT}/openpr\\\""
+contains "dev-up prints host database url for the config file" "scripts/dev-up.sh" "url = \\\"postgres://sylvode:\${POSTGRES_PASSWORD}@127.0.0.1:\${POSTGRES_PORT}/sylvode\\\""
 contains "init-db defaults to localhost development database" "scripts/init-db.sh" 'PGHOST="${PGHOST:-127.0.0.1}"'
-contains "init-db defaults to development password" "scripts/init-db.sh" 'PGPASSWORD="${PGPASSWORD:-openpr_dev_password}"'
+contains "init-db defaults to development password" "scripts/init-db.sh" 'PGPASSWORD="${PGPASSWORD:-sylvode_dev_password}"'
 
 # Tool lists, counts and the skill text are generated from the tool catalogue; the generator is the
 # check (it replaces the hand-written greps for the guide, the AGENTS and README tool lists).

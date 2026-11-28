@@ -82,7 +82,7 @@ test('a token created for MCP over HTTP is stored and accepted as mcp_http only'
 	const reveal = page.getByTestId('created-token-surface');
 	await expect(reveal).toContainText('This token works only with: MCP over HTTP');
 	const rawToken = (await page.locator('code').first().textContent())?.trim() ?? '';
-	expect(rawToken.startsWith('opr_')).toBe(true);
+	expect(rawToken.startsWith('svb_')).toBe(true);
 	await page.getByRole('button', { name: 'Close' }).last().click();
 
 	const listed = page.getByTestId('bot-transport-surface');

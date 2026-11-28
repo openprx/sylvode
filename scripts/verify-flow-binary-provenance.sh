@@ -193,7 +193,7 @@ elif not isinstance(binary_sha256, str) or not digest_re.fullmatch(binary_sha256
     status, reason = "binary_digest_malformed", "deployed API binary sha256 is missing or malformed"
 elif not metadata_available:
     status, reason = "build_metadata_unavailable", "deployed API binary --build-info was unavailable"
-elif not isinstance(metadata, dict) or metadata.get("schema_version") != "openpr.build-info.v1":
+elif not isinstance(metadata, dict) or metadata.get("schema_version") != "sylvode.build-info.v1":
     status, reason = "build_metadata_malformed", "deployed API binary returned malformed build metadata"
 elif metadata.get("source") not in ("git", "environment") or metadata.get("git_commit") is None:
     status, reason = "build_source_unknown", "deployed API binary build source or commit is unknown"
@@ -209,7 +209,7 @@ elif metadata["git_commit"] != source_head:
     status, reason = "source_head_mismatch", "deployed API binary commit does not match source HEAD"
 
 result = {
-    "schema_version": "openpr.flow.binary-provenance.v1",
+    "schema_version": "sylvode.flow.binary-provenance.v1",
     "checked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     "source_head": source_head,
     "source_dirty": source_dirty,

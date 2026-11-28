@@ -13,10 +13,10 @@ echo ""
 # Check for backup file argument
 if [ -z "${1:-}" ]; then
   echo "📁 Available backups:"
-  ls -lh "$BACKUP_DIR"/openpr_backup_*.sql.gz 2>/dev/null || echo "  (none)"
+  ls -lh "$BACKUP_DIR"/sylvode_backup_*.sql.gz 2>/dev/null || echo "  (none)"
   echo ""
   echo "Usage: $0 <backup_file>"
-  echo "Example: $0 backups/openpr_backup_20240115_103000.sql.gz"
+  echo "Example: $0 backups/sylvode_backup_20240115_103000.sql.gz"
   exit 1
 fi
 
@@ -49,11 +49,11 @@ echo ""
 echo "📦 Restoring database..."
 
 # Drop and recreate database
-docker compose exec -T postgres psql -U openpr -d postgres -c "DROP DATABASE IF EXISTS openpr;"
-docker compose exec -T postgres psql -U openpr -d postgres -c "CREATE DATABASE openpr;"
+docker compose exec -T postgres psql -U sylvode -d postgres -c "DROP DATABASE IF EXISTS sylvode;"
+docker compose exec -T postgres psql -U sylvode -d postgres -c "CREATE DATABASE sylvode;"
 
 # Restore from backup
-gunzip -c "$BACKUP_FILE" | docker compose exec -T postgres psql -U openpr -d openpr
+gunzip -c "$BACKUP_FILE" | docker compose exec -T postgres psql -U sylvode -d sylvode
 
 echo "✅ Restore completed successfully"
 echo ""

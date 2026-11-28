@@ -15,7 +15,7 @@ SMOKE_JWT_SECRET="sylvode-forms-mcp-smoke-secret"
 OWNER_ID="11111111-1111-4111-8111-111111111111"
 WORKSPACE_ID="33333333-3333-4333-8333-333333333333"
 BOT_ID="55555555-5555-4555-8555-555555555555"
-BOT_TOKEN="opr_forms_mcp_$$_$(date +%s)"
+BOT_TOKEN="svb_forms_mcp_$$_$(date +%s)"
 
 api_pid=""
 

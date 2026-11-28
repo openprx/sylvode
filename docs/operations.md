@@ -148,8 +148,8 @@ before the upgrade. Never edit `schema_migrations` to make the check pass: the l
 which schema the database has. The error names the file and, for a changed file, shows the recorded
 and the shipped checksum.
 
-The Compose database is created by the `postgres` image with `POSTGRES_DB: openpr` and
-`POSTGRES_USER: openpr`, and is reachable only inside the Compose network. Do not publish its port
+The Compose database is created by the `postgres` image with `POSTGRES_DB: sylvode` and
+`POSTGRES_USER: sylvode`, and is reachable only inside the Compose network. Do not publish its port
 without a firewall and access plan of your own.
 
 ## Backup and restore
@@ -157,7 +157,7 @@ without a firewall and access plan of your own.
 ### Compose deployments
 
 `scripts/backup-db.sh` dumps the Compose database with `pg_dump` into
-`backups/openpr_backup_<timestamp>.sql.gz` in the repository and keeps the seven most recent
+`backups/sylvode_backup_<timestamp>.sql.gz` in the repository and keeps the seven most recent
 dumps:
 
 ```bash
@@ -168,7 +168,7 @@ bash scripts/backup-db.sh
 confirmation first. Run it without an argument to list the available dumps:
 
 ```bash
-bash scripts/restore-db.sh backups/openpr_backup_<timestamp>.sql.gz
+bash scripts/restore-db.sh backups/sylvode_backup_<timestamp>.sql.gz
 docker compose restart api worker mcp-server
 ```
 

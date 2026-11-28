@@ -17,6 +17,6 @@ test('a member and a signed-out visitor are not', () => {
 });
 
 test('an e-mail address alone grants nothing', () => {
-	assert.equal(isAdminUser(user({ email: 'admin@openpr.local', role: 'member' })), false);
-	assert.equal(isAdminUser(user({ email: 'admin@openpr.local' })), false);
+	assert.equal(isAdminUser(user({ email: 'admin@sylvode.local', role: 'member' })), false);
+	assert.equal(isAdminUser(user({ email: 'admin@sylvode.local' })), false);
 });

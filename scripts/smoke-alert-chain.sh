@@ -287,7 +287,7 @@ answer="$(post_event "$MAIN_TOKEN" "svs_$(openssl rand -hex 32)" "$(now)" "$EVEN
 expect_equal "a wrong signature is refused (401)" 401 "$(status_of "$answer")"
 answer="$(post_event "$MAIN_TOKEN" "$MAIN_SECRET" "$(($(now) - 400))" "$EVENT3")"
 expect_equal "an expired timestamp is refused (401)" 401 "$(status_of "$answer")"
-answer="$(post_event "opr_$(openssl rand -hex 32)" "$MAIN_SECRET" "$(now)" "$EVENT3")"
+answer="$(post_event "svb_$(openssl rand -hex 32)" "$MAIN_SECRET" "$(now)" "$EVENT3")"
 expect_equal "a bot token shape is refused (401)" 401 "$(status_of "$answer")"
 answer="$(post_event "svi_$(openssl rand -hex 32)" "$MAIN_SECRET" "$(now)" "$EVENT3")"
 expect_equal "an unknown source token is refused (401)" 401 "$(status_of "$answer")"
