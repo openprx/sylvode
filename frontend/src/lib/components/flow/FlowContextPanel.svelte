@@ -436,20 +436,29 @@
 				{$t('flow.panel.title')}
 			</h2>
 			<dl class="space-y-2 text-sm">
-				<div class="flex items-center justify-between gap-2">
-					<dt class="text-fg-muted">{$t('flow.panel.objectId')}</dt>
-					<dd class="flex items-center gap-2">
-						<code class="truncate text-xs text-fg-muted" title={object.id}>
-							{object.id.slice(0, 8)}…
-						</code>
-						<button
-							type="button"
-							class="text-xs font-medium text-fg underline"
-							onclick={copyReference}
-						>
-							{$t('flow.panel.copyReference')}
-						</button>
-					</dd>
+				<div>
+					<details>
+						<summary class="cursor-pointer text-xs text-fg-muted">
+							{$t('flow.panel.technicalDetails')}
+						</summary>
+						<dl class="mt-2">
+							<div class="flex items-center justify-between gap-2">
+								<dt class="text-fg-muted">{$t('flow.panel.objectId')}</dt>
+								<dd class="flex items-center gap-2">
+									<code class="truncate text-xs text-fg-muted" title={object.id}>
+										{object.id.slice(0, 8)}…
+									</code>
+									<button
+										type="button"
+										class="text-xs font-medium text-fg underline"
+										onclick={copyReference}
+									>
+										{$t('flow.panel.copyReference')}
+									</button>
+								</dd>
+							</div>
+						</dl>
+					</details>
 				</div>
 				<div class="flex items-center justify-between">
 					<dt class="text-fg-muted">{$t('flow.panel.created')}</dt>

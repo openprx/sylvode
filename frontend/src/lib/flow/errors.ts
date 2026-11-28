@@ -306,7 +306,9 @@ export function flowErrorI18nKey(error: Pick<FlowError, 'code' | 'details'>): st
 	if (error.code === 'server_draining') {
 		return drainDisposition(error)?.i18nKey ?? 'flow.error.unsupported_protocol';
 	}
-	return `flow.error.${error.code}`;
+	const known: readonly string[] = [...FLOW_ERROR_CODES, ...FLOW_LOCAL_ERROR_CODES];
+	// An unlisted or missing code (a newer server, a malformed frame) must not leak as a raw key.
+	return known.includes(error.code) ? `flow.error.${error.code}` : 'flow.error.unknown';
 }
 
 /**

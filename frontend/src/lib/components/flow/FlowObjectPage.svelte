@@ -56,6 +56,7 @@
 	import { presenceColor, type PresenceCursor } from '#lib/flow/presence.js';
 	import { authStore } from '#lib/stores/auth.js';
 	import { get } from 'svelte/store';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import type { FlowObjectView } from '#lib/api/flow.js';
 
 	const repository = getContext<FlowObjectRepository>(FLOW_REPOSITORY_CONTEXT);
@@ -859,8 +860,11 @@
 		{@render typedContextPane(unsupportedObject)}
 	</div>
 {:else if !entry}
-	<div class="flex flex-1 items-center justify-center p-8">
-		<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+	<div class="mx-auto w-full max-w-[70ch] space-y-3 p-8">
+		<Skeleton width="45%" height="28px" label={$t('common.loading')} />
+		<Skeleton width="100%" height="14px" />
+		<Skeleton width="90%" height="14px" />
+		<Skeleton width="70%" height="14px" />
 	</div>
 {:else}
 	<FlowPageToolbar

@@ -33,7 +33,18 @@
 		type RemotePresence
 	} from '#lib/flow/presence.js';
 	import FlowPageBlocks from './FlowPageBlocks.svelte';
-	import { ChevronDown, ChevronUp, Plus, X } from '@lucide/svelte';
+	import {
+		Bold,
+		ChevronDown,
+		ChevronUp,
+		Code,
+		Italic,
+		MessageSquare,
+		Plus,
+		Strikethrough,
+		X
+	} from '@lucide/svelte';
+	import type { Component } from 'svelte';
 	import { outlineTree, type PageOutlineEntry } from '#lib/flow/editor-page-tools.js';
 
 	interface Props {
@@ -160,6 +171,12 @@
 		'move down': 'flow.block.moveDown',
 		delete: 'flow.block.delete'
 	};
+	const markIcons: [FlowMark, Component<{ size?: number | string; 'aria-hidden'?: 'true' }>][] = [
+		['bold', Bold],
+		['italic', Italic],
+		['strike', Strikethrough],
+		['code', Code]
+	];
 	const markLabelKeys: Record<string, string> = {
 		bold: 'flow.format.bold',
 		italic: 'flow.format.italic',
@@ -1017,24 +1034,24 @@
 				<button
 					type="button"
 					data-testid="flow-block-insert"
-					class="grid size-6 place-items-center rounded text-xl leading-none text-fg-muted hover:bg-surface"
+					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface pointer-coarse:size-11"
 					aria-label={$t('flow.canvas.slashMenu.insert')}
 					aria-keyshortcuts="Alt+Enter"
 					aria-haspopup="listbox"
 					aria-expanded={!!addTarget && insertTrigger?.dataset.testid === 'flow-block-insert'}
 					title={$t('flow.canvas.slashMenu.insertHelp')}
-					onclick={insertAtHoveredBlock}><span aria-hidden="true">+</span></button
+					onclick={insertAtHoveredBlock}><Plus size={16} aria-hidden="true" /></button
 				>
 			{/if}
 			{#if onCommentBlock}
 				<button
 					type="button"
-					class="rounded p-1 text-fg-muted hover:bg-surface hover:text-fg"
+					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface hover:text-fg pointer-coarse:size-11"
 					onclick={commentOnHover}
 					aria-label={$t('flow.comments.onBlock')}
 					title={$t('flow.comments.onBlock')}
 				>
-					💬
+					<MessageSquare size={16} aria-hidden="true" />
 				</button>
 			{/if}
 			{#if readOnly && onTransferBlock}
@@ -1168,21 +1185,15 @@
 			class="fixed z-40 flex flex-wrap items-center gap-1 rounded-float border border-overlay-line bg-overlay p-1 shadow-overlay"
 			style={`left:${Math.max(8, Math.min(selection.left, typeof window === 'undefined' ? 800 : window.innerWidth - 300))}px;top:${Math.max(8, selection.top - 44)}px`}
 		>
-			{#each ['bold', 'italic', 'strike', 'code'] as mark (mark)}
+			{#each markIcons as [mark, Mark] (mark)}
 				<button
 					type="button"
-					class="rounded px-2 py-1 text-sm hover:bg-surface"
+					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-sm hover:bg-surface"
 					aria-label={$t(markLabelKeys[mark])}
 					aria-pressed={selection.marks.includes(mark)}
 					onmousedown={(event) => event.preventDefault()}
 					onclick={() => adapter?.toggleMark(mark as FlowMark)}
-					>{mark === 'bold'
-						? 'B'
-						: mark === 'italic'
-							? 'I'
-							: mark === 'strike'
-								? 'S̶'
-								: '‹›'}</button
+					><Mark size={16} aria-hidden="true" /></button
 				>
 			{/each}
 			<button
@@ -1228,12 +1239,12 @@
 	{/if}
 	<div
 		bind:this={host}
-		class="flow-canvas prose prose-slate mx-auto max-w-3xl"
+		class="flow-canvas prose prose-slate mx-auto max-w-[70ch]"
 		data-placeholder={$t('flow.canvas.placeholder')}
 	></div>
 
 	{#if !readOnly && bodyReady}
-		<div class="mx-auto max-w-3xl" class:mt-1={emptyPage} class:mt-3={!emptyPage}>
+		<div class="mx-auto max-w-[70ch]" class:mt-1={emptyPage} class:mt-3={!emptyPage}>
 			<button
 				type="button"
 				class={toolButton}

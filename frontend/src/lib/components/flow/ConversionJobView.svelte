@@ -110,6 +110,15 @@
 	const monoClass = 'break-all font-mono text-xs text-fg';
 </script>
 
+{#snippet technical(id: string)}
+	<details class="mt-1">
+		<summary class="cursor-pointer text-xs text-fg-muted">
+			{$t('flow.panel.technicalDetails')}
+		</summary>
+		<span class="block {monoClass}">{id}</span>
+	</details>
+{/snippet}
+
 <Card>
 	<section aria-labelledby="flow-conversion-heading" data-testid="flow-conversion">
 		<h1 id="flow-conversion-heading" class="text-lg font-semibold text-fg">
@@ -291,7 +300,7 @@
 											data-testid="flow-conversion-target-link"
 											>{target.title || $t('flow.bridge.job.field.targetUntitled')}</a
 										>
-										<span class="block {monoClass}">{target.id}</span>
+										{@render technical(target.id)}
 									{:else if target.state === 'record'}
 										<a
 											class={linkClass}
@@ -307,26 +316,30 @@
 										>
 											{target.title || $t('flow.bridge.job.field.targetUntitled')}
 										</a>
-										<span class="block {monoClass}">{target.id}</span>
+										{@render technical(target.id)}
 									{:else if target.state === 'loading'}
-										<span class={monoClass}>{target.id}</span>
 										<span class="block text-xs text-fg-muted">
 											{$t('flow.bridge.job.field.targetLoading')}
 										</span>
 									{:else}
-										<div class="flex flex-wrap items-center gap-3">
-											<span class={monoClass} data-testid="flow-conversion-target-id"
-												>{target.id}</span
-											>
-											<button
-												type="button"
-												class={buttonSecondary}
-												onclick={() => copyId(target.id)}
-												data-testid="flow-conversion-target-copy"
-											>
-												{$t('flow.bridge.job.action.copyId')}
-											</button>
-										</div>
+										<details open>
+											<summary class="cursor-pointer text-xs text-fg-muted">
+												{$t('flow.panel.technicalDetails')}
+											</summary>
+											<div class="mt-1 flex flex-wrap items-center gap-3">
+												<span class={monoClass} data-testid="flow-conversion-target-id"
+													>{target.id}</span
+												>
+												<button
+													type="button"
+													class={buttonSecondary}
+													onclick={() => copyId(target.id)}
+													data-testid="flow-conversion-target-copy"
+												>
+													{$t('flow.bridge.job.action.copyId')}
+												</button>
+											</div>
+										</details>
 										<span class="mt-1 block text-xs text-fg-muted">
 											{$t('flow.bridge.job.field.targetUnresolved')}
 										</span>
