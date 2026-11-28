@@ -21,7 +21,7 @@ use super::access::{
     require_project_write,
 };
 use super::drafts::{PageTarget, submit};
-use super::layouts::{binding_keys, validate_site_layout};
+use super::layouts::validate_site_layout_for;
 use super::projection::Projection;
 use super::store::{self, NewSite, PageRow, PageValues, SiteBody, SiteRow};
 use crate::catalogue::SiteRole;
@@ -476,15 +476,17 @@ async fn load_page_layout(
     Ok(layout)
 }
 
-/// Checks a layout a page may show: in reach (see `load_page_layout`) and valid in site context.
+/// Checks a layout a page may show: in reach (see `load_page_layout`) and valid in site context
+/// for `audience` (`visitor` or `operator`), including that audience's projection.
 /// Returns the layout row and the verdict. This is the caller-less judgement of a draft review.
 pub(super) async fn check_page_layout(
     db: &impl ConnectionTrait,
     site: &SiteRow,
     layout_id: Uuid,
+    audience: &str,
 ) -> Result<(store::LayoutRow, Validated), ApiError> {
     let layout = load_page_layout(db, site, layout_id).await?;
-    let validated = validate_site_layout(&layout.spec, binding_keys(db, site.id).await?)?;
+    let validated = validate_site_layout_for(db, site.id, audience, &layout.spec).await?;
     Ok((layout, validated))
 }
 
@@ -495,10 +497,11 @@ async fn check_page_layout_as(
     who: &Who,
     site: &SiteRow,
     layout_id: Uuid,
+    audience: &str,
 ) -> Result<store::LayoutRow, ApiError> {
     let layout = load_page_layout(&state.db, site, layout_id).await?;
     require_layout_viewable(state, who, site, &layout).await?;
-    validate_site_layout(&layout.spec, binding_keys(&state.db, site.id).await?)?;
+    validate_site_layout_for(&state.db, site.id, audience, &layout.spec).await?;
     Ok(layout)
 }
 
@@ -517,8 +520,9 @@ pub(super) async fn save_site_layout(
     created_by: Option<Uuid>,
     spec: &Value,
     existing: Option<Uuid>,
+    audience: &str,
 ) -> Result<Uuid, ApiError> {
-    let validated = validate_site_layout(spec, binding_keys(tx, site.id).await?)?;
+    let validated = validate_site_layout_for(tx, site.id, audience, spec).await?;
     let key = validated.layout.key.clone();
     let taken = || ApiError::conflict_coded("layout_key_taken", "a layout of this site already has this key", None);
     if let Some(id) = existing {
@@ -569,8 +573,12 @@ pub async fn create_page(
         return submit(&state, &who, &site, &target, spec).await;
     }
     let layout_id = match (req.layout_id, req.layout_spec.as_ref()) {
-        (Some(layout_id), _) => check_page_layout_as(&state, &who, &site, layout_id).await?.id,
-        (None, Some(spec)) => save_site_layout(&tx, &site, who.user_id()?, spec, None).await?,
+        (Some(layout_id), _) => {
+            check_page_layout_as(&state, &who, &site, layout_id, &audience)
+                .await?
+                .id
+        }
+        (None, Some(spec)) => save_site_layout(&tx, &site, who.user_id()?, spec, None, &audience).await?,
         (None, None) => return Err(ApiError::internal()),
     };
     let page = store::insert_page(
@@ -706,9 +714,21 @@ pub async fn update_page(
                 "give at most one of layout_id and layout_spec",
             ));
         }
-        (Some(layout_id), None) => check_page_layout_as(&state, &who, &site, layout_id).await?.id,
-        (None, Some(spec)) => save_site_layout(&tx, &site, who.user_id()?, spec, own_site_layout).await?,
-        (None, None) => page.layout_id,
+        (Some(layout_id), None) => {
+            check_page_layout_as(&state, &who, &site, layout_id, &audience)
+                .await?
+                .id
+        }
+        (None, Some(spec)) => save_site_layout(&tx, &site, who.user_id()?, spec, own_site_layout, &audience).await?,
+        (None, None) => {
+            // The layout is unchanged, but a new audience runs it against another projection.
+            if audience != page.audience
+                && let Some(layout) = store::load_layout(&tx, page.layout_id).await?
+            {
+                validate_site_layout_for(&tx, site.id, &audience, &layout.spec).await?;
+            }
+            page.layout_id
+        }
     };
     let updated = store::update_page(
         &tx,

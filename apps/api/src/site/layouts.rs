@@ -3,13 +3,15 @@
 //! Validation in site context, the `binding:<key>` form references the site app reads, route
 //! matching, and the hooks the layout routes call (site-context validation and the published-site rule for bot writes).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use platform::app::AppState;
 use sea_orm::ConnectionTrait;
 use serde_json::{Map, Value, json};
-use sv_layout::{Context, Options, Validated};
+use sv_layout::{Context, LayoutError, Options, Validated};
 use uuid::Uuid;
+
+use super::projection::{Audience, Projection, effective_read, site_fields};
 
 use super::admin::page_spec;
 use super::drafts::PageTarget;
@@ -25,12 +27,214 @@ pub(crate) async fn binding_keys(db: &impl ConnectionTrait, site_id: Uuid) -> Re
         .collect())
 }
 
+/// Sort and filter fields one binding's projection exposes to one audience.
+pub(crate) struct QueryAllow {
+    filter: BTreeSet<String>,
+    sort: BTreeSet<String>,
+}
+
 /// Validates a layout for a site with these bindings: only `submit` to a binding and route
 /// `navigate`, every data source on a binding (`$bind.<key>` or `form:<key>`).
+///
+/// This pass does not know the binding projections. [`validate_site_layout_for`] also refuses a
+/// query sort or filter on a field the page audience's projection does not expose.
 ///
 /// # Errors
 /// `layout_invalid` with every error and its path.
 pub(crate) fn validate_site_layout(spec: &Value, bindings: BTreeSet<String>) -> Result<Validated, ApiError> {
+    match structural(spec, bindings) {
+        Ok(validated) => Ok(validated),
+        Err(errors) => Err(invalid_layout(&errors)),
+    }
+}
+
+/// [`validate_site_layout`] plus the projection check: each query sort must be in `allows.sort`
+/// and each query filter in `allows.filter` for that binding. A binding of the site with no
+/// entry exposes nothing.
+///
+/// # Errors
+/// `layout_invalid` with every structural error and every projection error.
+pub(crate) fn validate_site_layout_against(
+    spec: &Value,
+    bindings: BTreeSet<String>,
+    allows: &BTreeMap<String, QueryAllow>,
+) -> Result<Validated, ApiError> {
+    let projection = query_field_issues(spec, &bindings, allows);
+    match structural(spec, bindings) {
+        Ok(validated) if projection.is_empty() => Ok(validated),
+        Ok(_) => Err(invalid_layout(&projection)),
+        Err(mut errors) => {
+            errors.extend(projection);
+            Err(invalid_layout(&errors))
+        }
+    }
+}
+
+/// Validates `spec` for `site_id` against the projection of `audience` (`visitor` or `operator`).
+///
+/// # Errors
+/// `layout_invalid`, or the database error of reading the site's bindings.
+pub(crate) async fn validate_site_layout_for(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    audience: &str,
+    spec: &Value,
+) -> Result<Validated, ApiError> {
+    let mut audiences = BTreeSet::new();
+    audiences.insert(audience.to_string());
+    validate_site_layout_for_audiences(db, site_id, &audiences, spec).await
+}
+
+/// Validates `spec` against every audience in `audiences` (a visitor page and an operator page
+/// that share the layout must both be able to run its queries). An empty set checks the visitor
+/// projection, which is what an anonymous visitor runs.
+///
+/// # Errors
+/// `layout_invalid`, or the database error of reading the site's bindings.
+pub(crate) async fn validate_site_layout_for_audiences(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    audiences: &BTreeSet<String>,
+    spec: &Value,
+) -> Result<Validated, ApiError> {
+    let bindings = binding_keys(db, site_id).await?;
+    let names: Vec<&str> = if audiences.is_empty() {
+        vec!["visitor"]
+    } else {
+        audiences.iter().map(String::as_str).collect()
+    };
+    let mut maps = Vec::with_capacity(names.len());
+    for audience in names {
+        maps.push(query_allows(db, site_id, audience).await?);
+    }
+    let allows = intersect_allows(&maps);
+    validate_site_layout_against(spec, bindings, &allows)
+}
+
+/// Refuses a layout save when a page already shows the layout and its query sort or filter is
+/// outside that page's projection. A layout no page shows is left to the page save.
+///
+/// # Errors
+/// `layout_invalid` for the first site whose pages cannot run the query.
+pub(crate) async fn refuse_shown_layout_queries(
+    db: &impl ConnectionTrait,
+    layout_id: Uuid,
+    spec: &Value,
+) -> Result<(), ApiError> {
+    for site_id in store::sites_showing_layout(db, layout_id).await? {
+        let mut audiences = BTreeSet::new();
+        for page in store::list_pages(db, site_id).await? {
+            if page.layout_id == layout_id {
+                audiences.insert(page.audience);
+            }
+        }
+        validate_site_layout_for_audiences(db, site_id, &audiences, spec).await?;
+    }
+    Ok(())
+}
+
+/// The sort and filter fields each exposed binding grants `audience`.
+///
+/// # Errors
+/// The database error of reading the bindings, or a form schema that cannot be read.
+pub(crate) async fn query_allows(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    audience: &str,
+) -> Result<BTreeMap<String, QueryAllow>, ApiError> {
+    let audience = match audience {
+        "operator" => Audience::Operator,
+        _ => Audience::Visitor,
+    };
+    let mut out = BTreeMap::new();
+    for binding in store::exposed_bindings_of_site(db, site_id).await? {
+        let fields = site_fields(&binding.schema)?;
+        let projection = Projection::stored(&binding.projection);
+        let read = projection
+            .read(audience)
+            .map(|read| effective_read(read, &fields, &binding.title_template, &BTreeSet::new()));
+        let (filter, sort) = match read {
+            Some(read) => (read.filter, read.sort),
+            None => (BTreeSet::new(), BTreeSet::new()),
+        };
+        out.insert(binding.binding_key, QueryAllow { filter, sort });
+    }
+    Ok(out)
+}
+
+/// Projection problems of a layout spec, in the layout validator's shape (`path`, `code`,
+/// `message`). The path points at the sort or filter entry. A field is outside the projection
+/// when that binding's allow-list does not contain it; a site binding with no allow-list
+/// exposes nothing.
+pub(crate) fn query_field_issues(
+    spec: &Value,
+    bindings: &BTreeSet<String>,
+    allows: &BTreeMap<String, QueryAllow>,
+) -> Vec<Value> {
+    let mut issues = Vec::new();
+    let Some(data) = spec.get("data").and_then(Value::as_object) else {
+        return issues;
+    };
+    for (name, source) in data {
+        if source.get("source").and_then(Value::as_str) != Some("query") {
+            continue;
+        }
+        let Some(key) = source.get("form").and_then(Value::as_str).and_then(binding_of) else {
+            continue;
+        };
+        if allows.get(key).is_none() && !bindings.contains(key) {
+            continue;
+        }
+        let allow = allows.get(key);
+        let source_path = join_pointer("/data", name);
+        for (list, kind, allowed) in [
+            ("sort", source.get("sort"), allow.map(|allow| &allow.sort)),
+            ("filter", source.get("filter"), allow.map(|allow| &allow.filter)),
+        ] {
+            let Some(entries) = kind.and_then(Value::as_array) else {
+                continue;
+            };
+            for (index, entry) in entries.iter().enumerate() {
+                let Some(field) = entry.get("field").and_then(Value::as_str) else {
+                    continue;
+                };
+                if allowed.is_some_and(|fields| fields.contains(field)) {
+                    continue;
+                }
+                issues.push(json!({
+                    "path": format!("{source_path}/{list}/{index}"),
+                    "code": "field_not_filterable",
+                    "message": "this field cannot be filtered or sorted here",
+                }));
+            }
+        }
+    }
+    issues
+}
+
+fn intersect_allows(maps: &[BTreeMap<String, QueryAllow>]) -> BTreeMap<String, QueryAllow> {
+    let Some(first) = maps.first() else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for (key, allow) in first {
+        let mut filter = allow.filter.clone();
+        let mut sort = allow.sort.clone();
+        for map in maps.iter().skip(1) {
+            if let Some(next) = map.get(key) {
+                filter.retain(|field| next.filter.contains(field));
+                sort.retain(|field| next.sort.contains(field));
+            } else {
+                filter.clear();
+                sort.clear();
+            }
+        }
+        out.insert(key.clone(), QueryAllow { filter, sort });
+    }
+    out
+}
+
+fn structural(spec: &Value, bindings: BTreeSet<String>) -> Result<Validated, Vec<Value>> {
     let opts = Options {
         slot: None,
         context: Context::Site { bindings },
@@ -39,12 +243,33 @@ pub(crate) fn validate_site_layout(spec: &Value, bindings: BTreeSet<String>) -> 
         |_| sv_layout::validate(spec, &opts),
         |bytes| sv_layout::validate_bytes(&bytes, &opts),
     );
-    checked.map_err(|errors| ApiError::Coded {
+    match checked {
+        Ok(validated) => Ok(validated),
+        Err(errors) => Err(errors.iter().map(layout_error_value).collect()),
+    }
+}
+
+fn layout_error_value(error: &LayoutError) -> Value {
+    serde_json::to_value(error).unwrap_or_else(|_| {
+        json!({
+            "path": error.path,
+            "code": error.code.as_str(),
+            "message": error.message,
+        })
+    })
+}
+
+fn invalid_layout(errors: &[Value]) -> ApiError {
+    ApiError::Coded {
         status: 400,
         code: "layout_invalid",
         message: "the layout does not validate for this site".to_string(),
         details: Some(json!({ "errors": errors })),
-    })
+    }
+}
+
+fn join_pointer(base: &str, seg: &str) -> String {
+    format!("{base}/{}", seg.replace('~', "~0").replace('/', "~1"))
 }
 
 /// The binding key a data source's form reference names, if any.

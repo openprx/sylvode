@@ -202,6 +202,8 @@ pub async fn update_layout(
     let validated = console_validate(&req.spec, None)?;
 
     let tx = state.db.begin().await?;
+    // A page that already shows this layout must still be able to run its queries.
+    crate::site::layouts::refuse_shown_layout_queries(&tx, id, &req.spec).await?;
     // A bot's or plugin call's edit of a layout a published site page shows becomes a draft (LEAD C3-6).
     if let Some(draft_id) = crate::site::layouts::draft_bot_layout_update_on_published_site(
         &state,
@@ -285,12 +287,17 @@ pub async fn validate_layout(
     let who = Principal::new(claims, bot);
     authenticated(&who)?;
     // A site context needs read access to the site's project; its bindings are the sources.
+    // The visitor projection is what an anonymous page runs, so a sort or filter outside it is
+    // reported here even when the caller has not named a page.
+    let mut projection_issues = Vec::new();
     let site_bindings = match req.site_id.flatten() {
         Some(site_id) => {
             let not_found = || ApiError::not_found("site not found");
             let (project_id, bindings) = crate::site::layouts::site_context_bindings(&state.db, site_id).await?;
             let scope = resolve_project(&state.db, project_id).await.map_err(|_| not_found())?;
             require_read(&state, &who, &scope).await.map_err(|_| not_found())?;
+            let allows = crate::site::layouts::query_allows(&state.db, site_id, "visitor").await?;
+            projection_issues = crate::site::layouts::query_field_issues(&req.spec, &bindings, &allows);
             Some(bindings)
         }
         None => None,
@@ -312,8 +319,26 @@ pub async fn validate_layout(
         context: site_bindings.map_or(Context::Console, |bindings| Context::Site { bindings }),
     };
     Ok(ApiResponse::success(match validate_value(&req.spec, &opts) {
-        Ok(validated) => json!({ "valid": true, "errors": [], "analysis": validated.analysis }),
-        Err(errors) => json!({ "valid": false, "errors": errors, "analysis": null }),
+        Ok(validated) if projection_issues.is_empty() => {
+            json!({ "valid": true, "errors": [], "analysis": validated.analysis })
+        }
+        Ok(_) => json!({ "valid": false, "errors": projection_issues, "analysis": null }),
+        Err(errors) => {
+            let mut listed: Vec<Value> = errors
+                .iter()
+                .map(|error| {
+                    serde_json::to_value(error).unwrap_or_else(|_| {
+                        json!({
+                            "path": "",
+                            "code": "shape_invalid",
+                            "message": "the layout does not validate",
+                        })
+                    })
+                })
+                .collect();
+            listed.extend(projection_issues);
+            json!({ "valid": false, "errors": listed, "analysis": null })
+        }
     }))
 }
 

@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use super::access::Who;
 use super::admin::{check_page_layout, check_page_values, check_text, save_site_layout};
-use super::layouts::{binding_keys, binding_of, validate_site_layout};
+use super::layouts::{binding_of, validate_site_layout_for, validate_site_layout_for_audiences};
 use super::projection::{Audience, Projection, effective_read, effective_write, site_fields};
 use super::store::{self, ExposedBinding, PageRow, PageValues, SiteRow};
 use crate::error::{ApiError, ApiErrorKind};
@@ -499,11 +499,11 @@ async fn judge_page(
         (Some(layout_id), Some(layout_spec), Some(page)) => {
             judge_layout_edit(db, site, page, layout_id, layout_spec, report).await?;
         }
-        (Some(layout_id), None, _) => match check_page_layout(db, site, layout_id).await {
+        (Some(layout_id), None, _) => match check_page_layout(db, site, layout_id, audience).await {
             Ok((_, validated)) => report.analysis = Some(validated.analysis),
             Err(error) => report.layout_refusal(error, "/layout_id")?,
         },
-        (None, Some(layout_spec), _) => match validate_site_layout(layout_spec, binding_keys(db, site.id).await?) {
+        (None, Some(layout_spec), _) => match validate_site_layout_for(db, site.id, audience, layout_spec).await {
             Ok(validated) => report.analysis = Some(validated.analysis),
             Err(error) => report.layout_refusal(error, "/layout_spec")?,
         },
@@ -535,7 +535,16 @@ async fn judge_layout_edit(
         return Ok(());
     }
     for site_id in store::sites_showing_layout(db, layout_id).await? {
-        match validate_site_layout(spec, binding_keys(db, site_id).await?) {
+        let mut audiences = BTreeSet::new();
+        for shown in store::list_pages(db, site_id).await? {
+            if shown.layout_id == layout_id {
+                audiences.insert(shown.audience);
+            }
+        }
+        if site_id == site.id {
+            audiences.insert(page.audience.clone());
+        }
+        match validate_site_layout_for_audiences(db, site_id, &audiences, spec).await {
             Ok(validated) if site_id == site.id => report.analysis = Some(validated.analysis),
             Ok(_) => {}
             Err(error) => report.layout_refusal(error, "/layout_spec")?,
@@ -594,7 +603,9 @@ pub async fn apply(
             let (route, audience) = page_values(&spec)?;
             let layout_id = match (spec.layout_id, spec.layout_spec.as_ref()) {
                 (Some(layout_id), None) => layout_id,
-                (None, Some(layout_spec)) => save_site_layout(tx, &site, Some(approver), layout_spec, None).await?,
+                (None, Some(layout_spec)) => {
+                    save_site_layout(tx, &site, Some(approver), layout_spec, None, audience).await?
+                }
                 _ => return Err(ApiError::internal()),
             };
             let values = PageValues {
@@ -611,7 +622,9 @@ pub async fn apply(
             // A layout edit changes the layout only, from the version the draft was written against.
             let layout_id = spec.layout_id.ok_or_else(ApiError::internal)?;
             let layout_spec = spec.layout_spec.as_ref().ok_or_else(ApiError::internal)?;
-            let key = validate_site_layout(layout_spec, binding_keys(tx, site.id).await?)?
+            let audience = spec.audience.as_deref().unwrap_or(page.audience.as_str());
+            let key = validate_site_layout_for(tx, site.id, audience, layout_spec)
+                .await?
                 .layout
                 .key;
             if !store::update_site_layout(tx, layout_id, &key, layout_spec, target.base_layout_version).await? {
@@ -632,7 +645,7 @@ pub async fn apply(
             let layout_id = match (spec.layout_id, spec.layout_spec.as_ref()) {
                 (Some(layout_id), _) => layout_id,
                 (None, Some(layout_spec)) => {
-                    save_site_layout(tx, &site, Some(approver), layout_spec, own_site_layout).await?
+                    save_site_layout(tx, &site, Some(approver), layout_spec, own_site_layout, audience).await?
                 }
                 (None, None) => page.layout_id,
             };
@@ -781,7 +794,7 @@ pub async fn page_exposure(
     let layout = match (spec.layout_spec, spec.layout_id) {
         (Some(layout_spec), _) => layout_spec,
         // Only a layout this site's pages may show: an out-of-scope id exposes nothing.
-        (None, Some(layout_id)) => check_page_layout(db, &site, layout_id)
+        (None, Some(layout_id)) => check_page_layout(db, &site, layout_id, audience)
             .await
             .ok()
             .map_or(Value::Null, |(layout, _)| layout.spec),
