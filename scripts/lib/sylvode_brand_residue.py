@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Brand residue gate (ADR-0020 判据 4): every `OpenPR` / `openpr` in the tracked files of the
+"""Brand residue gate (naming freeze SV-29): every retired spelling in the tracked files of the
 Sylvode checkouts is either covered by a narrow, reasoned allow-list entry or a failure.
 
 A hit is one occurrence of `openpr` in any letter case (`OpenPR`, `OPENPR`, `OpenPr`, `openpr`,
 ...) not followed by `x` or `X`, except a camel-case word that only starts with it (`openProject`,
-`openPrintForm`: `open` + `Pr` + a lowercase letter). Three places are scanned for every tracked file (`git ls-files`,
+`openPrintForm`: `open` + `Pr` + a lowercase letter). The retired token prefix `opr_` and
+plugin ABI spellings `openpr_alloc`, `openpr_invoke`, `openpr.plugin.` are also hits.
+Three places are scanned for every tracked file (`git ls-files`,
 so build output, dependencies and anything ignored are excluded by construction):
 
 - its content, decoded as UTF-8, or as UTF-16 when it carries a UTF-16 byte order mark or its
@@ -41,7 +43,7 @@ from pathlib import Path
 
 # `open` + `Pr` + a lowercase letter is a camel-case word such as `openProject` or `openPrintForm`,
 # not the product name.
-HIT = re.compile(r"(?i:open)(?!Pr[a-z])(?i:pr)(?![xX])")
+HIT = re.compile(r"opr_|openpr_alloc|openpr_invoke|openpr\.plugin\.|(?i:open)(?!Pr[a-z])(?i:pr)(?![xX])")
 
 REASONS = (
     "stable_identifier",
@@ -75,6 +77,10 @@ BLANKET_PROBES = (
     "OPENPR",
     "OpenPr",
     "Welcome to OPENPR",
+    "opr_",
+    "openpr_alloc",
+    "openpr_invoke",
+    "openpr.plugin.",
 )
 
 
@@ -436,31 +442,42 @@ def self_test(name: str, source: Path, allowlist: Path) -> tuple[dict, int]:
         found = any(u["file"] == "README.md" and "Run OpenPR for this." in u["text"] for r in injected["repos"] for u in r["uncovered"])
         controls.append({"control": "injected_uncovered_name_is_red", "expected_exit": 1, "exit": injected_exit, "reported": found})
 
-        # 1b. Every spelling and place the scan covers goes red when injected: an all-caps and a
-        # camel-case name in a document, a file name, a symbolic link target and UTF-16 text.
+        # 1b. Every retired spelling goes red, including token prefixes in paths, link targets,
+        # UTF-16 content and a new migration outside the exact history exceptions.
         env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         variants = {
             "all_caps_name": ("README.md", "Welcome to OPENPR.", "content"),
             "camel_case_name": ("README.md", "The OpenPr thing.", "content"),
+            "environment_prefix": ("README.md", "OPENPR_RETIRED_SETTING=1", "content"),
+            "token_prefix": ("README.md", "opr_retired_token", "content"),
+            "plugin_alloc": ("README.md", "openpr_alloc", "content"),
+            "plugin_invoke": ("README.md", "openpr_invoke", "content"),
+            "plugin_namespace": ("README.md", "openpr.plugin.v3", "content"),
             "file_name": ("docs/openpr-new-brand-file.md", "docs/openpr-new-brand-file.md", "path"),
             "symlink_target": ("docs/brand-link", "openpr-target-name", "path"),
             "utf16_text": ("docs/utf16-note.txt", "Run OpenPR now", "content"),
+            "token_file_name": ("docs/opr_retired.txt", "docs/opr_retired.txt", "path"),
+            "token_symlink_target": ("docs/token-link", "opr_retired_target", "path"),
+            "token_utf16_text": ("docs/utf16-token.txt", "opr_retired_token", "content"),
+            "new_migration": ("migrations/0159_residue_control.sql", "SELECT 'opr_retired_token';", "content"),
         }
         for control, (rel, needle, place) in variants.items():
             target_path = copy / rel
             original_text = target_path.read_text(encoding="utf-8") if target_path.is_file() and not target_path.is_symlink() else None
-            if control in ("all_caps_name", "camel_case_name"):
+            if rel == "README.md":
                 target_path.write_text((original_text or "") + f"\n{needle}\n", encoding="utf-8")
-            elif control == "file_name":
+            elif control.endswith("file_name"):
                 target_path.write_text("A note.\n", encoding="utf-8")
-            elif control == "symlink_target":
+            elif control.endswith("symlink_target"):
                 target_path.symlink_to(needle)
-            else:
+            elif control.endswith("utf16_text"):
                 target_path.write_bytes(("\ufeff" + needle + "\n").encode("utf-16-le"))
+            else:
+                target_path.write_text(needle + "\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(copy), "add", "-A"], capture_output=True, env=env, check=False)
             report, exit_code = run_scan([(name, copy)], allowlist, strict=False, release=False)
             reported = any(
-                u["file"] == rel and u["place"] == place and needle.split("/")[-1].split(".")[0][:6].lower() in u["text"].lower()
+                u["file"] == rel and u["place"] == place and needle.lower() in u["text"].lower()
                 for r in report["repos"] for u in r["uncovered"]
             )
             if original_text is not None:
@@ -469,6 +486,12 @@ def self_test(name: str, source: Path, allowlist: Path) -> tuple[dict, int]:
                 target_path.unlink()
             subprocess.run(["git", "-C", str(copy), "add", "-A"], capture_output=True, env=env, check=False)
             controls.append({"control": f"injected_{control}_is_red", "expected_exit": 1, "exit": exit_code, "reported": reported})
+
+        target.write_text(original + "\nOpenPRX openprx/sylvode-plugins openProject openPrintForm\n", encoding="utf-8")
+        kept_report, kept_exit = run_scan([(name, copy)], allowlist, strict=True, release=False)
+        target.write_text(original, encoding="utf-8")
+        controls.append({"control": "kept_names_are_clean", "expected_exit": 0, "exit": kept_exit,
+                         "uncovered": kept_report["summary"]["uncovered"]})
 
         # 1c. An internal_identifier entry does not cover the same identifier outside source code.
         doc_target = copy / "README.md"
@@ -560,8 +583,18 @@ def self_test(name: str, source: Path, allowlist: Path) -> tuple[dict, int]:
         controls.append({"control": "stale_entry_fails_strict", "expected_exit": 1, "exit": strict_exit,
                          "stale": strict_report["summary"]["stale_entries"]})
 
+        # A waiver must not become live just by matching its own declaration in the scanned JSON.
+        copied_allowlist = copy / "scripts/contracts/sylvode-brand-allowlist.json"
+        copied_original = copied_allowlist.read_text(encoding="utf-8")
+        copied_allowlist.write_text(json.dumps(stale), encoding="utf-8")
+        declaration_report, declaration_exit = run_scan([(name, copy)], stale_path, strict=True, release=False)
+        copied_allowlist.write_text(copied_original, encoding="utf-8")
+        controls.append({"control": "self_declared_stale_entry_fails_strict", "expected_exit": 1,
+                         "exit": declaration_exit,
+                         "reported": any(e["id"] == "stale-entry-control" for e in declaration_report["stale_entries"])})
+
     ok = all(c.get("exit") == c["expected_exit"] for c in controls)
-    ok = ok and all(c.get("reported") is True for c in controls if c["control"].startswith("injected_"))
+    ok = ok and all(c["reported"] is True for c in controls if "reported" in c)
     ok = ok and next(c for c in controls if c["control"] == "stale_entry_warns").get("warnings", 0) >= 1
     return {"schema": "sylvode.brand-residue-self-test.v1", "repo": name, "controls": controls, "passed": ok}, 0 if ok else 1
 
