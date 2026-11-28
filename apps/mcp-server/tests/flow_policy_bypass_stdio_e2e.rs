@@ -496,6 +496,8 @@ fn expand_resource_identity(template: &str) -> String {
         .replace("{workspace_id}", WORKSPACE)
         .replace("{form_id}", OWNED_OBJECT)
         .replace("{record_id}", PROJECTLESS_OBJECT)
+        .replace("{task_id}", OWNED_OBJECT)
+        .replace("{agent_id}", OWNED_OBJECT)
         .replace("{object_id}", OWNED_OBJECT)
         .replace("{collection_id}", OWNED_OBJECT)
         .replace("{identifier}", "PRX-42")
@@ -514,6 +516,7 @@ fn alias_api_router() -> Router {
                 "workspace_id":WORKSPACE,
                 "project_id":OWNING_PROJECT,
                 "form_id":OWNED_OBJECT,
+                "bot":{"bot_id":OWNED_OBJECT},
                 "scope":{"id":SCOPE},
                 "recent_decisions":[],
                 "mcp":{"tool_registry":{}}
@@ -562,6 +565,8 @@ async fn every_resource_is_served_by_its_sylvode_identity_only_over_stdio_http_a
         "sylvode://projects/{project_id}/recent-decisions",
         "sylvode://projects/{project_id}/sprints",
         "sylvode://issues/{identifier}",
+        "sylvode://tasks/{task_id}",
+        "sylvode://agents/{agent_id}/inbox",
         "sylvode://objects/{object_id}",
         "sylvode://objects/{object_id}/history?limit={limit}",
         "sylvode://objects/{object_id}/schema",

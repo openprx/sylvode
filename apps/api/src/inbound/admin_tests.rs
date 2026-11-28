@@ -665,21 +665,20 @@ async fn the_rule_warning_follows_the_bots_connection_to_the_rules_project() {
     w.scratch.drop_self().await;
 }
 
-/// A bot limited to other projects warns on a rule of a project it cannot read.
+/// An unreadable project warns; an enabled runner connection grants access regardless of scope.
 #[tokio::test]
 async fn the_rule_warns_when_the_bot_cannot_read_the_rules_project() {
     let w = world!("adm_rule_unreadable");
-    // A connected bot (a project connection always references its `bot_runners` row), limited to
-    // other projects: the only reason to warn is the access.
-    connect_the_bot(&w).await;
     exec(
         w.db(),
         "UPDATE workspace_bots SET project_scope = 'projects', default_project_level = 'none' WHERE id = $1",
         vec![w.bot.into()],
     )
     .await;
-    let created = w
-        .as_admin(
+    let unreadable = || crate::services::ai_task_service::bot_cannot_read_project(w.db(), w.tenant.project_id, w.bot);
+    assert!(unreadable().await.unwrap(), "the project-scoped bot has no read grant");
+    let save = async || {
+        w.as_admin(
             Method::POST,
             &w.rules_uri(),
             Some(&json!({
@@ -690,11 +689,40 @@ async fn the_rule_warns_when_the_bot_cannot_read_the_rules_project() {
                 "notify_user_ids": [w.tenant.member_id],
             })),
         )
-        .await;
+        .await
+    };
+    let created = save().await;
+    assert_eq!(created["code"], 0, "{created}");
+    // A project connection requires a bot_runners row (0112); before that, the save reports
+    // the missing connection first. It never dispatches a task to this unreadable project.
     assert_eq!(
         created["data"]["warnings"],
-        json!(["bot_cannot_read_project"]),
+        json!(["bot_not_connected_to_project"]),
         "{created}"
+    );
+
+    connect_the_bot(&w).await;
+    assert!(
+        !unreadable().await.unwrap(),
+        "BotAccess::Runner uses enabled connections as its grants"
+    );
+    let connected = save().await;
+    assert_eq!(connected["code"], 0, "{connected}");
+    assert_eq!(connected["data"]["warnings"], json!([]), "{connected}");
+
+    exec(
+        w.db(),
+        "UPDATE project_bot_connections SET enabled = false WHERE bot_id = $1 AND project_id = $2",
+        vec![w.bot.into(), w.tenant.project_id.into()],
+    )
+    .await;
+    assert!(unreadable().await.unwrap(), "disabling the connection removes access");
+    let disabled = save().await;
+    assert_eq!(disabled["code"], 0, "{disabled}");
+    assert_eq!(
+        disabled["data"]["warnings"],
+        json!(["bot_not_connected_to_project"]),
+        "{disabled}"
     );
     w.scratch.drop_self().await;
 }

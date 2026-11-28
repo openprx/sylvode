@@ -463,13 +463,10 @@ async fn the_triggers_send_exactly_the_documented_payloads_after_commit_and_noth
         );
     }
 
-    // A work item: update and delete fire, an insert does not.
+    // A work item: insert (0148), update and delete all fire.
     let item = seed_work_item(db, &tenant, "first").await;
-    assert!(
-        listen.drain(Duration::from_millis(300)).await.is_empty(),
-        "a new work item is not a hint"
-    );
     let issue_hint = hint(json!({"k": "issue", "id": item.to_string(), "p": project, "w": ws}));
+    assert_eq!(listen.drain(Duration::from_millis(300)).await, vec![issue_hint.clone()]);
     exec(
         db,
         "UPDATE work_items SET title = 'second' WHERE id = $1",
@@ -811,10 +808,7 @@ async fn an_unscoped_bot_gets_task_inbox_issue_and_tools_hints_with_ids_only() {
     assert_eq!(sse.event("inbox", PATIENCE).await, json!({}));
 
     let item = rig.item("an issue").await;
-    assert!(
-        sse.silent_for(Duration::from_millis(300)).await,
-        "a new work item is not a hint"
-    );
+    assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": item.to_string()}));
     rig.touch(item).await;
     assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": item.to_string()}));
     exec(
@@ -860,7 +854,6 @@ async fn a_bot_never_receives_hints_for_projects_it_cannot_read_or_tasks_of_othe
     assert!(sse.silent_for(Duration::from_millis(300)).await);
 
     let hidden = rig.item_in(p2, "hidden").await;
-    let visible = rig.item_in(p1, "visible").await;
     rig.touch(hidden).await;
     exec(
         rig.db(),
@@ -872,6 +865,8 @@ async fn a_bot_never_receives_hints_for_projects_it_cannot_read_or_tasks_of_othe
         sse.silent_for(Duration::from_millis(500)).await,
         "no hint for a project the bot is not connected to"
     );
+    let visible = rig.item_in(p1, "visible").await;
+    assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": visible.to_string()}));
     rig.touch(visible).await;
     assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": visible.to_string()}));
 
@@ -924,11 +919,12 @@ async fn a_project_scoped_bot_reads_only_its_grants_and_never_another_workspace(
     let mut sse = rig.open(&bot).await;
     assert!(sse.silent_for(Duration::from_millis(300)).await);
 
-    let granted = rig.item("granted").await;
     let ungranted = rig.item_in(rig.p2, "ungranted").await;
     rig.touch(foreign).await;
     rig.touch(ungranted).await;
     assert!(sse.silent_for(Duration::from_millis(500)).await);
+    let granted = rig.item("granted").await;
+    assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": granted.to_string()}));
     rig.touch(granted).await;
     assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": granted.to_string()}));
     // A task hint for a task of a bot in another workspace never arrives either.
@@ -947,6 +943,7 @@ async fn delivery_stops_within_two_seconds_after_a_grant_is_removed_and_access_c
     rig.grant(&bot, rig.p1()).await;
     let mut sse = rig.open(&bot).await;
     let item = rig.item("watched").await;
+    assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": item.to_string()}));
     rig.touch(item).await;
     assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": item.to_string()}));
 
@@ -1273,6 +1270,7 @@ async fn a_bot_that_loses_read_permission_has_its_open_stream_ended_and_gets_no_
     let bot = rig.bot().await;
     let mut sse = rig.open(&bot).await;
     let item = rig.item("watched").await;
+    assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": item.to_string()}));
     rig.touch(item).await;
     assert_eq!(sse.event("issue", PATIENCE).await, json!({"id": item.to_string()}));
 

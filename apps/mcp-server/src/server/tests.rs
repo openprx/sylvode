@@ -69,6 +69,8 @@ fn expand_resource_template(template: &str) -> String {
         .replace("{workspace_id}", PROJECT)
         .replace("{form_id}", FORM)
         .replace("{record_id}", RECORD)
+        .replace("{task_id}", RESOURCE)
+        .replace("{agent_id}", PROJECT)
         .replace("{object_id}", RESOURCE)
         .replace("{collection_id}", RESOURCE)
         .replace("{identifier}", "PRX-42")
@@ -100,6 +102,7 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
             "data":{
                 "project_id":PROJECT,
                 "form_id":FORM,
+                "bot":{"bot_id":PROJECT},
                 "scope":{"id":PROJECT},
                 "recent_decisions":[],
                 "mcp":{"tool_registry":{}}
@@ -139,6 +142,8 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         "sylvode://projects/{project_id}/recent-decisions",
         "sylvode://projects/{project_id}/sprints",
         "sylvode://issues/{identifier}",
+        "sylvode://tasks/{task_id}",
+        "sylvode://agents/{agent_id}/inbox",
         "sylvode://objects/{object_id}",
         "sylvode://objects/{object_id}/history?limit={limit}",
         "sylvode://objects/{object_id}/schema",
@@ -155,7 +160,7 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         )
         .collect::<Vec<_>>();
     assert_eq!(resources.len(), 3, "static resource registry cardinality drifted");
-    assert_eq!(templates.len(), 20, "template registry cardinality drifted");
+    assert_eq!(templates.len(), 22, "template registry cardinality drifted");
     assert_eq!(
         observed.len(),
         expected.len(),

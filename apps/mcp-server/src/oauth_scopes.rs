@@ -292,11 +292,11 @@ mod tests {
     #[test]
     fn the_first_release_exposes_exactly_these_totals() {
         assert_eq!(SCOPED_TOOLS.len(), 15);
-        assert_eq!(WITHHELD_TOOLS.len(), 150);
-        // The main registry (159 tools) and the four search mode entry tools are fully covered; the two
-        // extra names are Flow-only.
-        assert_eq!(crate::tools::get_all_tool_definitions().len(), 159);
-        assert_eq!(SCOPED_TOOLS.len() + WITHHELD_TOOLS.len(), 159 + 4 + 2);
+        assert_eq!(WITHHELD_TOOLS.len(), 151);
+        // packages.upload adds one withheld tool. The main registry and four search mode entry
+        // tools are fully covered; the two extra names are Flow-only.
+        assert_eq!(crate::tools::get_all_tool_definitions().len(), 160);
+        assert_eq!(SCOPED_TOOLS.len() + WITHHELD_TOOLS.len(), 160 + 4 + 2);
     }
 
     /// The five task tools are closed to every connected application, whatever its scopes, and
