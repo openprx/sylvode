@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Brand residue gate (ADR-0020 判据 4). See usage below.
+# Brand residue gate (naming freeze SV-29). See usage below.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,7 +19,9 @@ Usage: scripts/verify-sylvode-brand-residue.sh --json [--repo NAME=PATH]... [--s
 
 Scans the tracked files (`git ls-files`) of the Sylvode checkouts for `openpr` in any letter
 case (`OpenPR`, `OPENPR`, `OpenPr`, ...; not part of `openprx`, not a camel-case word such as
-`openProject`) in file content (UTF-8 or UTF-16), tracked paths and symbolic link targets. Every
+`openProject`), the retired token prefix `opr_`, and the retired plugin ABI spellings
+`openpr_alloc`, `openpr_invoke`, `openpr.plugin.` in file content (UTF-8 or UTF-16), tracked paths
+and symbolic link targets. Every
 hit must be covered by an entry of the allow-list, which gives a reason code, a repository, path
 globs, a pattern, the places it applies to and an explanation. Anything not covered is a
 failure, listed with file:line.
@@ -55,7 +57,8 @@ Options:
                       no report leaves no artifact behind.
   --self-test         Run the built-in mutation controls against a temporary copy of this
                       checkout: injected uncovered names (mixed case, all caps, camel case, a
-                      file name, a link target, UTF-16 text), an internal identifier outside
+                      environment prefix, retired token prefix, each retired plugin ABI spelling,
+                      file names, link targets, UTF-16 text, a new migration), an internal identifier outside
                       source code, a dirty checkout under --release, a deleted entry that is in
                       use, a blanket entry, an empty repository directory and a stale entry.
 
