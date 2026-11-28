@@ -25,6 +25,7 @@ use super::{
     read_policy::RecordReadPolicy,
     relations::relation_target_config,
     schema::parse_fields,
+    secrets::markers::secret_fields,
 };
 use crate::error::ApiError;
 
@@ -97,7 +98,7 @@ impl ReaderContext {
         } else {
             self.build_policy(conn, form).await?
         };
-        let policy = Arc::new(policy);
+        let policy = Arc::new(policy.with_secret_fields(secret_fields(form.schema)));
         self.policies.insert(form.id, Arc::clone(&policy));
         Ok(policy)
     }

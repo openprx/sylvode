@@ -50,6 +50,7 @@ pub async fn update_form_schema_in_transaction(
                 }),
             )?;
             ensure_title_template(&current.title_template, &schema)?;
+            crate::forms::secrets::schema::on_schema_change(tx, &current, &schema, req.actor_id).await?;
             Some(schema)
         }
         None => None,

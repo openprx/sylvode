@@ -69,9 +69,8 @@ const SECRET_WORDS: [&str; 12] = [
     "jwt",
     "cvv",
 ];
-/// Field types whose defaults and options are secret (stand-in for the field-type descriptor's
-/// `sensitive` flag).
-const SECRET_FIELD_TYPES: [&str; 2] = ["secret", "passcode"];
+/// What a field of a `sensitive` type (the field-type descriptor's flag) hides: the values it is
+/// configured with.
 const SECRET_FIELD_PROPS: [&str; 3] = ["default", "options", "placeholder"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,7 +249,39 @@ fn secret_field(object: &Map<String, Value>) -> bool {
     object
         .get("type")
         .and_then(Value::as_str)
-        .is_some_and(|kind| SECRET_FIELD_TYPES.contains(&kind))
+        .and_then(crate::forms::types::field_type)
+        .is_some_and(crate::forms::types::FieldType::sensitive)
+}
+
+/// The draft's spec as `GET` returns it: for a form schema, the defaults, options and placeholders
+/// of fields of a sensitive type are `null`, by the same rule `changes` applies. Every other kind
+/// is returned as stored. The review digest is computed over the stored spec, not this copy.
+pub(super) fn redact_spec(kind: &str, spec: &Value) -> Value {
+    if kind != super::prepare::KIND_FORM_SCHEMA {
+        return spec.clone();
+    }
+    redact_sensitive_fields(spec)
+}
+
+fn redact_sensitive_fields(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let secret = secret_field(map);
+            Value::Object(
+                map.iter()
+                    .map(|(key, inner)| {
+                        if secret && SECRET_FIELD_PROPS.contains(&key.as_str()) {
+                            (key.clone(), Value::Null)
+                        } else {
+                            (key.clone(), redact_sensitive_fields(inner))
+                        }
+                    })
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.iter().map(redact_sensitive_fields).collect()),
+        other => other.clone(),
+    }
 }
 
 /// A label from a string or an i18n map, clipped: the map keeps `en`, `zh` and a few others.

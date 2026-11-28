@@ -90,7 +90,7 @@ use crate::{
             signature_audit_source_for_reader, signature_lifecycle_summary, signature_workflow_verification_summary,
             verify_signature_audit_source, with_stored_signature_media,
         },
-        types::{FieldType, Outlet, OutletRule, QueryKind, field_type},
+        types::{FieldType, Outlet, OutletRule, QueryKind, field_outlet, field_type},
         validation::{caller, validate_create_report, validate_recalculated, validate_update, write_context},
     },
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
@@ -348,6 +348,9 @@ pub struct RecordResponse {
     pub archived_at: Option<platform::timestamp::Timestamp>,
     pub created_at: platform::timestamp::Timestamp,
     pub updated_at: platform::timestamp::Timestamp,
+    /// Status markers of the record's `secret` fields the reader may read (never a value).
+    #[sea_orm(skip)]
+    pub secrets: crate::forms::secrets::markers::RecordSecrets,
 }
 
 /// `GET /form-records/{record_id}`: the record plus its read-only Flow lineage.
@@ -705,6 +708,7 @@ pub async fn duplicate_form(
         .filter(|value| !value.is_empty())
         .map_or_else(|| format!("{} Copy", source_form.name), str::to_string);
     let description = req.description.unwrap_or_else(|| source_form.description.clone());
+    crate::forms::secrets::schema::ensure_creatable(&source_form.schema)?;
     let new_form_id = Uuid::new_v4();
     let source = json!({
         "type": if is_bot { "bot" } else { "user" },
@@ -1410,10 +1414,7 @@ pub async fn list_form_records(
     ))
     .all(&state.db)
     .await?;
-    let items = items
-        .into_iter()
-        .map(|record| filter_record_response_values(record, &read_policy))
-        .collect();
+    let items = present_records(&state, items, &read_policy).await?;
 
     Ok(ApiResponse::success(PaginatedData {
         items,
@@ -1501,6 +1502,9 @@ pub async fn create_form_export_job(
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
     let input = add_form_job_worker_context(create_export_job_input(&req)?, actor_id, &role, is_bot)?;
     let query = export_records_query_from_job(req)?;
+    // A secret column named explicitly is refused before the job row exists.
+    let fields = parse_fields(&form.schema).map_err(ApiError::BadRequest)?;
+    export_column_keys(&state, form.id, &fields, &query, actor_id).await?;
     let job_id = insert_export_job(&state, &form, actor_id, is_bot, input).await?;
     let job = find_export_job(&state, job_id).await?;
     spawn_form_export_job(state.clone(), form, actor_id, role, is_bot, job_id, query);
@@ -2227,6 +2231,13 @@ pub async fn create_form_import_job(
     let form = find_form(&state, form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.create").await?;
+    // A secret column is refused before any job row or input is stored.
+    match &req.rows {
+        Some(rows) if !rows.is_empty() => {
+            crate::forms::secrets::lift::ensure_rows_importable(&form.schema, rows.iter().map(|row| &row.values))?;
+        }
+        _ => ensure_import_file_has_no_secret_column(&state, &form, &req, actor_id, &role, is_bot).await?,
+    }
     let input = add_form_job_worker_context(create_import_job_input(&req)?, actor_id, &role, is_bot)?;
     let job_id = insert_import_job(&state, &form, actor_id, is_bot, input).await?;
     let job = find_import_job(&state, job_id).await?;
@@ -2735,10 +2746,7 @@ async fn import_form_record_rows(
         created.push(record);
     }
     let read_policy = ReaderContext::new(role).policy(&state.db, form.into()).await?;
-    let created = created
-        .into_iter()
-        .map(|record| filter_record_response_values(record, &read_policy))
-        .collect::<Vec<_>>();
+    let created = present_records(state, created, &read_policy).await?;
 
     Ok(ImportRecordsResponse {
         form_id: form.id,
@@ -2846,9 +2854,9 @@ pub async fn get_form_permissions(
     let (_, role, is_bot) =
         require_workspace_access_from_auth(&state, &claims, bot.as_ref().map(|b| &b.0), form.workspace_id).await?;
     let policies = list_form_permission_policies(&state, form.id).await?;
-    Ok(ApiResponse::success(form_permissions_response(
-        form.id, role, is_bot, policies,
-    )))
+    let mut response = form_permissions_response(form.id, role, is_bot, policies);
+    crate::forms::permissions::add_reveal_defaults(&mut response, &form.schema);
+    Ok(ApiResponse::success(response))
 }
 
 pub async fn update_form_permissions(
@@ -2883,6 +2891,13 @@ pub async fn update_form_permissions(
         let subject_type = normalize_permission_subject_type(&policy.subject_type)?;
         let subject_id = normalize_permission_subject_id(&policy.subject_id)?;
         let policy = validate_permission_policy(policy.policy)?;
+        let previous = crate::forms::permissions::stored_policy(&tx, form.id, &subject_id).await?;
+        crate::forms::permissions::ensure_reveal_grants(
+            &form.schema,
+            &policy,
+            previous.as_ref(),
+            crate::extensions::automated(is_bot),
+        )?;
         tx.execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
             r"
@@ -2918,9 +2933,9 @@ pub async fn update_form_permissions(
     tx.commit().await?;
 
     let policies = list_form_permission_policies(&state, form.id).await?;
-    Ok(ApiResponse::success(form_permissions_response(
-        form.id, role, is_bot, policies,
-    )))
+    let mut response = form_permissions_response(form.id, role, is_bot, policies);
+    crate::forms::permissions::add_reveal_defaults(&mut response, &form.schema);
+    Ok(ApiResponse::success(response))
 }
 
 /// Object keys an attachment registration would bind to `workspace_id`.
@@ -3329,6 +3344,7 @@ pub async fn aggregate_form_records(
         .into_iter()
         .find(|field| field.key == field_key)
         .ok_or_else(|| ApiError::BadRequest("field_key does not exist in form schema".to_string()))?;
+    crate::forms::rules::ensure_queryable(&field, Outlet::Group)?;
     if !field_type(&field.field_type)
         .is_some_and(|ty| ty.outlet(Outlet::Group) != OutletRule::Reject && ty.query_kind() == Some(QueryKind::Decimal))
     {
@@ -3404,10 +3420,9 @@ pub async fn create_form_record(
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.create").await?;
     let record = Box::pin(create_record_for_form(&state, &form, actor_id, &role, is_bot, req)).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
-    Ok(ApiResponse::success(filter_record_response_values(
-        record,
-        &read_policy,
-    )))
+    Ok(ApiResponse::success(
+        present_record(&state, record, &read_policy).await?,
+    ))
 }
 
 /// Creates the record. The legacy plugin hook slots are taken before the transaction opens, so no
@@ -3540,7 +3555,7 @@ pub async fn get_form_record(
         crate::flow::bridge::record_flow_lineage(&state, &extensions, record.workspace_id, record.id).await?
     };
     Ok(ApiResponse::success(RecordDetailResponse {
-        record: filter_record_response_values(record, &read_policy),
+        record: present_record(&state, record, &read_policy).await?,
         flow_lineage,
     }))
 }
@@ -3664,7 +3679,7 @@ pub async fn recalculate_form_record(
     let record = find_record(&state, record_id).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(RecalculatedRecordResponse {
-        record: filter_record_response_values(record, &read_policy),
+        record: present_record(&state, record, &read_policy).await?,
         carried,
     }))
 }
@@ -3824,10 +3839,9 @@ pub async fn update_form_record(
     ))
     .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
-    Ok(ApiResponse::success(filter_record_response_values(
-        record,
-        &read_policy,
-    )))
+    Ok(ApiResponse::success(
+        present_record(&state, record, &read_policy).await?,
+    ))
 }
 
 async fn update_record_for_form(
@@ -3959,9 +3973,16 @@ async fn update_record_for_form_internal(
     }
 
     let mut signature_audit_entries = Vec::new();
+    let mut secret_writes = crate::forms::secrets::lift::SecretWrites::default();
     let values = match req.values {
-        Some(values) => {
+        Some(mut values) => {
             ensure_field_write_policy_allows(state, form.id, role, &values).await?;
+            // Secret values leave `values` here; nothing below sees them.
+            secret_writes = crate::forms::secrets::lift::lift(&form.schema, &mut values)?;
+            secret_writes.gate(
+                crate::forms::validation::writer_for_source(&source, Writer::Update),
+                plugin.is_some(),
+            )?;
             let denied_read_fields = denied_read_field_keys(state, form.id, role).await?;
             ensure_read_only_untouched(&form.schema, &values, Some(&record.values), &denied_read_fields)?;
             let submitted_denied = values
@@ -3997,6 +4018,10 @@ async fn update_record_for_form_internal(
             );
             let normalized =
                 validate_update(&form.schema, &ctx, with_autonumber, &record.values, &submitted_denied).await?;
+            let secret_errors = secret_writes.check(&form.schema, &normalized.values, Some(&record.values))?;
+            if !secret_errors.is_empty() {
+                return Err(secret_errors.into_api_error());
+            }
             if !normalized.unmet_required_fields.is_empty() {
                 // Required fields that were already empty before this write. The update is allowed
                 // through so the record stays repairable, but the gap is recorded rather than
@@ -4080,7 +4105,20 @@ async fn update_record_for_form_internal(
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
     refresh_record_projection(&tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
-    let event_payload = json!({ "record_id": record_id, "values": values });
+    let secret_changes = crate::forms::secrets::write::apply(
+        &tx,
+        crate::forms::secrets::write::Target {
+            workspace_id: form.workspace_id,
+            project_id: form.project_id,
+            form_id: form.id,
+            record_id,
+        },
+        crate::forms::secrets::write::actor(actor_id, is_bot),
+        secret_writes,
+    )
+    .await?;
+    let mut event_payload = json!({ "record_id": record_id, "values": values });
+    crate::forms::secrets::write::add_to_payload(&mut event_payload, &secret_changes);
     insert_form_event_with_changes(
         &tx,
         form,
@@ -4219,10 +4257,9 @@ pub async fn restore_form_record(
     ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
     let restored = restore_record_for_form(&state, &form, record, actor_id, is_bot, query.idempotency_key).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
-    Ok(ApiResponse::success(filter_record_response_values(
-        restored,
-        &read_policy,
-    )))
+    Ok(ApiResponse::success(
+        present_record(&state, restored, &read_policy).await?,
+    ))
 }
 
 async fn restore_record_for_form(
@@ -4602,12 +4639,13 @@ pub async fn list_record_children(
             archived_at: row.archived_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            secrets: crate::forms::secrets::markers::RecordSecrets::default(),
         };
         items.push(ChildRecordResponse {
             link_id: row.link_id,
             relation_key: row.relation_key,
             relation_type: row.relation_type,
-            record: filter_record_response_values(record, &read_policy),
+            record: present_record(&state, record, &read_policy).await?,
         });
     }
 
@@ -4689,7 +4727,7 @@ pub async fn create_child_record(
     let carried = parents_carried_for_reader(&state, parents, &child_role).await?;
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: filter_record_response_values(child_record, &read_policy),
+        record: present_record(&state, child_record, &read_policy).await?,
         carried,
     }))
 }
@@ -4756,7 +4794,7 @@ pub async fn update_child_record(
     let carried = parents_carried_for_reader(&state, parents, &child_role).await?;
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: filter_record_response_values(updated, &read_policy),
+        record: present_record(&state, updated, &read_policy).await?,
         carried,
     }))
 }
@@ -4808,7 +4846,7 @@ pub async fn archive_child_record(
 
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: filter_record_response_values(archived, &read_policy),
+        record: present_record(&state, archived, &read_policy).await?,
         carried: Vec::new(),
     }))
 }
@@ -4860,7 +4898,7 @@ pub async fn restore_child_record(
 
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: filter_record_response_values(restored, &read_policy),
+        record: present_record(&state, restored, &read_policy).await?,
         carried: Vec::new(),
     }))
 }
@@ -5492,6 +5530,7 @@ async fn export_column_keys(
     actor_id: Uuid,
 ) -> Result<Vec<String>, ApiError> {
     let mut raw_keys = Vec::new();
+    let mut named = false;
     if let Some(view_id) = query.view_id {
         let view = find_readable_view(state, form_id, view_id, actor_id).await?;
         raw_keys.extend(export_columns_from_config(&view.config));
@@ -5499,6 +5538,7 @@ async fn export_column_keys(
     if raw_keys.is_empty()
         && let Some(columns) = query.columns.as_deref()
     {
+        named = true;
         raw_keys.extend(
             columns
                 .split(',')
@@ -5508,13 +5548,30 @@ async fn export_column_keys(
         );
     }
     if raw_keys.is_empty() {
-        raw_keys.extend(fields.iter().take(8).map(|field| field.key.clone()));
+        raw_keys.extend(
+            fields
+                .iter()
+                .filter(|field| field_outlet(field, Outlet::Export) == OutletRule::Value)
+                .take(8)
+                .map(|field| field.key.clone()),
+        );
     }
 
     let mut seen = BTreeSet::new();
     let mut normalized = Vec::new();
     for key in raw_keys {
         let field = find_schema_field(fields, &key)?;
+        // An export is a copy outside the permission system: a secret column is dropped from a
+        // view's columns and refused when the caller names it.
+        if field_outlet(field, Outlet::Export) != OutletRule::Value {
+            if named {
+                return Err(ApiError::bad_request_coded(
+                    "field_not_exportable",
+                    "a secret field cannot be exported",
+                ));
+            }
+            continue;
+        }
         if seen.insert(field.key.clone()) {
             normalized.push(field.key.clone());
         }
@@ -6136,6 +6193,36 @@ async fn import_records_request_from_job(
     .await
 }
 
+/// Reads the import file of a job request far enough to find a mapping to a secret field; any
+/// other problem with the file is left to the job, which reports it as before.
+async fn ensure_import_file_has_no_secret_column(
+    state: &AppState,
+    form: &FormResponse,
+    req: &CreateImportJobRequest,
+    actor_id: Uuid,
+    role: &str,
+    is_bot: bool,
+) -> Result<(), ApiError> {
+    let file = ImportRecordsFileRequest {
+        file_url: req.file_url.clone(),
+        upload_url: req.upload_url.clone(),
+        mapping_template_id: req.mapping_template_id,
+        idempotency_key: None,
+    };
+    match import_records_request_from_uploaded_file(state, form, file, actor_id, role, is_bot).await {
+        Ok(parsed) => {
+            crate::forms::secrets::lift::ensure_rows_importable(&form.schema, parsed.rows.iter().map(|row| &row.values))
+        }
+        Err(
+            error @ ApiError::Coded {
+                code: "field_not_importable",
+                ..
+            },
+        ) => Err(error),
+        Err(_) => Ok(()),
+    }
+}
+
 async fn insert_import_job(
     state: &AppState,
     form: &FormResponse,
@@ -6335,6 +6422,7 @@ async fn preview_import_rows(
             "import rows cannot exceed 500 per request".to_string(),
         ));
     }
+    crate::forms::secrets::lift::ensure_rows_importable(&form.schema, rows.iter().map(|row| &row.values))?;
 
     let read_policy = ReaderContext::new(role).policy(&state.db, form.into()).await?;
     let mut previews = Vec::with_capacity(rows.len());
@@ -6493,6 +6581,37 @@ fn ensure_form_permission_manager(role: &str) -> Result<(), ApiError> {
 /// Applies field read permissions to a record before it leaves the API: denied values are
 /// stripped, the title is rendered again from readable fields only, signature audit entries of
 /// denied fields leave `source`, and relation snapshots of restricted target forms lose their title.
+/// [`filter_record_response_values`] and the secret markers the reader may see.
+async fn present_record(
+    state: &AppState,
+    record: RecordResponse,
+    policy: &RecordReadPolicy,
+) -> Result<RecordResponse, ApiError> {
+    let mut records = present_records(state, vec![record], policy).await?;
+    records.pop().ok_or(ApiError::Internal)
+}
+
+/// [`present_record`] for records of one form, with one batched marker query.
+async fn present_records(
+    state: &AppState,
+    records: Vec<RecordResponse>,
+    policy: &RecordReadPolicy,
+) -> Result<Vec<RecordResponse>, ApiError> {
+    let mut records = records
+        .into_iter()
+        .map(|record| filter_record_response_values(record, policy))
+        .collect::<Vec<_>>();
+    if policy.secret_fields().is_empty() {
+        return Ok(records);
+    }
+    let ids = records.iter().map(|record| record.id).collect::<Vec<_>>();
+    let mut markers = crate::forms::secrets::markers::load(&state.db, policy.secret_fields(), &ids).await?;
+    for record in &mut records {
+        record.secrets = markers.remove(&record.id).unwrap_or_default();
+    }
+    Ok(records)
+}
+
 fn filter_record_response_values(mut record: RecordResponse, policy: &RecordReadPolicy) -> RecordResponse {
     record.title = policy.title(record.id, std::mem::take(&mut record.title), &record.values);
     record.values = policy.values(record.values);
@@ -7032,7 +7151,17 @@ where
         "form_key": form.key,
         "record_id": record_id
     });
-    if let (Some(fields), Some(object)) = (changed_fields, metadata.as_object_mut()) {
+    if let (Some(mut fields), Some(object)) = (changed_fields, metadata.as_object_mut()) {
+        // A secret changed without a trace in `values`: its key is named, never its value.
+        if let Some(changes) = payload.get("secret_changes").and_then(Value::as_array) {
+            fields.extend(
+                changes
+                    .iter()
+                    .filter_map(|change| change.get("key")?.as_str().map(str::to_owned)),
+            );
+            fields.sort();
+            fields.dedup();
+        }
         object.insert("changed_fields".to_string(), json!(fields));
     }
     let event_id = insert_business_event(

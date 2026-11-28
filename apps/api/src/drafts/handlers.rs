@@ -177,7 +177,7 @@ async fn body(db: &impl ConnectionTrait, row: &DraftRow) -> Result<Draft, ApiErr
     let changes = diff::changes(&row.kind, &before, &row.spec)?;
     Ok(Draft {
         summary: summary(row),
-        spec: row.spec.clone(),
+        spec: diff::redact_spec(&row.kind, &row.spec),
         note: row.note.clone(),
         validation: row.validation.clone(),
         capability_diff: row.capability_diff.clone(),

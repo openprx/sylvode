@@ -90,6 +90,11 @@ pub async fn validate_form_record(
         None => form.schema.clone(),
     };
     ensure_field_write_policy_allows(&state, form.id, &role, &req.values).await?;
+    // Secret values leave `values` first; the report never holds their key.
+    let mut submitted = req.values;
+    let mut secret_writes = super::secrets::lift::lift(&schema, &mut submitted)?;
+    secret_writes.gate(if updating { Writer::Update } else { Writer::Create }, false)?;
+    let condition_input = submitted.clone();
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let existing = if updating {
         let record_id = req
@@ -104,7 +109,7 @@ pub async fn validate_form_record(
     } else {
         None
     };
-    let mut errors = read_only_errors(&schema, &req.values, existing.as_ref(), &denied_read_fields)?;
+    let mut errors = read_only_errors(&schema, &submitted, existing.as_ref(), &denied_read_fields)?;
     let mut form_for_rules = form.clone();
     form_for_rules.schema.clone_from(&schema);
     let ctx = write_context(
@@ -123,8 +128,7 @@ pub async fn validate_form_record(
     )
     .await?;
     let outcome = if let Some(existing) = existing.as_ref() {
-        let submitted_denied = req
-            .values
+        let submitted_denied = submitted
             .as_object()
             .map(|submitted| {
                 submitted
@@ -135,7 +139,7 @@ pub async fn validate_form_record(
             })
             .unwrap_or_default();
         let calculated =
-            calculate_values_with_existing(&state, &form_for_rules, req.record_id, Some(existing), req.values).await?;
+            calculate_values_with_existing(&state, &form_for_rules, req.record_id, Some(existing), submitted).await?;
         rules
             .scope(validate_update_report(
                 &schema,
@@ -147,7 +151,7 @@ pub async fn validate_form_record(
             ))
             .await?
     } else {
-        let (with_defaults, defaulted) = apply_defaults(&schema, req.values, &caller(actor_id, &role, is_bot))?;
+        let (with_defaults, defaulted) = apply_defaults(&schema, submitted, &caller(actor_id, &role, is_bot))?;
         let calculated = calculate_values(&state, &form_for_rules, None, with_defaults).await?;
         rules
             .scope(validate_create_report(
@@ -159,6 +163,8 @@ pub async fn validate_form_record(
             ))
             .await?
     };
+    let secret_input = outcome.as_ref().map_or(&condition_input, |output| &output.values);
+    errors.extend(secret_writes.check(&schema, secret_input, existing.as_ref())?);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     let (normalized, carried) = match outcome {
         Ok(output) => (
@@ -285,6 +291,12 @@ pub async fn validate_field_rules(
         )));
     }
     let (workspace_id, _) = ensure_project_actor(&state, &claims, bot.as_ref().map(|b| &b.0), req.project_id).await?;
+    if !req.samples.is_empty() && super::types::is_side_stored(&req.field_type) {
+        return Err(ApiError::bad_request_coded(
+            "secret_samples_refused",
+            "sample values are not checked for a secret field; check its rules without samples",
+        ));
+    }
     let probe = rules_probe_schema(&req);
     let issues = validate_schema_report(
         &probe,

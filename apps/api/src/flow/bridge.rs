@@ -974,12 +974,21 @@ fn ensure_mapping_outlets(schema: &Value, mapping: &Value) -> Result<(), ApiErro
     let Some(values) = mapping.get("values").and_then(Value::as_object) else {
         return Ok(());
     };
-    let refused = fields.iter().any(|field| {
-        values.contains_key(&field.key)
-            && crate::forms::types::field_outlet(field, crate::forms::types::Outlet::FlowConversion)
-                == crate::forms::types::OutletRule::Reject
-    });
-    if refused {
+    let refused_fields = || {
+        fields.iter().filter(|field| {
+            values.contains_key(&field.key)
+                && crate::forms::types::field_outlet(field, crate::forms::types::Outlet::FlowConversion)
+                    == crate::forms::types::OutletRule::Reject
+        })
+    };
+    // The mapping is stored at rest, so a secret key must never be in it.
+    if refused_fields().any(|field| crate::forms::types::is_side_stored(&field.field_type)) {
+        return Err(ApiError::bad_request_coded(
+            "secret_not_mappable",
+            "the mapping names a secret field: secret values are never converted",
+        ));
+    }
+    if refused_fields().next().is_some() {
         return Err(ApiError::bad_request_coded(
             crate::forms::rules::OUTLET_REJECTED,
             "the mapping names a field that cannot receive a converted value",

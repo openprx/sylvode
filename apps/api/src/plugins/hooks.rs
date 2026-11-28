@@ -477,6 +477,19 @@ async fn ensure_patch_allowed(
     if !patch_within_hook_field(hook_field_key, patch) {
         return Err(patch_denied());
     }
+    // A secret never takes a value from a plugin.
+    if crate::forms::secrets::markers::names_secret_field(
+        &state.db,
+        form_id,
+        patch
+            .as_object()
+            .into_iter()
+            .flat_map(|object| object.keys().map(String::as_str)),
+    )
+    .await?
+    {
+        return Err(patch_denied());
+    }
     ensure_field_write_policy_allows(state, form_id, role, patch)
         .await
         .map_err(|error| match error {

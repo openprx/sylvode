@@ -13,7 +13,7 @@ pub use pipeline::{
     PipelineInput, PipelineOutput, RulePolicy, WriteContext, apply_defaults, ensure_queryable,
     ensure_read_only_untouched, read_only_errors, run,
 };
-pub use plan::{SCHEMA_VERSION, SchemaScope, check_schema, write_plan};
+pub use plan::{FieldPlan, SCHEMA_VERSION, SchemaScope, check_schema, write_plan};
 pub use report::{
     CarriedError, FieldError, FieldErrors, SCHEMA_INVALID, SchemaIssue, SchemaIssues, Stage, VALIDATION_FAILED,
     carried_summary,
