@@ -8,7 +8,7 @@
 //! `ensure_bot_level`). Command payloads (`*Payload` structs of the Flow command registry) are
 //! scanned the same way. A new field fails here until it is classified on purpose.
 //!
-//! Limits: fields of nested types and of an untyped `Json<Value>` body are not seen; an untyped body
+//! Nested request types are followed; an untyped JSON, Bytes or String body
 //! must be listed in `UNTYPED_BODIES` with the reason it is covered. A `Value` field is accounted for
 //! like any other: its reason names the code that consumes it and why that code resolves no id
 //! outside the route's project (no field is left open).
@@ -58,6 +58,354 @@ const PURE_VALIDATOR: &str = "checked only: ensure_project_actor resolves the ro
 /// `(struct name, field)`: the id fields of request bodies and command payloads that name something
 /// beyond the route's resolved target.
 const ACCOUNTED: &[(&str, &str, Account)] = &[
+    // String selectors and nested request fields are classified explicitly.
+    (
+        "IdempotencyQuery",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "UpdateRecordRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ImportRecordsFileRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "CreateImportJobRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ImportRecordsRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "CreateRecordRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "CreateAiTaskRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "CreateCollectionRecordRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ConversionRetryInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ConversionCommitInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "VerifyRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ExecuteFlowCommandRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "PackageExportRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "RestoreVersionBody",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "CreateReferenceInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "SetGrantsRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "SetInheritanceRequest",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "scope::CreateInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ChangeMountInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "MountInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "EnqueueInput",
+        "idempotency_key",
+        Exempt(
+            "opaque retry identity, stored and compared for this operation only; never resolved as a project object",
+        ),
+    ),
+    (
+        "ChildRecordRelationQuery",
+        "relation_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "ListChildrenQuery",
+        "child_form_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "ListChildrenQuery",
+        "relation_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "AggregateQuery",
+        "field_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "ListAttachmentsQuery",
+        "field_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "RelationTargetsQuery",
+        "field_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "RelationTargetsQuery",
+        "form_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "UpdateChildRecordRequest",
+        "relation_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "CreateChildRecordRequest",
+        "child_form_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "CreateChildRecordRequest",
+        "relation_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "CreateLinkRequest",
+        "relation_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "CreateAttachmentRequest",
+        "field_key",
+        Exempt(
+            "a field or child-form key resolved within the primary form schema and its project by routes/form.rs and forms/reader_context.rs; never an unrestricted project lookup",
+        ),
+    ),
+    (
+        "DuplicateFormRequest",
+        "key",
+        Exempt(
+            "the key of the row being created or updated in the route primary project; not a secondary resource selector",
+        ),
+    ),
+    (
+        "CreateViewRequest",
+        "key",
+        Exempt(
+            "the key of the row being created or updated in the route primary project; not a secondary resource selector",
+        ),
+    ),
+    (
+        "CreateDecisionDomainRequest",
+        "key",
+        Exempt(
+            "the key of the row being created or updated in the route primary project; not a secondary resource selector",
+        ),
+    ),
+    (
+        "CreateFormRequest",
+        "key",
+        Exempt(
+            "the key of the row being created or updated in the route primary project; not a secondary resource selector",
+        ),
+    ),
+    (
+        "UpdateProjectRequest",
+        "key",
+        Exempt(
+            "the key of the row being created or updated in the route primary project; not a secondary resource selector",
+        ),
+    ),
+    (
+        "UpdateProjectRequest",
+        "type_key",
+        Exempt("selects a project type definition, not another project; project_type rules validate the new type"),
+    ),
+    (
+        "LinkPayload",
+        "position_key",
+        Exempt("ordering position of a relation in the primary object; not an object key"),
+    ),
+    (
+        "FailRequest",
+        "source",
+        Exempt("task failure source label parsed by ai_task_protocol; not an object reference"),
+    ),
+    (
+        "UpdateFormPermissionsRequest",
+        "policies",
+        Exempt(
+            "role labels normalized by forms/permissions.rs and policy JSON for the primary form; no secondary project object is selected",
+        ),
+    ),
+    (
+        "CreateAttachmentRequest",
+        "storage_key",
+        Exempt(
+            "object-storage upload key, checked by ensure_attachment_objects_claimable before attaching it to the primary form; not a project object",
+        ),
+    ),
+    (
+        "CreateImportJobRequest",
+        "rows",
+        Exempt(
+            "nested ImportRecordInput values and provenance use the primary form schema; the same record normalization and upload ownership checks as individual record writes",
+        ),
+    ),
+    (
+        "ImportRecordsRequest",
+        "rows",
+        Exempt(
+            "nested ImportRecordInput values and provenance use the primary form schema; the same record normalization and upload ownership checks as individual record writes",
+        ),
+    ),
+    (
+        "RecordQueryPayload",
+        "filter",
+        Exempt(
+            "field_id is resolved only from the primary collection schema; value is a scalar comparison operand, not an object lookup",
+        ),
+    ),
+    (
+        "RecordQueryPayload",
+        "sort",
+        Exempt("field_id is resolved only from the primary collection schema"),
+    ),
+    (
+        "ExecuteFlowCommandRequest",
+        "command",
+        Exempt(
+            "tagged command payload; its secondary ids are independently covered by every_id_of_a_flow_command_payload_is_accounted_for",
+        ),
+    ),
+    (
+        "SetGrantsRequest",
+        "grants",
+        Exempt(
+            "grant principal ids name users or bots in the primary object workspace, validated by flow/grants.rs; they do not select another project object",
+        ),
+    ),
+    (
+        "SetInheritanceRequest",
+        "initial_grants",
+        Exempt(
+            "grant principal ids name users or bots in the primary object workspace, validated by flow/grants.rs; they do not select another project object",
+        ),
+    ),
+    (
+        "block_shares::CreateInput",
+        "audiences",
+        ScopeNative("post_flow_v2_block_share"),
+    ),
     // Flow conversions and references (flow/bridge.rs).
     (
         "ConversionPreviewInput",
@@ -411,7 +759,7 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         ),
     ),
     (
-        "SearchQuery",
+        "routes::search::SearchQuery",
         "project_id",
         Exempt(
             "a filter ANDed in SCOPE_FILTER_SQL with p.id = ANY(readable_projects) for a bot: a project it cannot read matches nothing (scoped_bot_filtered_tests)",
@@ -800,10 +1148,20 @@ const PAYLOAD_FILES_EXEMPT: &[(&str, &str)] = &[
 ];
 
 /// Handlers whose body is an untyped `Json<Value>` and the reason each is covered.
-const UNTYPED_BODIES: &[(&str, &str)] = &[(
-    "post_flow_v2_conversion_preview",
-    "refuses bot credentials before it reads the body (user()); the v1 twin has a typed body",
-)];
+const UNTYPED_BODIES: &[(&str, &str)] = &[
+    (
+        "post_flow_v2_conversion_preview",
+        "refuses bot credentials before it reads the body (user()); the v1 twin has a typed body",
+    ),
+    (
+        "put_runner_report",
+        "ai_task_protocol.rs accepts only the authenticated runner bot's report; bot_connection_status.rs sanitises it and updates only that bot's connection rows, never resolves a client project id",
+    ),
+    (
+        "upload_file",
+        "upload.rs reads one multipart file into object storage under a server-generated key; no request field names a project object or triggers a secondary lookup",
+    ),
+];
 
 /// Handlers registered under an alias (`use ... as`), whose function the scan cannot find by name.
 const ALIASED_HANDLERS: &[(&str, &str)] = &[
@@ -1034,6 +1392,7 @@ fn split_path(path: &str) -> (Option<&str>, &str) {
 
 /// A field of a request struct as it is written in the source.
 struct Field {
+    home: PathBuf,
     /// The Rust name.
     name: String,
     /// Every name the wire knows it by: the Rust name, a `rename` and the `alias`es.
@@ -1047,10 +1406,17 @@ impl Field {
     /// A field that can name an object: an id by name (Rust or wire), any `Uuid`, or an untyped
     /// `Value`, which can carry ids the scan cannot see (the conversion `mapping`).
     fn names_an_object(&self) -> bool {
-        self.wire
-            .iter()
-            .any(|name| name.ends_with("_id") || name.ends_with("_ids"))
-            || self.ty.contains("Uuid")
+        self.wire.iter().any(|name| {
+            name.ends_with("_id")
+                || name.ends_with("_ids")
+                || name.ends_with("_key")
+                || name.ends_with("_keys")
+                || name.contains("identifier")
+                || matches!(
+                    name.as_str(),
+                    "id" | "ids" | "key" | "keys" | "target" | "targets" | "source"
+                )
+        }) || self.ty.contains("Uuid")
             || self.ty.contains("Value")
     }
 }
@@ -1081,7 +1447,7 @@ fn serde_names(attribute: &str, key: &str) -> Vec<String> {
 }
 
 /// The fields written in the body of a struct.
-fn parse_fields(body: &str) -> Vec<Field> {
+fn parse_fields(body: &str, home: &Path) -> Vec<Field> {
     let mut fields = Vec::new();
     let mut attributes = String::new();
     for line in body.lines() {
@@ -1105,6 +1471,7 @@ fn parse_fields(body: &str) -> Vec<Field> {
         wire.extend(serde_names(&attributes, "rename"));
         wire.extend(serde_names(&attributes, "alias"));
         fields.push(Field {
+            home: home.to_path_buf(),
             name: field.to_string(),
             wire,
             ty: ty.trim().trim_end_matches(',').to_string(),
@@ -1135,11 +1502,7 @@ fn fields_near(
         && let Some(module) = module
     {
         // The type is written with its module (`scope::CreateInput`): the file of that module.
-        let in_module = |path: &Path| {
-            let stem = path.file_stem().and_then(|stem| stem.to_str());
-            let parent = path.parent().and_then(Path::file_name).and_then(|name| name.to_str());
-            stem == Some(module) || (stem == Some("mod") && parent == Some(module))
-        };
+        let in_module = |path: &Path| module_matches(path, module);
         let named: Vec<_> = bodies.iter().copied().filter(|(path, _)| in_module(path)).collect();
         if !named.is_empty() {
             bodies = named;
@@ -1170,7 +1533,7 @@ fn fields_near(
             bodies = imported;
         }
     }
-    let mut parsed: Vec<Vec<Field>> = bodies.iter().map(|(_, body)| parse_fields(body)).collect();
+    let mut parsed: Vec<Vec<Field>> = bodies.iter().map(|(path, body)| parse_fields(body, path)).collect();
     // Several definitions left: harmless only when they read the same.
     let same = parsed.windows(2).all(|pair| {
         pair[0].len() == pair[1].len()
@@ -1213,10 +1576,32 @@ fn id_fields(
     home: Option<&Path>,
     module: Option<&str>,
 ) -> Option<Vec<String>> {
+    fn carries_ids(sources: &BTreeMap<PathBuf, String>, field: &Field, visited: &mut BTreeSet<String>) -> bool {
+        if field.names_an_object() {
+            return true;
+        }
+        let ty = field.ty.replace(['<', '>', ',', '&'], " ");
+        ty.split_whitespace().any(|part| {
+            let (module, name) = split_path(part);
+            if name == "String"
+                || !name.chars().next().is_some_and(char::is_uppercase)
+                || sources
+                    .get(&field.home)
+                    .is_some_and(|text| text.contains(&format!("enum {name} {{")))
+            {
+                return false;
+            }
+            if !visited.insert(part.to_string()) {
+                return false;
+            }
+            fields_near(sources, name, Some(&field.home), module)
+                .is_some_and(|fields| fields.iter().any(|inner| carries_ids(sources, inner, visited)))
+        })
+    }
     Some(
         fields_near(sources, name, home, module)?
             .into_iter()
-            .filter(Field::names_an_object)
+            .filter(|field| carries_ids(sources, field, &mut BTreeSet::from([name.to_string()])))
             .map(|field| field.name)
             .collect(),
     )
@@ -1224,17 +1609,31 @@ fn id_fields(
 
 /// The account of `struct_name.field`; `module` (`scope` for `scope::CreateInput`) picks the entry
 /// when two modules define a struct of the same name and the table keys it as `module::Name`.
-fn accounted(struct_name: &str, module: Option<&str>, field: &str) -> Option<&'static Account> {
-    let qualified = module.map(|module| format!("{module}::{struct_name}"));
+fn accounted(struct_name: &str, module: Option<&str>, field: &str, home: Option<&Path>) -> Option<&'static Account> {
     ACCOUNTED
         .iter()
-        .find(|(name, f, _)| *f == field && (*name == struct_name || qualified.as_deref() == Some(*name)))
+        .find(|(key, f, _)| {
+            let (qualifier, name) = key_parts(key);
+            *f == field
+                && name == struct_name
+                && qualifier.is_none_or(|qualifier| {
+                    module == Some(qualifier) || home.is_some_and(|home| module_matches(home, qualifier))
+                })
+        })
         .map(|(_, _, account)| account)
 }
 
-/// The struct and module of a table key (`scope::CreateInput` is `scope`, `CreateInput`).
+fn module_matches(path: &Path, module: &str) -> bool {
+    let module = module.replace("::", "/");
+    path.with_extension("").ends_with(&module)
+        || (path.file_stem().is_some_and(|stem| stem == "mod")
+            && path.parent().is_some_and(|parent| parent.ends_with(&module)))
+}
+
+/// The full module path and struct of a table key.
 fn key_parts(key: &str) -> (Option<&str>, &str) {
-    split_path(key)
+    key.rsplit_once("::")
+        .map_or((None, key), |(module, name)| (Some(module), name))
 }
 
 /// Where a field is read from.
@@ -1253,6 +1652,21 @@ fn resolved_by_middleware(find: Find, from: From, field: &str) -> bool {
         (Find::Query(name), From::Query) => field == name,
         _ => false,
     }
+}
+
+/// A raw body extractor, including when the signature is written on one line.
+fn has_raw_body(signature: &str) -> bool {
+    signature.split(',').any(|parameter| {
+        let ty = parameter.split_once(':').map_or("", |(_, ty)| ty.trim());
+        matches!(ty, "Bytes" | "String" | "axum::body::Bytes")
+    })
+}
+
+#[test]
+fn raw_body_extractors_are_flagged_without_mistaking_typed_extractors() {
+    assert!(has_raw_body("fn put(State(state): State<AppState>, body: Bytes"));
+    assert!(has_raw_body("fn put(\n    body: String,\n"));
+    assert!(!has_raw_body("fn get(Path(id): Path<String>, Query(q): Query<Input>"));
 }
 
 /// The body of `fn name(` (to the closing brace in column 0, or the end of the file).
@@ -1288,6 +1702,12 @@ fn every_id_of_a_bot_reachable_request_is_accounted_for() {
             }
             continue;
         };
+        if has_raw_body(signature) && !UNTYPED_BODIES.iter().any(|(name, _)| *name == handler) {
+            unaccounted.insert(format!(
+                "{} {}: raw body in {handler}; list in UNTYPED_BODIES with its reason",
+                entry.method, entry.pattern
+            ));
+        }
         for (wrapper, from) in [("Json<", From::Body), ("Query<", From::Query)] {
             let Some(type_path) = wrapped_type(signature, wrapper) else {
                 continue;
@@ -1314,7 +1734,7 @@ fn every_id_of_a_bot_reachable_request_is_accounted_for() {
                     Class::Project(find) => resolved_by_middleware(find, from, &field),
                     _ => false,
                 };
-                if !by_middleware && accounted(type_name, module, &field).is_none() {
+                if !by_middleware && accounted(type_name, module, &field, Some(home)).is_none() {
                     unaccounted.insert(format!("{} {}: {type_name}.{field}", entry.method, entry.pattern));
                 }
             }
@@ -1351,7 +1771,7 @@ fn every_id_of_a_flow_command_payload_is_accounted_for() {
                 if field.contains("block_id") {
                     continue;
                 }
-                if accounted(&name, None, &field).is_none() {
+                if accounted(&name, None, &field, Some(path)).is_none() {
                     unaccounted.insert(format!("{relative}: {name}.{field}"));
                 }
             }
@@ -1472,11 +1892,26 @@ fn the_scan_sees_query_ids_renames_flattened_fields_and_values() {
     let mut sources = BTreeMap::new();
     sources.insert(
         PathBuf::from("a.rs"),
-        "struct Inner {\n    owner_id: Uuid,\n}\nstruct Probe {\n    #[serde(rename = \"projectId\", alias = \"scope_id\")]\n    project: String,\n    #[serde(flatten)]\n    inner: Inner,\n    mapping: serde_json::Value,\n    after: Option<Uuid>,\n    title: String,\n}\n"
+        "struct Inner {\n    owner_id: Uuid,\n}\nenum Selection {\n    Block,\n}\nstruct Probe {\n    selection: Selection,\n    #[serde(rename = \"projectId\", alias = \"scope_id\")]\n    project: String,\n    #[serde(flatten)]\n    inner: Inner,\n    mapping: serde_json::Value,\n    nested: Vec<Inner>,\n    identifier: String,\n    target: String,\n    after: Option<Uuid>,\n    title: String,\n}\n"
             .to_string(),
     );
+    sources.insert(
+        PathBuf::from("foreign.rs"),
+        "struct Selection {\n    foreign_id: Uuid,\n}\n".to_string(),
+    );
     let seen = id_fields(&sources, "Probe", None, None).expect("probe");
-    assert_eq!(seen, ["project", "owner_id", "mapping", "after"]);
+    assert_eq!(
+        seen,
+        [
+            "project",
+            "owner_id",
+            "mapping",
+            "nested",
+            "identifier",
+            "target",
+            "after"
+        ]
+    );
     sources.insert(PathBuf::from("b.rs"), "struct Probe {\n    x: u8,\n}\n".to_string());
     assert!(std::panic::catch_unwind(|| fields_of(&sources, "Probe")).is_err());
 }
