@@ -59,7 +59,7 @@
 			"public": "访客会看到什么",
 			"noPublic": "已发布的站点上没有页面展示它。",
 			"publicWarning": "这会展示给已发布站点的访客",
-			"spec": "内容",
+			"spec": "完整规格（JSON）",
 			"comment": "审阅意见",
 			"package": "安装包",
 			"packageKey": "安装包",
@@ -84,7 +84,7 @@
 			"glance_public": {
 				"other": "会显示在 {count} 个已发布页面上"
 			},
-			"glanceNote": "这些数字描述的是提议的内容，完整规格见下方。",
+			"glanceNote": "这些数字描述的是提议的内容。变化已列在上方，完整规格在“完整规格（JSON）”中。",
 			"glance_publicNone": "不会显示在任何已发布站点上",
 			"glance_errors": {
 				"other": "{count} 个错误"
@@ -109,6 +109,44 @@
 		"uploads": {
 			"title": "包上传",
 			"lead": "智能体提交的已签名安装包。批准后才会存为安装包；安装需要另行审核。"
+		},
+		"changes": {
+			"title": "有哪些变化",
+			"summary": "新增 {added}，删除 {removed}，修改 {changed}",
+			"none": "与比较对象没有差别。",
+			"what": "位置",
+			"op": "变化",
+			"before": "之前",
+			"after": "之后",
+			"document": "整个文档",
+			"whole": "整项",
+			"op_added": "新增",
+			"op_removed": "删除",
+			"op_changed": "修改",
+			"hidden": "已隐藏",
+			"cut": "已截断",
+			"cutNote": "过长的值在此被截断，完整内容见完整规格。",
+			"truncated": "变化多于此处列出的数量。上方的数字是完整的；其余请查看完整规格。",
+			"cannotApprove": "无法批准",
+			"base_moved": "自该草稿编写以来，表单已变化（版本 {version} 到 {current}）。下面的变化以版本 {version} 为比较对象。请让作者提交新草稿。",
+			"base_movedTarget": "自该草稿编写以来，目标已变化。下面的变化以草稿编写时的状态为比较对象。请让作者提交新草稿。",
+			"base_missingLive": "该草稿编写时所依据的内容已不存在。下面的变化以当前现有内容为比较对象。请让作者提交新草稿。",
+			"base_missingNothing": "该草稿编写时所依据的内容已不存在，没有可比较的对象。请让作者提交新草稿。",
+			"base_comparedVersion": "与版本 {version} 比较，即该草稿编写时所依据的版本。",
+			"base_comparedLabel": "与 {label} 比较。",
+			"base_comparedLive": "与当前线上内容比较。",
+			"base_nothing": "没有可比较的对象，下面的内容均为新增。",
+			"slotCapacity": {
+				"other": "位置 {slot}：已启用 {count} 个布局，最多可放 {capacity} 个。"
+			},
+			"slotUnlimited": {
+				"other": "位置 {slot}：已启用 {count} 个布局，数量不限。"
+			},
+			"where_field": "字段",
+			"where_node": "节点",
+			"where_prop": "属性",
+			"where_page": "页面",
+			"where_package": "安装包"
 		}
 	}
 }

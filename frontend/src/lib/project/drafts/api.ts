@@ -41,7 +41,11 @@ export const draftsApi = {
 			...(comment ? { comment } : {})
 		});
 	},
-	reject(id: string, comment: string): Promise<ApiResult<Draft>> {
-		return apiClient.post<Draft>(`/api/v1/drafts/${enc(id)}/reject`, { comment });
+	/** Like approve, bound to the review the reviewer saw: a moved state is refused `draft_stale`. */
+	reject(id: string, reviewDigest: string, comment: string): Promise<ApiResult<Draft>> {
+		return apiClient.post<Draft>(`/api/v1/drafts/${enc(id)}/reject`, {
+			comment,
+			review_digest: reviewDigest
+		});
 	}
 };

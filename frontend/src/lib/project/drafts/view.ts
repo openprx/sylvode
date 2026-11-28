@@ -1,5 +1,15 @@
 /** Pure helpers of the drafts list and the review dialog. */
-import type { Draft, DraftStatus, DraftSummary, ValidationIssue } from './wire';
+import type {
+	ChangeEntry,
+	ChangeOp,
+	ChangesBase,
+	ChangeWhere,
+	Draft,
+	DraftChanges,
+	DraftStatus,
+	DraftSummary,
+	ValidationIssue
+} from './wire';
 
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger';
 
@@ -171,4 +181,105 @@ export function staleDigest(details: unknown): string | null {
 	if (typeof details !== 'object' || details === null) return null;
 	const digest = (details as { review_digest?: unknown }).review_digest;
 	return typeof digest === 'string' ? digest : null;
+}
+
+export function opTone(op: ChangeOp): Tone {
+	switch (op) {
+		case 'added':
+			return 'success';
+		case 'removed':
+			return 'danger';
+		default:
+			return 'warning';
+	}
+}
+
+/** A label that is a string or a language map, in the viewer's language, else any language there is. */
+export function pickName(name: ChangeWhere['name'], lang: string | null | undefined): string {
+	if (typeof name === 'string') return name;
+	if (typeof name !== 'object' || name === null) return '';
+	const base = (lang ?? 'en').split('-')[0];
+	const values = name as Record<string, unknown>;
+	for (const key of [lang ?? '', base, 'en', 'zh']) {
+		const value = values[key];
+		if (typeof value === 'string' && value !== '') return value;
+	}
+	const first = Object.values(values).find((value) => typeof value === 'string' && value !== '');
+	return typeof first === 'string' ? first : '';
+}
+
+/** One path segment as `Field Name`, using the vocabulary's word for the kind when it has one. */
+export function whereText(
+	item: ChangeWhere,
+	lang: string | null | undefined,
+	kindWord: (kind: string) => string
+): string {
+	const name = pickName(item.name, lang);
+	return name === '' ? kindWord(item.kind) : `${kindWord(item.kind)} ${name}`;
+}
+
+export interface ChangeGroup {
+	/** The first segment all rows share (a field, a node, a page); null for a change to the document itself. */
+	head: ChangeWhere | null;
+	rows: { entry: ChangeEntry; rest: ChangeWhere[] }[];
+}
+
+/** Entries grouped by their first path segment, in the order the server lists them. */
+export function groupEntries(entries: readonly ChangeEntry[]): ChangeGroup[] {
+	const groups: ChangeGroup[] = [];
+	const keys: string[] = [];
+	for (const entry of entries) {
+		const head = entry.where[0] ?? null;
+		const key = head ? `${head.kind}\u0000${JSON.stringify(head.name)}` : '';
+		let at = keys.lastIndexOf(key);
+		if (at < 0 || at !== groups.length - 1) {
+			groups.push({ head, rows: [] });
+			keys.push(key);
+			at = groups.length - 1;
+		}
+		groups[at].rows.push({ entry, rest: entry.where.slice(1) });
+	}
+	return groups;
+}
+
+/** A value for one table cell: text as written, everything else as compact JSON. */
+export function formatValue(value: unknown): string {
+	if (typeof value === 'string') return value === '' ? '""' : value;
+	if (value === undefined) return '';
+	return JSON.stringify(value) ?? '';
+}
+
+export type BaseNotice =
+	| { key: 'moved'; values: { version: string; current: string } }
+	| { key: 'movedTarget'; values: Record<string, never> }
+	| { key: 'missingLive' | 'missingNothing'; values: Record<string, never> }
+	| { key: 'comparedVersion'; values: { version: string } }
+	| { key: 'comparedLabel'; values: { label: string } }
+	| { key: 'comparedLive' | 'nothing'; values: Record<string, never> };
+
+/** What the reviewer must know about the state the diff was taken against. */
+export function baseNotice(base: ChangesBase): BaseNotice {
+	switch (base.state) {
+		case 'moved':
+			return base.version !== undefined && base.current_version !== undefined
+				? {
+						key: 'moved',
+						values: { version: String(base.version), current: String(base.current_version) }
+					}
+				: { key: 'movedTarget', values: {} };
+		case 'missing':
+			return { key: base.compared_with === 'live' ? 'missingLive' : 'missingNothing', values: {} };
+		case 'none':
+			return { key: 'nothing', values: {} };
+		default:
+			if (base.label) return { key: 'comparedLabel', values: { label: base.label } };
+			if (base.version !== undefined)
+				return { key: 'comparedVersion', values: { version: String(base.version) } };
+			return { key: 'comparedLive', values: {} };
+	}
+}
+
+/** Approval is refused by the server when the base moved or is gone, so the dialog says so up front. */
+export function baseBlocksApproval(changes: Pick<DraftChanges, 'base'> | null): boolean {
+	return changes !== null && (changes.base.state === 'moved' || changes.base.state === 'missing');
 }
