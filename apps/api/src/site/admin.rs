@@ -123,23 +123,17 @@ async fn site_body(state: &AppState, row: &SiteRow) -> Result<SiteBody, ApiError
 // ---------------------------------------------------------------------------------------------
 // Sites
 
-#[derive(Debug, Deserialize)]
-pub struct ListQuery {
-    #[serde(flatten)]
-    page: PageQuery,
-}
-
 /// `GET /api/v1/projects/{project_id}/sites`
 pub async fn list_sites(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(project_id): Path<Uuid>,
-    Query(query): Query<ListQuery>,
+    Query(query): Query<PageQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let who = Who::new(claims, bot);
     require_project_read(&state, &who, project_id).await?;
-    let paging = query.page.resolve(50, 200);
+    let paging = query.resolve(50, 200);
     let (rows, total) = store::list_sites(&state.db, project_id, paging.per_page, paging.offset()).await?;
     let items = site_bodies(&state, &rows).await?;
     Ok(ApiResponse::success(PaginatedData::page(items, total, paging)))

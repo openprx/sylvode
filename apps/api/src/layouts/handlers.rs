@@ -104,8 +104,9 @@ async fn load_with_scope(state: &AppState, id: Uuid) -> Result<(LayoutRow, super
 pub struct ListLayoutsQuery {
     scope_kind: String,
     scope_id: Uuid,
-    #[serde(flatten)]
-    page: PageQuery,
+    // Keep numeric query fields direct: flatten buffers URL values as strings.
+    page: Option<i64>,
+    per_page: Option<i64>,
 }
 
 /// `GET /api/v1/layouts?scope_kind=&scope_id=`
@@ -118,7 +119,11 @@ pub async fn list_layouts(
     let who = Principal::new(claims, bot);
     let scope = resolve_scope(&state.db, ScopeKind::parse(&query.scope_kind)?, query.scope_id).await?;
     require_read(&state, &who, &scope).await?;
-    let paging = query.page.resolve(50, 200);
+    let paging = PageQuery {
+        page: query.page,
+        per_page: query.per_page,
+    }
+    .resolve(50, 200);
     let (rows, total) = store::list_layouts(
         &state.db,
         scope.kind.as_str(),
