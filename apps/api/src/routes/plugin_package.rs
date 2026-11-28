@@ -603,25 +603,25 @@ async fn bind_key(
     if request.request_id.is_nil() {
         return Err(bad("invalid binding grants or request ID"));
     }
-    let tx = db.begin().await?;
-    lock_admin(&tx, workspace_id, actor_id).await?;
-    lock_project(&tx, project_id).await?;
     // Only an installed key can acquire a binding, including disable requests.
-    let selected = tx
+    // Compile from a plain read before opening a transaction or acquiring any row locks.
+    let selected = db
         .query_one(statement(
-            "SELECT p.manifest, p.wasm_bytes FROM form_plugin_packages p
+            "SELECT p.id, p.manifest, p.package_sha256, p.wasm_bytes FROM form_plugin_packages p
           WHERE p.project_id=$1 AND p.key=$2
             AND ($3::uuid IS NULL OR (p.id=$3 AND p.library_revoked_at IS NULL)) LIMIT 1",
             vec![project_id.into(), key.to_owned().into(), request.package_id.into()],
         ))
         .await?
         .ok_or_else(|| ApiError::not_found("plugin package not installed for this project and key"))?;
-    // Every binding writer holds the project lock, so the current binding cannot move from here on.
+    let selected_id = selected.try_get::<Uuid>("", "id")?;
+    let selected_hash = selected.try_get::<String>("", "package_sha256")?;
+    let selected_manifest = selected.try_get::<Value>("", "manifest")?;
     if request.package_id.is_some() {
         if !extensions {
             return Err(extensions_disabled());
         }
-        let manifest = stored_manifest_v3(&selected.try_get::<Value>("", "manifest")?)?;
+        let manifest = stored_manifest_v3(&selected_manifest)?;
         if manifest.profile == Profile::Wasm {
             let wasm = selected.try_get::<Vec<u8>>("", "wasm_bytes")?;
             super::plugin::validate_plugin_wasm(wasm.into()).await?;
@@ -640,6 +640,41 @@ async fn bind_key(
             ));
         }
     }
+    let tx = db.begin().await?;
+    lock_admin(&tx, workspace_id, actor_id).await.map_err(|error| {
+        if error.kind() == ApiErrorKind::Forbidden {
+            stale_binding()
+        } else {
+            error
+        }
+    })?;
+    lock_project(&tx, project_id).await.map_err(|error| {
+        if error.kind() == ApiErrorKind::NotFound {
+            stale_binding()
+        } else {
+            error
+        }
+    })?;
+    // Recheck the exact package and its manifest/digest after compilation. The project lock
+    // serializes binding writers and library revocation through the rest of this transaction.
+    tx.query_one(statement(
+        "SELECT p.id FROM form_plugin_packages p JOIN projects project ON project.id=p.project_id
+          WHERE p.project_id=$1 AND p.key=$2 AND p.id=$3 AND p.package_sha256=$4 AND p.manifest=$5
+            AND project.workspace_id=$6
+            AND ($7::uuid IS NULL OR (p.library_revoked_at IS NULL
+                 AND p.manifest->>'schema_version'='sylvode.plugin.v3'))",
+        vec![
+            project_id.into(),
+            key.to_owned().into(),
+            selected_id.into(),
+            selected_hash.into(),
+            selected_manifest.into(),
+            workspace_id.into(),
+            request.package_id.into(),
+        ],
+    ))
+    .await?
+    .ok_or_else(stale_binding)?;
     tx.execute(statement(
         "INSERT INTO form_plugin_bindings (project_id,key) VALUES ($1,$2) ON CONFLICT DO NOTHING",
         vec![project_id.into(), key.to_owned().into()],

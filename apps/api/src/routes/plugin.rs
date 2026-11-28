@@ -260,13 +260,49 @@ pub async fn update_plugin(
     let actor_id = require_legacy_admin(&state, &claims, bot.as_ref().map(|b| &b.0), existing.workspace_id).await?;
     let status = normalize_plugin_status(req.status.as_deref())?;
 
-    let tx = state.db.begin().await?;
     if status == "active" {
         let stored = get_plugin_runtime_row(&state, plugin_id).await?;
+        let stored_hash = stored
+            .wasm_bytes
+            .as_ref()
+            .map(|wasm| format!("{:x}", Sha256::digest(wasm)));
+        if stored.manifest != existing.manifest || stored_hash != existing.wasm_sha256 {
+            return Err(ApiError::Conflict("plugin changed during activation".into()));
+        }
         parse_manifest(&stored.manifest)?;
         if let Some(wasm) = stored.wasm_bytes {
             validate_plugin_wasm(wasm.into()).await?;
         }
+    }
+    let tx = state.db.begin().await?;
+    if status == "active" {
+        // Compilation finished before the transaction. Lock and recheck the stored identity
+        // before disabling another version or changing this plugin's status.
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2
+                  AND role IN ('owner','admin') FOR SHARE",
+            vec![existing.workspace_id.into(), actor_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::Conflict("plugin management permission changed".into()))?;
+        PluginResponse::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"SELECT id, workspace_id, project_id, key, name, version, description, manifest,
+                      wasm_sha256, status, installed_by, created_at, updated_at
+                 FROM plugins
+                WHERE id=$1 AND manifest=$2 AND wasm_sha256 IS NOT DISTINCT FROM $3
+                  AND updated_at=$4 FOR UPDATE",
+            vec![
+                plugin_id.into(),
+                existing.manifest.clone().into(),
+                existing.wasm_sha256.clone().into(),
+                existing.updated_at.into(),
+            ],
+        ))
+        .one(&tx)
+        .await?
+        .ok_or_else(|| ApiError::Conflict("plugin changed during activation".into()))?;
         disable_other_active_versions(&tx, existing.project_id, &existing.key, Some(plugin_id), actor_id).await?;
     }
     let row = PluginResponse::find_by_statement(Statement::from_sql_and_values(
