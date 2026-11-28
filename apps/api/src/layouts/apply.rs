@@ -57,7 +57,7 @@ pub async fn save_layout_draft(
     if store::key_taken(tx, kind, scope.id, &validated.layout.key).await? {
         return Err(ApiError::conflict_coded(
             "layout_key_taken",
-            "a layout with this key already exists in the scope (an archived one still holds its key)",
+            "a layout with this key already exists in the scope",
             None,
         ));
     }

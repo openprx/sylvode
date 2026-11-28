@@ -2,8 +2,11 @@
 //! small labeller for the arrays that carry identities (form `fields`, layout `children`).
 //!
 //! Pure functions, no database. Values whose object key names a secret are never emitted
-//! (`null` with `redacted`), long strings and big arrays are clipped, and the entry list is
-//! capped while the summary counts stay complete.
+//! (`null` with `redacted`). Everything copied into an entry is bounded: values, labels, path
+//! segments and object keys are clipped, the entry list is capped by count and by serialized
+//! size, and the summary counts stay complete.
+
+use std::rc::Rc;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -15,20 +18,56 @@ use crate::error::ApiError;
 const MAX_ENTRIES: usize = 300;
 const MAX_STRING_CHARS: usize = 256;
 const MAX_ARRAY_ITEMS: usize = 20;
+/// Keys of an object shown inside a value; further ones are dropped (`clipped`).
+const MAX_OBJECT_KEYS: usize = 40;
+/// Locales kept of an i18n label map: `en`, `zh` when present, then others up to this many.
+const MAX_LABEL_LOCALES: usize = 4;
+/// Room kept for the fixed keys of `changes` (summary, flags, key names) beyond base and context.
+const ENVELOPE_BYTES: usize = 1024;
+const PREFERRED_LOCALES: [&str; 2] = ["en", "zh"];
+/// Serialized size of the whole `changes` value; entries stop at what is left of it.
+const MAX_CHANGES_BYTES: usize = 512 * 1024;
 /// Containers nested deeper than this inside a shown value are summarised.
 const MAX_DEPTH: usize = 4;
 /// Arrays longer than this are aligned by position, not by identity.
 const MAX_ALIGNED: usize = 1000;
-/// Substrings of an object key (lowercased, without `_` and `-`) that mark its value as secret.
-const SECRET_KEYS: [&str; 8] = [
+/// Redaction of a value by the name of its object key. Two rules, both case-insensitive:
+/// - distinctive names match as substrings of the key without `_` and `-` (`api_key`, `apiKey`,
+///   `client_secret`, `x-session-id` all hit);
+/// - short or ambiguous names match only as a whole word of the key, where words are split at
+///   `_`, `-`, `.`, spaces and camelCase humps, so `pin`, `otp` and `auth` hide `auth_code` or
+///   `userPin` but not `author`, `mapping` or `shipping`.
+const SECRET_SUBSTRINGS: [&str; 16] = [
     "secret",
     "password",
     "passwd",
+    "passphrase",
     "passcode",
     "token",
     "apikey",
+    "accesskey",
     "privatekey",
+    "privkey",
     "credential",
+    "cookie",
+    "authorization",
+    "sessionid",
+    "pincode",
+    "totp",
+];
+const SECRET_WORDS: [&str; 12] = [
+    "pwd",
+    "pw",
+    "pass",
+    "pin",
+    "otp",
+    "auth",
+    "bearer",
+    "salt",
+    "session",
+    "signature",
+    "jwt",
+    "cvv",
 ];
 /// Field types whose defaults and options are secret (stand-in for the field-type descriptor's
 /// `sensitive` flag).
@@ -91,13 +130,21 @@ struct Summary {
     changed: u32,
 }
 
-/// Where the walk is: the pointers into both documents, the labels so far and whether the value
-/// here is secret.
+/// One step of the walk, shared by every context below it, so descending costs nothing and a
+/// label is built once.
+#[derive(Debug)]
+struct Link {
+    parent: Option<Rc<Self>>,
+    old: String,
+    new: String,
+    label: Option<Where>,
+    clipped: bool,
+}
+
+/// Where the walk is: the chain of steps so far and whether the value here is secret.
 #[derive(Debug, Clone, Default)]
 struct Ctx {
-    old: Vec<String>,
-    new: Vec<String>,
-    location: Vec<Where>,
+    tail: Option<Rc<Link>>,
     sensitive: bool,
     /// At the document's top level, where keys are called by the flavor's kind.
     top: bool,
@@ -112,26 +159,81 @@ impl Ctx {
     }
 
     fn child(&self, old: &str, new: &str, label: Option<Where>, sensitive: bool) -> Self {
-        let mut next = self.clone();
-        next.old.push(escape(old));
-        next.new.push(escape(new));
-        next.location.extend(label);
-        next.sensitive = self.sensitive || sensitive;
-        next.top = false;
-        next
+        let (old, old_clipped) = segment(old);
+        let (new, new_clipped) = segment(new);
+        Self {
+            tail: Some(Rc::new(Link {
+                parent: self.tail.clone(),
+                old,
+                new,
+                label,
+                clipped: old_clipped || new_clipped,
+            })),
+            sensitive: self.sensitive || sensitive,
+            top: false,
+        }
     }
 
-    fn pointer(segments: &[String]) -> String {
-        segments.iter().fold(String::new(), |mut out, segment| {
-            out.push('/');
-            out.push_str(segment);
-            out
-        })
+    /// The pointer into the old or new document, the labels and whether a segment was clipped.
+    fn trail(&self, old: bool) -> (String, Vec<Where>, bool) {
+        let mut links = Vec::new();
+        let mut next = self.tail.as_ref();
+        while let Some(link) = next {
+            links.push(link);
+            next = link.parent.as_ref();
+        }
+        let mut path = String::new();
+        let mut location = Vec::new();
+        let mut clipped = false;
+        for link in links.into_iter().rev() {
+            path.push('/');
+            path.push_str(if old { &link.old } else { &link.new });
+            location.extend(link.label.clone());
+            clipped |= link.clipped;
+        }
+        (path, location, clipped)
     }
+}
+
+/// The first `MAX_STRING_CHARS` characters of a text.
+fn clip(text: &str) -> String {
+    text.chars().take(MAX_STRING_CHARS).collect()
+}
+
+/// A pointer segment, escaped and clipped, and whether it was clipped.
+fn segment(raw: &str) -> (String, bool) {
+    let clipped = raw.chars().nth(MAX_STRING_CHARS).is_some();
+    (escape(&clip(raw)), clipped)
 }
 
 fn escape(segment: &str) -> String {
     segment.replace('~', "~0").replace('/', "~1")
+}
+
+/// The words of a key, lowercased: split at anything that is not alphanumeric and at a lower to
+/// upper case hump.
+fn words(key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut previous_lower = false;
+    for c in key.chars() {
+        if !c.is_alphanumeric() {
+            if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+            previous_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && previous_lower && !word.is_empty() {
+            out.push(std::mem::take(&mut word));
+        }
+        previous_lower = c.is_lowercase() || c.is_numeric();
+        word.extend(c.to_lowercase());
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
 }
 
 fn sensitive_key(key: &str) -> bool {
@@ -140,7 +242,8 @@ fn sensitive_key(key: &str) -> bool {
         .filter(|c| *c != '_' && *c != '-')
         .flat_map(char::to_lowercase)
         .collect();
-    SECRET_KEYS.iter().any(|secret| plain.contains(secret))
+    SECRET_SUBSTRINGS.iter().any(|secret| plain.contains(secret))
+        || words(key).iter().any(|word| SECRET_WORDS.contains(&word.as_str()))
 }
 
 fn secret_field(object: &Map<String, Value>) -> bool {
@@ -150,11 +253,22 @@ fn secret_field(object: &Map<String, Value>) -> bool {
         .is_some_and(|kind| SECRET_FIELD_TYPES.contains(&kind))
 }
 
+/// A label from a string or an i18n map, clipped: the map keeps `en`, `zh` and a few others.
 fn text_of(value: Option<&Value>) -> Option<Value> {
     match value {
-        Some(Value::String(text)) if !text.is_empty() => Some(Value::String(text.clone())),
+        Some(Value::String(text)) if !text.is_empty() => Some(Value::String(clip(text))),
         Some(Value::Object(map)) if !map.is_empty() && map.values().all(Value::is_string) => {
-            Some(Value::Object(map.clone()))
+            let preferred = PREFERRED_LOCALES.iter().filter_map(|lang| map.get_key_value(*lang));
+            let others = map
+                .iter()
+                .filter(|(lang, _)| !PREFERRED_LOCALES.contains(&lang.as_str()));
+            Some(Value::Object(
+                preferred
+                    .chain(others)
+                    .take(MAX_LABEL_LOCALES)
+                    .map(|(lang, text)| (clip(lang), Value::String(clip(text.as_str().unwrap_or_default()))))
+                    .collect(),
+            ))
         }
         _ => None,
     }
@@ -173,15 +287,18 @@ fn node_label(element: &Value, index: usize) -> Value {
     let kind = element
         .get("type")
         .and_then(Value::as_str)
-        .map_or_else(|| format!("#{}", index + 1), str::to_owned);
+        .map_or_else(|| format!("#{}", index + 1), clip);
     let props = element.get("props");
     let title = text_of(props.and_then(|props| props.get("title")))
         .or_else(|| text_of(props.and_then(|props| props.get("label"))));
     match title {
-        Some(Value::String(title)) => json!(format!("{kind}: {title}")),
+        Some(Value::String(title)) => json!(clip(&format!("{kind}: {title}"))),
         Some(Value::Object(map)) => Value::Object(
             map.into_iter()
-                .map(|(lang, title)| (lang, json!(format!("{kind}: {}", title.as_str().unwrap_or_default()))))
+                .map(|(lang, title)| {
+                    let text = format!("{kind}: {}", title.as_str().unwrap_or_default());
+                    (lang, json!(clip(&text)))
+                })
                 .collect(),
         ),
         _ => json!(kind),
@@ -284,15 +401,23 @@ fn clean(value: &Value, depth: usize, form: bool, redacted: &mut bool, clipped: 
                 *clipped = true;
                 return Value::String(format!("{{{} keys}}", map.len()));
             }
+            if map.len() > MAX_OBJECT_KEYS {
+                *clipped = true;
+            }
             let secret = form && secret_field(map);
             Value::Object(
                 map.iter()
+                    .take(MAX_OBJECT_KEYS)
                     .map(|(key, inner)| {
+                        if key.chars().nth(MAX_STRING_CHARS).is_some() {
+                            *clipped = true;
+                        }
+                        let shown = clip(key);
                         if sensitive_key(key) || (secret && SECRET_FIELD_PROPS.contains(&key.as_str())) {
                             *redacted = true;
-                            (key.clone(), Value::Null)
+                            (shown, Value::Null)
                         } else {
-                            (key.clone(), clean(inner, depth + 1, form, redacted, clipped))
+                            (shown, clean(inner, depth + 1, form, redacted, clipped))
                         }
                     })
                     .collect(),
@@ -307,12 +432,15 @@ struct Walk {
     entries: Vec<Entry>,
     summary: Summary,
     truncated: bool,
+    /// Serialized bytes the entries may still take.
+    budget: usize,
 }
 
 impl Walk {
-    const fn new(flavor: Flavor) -> Self {
+    const fn new(flavor: Flavor, budget: usize) -> Self {
         Self {
             flavor,
+            budget,
             entries: Vec::new(),
             summary: Summary {
                 added: 0,
@@ -329,7 +457,7 @@ impl Walk {
             "removed" => self.summary.removed += 1,
             _ => self.summary.changed += 1,
         }
-        if self.entries.len() >= MAX_ENTRIES {
+        if self.truncated || self.entries.len() >= MAX_ENTRIES {
             self.truncated = true;
             return;
         }
@@ -338,18 +466,27 @@ impl Walk {
         let new = new.map(|value| show(value, ctx.sensitive, form));
         let redacted =
             old.as_ref().is_some_and(|shown| shown.redacted) || new.as_ref().is_some_and(|shown| shown.redacted);
-        let clipped =
-            old.as_ref().is_some_and(|shown| shown.clipped) || new.as_ref().is_some_and(|shown| shown.clipped);
-        let path = if op == "removed" { &ctx.old } else { &ctx.new };
-        self.entries.push(Entry {
-            path: Ctx::pointer(path),
+        let (path, location, path_clipped) = ctx.trail(op == "removed");
+        let clipped = path_clipped
+            || old.as_ref().is_some_and(|shown| shown.clipped)
+            || new.as_ref().is_some_and(|shown| shown.clipped);
+        let entry = Entry {
+            path,
             op,
-            location: ctx.location.clone(),
+            location,
             old: old.map(|shown| shown.value),
             new: new.map(|shown| shown.value),
             redacted,
             clipped,
-        });
+        };
+        // One byte for the separating comma.
+        let size = serde_json::to_vec(&entry).map_or(usize::MAX, |bytes| bytes.len().saturating_add(1));
+        if size > self.budget {
+            self.truncated = true;
+            return;
+        }
+        self.budget -= size;
+        self.entries.push(entry);
     }
 
     /// The context of the value under `key` of an object.
@@ -361,12 +498,12 @@ impl Walk {
         } else if ctx.top {
             Some(Where {
                 kind: self.flavor.top_kind(),
-                name: json!(key),
+                name: json!(clip(key)),
             })
         } else {
             Some(Where {
                 kind: "prop",
-                name: json!(key),
+                name: json!(clip(key)),
             })
         };
         let sensitive = sensitive_key(key) || (secret_parent && SECRET_FIELD_PROPS.contains(&key));
@@ -478,17 +615,19 @@ impl Walk {
     /// The element without its children, then its children.
     fn outline_element(&mut self, ctx: &Ctx, key: &str, element: &Value) {
         let children_key = if key == "fields" { "fields" } else { "children" };
-        let mut own = element.clone();
-        let children = own
-            .as_object_mut()
-            .and_then(|object| object.remove(children_key))
-            .and_then(|children| children.as_array().cloned());
+        let own = match element {
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .filter(|(name, _)| name.as_str() != children_key)
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect(),
+            ),
+            other => other.clone(),
+        };
         self.push(ctx, "added", None, Some(&own));
-        if let Some(children) = children {
-            let mut nested = ctx.clone();
-            nested.old.push(children_key.to_owned());
-            nested.new.push(children_key.to_owned());
-            self.outline_elements(&nested, children_key, &children);
+        if let Some(children) = element.get(children_key).and_then(Value::as_array) {
+            let nested = ctx.child(children_key, children_key, None, false);
+            self.outline_elements(&nested, children_key, children);
         }
     }
 }
@@ -555,14 +694,21 @@ pub(super) fn changes(kind: &str, before: &Before, spec: &Value) -> Result<Optio
         super::prepare::KIND_PACKAGE_UPLOAD => Flavor::Package,
         _ => return Ok(None),
     };
-    let mut walk = Walk::new(flavor);
+    let base = before.view()?;
+    let context = before.context.as_ref();
+    let size_of = |value: &Value| serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len());
+    // What the envelope takes (base, context, summary, keys) comes off the budget first.
+    let overhead = size_of(&base)
+        .saturating_add(context.map_or(0, size_of))
+        .saturating_add(ENVELOPE_BYTES);
+    let mut walk = Walk::new(flavor, MAX_CHANGES_BYTES.saturating_sub(overhead));
     let root = Ctx::root();
     match &before.value {
         Some(old) => walk.diff(&root, "", old, spec),
         None => walk.outline(&root, spec),
     }
     let mut changes = Map::new();
-    changes.insert("base".to_owned(), before.view()?);
+    changes.insert("base".to_owned(), base);
     changes.insert(
         "summary".to_owned(),
         serde_json::to_value(&walk.summary).map_err(|_| ApiError::internal())?,
@@ -572,7 +718,7 @@ pub(super) fn changes(kind: &str, before: &Before, spec: &Value) -> Result<Optio
         serde_json::to_value(&walk.entries).map_err(|_| ApiError::internal())?,
     );
     changes.insert("truncated".to_owned(), Value::Bool(walk.truncated));
-    if let Some(context) = before.context.as_ref() {
+    if let Some(context) = context {
         changes.insert("context".to_owned(), context.clone());
     }
     Ok(Some(Value::Object(changes)))

@@ -219,7 +219,7 @@ fn key_violation(err: sea_orm::DbErr) -> ApiError {
     if err.to_string().contains("layouts_key") {
         ApiError::conflict_coded(
             "layout_key_taken",
-            "a layout with this key already exists in the scope (an archived one still holds its key)",
+            "a layout with this key already exists in the scope",
             None,
         )
     } else {
