@@ -1,7 +1,7 @@
 //! Catalogue entries of the `forms` router area (`router/forms.rs`).
 
 use crate::catalogue::types::dsl::{
-    Admin, Delete, Destructive, Entry, Find, Get, Global, Patch, Post, Project, Read, Secret, Write, bot,
+    Admin, Delete, Destructive, Entry, Find, Get, Global, Patch, Post, Project, Read, Secret, Write, bot, console,
 };
 
 #[rustfmt::skip]
@@ -71,6 +71,8 @@ pub static ENTRIES: &[Entry] = &[
     bot("forms.records.update/child", Patch, "/api/v1/form-records/{record_id}/children/{child_record_id}", Project(Find::Table("form_records","record_id")), Write),
     bot("forms.records.update/children_add", Post, "/api/v1/form-records/{record_id}/children", Project(Find::Table("form_records","record_id")), Write),
     bot("forms.records.update/links", Post, "/api/v1/form-records/{record_id}/links", Project(Find::Table("form_records","record_id")), Write),
+    console("forms.secret_audit.read", Get, "/api/v1/forms/{form_id}/secret-audit", Project(Find::Table("project_forms","form_id")), Read).no_plugin(),
+    console("forms.secrets.read", Post, "/api/v1/form-records/{record_id}/secrets/{field_key}/reveal", Project(Find::Table("form_records","record_id")), Secret).no_plugin(),
     bot("forms.views.create", Post, "/api/v1/forms/{form_id}/views", Project(Find::Table("project_forms","form_id")), Write),
     bot("forms.views.delete", Delete, "/api/v1/form-views/{view_id}", Project(Find::Table("form_views","view_id")), Destructive),
     bot("forms.views.read", Get, "/api/v1/forms/{form_id}/views", Project(Find::Table("project_forms","form_id")), Read),

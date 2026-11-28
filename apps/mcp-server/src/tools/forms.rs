@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 const VALUES_CONTRACT: &str = "Field values keyed by field key. Read the target schema with forms.get first. \
 amount and number fields must be decimal strings (\"125000.00\"), never JSON numbers; integer, rating and \
 progress fields take JSON numbers; multi_select takes a string array; signature takes a string; formula \
-fields are server-computed and ignored on write.";
+fields are server-computed and ignored on write; secret fields are write-only here: send a non-empty string to \
+set or replace, null to clear, and read back only a `secrets` marker (set, updated_at), never the value.";
 
 fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
@@ -246,7 +247,8 @@ pub fn update_form_permissions_tool() -> ToolDefinition {
         name: "form_permissions.update".to_string(),
         description: "Upsert form-level role action permission policies for a universal form. At most 20 policies \
 per request. Note that bot tokens (including this MCP server) bypass field-level and record-scope policy, so \
-field restrictions configured here do not constrain agent access."
+field restrictions configured here do not constrain agent access. The `reveal` field action (secret fields) \
+can only be granted by a signed-in owner or admin, never through MCP."
             .to_string(),
         input_schema: json!({
             "type": "object",
@@ -415,7 +417,8 @@ pub fn create_child_form_record_tool() -> ToolDefinition {
         annotations: None,
         name: "form_records.child_create".to_string(),
         description: "Create a child form record and link it to a parent record through a parent_child relation. \
-Amount and number fields must use decimal strings, not JSON numbers."
+Amount and number fields must use decimal strings, not JSON numbers. Secret fields can only be set (non-empty string) or cleared (null); their values are never returned \
+and cannot be revealed through MCP."
             .to_string(),
         input_schema: json!({
             "type": "object",
@@ -616,7 +619,9 @@ pub fn get_form_record_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "form_records.get".to_string(),
-        description: "Get one universal form record by UUID".to_string(),
+        description: "Get one universal form record by UUID. Secret fields appear only as a `secrets` marker (set, \
+updated_at, unavailable), never as a value; MCP cannot reveal them."
+            .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -632,7 +637,8 @@ pub fn create_form_record_tool() -> ToolDefinition {
         annotations: None,
         name: "form_records.create".to_string(),
         description: "Create a universal form record. Amount and number fields must use decimal strings, not JSON \
-numbers."
+numbers. Secret fields can only be set (non-empty string) or cleared (null); their values are never returned \
+and cannot be revealed through MCP."
             .to_string(),
         input_schema: json!({
             "type": "object",
@@ -656,7 +662,8 @@ pub fn update_form_record_tool() -> ToolDefinition {
         annotations: None,
         name: "form_records.update".to_string(),
         description: "Update a universal form record. Only the supplied fields change. Amount and number fields \
-must use decimal strings, not JSON numbers."
+must use decimal strings, not JSON numbers. Secret fields can only be set (non-empty string) or cleared \
+(null); an absent key leaves them unchanged and their values are never returned."
             .to_string(),
         input_schema: json!({
             "type": "object",

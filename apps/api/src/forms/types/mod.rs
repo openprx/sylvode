@@ -459,7 +459,8 @@ pub fn field_outlet(field: &FormField, outlet: Outlet) -> OutletRule {
     field_type(&field.field_type).map_or(OutletRule::Reject, |ty| ty.outlet(outlet))
 }
 
-/// The `GET /api/v1/field-types` document (contract C2 §4.2).
+/// The `GET /api/v1/field-types` document (contract C2 §4.2), with the `secret` block: switches only
+/// (whether a key ring is configured and whether plain HTTP is allowed), never key material.
 #[must_use]
 pub fn descriptor_document() -> Value {
     let types = REGISTRY
@@ -481,7 +482,15 @@ pub fn descriptor_document() -> Value {
             })
         })
         .collect::<Vec<_>>();
-    json!({"version": 1, "types": types})
+    let secrets = &crate::config::runtime().forms_secrets;
+    json!({
+        "version": 1,
+        "types": types,
+        "secret": {
+            "configured": secrets.ring().is_some(),
+            "plain_http_allowed": secrets.allow_plain_http(),
+        },
+    })
 }
 
 /// Trimmed non-empty strings of a JSON array member (options lists).

@@ -132,6 +132,16 @@ impl AuditRecord {
         self
     }
 
+    /// Stamps the address, user agent and request id of the request being served.
+    #[must_use]
+    pub fn with_origin(self, origin: &super::transport::Origin) -> Self {
+        let record = self.with_client_ip(origin.client_ip).with_request_id(origin.request_id);
+        match &origin.user_agent {
+            Some(agent) => record.with_user_agent(agent),
+            None => record,
+        }
+    }
+
     #[must_use]
     pub fn with_detail(mut self, key: &'static str, value: DetailValue) -> Self {
         self.detail.insert(key.to_owned(), detail_json(value));
