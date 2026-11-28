@@ -159,9 +159,10 @@
 		{#if canTitle}
 			<div class="row">
 				<Button
-					variant="primary"
+					variant="secondary"
 					loading={busy === 'title'}
 					disabled={!titleDirty}
+					disabledReason={$t('sites.settings.noChanges')}
 					onclick={() => void saveTitle()}
 					data-testid="save-title"
 				>
@@ -191,9 +192,10 @@
 		{#if slugEditable}
 			<div class="row">
 				<Button
-					variant="primary"
+					variant="secondary"
 					loading={busy === 'slug'}
 					disabled={!slugDirty}
+					disabledReason={$t('sites.settings.noChanges')}
 					onclick={() => void saveSlug()}
 					data-testid="save-slug"
 				>
@@ -243,9 +245,10 @@
 		{#if isAdmin}
 			<div class="row">
 				<Button
-					variant="primary"
+					variant="secondary"
 					loading={busy === 'deploy'}
 					disabled={!deployDirty}
+					disabledReason={$t('sites.settings.noChanges')}
 					onclick={() => void saveDeploy()}
 					data-testid="save-deploy"
 				>

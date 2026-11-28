@@ -10,9 +10,9 @@
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { projectsApi } from '#lib/api/projects.js';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { plural } from '#lib/ui/foundations/plural.js';
 	import { PLUGIN_ADMIN_CONTEXT } from '#lib/plugins/context.js';
 	import { draftsApi } from '#lib/project/drafts/api.js';
-	import Button from '#lib/ui/button/Button.svelte';
 	import DataTable from '#lib/ui/data-table/DataTable.svelte';
 	import type { Column } from '#lib/ui/data-table/data-table.js';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
@@ -116,7 +116,7 @@
 	{@const count = waiting.get(site.id) ?? 0}
 	{#if count > 0}
 		<a class="waiting" href={`${siteHref(site)}?tab=drafts`} data-testid="site-waiting">
-			<StatusChip tone="warning">{$t('sites.list.waiting', { values: { count } })}</StatusChip>
+			<StatusChip tone="warning">{plural($t, 'sites.list.waiting', count, $locale)}</StatusChip>
 		</a>
 	{:else}
 		<span class="muted">-</span>
@@ -150,15 +150,12 @@
 			action={{ run: () => void load() }}
 		/>
 	{:else if items.length === 0}
-		<StateBlock kind="empty" thing={$t('sites.thing')} message={$t('sites.list.empty')} />
-		<div class="empty-actions">
-			{#if isAdmin}
-				<Button variant="primary" onclick={() => (creating = true)} data-testid="new-site-empty">
-					{$t('sites.list.new')}
-				</Button>
-			{/if}
-			<Button variant="secondary" onclick={openMarket}>{$t('sites.list.browseTemplates')}</Button>
-		</div>
+		<StateBlock
+			kind="empty"
+			thing={$t('sites.thing')}
+			message={isAdmin ? $t('sites.list.empty') : $t('sites.list.emptyReadOnly')}
+			action={{ label: $t('sites.list.browseTemplates'), run: openMarket }}
+		/>
 	{:else}
 		<DataTable
 			rows={items}
@@ -203,10 +200,5 @@
 		gap: var(--rf-space-2);
 		color: var(--rf-accent);
 		overflow-wrap: anywhere;
-	}
-	.empty-actions {
-		display: flex;
-		justify-content: center;
-		gap: var(--rf-space-4);
 	}
 </style>

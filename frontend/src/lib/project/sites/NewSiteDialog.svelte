@@ -79,6 +79,7 @@
 
 <Dialog open title={$t('sites.create.title')} {onclose} testId="new-site-dialog">
 	<form
+		id="new-site-form"
 		class="form"
 		onsubmit={(event) => {
 			event.preventDefault();
@@ -124,8 +125,9 @@
 		{#if mode === 'blank'}
 			<Button
 				variant="primary"
+				type="submit"
+				form="new-site-form"
 				loading={busy}
-				onclick={() => void submit()}
 				data-testid="create-site"
 			>
 				{$t('sites.create.submit')}

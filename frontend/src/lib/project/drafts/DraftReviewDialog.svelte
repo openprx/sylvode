@@ -1,12 +1,13 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { t } from 'svelte-i18n';
+	import { onMount, tick } from 'svelte';
+	import { locale, t } from 'svelte-i18n';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { toast } from '#lib/stores/toast.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
+	import { plural } from '#lib/ui/foundations/plural.js';
 	import SecurityWarning from '#lib/ui/security-warning/SecurityWarning.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
@@ -14,6 +15,7 @@
 	import { draftsApi } from './api';
 	import {
 		canApprove,
+		changeSummary,
 		formatBytes,
 		issueLine,
 		riskTone,
@@ -92,8 +94,39 @@
 		} else problem = describeResult(result, $t('drafts.review.rejectFailed'));
 	}
 
+	/** A translation, or the value as written when the vocabulary has no word for it. */
+	function word(key: string, fallback: string): string {
+		const text = $t(key);
+		return text === key ? fallback : text;
+	}
+
+	/** A capability's selector as `key: value` pairs; an empty selector means no narrowing. */
+	function selectorText(selector: Record<string, unknown>): string {
+		const entries = Object.entries(selector ?? {});
+		if (entries.length === 0) return $t('drafts.review.anySelector');
+		return entries
+			.map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
+			.join(', ');
+	}
+
+	const REASON_ID = 'draft-reject-reason';
+
+	async function startReject(): Promise<void> {
+		rejecting = true;
+		await tick();
+		document.getElementById(REASON_ID)?.focus();
+	}
+
+	async function backToReview(): Promise<void> {
+		rejecting = false;
+		problem = '';
+		await tick();
+		document.querySelector<HTMLElement>('[data-testid="draft-reject"]')?.focus();
+	}
+
 	const pending = $derived(draft?.status === 'pending');
 	const upload = $derived(draft?.kind === 'package_upload' ? uploadFacts(draft.spec) : null);
+	const glance = $derived(draft ? changeSummary(draft) : null);
 	const specText = $derived(draft ? JSON.stringify(draft.spec, null, 2) : '');
 </script>
 
@@ -158,7 +191,11 @@
 					<h2 id="draft-package">{$t('drafts.review.package')}</h2>
 					<dl class="facts" data-testid="draft-package">
 						<dt>{$t('drafts.review.packageKey')}</dt>
-						<dd><code>{upload.packageKey}</code> {upload.version} ({upload.kind})</dd>
+						<dd>
+							<code>{upload.packageKey}</code>
+							{upload.version}{#if upload.kind}
+								({word(`market.kindOne.${upload.kind}`, upload.kind)}){/if}
+						</dd>
 						<dt>{$t('drafts.review.size')}</dt>
 						<dd>
 							{formatBytes(upload.sizeBytes)}, {$t('drafts.review.files', {
@@ -174,6 +211,51 @@
 						</SecurityWarning>
 					{/if}
 					<p class="sub">{$t('drafts.review.uploadNote')}</p>
+				</section>
+			{/if}
+
+			{#if glance}
+				<section aria-labelledby="draft-glance">
+					<h2 id="draft-glance">{$t('drafts.review.glance')}</h2>
+					<ul class="issues" data-testid="draft-glance">
+						{#if glance.content}
+							<li>
+								{plural(
+									$t,
+									`drafts.review.glance_${glance.content.kind}`,
+									glance.content.count,
+									$locale
+								)}
+							</li>
+						{/if}
+						<li>
+							{glance.capabilities.total === 0
+								? $t('drafts.review.noCapabilities')
+								: plural(
+										$t,
+										'drafts.review.glance_capabilities',
+										glance.capabilities.total,
+										$locale,
+										{
+											added: glance.capabilities.added
+										}
+									)}
+						</li>
+						<li>
+							{glance.publicCount === 0
+								? $t('drafts.review.glance_publicNone')
+								: plural($t, 'drafts.review.glance_public', glance.publicCount, $locale)}
+						</li>
+						<li>
+							{$t('drafts.review.glance_issues', {
+								values: {
+									errors: plural($t, 'drafts.review.glance_errors', glance.errors, $locale),
+									warnings: plural($t, 'drafts.review.glance_warnings', glance.warnings, $locale)
+								}
+							})}
+						</li>
+					</ul>
+					<p class="sub">{$t('drafts.review.glanceNote')}</p>
 				</section>
 			{/if}
 
@@ -208,7 +290,7 @@
 				{#if draft.capability_diff.length === 0}
 					<p>{$t('drafts.review.noCapabilities')}</p>
 				{:else}
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -- a focusable scroll region -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<div class="scroll" role="region" tabindex="0" aria-labelledby="draft-capabilities">
 						<table class="diff" data-testid="draft-capabilities">
 							<thead>
@@ -222,9 +304,11 @@
 								{#each draft.capability_diff as item (item.capability + JSON.stringify(item.selector))}
 									<tr>
 										<td><code>{item.capability}</code></td>
-										<td><code>{JSON.stringify(item.selector)}</code></td>
+										<td>{selectorText(item.selector)}</td>
 										<td>
-											<StatusChip tone={riskTone(item.risk)}>{item.risk}</StatusChip>
+											<StatusChip tone={riskTone(item.risk)}
+												>{word(`market.risk.${item.risk}`, item.risk)}</StatusChip
+											>
 											{#if item.new}<StatusChip tone="warning">{$t('drafts.review.new')}</StatusChip
 												>{/if}
 										</td>
@@ -253,7 +337,7 @@
 
 			<section aria-labelledby="draft-spec">
 				<h2 id="draft-spec">{$t('drafts.review.spec')}</h2>
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -- a focusable scroll region -->
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<pre
 					class="spec"
 					role="region"
@@ -271,6 +355,7 @@
 
 			{#if rejecting}
 				<Textarea
+					id={REASON_ID}
 					label={$t('drafts.review.rejectReason')}
 					bind:value={comment}
 					maxlength={2000}
@@ -281,7 +366,13 @@
 	{/if}
 
 	{#snippet actions()}
-		<Button variant="text" onclick={onclose}>{$t('drafts.review.close')}</Button>
+		{#if rejecting}
+			<Button variant="secondary" disabled={busy} onclick={() => void backToReview()}>
+				{$t('drafts.review.back')}
+			</Button>
+		{:else}
+			<Button variant="text" onclick={onclose}>{$t('drafts.review.close')}</Button>
+		{/if}
 		{#if draft && pending && isAdmin}
 			{#if rejecting}
 				<Button
@@ -293,7 +384,7 @@
 					onclick={() => void reject()}>{$t('drafts.review.confirmReject')}</Button
 				>
 			{:else}
-				<Button variant="secondary" onclick={() => (rejecting = true)}>
+				<Button variant="secondary" onclick={() => void startReject()} data-testid="draft-reject">
 					{$t('drafts.review.reject')}
 				</Button>
 				<Button

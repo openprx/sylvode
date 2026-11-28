@@ -7,6 +7,7 @@
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import Button from '#lib/ui/button/Button.svelte';
 	import type { LayoutSpec, LayoutValidationError, SlotDescriptor } from '../types';
+	import { describeOp } from './labels';
 	import StructureNode from './StructureNode.svelte';
 	import {
 		EMPTY_HISTORY,
@@ -75,9 +76,8 @@
 		onchange(next);
 	}
 
-	function describe(op: LayoutOp): string {
-		const target = op.path.replace(/^\/root/, '') || '/';
-		return $t(`layout.editor.structure.op.${op.op}`, { values: { path: target } });
+	function describe(op: LayoutOp, reverted = false): string {
+		return describeOp(op, working, $t, reverted);
 	}
 
 	function commit(op: LayoutOp | null): boolean {
@@ -98,7 +98,7 @@
 		if (!step) return;
 		history = step.history;
 		publish(step.spec);
-		status = $t('layout.editor.structure.undone', { values: { what: describe(step.op) } });
+		status = $t('layout.editor.structure.undone', { values: { what: describe(step.op, true) } });
 		if (step.op.op === 'insert' || step.op.op === 'remove') void focusNear(step.op.path);
 	}
 

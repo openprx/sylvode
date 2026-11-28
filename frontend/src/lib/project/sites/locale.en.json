@@ -15,7 +15,7 @@
 		"list": {
 			"new": "New site",
 			"browseTemplates": "Browse templates",
-			"empty": "No sites yet. A site shows chosen pages and forms to people outside the workspace.",
+			"empty": "A site shows chosen pages and forms to people outside the workspace. Create one, or start from a template.",
 			"never": "Never",
 			"notServed": "Not served by this server",
 			"manual": "Created here",
@@ -28,7 +28,11 @@
 				"published": "Last published",
 				"waiting": "Waiting changes"
 			},
-			"waiting": "{count, plural, one {# change} other {# changes}}"
+			"waiting": {
+				"one": "{count} change",
+				"other": "{count} changes"
+			},
+			"emptyReadOnly": "A site shows chosen pages and forms to people outside the workspace. Only owners and admins can create sites."
 		},
 		"create": {
 			"title": "New site",
@@ -68,7 +72,10 @@
 			"title": "Publish {title}?",
 			"thing": "what becomes public",
 			"lead": "Once published, people outside the workspace can open the site. This becomes public:",
-			"visitorPages": "{count, plural, =0 {No pages for visitors} one {# page for visitors} other {# pages for visitors}}",
+			"visitorPages": {
+				"one": "{count} page for visitors",
+				"other": "{count} pages for visitors"
+			},
 			"binding": "Form binding {key}: visitors submit {submit} fields and read {read} fields",
 			"summaryFailed": "The list of what becomes public could not be loaded. You can still publish.",
 			"agents": "Agents cannot change a published site directly; their changes wait in Drafts.",
@@ -79,7 +86,9 @@
 				"no_home_page": "No visitor page is at \"/\", so the site's front door is empty.",
 				"missing_binding": "The page {route} uses the binding \"{key}\", which does not exist on this site.",
 				"no_url": "This server does not serve the site, so there is no address to open."
-			}
+			},
+			"confirmAnyway": "Publish {title} anyway",
+			"visitorPagesNone": "No pages for visitors"
 		},
 		"unpublish": {
 			"title": "Unpublish {title}?",
@@ -120,7 +129,8 @@
 			"adminOnly": "Owners and admins change the deployment settings.",
 			"save": "Save",
 			"saveSlug": "Rename",
-			"saved": "Saved."
+			"saved": "Saved.",
+			"noChanges": "Nothing changed yet."
 		},
 		"errors": {
 			"slug_invalid": "Use 2-40 lowercase letters, digits or hyphens.",
@@ -256,10 +266,22 @@
 			},
 			"summary": {
 				"none": "No access",
-				"submit": "submit {count, plural, one {# field} other {# fields}}",
-				"readOwn": "read own {count, plural, one {# field} other {# fields}}",
-				"readAll": "read all {count, plural, one {# field} other {# fields}}",
-				"update": "update {count, plural, one {# field} other {# fields}}"
+				"submit": {
+					"one": "submit {count} field",
+					"other": "submit {count} fields"
+				},
+				"readOwn": {
+					"one": "read own {count} field",
+					"other": "read own {count} fields"
+				},
+				"readAll": {
+					"one": "read all {count} field",
+					"other": "read all {count} fields"
+				},
+				"update": {
+					"one": "update {count} field",
+					"other": "update {count} fields"
+				}
 			},
 			"key": "Key",
 			"keyHelper": "1-40 lowercase letters, digits or _, starting with a letter. Layouts refer to the binding by this key. It cannot change later.",
@@ -304,7 +326,10 @@
 				"field_not_readable": "Filter and sort fields must be read fields too.",
 				"field_not_filterable": "This field cannot be used for filtering or sorting.",
 				"captcha_unsupported": "Captcha is not offered yet."
-			}
+			},
+			"formChangeTitle": "Change the form?",
+			"formChangeBody": "The fields you picked belong to the current form. Choosing another form clears them.",
+			"formChangeConfirm": "Change form"
 		}
 	}
 }

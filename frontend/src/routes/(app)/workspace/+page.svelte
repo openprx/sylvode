@@ -393,7 +393,7 @@
 	{:else if workspaces.length === 0}
 		<EmptyState icon="office" title={$t('workspace.none')} description={$t('workspace.noneDesc')}>
 			{#snippet action()}
-				<Button variant="primary" onclick={openCreateModal}
+				<Button variant="secondary" onclick={openCreateModal}
 					>{$t('workspace.createWorkspace')}</Button
 				>
 			{/snippet}

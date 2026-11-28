@@ -68,13 +68,49 @@
 			"signer": "Signed by (publisher, key)",
 			"customCode": "This package carries custom code",
 			"customCodeBody": "It brings custom frames or components. Check who built it before you approve.",
-			"uploadNote": "The signature was verified against a publisher key registered for this workspace. Approving stores the package; it installs nothing."
+			"uploadNote": "The signature was verified against a publisher key registered for this workspace. Approving stores the package; it installs nothing.",
+			"back": "Back to review",
+			"anySelector": "Everywhere",
+			"glance": "At a glance",
+			"glance_fields": {
+				"one": "{count} field proposed",
+				"other": "{count} fields proposed"
+			},
+			"glance_nodes": {
+				"one": "{count} layout node proposed",
+				"other": "{count} layout nodes proposed"
+			},
+			"glance_capabilities": {
+				"one": "{count} capability asked for, {added} new",
+				"other": "{count} capabilities asked for, {added} new"
+			},
+			"glance_public": {
+				"one": "Shown on {count} published page",
+				"other": "Shown on {count} published pages"
+			},
+			"glanceNote": "These counts describe what is proposed. The full spec is below.",
+			"glance_publicNone": "Not shown on any published site",
+			"glance_errors": {
+				"one": "{count} error",
+				"other": "{count} errors"
+			},
+			"glance_warnings": {
+				"one": "{count} warning",
+				"other": "{count} warnings"
+			},
+			"glance_issues": "{errors}, {warnings}"
 		},
 		"target": {
 			"siteTitle": "Site title",
 			"pageCreate": "New page",
 			"page_update": "Page {route} (change)",
-			"page_delete": "Page {route} (delete)"
+			"page_delete": "Page {route} (delete)",
+			"form": "Change to an existing form",
+			"newForm": "New form {name}",
+			"layout": "Layout for {slot}, {scope}",
+			"scope_workspace": "whole workspace",
+			"scope_project": "this project",
+			"scope_form": "one form"
 		},
 		"uploads": {
 			"title": "Package uploads",

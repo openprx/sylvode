@@ -59,13 +59,18 @@
 		}))
 	);
 
-	async function load(): Promise<void> {
-		phase = 'loading';
+	/** After the first load the table stays mounted (`silent`), so a change keeps the focus where it was. */
+	async function load(silent = false): Promise<void> {
+		if (!silent || phase !== 'ready') phase = 'loading';
 		const [rolesResult, membersResult] = await Promise.all([
 			sitesApi.roles(siteId),
 			membersApi.list(workspaceId)
 		]);
 		if (rolesResult.code !== 0 || !rolesResult.data) {
+			if (silent && phase === 'ready') {
+				toast.error(describeResult(rolesResult));
+				return;
+			}
 			problem = describeResult(rolesResult);
 			phase = 'failed';
 			return;
@@ -91,7 +96,7 @@
 		if (result.code === 0) {
 			toast.success($t('sites.roles.added'));
 			newUser = null;
-			await load();
+			await load(true);
 			onchanged();
 		} else formError = errorText(result, $t);
 	}
@@ -103,7 +108,7 @@
 		busy = false;
 		if (result.code === 0) {
 			toast.success($t('sites.roles.changed'));
-			await load();
+			await load(true);
 			onchanged();
 		} else toast.error(errorText(result, $t));
 	}
@@ -121,7 +126,7 @@
 		busy = false;
 		if (result.code === 0) {
 			toast.success($t('sites.roles.removed'));
-			await load();
+			await load(true);
 			onchanged();
 		} else toast.error(errorText(result, $t));
 	}

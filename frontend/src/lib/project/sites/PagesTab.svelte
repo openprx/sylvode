@@ -1,7 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { locale, t } from 'svelte-i18n';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
@@ -50,10 +50,20 @@
 	const hasPackagePages = $derived(pages.some(isPackagePage));
 	const ownPages = $derived(pages.filter((page) => !isPackagePage(page)));
 
-	async function load(): Promise<void> {
-		phase = 'loading';
+	let root = $state<HTMLElement>();
+
+	/**
+	 * Reads the pages. After the first load the table stays mounted (`silent`): a move or a delete
+	 * must not rebuild the rows, or the keyboard user loses the control they were using.
+	 */
+	async function load(silent = false): Promise<void> {
+		if (!silent || phase !== 'ready') phase = 'loading';
 		const result = await sitesApi.pages(site.id);
 		if (result.code !== 0 || !result.data) {
+			if (silent && phase === 'ready') {
+				toast.error(describeResult(result));
+				return;
+			}
 			problem = describeResult(result);
 			phase = 'failed';
 			return;
@@ -82,6 +92,20 @@
 		void load();
 	});
 
+	/** Puts focus back on a row control after the table changed; the opposite arrow if this one is now off. */
+	async function refocus(pageId: string | null, action: 'up' | 'down' | 'edit'): Promise<void> {
+		await tick();
+		const selectors = pageId
+			? [action, action === 'up' ? 'down' : 'up', 'edit'].map(
+					(name) => `[data-page-id="${CSS.escape(pageId)}"][data-page-action="${name}"]`
+				)
+			: ['[data-testid="add-page"]'];
+		const target = selectors
+			.map((selector) => root?.querySelector<HTMLButtonElement>(selector))
+			.find((element) => element && !element.disabled);
+		target?.focus();
+	}
+
 	async function move(page: SitePage, step: -1 | 1): Promise<void> {
 		const updates = moveUpdates(pages, page.id, step);
 		if (updates.length === 0) return;
@@ -94,7 +118,8 @@
 			}
 		}
 		busy = false;
-		await load();
+		await load(true);
+		await refocus(page.id, step === -1 ? 'up' : 'down');
 	}
 
 	async function remove(page: SitePage): Promise<void> {
@@ -110,14 +135,15 @@
 		busy = false;
 		if (result.code === 0) {
 			toast.success($t('sites.pages.deleted'));
-			await load();
+			await load(true);
+			await refocus(null, 'edit');
 		} else toast.error(errorText(result, $t));
 	}
 
 	function saved(): void {
 		editing = null;
 		toast.success($t('sites.pages.saved'));
-		void load();
+		void load(true);
 	}
 
 	const columns = $derived<Column<SitePage>[]>([
@@ -167,12 +193,16 @@
 				label={$t('sites.pages.moveUp')}
 				disabled={busy || at <= 0}
 				onclick={() => void move(page, -1)}
+				data-page-id={page.id}
+				data-page-action="up"
 			/>
 			<IconButton
 				icon={ArrowDown}
 				label={$t('sites.pages.moveDown')}
 				disabled={busy || at >= ownPages.length - 1}
 				onclick={() => void move(page, 1)}
+				data-page-id={page.id}
+				data-page-action="down"
 			/>
 			<IconButton
 				icon={Pencil}
@@ -180,6 +210,8 @@
 				disabled={busy}
 				onclick={() => (editing = page)}
 				data-testid="edit-page"
+				data-page-id={page.id}
+				data-page-action="edit"
 			/>
 			<IconButton
 				icon={Trash2}
@@ -192,11 +224,11 @@
 	{/if}
 {/snippet}
 
-<div class="pages" data-testid="site-pages">
+<div class="pages" data-testid="site-pages" bind:this={root}>
 	<div class="bar">
 		<p class="lead">{canEdit ? $t('sites.pages.lead') : $t('sites.pages.readOnlyLead')}</p>
 		{#if canEdit}
-			<Button variant="primary" onclick={() => (editing = 'new')} data-testid="add-page">
+			<Button variant="secondary" onclick={() => (editing = 'new')} data-testid="add-page">
 				{$t('sites.pages.add')}
 			</Button>
 		{/if}
