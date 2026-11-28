@@ -300,7 +300,7 @@
 			{/if}
 			{#if menu === 'icon' && !readOnly}
 				<div
-					class="absolute z-20 mt-1 w-72 rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
+					class="absolute z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
 				>
 					<div class="grid grid-cols-8 gap-1">
 						{#each PAGE_EMOJIS as emoji (emoji)}
@@ -371,7 +371,7 @@
 				</button>
 				{#if menu === 'cover'}
 					<div
-						class="absolute z-20 mt-1 w-80 rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
+						class="absolute z-20 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
 					>
 						<p class="mb-2 text-xs text-fg-muted">{$t('flow.header.gallery')}</p>
 						<div class="grid grid-cols-3 gap-2">

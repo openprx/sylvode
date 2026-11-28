@@ -26,7 +26,11 @@
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { t } from 'svelte-i18n';
+	import { ChevronDown, ChevronRight } from '@lucide/svelte';
 	import Modal from '#lib/components/Modal.svelte';
+	import Menu from '#lib/ui/menu/Menu.svelte';
+	import MenuItem from '#lib/ui/menu/MenuItem.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import { flowApi, type FlowObjectView, type FlowTrashItem } from '#lib/api/flow.js';
 	import { FlowCommandService } from '#lib/flow/command-service.js';
 	import {
@@ -123,6 +127,7 @@
 	let loading = $state(true);
 	let expanded = $state(new Set<string>());
 	/** Ids of the objects that have at least one child, so collapsed nodes still announce it. */
+	const objectIds = $derived(new Set(objects.map((o) => o.id)));
 	const parentIds = $derived(new Set(objects.flatMap((o) => (o.parent_id ? [o.parent_id] : []))));
 	let focusedId = $state<string | null>(null);
 	let liftedId = $state<string | null>(null);
@@ -754,8 +759,7 @@
 		const object = objects.find((item) => item.id === objectId);
 		return (
 			!!object &&
-			(object.parent_id === rootObjectId ||
-				objects.some((parent) => parent.id === object.parent_id))
+			(object.parent_id === rootObjectId || (!!object.parent_id && objectIds.has(object.parent_id)))
 		);
 	}
 	function startLift(objectId: string): void {
@@ -795,6 +799,7 @@
 	// state, exactly like the keyboard path already does.
 	let contextMenuFor = $state<string | null>(null);
 	let contextMenuPos = $state<{ x: number; y: number } | null>(null);
+	let contextMenuAnchor = $state<HTMLElement | null>(null);
 
 	function openContextMenu(objectId: string, x: number, y: number): void {
 		contextMenuFor = objectId;
@@ -1183,7 +1188,11 @@
 		{:else if !navRenderer}
 			<p class="p-2 text-sm text-fg-muted">{$t('flow.canvas.unsupported')}</p>
 		{:else if loading}
-			<p class="p-2 text-sm text-fg-muted">{$t('flow.nav.loading')}</p>
+			<div class="space-y-2 p-2" role="status" aria-label={$t('flow.nav.loading')}>
+				<Skeleton width="70%" height="14px" />
+				<Skeleton width="55%" height="14px" />
+				<Skeleton width="80%" height="14px" />
+			</div>
 		{:else if tree.length === 0}
 			<div class="p-3 text-sm text-fg-muted">
 				<p class="mb-2">{$t('flow.nav.empty')}</p>
@@ -1204,10 +1213,8 @@
 						aria-expanded={parentIds.has(node.object.id) ? expanded.has(node.object.id) : undefined}
 						aria-selected={selectedObjectId === node.object.id}
 						draggable={canReorderPage(node.object.id)}
-						class={`group flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-sm outline-none ${
-							selectedObjectId === node.object.id
-								? 'bg-selected text-fg'
-								: 'text-fg hover:bg-selected'
+						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-sm text-fg outline-none ${
+							selectedObjectId === node.object.id ? 'bg-selected' : 'hover:bg-surface'
 						} ${liftedId === node.object.id ? 'ring-2 ring-warning' : ''} ${
 							focusedId === node.object.id ? 'ring-2 ring-focus' : ''
 						}`}
@@ -1233,7 +1240,11 @@
 									? $t('flow.nav.collapse')
 									: $t('flow.nav.expand')}
 							>
-								{expanded.has(node.object.id) ? '▾' : '▸'}
+								{#if expanded.has(node.object.id)}
+									<ChevronDown size={14} aria-hidden="true" />
+								{:else}
+									<ChevronRight size={14} aria-hidden="true" />
+								{/if}
 							</button>
 						{:else}
 							<span class="-ml-1 inline-block w-6 shrink-0"></span>
@@ -1389,9 +1400,12 @@
 						</li>
 					{/each}
 				</ul>
-				{#if trashLoading}<p class="px-2 text-xs text-fg-muted" role="status">
-						{$t('common.loading')}
-					</p>{/if}
+				{#if trashLoading}
+					<div class="space-y-2 px-2" role="status" aria-label={$t('common.loading')}>
+						<Skeleton width="65%" height="12px" />
+						<Skeleton width="45%" height="12px" />
+					</div>
+				{/if}
 				{#if trashNextCursor}
 					<button
 						type="button"
@@ -1417,81 +1431,40 @@
 	onclose={() => (collectionDialogOpen = false)}
 />
 
-{#if contextMenuFor && contextMenuPos}
-	<div
-		class="fixed inset-0 z-40"
-		role="presentation"
-		onclick={closeContextMenu}
-		oncontextmenu={(e) => {
-			e.preventDefault();
-			closeContextMenu();
-		}}
-	></div>
-	<div
-		class="fixed z-50 w-48 rounded-float border border-overlay-line bg-overlay py-1 text-sm shadow-overlay"
-		style={`left: ${contextMenuPos.x}px; top: ${contextMenuPos.y}px`}
-		role="menu"
-		tabindex="-1"
-		aria-label={$t('flow.nav.contextMenu.label')}
-		onkeydown={(e) => {
-			if (e.key === 'Escape') {
-				e.preventDefault();
-				closeContextMenu();
-			}
-		}}
-	>
-		<button
-			type="button"
-			role="menuitem"
-			class="block w-full px-3 py-1.5 text-left text-fg hover:bg-surface"
-			onclick={() => moveRelative(contextMenuFor!, 'before')}
+<!-- Zero-size anchor at the pointer (or the row's corner for the keyboard); Menu clamps and flips it. -->
+<span
+	bind:this={contextMenuAnchor}
+	class="pointer-events-none fixed size-px"
+	style={contextMenuPos ? `left: ${contextMenuPos.x}px; top: ${contextMenuPos.y}px` : undefined}
+	aria-hidden="true"
+></span>
+<Menu
+	open={!!contextMenuFor && !!contextMenuPos}
+	anchor={contextMenuAnchor}
+	onclose={closeContextMenu}
+	label={$t('flow.nav.contextMenu.label')}
+	width={192}
+>
+	{#if contextMenuFor}
+		{@const target = contextMenuFor}
+		{@const moveBlocked =
+			!integrationWorkspaceId &&
+			!personalMoveAllowed(objects.find((object) => object.id === target)?.object_type, 'page')}
+		<MenuItem onselect={() => moveRelative(target, 'before')}
+			>{$t('flow.nav.contextMenu.moveBefore')}</MenuItem
 		>
-			{$t('flow.nav.contextMenu.moveBefore')}
-		</button>
-		<button
-			type="button"
-			role="menuitem"
-			class="block w-full px-3 py-1.5 text-left text-fg hover:bg-surface"
-			onclick={() => moveRelative(contextMenuFor!, 'after')}
+		<MenuItem onselect={() => moveRelative(target, 'after')}
+			>{$t('flow.nav.contextMenu.moveAfter')}</MenuItem
 		>
-			{$t('flow.nav.contextMenu.moveAfter')}
-		</button>
-		<button
-			type="button"
-			role="menuitem"
-			class="block w-full px-3 py-1.5 text-left text-fg hover:bg-surface"
-			disabled={!integrationWorkspaceId &&
-				!personalMoveAllowed(
-					objects.find((object) => object.id === contextMenuFor)?.object_type,
-					'page'
-				)}
-			onclick={() => openMoveInside(contextMenuFor!)}
+		<MenuItem disabled={moveBlocked} onselect={() => openMoveInside(target)}
+			>{$t('flow.nav.contextMenu.moveInside')}</MenuItem
 		>
-			{$t('flow.nav.contextMenu.moveInside')}
-		</button>
-		<button
-			type="button"
-			role="menuitem"
-			class="block w-full px-3 py-1.5 text-left text-fg hover:bg-surface"
-			disabled={!integrationWorkspaceId &&
-				!personalMoveAllowed(
-					objects.find((object) => object.id === contextMenuFor)?.object_type,
-					'page'
-				)}
-			onclick={() => moveOutside(contextMenuFor!)}
+		<MenuItem disabled={moveBlocked} onselect={() => moveOutside(target)}
+			>{$t('flow.nav.contextMenu.moveOutside')}</MenuItem
 		>
-			{$t('flow.nav.contextMenu.moveOutside')}
-		</button>
-		<button
-			type="button"
-			class="block w-full px-3 py-2 text-left hover:bg-surface"
-			role="menuitem"
-			onclick={() => archiveObject(contextMenuFor!)}
-		>
-			{$t('flow.trash.archive')}
-		</button>
-	</div>
-{/if}
+		<MenuItem onselect={() => archiveObject(target)}>{$t('flow.trash.archive')}</MenuItem>
+	{/if}
+</Menu>
 
 {#if moveInsideFor}
 	<Modal
@@ -1526,3 +1499,15 @@
 		</button>
 	</Modal>
 {/if}
+
+<style>
+	/* D5: hover is a quiet fill, selection is the fill plus the 2px leading bar (as NavList). */
+	.flow-tree-row[aria-selected='true']::before {
+		content: '';
+		position: absolute;
+		inset-inline-start: 0;
+		inset-block: calc(50% - var(--rf-space-4));
+		width: var(--rf-border-width-focus);
+		background: var(--rf-primary);
+	}
+</style>

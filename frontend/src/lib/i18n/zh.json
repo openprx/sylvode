@@ -2848,6 +2848,7 @@
 			"forbidden": "你没有权限执行该操作",
 			"feature_disabled": "Flow 尚未在此工作区启用",
 			"not_found": "未找到该对象",
+			"unknown": "出了点问题。请重试，或刷新页面。",
 			"unsupported_protocol": "客户端版本过旧，请刷新页面",
 			"stale_frontier": "内容已过期，正在同步最新版本…",
 			"invalid_update": "该操作无法应用",
@@ -2927,6 +2928,7 @@
 		},
 		"panel": {
 			"title": "页面信息",
+			"technicalDetails": "技术详情",
 			"objectId": "对象 ID",
 			"created": "创建于",
 			"updated": "更新于",

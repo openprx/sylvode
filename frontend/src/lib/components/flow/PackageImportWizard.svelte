@@ -664,13 +664,20 @@
 										{preview.mapping_hash}
 									</dd>
 								</div>
-								<div>
-									<dt class="text-fg-muted">
-										{$t('flow.import.preview.packageId')}
-									</dt>
-									<dd class="break-all font-mono text-xs text-fg">
-										{preview.package_id}
-									</dd>
+								<div class="md:col-span-2">
+									<details>
+										<summary class="cursor-pointer text-xs text-fg-muted">
+											{$t('flow.panel.technicalDetails')}
+										</summary>
+										<dl class="mt-2">
+											<dt class="text-fg-muted">
+												{$t('flow.import.preview.packageId')}
+											</dt>
+											<dd class="break-all font-mono text-xs text-fg">
+												{preview.package_id}
+											</dd>
+										</dl>
+									</details>
 								</div>
 								<div>
 									<dt class="text-fg-muted">
