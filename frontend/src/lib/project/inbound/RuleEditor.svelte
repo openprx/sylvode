@@ -17,6 +17,7 @@
 	import Switch from '#lib/ui/switch/Switch.svelte';
 	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
+	import { focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import DurationField from './DurationField.svelte';
 	import {
@@ -201,6 +202,7 @@
 		formError = null;
 		if (!valid) {
 			if (limitsInvalid(errors)) limitsOpen = true;
+			void focusFirstInvalid();
 			return;
 		}
 		const body = buildBody(draft);
@@ -229,6 +231,7 @@
 		}
 		serverField = { field, text };
 		if (isLimitsField(field)) limitsOpen = true;
+		void focusFirstInvalid();
 	}
 
 	async function cancel() {

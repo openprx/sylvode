@@ -86,7 +86,7 @@
 		loading = false;
 	}
 
-	const errors = new FieldErrors<'url'>();
+	const errors = new FieldErrors<'url' | 'events'>();
 
 	function openCreate() {
 		errors.clear();
@@ -127,8 +127,11 @@
 		managedBots = bots.code === 0 ? managedBotIds(bots.data ?? []) : new Set();
 	}
 
+	const firstEvent = WEBHOOK_EVENT_GROUPS[0]?.events[0];
+
 	function toggleEvent(eventName: string) {
 		form.events = toggleWebhookEvent(form.events, eventName);
+		errors.clear('events');
 	}
 
 	async function saveWebhook() {
@@ -139,7 +142,8 @@
 			return;
 		}
 		if (form.events.length === 0) {
-			toast.error(get(t)('webhook.selectOneEvent'));
+			errors.set('events', get(t)('webhook.selectOneEvent'));
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -550,7 +554,7 @@
 			{$t('webhook.enable')}
 		</label>
 
-		<fieldset>
+		<fieldset aria-describedby={errors.get('events') ? 'webhook-events-error' : undefined}>
 			<legend class="mb-2 text-support font-medium text-fg">{$t('webhook.eventTypes')}</legend>
 			<div class="space-y-3">
 				{#each WEBHOOK_EVENT_GROUPS as entry (entry.group)}
@@ -566,6 +570,9 @@
 										value={eventName}
 										class="h-4 w-4 rounded border-input accent-primary"
 										checked={form.events.includes(eventName)}
+										aria-invalid={errors.get('events') && eventName === firstEvent
+											? 'true'
+											: undefined}
 										onchange={() => toggleEvent(eventName)}
 									/>
 									<span>{$t(webhookEventLabelKey(eventName))}</span>
@@ -576,6 +583,11 @@
 					</fieldset>
 				{/each}
 			</div>
+			{#if errors.get('events')}
+				<p id="webhook-events-error" class="mt-2 text-support text-danger">
+					{errors.get('events')}
+				</p>
+			{/if}
 		</fieldset>
 
 		<div class="flex justify-end gap-2 pt-2">

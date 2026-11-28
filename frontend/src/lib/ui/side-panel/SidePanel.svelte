@@ -15,6 +15,8 @@
 	import { tooltip } from '../tooltip/tooltip';
 	import { focusTrap } from '../foundations/focus-trap';
 	import { uid } from '../foundations/ids';
+	import { registerDialogFeedback, type DialogFeedbackTone } from '../foundations/dialog-feedback';
+	import DialogFeedbackBar from '../dialog/DialogFeedbackBar.svelte';
 	import {
 		PANEL_MIN,
 		clampWidth,
@@ -145,6 +147,20 @@
 					opener.focus();
 			});
 		};
+	});
+
+	// A sheet is modal: the page's tip slot is behind it, so errors reported while it is open
+	// appear inside it, the same way a dialog shows them.
+	let reported = $state<{ message: string; tone: DialogFeedbackTone } | null>(null);
+	$effect(() => {
+		reported = null;
+		if (!sheet) return;
+		return registerDialogFeedback({
+			show: (message, tone) => {
+				if (tone === 'warning' && reported?.tone === 'danger') return;
+				reported = { message, tone };
+			}
+		});
 	});
 
 	// A sheet is modal: everything around it is inert while it is open.
@@ -389,6 +405,13 @@
 			</div>
 		</header>
 		<div class="body" bind:this={body}>{@render content()}</div>
+		{#if sheet && reported}
+			<DialogFeedbackBar
+				message={reported.message}
+				tone={reported.tone}
+				ondismiss={() => (reported = null)}
+			/>
+		{/if}
 		{#if footer && status === 'ready'}<div class="footer">{@render footer()}</div>{/if}
 	</svelte:element>
 	{#if menu}
