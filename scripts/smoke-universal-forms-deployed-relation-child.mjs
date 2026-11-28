@@ -68,7 +68,7 @@ async function createFixture() {
 			name: childName,
 			title_template: '{line_name}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [
 					{ key: 'line_name', label: '子项名称', type: 'text', required: true },
 					{ key: 'qty', label: '数量', type: 'integer', required: true }
@@ -87,7 +87,7 @@ async function createFixture() {
 			name: parentName,
 			title_template: '{customer}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [
 					{ key: 'customer', label: '客户', type: 'text', required: true },
 						{

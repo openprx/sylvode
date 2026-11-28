@@ -400,14 +400,20 @@ jobs:
           E2E_REQUIRE_DATABASE: "1"
           PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
         run: |
-          # Every Flow spec (the glob picks up new flow-*.spec.ts files) plus the workspace home.
-          # Not run here: universal-forms-*.spec.ts need the demo seed accounts and fixed UUIDs,
-          # bot-transport-surface.spec.ts and webhook-events.spec.ts need TEST_EMAIL/TEST_PASSWORD
-          # of an existing account (without them they self-register, which this stack refuses
-          # because its instance admin is already the first account).
+          # Every Flow spec (the glob picks up new flow-*.spec.ts files), the workspace home,
+          # and the four universal-forms specs that provision their own account and a schema v2
+          # form. CI-verified only: they are not run without this stack.
+          # Not run here: the other universal-forms-*.spec.ts still need the demo seed accounts
+          # and fixed UUIDs. bot-transport-surface.spec.ts and webhook-events.spec.ts need
+          # TEST_EMAIL/TEST_PASSWORD of an existing account (without them they self-register,
+          # which this stack refuses because its instance admin is already the first account).
           npx playwright test \
             tests/e2e/web/flow-*.spec.ts \
             tests/e2e/web/workspace-home.spec.ts \
+            tests/e2e/web/universal-forms-import-export.spec.ts \
+            tests/e2e/web/universal-forms-field-design-save.spec.ts \
+            tests/e2e/web/universal-forms-permissions.spec.ts \
+            tests/e2e/web/universal-forms-interaction-ia.spec.ts \
             --reporter=list,json
       - name: Report counts and skipped tests
         if: always() && steps.stack.outcome == 'success'

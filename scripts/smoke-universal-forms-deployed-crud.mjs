@@ -72,7 +72,7 @@ async function createFixtureForm() {
 			description: 'Temporary deployed browser CRUD smoke form.',
 			title_template: '{customer_name}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [
 					{ key: 'customer_name', label: '客户名称', type: 'text', required: true },
 					{

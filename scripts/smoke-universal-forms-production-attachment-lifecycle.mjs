@@ -161,7 +161,7 @@ async function createForm() {
 			description: 'Temporary form for deployed attachment lifecycle acceptance.',
 			title_template: '{name}',
 			schema: {
-				version: 'openpr.form.schema.v1',
+				version: 'sv.form.schema.v2',
 				fields: [
 					{ key: 'name', label: 'Name', type: 'text', required: true },
 					{

@@ -106,7 +106,7 @@ const orderLineForm = {
 	color: null,
 	title_template: '{sku_name}',
 	schema: {
-		version: 'openpr.form.schema.v1',
+		version: 'sv.form.schema.v2',
 		fields: [
 			{
 				field_id: 'fld_order_id',
@@ -341,7 +341,7 @@ const printJobForm = {
 	color: null,
 	title_template: '{job_type}',
 	schema: {
-		version: 'openpr.form.schema.v1',
+		version: 'sv.form.schema.v2',
 		fields: [
 			{ key: 'order_id', label: 'Order', type: 'relation', required: true },
 			{
