@@ -793,3 +793,6 @@ async fn a_child_link_to_an_unreadable_page_shows_no_title() {
     }
     scratch.drop_self().await;
 }
+
+#[path = "scoped_bot_plugin_secondary_tests.rs"]
+mod plugin_tests;

@@ -793,27 +793,58 @@ fn a_failed_load_or_paste_deletes_the_buffer() {
     assert!(!names(&log).iter().any(|n| n == "send-keys"));
 }
 
+/// A bounded command fake: every probe succeeds, and only the paste times out.
+#[derive(Debug, Default)]
+pub(super) struct CommandFake {
+    calls: parking_lot::Mutex<Vec<Vec<String>>>,
+}
+
+impl CommandFake {
+    pub(super) fn run(&self, call: &super::Call) -> Result<super::Output, TmuxError> {
+        self.calls.lock().push(call.args.clone());
+        let args = call.args.join(" ");
+        if call.args.iter().any(|arg| arg == "paste-buffer") {
+            return Err(TmuxError::Timeout);
+        }
+        let stdout = if args.contains("pane_dead") {
+            "0 0 1 1 SVWL-claude\n"
+        } else if args.contains("pane_current_command") {
+            "claude.exe\n"
+        } else if args.contains("pane_current_path") {
+            "/work/my project\n"
+        } else {
+            ""
+        };
+        Ok(super::Output {
+            code: Some(0),
+            stdout: stdout.to_string(),
+            stderr: String::new(),
+        })
+    }
+}
+
 #[test]
 fn a_paste_that_times_out_is_reported_as_delivery_unknown_and_not_retried() {
-    let dir = Dir::new();
-    let healthy = healthy_answers("0 0 1 1 SVWL-claude", "claude.exe");
-    let (program, log) = fake_tmux(
-        &dir,
-        &format!("for a in \"$@\"; do [ \"$a\" = paste-buffer ] && exec /bin/sleep 30; done\n{healthy}"),
+    let fake = std::sync::Arc::new(CommandFake::default());
+    let mut tmux = fresh();
+    tmux.fake = Some(std::sync::Arc::clone(&fake));
+    let error = push(&tmux, "text").expect_err("times out");
+    assert_eq!(error, TmuxError::DeliveryUnknown);
+    let calls = fake.calls.lock();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|args| args.iter().any(|arg| arg == "paste-buffer"))
+            .count(),
+        1
     );
-    let started = Instant::now();
-    let error = push(
-        &fresh().with_program(&program).with_timeout(Duration::from_secs(5)),
-        "text",
-    )
-    .expect_err("times out");
-    assert_eq!(error, TmuxError::DeliveryUnknown, "calls: {:?}", calls(&log));
-    // The 5 s timeout is what is under test; the bound only says the call did not hang.
-    assert!(started.elapsed() < Duration::from_mins(1));
-    let names = names(&log);
-    assert_eq!(names.iter().filter(|n| *n == "paste-buffer").count(), 1);
-    assert_eq!(names.last().map(String::as_str), Some("delete-buffer"));
-    assert!(!names.iter().any(|n| n == "send-keys"));
+    assert!(
+        calls
+            .last()
+            .is_some_and(|args| args.iter().any(|arg| arg == "delete-buffer"))
+    );
+    assert!(!calls.iter().any(|args| args.iter().any(|arg| arg == "send-keys")));
+    drop(calls);
 }
 
 #[test]

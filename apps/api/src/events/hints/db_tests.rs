@@ -477,6 +477,17 @@ async fn the_triggers_send_exactly_the_documented_payloads_after_commit_and_noth
     )
     .await;
     assert_eq!(listen.drain(Duration::from_millis(300)).await, vec![issue_hint.clone()]);
+    // An exact no-op exercises SQL equality for every work_items column.
+    exec(
+        db,
+        "UPDATE work_items SET title = title WHERE id = $1",
+        vec![item.into()],
+    )
+    .await;
+    assert!(
+        listen.drain(Duration::from_millis(300)).await.is_empty(),
+        "an exact no-op UPDATE sends no notification"
+    );
     // An UPDATE that changes nothing sends nothing (0143), even though the handlers bump
     // `updated_at` on every write; a real one did, above.
     exec(

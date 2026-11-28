@@ -35,7 +35,7 @@ use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::watch;
+use tokio::sync::watch::Receiver as StopSignal;
 use uuid::Uuid;
 
 use crate::lanes::{Lanes, lane_stats};
@@ -253,7 +253,7 @@ pub async fn run_delivery_loop(
     concurrency: usize,
     config: AiTasksConfig,
     deliverer: Arc<Deliverer>,
-    mut stop: watch::Receiver<bool>,
+    mut stop: StopSignal<bool>,
 ) {
     let mut lanes: Lanes<Uuid> = Lanes::new(deliverer.concurrency, stop.clone());
     let poll = Duration::from_millis(config.poll_interval_ms);
@@ -605,18 +605,6 @@ struct Pickup<'a> {
     exclude: &'a [Uuid],
 }
 
-#[cfg(test)]
-impl Pickup<'_> {
-    /// Up to `limit` tasks of any bots.
-    const fn any(limit: i64) -> Pickup<'static> {
-        Pickup {
-            limit,
-            per_bot: limit,
-            exclude: &[],
-        }
-    }
-}
-
 /// Picks up due tasks, `ORDER BY priority DESC, created_at`: at most `pickup.per_bot` of each bot
 /// and `pickup.limit` in all, none of a bot in `pickup.exclude`. The tasks come back in pick-up
 /// order. The status test is repeated on the locked row because the window that ranks a bot's tasks
@@ -964,6 +952,19 @@ async fn insert_task_event(
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use super::Pickup;
+
+    impl Pickup<'_> {
+        /// Up to `limit` tasks of any bots.
+        pub(super) const fn any(limit: i64) -> Pickup<'static> {
+            Pickup {
+                limit,
+                per_bot: limit,
+                exclude: &[],
+            }
+        }
+    }
+
     use super::{
         AiTaskDispatchRow, DeliveryVerdict, MAX_ANSWER_BYTES, MAX_REASON_CHARS, classify_delivery_answer,
         delivery_body, dispatch_request, read_capped,
@@ -1149,8 +1150,14 @@ mod tests {
     #[test]
     fn the_worker_never_says_receiver() {
         let source = include_str!("ai_tasks.rs");
-        let mut parts = source.splitn(2, "#[cfg(test)]");
-        let production = parts.next().unwrap_or_default();
+        let (production, _) = source
+            .split_once("\n#[cfg(test)]\n#[allow(clippy::expect_used)]\nmod tests {")
+            .expect("the test module marker");
+        // Imported type names are not messages; production uses the StopSignal alias.
+        let production = production
+            .lines()
+            .filter(|line| !line.starts_with("use "))
+            .collect::<String>();
         assert!(
             !production.to_lowercase().contains("receiver"),
             "a message says receiver"

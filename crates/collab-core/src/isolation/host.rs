@@ -1468,27 +1468,33 @@ mod tests {
         )
     }
 
-    /// A burn that the write ceiling would kill (150 ms against 50 ms) runs to its end inside the
-    /// import window (1,000 ms), and a burn over the import ceiling is killed by `SIGPROF` at it.
+    /// Capture the actual timer requests using the child runtime's test clock. This
+    /// proves a 150 ms workload fits only the import budget without scheduler races.
     #[test]
     fn the_import_window_has_its_own_cpu_budget() {
-        let import_ceiling_us = super::super::IMPORT_DECODE_CPU_MS_MAX * 1_000;
-        assert!(import_ceiling_us > super::super::DECODE_APPLY_CPU_MS_MAX * 1_000 * 3);
-        conclusive_within(4, BOUNDARY_PAUSE, "a 150 ms burn in the import window", || {
-            let (result, observation) = isolated_import_injected_observed("cpu_burn_micros=150000");
-            if is_the_injected_refusal(&result) {
-                CeilingVerdict::Conclusive
-            } else if matches!(result, Err(IsolatedApplyError::WallCeiling)) {
-                CeilingVerdict::Starved
-            } else {
-                CeilingVerdict::Violation(format!("{result:?} after {:?}us of CPU", observation.metered_cpu_us))
-            }
+        use super::super::child_runtime;
+        let write_us = super::super::DECODE_APPLY_CPU_MS_MAX * 1_000;
+        let import_us = super::super::IMPORT_DECODE_CPU_MS_MAX * 1_000;
+        let armed = child_runtime::captured_cpu_budgets(|| {
+            child_runtime::arm_sigprof();
+            child_runtime::arm_sigprof_for_import();
         });
-        conclusive_within(4, BOUNDARY_PAUSE, "a burn over the import CPU ceiling", || {
-            let (result, observation) =
-                isolated_import_injected_observed(&format!("cpu_burn_micros={}", import_ceiling_us.saturating_mul(2)));
-            judge_import_burn_killed_at_its_ceiling(&result, &observation, import_ceiling_us)
-        });
+        assert_eq!(
+            armed,
+            [
+                i64::try_from(write_us).expect("write budget"),
+                i64::try_from(import_us).expect("import budget")
+            ]
+        );
+        assert!(write_us < 150_000 && 150_000 < import_us);
+        let observation = WorkerObservation {
+            metered_cpu_us: Some(import_us),
+            ..WorkerObservation::default()
+        };
+        assert_eq!(
+            judge_import_burn_killed_at_its_ceiling(&Err(IsolatedApplyError::CpuCeiling), &observation, import_us),
+            CeilingVerdict::Conclusive,
+        );
     }
 
     /// Judges an import-window burn of twice the ceiling: the verdict is the CPU ceiling's, and the

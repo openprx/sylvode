@@ -231,6 +231,14 @@ pub fn disarm_sigprof() {
     }
 }
 
+/// Captures timer arming without installing a process timer in the test runner.
+#[cfg(test)]
+pub(super) fn captured_cpu_budgets(action: impl FnOnce()) -> Vec<i64> {
+    ARMED_BUDGETS.with(|armed| armed.borrow_mut().clear());
+    action();
+    ARMED_BUDGETS.with(|armed| std::mem::take(&mut *armed.borrow_mut()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

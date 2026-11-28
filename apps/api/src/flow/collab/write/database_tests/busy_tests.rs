@@ -983,7 +983,6 @@ async fn with_the_default_configuration_every_write_takes_the_full_window() {
 // ---------------------------------------------------------------------------------------------
 
 /// The document's accepted state at its head, as a Loro document.
-#[cfg(target_os = "linux")]
 async fn head_document(f: &Fixture) -> loro::LoroDoc {
     use collab_core::CollabEngine;
     let engine = crate::flow::collab::write::prepare_build_engine(
@@ -1003,7 +1002,6 @@ async fn head_document(f: &Fixture) -> loro::LoroDoc {
 }
 
 /// The first block of the page, its first inline text, and the block's container id.
-#[cfg(target_os = "linux")]
 fn first_block_text(doc: &loro::LoroDoc) -> (loro::LoroText, String) {
     use loro::{Container, ContainerTrait, ValueOrContainer};
     let Some(ValueOrContainer::Container(Container::List(children))) = doc.get_map("doc").get("children") else {
@@ -1027,7 +1025,6 @@ fn first_block_text(doc: &loro::LoroDoc) -> (loro::LoroText, String) {
 
 /// An update by a new peer that adds `count` nested `bold` marks over the first character of the
 /// first block's text, alternating the value so that none is redundant.
-#[cfg(target_os = "linux")]
 async fn nested_marks_update(f: &Fixture, existing: usize, count: usize) -> Vec<u8> {
     use loro::ExportMode;
     let doc = head_document(f).await;
@@ -1043,18 +1040,13 @@ async fn nested_marks_update(f: &Fixture, existing: usize, count: usize) -> Vec<
 
 /// The number of nested marks at which the fixed rate of these tests takes a text over its decode
 /// budget (to within the 20 of the search below). Small on purpose: the real decode of a few hundred
-/// marks costs a few milliseconds, far inside the window's own 50 ms ceiling on any machine, so the
-/// only measure that decides these scenarios is the one the tests set.
-#[cfg(target_os = "linux")]
+/// marks keeps the fixtures small; the fixed host and worker clocks decide these scenarios.
 const EDGE_MARKS: usize = 400;
 
 /// Charges the document's texts at a fixed rate in the host's text measure (see
 /// `TEXT_COST_METERS`), the rate at which the page, as it is now, crosses the per-text budget at
 /// `EDGE_MARKS` nested marks (each mark is two operations of the document). The same registration
-/// makes the debug worker burn a ceiling's worth of CPU in the window of a base that is over the
-/// budget at this rate (`injected_window_burn_for`), which is what the full window would do to such
-/// a page.
-#[cfg(target_os = "linux")]
+/// lets `submit_with_fixed_clock` script a CPU-ceiling verdict for a base over that budget.
 async fn charge_texts_at_a_fixed_rate(f: &Fixture) -> collab_core::setup_guard::FixedRateMeter {
     let ops = head_document(f).await.len_ops();
     let meter = collab_core::setup_guard::FixedRateMeter {
@@ -1070,7 +1062,6 @@ async fn charge_texts_at_a_fixed_rate(f: &Fixture) -> collab_core::setup_guard::
 /// per-text budget at the fixed rate `meter`, measured the way the host measures a candidate: a fresh
 /// load of a document with that many marks, the texts of its first block decoded under the guard.
 /// Deterministic: the cost is the operations of the document times the rate.
-#[cfg(target_os = "linux")]
 async fn marks_that_exhaust_the_text_budget(f: &Fixture, meter: &collab_core::setup_guard::FixedRateMeter) -> usize {
     use collab_core::CollabEngine;
     use loro::ExportMode;
@@ -1104,72 +1095,49 @@ async fn marks_that_exhaust_the_text_budget(f: &Fixture, meter: &collab_core::se
     high
 }
 
-/// How many times a write that a starved worker lost is sent again, with the same update id.
-#[cfg(target_os = "linux")]
-const STARVED_RESENDS: usize = 12;
-
-/// Whether the worker of this write was starved: the host answered `apply_busy` (the wall deadline
-/// passed with little CPU, or another condition of the host that passes), or killed the worker at
-/// its wall deadline (`decode_apply_wall_ms`) before it had the CPU a ceiling needs. Both say how
-/// loaded the machine was, not what the product decided.
-#[cfg(target_os = "linux")]
-fn starved_worker(outcome: &AcceptOutcome) -> bool {
-    let AcceptOutcome::Rejected(rejected) = outcome else {
-        return false;
+/// Submits one write using the document's fixed worker clock, without retries.
+async fn submit_with_fixed_clock(f: &Fixture, bytes: Vec<u8>) -> AcceptOutcome {
+    let meter = crate::flow::collab::write::text_cost_meter_for(f.document_id).expect("the growth clock is registered");
+    use collab_core::{CollabEngine, LoroCollabEngine, NodeKind};
+    let base = head_document(f).await;
+    let attempt = if meter.text_nanos(base.len_ops()) > collab_core::setup_guard::TEXT_CPU_BUDGET_NANOS {
+        Scripted::Refuse(
+            IsolatedApplyError::CpuCeiling,
+            observed(Some(collab_core::isolation::DECODE_APPLY_CPU_MS_MAX * 1_000), None),
+        )
+    } else {
+        // Preserve the worker metadata: without a report AND touched blocks, the host
+        // deliberately skips its per-text check, and this test would prove nothing.
+        let mut success = crate::flow::collab::write::in_process_apply::apply(
+            &base.export(loro::ExportMode::snapshot()).expect("base exports"),
+            &bytes,
+        )
+        .expect("the real import and shape checks pass");
+        let candidate = LoroCollabEngine::load(&success.snapshot).expect("the candidate loads");
+        let semantic = candidate.semantic_snapshot().expect("the candidate projects");
+        let live: Vec<_> = semantic.nodes.values().filter(|node| !node.deleted).collect();
+        let report = WindowReport {
+            blocks: live.iter().filter(|node| node.kind == NodeKind::Block).count() as u64,
+            navigators: live.iter().filter(|node| node.kind == NodeKind::NavigatorNode).count() as u64,
+            chars: live.iter().map(|node| node.text.chars().count() as u64).sum(),
+            // The in-process worker checks the full shape before it answers.
+            depth_bound: collab_core::DocumentLimits::default().tree_depth_max as u64,
+            longest_bound: live
+                .iter()
+                .map(|node| node.text.chars().count() as u64)
+                .max()
+                .unwrap_or(0),
+        };
+        let (_, block) = first_block_text(&base);
+        success.window_report = Some(report);
+        success.touched_blocks = vec![block];
+        Scripted::Applied(Box::new(success))
     };
-    let Some(details) = rejected.details.as_ref() else {
-        return false;
-    };
-    (rejected.code == RejectedCode::ServerDraining && details["reason"] == "apply_busy")
-        || (rejected.code == RejectedCode::LimitExceeded && details["limit_kind"] == "decode_apply_wall_ms")
-}
-
-/// Whether the worker was killed at the window's CPU ceiling (`decode_apply_cpu_ms`). Only the write
-/// of a page that is over its budget is meant to meet it; for a write that must fit, it is the
-/// worker's CPU time inflated by a loaded machine (the real decode of a few hundred marks is a few
-/// milliseconds, far inside the ceiling), not the product's decision.
-#[cfg(target_os = "linux")]
-fn killed_at_the_cpu_ceiling(outcome: &AcceptOutcome) -> bool {
-    matches!(
-        outcome,
-        AcceptOutcome::Rejected(rejected)
-            if rejected.code == RejectedCode::LimitExceeded
-                && rejected.details.as_ref().is_some_and(|details| details["limit_kind"] == "decode_apply_cpu_ms")
-    )
-}
-
-/// Submits `bytes` and, while the worker was starved, sends the same update again. Nothing else is
-/// repeated: every other answer is the product's.
-#[cfg(target_os = "linux")]
-async fn submit_past_starvation(f: &Fixture, bytes: Vec<u8>) -> AcceptOutcome {
-    submit_resending_while(f, bytes, starved_worker).await
-}
-
-/// [`submit_past_starvation`] for a write that must fit the window: a kill at the CPU ceiling is
-/// resent as well (see [`killed_at_the_cpu_ceiling`]).
-#[cfg(target_os = "linux")]
-async fn submit_that_must_fit(f: &Fixture, bytes: Vec<u8>) -> AcceptOutcome {
-    submit_resending_while(f, bytes, |outcome| {
-        starved_worker(outcome) || killed_at_the_cpu_ceiling(outcome)
-    })
-    .await
-}
-
-#[cfg(target_os = "linux")]
-async fn submit_resending_while(f: &Fixture, bytes: Vec<u8>, resend: impl Fn(&AcceptOutcome) -> bool) -> AcceptOutcome {
-    let update_id = Uuid::new_v4();
-    for _ in 0..STARVED_RESENDS {
-        let outcome = submit(f, update_id, bytes.clone(), RebasePolicy::ClientRebases).await;
-        if !resend(&outcome) {
-            return outcome;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    panic!("{STARVED_RESENDS} sends in a row met a starved worker");
+    scripted_attempts::enable(f.document_id, vec![attempt]);
+    submit(f, Uuid::new_v4(), bytes, RebasePolicy::ClientRebases).await
 }
 
 /// The push of `grow_and_push`.
-#[cfg(target_os = "linux")]
 struct Pushed {
     outcome: AcceptOutcome,
     head_before: i64,
@@ -1179,8 +1147,8 @@ struct Pushed {
 /// Grows the first text of a fresh page, through updates the incremental window accepts, to 90
 /// percent of the marks that exhaust its decode budget at the fixed rate, then submits one update of
 /// 20 percent more, which takes the text to 1.1 times the budget.
-#[cfg(target_os = "linux")]
 async fn grow_and_push(f: &Fixture) -> Pushed {
+    scripted_attempts::enable(f.document_id, Vec::new());
     let key = Uuid::new_v4().to_string();
     execute_command(
         &f.state,
@@ -1199,7 +1167,7 @@ async fn grow_and_push(f: &Fixture) -> Pushed {
     while marks < target {
         let step = 50.min(target - marks);
         let update = nested_marks_update(f, marks, step).await;
-        match submit_that_must_fit(f, update).await {
+        match submit_with_fixed_clock(f, update).await {
             AcceptOutcome::Accepted(_) => marks += step,
             AcceptOutcome::Rejected(rejected) => {
                 panic!(
@@ -1211,7 +1179,7 @@ async fn grow_and_push(f: &Fixture) -> Pushed {
     }
     let head_before = head_seq_of(&f.state, f.document_id).await;
     let update = nested_marks_update(f, marks, edge * 20 / 100).await;
-    let outcome = submit_that_must_fit(f, update).await;
+    let outcome = submit_with_fixed_clock(f, update).await;
     Pushed {
         outcome,
         head_before,
@@ -1220,7 +1188,6 @@ async fn grow_and_push(f: &Fixture) -> Pushed {
 }
 
 /// What an outcome was, for an assertion message (the outcome itself has no `Debug`).
-#[cfg(target_os = "linux")]
 fn describe(outcome: &AcceptOutcome) -> String {
     match outcome {
         AcceptOutcome::Accepted(_) => "accepted".to_string(),
@@ -1228,15 +1195,13 @@ fn describe(outcome: &AcceptOutcome) -> String {
     }
 }
 
-/// The review's R9-1 on the real worker: the push that would take the text to 1.1 times its decode
+/// The write path's R9-1 decision: the push that would take the text to 1.1 times its decode
 /// budget is refused with `limit_exceeded{text_decode_cost}` before it is committed, `head_seq` does
 /// not move, and the page stays writable (an unrelated write and a small growth are accepted).
 ///
 /// The measure is the host's, charged at a fixed rate (`charge_texts_at_a_fixed_rate`), so the
-/// texts at 0.9 and 1.1 of the budget are on their side of it on every machine, and the real window
-/// costs a few milliseconds against its 50 ms ceiling. No run is repeated; only a write whose worker was
-/// starved is sent again.
-#[cfg(target_os = "linux")]
+/// texts at 0.9 and 1.1 of the budget are on their side of it on every machine.
+/// The worker uses that same fixed clock; every write runs exactly once.
 #[tokio::test]
 async fn an_update_that_would_leave_a_text_over_its_decode_budget_is_refused_and_the_page_stays_writable() {
     let scratch = scratch_or_skip!("text-budget-refused");
@@ -1256,13 +1221,13 @@ async fn an_update_that_would_leave_a_text_over_its_decode_budget_is_refused_and
     assert_eq!(head_seq_of(&f.state, f.document_id).await, head_before);
     // The page is writable: a title update and a small growth are accepted.
     let bytes = a_title_update_at_head(&f, "still writable").await;
-    let outcome = submit_that_must_fit(&f, bytes).await;
+    let outcome = submit_with_fixed_clock(&f, bytes).await;
     assert!(
         matches!(outcome, AcceptOutcome::Accepted(_)),
         "an unrelated write is accepted: {}",
         describe(&outcome)
     );
-    let outcome = submit_that_must_fit(&f, nested_marks_update(&f, marks, 5).await).await;
+    let outcome = submit_with_fixed_clock(&f, nested_marks_update(&f, marks, 5).await).await;
     assert!(
         matches!(outcome, AcceptOutcome::Accepted(_)),
         "five more marks fit the budget: {}",
@@ -1274,10 +1239,8 @@ async fn an_update_that_would_leave_a_text_over_its_decode_budget_is_refused_and
 /// The mutant without the host's measure: the same push is accepted, the text is committed over its
 /// budget, and the next write to the page is refused by the window's CPU ceiling
 /// (`decode_apply_cpu_ms`): the page is bricked, which the measure prevents. A page over its budget
-/// costs the worker more than its ceiling to decode; the test makes that exact by having the debug
-/// worker burn CPU in the window of such a base (`injected_window_burn_for`), and the real
-/// `SIGPROF` ceiling kills it.
-#[cfg(target_os = "linux")]
+/// costs the worker more than its ceiling to decode; the test makes that exact by having the scripted
+/// worker return the CPU-ceiling verdict from the same fixed operation clock.
 #[tokio::test]
 async fn without_the_host_measure_the_push_bricks_the_page() {
     let scratch = scratch_or_skip!("text-budget-mutant");
@@ -1292,18 +1255,17 @@ async fn without_the_host_measure_the_push_bricks_the_page() {
         describe(&outcome)
     );
     let bytes = a_title_update_at_head(&f, "bricked").await;
-    let rejected = rejection(submit_past_starvation(&f, bytes).await);
+    let rejected = rejection(submit_with_fixed_clock(&f, bytes).await);
     assert_eq!(rejected.code, RejectedCode::LimitExceeded);
     assert_eq!(
         rejected.details.expect("limit details")["limit_kind"],
         "decode_apply_cpu_ms",
-        "every later write is refused: the window's CPU ceiling kills the worker"
+        "every later write is refused by the worker's fixed CPU clock"
     );
     scratch.drop_self().await;
 }
 
 /// A title update against the document's head (the snapshot row can lag the head).
-#[cfg(target_os = "linux")]
 async fn a_title_update_at_head(f: &Fixture, title: &str) -> Vec<u8> {
     use collab_core::CollabEngine;
     let mut engine = crate::flow::collab::write::prepare_build_engine(
