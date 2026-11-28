@@ -8,7 +8,7 @@ set -euo pipefail
 #   MCP_URL                MCP base URL. Default: http://localhost:8090
 #   SYLVODE_CONFIG_FILE     MCP configuration file the caller token is read from.
 #                          Default: config/sylvode.compose.mcp.toml.
-#   SYLVODE_MCP_BOT_TOKEN   Call as this workspace bot instead (opr_ prefix).
+#   SYLVODE_MCP_BOT_TOKEN   Call as this workspace bot instead (svb_ prefix).
 #
 # Exit codes:
 #   0  live MCP discovery and invocation passed
@@ -91,7 +91,7 @@ if isinstance(node, str):
 
 # /mcp/rpc, /sse and /messages are served as the caller that made the request: there is no shared
 # inbound secret any more, every request presents a workspace bot token in `Authorization: Bearer
-# opr_...`, and the MCP server forwards it to the API, which authenticates it. /health is exempt.
+# svb_...`, and the MCP server forwards it to the API, which authenticates it. /health is exempt.
 #
 # The identity is any workspace bot: the server acts in the workspace of the bot token the request
 # presents. mcp.bot_token in the same file is the demo bot, which is the one source that cannot
@@ -103,7 +103,7 @@ if [ -z "$MCP_BOT_TOKEN" ]; then
 fi
 if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "❌ No MCP caller bot token available"
-  echo "   The MCP server rejects /mcp/rpc without 'Authorization: Bearer <opr_ bot token>'."
+  echo "   The MCP server rejects /mcp/rpc without 'Authorization: Bearer <svb_ bot token>'."
   echo "   Set mcp.bot_token in $CONFIG_FILE, or export SYLVODE_MCP_BOT_TOKEN."
   echo "   bash scripts/bootstrap-restaurant-demo.sh creates a workspace bot and writes it there."
   environment_unavailable "caller_bot_token_missing"
@@ -111,7 +111,7 @@ fi
 case "$MCP_BOT_TOKEN" in
   # The bootstrap placeholder scripts/start.sh writes so the container passes validation and
   # starts. It names no account, so every authenticated call below would come back 401.
-  opr_local_*)
+  svb_local_*)
     echo "❌ mcp.bot_token in $CONFIG_FILE is still the placeholder scripts/start.sh generated"
     echo "   It belongs to no workspace, so the API rejects it. Run"
     echo "   bash scripts/bootstrap-restaurant-demo.sh to replace it, or export"

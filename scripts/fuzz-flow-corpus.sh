@@ -65,7 +65,7 @@ required={
  "wall_under_and_over_ceiling","memory_exact_and_plus_one",
 }
 ids=[case.get("id") for case in manifest.get("cases",[])]
-manifest_ok=manifest.get("schema")=="openpr.flow.wire-corpus.v0.8" and len(ids)==len(set(ids)) and required==set(ids)
+manifest_ok=manifest.get("schema")=="sylvode.flow.wire-corpus.v0.8" and len(ids)==len(set(ids)) and required==set(ids)
 checks=[]
 for raw in rows.read_text().splitlines():
     cid, code, relative = raw.split("\t")

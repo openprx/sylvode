@@ -136,7 +136,7 @@ echo ""
 
 # Step 2: Verify database migrations
 echo "📋 Step 2: Verify Database Migrations"
-if docker compose exec -T postgres psql -U openpr -d openpr -c "\dt" | grep -Eq "users|workspaces|projects"; then
+if docker compose exec -T postgres psql -U sylvode -d sylvode -c "\dt" | grep -Eq "users|workspaces|projects"; then
   echo "✅ Database migrations applied successfully"
 else
   echo "❌ Database migrations failed"

@@ -25,7 +25,7 @@ const PREFIX_LABELS: Record<string, string> = {
 	svr_: 'token-prefix:refresh',
 	svc_: 'token-prefix:code',
 	sve_: 'token-prefix:embed',
-	opr_: 'token-prefix:bot'
+	svb_: 'token-prefix:bot'
 };
 
 export function needlesFor(config: Config): Needle[] {

@@ -94,7 +94,7 @@ example.
 ```toml
 [mcp]
 api_url = "http://localhost:8081"
-bot_token = "opr_your_token_here"     # stdio transport and command line only
+bot_token = "svb_your_token_here"     # stdio transport and command line only
 workspace_id = "your-workspace-uuid"  # stdio transport and command line only
 ```
 
@@ -269,9 +269,9 @@ listen's `requestId` ends it without a final result.
 
 On the networked transports there is no shared secret and no server-side identity to fall back to.
 A request without an `Authorization` header, or with a malformed one, is refused with `401` and
-`WWW-Authenticate: Bearer` before it reaches a tool. A workspace bot token (`opr_...`) or a user
+`WWW-Authenticate: Bearer` before it reaches a tool. A workspace bot token (`svb_...`) or a user
 token is forwarded to the API unchanged, and the API authenticates it and enforces permissions. The
-API authenticates `opr_` bot tokens by their SHA-256 token hash, rejects disabled and expired ones,
+API authenticates `svb_` bot tokens by their SHA-256 token hash, rejects disabled and expired ones,
 and lets a bot token act only inside its own workspace; the server acts in that workspace, as
 described under [One server, any workspace](#one-server-any-workspace). Because every caller brings
 its own credential,
@@ -282,7 +282,7 @@ Tokens that start with `sva_` are delegated OAuth access tokens; see
 [Delegated access](#delegated-access-oauth).
 
 ```sh
-curl -H "Authorization: Bearer opr_your_own_bot_token" \
+curl -H "Authorization: Bearer svb_your_own_bot_token" \
      -H 'Content-Type: application/json' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
      http://localhost:8090/mcp/rpc
@@ -427,7 +427,7 @@ What the server does for a delegated caller:
   query string, a cookie, a tool argument or the environment. Neither the token nor the forwarding
   credential is logged, echoed in an error or a tool result, or written anywhere.
 
-Delegated clients use plain JSON-RPC over `POST /mcp/rpc`. `opr_` bot tokens and user tokens on the
+Delegated clients use plain JSON-RPC over `POST /mcp/rpc`. `svb_` bot tokens and user tokens on the
 same server are forwarded verbatim, act in the workspace of the bot token (see
 [One server, any workspace](#one-server-any-workspace)), and never carry the forwarding headers.
 
@@ -447,7 +447,7 @@ mcp-server --api-url https://sylvode.example.com serve --flow-only --transport h
 
 | Rule | Behaviour |
 |---|---|
-| Credential on `stdio` and `sylvode flow call` | Exactly one of `--access-token-file` (preferred) or `--access-token`; at most 8192 ASCII bytes. An `opr_` token is refused, and `[mcp] bot_token` and `--bot-token` are never used as a user credential. The profile does not obtain, refresh or impersonate a credential; expiry is reported by the API |
+| Credential on `stdio` and `sylvode flow call` | Exactly one of `--access-token-file` (preferred) or `--access-token`; at most 8192 ASCII bytes. An `svb_` token is refused, and `[mcp] bot_token` and `--bot-token` are never used as a user credential. The profile does not obtain, refresh or impersonate a credential; expiry is reported by the API |
 | Credential on `http` and `sse` | Each request's own `Authorization: Bearer` token. Configuring `--access-token` for a networked transport is refused |
 | Configuration file | Optional. Without `--config`, the API URL is `--api-url` or `http://localhost:8081` and the listener is `--bind-addr` or `127.0.0.1:8090`; with one, `[mcp] api_url`, `transport`, `bind_addr` and `allow_write_call` apply |
 | `--tools` | Refused; the profile lists its own tools |
@@ -573,7 +573,7 @@ Call a registry tool by name over HTTP in full mode:
 
 ```sh
 curl -X POST "http://localhost:8090/mcp/rpc?tools=full" \
-  -H "Authorization: Bearer opr_your_own_bot_token" \
+  -H "Authorization: Bearer svb_your_own_bot_token" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"work_items.search","arguments":{"query":"bug"}}}'
 ```

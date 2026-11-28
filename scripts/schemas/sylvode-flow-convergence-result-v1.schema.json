@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openpr.dev/schemas/sylvode-flow-convergence-result-v1.schema.json",
+  "$id": "urn:sylvode:schema:sylvode-flow-convergence-result-v1",
   "title": "Sylvode Flow v0.3 Convergence Result v1",
   "description": "Dual-candidate convergence corpus evidence emitted by scripts/verify-flow-convergence-v0.3.sh and verified for the v0.3 rust_wasm_roundtrip, rebuild, tree, replay, frame-rejection, limit, and isolated-apply gates.",
   "type": "object",

@@ -209,7 +209,7 @@ grant has nothing in common with the requested resource is refused with `invalid
 Every secret is 32 random bytes rendered as 64 lowercase hex characters behind its prefix; the
 server stores only its SHA-256 hash. A grant ends after `grant_max_lifetime_days` whatever happens,
 and a person holds at most `max_active_grants_per_user_client` active connections per client.
-Workspace bot tokens (`opr_`) and user session tokens are separate token kinds; an `sva_` token is
+Workspace bot tokens (`svb_`) and user session tokens are separate token kinds; an `sva_` token is
 never accepted where they are, and the other way round.
 
 ## Calling the API with a delegated token

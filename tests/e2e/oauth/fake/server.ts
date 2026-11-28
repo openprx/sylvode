@@ -694,7 +694,7 @@ export class Fake {
 					connectedId = created.id;
 					this.bots.set(connectedId, { workspaceId: project.workspaceId, name: created.name });
 					this.members.push({ workspaceId: project.workspaceId, userId: connectedId, role: 'member' });
-					const token = `opr_${randomBytes(32).toString('hex')}`;
+					const token = `svb_${randomBytes(32).toString('hex')}`;
 					block = {
 						format: 'sylvode-runner-toml-1',
 						filename: 'sylvode-runner.toml',

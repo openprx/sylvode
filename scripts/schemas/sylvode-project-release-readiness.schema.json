@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openpr.dev/schemas/openpr-project-release-readiness.schema.json",
+  "$id": "urn:sylvode:schema:sylvode-project-release-readiness",
   "title": "Sylvode Project Release Readiness",
   "description": "Machine-readable project release readiness gates, blockers, metrics, and next actions returned by GET /api/v1/projects/{project_id}/release-readiness and MCP release.readiness.get.",
   "type": "object",
@@ -18,10 +18,10 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "openpr.project.release_readiness.v1"
+      "const": "sylvode.project.release_readiness.v1"
     },
     "schema_path": {
-      "const": "scripts/schemas/openpr-project-release-readiness.schema.json"
+      "const": "scripts/schemas/sylvode-project-release-readiness.schema.json"
     },
     "project_id": {
       "type": "string",

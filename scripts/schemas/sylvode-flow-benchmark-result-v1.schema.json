@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://openpr.dev/schemas/sylvode-flow-benchmark-result-v1.schema.json",
+  "$id": "urn:sylvode:schema:sylvode-flow-benchmark-result-v1",
   "title": "Sylvode Flow v0.3 Benchmark Result v1",
   "description": "Dual-candidate benchmark evidence emitted by scripts/benchmark-flow-v0.3.sh and recomputed by the v0.3 benchmark_budgets_met verifier against gates/v0.3-gate.yaml.",
   "type": "object",

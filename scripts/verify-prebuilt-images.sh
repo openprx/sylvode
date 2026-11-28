@@ -83,7 +83,7 @@ check "worker image does not ship collab-isolated-apply-worker" \
 build_info=$(docker run --rm "$api_image" /app/api --build-info) || true
 echo "api --build-info: $build_info"
 check "api --build-info prints the build identity" \
-  grep -q '"schema_version":"openpr.build-info.v1"' <<<"$build_info"
+  grep -q '"schema_version":"sylvode.build-info.v1"' <<<"$build_info"
 
 if ((failures > 0)); then
   echo "verify-prebuilt-images: $failures assertion(s) failed" >&2

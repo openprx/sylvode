@@ -15,8 +15,8 @@ const chromium = process.env.CHROMIUM_BIN || '/usr/bin/chromium';
 const workspaceId = 'ws-exec-smoke';
 const projectId = 'project-exec-smoke';
 const now = '2026-11-21T12:00:00.000Z';
-const TOKEN_1 = `opr_${'a1'.repeat(32)}`;
-const TOKEN_2 = `opr_${'b2'.repeat(32)}`;
+const TOKEN_1 = `svb_${'a1'.repeat(32)}`;
+const TOKEN_2 = `svb_${'b2'.repeat(32)}`;
 
 const state = {
 	connection: null,
@@ -64,7 +64,7 @@ function connectionView(version, cli, directory) {
 		project_id: projectId,
 		version,
 		enabled: true,
-		bot: { id: 'bot-1', name: 'Smoke bot', token_prefix: 'opr_a1a1', token_active: true },
+		bot: { id: 'bot-1', name: 'Smoke bot', token_prefix: 'svb_a1a1', token_active: true },
 		runner: {
 			url: 'https://runner.example.net:9090',
 			webhook_id: 'hook-1',
@@ -265,8 +265,8 @@ const field = (label) => {
   return input;
 };
 const type = (label, value) => { const i = field(label); i.value = value; i.dispatchEvent(new Event('input', { bubbles: true })); };
-const T1 = 'opr_' + 'a1'.repeat(32);
-const T2 = 'opr_' + 'b2'.repeat(32);
+const T1 = 'svb_' + 'a1'.repeat(32);
+const T2 = 'svb_' + 'b2'.repeat(32);
 const traceOf = (t) => pageText().includes(t) || Array.from(document.querySelectorAll('textarea,input')).some((e) => e.value.includes(t)) || storage().includes(t);
 const storage = () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
 (async () => {

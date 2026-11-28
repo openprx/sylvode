@@ -37,7 +37,7 @@ tunnel_reconnect_backoff_max_secs = 60
 enabled = false
 # The API as the runner container reaches it (the `api` service in docker-compose.yml).
 api_url = "http://api:8080"
-# The opr_ token of the bot that is the tasks' AI participant.
+# The svb_ token of the bot that is the tasks' AI participant.
 token = "replace-with-the-bot-token-of-the-ai-participant"
 surface = "rest"
 max_attempts = 3
