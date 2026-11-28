@@ -50,7 +50,8 @@
 		flowErrorFromEnvelope,
 		flowErrorDetailKey,
 		flowErrorI18nKey,
-		invalidUpdateDisposition
+		invalidUpdateDisposition,
+		isOriginNotAllowlisted
 	} from '#lib/flow/errors.js';
 	import type { RecoveryDraftEntry } from '#lib/flow/outbox.js';
 	import { presenceColor, type PresenceCursor } from '#lib/flow/presence.js';
@@ -782,7 +783,9 @@
 		<h1 class="text-page font-semibold text-fg">
 			{loadError.code === 'not_found'
 				? $t('flow.route.notFoundTitle')
-				: $t('flow.route.disabledTitle')}
+				: isOriginNotAllowlisted(loadError)
+					? $t('flow.route.originTitle')
+					: $t('flow.route.disabledTitle')}
 		</h1>
 		<p class="max-w-md text-support text-fg-muted">
 			{$t(flowErrorI18nKey(loadError))}

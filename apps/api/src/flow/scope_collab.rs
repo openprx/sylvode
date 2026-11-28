@@ -20,7 +20,7 @@ use super::{
     },
     scope, scope_write,
 };
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiErrorKind};
 use crate::flow::json_value::FlowJson;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use base64::{
@@ -95,7 +95,14 @@ pub async fn issue_with_options(
     let origin =
         collab::origin::normalize(raw_origin).ok_or_else(|| ApiError::invalid_update("invalid collab origin"))?;
     if !collab::origin::is_allowed(&origin, allowed) {
-        return Err(ApiError::forbidden("origin is not allowlisted for collab"));
+        // `forbidden` stays the stable code (the caller is signed in but this origin is not on
+        // `[flow] collab_allowed_origins`). `details.reason` is what the console branches on:
+        // the same code also means "no permission", which must not read as "Flow is off".
+        return Err(ApiError::typed_with_details(
+            ApiErrorKind::Forbidden,
+            "origin is not allowlisted for collab",
+            json!({"reason": "origin_not_allowlisted"}),
+        ));
     }
     let proof = scope::authorize(db, object, user, PermissionLevel::View).await?;
     let identity = scope::identity(db, object).await?;
