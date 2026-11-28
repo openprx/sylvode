@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
@@ -500,7 +501,7 @@
 		<div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			{#each overviewMetrics as metric, index (index)}
 				<div class="rounded-card border border-line bg-surface p-4">
-					<p class="text-xs uppercase tracking-wide text-fg-muted">{$t(metric.labelKey)}</p>
+					<p class="text-xs text-fg-muted">{$t(metric.labelKey)}</p>
 					<p class="mt-2 text-2xl font-semibold text-fg">
 						{loading ? '...' : formatMetricValue(metric)}
 					</p>
@@ -513,7 +514,7 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-sm font-semibold uppercase tracking-wide text-fg-muted">
+		<h2 class="text-sm font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.core')}
 		</h2>
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -521,7 +522,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
 				<a
 					href={module.href}
-					class="group rounded-card border border-line bg-raised p-5 motion-safe:transition hover:-translate-y-0.5"
+					class="group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5"
 				>
 					<div class="flex items-start justify-between gap-3">
 						<div>
@@ -695,12 +696,12 @@
 							</h3>
 							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
-								<div class="mt-2 h-4 w-44 motion-safe:animate-pulse rounded bg-surface"></div>
+								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
 							{:else}
 								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted motion-safe:transition group-hover:text-fg">→</span>
+						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -709,7 +710,7 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-sm font-semibold uppercase tracking-wide text-fg-muted">
+		<h2 class="text-sm font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.reviewAndTemplate')}
 		</h2>
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -717,7 +718,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
 				<a
 					href={module.href}
-					class={`group rounded-card border border-line bg-raised p-5 motion-safe:transition hover:-translate-y-0.5 ${
+					class={`group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5 ${
 						module.disabled ? 'pointer-events-none opacity-60' : ''
 					}`}
 				>
@@ -893,7 +894,7 @@
 							</h3>
 							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
-								<div class="mt-2 h-4 w-44 motion-safe:animate-pulse rounded bg-surface"></div>
+								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
 							{:else}
 								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
@@ -903,7 +904,7 @@
 								</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted motion-safe:transition group-hover:text-fg">→</span>
+						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -912,7 +913,7 @@
 	</section>
 
 	<section class="space-y-3">
-		<h2 class="text-sm font-semibold uppercase tracking-wide text-fg-muted">
+		<h2 class="text-sm font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.system')}
 		</h2>
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -920,7 +921,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
 				<a
 					href={module.href}
-					class="group rounded-card border border-line bg-raised p-5 motion-safe:transition hover:-translate-y-0.5"
+					class="group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5"
 				>
 					<div class="flex items-start justify-between gap-3">
 						<div>
@@ -1094,12 +1095,12 @@
 							</h3>
 							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
-								<div class="mt-2 h-4 w-44 motion-safe:animate-pulse rounded bg-surface"></div>
+								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
 							{:else}
 								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted motion-safe:transition group-hover:text-fg">→</span>
+						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->

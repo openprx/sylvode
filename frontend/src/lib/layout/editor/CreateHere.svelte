@@ -450,7 +450,7 @@
 				{/if}
 			</div>
 			<div class="min-w-0 rounded-control border border-dashed border-line p-2" data-layout-preview>
-				<p class="mb-1 text-xs uppercase text-fg-muted">{$t('layout.editor.preview')}</p>
+				<p class="mb-1 text-xs text-fg-muted">{$t('layout.editor.preview')}</p>
 				{#if previewSpec}
 					{#key previewKey}
 						<svelte:boundary>

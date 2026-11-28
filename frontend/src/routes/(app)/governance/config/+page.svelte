@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -106,12 +107,11 @@
 </svelte:head>
 
 <div class="mx-auto max-w-4xl space-y-4">
-	<div class="rounded-card border border-line bg-raised p-5">
-		<h1 class="text-xl font-semibold text-fg">
-			{$t('governanceConfig.title')}
-		</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('governanceConfig.subtitle')}</p>
-	</div>
+	<PageHeader
+		flush
+		title={$t('governanceConfig.title')}
+		description={$t('governanceConfig.subtitle')}
+	/>
 
 	<div class="rounded-card border border-line bg-raised p-5">
 		{#if loading}

@@ -82,7 +82,7 @@
 					</p>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium uppercase text-fg-muted"
+						<span class="text-[11px] font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetCustomTitle')}</span
 						>
 
@@ -101,7 +101,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium uppercase text-fg-muted"
+						<span class="text-[11px] font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetDescription')}</span
 						>
 
@@ -122,7 +122,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium uppercase text-fg-muted"
+						<span class="text-[11px] font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetLimit')}</span
 						>
 
@@ -144,7 +144,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium uppercase text-fg-muted"
+						<span class="text-[11px] font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetDensity')}</span
 						>
 
@@ -244,7 +244,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium uppercase text-fg-muted"
+						<span class="text-[11px] font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetEmptyText')}</span
 						>
 

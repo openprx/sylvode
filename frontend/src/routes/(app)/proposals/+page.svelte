@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -116,18 +117,17 @@
 <div class="mx-auto max-w-6xl space-y-4">
 	<div class="rounded-card border border-line bg-raised p-4">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-			<div>
-				<h1 class="text-xl font-semibold text-fg">
-					{$t('governance.title')}
-				</h1>
-				<p class="text-sm text-fg-muted">{$t('governance.subtitle')}</p>
-			</div>
-			<a
-				href={resolve('/(app)/proposals/new')}
-				class="inline-flex items-center rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary"
-			>
-				{$t('governance.createAction')}
-			</a>
+			<PageHeader
+				flush
+				title={$t('governance.title')}
+				description={$t('governance.subtitle')}
+				primary={{
+					id: 'create',
+					label: $t('governance.createAction'),
+					kind: 'primary',
+					run: () => void goto(resolve('/(app)/proposals/new'))
+				}}
+			/>
 		</div>
 
 		<div class="mb-4 grid grid-cols-1 gap-2 md:grid-cols-5">

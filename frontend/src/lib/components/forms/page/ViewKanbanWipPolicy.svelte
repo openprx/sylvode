@@ -12,7 +12,7 @@
 
 <div class="space-y-3 rounded-card border border-line bg-raised p-3">
 	<div>
-		<h5 class="text-xs font-semibold uppercase text-fg-muted">
+		<h5 class="text-xs font-semibold text-fg-muted">
 			{$t('forms.kanbanWipPolicy')}
 		</h5>
 
@@ -24,7 +24,7 @@
 	<div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
 		{#each viewDraftKanbanWipOptions() as option, index (index)}
 			<label class="space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
+				<span class="text-xs font-medium text-fg-muted"
 					>{$t('forms.kanbanWipLimitFor', {
 						values: { option }
 					})}</span

@@ -28,7 +28,7 @@
 
 		<div class="overflow-hidden rounded-control border border-line">
 			<table class="min-w-full divide-y divide-line text-sm">
-				<thead class="bg-nav text-left text-xs font-medium uppercase text-fg-muted">
+				<thead class="bg-nav text-left text-xs font-medium text-fg-muted">
 					<tr>
 						<th class="px-3 py-2">{$t('forms.changeType')}</th>
 						<th class="px-3 py-2">{$t('forms.field')}</th>

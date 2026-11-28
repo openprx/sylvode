@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
+	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -413,12 +415,10 @@
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
 			{#each columns}
 				<div class="rounded-card border border-line bg-surface p-3">
-					<div class="mb-3 h-5 w-24 motion-safe:animate-pulse rounded bg-surface"></div>
+					<div class="mb-3"><Skeleton width="96px" height="20px" /></div>
 					<div class="space-y-3">
 						{#each Array(2)}
-							<div
-								class="h-24 motion-safe:animate-pulse rounded-control border border-line bg-raised"
-							></div>
+							<Skeleton height="96px" />
 						{/each}
 					</div>
 				</div>
@@ -428,7 +428,7 @@
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
 			{#each columns as column, idx (idx)}
 				<div
-					class={`rounded-card border p-3 motion-safe:transition-colors ${
+					class={`rounded-card border p-3 transition-colors ${
 						dropTargetStatus === column ? 'border-fg bg-surface' : 'border-line bg-surface'
 					}`}
 					role="region"
@@ -453,7 +453,7 @@
 								role="article"
 								ondragstart={() => handleDragStart(issue.id)}
 								ondragend={handleDragEnd}
-								class={`group relative overflow-hidden rounded-control border bg-raised p-3 motion-safe:transition hover:border-line-strong ${draggingIssueId === issue.id ? 'opacity-50' : ''}`}
+								class={`group relative overflow-hidden rounded-control border bg-raised p-3 transition hover:border-line-strong ${draggingIssueId === issue.id ? 'opacity-50' : ''}`}
 							>
 								<div
 									class={`absolute inset-y-0 left-0 w-1 ${getPriorityBarClass(issue.priority)}`}
@@ -476,12 +476,7 @@
 									{#if issue.labels?.length}
 										<div class="flex flex-wrap gap-1">
 											{#each issue.labels as label, idx (idx)}
-												<span
-													class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-													style={`background-color: ${label.color}20; color: ${label.color}; border: 1px solid ${label.color}40;`}
-												>
-													{label.name}
-												</span>
+												<Tag label={label.name} color={label.color} />
 											{/each}
 										</div>
 									{/if}

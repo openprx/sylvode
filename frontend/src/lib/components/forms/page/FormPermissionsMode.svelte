@@ -81,9 +81,7 @@
 			</div>
 
 			<label class="rounded-control border border-line px-3 py-2 text-sm text-fg">
-				<span class="block text-xs font-medium uppercase text-fg-muted"
-					>{$t('forms.recordScope')}</span
-				>
+				<span class="block text-xs font-medium text-fg-muted">{$t('forms.recordScope')}</span>
 
 				<select
 					value={s.memberRecordScopeDraft}
@@ -100,7 +98,7 @@
 			<div class="lg:col-span-2 rounded-card border border-line px-3 py-2 text-sm">
 				<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<p class="text-xs font-medium uppercase text-fg-muted">
+						<p class="text-xs font-medium text-fg-muted">
 							{$t('forms.fieldPermissions')}
 						</p>
 
@@ -146,7 +144,7 @@
 						<div class="flex items-center gap-2">
 							<AlertTriangle class="h-4 w-4 text-warning" aria-hidden="true" />
 
-							<p class="text-xs font-medium uppercase text-warning">
+							<p class="text-xs font-medium text-warning">
 								{$t('forms.hiddenFieldEffect')}
 							</p>
 						</div>
@@ -167,7 +165,7 @@
 						<div class="flex items-center gap-2">
 							<Shield class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-							<p class="text-xs font-medium uppercase text-fg-muted">
+							<p class="text-xs font-medium text-fg-muted">
 								{$t('forms.lockedFieldEffect')}
 							</p>
 						</div>

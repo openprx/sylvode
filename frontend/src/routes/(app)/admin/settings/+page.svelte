@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -33,12 +34,11 @@
 </script>
 
 <div class="mx-auto max-w-5xl space-y-6">
-	<div>
-		<h1 class="text-2xl font-semibold text-fg">
-			{$t('admin.systemSettings')}
-		</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('admin.settingsDescription')}</p>
-	</div>
+	<PageHeader
+		flush
+		title={$t('admin.systemSettings')}
+		description={$t('admin.settingsDescription')}
+	/>
 
 	<Card>
 		<h2 class="text-lg font-semibold text-fg">

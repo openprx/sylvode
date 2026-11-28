@@ -477,8 +477,7 @@
 				<thead class="bg-nav">
 					<tr>
 						{#each ['colPackage', 'colVersion', 'colGeneration', 'colScope', 'colStatus'] as column (column)}
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t(`market.${column}`)}</th
 							>
 						{/each}
@@ -841,7 +840,7 @@
 							</header>
 							{#each group.tiers as tier (tier.tier)}
 								<div class="px-3 py-2" data-market-tier={tier.tier}>
-									<div class="mb-1 text-xs font-medium uppercase tracking-wider text-fg-muted">
+									<div class="mb-1 text-xs font-medium text-fg-muted">
 										{$t(`market.riskTier.${tier.tier}`)}
 									</div>
 									<ul class="space-y-2">

@@ -15,7 +15,7 @@
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import type { SurfaceAction } from '#lib/ui/page-header/page-header.js';
-	import Segmented from '#lib/ui/segmented/Segmented.svelte';
+	import Tabs from '#lib/ui/tabs/Tabs.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
@@ -259,6 +259,7 @@
 			action={{ run: () => void load() }}
 		/>
 	{:else}
+		{@const current = site}
 		<PageHeader
 			title={name}
 			context={{
@@ -287,40 +288,37 @@
 			<TipBar tone="warning">{$t('sites.disabledTip')}</TipBar>
 		{/if}
 
-		{#if SITE_TABS.length > 1}
-			<Segmented
-				label={$t('sites.tabs.label')}
-				width="fill"
-				value={tab}
-				options={SITE_TABS.map((value) => ({
-					value,
-					label:
-						value === 'drafts' && waiting > 0
-							? $t('sites.tabs.draftsWaiting', { values: { count: waiting } })
-							: $t(`sites.tabs.${value}`)
-				}))}
-				onchange={ontab}
-			/>
-		{/if}
-
-		{#if tab === 'pages'}
-			<PagesTab {site} {projectId} canEdit={canTitle} />
-		{:else if tab === 'bindings'}
-			<BindingsTab {site} {projectId} {isAdmin} />
-		{:else if tab === 'roles'}
-			<RolesTab {siteId} {workspaceId} {isAdmin} onchanged={() => void loadRoles()} />
-		{:else if tab === 'drafts'}
-			<DraftsTab {projectId} {siteId} />
-		{:else if tab === 'settings'}
-			<SettingsTab
-				{site}
-				{isAdmin}
-				{canTitle}
-				onchanged={(next) => {
-					site = next;
-				}}
-			/>
-		{/if}
+		<Tabs
+			label={$t('sites.tabs.label')}
+			value={tab}
+			tabs={SITE_TABS.map((value) => ({
+				value,
+				label:
+					value === 'drafts' && waiting > 0
+						? $t('sites.tabs.draftsWaiting', { values: { count: waiting } })
+						: $t(`sites.tabs.${value}`)
+			}))}
+			onchange={ontab}
+		>
+			{#if tab === 'pages'}
+				<PagesTab site={current} {projectId} canEdit={canTitle} />
+			{:else if tab === 'bindings'}
+				<BindingsTab site={current} {projectId} {isAdmin} />
+			{:else if tab === 'roles'}
+				<RolesTab {siteId} {workspaceId} {isAdmin} onchanged={() => void loadRoles()} />
+			{:else if tab === 'drafts'}
+				<DraftsTab {projectId} {siteId} />
+			{:else if tab === 'settings'}
+				<SettingsTab
+					site={current}
+					{isAdmin}
+					{canTitle}
+					onchanged={(next) => {
+						site = next;
+					}}
+				/>
+			{/if}
+		</Tabs>
 	{/if}
 </div>
 

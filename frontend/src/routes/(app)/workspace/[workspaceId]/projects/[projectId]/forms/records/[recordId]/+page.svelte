@@ -593,9 +593,7 @@
 			>
 				<div class="flex flex-wrap items-start justify-between gap-4">
 					<div class="min-w-0">
-						<div
-							class="flex flex-wrap items-center gap-2 text-xs font-medium uppercase text-fg-muted"
-						>
+						<div class="flex flex-wrap items-center gap-2 text-xs font-medium text-fg-muted">
 							<span>{form.name}</span>
 							<span class="font-mono">{form.key}</span>
 						</div>
@@ -607,7 +605,7 @@
 								class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-muted"
 								data-durable-record-detail-header-subtitle={`${detailHeaderSubtitleField.key}:${record.id}`}
 							>
-								<span class="text-xs font-medium uppercase text-fg-muted">
+								<span class="text-xs font-medium text-fg-muted">
 									{fieldLabel(detailHeaderSubtitleField)}
 								</span>
 								<FieldValue
@@ -684,7 +682,7 @@
 						</div>
 						<div class="grid gap-2 text-xs sm:grid-cols-3 lg:min-w-[520px]">
 							<div class="rounded-card border border-line bg-raised px-3 py-2">
-								<span class="block font-medium uppercase text-fg-muted">
+								<span class="block font-medium text-fg-muted">
 									{$t('forms.recordScope')}
 								</span>
 								<span class="mt-1 block text-fg">
@@ -692,7 +690,7 @@
 								</span>
 							</div>
 							<div class="rounded-card border border-line bg-raised px-3 py-2">
-								<span class="block font-medium uppercase text-warning">
+								<span class="block font-medium text-warning">
 									{$t('forms.hiddenFieldEffect')}
 								</span>
 								<span class="mt-1 block truncate text-fg">
@@ -700,7 +698,7 @@
 								</span>
 							</div>
 							<div class="rounded-card border border-line bg-raised px-3 py-2">
-								<span class="block font-medium uppercase text-fg-muted">
+								<span class="block font-medium text-fg-muted">
 									{$t('forms.lockedFieldEffect')}
 								</span>
 								<span class="mt-1 block truncate text-fg">
@@ -725,7 +723,7 @@
 							class="min-w-0 rounded-card border border-line bg-raised p-4"
 							data-durable-record-detail-highlight={`${record.id}:${field.key}`}
 						>
-							<div class="truncate text-xs font-medium uppercase text-fg-muted">
+							<div class="truncate text-xs font-medium text-fg-muted">
 								{fieldLabel(field)}
 							</div>
 
@@ -781,7 +779,7 @@
 									? 'cursor-pointer list-none'
 									: 'cursor-default list-none'}
 							>
-								<h2 class="inline text-xs font-semibold uppercase text-fg-muted">
+								<h2 class="inline text-xs font-semibold text-fg-muted">
 									{section.title}
 								</h2>
 							</summary>
@@ -804,7 +802,7 @@
 										data-durable-record-detail-field={`${record.id}:${field.key}`}
 									>
 										<dt
-											class="flex flex-wrap items-center gap-1.5 text-xs font-medium uppercase text-fg-muted"
+											class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted"
 										>
 											<span>{fieldLabel(field)}</span>
 											{#if memberFieldHidden(field)}
@@ -1387,7 +1385,7 @@
 								<section aria-labelledby="record-flow-lineage-references">
 									<h3
 										id="record-flow-lineage-references"
-										class="text-xs font-semibold uppercase tracking-wide text-fg-muted"
+										class="text-xs font-semibold text-fg-muted"
 									>
 										{$t('forms.flowLineage.references')}
 									</h3>
@@ -1434,7 +1432,7 @@
 								<section aria-labelledby="record-flow-lineage-conversions">
 									<h3
 										id="record-flow-lineage-conversions"
-										class="text-xs font-semibold uppercase tracking-wide text-fg-muted"
+										class="text-xs font-semibold text-fg-muted"
 									>
 										{$t('forms.flowLineage.conversions')}
 									</h3>

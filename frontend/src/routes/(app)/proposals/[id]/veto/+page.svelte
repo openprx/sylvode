@@ -298,15 +298,15 @@
 			{#if hasEscalation}
 				<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<div class="rounded border bg-success-soft p-3 text-sm text-success">
-						<div class="text-xs uppercase tracking-wide">{$t('vetoDetail.overturnVotes')}</div>
+						<div class="text-xs">{$t('vetoDetail.overturnVotes')}</div>
 						<div class="mt-1 text-xl font-semibold">{vetoEvent.escalation_votes.overturned}</div>
 					</div>
 					<div class="rounded border bg-danger-soft p-3 text-sm text-danger">
-						<div class="text-xs uppercase tracking-wide">{$t('vetoDetail.upholdVotes')}</div>
+						<div class="text-xs">{$t('vetoDetail.upholdVotes')}</div>
 						<div class="mt-1 text-xl font-semibold">{vetoEvent.escalation_votes.upheld}</div>
 					</div>
 					<div class="rounded border border-line bg-surface p-3 text-sm text-fg">
-						<div class="text-xs uppercase tracking-wide">{$t('vetoDetail.voteProgress')}</div>
+						<div class="text-xs">{$t('vetoDetail.voteProgress')}</div>
 						<div class="mt-1 text-xl font-semibold">
 							{Object.keys(vetoEvent.escalation_votes.ballots).length}/{totalVetoers || '-'}
 						</div>

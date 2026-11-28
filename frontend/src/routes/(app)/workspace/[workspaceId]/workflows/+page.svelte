@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -313,15 +314,17 @@
 </script>
 
 <div class="mx-auto max-w-5xl space-y-6 p-6">
-	<div class="flex items-center justify-between">
-		<div>
-			<h1 class="text-2xl font-semibold text-fg">{$t('workflow.title')}</h1>
-			<p class="mt-1 text-sm text-fg-muted">
-				{$t('workflow.subtitle')}
-			</p>
-		</div>
-		<Button variant="primary" onclick={openCreateModal}>{$t('workflow.newWorkflow')}</Button>
-	</div>
+	<PageHeader
+		flush
+		title={$t('workflow.title')}
+		description={$t('workflow.subtitle')}
+		primary={{
+			id: 'primary',
+			label: $t('workflow.newWorkflow'),
+			kind: 'primary',
+			run: openCreateModal
+		}}
+	/>
 
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
@@ -482,23 +485,21 @@
 					<table class="w-full text-left text-sm">
 						<thead>
 							<tr class="bg-nav">
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted w-10"></th>
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted w-8"
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted w-10"></th>
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted w-8"
 									>{$t('workflow.color')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted"
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted"
 									>{$t('workflow.stateKey')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted"
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted"
 									>{$t('workflow.displayName')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted"
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted"
 									>{$t('workflow.category')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted"
-									>{$t('workflow.flags')}</th
-								>
-								<th class="px-3 py-2 text-xs font-medium uppercase text-fg-muted text-right"
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted">{$t('workflow.flags')}</th>
+								<th class="px-3 py-2 text-xs font-medium text-fg-muted text-right"
 									>{$t('workflow.actions')}</th
 								>
 							</tr>

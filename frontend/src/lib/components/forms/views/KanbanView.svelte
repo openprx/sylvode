@@ -60,7 +60,7 @@
 			</div>
 
 			<label class="min-w-56 space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
+				<span class="text-xs font-medium text-fg-muted"
 					>{$t('forms.kanbanBulkTarget', {
 						values: { field: fieldLabel(s.kanbanGroupField) }
 					})}</span
@@ -110,7 +110,7 @@
 				{#if s.kanbanSwimlaneField}
 					<div class="mb-3 flex items-center justify-between gap-3">
 						<div class="min-w-0">
-							<div class="text-xs font-medium uppercase text-fg-muted">
+							<div class="text-xs font-medium text-fg-muted">
 								{$t('forms.viewSwimlaneBy', {
 									values: { field: fieldLabel(s.kanbanSwimlaneField) }
 								})}
@@ -210,7 +210,7 @@
 
 														{#if memberFieldHidden(field)}
 															<span
-																class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+																class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 																data-kanban-card-field-permission-hidden={`${record.id}:${field.key}`}
 																>{$t('forms.fieldHiddenBadge')}</span
 															>
@@ -218,7 +218,7 @@
 
 														{#if memberFieldLocked(field)}
 															<span
-																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 																data-kanban-card-field-permission-locked={`${record.id}:${field.key}`}
 																>{$t('forms.fieldLockedBadge')}</span
 															>
@@ -226,7 +226,7 @@
 
 														{#if recordFieldHiddenByCondition(field, record)}
 															<span
-																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 																data-kanban-card-field-conditional-hidden={`${record.id}:${field.key}`}
 																>{$t('forms.fieldConditionHiddenBadge')}</span
 															>
@@ -234,7 +234,7 @@
 
 														{#if recordFieldReadOnlyByCondition(field, record)}
 															<span
-																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+																class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 																data-kanban-card-field-conditional-readonly={`${record.id}:${field.key}`}
 																>{$t('forms.fieldConditionReadOnlyBadge')}</span
 															>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import ProjectPluginSettingsLink from '#lib/components/plugins/ProjectPluginSettingsLink.svelte';
@@ -321,12 +322,7 @@
 								{#if issue.labels?.length}
 									<div class="flex flex-wrap gap-1">
 										{#each issue.labels as label, index (index)}
-											<span
-												class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-												style={`background-color: ${label.color}20; color: ${label.color}; border: 1px solid ${label.color}40;`}
-											>
-												{label.name}
-											</span>
+											<Tag label={label.name} color={label.color} />
 										{/each}
 									</div>
 								{/if}

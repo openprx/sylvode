@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -81,14 +82,13 @@
 </svelte:head>
 
 <div class="mx-auto max-w-7xl space-y-4">
-	<div class="rounded-card border border-line bg-raised p-5">
-		<h1 class="text-xl font-semibold text-fg">
-			{$t('governanceExt.auditTitle')}
-		</h1>
-		<p class="mt-1 text-sm text-fg-muted">
-			{$t('governanceExt.auditSubtitle', { values: { project: projectName || projectId } })}
-		</p>
-	</div>
+	<PageHeader
+		flush
+		title={$t('governanceExt.auditTitle')}
+		description={$t('governanceExt.auditSubtitle', {
+			values: { project: projectName || projectId }
+		})}
+	/>
 
 	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-4">
 		<div>

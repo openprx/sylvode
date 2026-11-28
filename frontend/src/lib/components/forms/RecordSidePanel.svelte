@@ -861,7 +861,7 @@
 						>
 							{#each header.highlights as field (field.key)}
 								<div class="min-w-0">
-									<dt class="text-xs font-medium uppercase text-fg-muted">
+									<dt class="text-xs font-medium text-fg-muted">
 										{fieldLabel(field)}
 									</dt>
 									<dd class="mt-0.5 text-base font-semibold">
@@ -903,7 +903,7 @@
 								}}
 							>
 								<summary
-									class="flex min-h-10 list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold tracking-wide text-fg-muted uppercase marker:hidden focus-visible:-outline-offset-2 {entry
+									class="flex min-h-10 list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2 {entry
 										.section.collapsible
 										? 'cursor-pointer'
 										: 'cursor-default'}"
@@ -929,7 +929,7 @@
 											data-field-type={field.type ?? 'text'}
 										>
 											<dt
-												class="pt-0.5 text-xs font-medium text-fg-muted uppercase break-words {wide
+												class="pt-0.5 text-xs font-medium text-fg-muted break-words {wide
 													? ''
 													: 'col-start-1 row-start-1'}"
 											>
@@ -1077,7 +1077,7 @@
 							ontoggle={(event) => (appsOpen = (event.currentTarget as HTMLDetailsElement).open)}
 						>
 							<summary
-								class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold tracking-wide text-fg-muted uppercase marker:hidden focus-visible:-outline-offset-2"
+								class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2"
 							>
 								<ChevronRight
 									class="h-3.5 w-3.5 transition-transform {appsOpen
@@ -1118,7 +1118,7 @@
 
 					<details class="border-b border-line" data-record-panel-details>
 						<summary
-							class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold tracking-wide text-fg-muted uppercase marker:hidden focus-visible:-outline-offset-2"
+							class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-xs font-semibold text-fg-muted marker:hidden focus-visible:-outline-offset-2"
 						>
 							<ChevronRight
 								class="details-chevron h-3.5 w-3.5 transition-transform rtl:-scale-x-100"
@@ -1129,23 +1129,23 @@
 						<dl
 							class="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 pb-4 text-sm"
 						>
-							<dt class="text-xs text-fg-muted uppercase">
+							<dt class="text-xs text-fg-muted">
 								{$t('forms.recordPanel.created')}
 							</dt>
 							<dd>{formatInstant(record.created_at)}</dd>
-							<dt class="text-xs text-fg-muted uppercase">
+							<dt class="text-xs text-fg-muted">
 								{$t('forms.recordPanel.createdBy')}
 							</dt>
 							<dd>{record.created_by ? memberName(record.created_by) : '—'}</dd>
-							<dt class="text-xs text-fg-muted uppercase">
+							<dt class="text-xs text-fg-muted">
 								{$t('forms.recordPanel.updated')}
 							</dt>
 							<dd>{formatInstant(record.updated_at)}</dd>
-							<dt class="text-xs text-fg-muted uppercase">
+							<dt class="text-xs text-fg-muted">
 								{$t('forms.recordPanel.updatedByLabel')}
 							</dt>
 							<dd>{record.updated_by ? memberName(record.updated_by) : '—'}</dd>
-							<dt class="text-xs text-fg-muted uppercase">
+							<dt class="text-xs text-fg-muted">
 								{$t('forms.recordPanel.recordId')}
 							</dt>
 							<dd class="flex min-w-0 items-center gap-1">

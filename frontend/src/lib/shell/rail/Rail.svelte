@@ -105,10 +105,11 @@
 	</a>
 
 	<!-- Arrow keys move between destinations and shortcuts (one Tab stop). -->
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<!-- svelte-ignore a11y_interactive_supports_focus -->
 	<div
 		class="group"
-		role="group"
+		role="toolbar"
+		aria-orientation="vertical"
 		aria-label={$t('shell.rail.destinations')}
 		bind:this={group}
 		{onkeydown}

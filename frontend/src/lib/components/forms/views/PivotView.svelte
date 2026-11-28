@@ -57,7 +57,7 @@
 
 			{#if fieldHasConditionalHidden(s.pivotTable.rowField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-pivot-row-field-conditional-hidden={s.pivotTable.rowField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -65,7 +65,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.pivotTable.rowField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-pivot-row-field-conditional-readonly={s.pivotTable.rowField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -79,7 +79,7 @@
 
 			{#if fieldHasConditionalHidden(s.pivotTable.columnField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-pivot-column-field-conditional-hidden={s.pivotTable.columnField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -87,7 +87,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.pivotTable.columnField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-pivot-column-field-conditional-readonly={s.pivotTable.columnField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -100,7 +100,7 @@
 
 			{#if fieldHasConditionalHidden(s.pivotTable.valueField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-pivot-value-field-conditional-hidden={s.pivotTable.valueField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -108,7 +108,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.pivotTable.valueField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 					data-pivot-value-field-conditional-readonly={s.pivotTable.valueField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -232,7 +232,7 @@
 		</div>
 
 		<table class="min-w-full divide-y divide-line text-sm">
-			<thead class="bg-nav text-left text-xs uppercase tracking-wide text-fg-muted">
+			<thead class="bg-nav text-left text-xs text-fg-muted">
 				<tr>
 					<th class="px-4 py-3 font-medium">
 						<div class="flex flex-wrap items-center gap-1.5">
@@ -348,7 +348,7 @@
 
 									{#if recordsFieldHiddenByCondition(s.pivotTable.rowField, pivotCellRecords(row, column))}
 										<span
-											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-pivot-cell-row-conditional-hidden={`${row.label}:${column.label}:${s.pivotTable.rowField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -356,7 +356,7 @@
 
 									{#if recordsFieldReadOnlyByCondition(s.pivotTable.columnField, pivotCellRecords(row, column))}
 										<span
-											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 											data-pivot-cell-column-conditional-readonly={`${row.label}:${column.label}:${s.pivotTable.columnField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>
@@ -548,7 +548,7 @@
 									<div class="mt-1 flex flex-wrap items-center gap-1.5">
 										{#if recordFieldHiddenByCondition(s.pivotTable.rowField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-pivot-drilldown-row-conditional-hidden={`${record.id}:${s.pivotTable.rowField.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -556,7 +556,7 @@
 
 										{#if recordFieldReadOnlyByCondition(s.pivotTable.rowField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-pivot-drilldown-row-conditional-readonly={`${record.id}:${s.pivotTable.rowField.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>
@@ -564,7 +564,7 @@
 
 										{#if recordFieldHiddenByCondition(s.pivotTable.columnField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-pivot-drilldown-column-conditional-hidden={`${record.id}:${s.pivotTable.columnField.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -572,7 +572,7 @@
 
 										{#if recordFieldReadOnlyByCondition(s.pivotTable.columnField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 												data-pivot-drilldown-column-conditional-readonly={`${record.id}:${s.pivotTable.columnField.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>

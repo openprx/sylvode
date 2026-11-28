@@ -53,7 +53,7 @@
 					data-import-step={step}
 					data-import-step-active={current ? 'true' : undefined}
 				>
-					<p class="text-xs font-semibold uppercase tracking-wide">
+					<p class="text-xs font-semibold">
 						{$t('forms.importStepCounter', { values: { step: index + 1 } })}
 					</p>
 
@@ -280,7 +280,7 @@
 
 						<div class="max-h-64 overflow-auto">
 							<table class="min-w-full divide-y divide-line text-sm">
-								<thead class="bg-nav text-left text-xs font-medium uppercase text-fg-muted">
+								<thead class="bg-nav text-left text-xs font-medium text-fg-muted">
 									<tr>
 										<th class="px-3 py-2">{$t('forms.importRow')}</th>
 										<th class="px-3 py-2">{$t('common.status')}</th>

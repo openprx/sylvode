@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -286,13 +287,17 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<div>
-			<h1 class="text-2xl font-semibold text-fg">{$t('admin.users')}</h1>
-			<p class="mt-1 text-sm text-fg-muted">{$t('admin.usersSubtitle')}</p>
-		</div>
-		<Button variant="primary" onclick={openCreateModal}>{$t('admin.createUser')}</Button>
-	</div>
+	<PageHeader
+		flush
+		title={$t('admin.users')}
+		description={$t('admin.usersSubtitle')}
+		primary={{
+			id: 'primary',
+			label: $t('admin.createUser'),
+			kind: 'primary',
+			run: openCreateModal
+		}}
+	/>
 
 	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 lg:grid-cols-4">
 		<div class="lg:col-span-2">
@@ -408,28 +413,22 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('admin.name')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('admin.email')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('admin.role')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('common.createdAt')}</th
 							>
-							<th
-								class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
 								>{$t('admin.status')}</th
 							>
-							<th
-								class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-fg-muted"
+							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>

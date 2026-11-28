@@ -191,10 +191,7 @@
 	>
 		{#each groups as group (group.key)}
 			{#if group.label}
-				<div
-					class="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-fg-muted uppercase"
-					role="presentation"
-				>
+				<div class="px-2 pt-2 pb-1 text-[11px] font-semibold text-fg-muted" role="presentation">
 					{group.label}
 				</div>
 			{/if}

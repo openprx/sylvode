@@ -213,7 +213,7 @@
 			>
 				<span class="font-mono text-fg">{shownSpan}/{parentColumns}</span>
 				<div
-					class="inline-grid min-h-6 min-w-6 cursor-ew-resize touch-none place-items-center rounded-control border border-line px-1 hover:bg-selected pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+					class="inline-grid min-h-6 min-w-6 cursor-ew-resize touch-none place-items-center rounded-control border border-line px-1 hover:bg-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11"
 					role="slider"
 					tabindex="0"
 					aria-label={$t('layout.editor.structure.spanLabel', { values: { type: typeName } })}
@@ -313,7 +313,7 @@
 				{#each palette as type (type)}
 					<button
 						type="button"
-						class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-control border border-line px-2 py-0.5 hover:bg-selected pointer-coarse:min-h-11"
+						class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-control border border-line px-2 py-0.5 hover:bg-surface pointer-coarse:min-h-11"
 						data-add={type}
 						onclick={() => ctrl.add(path, type)}
 					>

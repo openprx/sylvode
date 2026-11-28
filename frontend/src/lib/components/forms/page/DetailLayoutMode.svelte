@@ -58,7 +58,7 @@
 
 		<div class="grid gap-3">
 			<label class="space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
+				<span class="text-xs font-medium text-fg-muted"
 					>{$t('forms.detailHeaderSubtitleField')}</span
 				>
 
@@ -82,9 +82,7 @@
 			</label>
 
 			<label class="space-y-1">
-				<span class="text-xs font-medium uppercase text-fg-muted"
-					>{$t('forms.detailHeaderBadgeField')}</span
-				>
+				<span class="text-xs font-medium text-fg-muted">{$t('forms.detailHeaderBadgeField')}</span>
 
 				<select
 					value={s.detailHeaderDraft.badgeField}
@@ -243,9 +241,7 @@
 		</div>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.detailPageWidgetRegion')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.detailPageWidgetRegion')}</span>
 
 			<select
 				value={s.detailPageCompositionDraft.widgetRegion}
@@ -267,9 +263,7 @@
 		</label>
 
 		<label class="mt-3 block space-y-1">
-			<span class="text-xs font-medium uppercase text-fg-muted"
-				>{$t('forms.detailPageFieldColumns')}</span
-			>
+			<span class="text-xs font-medium text-fg-muted">{$t('forms.detailPageFieldColumns')}</span>
 
 			<select
 				value={String(s.detailPageCompositionDraft.fieldColumns)}

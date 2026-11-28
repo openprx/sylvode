@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -107,12 +108,7 @@
 
 <div class="mx-auto max-w-7xl">
 	<!-- Header -->
-	<div class="mb-8">
-		<h1 class="mb-2 text-3xl font-semibold text-fg">
-			{$t('workspace.myWork')}
-		</h1>
-		<p class="text-fg-muted">{$t('workspace.myWorkDesc')}</p>
-	</div>
+	<PageHeader flush title={$t('workspace.myWork')} description={$t('workspace.myWorkDesc')} />
 
 	<!-- Loading State -->
 	{#if loading}

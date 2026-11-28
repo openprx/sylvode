@@ -48,7 +48,7 @@
 				<summary
 					class={section.collapsible ? 'cursor-pointer list-none' : 'cursor-default list-none'}
 				>
-					<h4 class="mb-3 inline text-xs font-semibold uppercase text-fg-muted">
+					<h4 class="mb-3 inline text-xs font-semibold text-fg-muted">
 						{section.title}
 					</h4>
 				</summary>
@@ -71,9 +71,7 @@
 							class={detailLayoutSectionFieldClass(field, section.columns)}
 							data-record-detail-field={`${s.selectedRecord.id}:${section.key}:${field.key}`}
 						>
-							<dt
-								class="flex flex-wrap items-center gap-1.5 text-xs font-medium uppercase text-fg-muted"
-							>
+							<dt class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted">
 								<span class="min-w-0 truncate">{fieldLabel(field)}</span>
 
 								{#if memberFieldHidden(field)}
@@ -126,7 +124,7 @@
 										>
 											<div class="min-w-0">
 												<div
-													class="truncate text-xs font-semibold uppercase text-fg-muted"
+													class="truncate text-xs font-semibold text-fg-muted"
 													data-record-detail-child-table-title={`${s.selectedRecord.id}:${field.key}`}
 												>
 													{fieldLabel(field)}
@@ -242,7 +240,7 @@
 
 		{#if parentChildRelationFields().length > 0}
 			<section class="px-4 py-4" data-record-detail-section={`${s.selectedRecord.id}:child_tables`}>
-				<h4 class="mb-3 text-xs font-semibold uppercase text-fg-muted">
+				<h4 class="mb-3 text-xs font-semibold text-fg-muted">
 					{$t('forms.childRecords')}
 				</h4>
 
@@ -263,7 +261,7 @@
 							>
 								<div class="min-w-0">
 									<div
-										class="truncate text-xs font-semibold uppercase text-fg-muted"
+										class="truncate text-xs font-semibold text-fg-muted"
 										data-record-detail-child-table-title={`${s.selectedRecord.id}:${relationField.key}`}
 									>
 										{fieldLabel(relationField)}

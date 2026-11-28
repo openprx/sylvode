@@ -1,0 +1,13 @@
+{
+	"ui": {
+		"tabs": {
+			"sample": {
+				"label": "Site sections",
+				"pages": "Pages",
+				"bindings": "Bindings",
+				"roles": "Roles",
+				"settings": "Settings"
+			}
+		}
+	}
+}

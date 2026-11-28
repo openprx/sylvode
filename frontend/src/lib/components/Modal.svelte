@@ -104,7 +104,7 @@
 			<div
 				class="ui-modal size-{dialogSize(maxWidthClass)}"
 				role="dialog"
-				aria-modal="false"
+				aria-modal="true"
 				aria-labelledby={titleId}
 				tabindex="-1"
 				use:focusTrap={{ active: true }}

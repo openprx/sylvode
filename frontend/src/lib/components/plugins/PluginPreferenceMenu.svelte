@@ -89,7 +89,7 @@
 			>
 				{#each slots as group (group.slot)}
 					<section>
-						<h4 class="text-xs font-semibold uppercase text-fg-muted">
+						<h4 class="text-xs font-semibold text-fg-muted">
 							{$t(slotLabels[group.slot])}
 						</h4>
 						<ul class="mt-1 space-y-2">

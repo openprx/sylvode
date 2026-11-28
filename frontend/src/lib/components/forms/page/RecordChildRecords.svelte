@@ -66,7 +66,7 @@
 					>
 						<div class="min-w-0">
 							<div
-								class="truncate text-xs font-semibold uppercase text-fg-muted"
+								class="truncate text-xs font-semibold text-fg-muted"
 								data-child-table-grid-title={relationField.key}
 							>
 								{fieldLabel(relationField)}

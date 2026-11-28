@@ -19,6 +19,10 @@
 		/** 88 (standard, pages) or 56 (compact, data surfaces). */
 		variant?: 'standard' | 'compact';
 		context?: { segments: ContextSegment[]; current: string };
+		/** One plain sentence under the title, for a page that explains itself; kept at any width. */
+		description?: string;
+		/** No side padding: the header sits inside a container that already insets its content. */
+		flush?: boolean;
 		loading?: boolean;
 		primary?: SurfaceAction;
 		secondary?: SurfaceAction[];
@@ -33,6 +37,8 @@
 		title,
 		variant = 'standard',
 		context,
+		description,
+		flush = false,
 		loading = false,
 		primary,
 		secondary = [],
@@ -65,6 +71,7 @@
 
 <header
 	class="ui-page-header v-{variant}"
+	class:flush
 	bind:clientWidth={measured}
 	data-ui="page-header"
 	data-variant={variant}
@@ -86,6 +93,9 @@
 			>
 				{title}
 			</h1>
+			{#if description}
+				<p class="description">{description}</p>
+			{/if}
 			{#if context}
 				<div class="context" class:ui-sr-only={!layout.contextVisible}>
 					<ContextLine
@@ -197,6 +207,9 @@
 		height: var(--rf-layout-header);
 		padding: 0 var(--rf-space-9);
 	}
+	.ui-page-header.flush {
+		padding-inline: 0;
+	}
 	.v-compact {
 		height: var(--rf-layout-header-compact);
 		padding: var(--rf-space-5) var(--rf-space-8);
@@ -237,6 +250,18 @@
 	}
 	.context {
 		min-width: 0;
+	}
+	.description {
+		margin: 0;
+		min-width: 0;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-secondary);
+		line-height: var(--rf-leading-secondary);
 	}
 	.v-compact .context {
 		flex: 1 1 0;

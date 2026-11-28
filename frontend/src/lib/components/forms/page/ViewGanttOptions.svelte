@@ -17,7 +17,7 @@
 </script>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.ganttStartField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttStartField')}</span>
 
 	<select
 		value={s.viewDraft.ganttStartField}
@@ -47,7 +47,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.ganttEndField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttEndField')}</span>
 
 	<select
 		value={s.viewDraft.ganttEndField}
@@ -73,7 +73,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.ganttGroupField')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttGroupField')}</span>
 
 	<select
 		value={s.viewDraft.ganttGroupBy}
@@ -97,8 +97,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.ganttDependencyField')}</span
-	>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttDependencyField')}</span>
 
 	<select
 		value={s.viewDraft.ganttDependencyField}
@@ -118,7 +117,7 @@
 </label>
 
 <label class="space-y-1">
-	<span class="text-xs font-medium uppercase text-fg-muted">{$t('forms.ganttScale')}</span>
+	<span class="text-xs font-medium text-fg-muted">{$t('forms.ganttScale')}</span>
 
 	<select
 		value={s.viewDraft.ganttScale}

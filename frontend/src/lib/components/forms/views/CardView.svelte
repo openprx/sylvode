@@ -239,8 +239,8 @@
 				>
 					<dt
 						class={s.selectedCardLayout === 'compact' || s.selectedCardLayout === 'list'
-							? 'flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-medium uppercase text-fg-muted'
-							: 'flex flex-wrap items-center gap-1.5 text-xs font-medium uppercase text-fg-muted'}
+							? 'flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-medium text-fg-muted'
+							: 'flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted'}
 					>
 						<span class="min-w-0 truncate">{fieldLabel(field)}</span>
 
@@ -293,7 +293,7 @@
 
 							{#if memberFieldHidden(field)}
 								<span
-									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-warning"
+									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
 									data-card-select-permission-hidden={`${record.id}:${field.key}`}
 									>{$t('forms.fieldHiddenBadge')}</span
 								>
@@ -301,7 +301,7 @@
 
 							{#if memberFieldLocked(field)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 									data-card-select-permission-locked={`${record.id}:${field.key}`}
 									>{$t('forms.fieldLockedBadge')}</span
 								>
@@ -309,7 +309,7 @@
 
 							{#if recordFieldHiddenByCondition(field, record)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 									data-card-select-conditional-hidden={`${record.id}:${field.key}`}
 									>{$t('forms.fieldConditionHiddenBadge')}</span
 								>
@@ -317,7 +317,7 @@
 
 							{#if recordFieldReadOnlyByCondition(field, record)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
 									data-card-select-conditional-readonly={`${record.id}:${field.key}`}
 									>{$t('forms.fieldConditionReadOnlyBadge')}</span
 								>
@@ -378,7 +378,7 @@
 			>
 				<div class="mb-3 flex items-center justify-between gap-3">
 					<div class="min-w-0">
-						<div class="text-xs font-medium uppercase text-fg-muted">
+						<div class="text-xs font-medium text-fg-muted">
 							{$t('forms.viewGroupBy', {
 								values: { field: fieldLabel(s.cardGroupField) }
 							})}

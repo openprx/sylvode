@@ -63,7 +63,7 @@
 						<summary
 							class={section.collapsible ? 'cursor-pointer list-none' : 'cursor-default list-none'}
 						>
-							<h4 class="mb-2 inline text-xs font-semibold uppercase text-fg-muted">
+							<h4 class="mb-2 inline text-xs font-semibold text-fg-muted">
 								{section.title}
 							</h4>
 						</summary>
@@ -86,7 +86,7 @@
 									class={detailLayoutSectionFieldClass(field, section.columns)}
 									data-detail-view-field={`${record.id}:${section.key}:${field.key}`}
 								>
-									<dt class="truncate text-xs font-medium uppercase text-fg-muted">
+									<dt class="truncate text-xs font-medium text-fg-muted">
 										{fieldLabel(field)}
 									</dt>
 

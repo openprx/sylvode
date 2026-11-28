@@ -64,7 +64,9 @@ test('write controls are shown to owners and admins only', () => {
 		assert.match(source, /\{#if canManage\}/, `${name} hides the write controls`);
 	}
 	// The create button and the three row actions all sit inside such a block.
-	const gated = list.split('{#if canManage}').length - 1;
+	// The create action is the header's primary, offered only when `canManage` holds.
+	const gated =
+		list.split('{#if canManage}').length - 1 + list.split('primary={canManage').length - 1;
 	assert.ok(gated >= 2, 'the create button and the row actions are gated');
 });
 

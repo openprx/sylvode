@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { labelsApi } from '#lib/api/labels.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
@@ -288,11 +289,11 @@
 <Modal bind:open title={$t('issue.create')} maxWidthClass="max-w-2xl">
 	{#if loadingOptions}
 		<div class="space-y-3">
-			<div class="h-10 motion-safe:animate-pulse rounded-control bg-surface"></div>
-			<div class="h-56 motion-safe:animate-pulse rounded-control bg-surface"></div>
+			<Skeleton height="40px" />
+			<Skeleton height="224px" />
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				<div class="h-10 motion-safe:animate-pulse rounded-control bg-surface"></div>
-				<div class="h-10 motion-safe:animate-pulse rounded-control bg-surface"></div>
+				<Skeleton height="40px" />
+				<Skeleton height="40px" />
 			</div>
 		</div>
 	{:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -13,7 +14,6 @@
 	import { toast } from '#lib/stores/toast.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import Card from '#lib/components/Card.svelte';
-	import Button from '#lib/ui/button/Button.svelte';
 
 	interface SystemStats {
 		users: number;
@@ -104,20 +104,25 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<div>
-			<h1 class="text-2xl font-semibold text-fg">{$t('admin.dashboard')}</h1>
-			<p class="mt-1 text-sm text-fg-muted">{$t('admin.overview')}</p>
-		</div>
-		<div class="flex gap-2">
-			<Button variant="secondary" onclick={() => goto(resolve('/(app)/admin/users'))}
-				>{$t('admin.createUser')}</Button
-			>
-			<Button variant="primary" onclick={() => goto(resolve('/(app)/inbox'))}
-				>{$t('admin.viewRecentActivity')}</Button
-			>
-		</div>
-	</div>
+	<PageHeader
+		flush
+		title={$t('admin.dashboard')}
+		description={$t('admin.overview')}
+		primary={{
+			id: 'recent-activity',
+			label: $t('admin.viewRecentActivity'),
+			kind: 'primary',
+			run: () => void goto(resolve('/(app)/inbox'))
+		}}
+		secondary={[
+			{
+				id: 'create-user',
+				label: $t('admin.createUser'),
+				kind: 'secondary',
+				run: () => void goto(resolve('/(app)/admin/users'))
+			}
+		]}
+	/>
 
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
