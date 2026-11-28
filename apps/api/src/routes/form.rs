@@ -3477,23 +3477,24 @@ async fn create_record_for_form_in_slots(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    let tx = state.db.begin().await?;
-    let creation = crate::forms::native_create::create_record_in_transaction(
-        state,
-        &tx,
-        form,
-        actor_id,
-        role,
-        is_bot,
-        crate::forms::native_create::NativeRecordCreateRequest {
-            values: req.values,
-            title: req.title,
-            source,
-            idempotency_key,
-        },
-    )
-    .await?;
-    tx.commit().await?;
+    let tx = crate::forms::deferred_audits::CreateTransaction::new(&state.db, state.db.begin().await?);
+    let creation = tx
+        .scope(crate::forms::native_create::create_record_in_transaction(
+            state,
+            tx.connection()?,
+            form,
+            actor_id,
+            role,
+            is_bot,
+            crate::forms::native_create::NativeRecordCreateRequest {
+                values: req.values,
+                title: req.title,
+                source,
+                idempotency_key,
+            },
+        ))
+        .await;
+    let creation = tx.finish(creation).await?;
     crate::forms::native_create::finish_record_creation(state, form, &creation).await
 }
 

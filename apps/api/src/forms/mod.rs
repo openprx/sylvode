@@ -2,6 +2,7 @@ pub mod attachment_media;
 pub mod attachment_package;
 pub mod calculation;
 pub mod decimal;
+pub(crate) mod deferred_audits;
 pub mod endpoints;
 pub mod event_redaction;
 pub mod job_context;

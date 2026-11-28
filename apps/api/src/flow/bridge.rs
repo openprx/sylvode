@@ -1760,6 +1760,42 @@ async fn finish_conversion(
     actor: BridgeActor,
     run: &ConversionRun,
 ) -> Result<ConversionJobResponse, ApiError> {
+    let audit_tx = crate::forms::deferred_audits::CreateTransaction::new(&state.db, tx);
+    let result = audit_tx
+        .scope(write_conversion(
+            state,
+            audit_tx.connection()?,
+            source_id,
+            source_title,
+            actor,
+            run,
+        ))
+        .await;
+    let native_record = audit_tx.finish(result).await?;
+
+    if let Some((form, creation)) = native_record.as_ref() {
+        crate::forms::native_create::finish_record_creation(state, form, creation).await?;
+    }
+    if conversion_fault(run.preview.id, "after_commit_before_response") {
+        return Err(ApiError::internal());
+    }
+    load_job(&state.db, run.job_id).await
+}
+
+async fn write_conversion(
+    state: &AppState,
+    tx: &sea_orm::DatabaseTransaction,
+    source_id: Uuid,
+    source_title: String,
+    actor: BridgeActor,
+    run: &ConversionRun,
+) -> Result<
+    Option<(
+        crate::routes::form::FormResponse,
+        crate::forms::native_create::NativeRecordCreation,
+    )>,
+    ApiError,
+> {
     let preview = &run.preview;
     let job_id = run.job_id;
     let idempotency_key = run.idempotency_key.as_str();
@@ -1772,10 +1808,10 @@ async fn finish_conversion(
             vec![form_id.to_string().into()],
         ))
         .await?;
-        let target = target_view(&tx, preview.workspace_id, "form", form_id)
+        let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?
             .ok_or_else(|| ApiError::policy_rejected("target form changed before commit"))?;
-        let permission = target_permission(&tx, &actor, &target).await?;
+        let permission = target_permission(tx, &actor, &target).await?;
         let permission = match permission {
             Some(decision) if decision.allows("record.create") => decision,
             Some(decision) => return Err(record_create_rejected(&decision.state)),
@@ -1786,7 +1822,7 @@ async fn finish_conversion(
                 ));
             }
         };
-        let (_, version, schema) = form_schema(&tx, preview.workspace_id, form_id)
+        let (_, version, schema) = form_schema(tx, preview.workspace_id, form_id)
             .await?
             .ok_or_else(|| ApiError::policy_rejected("target form changed before commit"))?;
         if version != run.target_schema_version {
@@ -1799,7 +1835,7 @@ async fn finish_conversion(
         (Some(schema), Some(permission))
     } else {
         if !matches!(actor.role.as_str(), "owner" | "admin")
-            || !project_exists(&tx, preview.workspace_id, preview.target_project_id).await?
+            || !project_exists(tx, preview.workspace_id, preview.target_project_id).await?
         {
             return Err(bridge_policy_rejected(
                 "target form creation is not permitted",
@@ -1838,10 +1874,10 @@ async fn finish_conversion(
             .and_then(Value::as_str)
             .map(str::to_string)
             .or_else(|| Some(source_title.clone()));
-        let form = crate::routes::form::find_form_with_conn(&tx, form_id).await?;
+        let form = crate::routes::form::find_form_with_conn(tx, form_id).await?;
         let creation = crate::forms::native_create::create_record_in_transaction(
             state,
-            &tx,
+            tx,
             &form,
             actor.id,
             &actor.role,
@@ -1874,7 +1910,7 @@ async fn finish_conversion(
             .and_then(Value::as_str)
             .unwrap_or(&source_title);
         let form = crate::forms::native_create::create_form_in_transaction(
-            &tx,
+            tx,
             crate::forms::native_create::NativeFormCreateRequest {
                 form_id: Some(target_id),
                 workspace_id: preview.workspace_id,
@@ -1929,7 +1965,7 @@ async fn finish_conversion(
     ))
     .await?;
     conversion_event(
-        &tx,
+        tx,
         preview,
         job_id,
         "flow.conversion.completed",
@@ -1940,14 +1976,7 @@ async fn finish_conversion(
             "target_id":target_id,"lineage_id":lineage_id}),
     )
     .await?;
-    tx.commit().await?;
-    if let Some((form, creation)) = native_record.as_ref() {
-        crate::forms::native_create::finish_record_creation(state, form, creation).await?;
-    }
-    if conversion_fault(preview.id, "after_commit_before_response") {
-        return Err(ApiError::internal());
-    }
-    load_job(&state.db, job_id).await
+    Ok(native_record)
 }
 
 /// The caller of a commit or retry: it must still read the source, and be the preview's actor or

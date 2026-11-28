@@ -423,32 +423,39 @@ async fn run_and_record_hook(
     let plugin = Arc::clone(plugin);
     // The write's own reservation, if it made one; it stays held until this run is over.
     let reserved = reserved_for(plugin.id);
+    let audits = crate::forms::deferred_audits::current();
     tokio::spawn(async move {
-        let permit = if reserved.is_some() {
-            None
-        } else {
-            let Some(permit) = hook_slot(plugin.id, hook_kind, limits::HOOK_WAIT).await? else {
-                tracing::warn!(plugin_id = %plugin.id, "event handler skipped: the plugin is busy");
-                return Ok(Err(PluginRuntimeError {
-                    kind: PluginFailureKind::Failed,
-                    message: "plugin busy".to_string(),
-                    duration_ms: 0,
-                    fuel_consumed: None,
-                }));
+        let run = async move {
+            let permit = if reserved.is_some() {
+                None
+            } else {
+                let Some(permit) = hook_slot(plugin.id, hook_kind, limits::HOOK_WAIT).await? else {
+                    tracing::warn!(plugin_id = %plugin.id, "event handler skipped: the plugin is busy");
+                    return Ok(Err(PluginRuntimeError {
+                        kind: PluginFailureKind::Failed,
+                        message: "plugin busy".to_string(),
+                        duration_ms: 0,
+                        fuel_consumed: None,
+                    }));
+                };
+                Some(permit)
             };
-            Some(permit)
+            let _slot = (&reserved, &permit);
+            match invoke_wasm_plugin(wasm_bytes, input.clone(), limits::clamp(&runtime)).await {
+                Ok(output) => {
+                    let refused = rejection(&output.output);
+                    insert_hook_invocation(&state, &plugin, hook_kind, input, output.clone(), refused.clone()).await?;
+                    Ok(Ok((output, refused)))
+                }
+                Err(error) => {
+                    insert_failed_hook_invocation(&state, &plugin, hook_kind, input, &error).await?;
+                    Ok(Err(error))
+                }
+            }
         };
-        let _slot = (&reserved, &permit);
-        match invoke_wasm_plugin(wasm_bytes, input.clone(), limits::clamp(&runtime)).await {
-            Ok(output) => {
-                let refused = rejection(&output.output);
-                insert_hook_invocation(&state, &plugin, hook_kind, input, output.clone(), refused.clone()).await?;
-                Ok(Ok((output, refused)))
-            }
-            Err(error) => {
-                insert_failed_hook_invocation(&state, &plugin, hook_kind, input, &error).await?;
-                Ok(Err(error))
-            }
+        match audits {
+            Some(audits) => audits.scope(run).await,
+            None => run.await,
         }
     })
     .await
@@ -723,8 +730,7 @@ async fn insert_invocation(
     invocation: InvocationInsert<'_>,
 ) -> Result<(), ApiError> {
     let invocation_id = Uuid::new_v4();
-    let tx = state.db.begin().await?;
-    tx.execute(Statement::from_sql_and_values(
+    let statement = Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"INSERT INTO plugin_invocations (
                     id, workspace_id, project_id, plugin_id, plugin_key, hook_kind, status,
@@ -745,44 +751,49 @@ async fn insert_invocation(
             invocation.duration_ms.into(),
             invocation.fuel_consumed.into(),
         ],
-    ))
-    .await?;
-    insert_business_event(
-        &tx,
-        BusinessEventInput {
-            workspace_id: plugin.workspace_id,
-            project_id: Some(plugin.project_id),
-            event_type: "plugin.invoked".to_string(),
-            aggregate_type: "plugin".to_string(),
-            aggregate_id: plugin.id.to_string(),
-            actor_id: None,
-            source: json!({
-                "type": "system",
-                "origin": "wasm_hook",
-                "hook_kind": invocation.hook_kind
-            }),
-            payload: json!({
-                "plugin_id": plugin.id,
-                "plugin_key": plugin.key,
-                "invocation_id": invocation_id,
-                "hook_kind": invocation.hook_kind,
-                "status": invocation.status.as_str(),
-                "duration_ms": invocation.duration_ms,
-                "fuel_consumed": invocation.fuel_consumed
-            }),
-            metadata: json!({
-                "plugin_id": plugin.id,
-                "plugin_key": plugin.key,
-                "invocation_id": invocation_id,
-                "hook_kind": invocation.hook_kind,
-                "automatic_hook": true
-            }),
-            correlation_id: None,
-            causation_id: None,
-            idempotency_key: None,
-        },
-    )
-    .await?;
+    );
+    let event = BusinessEventInput {
+        workspace_id: plugin.workspace_id,
+        project_id: Some(plugin.project_id),
+        event_type: "plugin.invoked".to_string(),
+        aggregate_type: "plugin".to_string(),
+        aggregate_id: plugin.id.to_string(),
+        actor_id: None,
+        source: json!({
+            "type": "system",
+            "origin": "wasm_hook",
+            "hook_kind": invocation.hook_kind
+        }),
+        payload: json!({
+            "plugin_id": plugin.id,
+            "plugin_key": plugin.key,
+            "invocation_id": invocation_id,
+            "hook_kind": invocation.hook_kind,
+            "status": invocation.status.as_str(),
+            "duration_ms": invocation.duration_ms,
+            "fuel_consumed": invocation.fuel_consumed
+        }),
+        metadata: json!({
+            "plugin_id": plugin.id,
+            "plugin_key": plugin.key,
+            "invocation_id": invocation_id,
+            "hook_kind": invocation.hook_kind,
+            "automatic_hook": true
+        }),
+        correlation_id: None,
+        causation_id: None,
+        idempotency_key: None,
+    };
+    if let Some(audits) = crate::forms::deferred_audits::current() {
+        audits.push(crate::forms::deferred_audits::Audit {
+            statement,
+            event: Some(event),
+        });
+        return Ok(());
+    }
+    let tx = state.db.begin().await?;
+    tx.execute(statement).await?;
+    insert_business_event(&tx, event).await?;
     tx.commit().await?;
     Ok(())
 }

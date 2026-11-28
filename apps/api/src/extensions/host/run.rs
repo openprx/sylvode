@@ -220,10 +220,14 @@ async fn invoke_source(
     emit(&record);
     if session.is_none() {
         if world == World::FieldRule {
-            // A rule runs while its writer's transaction is open: the row is written by a task of its
-            // own, so the write never waits for a second connection.
-            let (state, record) = (state.clone(), record.clone());
-            tokio::spawn(async move { store(&state, &record).await });
+            if let Some(audits) = crate::forms::deferred_audits::current() {
+                if let Some(statement) = super::log::statement(&record) {
+                    audits.push(crate::forms::deferred_audits::Audit { statement, event: None });
+                }
+            } else {
+                let (state, record) = (state.clone(), record.clone());
+                tokio::spawn(async move { store(&state, &record).await });
+            }
         } else {
             store(state, &record).await;
             store_calls(state, &record, &telemetry.calls).await;
