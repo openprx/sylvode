@@ -514,6 +514,7 @@
 	maxWidthClass="max-w-2xl"
 >
 	<form
+		novalidate
 		onsubmit={(event) => {
 			event.preventDefault();
 			saveWebhook();
