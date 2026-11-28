@@ -1037,7 +1037,7 @@ async fn bot_and_delegated_tokens_are_refused_on_every_management_endpoint() {
     // The same people who would be allowed with a session own the grant behind the delegated token.
     let grant = h.grant(h.ws_admin.id, ws, "all").await;
     let (_, delegated) = seed_access_token(h.db(), grant, "api", &["projects:read", "work_items:write"]).await;
-    let bot = format!("opr_{}", "a".repeat(40));
+    let bot = format!("svb_{}", "a".repeat(40));
     let allow_off = json!({"allow_connected_apps": false});
     let disable = json!({"status": "disabled"});
     let endpoints: Vec<(Method, String, Option<&Value>)> = vec![

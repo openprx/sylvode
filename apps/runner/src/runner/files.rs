@@ -306,7 +306,7 @@ impl StateDir {
         if !valid_bot_id(bot.bot_id) {
             return Err("the bot id is not a UUID".to_string());
         }
-        if !bot.token.starts_with("opr_") || bot.token.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        if !bot.token.starts_with("svb_") || bot.token.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err("the bot token has an unexpected shape".to_string());
         }
         if !uuid::Uuid::parse_str(bot.workspace_id).is_ok_and(|id| !id.is_nil()) {

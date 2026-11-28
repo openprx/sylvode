@@ -4,7 +4,7 @@ use axum::{Json, extract::State, response::IntoResponse};
 use clap::Parser;
 use platform::{
     app::{AppState, connect_db},
-    config::{AppConfig, OpenPrConfig},
+    config::{AppConfig, SylvodeConfig},
     logging,
 };
 
@@ -66,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
         write_build_info()?;
         return Ok(());
     }
-    let config = OpenPrConfig::load(args.config.as_deref())?;
+    let config = SylvodeConfig::load(args.config.as_deref())?;
     // Installed before the logger so that a configuration this process cannot publish aborts
     // startup rather than leaving half the service reading the fallback settings.
     api::config::install(&config).map_err(|err| anyhow::anyhow!("{err}"))?;
@@ -169,7 +169,7 @@ fn embedded_build_info() -> BuildInfo {
     let dirty = env!("SYLVODE_EMBEDDED_GIT_DIRTY");
     let committer_date = env!("SYLVODE_EMBEDDED_GIT_COMMITTER_DATE");
     BuildInfo {
-        schema_version: "openpr.build-info.v1",
+        schema_version: "sylvode.build-info.v1",
         git_commit: (commit != "unknown").then_some(commit),
         git_dirty: embedded_git_dirty(dirty),
         git_committer_date: (committer_date != "unknown").then_some(committer_date),

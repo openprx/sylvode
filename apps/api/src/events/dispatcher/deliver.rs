@@ -366,7 +366,7 @@ pub(super) fn envelope_json(
             });
     let metadata = crate::flow::event_policy::redact_flow_event_metadata_for_delivery(&event.metadata);
     let mut envelope = json!({
-        "version": "openpr.event.v1",
+        "version": "sylvode.event.v1",
         "event_id": event_id_override.unwrap_or(event.id),
         "event_type": event.event_type,
         "workspace_id": event.workspace_id,
@@ -382,7 +382,7 @@ pub(super) fn envelope_json(
     });
     if let Some(scope) = event.source_flow_scope_id {
         if let Value::Object(fields) = &mut envelope {
-            fields.insert("version".into(), json!("openpr.event.v2"));
+            fields.insert("version".into(), json!("sylvode.event.v2"));
             fields.insert("source_scope".into(), json!({"kind":"flow","id":scope}));
         }
         if let Some(object) = envelope.as_object_mut() {
@@ -397,7 +397,7 @@ pub(super) struct SourceEventIdRow {
     pub(super) source_event_id: Uuid,
 }
 
-/// Builds `{delivery:{...}, event:{...openpr.event.v1}}` per `events-v1.md`.
+/// Builds `{delivery:{...}, event:{...sylvode.event.v1}}` per `events-v1.md`.
 ///
 /// "Coalesced" is judged by `event_delivery_sources` row count for this `delivery_id` being > 1
 /// (the contract's exact rule — not `document_id IS NOT NULL`, which a `requeue_failed` revival can

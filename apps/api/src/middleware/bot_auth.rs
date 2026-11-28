@@ -4,7 +4,7 @@
 /// Bot Token authentication middleware.
 ///
 /// Supports two authentication modes:
-///   1. Bot Token (`opr_*`) — looks up `workspace_bots` table via SHA-256 hash.
+///   1. Bot Token (`svb_*`) — looks up `workspace_bots` table via SHA-256 hash.
 ///   2. JWT Bearer / cookie — falls back to the existing JWT path.
 ///
 /// On success the middleware injects:
@@ -536,7 +536,7 @@ fn required_bot_permission(method: &axum::http::Method, matched_path: Option<&st
     }
 }
 
-/// Middleware: authenticate as bot (opr_ token) or fall through to JWT.
+/// Middleware: authenticate as bot (svb_ token) or fall through to JWT.
 ///
 /// Injects `JwtClaims` for both paths to keep existing handlers compatible.
 /// For bot tokens, also injects `BotAuthContext`.
@@ -561,7 +561,7 @@ pub async fn bot_or_user_auth_middleware(
         .or_else(|| extract_cookie_token(req.headers(), "access_token"))
         .ok_or_else(|| ApiError::Unauthorized("missing access token".to_string()))?;
 
-    if token.starts_with("opr_") {
+    if token.starts_with(platform::BOT_TOKEN_PREFIX) {
         // ── Bot Token path ──
         let token_hash = sha256_hex(&token);
 
@@ -1312,7 +1312,7 @@ mod database_tests {
         db.execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, transport_surface) \
-             VALUES ($1, $2, $3, $4, 'opr_test', $5)",
+             VALUES ($1, $2, $3, $4, 'svb_test', $5)",
             vec![
                 bot_id.into(),
                 workspace_id.into(),

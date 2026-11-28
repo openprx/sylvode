@@ -130,7 +130,7 @@ impl From<Model> for WebhookResponse {
 //
 // Issue, comment, label, sprint, milestone, AI, governance, project and member events are sent by
 // `webhook_trigger`. The form record events and the Flow events are delivered by the event
-// dispatcher (`events::dispatcher`), which retries and carries the `openpr.event.v1` envelope.
+// dispatcher (`events::dispatcher`), which retries and carries the `sylvode.event.v1` envelope.
 pub const WEBHOOK_EVENTS: &[&str] = &[
     // Work items
     "issue.created",

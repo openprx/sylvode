@@ -1,4 +1,4 @@
-use crate::client::{OpenPrClient, encode_query_component};
+use crate::client::{SylvodeClient, encode_query_component};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ pub fn list_bot_operation_logs_tool() -> ToolDefinition {
     }
 }
 
-pub async fn list_bot_operation_logs(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_bot_operation_logs(client: &SylvodeClient, args: Value) -> CallToolResult {
     let mut query = Vec::new();
     for key in ["bot_id", "tool_name", "outcome", "cursor"] {
         if let Some(raw) = args.get(key) {

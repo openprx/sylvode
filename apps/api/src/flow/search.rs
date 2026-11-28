@@ -30,7 +30,7 @@ use super::query;
 
 const SEARCH_SCAN_BATCH_SIZE: u64 = 100;
 const CURSOR_VERSION: u8 = 1;
-const CURSOR_AAD: &[u8] = b"openpr.flow.search.cursor.v1";
+const CURSOR_AAD: &[u8] = b"sylvode.flow.search.cursor.v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchScope {

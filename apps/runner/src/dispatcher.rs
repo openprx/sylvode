@@ -993,7 +993,7 @@ message_template = "{event} {project_id} {form_key} {record_id}"
         let payload = json!({
             "payload": {
                 "envelope": {
-                    "version": "openpr.event.v1",
+                    "version": "sylvode.event.v1",
                     "event_type": "print_job.created",
                     "project_id": "project-1",
                     "metadata": {

@@ -1,4 +1,4 @@
-//! Builds the `OpenPrClient` `sylvode` speaks every command through.
+//! Builds the `SylvodeClient` `sylvode` speaks every command through.
 //!
 //! Reuses the same configuration file and `[mcp]` section `mcp-server`'s existing CLI
 //! subcommands use (`cli-surface-v1.md`: "CLI 先复用现有 apps/mcp-server client/auth/config；
@@ -7,8 +7,8 @@
 //! configured `mcp.bot_token` and always needs one.
 
 use super::error::CliError;
-use crate::client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_CLI};
-use platform::config::{OpenPrConfig, Secret};
+use crate::client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_CLI};
+use platform::config::{Secret, SylvodeConfig};
 use std::path::PathBuf;
 
 /// The global flags every `sylvode` subcommand accepts, resolved from `clap` before dispatch.
@@ -22,8 +22,8 @@ pub struct GlobalArgs {
 ///
 /// Every failure here is local — no request has been sent — so it is always
 /// [`CliError::usage`] (`error-mapping-v1.md`: "2 | 本地参数/JSON/文件错误，未发请求").
-pub fn build_client(global: &GlobalArgs) -> Result<OpenPrClient, CliError> {
-    let config = OpenPrConfig::load(global.config.as_deref())
+pub fn build_client(global: &GlobalArgs) -> Result<SylvodeClient, CliError> {
+    let config = SylvodeConfig::load(global.config.as_deref())
         .map_err(|err| CliError::usage(format!("configuration error: {err}")))?;
     let mcp = config
         .mcp_runtime()
@@ -43,7 +43,7 @@ pub fn build_client(global: &GlobalArgs) -> Result<OpenPrClient, CliError> {
         })?,
     };
 
-    OpenPrClient::new(ClientConfig {
+    SylvodeClient::new(ClientConfig {
         base_url: api_url,
         credential: Some(bot_token),
         workspace_id: mcp.workspace_id.map(|id| id.to_string()),
@@ -78,8 +78,11 @@ fn checked_bot_token(value: &str) -> Result<Secret, CliError> {
     if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains("replace_with") {
         return Err(CliError::usage("--bot-token must be a concrete bot token"));
     }
-    if !trimmed.starts_with("opr_") {
-        return Err(CliError::usage("--bot-token must use the opr_ token prefix"));
+    if !trimmed.starts_with(platform::BOT_TOKEN_PREFIX) {
+        return Err(CliError::usage(format!(
+            "--bot-token must use the {} token prefix",
+            platform::BOT_TOKEN_PREFIX
+        )));
     }
     Ok(Secret::new(trimmed))
 }

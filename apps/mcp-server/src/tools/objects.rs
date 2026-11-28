@@ -16,7 +16,7 @@
 //! policy to evaluate — `mcp-surface-v1.md` describes this as `project_id=None` falling back
 //! to `WorkspaceWide`.
 
-use crate::client::{OpenPrClient, encode_query_component, rejected_request_error};
+use crate::client::{SylvodeClient, encode_query_component, rejected_request_error};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use reqwest::RequestBuilder;
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,7 @@ const UNAUTHENTICATED_MESSAGE: &str = "the Sylvode API rejected the credential t
 /// helpers intentionally collapse. Kept local to this allowed file so unrelated MCP tools retain
 /// their established plain-error behavior.
 async fn send_structured(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     request: RequestBuilder,
     path: &str,
 ) -> Result<Value, StructuredApiError> {
@@ -101,7 +101,7 @@ async fn send_structured(
 /// The Flow scope of a workspace: the workspace routes of the Flow surface hang off the scope bound to
 /// it, which the API resolves for the caller's own workspace only.
 pub(crate) async fn workspace_scope_id(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     workspace_id: &str,
 ) -> Result<String, StructuredApiError> {
     let path = format!("/api/v2/flow/workspaces/{}/scope", encode_query_component(workspace_id));
@@ -114,19 +114,19 @@ pub(crate) async fn workspace_scope_id(
 }
 
 /// [`workspace_scope_id`] for a tool: a failure is the tool's answer.
-async fn scope_of(client: &OpenPrClient, workspace_id: &str) -> Result<String, CallToolResult> {
+async fn scope_of(client: &SylvodeClient, workspace_id: &str) -> Result<String, CallToolResult> {
     workspace_scope_id(client, workspace_id)
         .await
         .map_err(|error| respond_data(Err(error)))
 }
 
-pub(crate) async fn get_structured(client: &OpenPrClient, path: &str) -> Result<Value, StructuredApiError> {
+pub(crate) async fn get_structured(client: &SylvodeClient, path: &str) -> Result<Value, StructuredApiError> {
     let url = format!("{}{path}", client.base_url);
     send_structured(client, client.client.get(&url), path).await
 }
 
 pub(crate) async fn post_structured(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     path: &str,
     body: &Value,
 ) -> Result<Value, StructuredApiError> {
@@ -135,7 +135,7 @@ pub(crate) async fn post_structured(
 }
 
 pub(crate) async fn request_structured(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     path: &str,
     method: reqwest::Method,
     body: Option<&Value>,
@@ -152,7 +152,7 @@ pub(crate) async fn request_structured(
 }
 
 async fn post_package_bytes_structured(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     path: &str,
     bytes: Vec<u8>,
     idempotency_key: &str,
@@ -174,13 +174,13 @@ async fn post_package_bytes_structured(
     .await
 }
 
-async fn put_structured(client: &OpenPrClient, path: &str, body: &Value) -> Result<Value, StructuredApiError> {
+async fn put_structured(client: &SylvodeClient, path: &str, body: &Value) -> Result<Value, StructuredApiError> {
     let url = format!("{}{path}", client.base_url);
     send_structured(client, client.client.put(&url).json(body), path).await
 }
 
 async fn delete_structured_with_key(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     path: &str,
     idempotency_key: &str,
 ) -> Result<Value, StructuredApiError> {
@@ -570,7 +570,7 @@ struct ConvertRetryInput {
     idempotency_key: String,
 }
 
-pub async fn reference_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn reference_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ReferenceInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -593,7 +593,7 @@ pub async fn reference_flow_object(client: &OpenPrClient, args: Value) -> CallTo
     )
 }
 
-pub async fn unreference_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn unreference_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UnreferenceInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -609,7 +609,7 @@ pub async fn unreference_flow_object(client: &OpenPrClient, args: Value) -> Call
     respond_data(delete_structured_with_key(client, &path, &input.idempotency_key).await)
 }
 
-pub async fn convert_preview(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn convert_preview(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ConvertPreviewInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -627,7 +627,7 @@ pub async fn convert_preview(client: &OpenPrClient, args: Value) -> CallToolResu
     )
 }
 
-pub async fn convert_commit(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn convert_commit(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ConvertCommitInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -648,7 +648,7 @@ pub async fn convert_commit(client: &OpenPrClient, args: Value) -> CallToolResul
     )
 }
 
-pub async fn convert_status(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn convert_status(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ConvertStatusInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -662,7 +662,7 @@ pub async fn convert_status(client: &OpenPrClient, args: Value) -> CallToolResul
     )
 }
 
-pub async fn convert_retry(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn convert_retry(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ConvertRetryInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -704,7 +704,7 @@ fn without_fields(args: &Value, fields: &[&str]) -> Value {
     body
 }
 
-pub async fn export_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn export_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let object_id = match required_string(&args, "object_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -720,7 +720,7 @@ pub async fn export_flow_object(client: &OpenPrClient, args: Value) -> CallToolR
     )
 }
 
-pub async fn export_flow_workspace(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn export_flow_workspace(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -742,7 +742,7 @@ pub async fn export_flow_workspace(client: &OpenPrClient, args: Value) -> CallTo
     )
 }
 
-pub async fn import_flow_artifact(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn import_flow_artifact(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -800,7 +800,7 @@ pub async fn import_flow_artifact(client: &OpenPrClient, args: Value) -> CallToo
     respond_data(post_structured(client, &path, &body).await)
 }
 
-pub async fn import_flow_preview(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn import_flow_preview(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -820,7 +820,7 @@ pub async fn import_flow_preview(client: &OpenPrClient, args: Value) -> CallTool
     )
 }
 
-pub async fn import_flow_commit(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn import_flow_commit(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -848,7 +848,7 @@ pub async fn import_flow_commit(client: &OpenPrClient, args: Value) -> CallToolR
     )
 }
 
-pub async fn import_flow_status(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn import_flow_status(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -874,7 +874,7 @@ pub async fn import_flow_status(client: &OpenPrClient, args: Value) -> CallToolR
     )
 }
 
-pub async fn flow_collab_status(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn flow_collab_status(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -903,7 +903,7 @@ pub async fn flow_collab_status(client: &OpenPrClient, args: Value) -> CallToolR
     })
 }
 
-pub async fn flow_integrity(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn flow_integrity(client: &SylvodeClient, args: Value) -> CallToolResult {
     match (
         args.get("workspace_id").and_then(Value::as_str),
         args.get("object_id").and_then(Value::as_str),
@@ -943,7 +943,7 @@ pub async fn flow_integrity(client: &OpenPrClient, args: Value) -> CallToolResul
     }
 }
 
-pub async fn compact_flow_document(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn compact_flow_document(client: &SylvodeClient, args: Value) -> CallToolResult {
     let object_id = match required_string(&args, "object_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -976,7 +976,7 @@ pub async fn compact_flow_document(client: &OpenPrClient, args: Value) -> CallTo
     )
 }
 
-pub async fn replay_flow_deliveries(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn replay_flow_deliveries(client: &SylvodeClient, args: Value) -> CallToolResult {
     let workspace_id = match required_string(&args, "workspace_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -995,7 +995,7 @@ pub async fn replay_flow_deliveries(client: &OpenPrClient, args: Value) -> CallT
     )
 }
 
-pub async fn rebuild_flow_projection(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn rebuild_flow_projection(client: &SylvodeClient, args: Value) -> CallToolResult {
     let object_id = match required_string(&args, "object_id") {
         Ok(value) => value,
         Err(result) => return result,
@@ -1014,7 +1014,7 @@ pub async fn rebuild_flow_projection(client: &OpenPrClient, args: Value) -> Call
     )
 }
 
-pub async fn repair_quarantine(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn repair_quarantine(client: &SylvodeClient, args: Value) -> CallToolResult {
     let scope = match (
         args.get("workspace_id").and_then(Value::as_str),
         args.get("object_id").and_then(Value::as_str),
@@ -1083,7 +1083,7 @@ struct GetFlowObjectInput {
     render: Option<String>,
 }
 
-pub async fn get_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: GetFlowObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1147,10 +1147,10 @@ struct QueryFlowObjectsInput {
     limit: Option<u64>,
 }
 
-pub async fn query_flow_objects(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn query_flow_objects(client: &SylvodeClient, args: Value) -> CallToolResult {
     // Keep the public legacy String-returning helper live for downstream callers even though this
     // Flow tool must use the structured path below to preserve business-error details.
-    retain_client_method(OpenPrClient::list_flow_objects);
+    retain_client_method(SylvodeClient::list_flow_objects);
     let input: QueryFlowObjectsInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1220,10 +1220,10 @@ struct GetFlowObjectHistoryInput {
     limit: Option<u64>,
 }
 
-pub async fn get_flow_object_history(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_flow_object_history(client: &SylvodeClient, args: Value) -> CallToolResult {
     // See `query_flow_objects`: this symbol remains part of the client API, while the tool itself
     // needs the structured envelope path.
-    retain_client_method(OpenPrClient::get_flow_object_history);
+    retain_client_method(SylvodeClient::get_flow_object_history);
     let input: GetFlowObjectHistoryInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1315,7 +1315,7 @@ struct CreateFlowObjectInput {
     message: Option<String>,
 }
 
-pub async fn create_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateFlowObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1414,7 +1414,7 @@ struct PatchFlowObjectInput {
     message: Option<String>,
 }
 
-pub async fn patch_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn patch_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: PatchFlowObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1477,7 +1477,7 @@ struct MoveFlowObjectInput {
     message: Option<String>,
 }
 
-pub async fn move_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn move_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: MoveFlowObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1542,7 +1542,7 @@ struct LinkFlowObjectsInput {
     message: Option<String>,
 }
 
-pub async fn link_flow_objects(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn link_flow_objects(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: LinkFlowObjectsInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1591,7 +1591,7 @@ struct UnlinkFlowObjectsInput {
     message: Option<String>,
 }
 
-pub async fn unlink_flow_objects(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn unlink_flow_objects(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UnlinkFlowObjectsInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1640,7 +1640,7 @@ struct DiffFlowObjectInput {
     render: Option<String>,
 }
 
-pub async fn diff_flow_object(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn diff_flow_object(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: DiffFlowObjectInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1688,7 +1688,7 @@ struct ObjectIdInput {
     object_id: String,
 }
 
-pub async fn get_flow_object_grants(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_flow_object_grants(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ObjectIdInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1772,7 +1772,7 @@ struct SetFlowObjectGrantsInput {
     message: Option<String>,
 }
 
-pub async fn set_flow_object_grants(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn set_flow_object_grants(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: SetFlowObjectGrantsInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1838,7 +1838,7 @@ struct SetFlowObjectInheritanceInput {
     message: Option<String>,
 }
 
-pub async fn set_flow_object_inheritance(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn set_flow_object_inheritance(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: SetFlowObjectInheritanceInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1903,7 +1903,7 @@ struct ListFlowObjectRelationsInput {
     limit: Option<u64>,
 }
 
-pub async fn list_flow_object_relations(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn list_flow_object_relations(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ListFlowObjectRelationsInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -1973,7 +1973,7 @@ struct SearchFlowObjectsInput {
     limit: Option<u64>,
 }
 
-pub async fn search_flow_objects(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn search_flow_objects(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: SearchFlowObjectsInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -2050,7 +2050,7 @@ struct GetFlowProjectionLagInput {
     limit: Option<u64>,
 }
 
-pub async fn get_flow_projection_lag(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_flow_projection_lag(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: GetFlowProjectionLagInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -2114,7 +2114,7 @@ struct DescribeCollectionInput {
     at_seq: Option<i64>,
 }
 
-pub async fn describe_collection(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn describe_collection(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: DescribeCollectionInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -2176,7 +2176,7 @@ struct QueryCollectionInput {
     limit: Option<u64>,
 }
 
-pub async fn query_collection(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn query_collection(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: QueryCollectionInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -2225,7 +2225,7 @@ struct CreateCollectionRecordInput {
     message: Option<String>,
 }
 
-pub async fn create_collection_record(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_collection_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateCollectionRecordInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,

@@ -1271,7 +1271,7 @@ fn limit_response(status: StatusCode, message: &'static str) -> Response {
 fn presented_bot_token(headers: &HeaderMap) -> Option<String> {
     extract_bearer_token(headers)
         .or_else(|| extract_cookie_token(headers, "access_token"))
-        .filter(|token| token.starts_with("opr_"))
+        .filter(|token| token.starts_with(platform::BOT_TOKEN_PREFIX))
 }
 
 /// `GET /api/v1/bot/change-hints`: the hint stream of the calling bot.

@@ -4,7 +4,7 @@
 //! counted against two caps: streams per caller key (a SHA-256 of the bearer token, never the
 //! token) and streams per process.
 //!
-//! What a stream carries depends on who opened it. A bot token (`opr_`) that asks for
+//! What a stream carries depends on who opened it. A bot token (`svb_`) that asks for
 //! `toolsListChanged` gets a stream on the hub of its credential ([`hub`]): the API has accepted
 //! the credential by opening its change-hint stream, every hint is fanned out to the streams of
 //! that credential, and the API's revocation ends them. A stream with nothing to deliver ends at
@@ -18,7 +18,7 @@ mod hub;
 mod limiter;
 mod uris;
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::era::META_SUBSCRIPTION_ID;
 use crate::protocol::{JsonRpcError, JsonRpcRequest};
 use crate::server::McpServer;
@@ -112,7 +112,7 @@ pub enum ListenAuth {
     /// `server` is built on the same client and decides the subscriptions the token asks for.
     Token {
         key: CallerKey,
-        client: OpenPrClient,
+        client: SylvodeClient,
         server: Arc<McpServer>,
     },
     /// A delegated caller: counted under its key, never given a hub.
@@ -631,10 +631,10 @@ mod tests {
     use platform::config::Secret;
 
     /// A client that never reaches an API: a stream that needs one fails as unavailable.
-    fn dead_client() -> OpenPrClient {
-        OpenPrClient::new(ClientConfig {
+    fn dead_client() -> SylvodeClient {
+        SylvodeClient::new(ClientConfig {
             base_url: "http://127.0.0.1:1".to_string(),
-            credential: Some(Secret::new("opr_unit")),
+            credential: Some(Secret::new("svb_unit")),
             workspace_id: None,
             transport_label: TRANSPORT_LABEL_HTTP,
         })
@@ -762,7 +762,7 @@ mod tests {
     async fn a_token_that_asks_for_tools_and_cannot_reach_the_api_is_unavailable_and_holds_nothing() {
         let registry = registry(10, 10);
         let params = json!({"notifications": {"toolsListChanged": true}});
-        let opened = registry.open(token("opr_a"), &json!(1), Some(&params)).await;
+        let opened = registry.open(token("svb_a"), &json!(1), Some(&params)).await;
         assert!(matches!(opened, Err(OpenError::Unavailable)));
         assert_eq!(registry.open_streams(), 0);
         assert_eq!(registry.hub_count(), 0);
@@ -771,7 +771,7 @@ mod tests {
     #[tokio::test]
     async fn a_token_that_asks_for_nothing_never_asks_the_api() {
         let registry = registry(10, 10);
-        let Ok(mut handle) = registry.open(token("opr_a"), &json!(1), None).await else {
+        let Ok(mut handle) = registry.open(token("svb_a"), &json!(1), None).await else {
             panic!("must open");
         };
         let _ack = handle.next_message().await;
@@ -822,10 +822,10 @@ mod tests {
 
     #[test]
     fn the_key_is_a_digest_not_the_token() {
-        let key = caller_key("opr_secret_token");
-        assert_ne!(&key[..], b"opr_secret_token");
-        assert_eq!(key, caller_key("opr_secret_token"));
-        assert_ne!(key, caller_key("opr_other_token"));
+        let key = caller_key("svb_secret_token");
+        assert_ne!(&key[..], b"svb_secret_token");
+        assert_eq!(key, caller_key("svb_secret_token"));
+        assert_ne!(key, caller_key("svb_other_token"));
     }
 
     #[test]

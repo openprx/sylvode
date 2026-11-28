@@ -4,7 +4,7 @@
 //! `hello` and then hands out the events one at a time. It carries ids and event names only; the
 //! listen hub decides what a hint means. Nothing here logs a token, an id or a payload.
 
-use super::OpenPrClient;
+use super::SylvodeClient;
 use reqwest::{Client, StatusCode, header};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -120,7 +120,7 @@ const fn classify_code(code: i64) -> HintOpenError {
     }
 }
 
-impl OpenPrClient {
+impl SylvodeClient {
     /// Opens the change-hint stream of this client's credential and waits for `hello`.
     ///
     /// The API answers `200` with the usual envelope for errors that occur before the stream

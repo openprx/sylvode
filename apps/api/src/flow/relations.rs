@@ -59,7 +59,7 @@ use super::move_object::GovernanceCommandType;
 use super::repository;
 
 const CURSOR_VERSION: u8 = 1;
-const CURSOR_AAD: &[u8] = b"openpr.flow.relations.cursor.v1";
+const CURSOR_AAD: &[u8] = b"sylvode.flow.relations.cursor.v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

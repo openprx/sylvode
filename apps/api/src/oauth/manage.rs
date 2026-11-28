@@ -228,7 +228,7 @@ const fn is_state_changing(method: &Method) -> bool {
 }
 
 fn is_not_a_session_token(token: &str) -> bool {
-    token.starts_with("opr_") || token.starts_with("sva_")
+    token.starts_with(platform::BOT_TOKEN_PREFIX) || token.starts_with("sva_")
 }
 
 impl FromRequestParts<AppState> for Session {

@@ -1,5 +1,5 @@
 use crate::client::{
-    ApiErrorClass, ListRecordsQuery, ListWorkItemsQuery, OpenPrClient, classify_api_error, is_backend_failure,
+    ApiErrorClass, ListRecordsQuery, ListWorkItemsQuery, SylvodeClient, classify_api_error, is_backend_failure,
 };
 use crate::era::{self, CachePolicy, CacheScope, Era};
 use crate::guides;
@@ -604,7 +604,7 @@ impl ToolSurface {
 }
 
 pub struct McpServer {
-    client: OpenPrClient,
+    client: SylvodeClient,
     /// Maps `form:<id>` / `record:<id>` / `work_item:<id>` / ... to the owning project.
     /// Only ownership is cached, never a policy: a record cannot move between projects,
     /// but an agent policy can be edited at any time and is therefore re-read on every
@@ -644,7 +644,7 @@ pub struct McpServer {
 impl McpServer {
     /// A server for one plain caller. The mode is a required argument so that no construction
     /// site can end up with a listing nobody chose.
-    pub fn new(client: OpenPrClient, tool_mode: McpToolMode) -> Self {
+    pub fn new(client: SylvodeClient, tool_mode: McpToolMode) -> Self {
         Self {
             client,
             project_id_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -657,7 +657,7 @@ impl McpServer {
     }
 
     /// A server for one plain caller on a transport that decided its [`ToolSurface`].
-    pub fn for_surface(client: OpenPrClient, surface: ToolSurface) -> Self {
+    pub fn for_surface(client: SylvodeClient, surface: ToolSurface) -> Self {
         Self::new(client, surface.mode)
             .with_write_call_allowed(surface.allow_write_call)
             .with_listen(surface.listen)
@@ -678,8 +678,8 @@ impl McpServer {
     }
 
     /// A server for one delegated caller. `client` must already act for that caller
-    /// ([`OpenPrClient::acting_as_delegated`]); `grant` is what its token context allows.
-    pub fn new_delegated(client: OpenPrClient, grant: DelegatedGrant) -> Self {
+    /// ([`SylvodeClient::acting_as_delegated`]); `grant` is what its token context allows.
+    pub fn new_delegated(client: SylvodeClient, grant: DelegatedGrant) -> Self {
         Self {
             client,
             project_id_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -1077,7 +1077,7 @@ impl McpServer {
     /// today's data model, backed by the exact same permission bit. Rather than fabricate a
     /// second check that would silently pass on the strength of the first one's own success,
     /// this performs one genuine, separate round trip — with the caller's own forwarded
-    /// credential, via `OpenPrClient::list_workspace_bots` — against real, already-admin-gated
+    /// credential, via `SylvodeClient::list_workspace_bots` — against real, already-admin-gated
     /// REST surface before the write is ever attempted. A caller that cannot pass this
     /// genuinely does not hold admin capability in this workspace; the write's own check
     /// downstream remains the authority of record for the "route workspace admin policy" leg.

@@ -16,7 +16,7 @@ use platform::{
     app::AppState,
     config::{
         AiTasksConfig, AppConfig, AuditConfig, AuthConfig, DatabaseConfig, FlowConfig, LoggingConfig, McpConfig,
-        OpenPrConfig, OutboundConfig, Secret, ServerConfig, StorageBackend, StorageConfig,
+        OutboundConfig, Secret, ServerConfig, StorageBackend, StorageConfig, SylvodeConfig,
     },
 };
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
@@ -67,7 +67,7 @@ async fn scratch_database(admin_url: &str, name: &str) -> DatabaseConnection {
 }
 
 fn install_config(receiver_port: u16) {
-    api::config::install(&OpenPrConfig {
+    api::config::install(&SylvodeConfig {
         origin: PathBuf::from("webhook-delivery-duration"),
         server: ServerConfig::default(),
         database: DatabaseConfig::default(),

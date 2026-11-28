@@ -1,7 +1,7 @@
 //! Shared helpers of the tool tests: placeholder arguments built from a tool's schema, and an
 //! in-process Sylvode API stand-in that records every request.
 
-use crate::client::{OpenPrClient, test_api};
+use crate::client::{SylvodeClient, test_api};
 use crate::protocol::ToolDefinition;
 use axum::Router;
 use axum::body::to_bytes;
@@ -193,7 +193,7 @@ impl Api {
         })
     }
 
-    pub fn client(&self) -> Result<OpenPrClient, String> {
+    pub fn client(&self) -> Result<SylvodeClient, String> {
         test_api::client(self.url.clone())
     }
 

@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ struct ReleaseReadinessInput {
     project_id: String,
 }
 
-pub async fn get_release_readiness(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_release_readiness(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ReleaseReadinessInput = match serde_json::from_value(args) {
         Ok(value) => value,
         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),

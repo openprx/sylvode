@@ -512,10 +512,12 @@ fn has_uuid(text: &str) -> bool {
     })
 }
 
-fn has_bot_token(text: &str) -> bool {
-    text.match_indices("opr_").any(|(index, _)| {
-        text.get(index + 4..)
-            .is_some_and(|rest| rest.chars().take_while(char::is_ascii_hexdigit).count() >= 8)
+fn has_secret_token(text: &str) -> bool {
+    [platform::BOT_TOKEN_PREFIX, "sva_", "svr_"].iter().any(|prefix| {
+        text.match_indices(prefix).any(|(index, _)| {
+            text.get(index + prefix.len()..)
+                .is_some_and(|rest| rest.chars().take_while(char::is_ascii_hexdigit).count() >= 8)
+        })
     })
 }
 
@@ -529,8 +531,8 @@ fn machine_specific(text: &str) -> Vec<&'static str> {
     if has_uuid(text) {
         found.push("a UUID");
     }
-    if has_bot_token(text) {
-        found.push("an opr_ token");
+    if has_secret_token(text) {
+        found.push("a bot or OAuth token");
     }
     found
 }
@@ -911,7 +913,7 @@ mod tests {
             concat!("see /ho", "me/me"),
             "C:\\temp",
             "id 11111111-1111-4111-8111-111111111111",
-            "token opr_0123456789abcdef",
+            "token svb_0123456789abcdef",
             "http://127.0.0.1:8090",
             "localhost:8090",
         ] {
@@ -923,7 +925,7 @@ mod tests {
         }
         assert!(
             lint_with(
-                &format!("{SKILL}\nopr_short and <uuid> are fine\n"),
+                &format!("{SKILL}\nsvb_short and <uuid> are fine\n"),
                 "",
                 &catalogue(),
                 &registry

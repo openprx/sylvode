@@ -83,7 +83,7 @@ impl CliError {
         }
     }
 
-    /// Classifies a [`StructuredApiError`] (`client::OpenPrClient::get_structured`/
+    /// Classifies a [`StructuredApiError`] (`client::SylvodeClient::get_structured`/
     /// `post_structured`/`put_structured`) into a [`CliError`].
     ///
     /// `error_code` present means the failure is a real `ApiError::Typed` response

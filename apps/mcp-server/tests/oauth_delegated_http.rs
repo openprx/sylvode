@@ -17,7 +17,7 @@ use axum::{
     response::IntoResponse,
     routing::{get, post},
 };
-use mcp_server::client::{ClientConfig, OpenPrClient};
+use mcp_server::client::{ClientConfig, SylvodeClient};
 use mcp_server::era::Era;
 use mcp_server::oauth::{
     BoxFuture, Caller, ContextOutcome, HttpTokenContextSource, InboundAuth, OAuthSettings, TokenContextSource,
@@ -55,7 +55,7 @@ const FORWARD_SECRET: &str = "forward-secret-for-tests-0123456789abcdef";
 const ISSUER: &str = "https://sv.example.test";
 const RESOURCE: &str = "http://127.0.0.1:8090/mcp/rpc";
 const METADATA_URL: &str = "http://127.0.0.1:8090/.well-known/oauth-protected-resource/mcp/rpc";
-const BOT_TOKEN: &str = "opr_caller_bot_token_example";
+const BOT_TOKEN: &str = "svb_caller_bot_token_example";
 const JWT_SHAPED_TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl";
 
 /// A well formed delegated token made of one hex digit, so each test can have its own.
@@ -173,7 +173,7 @@ impl TokenContextSource for FakeSource {
 
 #[derive(Clone)]
 struct AppState {
-    client: OpenPrClient,
+    client: SylvodeClient,
     inbound: Arc<InboundAuth>,
 }
 
@@ -217,7 +217,7 @@ fn runtime(resource: &str) -> McpOAuthRuntime {
     }
 }
 
-fn router(client: OpenPrClient, inbound: Arc<InboundAuth>) -> Router {
+fn router(client: SylvodeClient, inbound: Arc<InboundAuth>) -> Router {
     let protected = Router::new()
         .route("/mcp/rpc", post(rpc))
         .route("/sse", get(sse_stub))
@@ -278,7 +278,7 @@ impl Harness {
     async fn with(inbound: InboundAuth) -> Result<Self, Box<dyn Error>> {
         log_sink();
         let (api_url, api) = spawn_api().await?;
-        let client = OpenPrClient::new(ClientConfig {
+        let client = SylvodeClient::new(ClientConfig {
             base_url: api_url,
             credential: None,
             workspace_id: Some(CONFIGURED_WORKSPACE.to_string()),
@@ -1325,7 +1325,7 @@ async fn the_http_token_context_source_asks_with_the_token_and_the_forwarding_cr
 // ---- Existing token kinds are unchanged ------------------------------------------------------
 
 #[tokio::test]
-async fn opr_and_user_tokens_are_forwarded_as_before_with_no_forwarding_credential() -> TestResult {
+async fn svb_and_user_tokens_are_forwarded_as_before_with_no_forwarding_credential() -> TestResult {
     let source = FakeSource::new([]);
     let server = Harness::delegated(&source).await?;
     // A bot token acts in the workspace its own bot belongs to (asked of `auth/me`, never the

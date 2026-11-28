@@ -243,7 +243,7 @@ mod tests {
     fn no_prefix_can_enter_the_bot_or_jwt_branches() {
         for kind in TokenKind::PREFIXED {
             let raw = mint(kind).expect("mint");
-            assert!(!raw.raw.expose().starts_with("opr_"));
+            assert!(!raw.raw.expose().starts_with("svb_"));
             assert!(!raw.raw.expose().contains('.'), "a JWT has dots, ours never do");
         }
     }
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(kind_of("svr_x"), Some(TokenKind::Refresh));
         assert_eq!(kind_of("svc_x"), Some(TokenKind::AuthorizationCode));
         assert_eq!(kind_of("sve_x"), None);
-        assert_eq!(kind_of("opr_x"), None);
+        assert_eq!(kind_of("svb_x"), None);
         assert_eq!(kind_of(""), None);
         assert!(!is_well_formed(TokenKind::Refresh, raw));
         assert!(!is_well_formed(TokenKind::Access, &raw[..raw.len() - 1]));

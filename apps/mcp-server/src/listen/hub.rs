@@ -20,7 +20,7 @@ use super::CallerKey;
 use super::decide::{RECHECK_BUDGET, RECHECK_PERMITS, decide, until};
 use super::limiter::{Attempt, Client, RefusalLimiter};
 use super::uris::{KeyKind, SubKey, Subscribable, Verdict, parse_subscribable};
-use crate::client::{FIRST_OPEN_TIMEOUT, HintEvent, HintOpenError, HintStream, OpenPrClient, RECONNECT_OPEN_TIMEOUT};
+use crate::client::{FIRST_OPEN_TIMEOUT, HintEvent, HintOpenError, HintStream, RECONNECT_OPEN_TIMEOUT, SylvodeClient};
 use crate::server::McpServer;
 use parking_lot::Mutex;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -505,7 +505,7 @@ impl Hubs {
     pub(super) async fn acquire(
         self: &Arc<Self>,
         key: CallerKey,
-        client: &OpenPrClient,
+        client: &SylvodeClient,
         server: &Arc<McpServer>,
         peer: Option<Client>,
         shutdown: &CancellationToken,
@@ -532,7 +532,7 @@ impl Hubs {
     async fn open_locked(
         self: &Arc<Self>,
         key: CallerKey,
-        client: &OpenPrClient,
+        client: &SylvodeClient,
         server: &Arc<McpServer>,
         peer: Option<Client>,
         shutdown: &CancellationToken,
@@ -705,7 +705,7 @@ async fn read_upstream(hub: &Arc<Hub>, stream: &mut HintStream, shutdown: &Cance
 async fn run_hub(
     hubs: Arc<Hubs>,
     hub: Arc<Hub>,
-    client: OpenPrClient,
+    client: SylvodeClient,
     mut stream: HintStream,
     shutdown: CancellationToken,
 ) {
@@ -804,9 +804,9 @@ mod tests {
     #[tokio::test]
     async fn a_failed_or_abandoned_open_leaves_no_gate_behind() {
         use crate::client::{ClientConfig, TRANSPORT_LABEL_HTTP};
-        let client = OpenPrClient::new(ClientConfig {
+        let client = SylvodeClient::new(ClientConfig {
             base_url: "http://127.0.0.1:1".to_string(),
-            credential: Some(platform::config::Secret::new("opr_unit")),
+            credential: Some(platform::config::Secret::new("svb_unit")),
             workspace_id: None,
             transport_label: TRANSPORT_LABEL_HTTP,
         })

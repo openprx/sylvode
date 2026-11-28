@@ -5826,7 +5826,7 @@ async fn attachment_package_entries(
     }
 
     let manifest = json!({
-        "bundle_format": "openpr.form.attachments.package.v1",
+        "bundle_format": "sylvode.form.attachments.package.v1",
         "form_id": form.id,
         "form_key": form.key,
         "view_id": view_id,
@@ -8092,7 +8092,7 @@ mod tests {
         let zip = build_stored_zip(&[
             ZipEntry {
                 path: "manifest.json".to_string(),
-                data: br#"{"bundle_format":"openpr.form.attachments.package.v1","attachment_count":1}"#.to_vec(),
+                data: br#"{"bundle_format":"sylvode.form.attachments.package.v1","attachment_count":1}"#.to_vec(),
             },
             ZipEntry {
                 path: "files/example.txt".to_string(),

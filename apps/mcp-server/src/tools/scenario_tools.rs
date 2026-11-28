@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -137,7 +137,7 @@ struct GovernedResultInput {
 }
 
 // PARKED(project-resources): restore with the six registrations and the resource template; see RUNNER-WORK-PACKAGES-STAGES-3-6.md P3.2
-// pub async fn code_resources_list(client: &OpenPrClient, args: Value) -> CallToolResult {
+// pub async fn code_resources_list(client: &SylvodeClient, args: Value) -> CallToolResult {
 //     let input: ProjectInput = match serde_json::from_value(args) {
 //         Ok(value) => value,
 //         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -151,7 +151,7 @@ struct GovernedResultInput {
 //     CallToolResult::success(serde_json::to_string_pretty(&filter_code_resources(resources)).unwrap_or_default())
 // }
 //
-// pub async fn code_directory_get(client: &OpenPrClient, args: Value) -> CallToolResult {
+// pub async fn code_directory_get(client: &SylvodeClient, args: Value) -> CallToolResult {
 //     let input: DirectoryInput = match serde_json::from_value(args) {
 //         Ok(value) => value,
 //         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -179,7 +179,7 @@ fn work_item_project_id(response: &Value) -> Option<&str> {
         .filter(|project_id| !project_id.is_empty())
 }
 
-pub async fn code_task_context_get(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn code_task_context_get(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CodeTaskContextInput = match serde_json::from_value(args) {
         Ok(value) => value,
         Err(err) => return CallToolResult::error(format!("Invalid input: {err}")),
@@ -228,15 +228,15 @@ pub async fn code_task_context_get(client: &OpenPrClient, args: Value) -> CallTo
     )
 }
 
-pub async fn code_change_proposal_create(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn code_change_proposal_create(client: &SylvodeClient, args: Value) -> CallToolResult {
     create_governed_result(client, args, "high_risk_mutation", "high", "code.change_proposal").await
 }
 
-pub async fn documents_extract_summary(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn documents_extract_summary(client: &SylvodeClient, args: Value) -> CallToolResult {
     create_governed_result(client, args, "read_only", "low", "documents.extract_summary").await
 }
 
-pub async fn documents_review_risk(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn documents_review_risk(client: &SylvodeClient, args: Value) -> CallToolResult {
     create_governed_result(
         client,
         args,
@@ -247,20 +247,20 @@ pub async fn documents_review_risk(client: &OpenPrClient, args: Value) -> CallTo
     .await
 }
 
-pub async fn approval_request(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn approval_request(client: &SylvodeClient, args: Value) -> CallToolResult {
     create_governed_result(client, args, "high_risk_mutation", "high", "approval.request").await
 }
 
-pub async fn inspection_report(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn inspection_report(client: &SylvodeClient, args: Value) -> CallToolResult {
     create_governed_result(client, args, "comment_result", "medium", "inspection.report").await
 }
 
-pub async fn corrective_action_propose(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn corrective_action_propose(client: &SylvodeClient, args: Value) -> CallToolResult {
     create_governed_result(client, args, "high_risk_mutation", "high", "corrective_action.propose").await
 }
 
 async fn create_governed_result(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     args: Value,
     default_action_class: &str,
     default_risk_level: &str,

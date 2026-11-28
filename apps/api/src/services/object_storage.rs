@@ -514,7 +514,7 @@ pub fn test_object_storage() -> Result<ObjectStorage, ApiError> {
             "{TEST_CONFIG_PATH_ENV} must name a configuration file whose [storage] section selects the s3 backend"
         ))
     })?;
-    let config = platform::config::OpenPrConfig::load(Some(Path::new(&path)))
+    let config = platform::config::SylvodeConfig::load(Some(Path::new(&path)))
         .map_err(|err| ApiError::BadRequest(err.to_string()))?;
     ObjectStorage::from_config(&config.storage)
 }

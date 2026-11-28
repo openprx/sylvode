@@ -395,7 +395,7 @@ pub async fn advance_revision<C: ConnectionTrait>(tx: &C, scope_id: Uuid) -> Res
     }
     Revision::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres,r"
  WITH advanced AS(UPDATE flow_scope_settings SET authz_revision=authz_revision+1,updated_at=now() WHERE scope_id=$1 RETURNING scope_id,authz_revision), logged AS(INSERT INTO flow_scope_revocations(scope_id,authz_revision) SELECT scope_id,authz_revision FROM advanced RETURNING authz_revision)
- SELECT authz_revision,pg_notify('openpr_flow_scope_authz',json_build_object('scope_id',$1,'authz_revision',authz_revision)::text) FROM logged",vec![scope_id.into()])).one(tx).await?.map(|r|r.authz_revision).ok_or_else(not_found)
+ SELECT authz_revision,pg_notify('sylvode_flow_scope_authz',json_build_object('scope_id',$1,'authz_revision',authz_revision)::text) FROM logged",vec![scope_id.into()])).one(tx).await?.map(|r|r.authz_revision).ok_or_else(not_found)
 }
 #[derive(FromQueryResult)]
 struct PersonalView {

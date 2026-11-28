@@ -1,6 +1,6 @@
 //! Layout authoring tools: check a layout (`sv.layout.v1`) and propose it as a draft.
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -80,7 +80,7 @@ struct ValidateLayoutInput {
     scope_id: Option<String>,
 }
 
-pub async fn validate_layout(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn validate_layout(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: ValidateLayoutInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -107,7 +107,7 @@ struct CreateLayoutDraftInput {
     note: Option<String>,
 }
 
-pub async fn create_layout_draft(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn create_layout_draft(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: CreateLayoutDraftInput = match parse_input(args) {
         Ok(value) => value,
         Err(err) => return err,
@@ -140,7 +140,7 @@ mod tests {
 
     type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
-    async fn recording_api() -> Result<(crate::client::OpenPrClient, Seen), Box<dyn std::error::Error>> {
+    async fn recording_api() -> Result<(crate::client::SylvodeClient, Seen), Box<dyn std::error::Error>> {
         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
         let record = |seen: Seen| {
             move |request: Request| {

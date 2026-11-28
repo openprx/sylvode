@@ -1,6 +1,6 @@
 //! Bounded Flow-only tools. Scope/home resolution is local to one authenticated call.
 use super::objects::{get_structured, request_structured, respond, respond_data};
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde_json::{Value, json};
 
@@ -121,7 +121,7 @@ pub(crate) fn uuid(args: &Value, key: &str) -> Result<Option<String>, CallToolRe
     }
     Ok(Some(parsed.to_string()))
 }
-pub(crate) async fn data(client: &OpenPrClient, path: &str) -> Result<Value, CallToolResult> {
+pub(crate) async fn data(client: &SylvodeClient, path: &str) -> Result<Value, CallToolResult> {
     let value = get_structured(client, path)
         .await
         .map_err(|error| respond(Err(error)))?;
@@ -165,8 +165,8 @@ pub struct Request {
     pub record_context_supported: bool,
 }
 
-/// No cache is stored in `OpenPrClient` or `McpServer`, including across `acting_as` identities.
-pub async fn prepare(client: &OpenPrClient, name: &str, args: &Value) -> Result<Request, CallToolResult> {
+/// No cache is stored in `SylvodeClient` or `McpServer`, including across `acting_as` identities.
+pub async fn prepare(client: &SylvodeClient, name: &str, args: &Value) -> Result<Request, CallToolResult> {
     if name == "collections.describe" && args.get("record_id").is_some() {
         return super::flow_scope_existing::prepare_record_context(client, args).await;
     }
@@ -216,7 +216,7 @@ pub(crate) fn validate_arguments(name: &str, args: &Value) -> Result<(), CallToo
     Ok(())
 }
 
-pub(crate) async fn prepare_core(client: &OpenPrClient, name: &str, args: &Value) -> Result<Request, CallToolResult> {
+pub(crate) async fn prepare_core(client: &SylvodeClient, name: &str, args: &Value) -> Result<Request, CallToolResult> {
     validate_arguments(name, args)?;
     if name == "objects.create" && args.get("after_block_id").is_some() {
         return Err(CallToolResult::error(
@@ -759,7 +759,7 @@ struct AffectedContext<'a> {
     record_target: bool,
 }
 async fn affected_project_ids(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     name: &str,
     args: &Value,
     context: AffectedContext<'_>,
@@ -895,7 +895,7 @@ async fn affected_project_ids(
     Ok(projects)
 }
 async fn outgoing_relation_target(
-    client: &OpenPrClient,
+    client: &SylvodeClient,
     base: &str,
     source: &str,
     relation: &str,
@@ -959,7 +959,7 @@ async fn outgoing_relation_target(
     ))
 }
 
-pub async fn execute(client: &OpenPrClient, request: Request) -> CallToolResult {
+pub async fn execute(client: &SylvodeClient, request: Request) -> CallToolResult {
     respond_data(
         request_structured(
             client,

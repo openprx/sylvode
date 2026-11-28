@@ -75,7 +75,7 @@ use platform::{
     app::AppState,
     config::{
         AiTasksConfig, AppConfig, AuditConfig, AuthConfig, DatabaseConfig, FlowConfig, LoggingConfig, McpConfig,
-        OpenPrConfig, OutboundConfig, Secret, ServerConfig, StorageBackend, StorageConfig,
+        OutboundConfig, Secret, ServerConfig, StorageBackend, StorageConfig, SylvodeConfig,
     },
 };
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, FromQueryResult, Statement};
@@ -375,7 +375,7 @@ async fn migrate(db: &DatabaseConnection) {
 ///
 /// Must run before anything else reads `api::config::runtime()`: that read seals the `OnceLock`.
 fn install_config(receiver_port: u16) -> Result<(), String> {
-    api::config::install(&OpenPrConfig {
+    api::config::install(&SylvodeConfig {
         origin: PathBuf::from("dispatch-budget-evidence"),
         server: ServerConfig::default(),
         database: DatabaseConfig::default(),

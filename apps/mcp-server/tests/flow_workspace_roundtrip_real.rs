@@ -30,7 +30,7 @@ use axum::{
 };
 use collab_core::{CollabEngine, LoroCollabEngine};
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_STDIO},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO},
     protocol::{CallToolResult, ToolContent},
     server::McpServer,
 };
@@ -322,8 +322,8 @@ async fn full_workspace_roundtrip_compares_every_document_graph_lineage_and_repo
         return Ok(());
     };
     let state = state_for(scratch.db.clone());
-    let source_token = "opr_v09_source_roundtrip_token";
-    let target_token = "opr_v09_target_roundtrip_token";
+    let source_token = "svb_v09_source_roundtrip_token";
+    let target_token = "svb_v09_target_roundtrip_token";
     let (source_workspace, source_owner) = seed_workspace(&state, "source", source_token).await?;
     let (target_workspace, _) = seed_workspace(&state, "target", target_token).await?;
     seed_source_graph(&state, source_workspace, source_owner).await?;
@@ -334,7 +334,7 @@ async fn full_workspace_roundtrip_compares_every_document_graph_lineage_and_repo
         let _ = axum::serve(listener, package_router(state)).await;
     });
     let source = McpServer::new(
-        OpenPrClient::new(ClientConfig {
+        SylvodeClient::new(ClientConfig {
             base_url: format!("http://{address}"),
             credential: Some(Secret::new(source_token)),
             workspace_id: Some(source_workspace.to_string()),
@@ -343,7 +343,7 @@ async fn full_workspace_roundtrip_compares_every_document_graph_lineage_and_repo
         McpToolMode::Full,
     );
     let target = McpServer::new(
-        OpenPrClient::new(ClientConfig {
+        SylvodeClient::new(ClientConfig {
             base_url: format!("http://{address}"),
             credential: Some(Secret::new(target_token)),
             workspace_id: Some(target_workspace.to_string()),

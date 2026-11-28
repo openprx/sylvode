@@ -13,7 +13,7 @@ pub mod entry;
 pub mod error;
 pub mod render;
 
-use crate::client::{OpenPrClient, encode_query_component};
+use crate::client::{SylvodeClient, encode_query_component};
 use command::{
     Cli, CollabAction, CollectionsAction, Commands, DeliveriesAction, FeaturesAction, FlowFeatureAction, GrantsAction,
     InheritanceAction, ObjectsAction, RecordsAction,
@@ -123,7 +123,7 @@ fn command_name(command: &Commands) -> String {
     }
 }
 
-async fn dispatch(client: &OpenPrClient, command: &Commands) -> Result<Value, CliError> {
+async fn dispatch(client: &SylvodeClient, command: &Commands) -> Result<Value, CliError> {
     match command {
         Commands::Flow(_) => Err(CliError::usage(
             "Flow-only calls use their explicit credential entry point",
@@ -1070,7 +1070,7 @@ fn append_limit(query: &mut Vec<String>, limit: Option<u64>) -> Result<(), CliEr
 /// envelope on success, exactly like the String-returning `get`/`put` this replaces, so `data`
 /// still has to be pulled out here.
 /// The Flow scope bound to a workspace: the workspace commands address the Flow surface through it.
-async fn workspace_scope(client: &OpenPrClient, workspace: &str) -> Result<String, CliError> {
+async fn workspace_scope(client: &SylvodeClient, workspace: &str) -> Result<String, CliError> {
     let data = api_data(
         client
             .get_structured::<Value>(&format!("/api/v2/flow/workspaces/{workspace}/scope"))

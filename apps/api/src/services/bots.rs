@@ -1,4 +1,4 @@
-//! Workspace bots: the bot user, its workspace seat and its `opr_` token.
+//! Workspace bots: the bot user, its workspace seat and its `svb_` token.
 //!
 //! Every function takes the connection or transaction to run on, so the Bots page's routes and the
 //! project bot connection service run the same code inside whichever transaction they own.
@@ -22,7 +22,7 @@ use crate::services::bot_identity::BOT_ENTITY_TYPE;
 
 /// `users.agent_type` of a bot created through this API.
 ///
-/// Such a bot acts through its `opr_` token, most often from an MCP client. Its entity type is the
+/// Such a bot acts through its `svb_` token, most often from an MCP client. Its entity type is the
 /// ordinary [`BOT_ENTITY_TYPE`], so it can be assigned work, named as a webhook's bot user and
 /// registered as an AI participant like any other bot.
 pub const TOKEN_BOT_AGENT_TYPE: &str = "mcp";
@@ -122,10 +122,10 @@ fn sha256_hex(input: &str) -> String {
 fn generate_token() -> String {
     let mut rng = rand::thread_rng();
     let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
-    format!("opr_{}", hex::encode(&bytes))
+    format!("{}{}", platform::BOT_TOKEN_PREFIX, hex::encode(&bytes))
 }
 
-/// First 8 characters of a raw token, e.g. `opr_a1b2`: the part safe to show and log.
+/// First 8 characters of a raw token, e.g. `svb_a1b2`: the part safe to show and log.
 fn token_prefix_of(raw_token: &str) -> String {
     raw_token.chars().take(8).collect()
 }
@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn tokens_are_prefixed_hashed_and_distinct() {
         let token = generate_token();
-        assert!(token.starts_with("opr_"));
+        assert!(token.starts_with("svb_"));
         assert_eq!(token.len(), 4 + 64);
         assert_eq!(token_prefix_of(&token).len(), 8);
         assert_eq!(sha256_hex(&token).len(), 64);

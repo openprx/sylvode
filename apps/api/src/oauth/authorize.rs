@@ -175,7 +175,7 @@ async fn resolve_session(state: &AppState, headers: &HeaderMap) -> Result<Sessio
     let Some(token) = presented else {
         return Ok(SessionState::Anonymous);
     };
-    if token.starts_with("opr_") || token.starts_with("sva_") {
+    if token.starts_with(platform::BOT_TOKEN_PREFIX) || token.starts_with("sva_") {
         return Ok(SessionState::NotAPerson);
     }
     let jwt = JwtManager::new(

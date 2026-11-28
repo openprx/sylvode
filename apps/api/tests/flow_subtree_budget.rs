@@ -40,7 +40,7 @@
 //! document's `passed` field, exactly as in `flow_collab_load_harness.rs`.
 //!
 //! ```text
-//! SYLVODE_TEST_DATABASE_URL=postgres://flowtest:flowtest@127.0.0.1:25434/openpr \
+//! SYLVODE_TEST_DATABASE_URL=postgres://flowtest:flowtest@127.0.0.1:25434/sylvode \
 //! SYLVODE_FLOW_DEDICATED_PG_CONTAINER=flow-load-pg \
 //! SYLVODE_FLOW_SUBTREE_BUDGET_OUT=/tmp/subtree-budget.json \
 //!   cargo test -p api --all-features --test flow_subtree_budget \

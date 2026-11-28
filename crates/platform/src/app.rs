@@ -51,7 +51,7 @@ impl FlowPermissionCacheSlot {
 /// The pool shape used to be hardcoded here; it now comes from the configuration file so a
 /// deployment can size it without a rebuild. Takes a [`DatabaseRuntime`] rather than the raw
 /// section so that "the file names a database" is settled by
-/// [`crate::config::OpenPrConfig::database_runtime`] before anything tries to connect.
+/// [`crate::config::SylvodeConfig::database_runtime`] before anything tries to connect.
 pub async fn connect_db(database: &DatabaseRuntime) -> Result<DatabaseConnection, sea_orm::DbErr> {
     let mut opts = ConnectOptions::new(database.url.expose().to_string());
     opts.max_connections(database.max_connections)

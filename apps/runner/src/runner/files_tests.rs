@@ -11,7 +11,7 @@ use super::tmux::{NameSource, Slot};
 const BOT: &str = "00000000-0000-4000-8000-000000000001";
 // Built so no token-shaped literal sits in the source.
 fn token() -> String {
-    format!("opr_{}", "k7".repeat(16))
+    format!("svb_{}", "k7".repeat(16))
 }
 
 struct Dir(PathBuf);
@@ -104,7 +104,7 @@ fn bot_files_have_the_final_mode_hold_the_token_once_and_the_json_none() {
     assert_eq!(mcp["api_url"].as_str(), Some("https://sylvode.example.net"));
     // The claude file names the server and the TOML, and holds no token.
     let json_text = fs::read_to_string(&json_path).expect("json");
-    assert!(!json_text.contains("opr_") && !json_text.contains(&t), "{json_text}");
+    assert!(!json_text.contains("svb_") && !json_text.contains(&t), "{json_text}");
     let json: serde_json::Value = serde_json::from_str(&json_text).expect("json");
     assert_eq!(json["mcpServers"]["sylvode"]["command"], "/opt/x/mcp-server");
     assert_eq!(
@@ -189,11 +189,11 @@ fn files_are_rewritten_only_when_they_differ_and_never_through_a_link() {
 fn a_token_or_bot_id_of_the_wrong_shape_is_refused_without_echoing_it() {
     let base = Dir::new();
     let state = StateDir::open(&base.state()).expect("open");
-    for token in ["", "plain", "opr_a b", "opr_a\nb"] {
+    for token in ["", "plain", "svb_a b", "svb_a\nb"] {
         let error = state
             .write_bot_files(&bot(token), Path::new("/x"))
             .expect_err("refused");
-        assert!(!error.contains("plain") && !error.contains("opr_a"), "{error}");
+        assert!(!error.contains("plain") && !error.contains("svb_a"), "{error}");
     }
     for id in ["", "../../etc", "not-a-uuid", "0000000000000000000000000000000x"] {
         let t = token();
@@ -207,7 +207,7 @@ fn a_token_or_bot_id_of_the_wrong_shape_is_refused_without_echoing_it() {
 fn debug_output_hides_the_token() {
     let t = token();
     let shown = format!("{:?}", bot(&t));
-    assert!(!shown.contains(&t) && !shown.contains("opr_"), "{shown}");
+    assert!(!shown.contains(&t) && !shown.contains("svb_"), "{shown}");
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn session_settings_hold_the_four_hooks_and_are_private() {
         );
     }
     // The hook words never carry task content: only fixed words, the key and the paths.
-    assert!(!value.to_string().contains("opr_"));
+    assert!(!value.to_string().contains("svb_"));
 }
 
 #[test]

@@ -485,7 +485,7 @@ mod tests {
             "payload": {
                 "business_event_id": "event-1",
                 "envelope": {
-                    "version": "openpr.event.v1",
+                    "version": "sylvode.event.v1",
                     "metadata": {
                         "form_key": "order"
                     }

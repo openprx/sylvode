@@ -4,7 +4,7 @@ use api::config::RuntimeConfig;
 use clap::Parser;
 use platform::{
     app::{AppState, FlowPermissionCacheSlot, connect_db},
-    config::{AppConfig, OpenPrConfig},
+    config::{AppConfig, SylvodeConfig},
     logging,
 };
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
@@ -43,7 +43,7 @@ struct WorkerArgs {
 ///
 /// The installed value is returned rather than left for the caller to fetch so that startup cannot
 /// run jobs against a configuration it forgot to publish.
-fn install_runtime_config(config: &OpenPrConfig) -> anyhow::Result<&'static RuntimeConfig> {
+fn install_runtime_config(config: &SylvodeConfig) -> anyhow::Result<&'static RuntimeConfig> {
     // A second call is an error, not a no-op, and a worker that cannot publish its configuration
     // must fail here rather than poll with the fallback settings.
     api::config::install(config).map_err(|err| anyhow::anyhow!("{err}"))?;
@@ -53,7 +53,7 @@ fn install_runtime_config(config: &OpenPrConfig) -> anyhow::Result<&'static Runt
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = WorkerArgs::parse();
-    let config = OpenPrConfig::load(args.config.as_deref())?;
+    let config = SylvodeConfig::load(args.config.as_deref())?;
     let operation_log_retention_days = i32::try_from(config.audit.operation_log_retention_days)
         .map_err(|_| anyhow::anyhow!("audit.operation_log_retention_days exceeds the worker range"))?;
     // Installed before the logger, as in `api::main`: a configuration this process cannot publish

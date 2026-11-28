@@ -235,7 +235,7 @@ enum Caller {
 }
 
 /// A syntactically valid bot credential; the refusing database cannot look it up.
-const BOT_TOKEN: &str = concat!("opr_", "0123456789abcdef0123456789abcdef");
+const BOT_TOKEN: &str = concat!("svb_", "0123456789abcdef0123456789abcdef");
 
 /// Calls `path` with every method and every kind of caller, and checks each answer of a
 /// method the route accepts.
@@ -592,7 +592,7 @@ async fn real_database_failures_are_typed_on_flow_routes_and_unchanged_elsewhere
     scratch.drop_self().await;
 }
 
-/// A bot credential (`opr_...`) and the two database statements the authentication
+/// A bot credential (`svb_...`) and the two database statements the authentication
 /// middleware runs for it, the credential lookup before the handler and the attribution
 /// record after it. When the lookup fails, a Flow route (`GET .../scopes/{scope}/objects`) answers the
 /// typed envelope of that failure, exactly as it does for a failure inside the handler. When
@@ -613,7 +613,7 @@ async fn bot_credential_database_failures_are_typed_on_flow_routes_and_unchanged
     run_migrations(&db).await.expect("migrations apply");
     let state = state_for(db.clone());
     let (workspace_id, owner_id) = seed_flow_workspace(&db).await;
-    let token = format!("opr_{}", Uuid::new_v4().simple());
+    let token = format!("svb_{}", Uuid::new_v4().simple());
     // The bot as `bots::create` makes it: a bot user, its seat and its token row.
     let bot_id = Uuid::new_v4();
     exec(
@@ -632,7 +632,7 @@ async fn bot_credential_database_failures_are_typed_on_flow_routes_and_unchanged
     exec(
         &db,
         "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, permissions, created_by) \
-         VALUES ($1, $2, 'boundary-bot', $3, 'opr_boun', '[\"read\",\"write\",\"admin\"]'::jsonb, $4)",
+         VALUES ($1, $2, 'boundary-bot', $3, 'svb_boun', '[\"read\",\"write\",\"admin\"]'::jsonb, $4)",
         vec![
             bot_id.into(),
             workspace_id.into(),

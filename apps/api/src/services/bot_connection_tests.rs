@@ -1780,12 +1780,12 @@ async fn no_secret_reaches_a_log_an_event_or_an_error() {
             "a business event carries a secret"
         );
     }
-    assert!(!logs.contains("opr_"), "no token-shaped text in any log line: {logs}");
+    assert!(!logs.contains("svb_"), "no token-shaped text in any log line: {logs}");
     // Events carry the token prefix and nothing longer.
     assert_eq!(
         n(
             db,
-            "SELECT 1 FROM business_events WHERE payload::text ~ 'opr_[0-9a-f]{9,}'",
+            "SELECT 1 FROM business_events WHERE payload::text ~ 'svb_[0-9a-f]{9,}'",
             vec![]
         )
         .await,

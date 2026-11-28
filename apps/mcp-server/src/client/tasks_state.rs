@@ -1,11 +1,11 @@
 //! Reads of the calling bot's own task state, for the `sylvode://tasks/{id}` and
 //! `sylvode://agents/{id}/inbox` resources and for the authorisation of their subscriptions.
 
-use super::{OpenPrClient, urlencoding};
+use super::{SylvodeClient, urlencoding};
 use serde_json::Value;
 use uuid::Uuid;
 
-impl OpenPrClient {
+impl SylvodeClient {
     /// `GET /api/v1/ai/tasks/{task_id}` without an attempt: the view of the task's current attempt,
     /// whatever its status. Another bot's task is answered as not found. The caller has already
     /// checked that `task_id` is a canonical UUID.

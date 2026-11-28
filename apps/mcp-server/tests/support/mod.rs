@@ -19,14 +19,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Sections `OpenPrConfig::load` requires from every file, whichever binary reads it.
+/// Sections `SylvodeConfig::load` requires from every file, whichever binary reads it.
 ///
 /// The MCP server opens no database connection and signs no token, so neither value is
 /// used here; they are present because one file serves three binaries and the loader
 /// validates the whole file before any binary picks out its own section.
 const SHARED_SECTIONS: &str = "\
 [database]
-url = \"postgres://openpr:e2e-unused-password@127.0.0.1:5432/openpr\"
+url = \"postgres://sylvode:e2e-unused-password@127.0.0.1:5432/sylvode\"
 
 [auth]
 jwt_secret = \"e2e-jwt-secret-unused-by-the-mcp-server\"
@@ -127,7 +127,7 @@ pub fn write_config_with_extra_mcp_keys(
     Ok(ConfigFile { dir, path })
 }
 
-/// Stand-in for `GET /api/v1/bot/change-hints`: a bot token (`opr_`) gets `hello` and a stream
+/// Stand-in for `GET /api/v1/bot/change-hints`: a bot token (`svb_`) gets `hello` and a stream
 /// that stays open and silent; any other credential is refused the way the API does (`200` with a
 /// `401` envelope).
 // Axum handlers must be async fns even when nothing awaits.
@@ -137,7 +137,7 @@ pub async fn held_change_hints(headers: HeaderMap) -> Response {
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .is_some_and(|token| token.starts_with("opr_"));
+        .is_some_and(|token| token.starts_with("svb_"));
     if !bot {
         return Json(json!({"code": 401, "message": "unauthorized"})).into_response();
     }

@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::json;
@@ -17,7 +17,7 @@ cannot be chosen per call."
     }
 }
 
-pub async fn list_projects(client: &OpenPrClient, _args: serde_json::Value) -> CallToolResult {
+pub async fn list_projects(client: &SylvodeClient, _args: serde_json::Value) -> CallToolResult {
     match client.list_projects().await {
         Ok(projects) => {
             let json = serde_json::to_string_pretty(&projects).unwrap_or_default();
@@ -51,7 +51,7 @@ struct GetProjectInput {
     project_id: String,
 }
 
-pub async fn get_project(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn get_project(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: GetProjectInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -109,7 +109,7 @@ struct CreateProjectInput {
     type_settings: Option<serde_json::Value>,
 }
 
-pub async fn create_project(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn create_project(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: CreateProjectInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -181,7 +181,7 @@ struct UpdateProjectInput {
     type_settings: Option<serde_json::Value>,
 }
 
-pub async fn update_project(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn update_project(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: UpdateProjectInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
@@ -240,7 +240,7 @@ struct DeleteProjectInput {
     project_id: String,
 }
 
-pub async fn handle_delete_project(client: &OpenPrClient, args: serde_json::Value) -> CallToolResult {
+pub async fn handle_delete_project(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
     let input: DeleteProjectInput = match serde_json::from_value(args) {
         Ok(i) => i,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),

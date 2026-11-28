@@ -20,7 +20,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use platform::config::{DEFAULT_CONFIG_PATH, McpRuntime, McpToolMode, OpenPrConfig};
+use platform::config::{DEFAULT_CONFIG_PATH, McpRuntime, McpToolMode, SylvodeConfig};
 use serde_json::json;
 use sylvode_prereq::probe::api::{ApiProbe, check_api_protocol};
 use sylvode_prereq::{
@@ -76,7 +76,7 @@ fn load(global: &GlobalArgs) -> Loaded {
         runtime: None,
         tool_mode: McpToolMode::default(),
     };
-    let mut config = match OpenPrConfig::load(global.config.as_deref()) {
+    let mut config = match SylvodeConfig::load(global.config.as_deref()) {
         Ok(config) => config,
         Err(platform::config::ConfigError::NotFound { .. }) => {
             loaded.state = ConfigState::Missing;

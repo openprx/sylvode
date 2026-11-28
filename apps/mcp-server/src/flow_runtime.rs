@@ -1,6 +1,6 @@
 //! Explicit Flow-only process settings. Workspace-bot MCP configuration validation is unchanged.
-use crate::client::{ClientConfig, OpenPrClient, transport_label};
-use platform::config::{McpTransport, OpenPrConfig, Secret};
+use crate::client::{ClientConfig, SylvodeClient, transport_label};
+use platform::config::{McpTransport, Secret, SylvodeConfig};
 use std::path::Path;
 
 #[derive(Debug)]
@@ -24,7 +24,7 @@ pub fn access_token(value: &str) -> Result<Secret, String> {
     if value.is_empty() || value.len() > 8192 || value.chars().any(char::is_whitespace) || !value.is_ascii() {
         return Err("Flow access token must be a concrete bearer credential of at most 8192 ASCII bytes".into());
     }
-    if value.starts_with("opr_") {
+    if value.starts_with(platform::BOT_TOKEN_PREFIX) {
         return Err(
             "--access-token is for the current global user; workspace bot tokens keep the bot configuration".into(),
         );
@@ -45,7 +45,7 @@ impl FlowRuntime {
             return Err("Choose exactly one of --access-token and --access-token-file".into());
         }
         let config = config_path
-            .map(|path| OpenPrConfig::load(Some(path)))
+            .map(|path| SylvodeConfig::load(Some(path)))
             .transpose()
             .map_err(|error| format!("Flow configuration error: {error}"))?;
         let configured = config.as_ref().map(|value| &value.mcp);
@@ -100,14 +100,14 @@ impl FlowRuntime {
             allow_write_call: configured.and_then(|value| value.allow_write_call).unwrap_or(true),
         })
     }
-    pub fn client(&self) -> Result<OpenPrClient, String> {
-        OpenPrClient::new(ClientConfig {
+    pub fn client(&self) -> Result<SylvodeClient, String> {
+        SylvodeClient::new(ClientConfig {
             base_url: self.api_url.clone(),
             credential: self.credential.clone(),
             workspace_id: self.workspace_id.map(|id| id.to_string()),
             transport_label: transport_label(self.transport),
         })
-        .map(OpenPrClient::flow_only)
+        .map(SylvodeClient::flow_only)
     }
 }
 

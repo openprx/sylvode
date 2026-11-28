@@ -110,7 +110,7 @@ async fn malformed_and_unknown_values_are_refused() {
     let db = &scratch.db;
     let (_, _, _, raw) = fixture(db, "un").await;
     assert_eq!(reason(db, "", api_rule()).await, RejectReason::Malformed);
-    assert_eq!(reason(db, "opr_abcdef", api_rule()).await, RejectReason::Malformed);
+    assert_eq!(reason(db, "svb_abcdef", api_rule()).await, RejectReason::Malformed);
     assert_eq!(
         reason(db, &raw.to_uppercase(), api_rule()).await,
         RejectReason::Malformed

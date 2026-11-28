@@ -15,12 +15,14 @@ use base64::Engine as _;
 use clap::builder::PossibleValuesParser;
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use platform::config::{
-    MCP_BOT_TOKEN_REQUIRED, McpConfig, McpRuntime, McpToolMode, McpTransport, OpenPrConfig, Secret,
+    MCP_BOT_TOKEN_REQUIRED, McpConfig, McpRuntime, McpToolMode, McpTransport, Secret, SylvodeConfig,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_CLI, TRANSPORT_LABEL_CLI_TOOLS_CALL, transport_label};
+use crate::client::{
+    ClientConfig, SylvodeClient, TRANSPORT_LABEL_CLI, TRANSPORT_LABEL_CLI_TOOLS_CALL, transport_label,
+};
 use crate::protocol::{CallToolResult, ToolContent};
 use crate::server::{McpServer, ToolSurface};
 use crate::tools::work_items::WORK_ITEM_PRIORITIES;
@@ -683,7 +685,7 @@ const fn business_transport_label(command: &BusinessCommands) -> &'static str {
 /// one way.
 pub fn prepare_runtime(global: &GlobalArgs, serve: Option<&ServeArgs>) -> anyhow::Result<McpRuntime> {
     // The file is the only source of configuration; nothing below reads the environment.
-    let mut config = OpenPrConfig::load(global.config.as_deref())?;
+    let mut config = SylvodeConfig::load(global.config.as_deref())?;
     // stdio frames JSON-RPC on stdout, so the log stream is reserved to stderr no
     // matter what the file asks for.
     // Logged here, under this crate's target, because that is the target the default filter
@@ -720,8 +722,8 @@ pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<Secret> {
 /// invariant this server rests on: there is no server-side identity in the process for a
 /// networked request to fall back to, so a request that somehow reached a tool without a
 /// caller credential fails closed instead of quietly acting as a workspace bot.
-pub fn build_client(mcp: &McpRuntime, credential: Option<Secret>) -> anyhow::Result<OpenPrClient> {
-    OpenPrClient::new(ClientConfig {
+pub fn build_client(mcp: &McpRuntime, credential: Option<Secret>) -> anyhow::Result<SylvodeClient> {
+    SylvodeClient::new(ClientConfig {
         base_url: mcp.api_url.clone(),
         credential,
         workspace_id: mcp.workspace_id.map(|id| id.to_string()),
@@ -790,8 +792,8 @@ fn checked_bot_token(value: &str) -> anyhow::Result<Secret> {
     if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains("replace_with") {
         anyhow::bail!("--bot-token must be a concrete bot token");
     }
-    if !trimmed.starts_with("opr_") {
-        anyhow::bail!("--bot-token must use the opr_ token prefix");
+    if !trimmed.starts_with(platform::BOT_TOKEN_PREFIX) {
+        anyhow::bail!("--bot-token must use the {} token prefix", platform::BOT_TOKEN_PREFIX);
     }
     Ok(Secret::new(trimmed))
 }
@@ -847,7 +849,7 @@ fn split_host_port(authority: &str) -> Option<(&str, &str)> {
 async fn run_cli_command(
     command: &BusinessCommands,
     format: &OutputFormat,
-    client: OpenPrClient,
+    client: SylvodeClient,
     allow_write_call: bool,
 ) -> anyhow::Result<()> {
     let server = McpServer::for_surface(client, ToolSurface::new(McpToolMode::Full, allow_write_call));
@@ -1476,8 +1478,8 @@ mod tests {
     fn accepts_concrete_cli_overrides() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(checked_api_url(" http://api:8080 ")?, "http://api:8080");
         assert_eq!(
-            checked_bot_token("opr_forms_mcp_test_token")?.expose(),
-            "opr_forms_mcp_test_token"
+            checked_bot_token("svb_forms_mcp_test_token")?.expose(),
+            "svb_forms_mcp_test_token"
         );
         assert_eq!(
             checked_workspace_id("550e8400-e29b-41d4-a716-446655440000")?.to_string(),
@@ -1506,7 +1508,7 @@ mod tests {
 
     #[test]
     fn rejects_placeholder_token_and_nil_workspace_on_the_command_line() {
-        assert!(checked_bot_token("opr_replace_with_workspace_bot_token").is_err());
+        assert!(checked_bot_token("svb_replace_with_workspace_bot_token").is_err());
         assert!(checked_bot_token("some_other_prefix_token").is_err());
         assert!(checked_bot_token("").is_err());
         assert!(checked_workspace_id("00000000-0000-0000-0000-000000000000").is_err());
@@ -1517,7 +1519,7 @@ mod tests {
     #[test]
     fn a_rejected_bot_token_is_never_echoed() {
         let Err(error) = checked_bot_token("nope_secret_material_here") else {
-            panic!("a token without the opr_ prefix must be refused");
+            panic!("a token without the svb_ prefix must be refused");
         };
         assert!(!error.to_string().contains("secret_material"), "{error}");
     }

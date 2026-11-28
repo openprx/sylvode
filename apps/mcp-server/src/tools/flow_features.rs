@@ -10,7 +10,7 @@
 //! relax that; see `server.rs`'s `PolicyScope::WorkspaceWideAdmin` doc comment for exactly what
 //! is and is not enforced at this layer today.
 
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ struct GetFlowFeatureInput {
     workspace_id: String,
 }
 
-pub async fn get_flow_feature(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_flow_feature(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: GetFlowFeatureInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,
@@ -91,7 +91,7 @@ struct SetFlowFeatureInput {
     idempotency_key: String,
 }
 
-pub async fn set_flow_feature(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn set_flow_feature(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: SetFlowFeatureInput = match parse_input(args) {
         Ok(value) => value,
         Err(result) => return result,

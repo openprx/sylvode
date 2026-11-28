@@ -1019,7 +1019,7 @@ mod tests {
             cfg: AppConfig {
                 app_name: "api".to_string(),
                 bind_addr: "127.0.0.1:0".to_string(),
-                database_url: Secret::new("postgres://disconnected/openpr"),
+                database_url: Secret::new("postgres://disconnected/sylvode"),
                 jwt_secret: Secret::new(TEST_SECRET),
                 jwt_access_ttl_seconds: 3600,
                 jwt_refresh_ttl_seconds: 7200,

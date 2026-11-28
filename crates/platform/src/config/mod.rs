@@ -9,12 +9,12 @@
 //! # Loading
 //!
 //! ```no_run
-//! use platform::config::{AppConfig, OpenPrConfig};
+//! use platform::config::{AppConfig, SylvodeConfig};
 //!
 //! # fn main() -> Result<(), platform::error::AppError> {
 //! // `explicit` is whatever `--config` carried, or `None`.
 //! let explicit: Option<std::path::PathBuf> = None;
-//! let config = OpenPrConfig::load(explicit.as_deref())?;
+//! let config = SylvodeConfig::load(explicit.as_deref())?;
 //! let cfg = AppConfig::from_config(&config, "api", "0.0.0.0:8081")?;
 //! # let _ = cfg;
 //! # Ok(())
@@ -32,8 +32,8 @@
 //!
 //! Loading validates the *shape* of every value the file does contain, and refuses the file if
 //! any of them is unusable. Whether a *mandatory* value is present is decided by the binary that
-//! needs it, through [`OpenPrConfig::database_runtime`], [`OpenPrConfig::auth_runtime`] and
-//! [`OpenPrConfig::mcp_runtime`]: one file serves three binaries, and the MCP server reaches the
+//! needs it, through [`SylvodeConfig::database_runtime`], [`SylvodeConfig::auth_runtime`] and
+//! [`SylvodeConfig::mcp_runtime`]: one file serves three binaries, and the MCP server reaches the
 //! API over HTTP without ever opening a database connection or signing a token. Requiring
 //! `database.url` and `auth.jwt_secret` at load time forced an MCP-only deployment to invent two
 //! credentials it never uses, which is worse than useless — an invented database URL is a real
@@ -217,7 +217,7 @@ pub const DEFAULT_MCP_BIND_ADDR: &str = "127.0.0.1:8090";
 /// `Debug` is derived and is safe: every field carrying credential material is a [`Secret`],
 /// which renders as [`REDACTED`].
 #[derive(Clone, Debug)]
-pub struct OpenPrConfig {
+pub struct SylvodeConfig {
     /// File this configuration was read from, used in diagnostics.
     pub origin: PathBuf,
     pub server: ServerConfig,
@@ -245,7 +245,7 @@ pub struct OpenPrConfig {
     pub email: Option<EmailConfig>,
 }
 
-impl OpenPrConfig {
+impl SylvodeConfig {
     /// Reads and validates the configuration.
     ///
     /// `explicit` is the path a `--config` flag carried. When it is `None`,
@@ -775,7 +775,7 @@ impl McpToolMode {
 ///
 /// Every field is optional so that the API and the worker can share the file without declaring a
 /// section they do not use. A field that *is* present has already been checked for shape;
-/// [`OpenPrConfig::mcp_runtime`] checks that the mandatory ones are there.
+/// [`SylvodeConfig::mcp_runtime`] checks that the mandatory ones are there.
 #[derive(Clone, Debug, Default)]
 pub struct McpConfig {
     pub api_url: Option<String>,
@@ -1010,7 +1010,7 @@ impl AppConfig {
     /// reach, and an operator who set the flag without also pinning the bind to loopback gets a
     /// startup failure instead of a cookie silently sent in the clear on a public interface.
     /// `site.cookie_insecure = true` follows the same rule.
-    pub fn from_config(config: &OpenPrConfig, default_name: &str, default_bind: &str) -> Result<Self, ConfigError> {
+    pub fn from_config(config: &SylvodeConfig, default_name: &str, default_bind: &str) -> Result<Self, ConfigError> {
         let (Some(database_url), Some(jwt_secret)) = (config.database.url.as_ref(), config.auth.jwt_secret.as_ref())
         else {
             let issues = [config.database.missing(), config.auth.missing()]

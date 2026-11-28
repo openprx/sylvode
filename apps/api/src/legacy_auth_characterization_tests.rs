@@ -1,4 +1,4 @@
-//! The two authentication paths that existed before connected applications (`opr_` bot tokens and
+//! The two authentication paths that existed before connected applications (`svb_` bot tokens and
 //! user JWTs, by header or cookie) answer exactly as they always did.
 //!
 //! The table of expected answers below was recorded by running this very scenario on the commit
@@ -106,7 +106,7 @@ async fn insert_bot(
         db,
         "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, permissions, is_active, \
          expires_at, created_by) \
-         VALUES ($1, $2, $3, $4, 'opr_0000', CAST($5 AS jsonb), $6, CAST($7 AS timestamptz), $8)",
+         VALUES ($1, $2, $3, $4, 'svb_0000', CAST($5 AS jsonb), $6, CAST($7 AS timestamptz), $8)",
         vec![
             id.into(),
             WORKSPACE.into(),

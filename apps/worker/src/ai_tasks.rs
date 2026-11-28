@@ -1649,7 +1649,7 @@ mod database_tests {
             db,
             "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, permissions, transport_surface, \
                                          is_active, last_used_at) \
-             SELECT t.ai_participant_id, p.workspace_id, 'runner bot', md5(t.id::text), 'opr_test', '[\"read\"]'::jsonb, \
+             SELECT t.ai_participant_id, p.workspace_id, 'runner bot', md5(t.id::text), 'svb_test', '[\"read\"]'::jsonb, \
                     'mcp_stdio', true, \
                     CASE WHEN $2::float8 IS NULL THEN NULL ELSE now() - make_interval(secs => $2::float8 * 3600) END \
              FROM ai_tasks t INNER JOIN projects p ON p.id = t.project_id WHERE t.id = $1",
@@ -1801,7 +1801,7 @@ mod database_tests {
             db,
             "INSERT INTO workspace_bots (id, workspace_id, name, token_hash, token_prefix, permissions, transport_surface, \
                                          is_active, last_used_at) \
-             VALUES ($1, $2, 'gate bot', md5($1::text), 'opr_gate', '[\"read\"]'::jsonb, 'mcp_stdio', true, now())",
+             VALUES ($1, $2, 'gate bot', md5($1::text), 'svb_gate', '[\"read\"]'::jsonb, 'mcp_stdio', true, now())",
             vec![bot.into(), workspace.into()],
         )
         .await;

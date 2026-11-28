@@ -176,20 +176,20 @@ pub struct ClientConfig {
     /// The identity this client presents to the API.
     ///
     /// `None` for the networked transports, which hold no identity of their own and are
-    /// handed the caller's through [`OpenPrClient::acting_as`] once per request.
+    /// handed the caller's through [`SylvodeClient::acting_as`] once per request.
     pub credential: Option<Secret>,
     /// Workspace the caller acts in, from `mcp.workspace_id` or `--workspace-id`.
     ///
     /// `None` lets the client take it from the credential's bot (`GET /api/v1/auth/me`) when a
     /// tool needs one. A networked caller's client never uses it either way: see
-    /// [`OpenPrClient::acting_as`].
+    /// [`SylvodeClient::acting_as`].
     pub workspace_id: Option<String>,
     /// Label the operation log reports this process's transport under.
     pub transport_label: &'static str,
 }
 
 #[derive(Clone)]
-pub struct OpenPrClient {
+pub struct SylvodeClient {
     // `pub(crate)`, not private: `cli_app::api_client`'s `send_structured` builds requests the
     // same way `Self::send` does, and lives outside this dually-compiled module (see that
     // module's doc comment) so it cannot reach a private field here.
@@ -303,7 +303,7 @@ pub struct UploadedFile {
     pub thumbnail_object_key: Option<String>,
 }
 
-impl OpenPrClient {
+impl SylvodeClient {
     /// Builds a client from settings the caller has already resolved.
     ///
     /// Reads nothing from the process environment: every value arrives through
@@ -2040,16 +2040,16 @@ fn detect_mime_type_from_filename(filename: &str) -> &'static str {
 
 #[cfg(test)]
 pub mod test_api {
-    use super::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_STDIO};
+    use super::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO};
     use axum::Router;
     use platform::config::Secret;
     use std::error::Error;
 
     /// A client pointed at a throwaway API, with the settings every in-crate test shares.
-    pub fn client(base_url: String) -> Result<OpenPrClient, String> {
-        OpenPrClient::new(ClientConfig {
+    pub fn client(base_url: String) -> Result<SylvodeClient, String> {
+        SylvodeClient::new(ClientConfig {
             base_url,
-            credential: Some(Secret::new("opr_test_token")),
+            credential: Some(Secret::new("svb_test_token")),
             workspace_id: Some("workspace-1".to_string()),
             transport_label: TRANSPORT_LABEL_STDIO,
         })
@@ -2068,7 +2068,7 @@ pub mod test_api {
 
 #[cfg(test)]
 mod tests {
-    use super::{ListRecordsQuery, OpenPrClient, check_response_envelope, rejected_request_error, test_api};
+    use super::{ListRecordsQuery, SylvodeClient, check_response_envelope, rejected_request_error, test_api};
     use axum::{
         Json, Router,
         extract::RawQuery,
@@ -2078,7 +2078,7 @@ mod tests {
     use serde_json::{Value, json};
     use std::error::Error;
 
-    fn client(base_url: String) -> Result<OpenPrClient, String> {
+    fn client(base_url: String) -> Result<SylvodeClient, String> {
         test_api::client(base_url)
     }
 
@@ -2254,7 +2254,7 @@ mod tests {
         assert_eq!(data.get("surface"), Some(&json!(["cli"])));
         assert_eq!(
             data.get("authorization").and_then(Value::as_str),
-            Some("Bearer opr_test_token")
+            Some("Bearer svb_test_token")
         );
         Ok(())
     }

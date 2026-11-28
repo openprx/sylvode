@@ -19,7 +19,7 @@ use std::sync::{Arc, OnceLock};
 
 use platform::config::{
     AiTasksConfig, ApiConfig, DEFAULT_STORAGE_DIR, EmailConfig, FlowConfig, InboundConfig, IpCidr, OAuthConfig,
-    OpenPrConfig, OutboundConfig, PackagesConfig, SiteConfig, StorageBackend, StorageConfig,
+    OutboundConfig, PackagesConfig, SiteConfig, StorageBackend, StorageConfig, SylvodeConfig,
 };
 
 use crate::forms::secrets::SecretsRuntime;
@@ -57,7 +57,7 @@ pub struct RuntimeConfig {
 
 impl RuntimeConfig {
     /// Projects a validated configuration file onto the sections this module publishes.
-    pub fn from_config(config: &OpenPrConfig) -> Result<Self, String> {
+    pub fn from_config(config: &SylvodeConfig) -> Result<Self, String> {
         let forms_secrets = SecretsRuntime::from_config(&config.forms_secrets)
             .map_err(|error| format!("forms.secrets cannot be loaded: {error}"))?;
         Ok(Self {
@@ -124,7 +124,7 @@ static RUNTIME: OnceLock<RuntimeConfig> = OnceLock::new();
 /// Called once by `main`, before anything can serve a request. A second call is an error rather
 /// than a silent no-op: two different configurations in one process would mean one half of the
 /// service runs on settings the operator cannot see.
-pub fn install(config: &OpenPrConfig) -> Result<(), String> {
+pub fn install(config: &SylvodeConfig) -> Result<(), String> {
     RUNTIME
         .set(RuntimeConfig::from_config(config)?)
         .map_err(|_| "configuration has already been installed for this process".to_string())

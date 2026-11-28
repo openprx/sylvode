@@ -1,4 +1,4 @@
-use crate::client::OpenPrClient;
+use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ struct ProjectContextInput {
     project_id: String,
 }
 
-pub async fn get_project_context(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_project_context(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input = match parse_project_input(args) {
         Ok(value) => value,
         Err(err) => return CallToolResult::error(err),
@@ -65,7 +65,7 @@ pub async fn get_project_context(client: &OpenPrClient, args: Value) -> CallTool
     }
 }
 
-pub async fn get_governance_context(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_governance_context(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input = match parse_project_input(args) {
         Ok(value) => value,
         Err(err) => return CallToolResult::error(err),
@@ -77,7 +77,7 @@ pub async fn get_governance_context(client: &OpenPrClient, args: Value) -> CallT
     }
 }
 
-pub async fn get_agent_policy(client: &OpenPrClient, args: Value) -> CallToolResult {
+pub async fn get_agent_policy(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input = match parse_project_input(args) {
         Ok(value) => value,
         Err(err) => return CallToolResult::error(err),

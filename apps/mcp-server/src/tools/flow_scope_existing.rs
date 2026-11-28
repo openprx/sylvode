@@ -2,7 +2,7 @@
 //! resource authorization stay in the same API services; ownership/policy reuse Flow-only core.
 use super::flow_scope::{self, Request};
 use crate::{
-    client::OpenPrClient,
+    client::SylvodeClient,
     protocol::{CallToolResult, ToolDefinition},
 };
 use reqwest::Method;
@@ -136,7 +136,7 @@ fn defaults(mut body: Value, keys: &[(&str, Value)]) -> Value {
     body
 }
 
-pub async fn prepare(client: &OpenPrClient, name: &str, args: &Value) -> Result<Request, CallToolResult> {
+pub async fn prepare(client: &SylvodeClient, name: &str, args: &Value) -> Result<Request, CallToolResult> {
     flow_scope::validate_arguments(name, args)?;
     if matches!(name, "flow.trash.list" | "collab.projection_lag") {
         let selected = copied(args, &["personal", "scope_id", "workspace_id", "project_id"]);
@@ -360,7 +360,7 @@ pub async fn prepare(client: &OpenPrClient, name: &str, args: &Value) -> Result<
 }
 
 /// Existing atomic create/embed variant: the actual Page is authoritative, not a home/root.
-pub async fn prepare_embed(client: &OpenPrClient, args: &Value) -> Result<Request, CallToolResult> {
+pub async fn prepare_embed(client: &SylvodeClient, args: &Value) -> Result<Request, CallToolResult> {
     flow_scope::validate_arguments("objects.create", args)?;
     if args.get("type").and_then(Value::as_str) != Some("collection")
         || args.get("parent_id").is_some()
@@ -390,7 +390,7 @@ pub async fn prepare_embed(client: &OpenPrClient, args: &Value) -> Result<Reques
 }
 
 /// The existing schema tool's Record alternative never queries its parent Collection.
-pub async fn prepare_record_context(client: &OpenPrClient, args: &Value) -> Result<Request, CallToolResult> {
+pub async fn prepare_record_context(client: &SylvodeClient, args: &Value) -> Result<Request, CallToolResult> {
     flow_scope::validate_arguments("collections.describe", args)?;
     if args.get("collection_id").is_some() || args.get("at_seq").is_some() {
         return Err(CallToolResult::error(

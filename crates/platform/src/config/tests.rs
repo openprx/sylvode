@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    AppConfig, ConfigError, DEFAULT_CONFIG_PATH, LogFormat, LogOutput, McpToolMode, McpTransport, OpenPrConfig,
-    REDACTED, StdoutRole, StorageBackend,
+    AppConfig, ConfigError, DEFAULT_CONFIG_PATH, LogFormat, LogOutput, McpToolMode, McpTransport, REDACTED, StdoutRole,
+    StorageBackend, SylvodeConfig,
 };
 
 const WORKSPACE: &str = "0f8a1b2c-3d4e-4f60-8182-93a4b5c6d7e8";
@@ -13,8 +13,8 @@ fn origin() -> PathBuf {
     PathBuf::from("config/sylvode.toml")
 }
 
-fn parse(source: &str) -> Result<OpenPrConfig, ConfigError> {
-    OpenPrConfig::parse(source, &origin())
+fn parse(source: &str) -> Result<SylvodeConfig, ConfigError> {
+    SylvodeConfig::parse(source, &origin())
 }
 
 fn issues(source: &str) -> Vec<String> {
@@ -34,7 +34,7 @@ app_name = "api"
 bind_addr = "0.0.0.0:8081"
 
 [database]
-url = "postgres://openpr:s3cret@localhost:5432/openpr"
+url = "postgres://sylvode:s3cret@localhost:5432/sylvode"
 max_connections = 40
 min_connections = 4
 connect_timeout_seconds = 7
@@ -75,7 +75,7 @@ allow_private = true
 
 [mcp]
 api_url = "http://api:8080"
-bot_token = "opr_live_botexampletoken"
+bot_token = "svb_live_botexampletoken"
 workspace_id = "{WORKSPACE}"
 transport = "http"
 bind_addr = "0.0.0.0:8090"
@@ -93,7 +93,10 @@ fn a_complete_file_parses_into_every_section() {
     assert_eq!(config.server.bind_addr.as_deref(), Some("0.0.0.0:8081"));
 
     let database = config.database_runtime().expect("the database section is complete");
-    assert_eq!(database.url.expose(), "postgres://openpr:s3cret@localhost:5432/openpr");
+    assert_eq!(
+        database.url.expose(),
+        "postgres://sylvode:s3cret@localhost:5432/sylvode"
+    );
     assert_eq!(database.max_connections, 40);
     assert_eq!(database.min_connections, 4);
     assert_eq!(database.connect_timeout_seconds, 7);
@@ -138,7 +141,7 @@ fn a_complete_file_parses_into_every_section() {
     assert_eq!(mcp.api_url, "http://api:8080");
     assert_eq!(
         mcp.bot_token.as_ref().map(super::Secret::expose),
-        Some("opr_live_botexampletoken")
+        Some("svb_live_botexampletoken")
     );
     assert_eq!(mcp.workspace_id.map(|id| id.to_string()).as_deref(), Some(WORKSPACE));
     assert_eq!(mcp.bind_addr, "0.0.0.0:8090");
@@ -149,7 +152,7 @@ fn a_minimal_file_falls_back_to_documented_defaults() {
     let config = parse(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -500,7 +503,7 @@ fn an_mcp_only_file_needs_neither_a_database_nor_a_signing_key() {
     let config = parse(&format!(
         r#"
 [mcp]
-bot_token = "opr_live_token"
+bot_token = "svb_live_token"
 workspace_id = "{WORKSPACE}"
 "#
     ))
@@ -518,7 +521,7 @@ fn a_binary_that_opens_the_pool_still_refuses_a_file_without_a_database() {
     let config = parse(&format!(
         r#"
 [mcp]
-bot_token = "opr_live_token"
+bot_token = "svb_live_token"
 workspace_id = "{WORKSPACE}"
 "#
     ))
@@ -547,7 +550,7 @@ workspace_id = "{WORKSPACE}"
 fn a_present_but_unusable_database_url_is_still_refused_at_load_time() {
     // Laziness applies to presence only: a value that *is* written down is checked as before, so
     // a typo never survives until the first connection attempt.
-    let reported = issues("[database]\nurl = \"postgres://openpr:${PGPASSWORD}@db/openpr\"\n");
+    let reported = issues("[database]\nurl = \"postgres://sylvode:${PGPASSWORD}@db/sylvode\"\n");
     assert!(
         reported
             .iter()
@@ -638,7 +641,7 @@ fn placeholder_values_are_refused() {
         "${JWT_SECRET:?set JWT_SECRET for Sylvode services}",
     ] {
         let reported = issues(&format!(
-            "[database]\nurl = \"postgres://localhost/openpr\"\n\n[auth]\njwt_secret = \"{placeholder}\"\n"
+            "[database]\nurl = \"postgres://localhost/sylvode\"\n\n[auth]\njwt_secret = \"{placeholder}\"\n"
         ));
         assert!(
             reported.iter().any(|issue| issue.contains("auth.jwt_secret")),
@@ -671,14 +674,17 @@ fn the_shipped_example_is_structurally_valid_toml_for_this_schema() {
         .replace("replace_with_a_64_character_hex_secret", &"a".repeat(64))
         .replace("replace_with_s3_access_key_id", "AKIAEXAMPLE")
         .replace("replace_with_s3_secret_access_key", "s3-secret")
-        .replace("replace_with_opr_bot_token", "opr_live_token")
+        .replace("replace_with_svb_bot_token", "svb_live_token")
         .replace("replace_with_mcp_inbound_token", "mcp-inbound-token-value")
         .replace("replace_with_connector_credential", "connector-credential");
     let config = parse(&filled).expect("the example should validate once the placeholders are replaced");
     let database = config
         .database_runtime()
         .expect("the filled in example names a database");
-    assert_eq!(database.url.expose(), "postgres://openpr:s3cret@localhost:5432/openpr");
+    assert_eq!(
+        database.url.expose(),
+        "postgres://sylvode:s3cret@localhost:5432/sylvode"
+    );
     AppConfig::from_config(&config, "api", "0.0.0.0:8081").expect("the filled in example is enough to start the api");
 }
 
@@ -696,7 +702,7 @@ fn malformed_and_nil_uuids_are_refused_everywhere_they_appear() {
                 "[auth]\njwt_secret = \"0123456789abcdef0123456789abcdef\"\n\n[mcp]\nworkspace_id = \"{value}\"\n"
             );
             let reported = issues(&format!(
-                "[database]\nurl = \"postgres://localhost/openpr\"\n\n{section}"
+                "[database]\nurl = \"postgres://localhost/sylvode\"\n\n{section}"
             ));
             assert!(
                 reported
@@ -717,14 +723,14 @@ fn a_retired_mcp_auth_token_is_an_unknown_key_and_never_echoed() {
     let error = parse(&format!(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
 
 [mcp]
 workspace_id = "{WORKSPACE}"
-bot_token = "opr_live_token"
+bot_token = "svb_live_token"
 auth_token = "an-inbound-secret-value"
 "#
     ))
@@ -776,7 +782,7 @@ fn an_incomplete_mcp_section_reports_everything_it_still_needs() {
     let config = parse(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -796,7 +802,7 @@ jwt_secret = "0123456789abcdef0123456789abcdef"
 
 #[test]
 fn the_workspace_is_required_by_stdio_only() {
-    let stdio = parse("[mcp]\nbot_token = \"opr_live_token\"\n").expect("the shape of the file is fine");
+    let stdio = parse("[mcp]\nbot_token = \"svb_live_token\"\n").expect("the shape of the file is fine");
     let Err(ConfigError::Invalid { issues, .. }) = stdio.mcp_runtime() else {
         panic!("stdio has no caller token to take the workspace from and must be refused without one");
     };
@@ -819,14 +825,14 @@ fn an_mcp_section_without_optional_values_gets_the_documented_defaults() {
     let config = parse(&format!(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
 
 [mcp]
 workspace_id = "{WORKSPACE}"
-bot_token = "opr_live_token"
+bot_token = "svb_live_token"
 "#
     ))
     .expect("bot token and workspace are enough");
@@ -844,7 +850,7 @@ fn only_local_and_s3_name_a_storage_backend() {
         let reported = issues(&format!(
             r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -867,7 +873,7 @@ fn the_s3_backend_requires_its_own_section() {
     let reported = issues(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -889,7 +895,7 @@ fn the_s3_backend_reports_every_missing_credential_at_once() {
     let reported = issues(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -919,7 +925,7 @@ fn a_leftover_s3_section_under_the_local_backend_is_ignored() {
     let config = parse(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -945,7 +951,7 @@ fn an_unknown_key_is_refused_rather_than_silently_ignored() {
     let error = parse(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 maxconnections = 40
 
 [auth]
@@ -968,7 +974,7 @@ fn a_parse_failure_never_reproduces_the_offending_line() {
 
 #[test]
 fn a_missing_file_says_where_it_looked_and_how_to_create_it() {
-    let error = OpenPrConfig::load(Some(Path::new("/nonexistent/sylvode-does-not-exist.toml")))
+    let error = SylvodeConfig::load(Some(Path::new("/nonexistent/sylvode-does-not-exist.toml")))
         .expect_err("a missing file must not fall back to defaults");
     assert!(matches!(error, ConfigError::NotFound { .. }));
     let rendered = error.to_string();
@@ -982,7 +988,7 @@ fn a_missing_file_says_where_it_looked_and_how_to_create_it() {
 
 #[test]
 fn a_directory_in_place_of_the_file_is_reported_as_unreadable() {
-    let error = OpenPrConfig::load(Some(Path::new("/"))).expect_err("a directory is not a configuration file");
+    let error = SylvodeConfig::load(Some(Path::new("/"))).expect_err("a directory is not a configuration file");
     assert!(
         matches!(error, ConfigError::Unreadable { .. } | ConfigError::Malformed { .. }),
         "{error}"
@@ -1007,7 +1013,7 @@ fn app_config_falls_back_to_the_binary_defaults_when_the_file_is_silent() {
     let config = parse(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -1054,7 +1060,7 @@ fn allow_insecure_cookies_is_accepted_on_an_explicit_loopback_bind() {
 bind_addr = "127.0.0.1:8081"
 
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -1095,7 +1101,7 @@ fn allow_insecure_cookies_fails_closed_when_bind_addr_is_left_to_the_binary_defa
     let config = parse(
         r#"
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -1117,7 +1123,7 @@ fn site_insecure_file(bind: &str) -> String {
 bind_addr = "{bind}"
 
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"
@@ -1169,10 +1175,10 @@ fn debug_output_of_the_whole_config_never_contains_a_secret() {
         for plaintext in [
             "0123456789abcdef0123456789abcdef",
             "s3cret",
-            "postgres://openpr",
+            "postgres://sylvode",
             "s3-secret-access-key",
             "s3-session-token",
-            "opr_live_botexampletoken",
+            "svb_live_botexampletoken",
             "mcp-inbound-token-value",
             "shipping-credential",
             "payments-credential",
@@ -1191,7 +1197,7 @@ fn debug_output_of_the_database_and_auth_runtimes_never_contains_a_secret() {
     let auth = config.auth_runtime().expect("the auth section is complete");
     for rendered in [format!("{database:?}"), format!("{auth:?}")] {
         assert!(!rendered.contains("s3cret"), "{rendered}");
-        assert!(!rendered.contains("postgres://openpr"), "{rendered}");
+        assert!(!rendered.contains("postgres://sylvode"), "{rendered}");
         assert!(!rendered.contains("0123456789abcdef0123456789abcdef"), "{rendered}");
         assert!(rendered.contains(REDACTED), "{rendered}");
     }
@@ -1202,7 +1208,7 @@ fn debug_output_of_the_mcp_runtime_never_contains_a_secret() {
     let config = parse(&full_config()).expect("the complete example should validate");
     let mcp = config.mcp_runtime().expect("mcp section is complete");
     let rendered = format!("{mcp:?}");
-    assert!(!rendered.contains("opr_live_botexampletoken"), "{rendered}");
+    assert!(!rendered.contains("svb_live_botexampletoken"), "{rendered}");
     assert!(!rendered.contains("mcp-inbound-token-value"), "{rendered}");
     assert!(rendered.contains("http://api:8080"), "{rendered}");
 }
@@ -1561,7 +1567,7 @@ fn the_retired_unused_settings_are_unknown_keys() {
         "{text}"
     );
     let error = parse(
-        "[database]\nurl = \"postgres://localhost/openpr\"\n\n[auth]\njwt_secret = \"0123456789abcdef0123456789abcdef\"\ndefault_author_id = \"a1b2c3d4-e5f6-4890-abcd-ef1234567890\"\n",
+        "[database]\nurl = \"postgres://localhost/sylvode\"\n\n[auth]\njwt_secret = \"0123456789abcdef0123456789abcdef\"\ndefault_author_id = \"a1b2c3d4-e5f6-4890-abcd-ef1234567890\"\n",
     )
     .expect_err("an auth key that nothing reads is refused");
     let text = error.to_string();
@@ -1575,7 +1581,7 @@ fn the_retired_unused_settings_are_unknown_keys() {
 #[test]
 fn the_retired_migrations_section_is_refused() {
     let error = parse(
-        "[database]\nurl = \"postgres://localhost/openpr\"\n\n[auth]\njwt_secret = \"0123456789abcdef0123456789abcdef\"\n\n[migrations]\ncontinue_on_error = false\n",
+        "[database]\nurl = \"postgres://localhost/sylvode\"\n\n[auth]\njwt_secret = \"0123456789abcdef0123456789abcdef\"\n\n[migrations]\ncontinue_on_error = false\n",
     )
     .expect_err("the migrations section is refused");
     let text = error.to_string();
@@ -1989,7 +1995,7 @@ fn site_mount_file(mount_path: &str) -> String {
 bind_addr = "127.0.0.1:8081"
 
 [database]
-url = "postgres://localhost/openpr"
+url = "postgres://localhost/sylvode"
 
 [auth]
 jwt_secret = "0123456789abcdef0123456789abcdef"

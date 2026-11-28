@@ -7,7 +7,7 @@ use axum::{
     routing::any,
 };
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_HTTP},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_HTTP},
     flow_runtime::{FlowRuntime, access_token},
     protocol::{JsonRpcRequest, ToolContent},
     server::McpServer,
@@ -136,7 +136,7 @@ async fn handler(
 }
 async fn setup() -> Result<
     (
-        OpenPrClient,
+        SylvodeClient,
         Arc<Mutex<Mock>>,
         tokio::task::JoinHandle<std::io::Result<()>>,
     ),
@@ -147,7 +147,7 @@ async fn setup() -> Result<
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}", listener.local_addr()?);
     let task = tokio::spawn(async move { axum::serve(listener, app).await });
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: url,
         credential: None,
         workspace_id: Some(String::new()),
@@ -292,7 +292,7 @@ fn explicit_flow_runtime_needs_no_workspace_and_never_reinterprets_bot_secret() 
     .expect("flow settings");
     assert!(runtime.workspace_id.is_none());
     assert!(!format!("{runtime:?}").contains("fixture-current-user-token"));
-    assert!(access_token("opr_fixture_only").is_err());
+    assert!(access_token("svb_fixture_only").is_err());
     assert!(FlowRuntime::load(None, None, Some(&secret), None, Some(McpTransport::Http), None).is_err());
 }
 
@@ -384,7 +384,7 @@ fn cli_flow_entry_keeps_credentials_redacted_and_schema_listing_explicit() {
 #[tokio::test]
 async fn a_workspace_bot_uses_the_v2_surface_and_keeps_backend_write_denial() {
     let (client, state, task) = setup().await.expect("mock fixture");
-    let server = McpServer::new(client.acting_as(Secret::new("opr_fixture_only")), McpToolMode::Full);
+    let server = McpServer::new(client.acting_as(Secret::new("svb_fixture_only")), McpToolMode::Full);
     let result = server
         .call_tool("objects.query", json!({"workspace_id":WORKSPACE,"unprojected":true}))
         .await;
@@ -401,7 +401,7 @@ async fn a_workspace_bot_uses_the_v2_surface_and_keeps_backend_write_denial() {
     assert!(
         calls
             .iter()
-            .all(|call| call.1.starts_with("/api/v2/flow/") && call.2 == "Bearer opr_fixture_only")
+            .all(|call| call.1.starts_with("/api/v2/flow/") && call.2 == "Bearer svb_fixture_only")
     );
     assert!(
         calls
@@ -520,10 +520,10 @@ fn private_token_file_and_flow_config_do_not_weaken_workspace_validation() {
     let config = directory.join("flow.toml");
     std::fs::write(
         &config,
-        "[mcp]\napi_url = 'http://127.0.0.1:1'\ntransport = 'http'\nbot_token = 'opr_fixture_only'\n",
+        "[mcp]\napi_url = 'http://127.0.0.1:1'\ntransport = 'http'\nbot_token = 'svb_fixture_only'\n",
     )
     .expect("fixture config");
-    let loaded = platform::config::OpenPrConfig::load(Some(&config)).expect("structural config");
+    let loaded = platform::config::SylvodeConfig::load(Some(&config)).expect("structural config");
     assert!(
         loaded
             .mcp_runtime()
@@ -535,10 +535,10 @@ fn private_token_file_and_flow_config_do_not_weaken_workspace_validation() {
     let stdio_config = directory.join("stdio.toml");
     std::fs::write(
         &stdio_config,
-        "[mcp]\napi_url = 'http://127.0.0.1:1'\ntransport = 'stdio'\nbot_token = 'opr_fixture_only'\n",
+        "[mcp]\napi_url = 'http://127.0.0.1:1'\ntransport = 'stdio'\nbot_token = 'svb_fixture_only'\n",
     )
     .expect("fixture config");
-    let stdio = platform::config::OpenPrConfig::load(Some(&stdio_config)).expect("structural config");
+    let stdio = platform::config::SylvodeConfig::load(Some(&stdio_config)).expect("structural config");
     assert!(
         stdio.mcp_runtime().is_err(),
         "the stdio runtime still requires a real workspace"
@@ -643,7 +643,7 @@ fn legacy_resource(id: &str, project: &str, kind: &str) -> Value {
 }
 #[tokio::test]
 async fn every_link_move_and_record_target_project_is_checked_before_mutation() {
-    for credential in ["fixture-user-a", "opr_fixture_token"] {
+    for credential in ["fixture-user-a", "svb_fixture_token"] {
         for kind in ["link", "move_object", "record_patch", "record_archive"] {
             let (client, state, task) = setup().await.expect("mock fixture");
             {
