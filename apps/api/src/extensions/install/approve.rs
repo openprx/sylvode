@@ -190,6 +190,8 @@ struct Prepared {
     checked: Check,
     /// The review digest of the generation as it is now.
     digest: String,
+    /// The active generation the digest was computed from, before the installation lock.
+    active_generation: Option<i32>,
 }
 
 /// Loads and checks what `request.generation` of the installation brings; `conn` is the database or
@@ -250,6 +252,7 @@ async fn prepare(
         opened,
         checked,
         digest,
+        active_generation: existing.view.active_generation,
     })
 }
 
@@ -359,6 +362,7 @@ async fn write(
         opened,
         checked,
         digest,
+        active_generation,
     } = prepared;
     // Lock order: the publisher key first, then the installation (see `store::lock_installation`).
     // The key was checked before the (slow) verification; check it again under a lock that makes a
@@ -380,7 +384,9 @@ async fn write(
     }
     // The generation names the row; the digest proves the approver saw its content as it is now.
     if let Some(approved) = approved_digest {
-        if approved != digest {
+        // The digest covers the active generation; another approval may have moved it since the
+        // digest was computed, before this lock.
+        if approved != digest || installation.active_generation != *active_generation {
             return Err(ApiError::conflict_coded(
                 "installation_preview_stale",
                 "the installation changed since it was previewed; preview again",

@@ -7,6 +7,7 @@
 		"loadFailed": "无法加载安装项。",
 		"thingInstallations": "安装记录",
 		"previewStale": "检查之后，包、范围或表单选择已更改。请重新检查后再提交申请。",
+		"changedSinceRequest": "这个安装在申请之后已发生变化。",
 		"previewChanged": "这个安装已发生变化,请重新检查。",
 		"submitNeedsCheck": "请先重新检查",
 		"approveDetailsLoading": "正在加载包详情",

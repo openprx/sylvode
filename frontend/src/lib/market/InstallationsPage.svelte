@@ -718,6 +718,13 @@
 				<TipBar tone="warning" data-market-preview-changed>{$t('market.previewChanged')}</TipBar>
 			</div>
 		{/if}
+		{#if review.pending && review.changed_since_request}
+			<div class="mb-4">
+				<TipBar tone="warning" data-market-changed-since-request
+					>{$t('market.changedSinceRequest')}</TipBar
+				>
+			</div>
+		{/if}
 		{@render previewBody(review, true, reviewDetail)}
 	{:else}
 		<p class="text-support text-fg-muted">{$t('market.loading')}</p>
