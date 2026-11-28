@@ -48,7 +48,7 @@ const GOLDEN_BOT: &str = "00000000-0000-0000-0000-000000000000";
 const GOLDEN_WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 const GOLDEN_TOKEN: &str = "svb_golden_fixture_token";
 const GOLDEN_API_URL: &str = "api_url = \"https://sylvode.example.net\"";
-const TOKEN: &str = concat!("opr", "_", "runnerlaunche2etokenabcdef0123456789");
+const TOKEN: &str = concat!("svb", "_", "runnerlaunche2etokenabcdef0123456789");
 const TASK: &str = "22222222-2222-4222-8222-222222222222";
 const SERVER: &str = env!("CARGO_BIN_EXE_mcp-server");
 

@@ -145,7 +145,7 @@ fn a_missing_tmux_fails_the_row_with_a_hint_and_exits_two() {
 fn the_report_holds_no_secret_and_no_project_path() {
     let bin = fakes(true);
     let config = TempDir::new("doctor-cfg");
-    let token = concat!("opr", "_", "dddddddddddddddddddddddddddddddddddd");
+    let token = concat!("svb", "_", "dddddddddddddddddddddddddddddddddddd");
     let text = format!(
         "[server]\nlisten = \"127.0.0.1:0\"\n[security]\nwebhook_secrets = [\"a-real-random-secret-value\"]\n\
          [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:1\"\ntoken = \"{token}\"\n\

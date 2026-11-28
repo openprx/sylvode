@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::sv_client::{SvClient, SvError, token_refused};
 
-const TOKEN: &str = concat!("opr", "_", "efefefefefefefefefefefefefefefefefef");
+const TOKEN: &str = concat!("svb", "_", "efefefefefefefefefefefefefefefefefef");
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn bind() -> (tokio::net::TcpListener, SocketAddr) {

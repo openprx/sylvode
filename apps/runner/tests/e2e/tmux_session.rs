@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const BOT: &str = "00000000-0000-4000-8000-000000000001";
-const TOKEN: &str = concat!("opr", "_", "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a");
+const TOKEN: &str = concat!("svb", "_", "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a");
 const PROJECT: &str = "22222222-2222-4222-8222-222222222222";
 /// A second project of the same bot.
 const PROJECT_B: &str = "55555555-5555-4555-8555-555555555555";

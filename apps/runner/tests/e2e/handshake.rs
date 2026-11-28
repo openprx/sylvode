@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub const BOT: &str = "00000000-0000-4000-8000-000000000001";
-pub const TOKEN: &str = concat!("opr", "_", "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd");
+pub const TOKEN: &str = concat!("svb", "_", "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd");
 
 /// A `runner` agent for [`BOT`], connected to `api`, reporting every second.
 pub fn config(api: &str, state: &TempDir, root: &str) -> String {

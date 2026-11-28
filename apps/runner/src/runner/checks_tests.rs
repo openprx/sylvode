@@ -27,7 +27,7 @@ use crate::config::Config;
 const BOT: &str = "00000000-0000-4000-8000-000000000001";
 const TASK: &str = "11111111-1111-4111-8111-111111111111";
 const PROJECT: &str = "22222222-2222-4222-8222-222222222222";
-const TOKEN: &str = concat!("opr", "_", "abababababababababababababababababababababababab");
+const TOKEN: &str = concat!("svb", "_", "abababababababababababababababababababababababab");
 
 struct Dir(PathBuf);
 
