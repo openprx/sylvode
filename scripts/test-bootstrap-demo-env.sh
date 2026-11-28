@@ -2,7 +2,7 @@
 # Checks how scripts/bootstrap-restaurant-demo.sh reads its inputs, without an API.
 #
 # The non-local URL guard runs before any request, so a remote API URL shows which variable the
-# script read: only SYLVODE_* names are inputs, and a legacy OPENPR_* name is ignored.
+# script read from its SYLVODE_* inputs.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,7 +20,7 @@ run() {
   local status=0
   local -a clean=()
   local name
-  for name in $(compgen -e | grep -E '^(SYLVODE|OPENPR)_(API_URL|DEMO_|MCP_BOT_TOKEN)' || true); do
+  for name in $(compgen -e | grep -E '^SYLVODE_(API_URL|DEMO_|MCP_BOT_TOKEN)' || true); do
     clean+=(-u "$name")
   done
   env "${clean[@]}" "$@" bash "$SCRIPT" >"$OUT" 2>&1 || status=$?
@@ -30,20 +30,10 @@ run() {
 echo "bootstrap-restaurant-demo.sh inputs"
 
 status="$(run SYLVODE_API_URL=http://example.com)"
-if [[ "$status" == 2 ]] && grep -q "Refusing to seed a non-local API URL: http://example.com" "$OUT" && ! grep -q "deprecated" "$OUT"; then
+if [[ "$status" == 2 ]] && grep -q "Refusing to seed a non-local API URL: http://example.com" "$OUT"; then
   ok "SYLVODE_API_URL is read"
 else
   bad "SYLVODE_API_URL is read"
-fi
-
-# A legacy OPENPR_API_URL next to the canonical one is not read: the refusal names the canonical
-# value, and there is no notice and no conflict error.
-status="$(run SYLVODE_API_URL=http://example.com OPENPR_API_URL=http://example.org)"
-if [[ "$status" == 2 ]] && grep -q "Refusing to seed a non-local API URL: http://example.com" "$OUT" \
-  && ! grep -qE "deprecated|conflicts" "$OUT"; then
-  ok "a legacy OPENPR_API_URL is ignored"
-else
-  bad "a legacy OPENPR_API_URL is ignored"
 fi
 
 # 0.0.0.0 is not one of the local names the guard allows, and a connection to it fails at once.
@@ -54,15 +44,7 @@ else
   bad "a canonical flag combines with canonical inputs"
 fi
 
-status="$(run SYLVODE_API_URL=http://0.0.0.0:1 OPENPR_DEMO_ALLOW_REMOTE=1 SYLVODE_DEMO_VERIFY_MCP_HTTP=0)"
-if [[ "$status" == 2 ]] && grep -q "Refusing to seed a non-local API URL: http://0.0.0.0:1" "$OUT" \
-  && ! grep -q "deprecated" "$OUT"; then
-  ok "a legacy flag is ignored"
-else
-  bad "a legacy flag is ignored"
-fi
-
-if bash "$SCRIPT" --help | grep -q "SYLVODE_DEMO_ALLOW_REMOTE=1" && ! bash "$SCRIPT" --help | grep -qE '^  OPENPR_'; then
+if bash "$SCRIPT" --help | grep -q "SYLVODE_DEMO_ALLOW_REMOTE=1"; then
   ok "--help documents the SYLVODE_* names"
 else
   bash "$SCRIPT" --help >"$OUT"

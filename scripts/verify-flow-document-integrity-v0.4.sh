@@ -13,7 +13,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$ROOT_DIR"
 EVIDENCE_ROOT=""
-DATABASE_URL="${OPENPR_TEST_DATABASE_URL:-}"
+DATABASE_URL="${SYLVODE_TEST_DATABASE_URL:-}"
 RELEASE="0.4"
 JSON_MODE=0
 
@@ -24,7 +24,7 @@ Usage: scripts/verify-flow-document-integrity-v0.4.sh --release 0.4 --json [OPTI
 Options:
   --release VER          Must be 0.4.
   --database-url URL     PostgreSQL DSN on which a scratch database may be created.
-                         Default: $OPENPR_TEST_DATABASE_URL.
+                         Default: $SYLVODE_TEST_DATABASE_URL.
   --repo-root DIR        Product checkout. Default: this checkout.
   --evidence-root DIR    Required output directory.
   --json                 Required.
@@ -50,7 +50,7 @@ done
 [[ "$RELEASE" == "0.4" ]] || { echo "FAIL: --release must be 0.4" >&2; exit 2; }
 [[ $JSON_MODE -eq 1 ]] || { echo "FAIL: --json is required" >&2; exit 2; }
 [[ -n "$EVIDENCE_ROOT" ]] || { echo "FAIL: --evidence-root is required" >&2; exit 2; }
-[[ -n "$DATABASE_URL" ]] || { echo "FAIL: set --database-url or OPENPR_TEST_DATABASE_URL" >&2; exit 2; }
+[[ -n "$DATABASE_URL" ]] || { echo "FAIL: set --database-url or SYLVODE_TEST_DATABASE_URL" >&2; exit 2; }
 for tool in cargo curl git jq psql python3 sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: missing required command: $tool" >&2; exit 2; }
 done

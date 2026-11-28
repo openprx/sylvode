@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-POSTGRES_PORT="${OPENPR_DEV_POSTGRES_PORT:-5432}"
-POSTGRES_PASSWORD="${OPENPR_DEV_POSTGRES_PASSWORD:-openpr_dev_password}"
+POSTGRES_PORT="${SYLVODE_DEV_POSTGRES_PORT:-5432}"
+POSTGRES_PASSWORD="${SYLVODE_DEV_POSTGRES_PASSWORD:-openpr_dev_password}"
 override_file="$(mktemp)"
 trap 'rm -f "$override_file"' EXIT
 

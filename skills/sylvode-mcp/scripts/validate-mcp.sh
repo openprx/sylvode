@@ -3,12 +3,12 @@
 # Usage: ./validate-mcp.sh [http://localhost:8090] [project-uuid]
 # Calls the server as a workspace bot. The token is read from mcp.bot_token in the TOML
 # configuration file, by default config/openpr.compose.mcp.toml in the repository root; override
-# the file with OPENPR_CONFIG_FILE, or the token itself with OPENPR_MCP_BOT_TOKEN.
+# the file with SYLVODE_CONFIG_FILE, or the token itself with SYLVODE_MCP_BOT_TOKEN.
 
 MCP_URL="${1:-http://localhost:8090}"
 PROJECT_ID="${2:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_FILE="${OPENPR_CONFIG_FILE:-$SCRIPT_DIR/../../../config/openpr.compose.mcp.toml}"
+CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$SCRIPT_DIR/../../../config/openpr.compose.mcp.toml}"
 EXPECTED_TOOL_COUNT="$(python3 "$SCRIPT_DIR/expected-tool-count.py")"
 
 # Reads one dotted key out of the TOML configuration file, using the tomllib parser in python3
@@ -19,19 +19,19 @@ read_config_value() {
   local key="$1"
   local file="$2"
   [ -f "$file" ] || return 0
-  OPENPR_CONFIG_KEY="$key" OPENPR_CONFIG_PATH="$file" python3 -c '
+  SYLVODE_CONFIG_KEY="$key" SYLVODE_CONFIG_PATH="$file" python3 -c '
 import os
 import sys
 import tomllib
 
 try:
-    with open(os.environ["OPENPR_CONFIG_PATH"], "rb") as handle:
+    with open(os.environ["SYLVODE_CONFIG_PATH"], "rb") as handle:
         data = tomllib.load(handle)
 except (OSError, tomllib.TOMLDecodeError):
     raise SystemExit(0)
 
 node = data
-for part in os.environ["OPENPR_CONFIG_KEY"].split("."):
+for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
     if not isinstance(node, dict) or part not in node:
         raise SystemExit(0)
     node = node[part]
@@ -48,15 +48,15 @@ if isinstance(node, str):
 # mcp.bot_token is the natural source here: it is already a workspace bot token of this
 # deployment — the identity the stdio transport runs as — so this smoke test can call the HTTP
 # transport as somebody without credentials of its own, an API round trip, or a second account.
-# OPENPR_MCP_BOT_TOKEN overrides it for whoever wants to validate as a different bot.
-MCP_BOT_TOKEN="${OPENPR_MCP_BOT_TOKEN:-}"
+# SYLVODE_MCP_BOT_TOKEN overrides it for whoever wants to validate as a different bot.
+MCP_BOT_TOKEN="${SYLVODE_MCP_BOT_TOKEN:-}"
 if [ -z "$MCP_BOT_TOKEN" ]; then
   MCP_BOT_TOKEN="$(read_config_value mcp.bot_token "$CONFIG_FILE")"
 fi
 if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "❌ No MCP caller bot token available"
   echo "   The MCP server rejects /mcp/rpc without 'Authorization: Bearer <opr_ bot token>'."
-  echo "   Set mcp.bot_token in $CONFIG_FILE, or export OPENPR_MCP_BOT_TOKEN."
+  echo "   Set mcp.bot_token in $CONFIG_FILE, or export SYLVODE_MCP_BOT_TOKEN."
   echo "   Create one under Workspace → Members → Bot Tokens, or run"
   echo "   scripts/bootstrap-restaurant-demo.sh, which mints one and writes it into that file."
   exit 1
@@ -68,7 +68,7 @@ case "$MCP_BOT_TOKEN" in
     echo "❌ mcp.bot_token in $CONFIG_FILE is still the bootstrap placeholder scripts/start.sh wrote"
     echo "   It belongs to no workspace, so the API rejects it. Run"
     echo "   scripts/bootstrap-restaurant-demo.sh to replace it with a real bot token, or export"
-    echo "   OPENPR_MCP_BOT_TOKEN."
+    echo "   SYLVODE_MCP_BOT_TOKEN."
     exit 1
     ;;
 esac

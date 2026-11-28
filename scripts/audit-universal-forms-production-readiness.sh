@@ -259,7 +259,7 @@ not_contains "frontend env example does not point browser at frontend port as AP
 
 printf '\nMCP production configuration coverage:\n'
 contains "MCP server reads its own generated configuration" "$COMPOSE_FILE" '${SYLVODE_MCP_CONFIG_PATH:-./config/sylvode.compose.mcp.toml}'
-not_contains "MCP server is handed no credential through the environment" "$COMPOSE_FILE" "OPENPR_BOT_TOKEN"
+not_contains "MCP server is handed no credential through the environment" "$COMPOSE_FILE" "SYLVODE_BOT_TOKEN"
 contains "MCP server rejects unexpanded shell templates on the command line" "$ROOT_DIR/apps/mcp-server/src/cli.rs" "rejects_unexpanded_shell_templates_on_the_command_line"
 contains "MCP server rejects a placeholder token and the nil workspace" "$ROOT_DIR/apps/mcp-server/src/cli.rs" "rejects_placeholder_token_and_nil_workspace_on_the_command_line"
 # The default moved out of the binary's main.rs: the configuration layer owns it, and cli.rs owns
@@ -274,7 +274,7 @@ not_contains "MCP compose service does not require direct database URL" "$MCP_CO
 not_contains "MCP compose service does not require JWT secret" "$MCP_COMPOSE_BLOCK" "JWT_SECRET:"
 not_contains "MCP compose service does not inherit default author id" "$MCP_COMPOSE_BLOCK" "DEFAULT_AUTHOR_ID:"
 not_contains "MCP compose service does not depend directly on PostgreSQL" "$MCP_COMPOSE_BLOCK" "postgres:"
-not_contains "env example carries no application credential" "$ROOT_DIR/.env.example" "OPENPR_BOT_TOKEN="
+not_contains "env example carries no application credential" "$ROOT_DIR/.env.example" "SYLVODE_BOT_TOKEN="
 contains "MCP app README local examples target API host port" "$ROOT_DIR/apps/mcp-server/README.md" 'api_url = "http://localhost:8081"'
 contains "MCP regression stdio path targets API host port" "$ROOT_DIR/skills/sylvode-mcp/scripts/mcp-regression.py" '"SYLVODE_MCP_REGRESSION_API_URL", "http://localhost:8081"'
 contains "MCP regression stdio path uses serve subcommand" "$ROOT_DIR/skills/sylvode-mcp/scripts/mcp-regression.py" '[MCP_BIN,"serve","--transport","stdio","--config",MCP_CONFIG]'
@@ -297,7 +297,7 @@ not_contains "MCP integration test does not use retired tools/call endpoint" "$T
 not_contains "MCP integration test does not call removed workspace info tool" "$TEST_MCP_SCRIPT" "get_workspace_info"
 not_contains "compose does not include old hardcoded MCP workspace UUID" "$COMPOSE_FILE" "e5166fd1-3bb7-46d9-b907-273b1eef3f44"
 not_contains "compose does not route MCP to host frontend dev port" "$COMPOSE_FILE" "http://host.containers.internal:3000"
-not_contains_regex "compose does not embed a literal MCP bot token" "$COMPOSE_FILE" 'OPENPR_BOT_TOKEN:[[:space:]]+opr_[[:alnum:]_]+'
+not_contains_regex "compose does not embed a literal MCP bot token" "$COMPOSE_FILE" 'SYLVODE_BOT_TOKEN:[[:space:]]+opr_[[:alnum:]_]+'
 
 printf '\nHealth and packaging coverage:\n'
 contains "postgres has healthcheck" "$COMPOSE_FILE" "pg_isready -U openpr -d openpr"

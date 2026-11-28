@@ -18,7 +18,7 @@ while (($#)); do
   esac
 done
 [[ $FROM == 0.7 && $TO == 0.8 && $JSON_MODE -eq 1 ]] || { echo 'FAIL: require --from 0.7 --to 0.8 --json' >&2; exit 2; }
-: "${OPENPR_TEST_DATABASE_URL:?OPENPR_TEST_DATABASE_URL is required}"
+: "${SYLVODE_TEST_DATABASE_URL:?SYLVODE_TEST_DATABASE_URL is required}"
 command -v curl >/dev/null
 command -v psql >/dev/null
 
@@ -27,7 +27,7 @@ CACHE_ROOT="${SYLVODE_SCRATCH}/flow-v08-upgrade-rollback"
 OLD_WORKTREE="$CACHE_ROOT/v07"
 TARGET_DIR="${SYLVODE_SCRATCH}/flow-v08-shared-target"
 DB_NAME=v08_upgrade_rollback
-ADMIN_URL=$OPENPR_TEST_DATABASE_URL
+ADMIN_URL=$SYLVODE_TEST_DATABASE_URL
 DB_URL="${ADMIN_URL%/*}/$DB_NAME"
 [[ -n $EVIDENCE_ROOT ]] || EVIDENCE_ROOT="$REPO_ROOT/.flow-gate/evidence/v0.8"
 mkdir -p "$CACHE_ROOT/logs" "$TARGET_DIR" "$EVIDENCE_ROOT"

@@ -2,9 +2,9 @@
 
 FROM rust:1-bookworm AS builder
 ARG APP_BIN
-ARG OPENPR_BUILD_GIT_COMMIT=unknown
-ARG OPENPR_BUILD_GIT_DIRTY=unknown
-ARG OPENPR_BUILD_GIT_COMMITTER_DATE=unknown
+ARG SYLVODE_BUILD_GIT_COMMIT=unknown
+ARG SYLVODE_BUILD_GIT_DIRTY=unknown
+ARG SYLVODE_BUILD_GIT_COMMITTER_DATE=unknown
 WORKDIR /work
 
 # Install build dependencies
@@ -39,9 +39,9 @@ COPY spikes/collab-yrs-yjs spikes/collab-yrs-yjs
 RUN set -eu; \
     packages="-p ${APP_BIN}"; \
     if [ "${APP_BIN}" = "api" ]; then packages="${packages} -p collab-core --bin api --bin collab-isolated-apply-worker"; fi; \
-    OPENPR_BUILD_GIT_COMMIT="${OPENPR_BUILD_GIT_COMMIT}" \
-    OPENPR_BUILD_GIT_DIRTY="${OPENPR_BUILD_GIT_DIRTY}" \
-    OPENPR_BUILD_GIT_COMMITTER_DATE="${OPENPR_BUILD_GIT_COMMITTER_DATE}" \
+    SYLVODE_BUILD_GIT_COMMIT="${SYLVODE_BUILD_GIT_COMMIT}" \
+    SYLVODE_BUILD_GIT_DIRTY="${SYLVODE_BUILD_GIT_DIRTY}" \
+    SYLVODE_BUILD_GIT_COMMITTER_DATE="${SYLVODE_BUILD_GIT_COMMITTER_DATE}" \
     cargo build --release --locked ${packages}; \
     mkdir -p /work/dist; \
     install -m 0755 "target/release/${APP_BIN}" /work/dist/; \

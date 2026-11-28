@@ -22,7 +22,7 @@ Options:
   --json                Required; emit JSON and write collection-10k-result.json
   -h, --help            Show help
 
-OPENPR_TEST_DATABASE_URL must identify the isolated PostgreSQL test server.
+SYLVODE_TEST_DATABASE_URL must identify the isolated PostgreSQL test server.
 Exit: 0 benchmark passed, 1 gate failed, 2 usage/tool/environment error.
 EOF
 }
@@ -41,7 +41,7 @@ done
 
 [[ "$RECORDS" == "10000" ]] || { echo "FAIL: --records must be exactly 10000" >&2; exit 2; }
 [[ $JSON_MODE -eq 1 ]] || { echo "FAIL: --json is required" >&2; exit 2; }
-[[ -n "${OPENPR_TEST_DATABASE_URL:-}" ]] || { echo "FAIL: OPENPR_TEST_DATABASE_URL is required" >&2; exit 2; }
+[[ -n "${SYLVODE_TEST_DATABASE_URL:-}" ]] || { echo "FAIL: SYLVODE_TEST_DATABASE_URL is required" >&2; exit 2; }
 for tool in cargo git jq; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: missing required command: $tool" >&2; exit 2; }
 done

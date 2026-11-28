@@ -25,7 +25,7 @@ with_database() {
   if [[ $url == *\?* ]]; then
     query="?${url#*\?}"
   fi
-  [[ $base =~ ^postgres(ql)?://[^/]+/[^/]*$ ]] || die "OPENPR_TEST_DATABASE_URL must look like postgres://user:password@host:port/database"
+  [[ $base =~ ^postgres(ql)?://[^/]+/[^/]*$ ]] || die "SYLVODE_TEST_DATABASE_URL must look like postgres://user:password@host:port/database"
   printf '%s/%s%s' "${base%/*}" "$name" "$query"
 }
 
@@ -98,7 +98,7 @@ stop_all() {
 
 trap 'code=$?; set +e; finish; finish_code=$?; stop_all; if [[ $code -eq 0 ]]; then exit "$finish_code"; else exit "$code"; fi' EXIT
 
-[[ -n ${OPENPR_TEST_DATABASE_URL:-} ]] || die "OPENPR_TEST_DATABASE_URL is not set"
+[[ -n ${SYLVODE_TEST_DATABASE_URL:-} ]] || die "SYLVODE_TEST_DATABASE_URL is not set"
 [[ -x $BIN_DIR/api ]] || die "missing $BIN_DIR/api"
 [[ -x $BIN_DIR/worker ]] || die "missing $BIN_DIR/worker"
 [[ -x $BIN_DIR/collab-isolated-apply-worker ]] || die "missing $BIN_DIR/collab-isolated-apply-worker"
@@ -112,11 +112,11 @@ mkdir -p "$OUT/parts" "$OUT/screenshots" "$STATE/uploads"
 chmod 700 "$STATE"
 
 db_name="sylvode_flow_bench"
-database_url="$(with_database "$OPENPR_TEST_DATABASE_URL" "$db_name")"
+database_url="$(with_database "$SYLVODE_TEST_DATABASE_URL" "$db_name")"
 [[ $database_url != *'"'* ]] || die "database url cannot be embedded in toml"
-psql "$OPENPR_TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+psql "$SYLVODE_TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$db_name\" WITH (FORCE)" >/dev/null
-psql "$OPENPR_TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+psql "$SYLVODE_TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
   -c "CREATE DATABASE \"$db_name\"" >/dev/null
 
 jwt="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"

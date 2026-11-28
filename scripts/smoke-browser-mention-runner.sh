@@ -8,14 +8,14 @@ RUNNER_DIR="${SYLVODE_RUNNER_DIR:-}"
 if [[ -n $RUNNER_DIR ]]; then
   [[ -f $RUNNER_DIR/Cargo.toml ]] || { echo "FAIL: runner checkout not found ($RUNNER_DIR); set SYLVODE_RUNNER_DIR to the runner checkout, or leave it unset to use apps/runner" >&2; exit 2; }
 fi
-POSTGRES_PORT="${OPENPR_SMOKE_PG_PORT:-5366}"
-PG_SUPERUSER="${OPENPR_SMOKE_PG_SUPERUSER:-postgres}"
+POSTGRES_PORT="${SYLVODE_SMOKE_PG_PORT:-5366}"
+PG_SUPERUSER="${SYLVODE_SMOKE_PG_SUPERUSER:-postgres}"
 DB_NAME="sylvode_mention_smoke_$$_$(date +%s)"
 DB_USER="sylvode_mention_smoke_$$_$(date +%s)"
 DB_PASSWORD="$(openssl rand -hex 12)"
-API_PORT="${OPENPR_SMOKE_API_PORT:-$((18180 + ($$ % 1000)))}"
-RUNNER_PORT="${OPENPR_SMOKE_RUNNER_PORT:-$((19180 + ($$ % 1000)))}"
-BROWSER_PORT="${OPENPR_SMOKE_BROWSER_PORT:-$((20180 + ($$ % 1000)))}"
+API_PORT="${SYLVODE_SMOKE_API_PORT:-$((18180 + ($$ % 1000)))}"
+RUNNER_PORT="${SYLVODE_SMOKE_RUNNER_PORT:-$((19180 + ($$ % 1000)))}"
+BROWSER_PORT="${SYLVODE_SMOKE_BROWSER_PORT:-$((20180 + ($$ % 1000)))}"
 TMP_DIR="$(mktemp -d /tmp/sylvode-browser-mention-smoke.XXXXXX)"
 API_LOG="$TMP_DIR/api.log"
 WORKER_LOG="$TMP_DIR/worker.log"
@@ -127,7 +127,7 @@ url = "$SMOKE_DATABASE_URL"
 jwt_secret = "$SMOKE_JWT_SECRET"
 
 [logging]
-filter = "${OPENPR_SMOKE_LOG_FILTER:-api=info,worker=info}"
+filter = "${SYLVODE_SMOKE_LOG_FILTER:-api=info,worker=info}"
 format = "text"
 EOF
 

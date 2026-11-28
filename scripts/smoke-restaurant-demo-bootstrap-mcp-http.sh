@@ -2,13 +2,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-POSTGRES_PORT="${OPENPR_SMOKE_PG_PORT:-5366}"
-PG_SUPERUSER="${OPENPR_SMOKE_PG_SUPERUSER:-postgres}"
+POSTGRES_PORT="${SYLVODE_SMOKE_PG_PORT:-5366}"
+PG_SUPERUSER="${SYLVODE_SMOKE_PG_SUPERUSER:-postgres}"
 DB_NAME="sylvode_bootstrap_mcp_smoke_$$_$(date +%s)"
 DB_USER="sylvode_bootstrap_mcp_smoke_$$_$(date +%s)"
 DB_PASSWORD="$(openssl rand -hex 12)"
-API_PORT="${OPENPR_SMOKE_API_PORT:-$((26180 + ($$ % 1000)))}"
-MCP_PORT="${OPENPR_SMOKE_MCP_PORT:-$((27180 + ($$ % 1000)))}"
+API_PORT="${SYLVODE_SMOKE_API_PORT:-$((26180 + ($$ % 1000)))}"
+MCP_PORT="${SYLVODE_SMOKE_MCP_PORT:-$((27180 + ($$ % 1000)))}"
 TMP_DIR="$(mktemp -d /tmp/sylvode-bootstrap-mcp-smoke.XXXXXX)"
 API_LOG="$TMP_DIR/api.log"
 MCP_LOG="$TMP_DIR/mcp.log"
@@ -69,19 +69,19 @@ wait_http() {
 # Reads one dotted key out of the MCP configuration file through python3's tomllib, rather than a
 # grep that would mis-handle quoting and section scoping. Prints nothing when the key is absent.
 config_value() {
-  OPENPR_CONFIG_KEY="$1" OPENPR_CONFIG_PATH="$MCP_CONFIG" python3 -c '
+  SYLVODE_CONFIG_KEY="$1" SYLVODE_CONFIG_PATH="$MCP_CONFIG" python3 -c '
 import os
 import sys
 import tomllib
 
 try:
-    with open(os.environ["OPENPR_CONFIG_PATH"], "rb") as handle:
+    with open(os.environ["SYLVODE_CONFIG_PATH"], "rb") as handle:
         data = tomllib.load(handle)
 except (OSError, tomllib.TOMLDecodeError):
     raise SystemExit(0)
 
 node = data
-for part in os.environ["OPENPR_CONFIG_KEY"].split("."):
+for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
     if not isinstance(node, dict) or part not in node:
         raise SystemExit(0)
     node = node[part]
@@ -123,7 +123,7 @@ url = "$SMOKE_DATABASE_URL"
 jwt_secret = "$SMOKE_JWT_SECRET"
 
 [logging]
-filter = "${OPENPR_SMOKE_LOG_FILTER:-api=info}"
+filter = "${SYLVODE_SMOKE_LOG_FILTER:-api=info}"
 format = "text"
 EOF
 

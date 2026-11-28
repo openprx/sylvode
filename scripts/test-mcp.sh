@@ -6,9 +6,9 @@ set -euo pipefail
 #
 # Environment:
 #   MCP_URL                MCP base URL. Default: http://localhost:8090
-#   OPENPR_CONFIG_FILE     MCP configuration file the caller token is read from.
+#   SYLVODE_CONFIG_FILE     MCP configuration file the caller token is read from.
 #                          Default: config/sylvode.compose.mcp.toml.
-#   OPENPR_MCP_BOT_TOKEN   Call as this workspace bot instead (opr_ prefix).
+#   SYLVODE_MCP_BOT_TOKEN   Call as this workspace bot instead (opr_ prefix).
 #
 # Exit codes:
 #   0  live MCP discovery and invocation passed
@@ -20,7 +20,7 @@ set -euo pipefail
 
 MCP_URL="${MCP_URL:-http://localhost:8090}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG_FILE="${OPENPR_CONFIG_FILE:-$PROJECT_ROOT/config/sylvode.compose.mcp.toml}"
+CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$PROJECT_ROOT/config/sylvode.compose.mcp.toml}"
 
 environment_unavailable() {
   local reason="$1"
@@ -68,19 +68,19 @@ read_config_value() {
   local key="$1"
   local file="$2"
   [ -f "$file" ] || return 0
-  OPENPR_CONFIG_KEY="$key" OPENPR_CONFIG_PATH="$file" python3 -c '
+  SYLVODE_CONFIG_KEY="$key" SYLVODE_CONFIG_PATH="$file" python3 -c '
 import os
 import sys
 import tomllib
 
 try:
-    with open(os.environ["OPENPR_CONFIG_PATH"], "rb") as handle:
+    with open(os.environ["SYLVODE_CONFIG_PATH"], "rb") as handle:
         data = tomllib.load(handle)
 except (OSError, tomllib.TOMLDecodeError):
     raise SystemExit(0)
 
 node = data
-for part in os.environ["OPENPR_CONFIG_KEY"].split("."):
+for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
     if not isinstance(node, dict) or part not in node:
         raise SystemExit(0)
     node = node[part]
@@ -97,14 +97,14 @@ if isinstance(node, str):
 # presents. mcp.bot_token in the same file is the demo bot, which is the one source that cannot
 # disagree with the demo data. scripts/bootstrap-restaurant-demo.sh is what puts a real bot in the
 # file; before it runs, the value is a placeholder that names nothing.
-MCP_BOT_TOKEN="${OPENPR_MCP_BOT_TOKEN:-}"
+MCP_BOT_TOKEN="${SYLVODE_MCP_BOT_TOKEN:-}"
 if [ -z "$MCP_BOT_TOKEN" ]; then
   MCP_BOT_TOKEN="$(read_config_value mcp.bot_token "$CONFIG_FILE")"
 fi
 if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "❌ No MCP caller bot token available"
   echo "   The MCP server rejects /mcp/rpc without 'Authorization: Bearer <opr_ bot token>'."
-  echo "   Set mcp.bot_token in $CONFIG_FILE, or export OPENPR_MCP_BOT_TOKEN."
+  echo "   Set mcp.bot_token in $CONFIG_FILE, or export SYLVODE_MCP_BOT_TOKEN."
   echo "   bash scripts/bootstrap-restaurant-demo.sh creates a workspace bot and writes it there."
   environment_unavailable "caller_bot_token_missing"
 fi
@@ -115,7 +115,7 @@ case "$MCP_BOT_TOKEN" in
     echo "❌ mcp.bot_token in $CONFIG_FILE is still the placeholder scripts/start.sh generated"
     echo "   It belongs to no workspace, so the API rejects it. Run"
     echo "   bash scripts/bootstrap-restaurant-demo.sh to replace it, or export"
-    echo "   OPENPR_MCP_BOT_TOKEN for a workspace bot."
+    echo "   SYLVODE_MCP_BOT_TOKEN for a workspace bot."
     environment_unavailable "caller_bot_token_placeholder"
     ;;
 esac

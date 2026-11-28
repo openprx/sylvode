@@ -57,23 +57,9 @@ require_cmd() {
 
 require_cmd node
 
-# The MCP server reads no environment variables; its settings live in the TOML file compose
-# mounts. Inputs are read under their SYLVODE_* names only. The value is handed on under the
-# OPENPR_* name, which is what the rest of this script and its embedded node and python blocks
-# read; an OPENPR_* value already in the environment is dropped, never used.
-for demo_input in API_URL DEMO_EMAIL DEMO_PASSWORD DEMO_NAME DEMO_WORKSPACE_SLUG DEMO_WORKSPACE_NAME \
-  DEMO_PROJECT_KEY DEMO_PROJECT_NAME DEMO_ALLOW_REMOTE DEMO_WRITE_CONFIG DEMO_CONFIG_PATH \
-  DEMO_RESTART_MCP DEMO_VERIFY_MCP_HTTP DEMO_MCP_URL DEMO_MCP_HEALTH_URL MCP_BOT_TOKEN; do
-  sylvode_input="SYLVODE_$demo_input"
-  demo_value="${!sylvode_input:-}"
-  if [[ -n "$demo_value" ]]; then
-    export "OPENPR_$demo_input=$demo_value"
-  else
-    unset "OPENPR_$demo_input"
-  fi
-done
-unset demo_input demo_value sylvode_input
-DEMO_CONFIG_PATH="${OPENPR_DEMO_CONFIG_PATH:-$ROOT_DIR/config/sylvode.compose.mcp.toml}"
+# The MCP server reads its settings from the TOML file compose mounts. This helper and its
+# embedded node and python blocks read SYLVODE_* inputs directly.
+DEMO_CONFIG_PATH="${SYLVODE_DEMO_CONFIG_PATH:-$ROOT_DIR/config/sylvode.compose.mcp.toml}"
 
 require_cmd python3
 
@@ -85,19 +71,19 @@ read_config_value() {
   local key="$1"
   local file="$2"
   [ -f "$file" ] || return 0
-  OPENPR_CONFIG_KEY="$key" OPENPR_CONFIG_PATH="$file" python3 -c '
+  SYLVODE_CONFIG_KEY="$key" SYLVODE_CONFIG_PATH="$file" python3 -c '
 import os
 import sys
 import tomllib
 
 try:
-    with open(os.environ["OPENPR_CONFIG_PATH"], "rb") as handle:
+    with open(os.environ["SYLVODE_CONFIG_PATH"], "rb") as handle:
         data = tomllib.load(handle)
 except (OSError, tomllib.TOMLDecodeError):
     raise SystemExit(0)
 
 node = data
-for part in os.environ["OPENPR_CONFIG_KEY"].split("."):
+for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
     if not isinstance(node, dict) or part not in node:
         raise SystemExit(0)
     node = node[part]
@@ -111,7 +97,7 @@ if isinstance(node, str):
 # to the API. There is no shared inbound secret. /health is exempt and stays unauthenticated.
 # The default identity is the demo bot this run creates or reuses, so the verification proves the
 # credentials it just wrote actually work; SYLVODE_MCP_BOT_TOKEN overrides it for this script only.
-MCP_CALLER_BOT_TOKEN="${OPENPR_MCP_BOT_TOKEN:-}"
+MCP_CALLER_BOT_TOKEN="${SYLVODE_MCP_BOT_TOKEN:-}"
 
 # Credentials already in the file. When they still address the demo workspace the bootstrap keeps
 # them instead of minting a second bot on every run.
@@ -121,12 +107,12 @@ EXISTING_WORKSPACE_ID="$(read_config_value mcp.workspace_id "$DEMO_CONFIG_PATH")
 DEMO_STATE_FILE="$(mktemp "${TMPDIR:-/tmp}/sylvode-restaurant-demo.XXXXXX.json")"
 trap 'rm -f "$DEMO_STATE_FILE"' EXIT
 
-API_URL="${OPENPR_API_URL:-http://localhost:8081}"
+API_URL="${SYLVODE_API_URL:-http://localhost:8081}"
 case "$API_URL" in
   http://localhost:*|http://127.0.0.1:*|'http://[::1]:'*)
     ;;
   *)
-    if [[ "${OPENPR_DEMO_ALLOW_REMOTE:-0}" != "1" ]]; then
+    if [[ "${SYLVODE_DEMO_ALLOW_REMOTE:-0}" != "1" ]]; then
       echo "Refusing to seed a non-local API URL: $API_URL" >&2
       echo "Set SYLVODE_DEMO_ALLOW_REMOTE=1 only if this is an intentional demo environment." >&2
       exit 2
@@ -134,33 +120,33 @@ case "$API_URL" in
     ;;
 esac
 
-OPENPR_API_URL="$API_URL" \
-OPENPR_DEMO_EMAIL="${OPENPR_DEMO_EMAIL:-demo@sylvode.local}" \
-OPENPR_DEMO_PASSWORD="${OPENPR_DEMO_PASSWORD:-SylvodeDemo123!}" \
-OPENPR_DEMO_NAME="${OPENPR_DEMO_NAME:-Sylvode Demo}" \
-OPENPR_DEMO_WORKSPACE_SLUG="${OPENPR_DEMO_WORKSPACE_SLUG:-restaurant-demo}" \
-OPENPR_DEMO_WORKSPACE_NAME="${OPENPR_DEMO_WORKSPACE_NAME:-Restaurant Demo}" \
-OPENPR_DEMO_PROJECT_KEY="${OPENPR_DEMO_PROJECT_KEY:-RESTDEMO}" \
-OPENPR_DEMO_PROJECT_NAME="${OPENPR_DEMO_PROJECT_NAME:-Restaurant Ordering Demo}" \
-OPENPR_DEMO_EXISTING_BOT_TOKEN="$EXISTING_BOT_TOKEN" \
-OPENPR_DEMO_EXISTING_WORKSPACE_ID="$EXISTING_WORKSPACE_ID" \
-OPENPR_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
+SYLVODE_API_URL="$API_URL" \
+SYLVODE_DEMO_EMAIL="${SYLVODE_DEMO_EMAIL:-demo@sylvode.local}" \
+SYLVODE_DEMO_PASSWORD="${SYLVODE_DEMO_PASSWORD:-SylvodeDemo123!}" \
+SYLVODE_DEMO_NAME="${SYLVODE_DEMO_NAME:-Sylvode Demo}" \
+SYLVODE_DEMO_WORKSPACE_SLUG="${SYLVODE_DEMO_WORKSPACE_SLUG:-restaurant-demo}" \
+SYLVODE_DEMO_WORKSPACE_NAME="${SYLVODE_DEMO_WORKSPACE_NAME:-Restaurant Demo}" \
+SYLVODE_DEMO_PROJECT_KEY="${SYLVODE_DEMO_PROJECT_KEY:-RESTDEMO}" \
+SYLVODE_DEMO_PROJECT_NAME="${SYLVODE_DEMO_PROJECT_NAME:-Restaurant Ordering Demo}" \
+SYLVODE_DEMO_EXISTING_BOT_TOKEN="$EXISTING_BOT_TOKEN" \
+SYLVODE_DEMO_EXISTING_WORKSPACE_ID="$EXISTING_WORKSPACE_ID" \
+SYLVODE_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
 node --input-type=commonjs <<'NODE'
 const fs = require('fs');
-const apiUrl = process.env.OPENPR_API_URL.replace(/\/+$/, '');
-const email = process.env.OPENPR_DEMO_EMAIL;
-const password = process.env.OPENPR_DEMO_PASSWORD;
-const name = process.env.OPENPR_DEMO_NAME;
-const workspaceSlug = process.env.OPENPR_DEMO_WORKSPACE_SLUG;
-const workspaceName = process.env.OPENPR_DEMO_WORKSPACE_NAME;
-const projectKey = process.env.OPENPR_DEMO_PROJECT_KEY;
-const projectName = process.env.OPENPR_DEMO_PROJECT_NAME;
+const apiUrl = process.env.SYLVODE_API_URL.replace(/\/+$/, '');
+const email = process.env.SYLVODE_DEMO_EMAIL;
+const password = process.env.SYLVODE_DEMO_PASSWORD;
+const name = process.env.SYLVODE_DEMO_NAME;
+const workspaceSlug = process.env.SYLVODE_DEMO_WORKSPACE_SLUG;
+const workspaceName = process.env.SYLVODE_DEMO_WORKSPACE_NAME;
+const projectKey = process.env.SYLVODE_DEMO_PROJECT_KEY;
+const projectName = process.env.SYLVODE_DEMO_PROJECT_NAME;
 // Handed in by the wrapper, which reads them out of the TOML configuration file. This block never
 // touches that file: node has no TOML parser, and the wrapper writes any new credentials back
 // through python3's tomllib so a hand-edited file keeps its comments and its structure.
-const existingBotToken = process.env.OPENPR_DEMO_EXISTING_BOT_TOKEN ?? '';
-const existingWorkspaceId = process.env.OPENPR_DEMO_EXISTING_WORKSPACE_ID ?? '';
-const stateFile = process.env.OPENPR_DEMO_STATE_FILE;
+const existingBotToken = process.env.SYLVODE_DEMO_EXISTING_BOT_TOKEN ?? '';
+const existingWorkspaceId = process.env.SYLVODE_DEMO_EXISTING_WORKSPACE_ID ?? '';
+const stateFile = process.env.SYLVODE_DEMO_STATE_FILE;
 
 async function rawRequest(method, path, body, token, extraHeaders = {}) {
   const response = await fetch(`${apiUrl}${path}`, {
@@ -408,12 +394,12 @@ NODE
 # Write the bot credentials the run just created into [mcp] of the configuration file. Done here
 # rather than in node: this rewrites only the two values and leaves every comment and every other
 # key in place, and it verifies the result by parsing it back.
-WRITE_CONFIG_MODE="${OPENPR_DEMO_WRITE_CONFIG:-auto}"
+WRITE_CONFIG_MODE="${SYLVODE_DEMO_WRITE_CONFIG:-auto}"
 CONFIG_WRITTEN=0
 if [[ "$WRITE_CONFIG_MODE" != "0" ]]; then
-  if OPENPR_DEMO_CONFIG_PATH="$DEMO_CONFIG_PATH" \
-     OPENPR_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
-     OPENPR_DEMO_WRITE_CONFIG="$WRITE_CONFIG_MODE" \
+  if SYLVODE_DEMO_CONFIG_PATH="$DEMO_CONFIG_PATH" \
+     SYLVODE_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
+     SYLVODE_DEMO_WRITE_CONFIG="$WRITE_CONFIG_MODE" \
      python3 -c '
 import json
 import stat
@@ -422,14 +408,14 @@ import re
 import sys
 import tomllib
 
-config_path = os.environ["OPENPR_DEMO_CONFIG_PATH"]
-mode = os.environ["OPENPR_DEMO_WRITE_CONFIG"]
+config_path = os.environ["SYLVODE_DEMO_CONFIG_PATH"]
+mode = os.environ["SYLVODE_DEMO_WRITE_CONFIG"]
 
 # "auto" only touches a file that is already there; "1" also creates a missing one.
 if not os.path.exists(config_path) and mode != "1":
     raise SystemExit(2)
 
-with open(os.environ["OPENPR_DEMO_STATE_FILE"], "r", encoding="utf-8") as handle:
+with open(os.environ["SYLVODE_DEMO_STATE_FILE"], "r", encoding="utf-8") as handle:
     state = json.load(handle)
 if not state.get("mcp_credentials_changed"):
     raise SystemExit(2)
@@ -509,7 +495,7 @@ with open(config_path, "w", encoding="utf-8") as handle:
   fi
 fi
 
-if [[ "${OPENPR_DEMO_RESTART_MCP:-1}" == "1" ]] && [[ "$CONFIG_WRITTEN" == "1" ]]; then
+if [[ "${SYLVODE_DEMO_RESTART_MCP:-1}" == "1" ]] && [[ "$CONFIG_WRITTEN" == "1" ]]; then
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     # `compose ps --services` is a docker-compose extension that podman-compose rejects
     # outright, which used to make this guard silently false: the credentials were rewritten
@@ -531,7 +517,7 @@ if [[ "${OPENPR_DEMO_RESTART_MCP:-1}" == "1" ]] && [[ "$CONFIG_WRITTEN" == "1" ]
       docker restart "${mcp_container_ids[0]}" >/dev/null
       mcp_reloaded=0
       for _ in $(seq 1 30); do
-        if curl -fsS "${OPENPR_DEMO_MCP_HEALTH_URL:-http://localhost:8090/health}" >/dev/null 2>&1; then
+        if curl -fsS "${SYLVODE_DEMO_MCP_HEALTH_URL:-http://localhost:8090/health}" >/dev/null 2>&1; then
           mcp_reloaded=1
           break
         fi
@@ -545,19 +531,19 @@ if [[ "${OPENPR_DEMO_RESTART_MCP:-1}" == "1" ]] && [[ "$CONFIG_WRITTEN" == "1" ]
   fi
 fi
 
-OPENPR_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
-OPENPR_DEMO_VERIFY_MCP_HTTP="${OPENPR_DEMO_VERIFY_MCP_HTTP:-auto}" \
-OPENPR_DEMO_MCP_URL="${OPENPR_DEMO_MCP_URL:-http://localhost:8090/mcp/rpc}" \
-OPENPR_DEMO_CONFIG_PATH="$DEMO_CONFIG_PATH" \
-OPENPR_MCP_BOT_TOKEN="$MCP_CALLER_BOT_TOKEN" \
+SYLVODE_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
+SYLVODE_DEMO_VERIFY_MCP_HTTP="${SYLVODE_DEMO_VERIFY_MCP_HTTP:-auto}" \
+SYLVODE_DEMO_MCP_URL="${SYLVODE_DEMO_MCP_URL:-http://localhost:8090/mcp/rpc}" \
+SYLVODE_DEMO_CONFIG_PATH="$DEMO_CONFIG_PATH" \
+SYLVODE_MCP_BOT_TOKEN="$MCP_CALLER_BOT_TOKEN" \
 node --input-type=commonjs <<'NODE'
 const fs = require('fs');
 
-const verifyMode = process.env.OPENPR_DEMO_VERIFY_MCP_HTTP ?? 'auto';
-const mcpUrl = process.env.OPENPR_DEMO_MCP_URL ?? 'http://localhost:8090/mcp/rpc';
-const stateFile = process.env.OPENPR_DEMO_STATE_FILE;
-const configPath = process.env.OPENPR_DEMO_CONFIG_PATH ?? 'config/sylvode.compose.mcp.toml';
-const overrideBotToken = process.env.OPENPR_MCP_BOT_TOKEN ?? '';
+const verifyMode = process.env.SYLVODE_DEMO_VERIFY_MCP_HTTP ?? 'auto';
+const mcpUrl = process.env.SYLVODE_DEMO_MCP_URL ?? 'http://localhost:8090/mcp/rpc';
+const stateFile = process.env.SYLVODE_DEMO_STATE_FILE;
+const configPath = process.env.SYLVODE_DEMO_CONFIG_PATH ?? 'config/sylvode.compose.mcp.toml';
+const overrideBotToken = process.env.SYLVODE_MCP_BOT_TOKEN ?? '';
 
 if (verifyMode === '0' || verifyMode === 'false') {
   console.log('MCP HTTP verification skipped: SYLVODE_DEMO_VERIFY_MCP_HTTP=0');

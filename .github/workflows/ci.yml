@@ -216,7 +216,7 @@ jobs:
       # migrations/*.sql, which need CREATE EXTENSION pgcrypto. The superuser created
       # by the image holds both privileges. Keep the path a bare database name: the
       # tests swap the last path segment for the scratch database name.
-      OPENPR_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
+      SYLVODE_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
@@ -279,7 +279,7 @@ jobs:
       # migrations/*.sql, which need CREATE EXTENSION pgcrypto. The superuser created
       # by the image holds both privileges. Keep the path a bare database name: the
       # tests swap the last path segment for the scratch database name.
-      OPENPR_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
+      SYLVODE_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
@@ -363,7 +363,7 @@ jobs:
     env:
       # Maintenance connection: the stack script creates and drops its own scratch database next
       # to this one.
-      OPENPR_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
+      SYLVODE_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Download release binaries

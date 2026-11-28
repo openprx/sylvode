@@ -2,10 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 
 const email = process.env.TEST_EMAIL ?? 'demo@sylvode.local';
 const password = process.env.TEST_PASSWORD ?? 'SylvodeDemo123!';
-const workspaceId = process.env.OPENPR_WORKSPACE_ID ?? '07f6e023-6b0a-425c-bdac-442b5d36cd0c';
-const projectId = process.env.OPENPR_PROJECT_ID ?? '8f7f7726-948e-4ea4-b149-06f25753b525';
+const workspaceId = process.env.SYLVODE_WORKSPACE_ID ?? '07f6e023-6b0a-425c-bdac-442b5d36cd0c';
+const projectId = process.env.SYLVODE_PROJECT_ID ?? '8f7f7726-948e-4ea4-b149-06f25753b525';
 const codeTaskFormId =
-	process.env.OPENPR_CODE_TASK_FORM_ID ?? 'db4d73cc-9639-44b9-9875-21be69b0831f';
+	process.env.SYLVODE_CODE_TASK_FORM_ID ?? 'db4d73cc-9639-44b9-9875-21be69b0831f';
 
 type LoginData = {
 	tokens: { access_token: string; refresh_token: string };

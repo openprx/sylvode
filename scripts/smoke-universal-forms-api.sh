@@ -2,18 +2,18 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-POSTGRES_PORT="${OPENPR_SMOKE_PG_PORT:-5366}"
-PG_SUPERUSER="${OPENPR_SMOKE_PG_SUPERUSER:-postgres}"
+POSTGRES_PORT="${SYLVODE_SMOKE_PG_PORT:-5366}"
+PG_SUPERUSER="${SYLVODE_SMOKE_PG_SUPERUSER:-postgres}"
 DB_NAME="sylvode_forms_smoke_$$_$(date +%s)"
 DB_USER="sylvode_forms_smoke_$$_$(date +%s)"
 DB_PASSWORD="$(openssl rand -hex 12)"
-API_PORT="${OPENPR_SMOKE_API_PORT:-$((18180 + ($$ % 1000)))}"
+API_PORT="${SYLVODE_SMOKE_API_PORT:-$((18180 + ($$ % 1000)))}"
 TMP_DIR="$(mktemp -d /tmp/sylvode-forms-smoke.XXXXXX)"
 API_LOG="$TMP_DIR/api.log"
 WORKER_LOG="$TMP_DIR/worker.log"
 RECEIVER_LOG="$TMP_DIR/receiver.ndjson"
 SMOKE_JWT_SECRET="sylvode-forms-smoke-secret"
-RECEIVER_PORT="${OPENPR_SMOKE_RECEIVER_PORT:-$((19180 + ($$ % 1000)))}"
+RECEIVER_PORT="${SYLVODE_SMOKE_RECEIVER_PORT:-$((19180 + ($$ % 1000)))}"
 
 OWNER_ID="11111111-1111-4111-8111-111111111111"
 MEMBER_ID="22222222-2222-4222-8222-222222222222"
@@ -125,7 +125,7 @@ url = "$SMOKE_DATABASE_URL"
 jwt_secret = "$SMOKE_JWT_SECRET"
 
 [logging]
-filter = "${OPENPR_SMOKE_LOG_FILTER:-api=info,worker=info}"
+filter = "${SYLVODE_SMOKE_LOG_FILTER:-api=info,worker=info}"
 format = "text"
 EOF
 

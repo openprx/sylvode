@@ -8,7 +8,7 @@
  * Run: `bun run build && node scripts/smoke-forms-record-list.mjs`
  *   CHROMIUM_BIN       Chromium executable (default /usr/bin/chromium)
  *   PLAYWRIGHT_CORE    path to a playwright-core package directory (default: resolve 'playwright-core')
- *   OPENPR_FORMS_UI_SCREENSHOT_DIR  where to write light / dark / narrow screenshots (optional)
+ *   SYLVODE_FORMS_UI_SCREENSHOT_DIR  where to write light / dark / narrow screenshots (optional)
  */
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const chromiumPath = process.env.CHROMIUM_BIN || '/usr/bin/chromium';
-const screenshotDir = process.env.OPENPR_FORMS_UI_SCREENSHOT_DIR || '';
+const screenshotDir = process.env.SYLVODE_FORMS_UI_SCREENSHOT_DIR || '';
 const playwrightModule = process.env.PLAYWRIGHT_CORE
 	? pathToFileURL(join(process.env.PLAYWRIGHT_CORE, 'index.mjs')).href
 	: 'playwright-core';
