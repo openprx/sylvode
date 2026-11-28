@@ -165,6 +165,9 @@ pub async fn create_layout(
 }
 
 /// `GET /api/v1/layouts/{id}`
+///
+/// A package layout is readable (the console names the bindings its pages use before publish).
+/// Writes still refuse one (`ensure_user_layout`).
 pub async fn get_layout(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
@@ -174,9 +177,6 @@ pub async fn get_layout(
     let who = Principal::new(claims, bot);
     let (row, scope) = load_with_scope(&state, id).await?;
     require_read(&state, &who, &scope).await?;
-    if row.installation_id.is_some() {
-        return Err(layout_not_found());
-    }
     Ok(ApiResponse::success(layout_body(&row)))
 }
 

@@ -4,7 +4,7 @@ import { Menu } from "lucide";
 import { createSignal, For, lazy, Show } from "solid-js";
 import { ConfirmHost } from "./components/confirm";
 import { Button, Icon, Modal, ThemeToggle, Toaster } from "./components/ui";
-import { isHashRouting, routerBase, stripBase, withBase } from "./lib/base";
+import { assignRoute, isHashRouting, routerBase, stripBase, withBase } from "./lib/base";
 import { detectLocale, pickText, translate } from "./lib/i18n";
 import { resolveSlug, SiteProvider, useSite } from "./lib/site/store";
 import type { ManifestPage } from "./lib/site/types";
@@ -111,7 +111,7 @@ function Header(): JSX.Element {
       await site.client.logout();
     } finally {
       await site.reload();
-      window.location.assign(withBase("/"));
+      assignRoute("/");
     }
   };
   const account = (): JSX.Element => (
