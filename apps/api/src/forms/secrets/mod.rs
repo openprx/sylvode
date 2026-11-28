@@ -7,9 +7,11 @@
 //! behaviour changes.
 
 pub mod audit;
+pub mod audit_list;
 pub mod crypto;
 pub mod lift;
 pub mod markers;
+pub mod reveal;
 pub mod schema;
 pub mod store;
 pub mod transport;

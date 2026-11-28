@@ -66,3 +66,14 @@ pub fn ensure_secure_for_value() -> Result<(), ApiError> {
         "secret values are only accepted over HTTPS",
     ))
 }
+
+/// Refuses a reveal over plain HTTP unless `[forms.secrets] allow_plain_http` is on.
+pub fn ensure_secure_for_reveal() -> Result<(), ApiError> {
+    if crate::config::runtime().forms_secrets.allow_plain_http() || current().is_some_and(|origin| origin.tls) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request_coded(
+        "secret_requires_tls",
+        "secret values are only revealed over HTTPS",
+    ))
+}

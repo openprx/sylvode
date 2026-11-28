@@ -2,7 +2,9 @@
 
 use api::{middleware, routes};
 use axum::{
-    Router, middleware as axum_middleware,
+    Router,
+    extract::DefaultBodyLimit,
+    middleware as axum_middleware,
     routing::{delete, get, patch, post},
 };
 use platform::app::AppState;
@@ -323,6 +325,22 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                     auth_state.clone(),
                     middleware::bot_auth::bot_or_user_auth_middleware,
                 )),
+        )
+        .route(
+            "/api/v1/form-records/{record_id}/secrets/{field_key}/reveal",
+            post(api::forms::secrets::reveal::reveal_secret)
+                .layer(DefaultBodyLimit::max(1024))
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::auth::jwt_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/forms/{form_id}/secret-audit",
+            get(api::forms::secrets::audit_list::list_secret_audit).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
         )
         .route(
             "/api/v1/form-records/{record_id}/signatures/audit-verification",
