@@ -106,6 +106,8 @@ test.describe("Universal forms / interaction IA", () => {
   test("field design is isolated from detail layout and permission editing", async ({
     page,
   }, testInfo) => {
+    // Exercise the three-column desktop workbench with room for the current shell sidebar.
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "字段设计" }).click();
 
     const workbench = page.locator('[data-form-mode="field-design"]');
@@ -155,6 +157,7 @@ test.describe("Universal forms / interaction IA", () => {
     expect(layout.topDelta).toBeLessThanOrEqual(1);
     expect(layout.ordered).toBe(true);
     expect(layout.canvasWidth).toBeGreaterThan(360);
+    await expect(await pageHasNoDocumentHorizontalOverflow(page)).toBe(true);
     const buttonAudit = await page.evaluate(() => {
       const workbench = document.querySelector('[data-form-mode="field-design"]');
       if (!workbench) return { small: ['missing workbench'], libraryRows: 0, rowActions: 0 };

@@ -53,12 +53,12 @@ test.describe('Universal forms / permissions', () => {
 		await signIn(page, world.owner);
 		const form = await createTemporaryForm(page.request, world, suffix);
 
-			try {
-				await page.goto(formsPath(world, form.id));
-				await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
-				await expect(page.locator('#form-switcher')).toHaveValue(form.id);
+		try {
+			await page.goto(formsPath(world, form.id));
+			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
+			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
 
-				await page.getByRole('button', { name: '权限' }).click();
+			await page.getByRole('button', { name: '权限' }).click();
 			await expect(page.getByText(`这里配置 ${form.name} 的成员动作、记录范围和字段读写策略`)).toBeVisible();
 			await expect(page.getByRole('heading', { name: '权限' })).toBeVisible();
 			await expect(page.locator('[data-form-mode="permissions"]')).toBeVisible();
@@ -82,7 +82,12 @@ test.describe('Universal forms / permissions', () => {
 			);
 
 			await page.getByRole('button', { name: '保存权限' }).click();
-			await expect(page.getByText('权限已保存')).toBeVisible();
+			await expect(
+				page
+					.getByRole('region', { name: '通知', exact: true })
+					.locator('[data-toast]')
+					.getByText('权限已保存', { exact: true })
+			).toBeVisible();
 
 			const permissionsResponse = await page.request.get(`/api/v1/forms/${form.id}/permissions`, {
 				headers: world.auth
