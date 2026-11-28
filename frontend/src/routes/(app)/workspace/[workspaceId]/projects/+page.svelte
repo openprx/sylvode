@@ -579,6 +579,7 @@
 	maxWidthClass="max-w-4xl"
 >
 	<form
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			handleCreate();
@@ -697,6 +698,7 @@
 
 <Modal taskScoped bind:open={showEditModal} title={$t('project.editProject')}>
 	<form
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			handleUpdate();

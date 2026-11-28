@@ -289,6 +289,7 @@
 
 <Modal bind:open={showCreate} title={$t('appeals.createTitle')}>
 	<form
+		novalidate
 		onsubmit={(event) => {
 			event.preventDefault();
 			void createAppeal();

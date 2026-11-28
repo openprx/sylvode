@@ -298,6 +298,7 @@
 		</div>
 	{:else}
 		<form
+			novalidate
 			class="space-y-5"
 			onsubmit={(event) => {
 				event.preventDefault();

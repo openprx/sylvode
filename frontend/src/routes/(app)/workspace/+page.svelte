@@ -609,6 +609,7 @@
 <!-- Create Modal -->
 <Modal bind:open={showCreateModal} title={$t('workspace.createWorkspace')}>
 	<form
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			handleCreate();
@@ -656,6 +657,7 @@
 <!-- Edit Modal -->
 <Modal bind:open={showEditModal} title={$t('workspace.editWorkspace')}>
 	<form
+		novalidate
 		onsubmit={(e) => {
 			e.preventDefault();
 			handleUpdate();

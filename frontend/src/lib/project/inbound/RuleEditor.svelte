@@ -268,6 +268,7 @@
 </script>
 
 <form
+	novalidate
 	class="form"
 	data-testid="rule-editor"
 	onsubmit={(event) => {
