@@ -21,6 +21,13 @@ use crate::{
             external::{RuleCaller, Writer},
         },
         schema::{ensure_schema_field_ids, ensure_valid_schema, normalize_key},
+        secrets::{
+            lift::lift,
+            write::{
+                Target as SecretTarget, actor as secret_actor, add_to_payload as add_secret_changes,
+                apply as write_secrets,
+            },
+        },
         signature_media::{
             annotate_signature_audit_entries, append_signature_audit_source, materialize_signature_values_with_audit,
             without_client_signature_media,
@@ -101,6 +108,7 @@ pub async fn create_form_in_transaction(
         }),
     )?;
     ensure_title_template(req.title_template.as_deref().unwrap_or("{id}"), &schema)?;
+    crate::forms::secrets::schema::ensure_creatable(&schema)?;
     let detail_layout = ensure_json_object(req.detail_layout, "detail_layout")?;
     let form_id = req.form_id.unwrap_or_else(Uuid::new_v4);
     let source = ensure_json_object(req.source, "source")?;
@@ -220,9 +228,17 @@ pub async fn create_record_as(
     if let Some(role) = actor.policy_role {
         ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
     }
-    ensure_read_only_untouched(&form.schema, &req.values, None, &BTreeSet::new())?;
     let writer = writer_for_source(&req.source, Writer::Create);
-    let (with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &actor.caller)?;
+    // Secret values leave `values` here; nothing below sees them.
+    let mut submitted = req.values;
+    let mut secret_writes = lift(&form.schema, &mut submitted)?;
+    secret_writes.gate(writer, false)?;
+    ensure_read_only_untouched(&form.schema, &submitted, None, &BTreeSet::new())?;
+    let (with_defaults, defaulted) = apply_defaults(&form.schema, submitted, &actor.caller)?;
+    let secret_errors = secret_writes.check(&form.schema, &with_defaults, None)?;
+    if !secret_errors.is_empty() {
+        return Err(secret_errors.into_api_error());
+    }
     let values_with_formula = run_formula_hooks(
         state,
         form.workspace_id,
@@ -293,7 +309,20 @@ pub async fn create_record_as(
     .await
     .map_err(key_violation)?;
     refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &normalized).await?;
-    let event_payload = json!({"record_id":record_id,"values":normalized});
+    let secret_changes = write_secrets(
+        tx,
+        SecretTarget {
+            workspace_id: form.workspace_id,
+            project_id: form.project_id,
+            form_id: form.id,
+            record_id,
+        },
+        secret_actor(actor.audit_id, actor.audit_kind == "bot"),
+        secret_writes,
+    )
+    .await?;
+    let mut event_payload = json!({"record_id":record_id,"values":normalized});
+    add_secret_changes(&mut event_payload, &secret_changes);
     insert_form_event_with_idempotency(
         tx,
         form,

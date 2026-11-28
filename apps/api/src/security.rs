@@ -56,6 +56,28 @@ pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trusted_proxies:
     peer_ip
 }
 
+/// Whether the request reached the TLS-terminating proxy over HTTPS.
+///
+/// The API has no TLS listener of its own, so transport security is only ever vouched for by a
+/// trusted proxy: true only when the TCP peer is one of `trusted_proxies` and the last
+/// `X-Forwarded-Proto` value is `https` (case-insensitive). A loopback peer without the header,
+/// and any untrusted peer, is plain HTTP.
+pub fn request_is_tls(headers: &HeaderMap, peer: Option<SocketAddr>, trusted_proxies: &[IpCidr]) -> bool {
+    let Some(peer) = peer else {
+        return false;
+    };
+    if !is_trusted(trusted_proxies, peer.ip().to_canonical()) {
+        return false;
+    }
+    headers
+        .get_all("x-forwarded-proto")
+        .iter()
+        .next_back()
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"))
+}
+
 /// Walks `X-Forwarded-For` right to left. `None` when the header is absent, malformed or too
 /// long; when every entry is a trusted proxy the left-most one is the client.
 fn forwarded_for_client(headers: &HeaderMap, trusted: &[IpCidr]) -> Option<IpAddr> {

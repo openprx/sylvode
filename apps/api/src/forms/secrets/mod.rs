@@ -8,7 +8,12 @@
 
 pub mod audit;
 pub mod crypto;
+pub mod lift;
+pub mod markers;
+pub mod schema;
 pub mod store;
+pub mod transport;
+pub mod write;
 
 use std::collections::BTreeSet;
 

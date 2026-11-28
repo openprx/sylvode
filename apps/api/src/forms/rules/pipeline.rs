@@ -116,7 +116,11 @@ pub async fn run(
     let record = cel_record(&plan, &values, &ctx.denied_read_fields);
     let mut errors = FieldErrors::default();
     let mut carried = Vec::new();
-    for field_plan in plan.fields.iter().filter(|plan| plan.has_rules()) {
+    for field_plan in plan
+        .fields
+        .iter()
+        .filter(|plan| plan.has_rules() && !plan.ty.side_stored())
+    {
         let key = field_plan.field.key.as_str();
         let stored = input.existing.and_then(|existing| existing.get(key));
         let Some(value) = values.get(key).cloned() else {

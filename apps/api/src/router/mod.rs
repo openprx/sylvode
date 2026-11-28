@@ -98,6 +98,8 @@ pub fn build_router_with_inbound(
         .merge(site::routes(&auth_state))
         // Defence in depth for the catalogue: a matched route with no entry is refused.
         .layer(axum_middleware::from_fn(api::catalogue::guard::guard))
+        // Every request runs with its transport (TLS or not) known, for the secret field rules.
+        .layer(axum_middleware::from_fn(api::forms::secrets::transport::scope))
         .layer(DefaultBodyLimit::max(MAX_HTTP_REQUEST_BYTES))
         // The custom span preserves the tower-http fields but records only the URI path. Query
         // strings carry both secrets (collab tickets) and user content (search/filter terms), so

@@ -14,6 +14,7 @@
 mod choice;
 mod numeric;
 mod reference;
+mod secret;
 mod temporal;
 mod text;
 
@@ -339,8 +340,13 @@ pub trait FieldType: Send + Sync + 'static {
         true
     }
     /// Whether the value lives outside `form_records.values` (a side store) and is lifted out of
-    /// the submitted values before the rule pipeline runs. No type is side-stored yet.
+    /// the submitted values before the rule pipeline runs (`secret`).
     fn side_stored(&self) -> bool {
+        false
+    }
+    /// Whether the field's defaults, options and placeholders are hidden in review diffs and
+    /// draft reads (a secret never shows what it is configured with).
+    fn sensitive(&self) -> bool {
         false
     }
     /// Whether a form with this field can be written into a portable graph package.
@@ -426,6 +432,7 @@ static REGISTRY: &[&dyn FieldType] = &[
     &reference::Relation,
     &reference::ChildTable,
     &reference::Formula,
+    &secret::Secret,
 ];
 
 /// The descriptor of a type name.
@@ -438,6 +445,12 @@ pub fn field_type(name: &str) -> Option<&'static dyn FieldType> {
 #[must_use]
 pub fn all_field_types() -> &'static [&'static dyn FieldType] {
     REGISTRY
+}
+
+/// Whether the value of a field of this type name lives outside `form_records.values`.
+#[must_use]
+pub fn is_side_stored(type_name: &str) -> bool {
+    field_type(type_name).is_some_and(FieldType::side_stored)
 }
 
 /// The outlet rule of a parsed field; an unknown type (cannot be parsed) is refused.
@@ -522,6 +535,7 @@ mod tests {
         "child_table",
         "formula",
         "ai_summary",
+        "secret",
     ];
 
     #[test]

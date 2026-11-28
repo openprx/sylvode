@@ -4,7 +4,10 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
-    forms::{schema::FormField, types::field_type},
+    forms::{
+        schema::FormField,
+        types::{Outlet, OutletRule, field_outlet, field_type},
+    },
 };
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -169,11 +172,14 @@ fn normalize_import_mapping_selection(selection: &str, fields: &[FormField]) -> 
     if selection == "__skip" || selection == "__title" {
         return Ok(selection.to_string());
     }
-    fields
+    let field = fields
         .iter()
         .find(|field| field.key == selection)
-        .map(|field| field.key.clone())
-        .ok_or_else(|| ApiError::BadRequest(format!("invalid import mapping selection: {selection}")))
+        .ok_or_else(|| ApiError::BadRequest(format!("invalid import mapping selection: {selection}")))?;
+    if field_outlet(field, Outlet::Import) == OutletRule::Reject {
+        return Err(super::secrets::lift::not_importable());
+    }
+    Ok(field.key.clone())
 }
 
 fn normalize_import_mapping_transform(transform: &str) -> Result<String, ApiError> {
@@ -326,6 +332,11 @@ pub fn import_rows_from_csv_text(
                     title = Some(value.to_string());
                 }
                 continue;
+            }
+            if let Some(field) = field_for_import_header(fields, selection)
+                && field_outlet(field, Outlet::Import) == OutletRule::Reject
+            {
+                return Err(super::secrets::lift::not_importable());
             }
             if let Some(field) = field_for_import_header(fields, selection)
                 && let Some(value) = import_cell_value(field, &transformed)

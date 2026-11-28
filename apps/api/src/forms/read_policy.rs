@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{error::ApiError, forms::secrets::markers::SecretFieldRef};
 
 /// Stable error code for a query (filter, sort, aggregate) on a field the caller may not read.
 pub const FIELD_READ_DENIED: &str = "field_read_denied";
@@ -80,6 +80,8 @@ pub struct RecordReadPolicy {
     denied_read_fields: BTreeSet<String>,
     restricted_relation_fields: BTreeSet<String>,
     excluded_fields: BTreeSet<String>,
+    /// The `secret` fields of the form this reader may read: their markers go into responses.
+    secret_fields: Vec<SecretFieldRef>,
 }
 
 impl RecordReadPolicy {
@@ -91,7 +93,25 @@ impl RecordReadPolicy {
             denied_read_fields: denied,
             restricted_relation_fields: restricted,
             excluded_fields,
+            secret_fields: Vec::new(),
         }
+    }
+
+    /// Declares the form's secret fields; those the reader may not read are dropped here, so a
+    /// denied reader gets no marker.
+    #[must_use]
+    pub fn with_secret_fields(mut self, fields: Vec<SecretFieldRef>) -> Self {
+        self.secret_fields = fields
+            .into_iter()
+            .filter(|field| !self.denied_read_fields.contains(&field.key))
+            .collect();
+        self
+    }
+
+    /// The secret fields whose markers this reader gets.
+    #[must_use]
+    pub fn secret_fields(&self) -> &[SecretFieldRef] {
+        &self.secret_fields
     }
 
     #[must_use]

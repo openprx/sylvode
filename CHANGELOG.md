@@ -21,6 +21,16 @@ name.
   filled meanwhile, a newer package version), so approving a stale review answers `409
   draft_stale`; rejecting a draft now takes `review_digest` too and answers the same `409`.
   Approving a layout draft whose key is taken in its scope answers `409 layout_key_taken`.
+- **The `secret` form field type and its write path (M18 S2).** A write-only field whose value is
+  encrypted outside the record. Every writer (console, API, bots, MCP) sets it with a string and
+  clears it with `null`; plugins, imports, Flow conversions and public sites cannot write it. Reads
+  carry `secrets.<key>` markers (`set`, `updated_at`, `updated_by`, `unavailable`), never a value;
+  events and webhooks name the key only. Lists, filters, sorts, aggregates, exports, imports,
+  formulas, conditions, titles and defaults refuse or leave the field out. A new per-role field
+  action `reveal` (default deny for every role, owners and admins included) is set by a person only.
+  Without a key ring a value is refused with `secret_keys_not_configured`; over plain HTTP with
+  `secret_requires_tls` unless `allow_plain_http` is on. `GET /drafts/{id}` hides the defaults,
+  options and placeholders of secret fields.
 - **Key ring for secret form fields (M18 S1).** New `[forms.secrets]` section (`active_key`, `keys`,
   `allow_plain_http`, `allow_missing_keys`): 32-byte keys given as 64 hex characters, independent of
   `auth.jwt_secret`. Values are sealed with AES-256-GCM under a per-key HKDF-SHA256 data key, bound to

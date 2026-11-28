@@ -111,6 +111,11 @@ pub fn normalize_record_values_report(
     let mut errors = FieldErrors::default();
 
     for field in &fields {
+        // A side-stored field (`secret`) never travels in `values`: the write path lifted it out
+        // before this ran and checks its requiredness itself.
+        if super::types::is_side_stored(&field.field_type) {
+            continue;
+        }
         // A field hidden by its `hidden_when` condition is not visible to the caller, so
         // whatever was already seeded from `existing_values` (or its absence) is kept as-is:
         // no re-validation/re-normalization, and it is never treated as required while hidden.
@@ -211,14 +216,18 @@ pub(crate) fn is_missing(value: Option<&Value>) -> bool {
     }
 }
 
-fn field_hidden_by_condition(field: &FormField, input: &Map<String, Value>, existing_values: Option<&Value>) -> bool {
+pub(crate) fn field_hidden_by_condition(
+    field: &FormField,
+    input: &Map<String, Value>,
+    existing_values: Option<&Value>,
+) -> bool {
     let Some(condition) = field.conditional.as_ref().and_then(|item| item.get("hidden_when")) else {
         return false;
     };
     condition_matches(condition, input, existing_values)
 }
 
-fn field_read_only_by_condition(
+pub(crate) fn field_read_only_by_condition(
     field: &FormField,
     input: &Map<String, Value>,
     existing_values: Option<&Value>,

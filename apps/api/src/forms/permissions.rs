@@ -19,7 +19,11 @@ pub const FORM_PERMISSION_ACTIONS: [&str; 6] = [
     "record.export",
 ];
 
-const FORM_FIELD_PERMISSION_ACTIONS: [&str; 2] = ["read", "write"];
+/// `reveal` is the only action whose default is deny, for every role: it lets a console user read
+/// a `secret` field's clear value, and exists on `secret` fields only.
+pub const REVEAL_ACTION: &str = "reveal";
+
+const FORM_FIELD_PERMISSION_ACTIONS: [&str; 3] = ["read", "write", REVEAL_ACTION];
 
 #[derive(Debug, Serialize, FromQueryResult, Clone)]
 pub struct FormPermissionPolicyResponse {
@@ -150,9 +154,6 @@ fn effective_field_permissions_from_policies(
     role: &str,
     policies: &[FormPermissionPolicyResponse],
 ) -> BTreeMap<String, BTreeMap<String, bool>> {
-    if role_is_form_admin(role) {
-        return BTreeMap::new();
-    }
     let Ok(subject_id) = normalize_permission_subject_id(role) else {
         return BTreeMap::new();
     };
@@ -162,7 +163,129 @@ fn effective_field_permissions_from_policies(
     else {
         return BTreeMap::new();
     };
-    permission_policy_fields(&policy.policy)
+    let fields = permission_policy_fields(&policy.policy);
+    if !role_is_form_admin(role) {
+        return fields;
+    }
+    // Owners and admins bypass the read and write policies; `reveal` is read from their own row
+    // like any other role's.
+    fields
+        .into_iter()
+        .filter_map(|(key, mut actions)| {
+            actions.retain(|action, _| action == REVEAL_ACTION);
+            (!actions.is_empty()).then_some((key, actions))
+        })
+        .collect()
+}
+
+/// Reports `reveal: false` for every secret field the effective policy says nothing about (the
+/// default is deny), so a client never has to guess it.
+pub fn add_reveal_defaults(response: &mut FormPermissionsResponse, schema: &Value) {
+    for field in crate::forms::secrets::markers::secret_fields(schema) {
+        response
+            .effective
+            .fields
+            .entry(field.key)
+            .or_default()
+            .entry(REVEAL_ACTION.to_string())
+            .or_insert(false);
+    }
+}
+
+/// Whether the policy grants `reveal` on a field. The default is deny, with no owner or admin
+/// bypass.
+pub fn permission_policy_field_reveals(policy: &Value, field_key: &str) -> bool {
+    permission_policy_field_allows_or(policy, field_key, REVEAL_ACTION, false)
+}
+
+fn permission_policy_field_allows_or(policy: &Value, field_key: &str, action: &str, default: bool) -> bool {
+    policy
+        .get("fields")
+        .and_then(Value::as_object)
+        .and_then(|fields| fields.get(field_key))
+        .and_then(Value::as_object)
+        .and_then(|field_policy| field_policy.get(action))
+        .and_then(Value::as_bool)
+        .unwrap_or(default)
+}
+
+/// Whether `role` may reveal the clear value of the secret field `field_key` of a form.
+pub async fn field_reveal_allowed(
+    state: &AppState,
+    form_id: Uuid,
+    role: &str,
+    field_key: &str,
+) -> Result<bool, ApiError> {
+    Ok(permission_policy_for_role(state, form_id, role)
+        .await?
+        .is_some_and(|row| permission_policy_field_reveals(&row.policy, field_key)))
+}
+
+fn reveal_grants(policy: &Value) -> BTreeSet<String> {
+    policy
+        .get("fields")
+        .and_then(Value::as_object)
+        .map(|fields| {
+            fields
+                .keys()
+                .filter(|key| permission_policy_field_reveals(policy, key))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Checks the `reveal` members of a policy being saved: only on `secret` fields, and only a person
+/// changes who holds them. `previous` is the stored policy of the same subject, if any.
+pub fn ensure_reveal_grants(
+    schema: &Value,
+    policy: &Value,
+    previous: Option<&Value>,
+    automated: bool,
+) -> Result<(), ApiError> {
+    let secret_keys: BTreeSet<String> = crate::forms::secrets::markers::secret_fields(schema)
+        .into_iter()
+        .map(|field| field.key)
+        .collect();
+    if let Some(fields) = policy.get("fields").and_then(Value::as_object) {
+        for (key, entry) in fields {
+            if entry.get(REVEAL_ACTION).is_some() && !secret_keys.contains(key) {
+                return Err(ApiError::bad_request_coded(
+                    "permission_field_action_invalid",
+                    "reveal can only be set on a secret field",
+                ));
+            }
+        }
+    }
+    let before = previous.map(reveal_grants).unwrap_or_default();
+    if automated && before != reveal_grants(policy) {
+        return Err(ApiError::Coded {
+            status: 403,
+            code: "reveal_grant_requires_user",
+            message: "only a person can grant or withdraw the right to reveal a secret".to_owned(),
+            details: None,
+        });
+    }
+    Ok(())
+}
+
+/// The stored policy of one subject, read on the caller's connection or transaction.
+pub async fn stored_policy<C: sea_orm::ConnectionTrait>(
+    conn: &C,
+    form_id: Uuid,
+    subject_id: &str,
+) -> Result<Option<Value>, ApiError> {
+    let row = conn
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT policy FROM form_permissions WHERE form_id = $1 AND subject_type = 'role' AND subject_id = $2",
+            vec![form_id.into(), subject_id.into()],
+        ))
+        .await?;
+    Ok(match row {
+        Some(row) => Some(row.try_get::<Value>("", "policy")?),
+        None => None,
+    })
 }
 
 pub fn permission_policy_allows(policy: &Value, action: &str) -> bool {

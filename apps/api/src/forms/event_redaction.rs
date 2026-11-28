@@ -28,6 +28,10 @@ const SAFE_EVENT_SOURCE_KEYS: [&str; 3] = ["type", "actor_id", "origin_event"];
 /// is filtered with the same allow list so a future producer cannot widen it silently.
 const SAFE_EVENT_METADATA_KEYS: [&str; 4] = ["form_id", "form_key", "record_id", "derived_from"];
 
+/// Payload key of a record event that lists `{key, op}` for each secret field the write set,
+/// replaced or cleared: keys and operations only, never a value.
+pub const SECRET_CHANGES_KEY: &str = "secret_changes";
+
 /// What a single event type may expose to a reader with field level read denials.
 pub struct EventPayloadPolicy {
     /// Payload keys that carry no record field value, raw or rendered.
@@ -113,8 +117,14 @@ pub const FORM_EVENT_PAYLOAD_POLICIES: &[(&str, EventPayloadPolicy)] = &[
         "form.attachment.restored",
         public_payload(&["attachment_id", "field_key"]),
     ),
-    ("form.record.created", record_payload(&["record_id"], &["values"])),
-    ("form.record.updated", record_payload(&["record_id"], &["values"])),
+    (
+        "form.record.created",
+        record_payload(&["record_id", SECRET_CHANGES_KEY], &["values"]),
+    ),
+    (
+        "form.record.updated",
+        record_payload(&["record_id", SECRET_CHANGES_KEY], &["values"]),
+    ),
     ("form.record.recalculated", record_payload(&["record_id"], &["values"])),
     (
         "form.record.child_aggregate.updated",
@@ -233,7 +243,12 @@ pub fn redact_event_payload(event_type: &str, payload: Value, reader: &RecordRea
     let mut kept = Map::new();
     let mut redacted = false;
     for (key, value) in entries {
-        if policy.public_keys.contains(&key.as_str()) {
+        if key == SECRET_CHANGES_KEY && policy.public_keys.contains(&SECRET_CHANGES_KEY) {
+            // Public, but only the entries of secret fields this reader may read.
+            let (value, trimmed) = readable_secret_changes(value, reader);
+            redacted |= trimmed;
+            kept.insert(key, value);
+        } else if policy.public_keys.contains(&key.as_str()) {
             kept.insert(key, value);
         } else if policy.value_maps.contains(&key.as_str()) {
             match value {
@@ -251,6 +266,24 @@ pub fn redact_event_payload(event_type: &str, payload: Value, reader: &RecordRea
     let mut payload = Value::Object(kept);
     redacted |= redact_deep(&mut payload, reader);
     mark_redacted(payload, redacted)
+}
+
+/// The `secret_changes` entries of fields the reader may read; whether any entry was dropped.
+fn readable_secret_changes(value: Value, reader: &RecordReadPolicy) -> (Value, bool) {
+    let Value::Array(items) = value else {
+        return (Value::Array(Vec::new()), true);
+    };
+    let before = items.len();
+    let kept: Vec<Value> = items
+        .into_iter()
+        .filter(|item| {
+            item.get("key")
+                .and_then(Value::as_str)
+                .is_some_and(|key| !reader.denied_read_fields().contains(key))
+        })
+        .collect();
+    let trimmed = kept.len() != before;
+    (Value::Array(kept), trimmed)
 }
 
 /// Strip everything a restricted reader may not see from an event `source` object.

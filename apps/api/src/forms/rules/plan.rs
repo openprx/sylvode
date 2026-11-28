@@ -304,6 +304,13 @@ fn parse_field_plan(
             false
         }
     };
+    if strict && read_only && ty.side_stored() {
+        issue(
+            format!("{base}/read_only"),
+            "field_invalid",
+            "a secret field cannot be read-only: no system writer sets it",
+        );
+    }
     let derived = object.contains_key("formula") || ty.server_written();
     let mut plan = FieldPlan {
         field,
@@ -504,6 +511,16 @@ fn check_validate_spec(
                     "bound does not fit the field type",
                 ))
             }
+        }
+        RuleSpecKind::Builtin(BuiltinRule::MaxLength(limit))
+            if plan.ty.side_stored()
+                && u64::try_from(crate::forms::secrets::crypto::MAX_SECRET_BYTES).is_ok_and(|cap| *limit > cap) =>
+        {
+            Err(SchemaIssue::new(
+                format!("{path}/value"),
+                "rule_param_invalid",
+                "max_length is above the 4,096 byte limit of a secret",
+            ))
         }
         RuleSpecKind::Builtin(_) => Ok(()),
         RuleSpecKind::Cel(_) => {
