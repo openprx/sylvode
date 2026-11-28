@@ -253,33 +253,26 @@ fn secret_field(object: &Map<String, Value>) -> bool {
         .is_some_and(crate::forms::types::FieldType::sensitive)
 }
 
-/// The draft's spec as `GET` returns it: for a form schema, the defaults, options and placeholders
-/// of fields of a sensitive type are `null`, by the same rule `changes` applies. Every other kind
-/// is returned as stored. The review digest is computed over the stored spec, not this copy.
-pub(super) fn redact_spec(kind: &str, spec: &Value) -> Value {
-    if kind != super::prepare::KIND_FORM_SCHEMA {
-        return spec.clone();
-    }
-    redact_sensitive_fields(spec)
-}
-
-fn redact_sensitive_fields(value: &Value) -> Value {
+/// The response spec of every draft kind: secret keys and the defaults, options and placeholders
+/// of fields of a sensitive type are `null`, by the same rule `changes` applies. The review digest
+/// is computed over the stored spec, not this copy.
+pub(super) fn redact_spec(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
             let secret = secret_field(map);
             Value::Object(
                 map.iter()
                     .map(|(key, inner)| {
-                        if secret && SECRET_FIELD_PROPS.contains(&key.as_str()) {
+                        if sensitive_key(key) || (secret && SECRET_FIELD_PROPS.contains(&key.as_str())) {
                             (key.clone(), Value::Null)
                         } else {
-                            (key.clone(), redact_sensitive_fields(inner))
+                            (key.clone(), redact_spec(inner))
                         }
                     })
                     .collect(),
             )
         }
-        Value::Array(items) => Value::Array(items.iter().map(redact_sensitive_fields).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(redact_spec).collect()),
         other => other.clone(),
     }
 }
