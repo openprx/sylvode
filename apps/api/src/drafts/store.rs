@@ -391,7 +391,7 @@ pub(super) async fn list(
         DbBackend::Postgres,
         format!(
             "SELECT {COLUMNS} FROM artefact_drafts d WHERE {where_clause} \
-             ORDER BY d.created_at DESC, d.id LIMIT $9 OFFSET $10"
+             ORDER BY d.created_at DESC, d.id LIMIT $10 OFFSET $11"
         ),
         page_values,
     ))

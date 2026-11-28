@@ -459,7 +459,7 @@ pub(super) async fn live_installations(
     }
     let rows = Live::find_by_statement(stmt(
         "SELECT package_key, id FROM installations WHERE workspace_id = $1 \
-         AND project_id IS NOT DISTINCT FROM $2 AND status <> 'revoked' AND package_key = ANY($3)",
+         AND project_id IS NOT DISTINCT FROM $2 AND status = 'active' AND package_key = ANY($3)",
         vec![workspace_id.into(), project_id.into(), package_keys.to_vec().into()],
     ))
     .all(db)
