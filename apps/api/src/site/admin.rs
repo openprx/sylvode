@@ -17,7 +17,7 @@ use sv_layout::Validated;
 use uuid::Uuid;
 
 use super::access::{
-    Who, admin_site, page_writable_site, readable_site, require_layout_viewable, require_project_read,
+    LayoutViewer, Who, admin_site, page_writable_site, readable_site, require_layout_viewable, require_project_read,
     require_project_write,
 };
 use super::drafts::{PageTarget, submit};
@@ -497,7 +497,7 @@ async fn check_page_layout_as(
     layout_id: Uuid,
 ) -> Result<store::LayoutRow, ApiError> {
     let layout = load_page_layout(&state.db, site, layout_id).await?;
-    require_layout_viewable(state, who, site, &layout).await?;
+    require_layout_viewable(state, LayoutViewer::Console(who), site, &layout).await?;
     validate_site_layout(&layout.spec, binding_keys(&state.db, site.id).await?)?;
     Ok(layout)
 }
@@ -507,7 +507,7 @@ async fn check_page_layout_as(
 /// spec is left to the draft review, which also reports a layout deleted after submit.
 async fn require_draft_layout(state: &AppState, who: &Who, site: &SiteRow, layout_id: Uuid) -> Result<(), ApiError> {
     let layout = load_page_layout(&state.db, site, layout_id).await?;
-    require_layout_viewable(state, who, site, &layout).await
+    require_layout_viewable(state, LayoutViewer::Console(who), site, &layout).await
 }
 
 /// Stores a layout spec at the site's scope (a new layout, or the page's own site layout).

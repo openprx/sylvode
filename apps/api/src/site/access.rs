@@ -208,12 +208,17 @@ pub async fn admin_site(state: &AppState, who: &Who, site_id: Uuid) -> Result<Si
     }
 }
 
+pub enum LayoutViewer<'a> {
+    Console(&'a Who),
+    Site(&'a super::session::Caller),
+}
+
 /// A page may show a form-scope layout only to a caller who holds `form.view` on that form (person
 /// or bot, by the workspace role; bots are bound by their project level first). A caller without it
 /// gets the same `not_found` as for a missing layout. Layouts of other scopes pass.
 pub async fn require_layout_viewable(
     state: &AppState,
-    who: &Who,
+    viewer: LayoutViewer<'_>,
     site: &SiteRow,
     layout: &LayoutRow,
 ) -> Result<(), ApiError> {
@@ -221,10 +226,15 @@ pub async fn require_layout_viewable(
         return Ok(());
     }
     let denied = || ApiError::not_found("layout not found");
-    bot_level(state, who, site.project_id, Level::Read)
-        .await
-        .map_err(|_| denied())?;
-    let role = member(state, who, site.workspace_id).await.map_err(|_| denied())?;
+    let role = match viewer {
+        LayoutViewer::Console(who) => {
+            bot_level(state, who, site.project_id, Level::Read)
+                .await
+                .map_err(|_| denied())?;
+            member(state, who, site.workspace_id).await.map_err(|_| denied())?
+        }
+        LayoutViewer::Site(caller) => caller.operator.as_ref().ok_or_else(denied)?.workspace_role.clone(),
+    };
     require_form_view(state, &role, layout.scope_id)
         .await
         .map_err(|_| denied())
