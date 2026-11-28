@@ -52,33 +52,44 @@ test.describe('Universal forms / import export', () => {
 		await signIn(page, world.owner);
 		const form = await createTemporaryForm(page.request, world, suffix);
 		const repo = `qa-import-${suffix}`;
+		const notifications = page
+			.getByRole('region', { name: '通知', exact: true })
+			.locator('[data-toast]');
 		let importedRecordId: string | null = null;
 
-			try {
-				await page.goto(formsPath(world, form.id));
-				await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
-				await expect(page.locator('#form-switcher')).toHaveValue(form.id);
-				await page.getByRole('button', { name: '导入导出' }).click();
+		try {
+			await page.goto(formsPath(world, form.id));
+			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
+			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
+			await page.getByRole('button', { name: '导入导出' }).click();
 			await expect(page.locator('[data-form-mode="import-export"]')).toBeVisible();
 
 			await page.getByRole('button', { name: '导入记录' }).click();
-			await expect(page.getByRole('heading', { name: '导入记录' })).toBeVisible();
-			await expect(page.locator('[data-import-wizard]')).toHaveAttribute('data-import-wizard-step', 'source');
-			await expect(page.locator('[data-import-wizard-panel="source"]')).toBeVisible();
-			await page.locator('#form-import-text').fill(`Title,repo,status\n${repo},${repo},open\n`);
-			await page.getByRole('button', { name: '下一步' }).click();
-			await expect(page.locator('[data-import-wizard]')).toHaveAttribute('data-import-wizard-step', 'mapping');
-			await expect(page.locator('[data-import-mapping-wizard]')).toBeVisible();
+			const dialog = page.getByRole('dialog', { name: '导入记录', exact: true });
+			const wizard = dialog.locator('[data-import-wizard]');
+			await expect(dialog.getByRole('heading', { name: '导入记录', exact: true })).toBeVisible();
+			await expect(wizard).toHaveAttribute('data-import-wizard-step', 'source');
+			await expect(wizard.locator('[data-import-wizard-panel="source"]')).toBeVisible();
+			await dialog.locator('#form-import-text').fill(`Title,repo,status\n${repo},${repo},open\n`);
+			await dialog.getByRole('button', { name: '下一步', exact: true }).click();
+			await expect(wizard).toHaveAttribute('data-import-wizard-step', 'mapping');
+			await expect(wizard.locator('[data-import-mapping-wizard]')).toBeVisible();
 
-			await page.getByRole('button', { name: '预览导入' }).click();
-			await expect(page.getByText('导入预览已生成')).toBeVisible();
-			await expect(page.locator('[data-import-wizard]')).toHaveAttribute('data-import-wizard-step', 'preview');
-			await expect(page.getByText('总计 1 行，可导入 1 行，错误 0 行')).toBeVisible();
+			await dialog.getByRole('button', { name: '预览导入', exact: true }).click();
+			await expect(wizard).toHaveAttribute('data-import-wizard-step', 'preview');
+			const preview = wizard.locator('[data-import-wizard-panel="preview"]');
+			await expect(preview).toBeVisible();
+			await expect(
+				preview.getByText('总计 1 行，可导入 1 行，错误 0 行', { exact: true })
+			).toBeVisible();
 
-				await page.getByRole('button', { name: '提交导入' }).click();
-				await expect(page.getByText('已导入 1 条记录')).toBeVisible();
-				await page.getByRole('button', { name: '返回记录列表' }).click();
-				await expect(page.getByRole('row', { name: new RegExp(repo) })).toBeVisible();
+			await dialog.getByRole('button', { name: '提交导入', exact: true }).click();
+			await expect(dialog).toBeHidden();
+			// Success toasts wait until the modal closes; inspect the preview itself while open.
+			await expect(notifications.getByText('导入预览已生成', { exact: true })).toBeVisible();
+			await expect(notifications.getByText('已导入 1 条记录', { exact: true })).toBeVisible();
+			await page.getByRole('button', { name: '返回记录列表' }).click();
+			await expect(page.getByRole('row', { name: new RegExp(repo) })).toBeVisible();
 
 			const recordsResponse = await page.request.get(`/api/v1/forms/${form.id}/records?per_page=20`, {
 				headers: world.auth
@@ -110,7 +121,7 @@ test.describe('Universal forms / import export', () => {
 					})
 				])
 			);
-			await expect(page.getByText('记录 JSON 已导出')).toBeVisible();
+			await expect(notifications.getByText('记录 JSON 已导出', { exact: true })).toBeVisible();
 
 			await page.screenshot({
 				path: 'test-results/artifacts/universal-forms-import-export/import-export-desktop.png',

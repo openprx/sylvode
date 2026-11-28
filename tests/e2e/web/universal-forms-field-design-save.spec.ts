@@ -42,12 +42,12 @@ test.describe('Universal forms / field design save', () => {
 		const fieldLabel = `QA Notes ${suffix}`;
 		let cleanupNeeded = true;
 
-			try {
-				await page.goto(formsPath(world, form.id));
-				await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
-				await expect(page.locator('#form-switcher')).toHaveValue(form.id);
+		try {
+			await page.goto(formsPath(world, form.id));
+			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
+			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
 
-				await page.getByRole('button', { name: '字段设计' }).click();
+			await page.getByRole('button', { name: '字段设计' }).click();
 			await expect(page.getByText(`这里只修改 ${form.name} 的字段结构`)).toBeVisible();
 			await expect(page.getByRole('heading', { name: '字段库' })).toBeVisible();
 
@@ -58,8 +58,16 @@ test.describe('Universal forms / field design save', () => {
 
 			await page.getByLabel('字段名称').fill(fieldLabel);
 			await page.getByLabel('字段标识').fill(fieldKey);
+			const saveState = page.locator('[data-form-mode="field-design"] [data-designer-save-state]');
+			await expect(saveState).toHaveAttribute('data-designer-save-state', 'unsaved');
 			await page.getByRole('button', { name: '保存设计' }).click();
-			await expect(page.getByText('表单设计已保存')).toBeVisible();
+			await expect(
+				page
+					.getByRole('region', { name: '通知', exact: true })
+					.locator('[data-toast]')
+					.getByText('表单设计已保存', { exact: true })
+			).toBeVisible();
+			await expect(saveState).toHaveAttribute('data-designer-save-state', 'saved');
 			await expect(page.locator(`[data-designer-field-key="${fieldKey}"]`)).toContainText(fieldLabel);
 
 			const formResponse = await page.request.get(`/api/v1/forms/${form.id}`, {
