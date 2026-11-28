@@ -12,6 +12,8 @@
 	import Checkbox from '#lib/ui/checkbox/Checkbox.svelte';
 	import DraftsSection from '#lib/project/drafts/DraftsSection.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
+	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import Input from '#lib/components/Input.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import {
@@ -49,6 +51,8 @@
 	let admin = $state(false);
 
 	let loading = $state(true);
+	/** Why the list could not be loaded, when the failure is not the 403 of a member. */
+	let loadError = $state<string | null>(null);
 	let installations = $state<Installation[]>([]);
 	let packages = $state<PackageSummary[]>([]);
 
@@ -61,6 +65,8 @@
 	let bindKind = $state<Record<string, 'create' | 'existing'>>({});
 	let bindForm = $state<Record<string, string>>({});
 	let checked = $state<InstallPreview | null>(null);
+	/** The package, scope and binds `checked` was computed for. */
+	let checkedFor = $state('');
 	let busy = $state(false);
 
 	// Review dialog.
@@ -69,6 +75,9 @@
 	let reviewing = $state<Installation | null>(null);
 	let ticked = $state<boolean[]>([]);
 	let reviewDetail = $state<PackageDetail | null>(null);
+	/** The package details (publisher, tier, public pages) arrive after the review itself. */
+	let reviewDetailState = $state<'loading' | 'ready' | 'failed'>('loading');
+	let reviewToken = 0;
 
 	// Invocation log dialog.
 	let logOpen = $state(false);
@@ -94,9 +103,15 @@
 			marketApi.list(workspaceId),
 			marketApi.packages(workspaceId)
 		]);
+		// Only the answer of the server decides: 200 is an administrator, 403 a member. Anything else
+		// is a failure to load, never a statement about the person's role.
 		admin = list.code === 0;
 		if (list.code !== 0 && list.code !== 403) {
-			toast.error(describeResult(list, get(t)('market.loadFailed')));
+			loadError = describeResult(list, get(t)('market.loadFailed'));
+		} else if (list.code === 0 && pkgs.code !== 0) {
+			loadError = describeResult(pkgs, get(t)('market.loadFailed'));
+		} else {
+			loadError = null;
 		}
 		installations = list.data?.items ?? [];
 		packages = pkgs.data?.items ?? [];
@@ -164,6 +179,14 @@
 		return out;
 	}
 
+	/** What a preview must match to be sent: the package, the scope and the form binds. */
+	function selectionKey(): string {
+		return JSON.stringify({ digest, scope: scopeBody(), binds: bindMap() });
+	}
+
+	/** The preview, only while it still describes what the dialog would send. */
+	const fresh = $derived(checked !== null && checkedFor === selectionKey());
+
 	function openRequest() {
 		digest = '';
 		detail = null;
@@ -191,6 +214,7 @@
 	}
 
 	async function check() {
+		const key = selectionKey();
 		busy = true;
 		const response = await marketApi.preview(workspaceId, {
 			package_digest: digest,
@@ -203,10 +227,12 @@
 			return;
 		}
 		checked = response.data;
+		checkedFor = key;
 		void ensureCatalogue();
 	}
 
 	async function submitRequest() {
+		if (!fresh) return;
 		busy = true;
 		const response = await marketApi.request(workspaceId, {
 			package_digest: digest,
@@ -231,9 +257,11 @@
 	}
 
 	async function openReview(installation: Installation) {
+		const token = ++reviewToken;
 		reviewing = installation;
 		review = null;
 		reviewDetail = null;
+		reviewDetailState = 'loading';
 		reviewOpen = true;
 		void ensureCatalogue();
 		const response = await marketApi.review(installation.id);
@@ -244,8 +272,16 @@
 		}
 		review = response.data;
 		ticked = allRequests(response.data.requests);
-		const found = await marketDetailApi.package(workspaceId, response.data.package.digest);
+		await loadReviewDetail(response.data.package.digest, token);
+	}
+
+	/** Loads the package details of the open review; a newer review makes this answer stale. */
+	async function loadReviewDetail(packageDigest: string, token = reviewToken) {
+		reviewDetailState = 'loading';
+		const found = await marketDetailApi.package(workspaceId, packageDigest);
+		if (token !== reviewToken) return;
 		reviewDetail = found.code === 0 ? found.data : null;
+		reviewDetailState = found.code === 0 && found.data ? 'ready' : 'failed';
 	}
 
 	/** Ticking a destructive id asks first: it is granted only with the explicit confirm. */
@@ -407,7 +443,7 @@
 			{/if}
 			<p class="mt-1 max-w-2xl text-sm text-fg-muted">{$t('market.lead')}</p>
 		</div>
-		{#if admin}
+		{#if admin && !loadError}
 			<Button variant="primary" onclick={openRequest}>{$t('market.request')}</Button>
 		{/if}
 	</div>
@@ -416,6 +452,14 @@
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
 			{$t('market.loading')}
 		</div>
+	{:else if loadError}
+		<StateBlock
+			kind="loadFailed"
+			thing={$t('market.thingInstallations')}
+			message={loadError}
+			action={{ run: () => void load() }}
+			data-market-load-failed=""
+		/>
 	{:else if !admin}
 		<div
 			class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted"
@@ -543,7 +587,7 @@
 		</div>
 	{/if}
 
-	{#if admin && !loading}
+	{#if admin && !loading && !loadError}
 		<DraftsSection {workspaceId} kind="package_upload" />
 	{/if}
 </div>
@@ -607,8 +651,10 @@
 					</fieldset>
 				{/if}
 
-				{#if checked}
+				{#if checked && fresh}
 					{@render previewBody(checked, false, detail)}
+				{:else if checked}
+					<TipBar tone="warning" data-market-preview-stale>{$t('market.previewStale')}</TipBar>
 				{/if}
 			{/if}
 		{/if}
@@ -618,8 +664,11 @@
 		<Button variant="secondary" disabled={!detail || busy} onclick={check}
 			>{$t('market.preview')}</Button
 		>
-		<Button variant="primary" disabled={!detail || !checked?.valid || busy} onclick={submitRequest}
-			>{$t('market.submit')}</Button
+		<Button
+			variant="primary"
+			disabled={!detail || !fresh || !checked?.valid || busy}
+			disabledReason={detail && !fresh ? $t('market.submitNeedsCheck') : undefined}
+			onclick={submitRequest}>{$t('market.submit')}</Button
 		>
 	{/snippet}
 </Modal>
@@ -630,6 +679,18 @@
 	maxWidthClass="max-w-2xl"
 >
 	{#if review}
+		{#if reviewDetailState === 'failed'}
+			<div class="mb-4">
+				<TipBar
+					tone="warning"
+					action={{
+						label: $t('market.retry'),
+						run: () => void loadReviewDetail(review?.package.digest ?? '')
+					}}
+					data-market-details-unavailable>{$t('market.detailsUnavailable')}</TipBar
+				>
+			</div>
+		{/if}
 		{@render previewBody(review, true, reviewDetail)}
 	{:else}
 		<p class="text-sm text-fg-muted">{$t('market.loading')}</p>
@@ -640,7 +701,16 @@
 			<Button variant="secondary" disabled={busy} onclick={reject}>{$t('market.reject')}</Button>
 		{/if}
 		{#if review?.valid}
-			<Button variant="primary" disabled={busy} onclick={approve}>{$t('market.approve')}</Button>
+			<Button
+				variant="primary"
+				disabled={busy || reviewDetailState !== 'ready'}
+				disabledReason={reviewDetailState === 'loading'
+					? $t('market.approveDetailsLoading')
+					: reviewDetailState === 'failed'
+						? $t('market.approveDetailsUnavailable')
+						: undefined}
+				onclick={approve}>{$t('market.approve')}</Button
+			>
 		{/if}
 	{/snippet}
 </Modal>

@@ -13,6 +13,7 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import Card from '#lib/components/Card.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import { timeAgo } from '#lib/utils/timeago.js';
@@ -123,6 +124,7 @@
 
 	function openCreateModal() {
 		createForm = { slug: '', name: '', description: '' };
+		createErrors.clear();
 		showCreateModal = true;
 	}
 
@@ -135,6 +137,9 @@
 			.trim();
 	}
 
+	const createErrors = new FieldErrors<'name' | 'slug'>();
+	const editErrors = new FieldErrors<'name'>();
+
 	function handleNameChange(name: string) {
 		createForm.name = name;
 		if (!createForm.slug || createForm.slug === generateSlug(createForm.name)) {
@@ -143,25 +148,21 @@
 	}
 
 	const handleWorkspaceNameInput: InputEventHandler = (event) => {
+		createErrors.clear('name');
 		handleNameChange(event.currentTarget.value);
 	};
 
 	async function handleCreate() {
 		if (creating) return;
 
-		if (!createForm.name.trim()) {
-			toast.error(get(t)('workspace.enterName'));
-			return;
+		createErrors.clear();
+		if (!createForm.name.trim()) createErrors.set('name', get(t)('workspace.enterName'));
+		if (!createForm.slug.trim()) createErrors.set('slug', get(t)('workspace.enterSlug'));
+		else if (!/^[a-z0-9-]+$/.test(createForm.slug)) {
+			createErrors.set('slug', get(t)('workspace.slugHint'));
 		}
-
-		if (!createForm.slug.trim()) {
-			toast.error(get(t)('workspace.enterSlug'));
-			return;
-		}
-
-		// Validate slug format
-		if (!/^[a-z0-9-]+$/.test(createForm.slug)) {
-			toast.error(get(t)('workspace.slugHint'));
+		if (createErrors.any) {
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -186,6 +187,7 @@
 
 	function openEditModal(workspace: Workspace, event: Event) {
 		event.stopPropagation();
+		editErrors.clear();
 		editingWorkspace = workspace;
 		editForm = {
 			name: workspace.name,
@@ -195,8 +197,11 @@
 	}
 
 	async function handleUpdate() {
-		if (!editingWorkspace || !editForm.name.trim()) {
-			toast.error(get(t)('workspace.enterName'));
+		if (!editingWorkspace) return;
+		editErrors.clear();
+		if (!editForm.name.trim()) {
+			editErrors.set('name', get(t)('workspace.enterName'));
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -615,6 +620,7 @@
 			label={$t('workspace.name')}
 			placeholder={$t('workspace.namePlaceholder')}
 			value={createForm.name}
+			error={createErrors.get('name')}
 			oninput={handleWorkspaceNameInput}
 			required
 			maxlength={50}
@@ -623,6 +629,8 @@
 			label={$t('workspace.slug')}
 			placeholder={$t('workspace.slugPlaceholder')}
 			bind:value={createForm.slug}
+			error={createErrors.get('slug')}
+			oninput={() => createErrors.clear('slug')}
 			required
 			pattern="[a-z0-9-]+"
 			maxlength={30}
@@ -659,6 +667,8 @@
 			label={$t('workspace.name')}
 			placeholder={$t('workspace.namePlaceholder')}
 			bind:value={editForm.name}
+			error={editErrors.get('name')}
+			oninput={() => editErrors.clear('name')}
 			required
 			maxlength={50}
 		/>

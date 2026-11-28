@@ -1,5 +1,6 @@
 import type { SurfaceTip } from '#lib/surface/context.js';
 import { appToasts } from '#lib/ui/toast/app-toasts.js';
+import { topDialogFeedback } from '#lib/ui/foundations/dialog-feedback.js';
 
 /** Puts a tip into the current page's tip slot; `null` clears it. */
 export type TipSink = (tip: SurfaceTip | null) => void;
@@ -34,8 +35,16 @@ function toast(message: string, persistent: boolean): void {
 	appToasts.show({ message, tone: 'warning', persistent, key: `feedback:${message}` });
 }
 
-/** An error belongs to the page that failed: inline in its tip slot, else a persistent toast. */
+/**
+ * An error belongs to the place that failed: inside the topmost open dialog (the page's tip slot
+ * is behind its scrim), else inline in the page's tip slot, else a persistent toast.
+ */
 export function showError(message: string): void {
+	const dialog = topDialogFeedback();
+	if (dialog) {
+		dialog.show(message, 'danger');
+		return;
+	}
 	if (!sink) {
 		toast(message, true);
 		return;
@@ -46,6 +55,11 @@ export function showError(message: string): void {
 
 /** A warning takes the tip slot unless an error is standing there; then it becomes a toast. */
 export function showWarning(message: string): void {
+	const dialog = topDialogFeedback();
+	if (dialog) {
+		dialog.show(message, 'warning');
+		return;
+	}
 	if (!sink || showing === 'danger') {
 		toast(message, false);
 		return;

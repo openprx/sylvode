@@ -2,7 +2,8 @@
 	"ui": {
 		"dialog": {
 			"close": "关闭",
-			"cancel": "取消"
+			"cancel": "取消",
+			"dismiss": "关闭提示"
 		},
 		"confirm": {
 			"verb": {

@@ -21,6 +21,7 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
 	import { timeAgo } from '#lib/utils/timeago.js';
@@ -47,6 +48,8 @@
 		template_package: ''
 	});
 	let creating = $state(false);
+	const createErrors = new FieldErrors<'name' | 'key'>();
+	const editErrors = new FieldErrors<'name'>();
 
 	let showEditModal = $state(false);
 	let editingProject = $state<Project | null>(null);
@@ -237,6 +240,7 @@
 	}
 
 	function openCreateModal() {
+		createErrors.clear();
 		createForm = {
 			name: '',
 			key: '',
@@ -254,19 +258,14 @@
 	}
 
 	async function handleCreate() {
-		if (!createForm.name.trim()) {
-			toast.error(get(t)('project.enterName'));
-			return;
+		createErrors.clear();
+		if (!createForm.name.trim()) createErrors.set('name', get(t)('project.enterName'));
+		if (!createForm.key.trim()) createErrors.set('key', get(t)('project.enterKey'));
+		else if (!/^[A-Z0-9]{2,10}$/.test(createForm.key.toUpperCase())) {
+			createErrors.set('key', get(t)('project.keyValidation'));
 		}
-
-		if (!createForm.key.trim()) {
-			toast.error(get(t)('project.enterKey'));
-			return;
-		}
-
-		const keyPattern = /^[A-Z0-9]{2,10}$/;
-		if (!keyPattern.test(createForm.key.toUpperCase())) {
-			toast.error(get(t)('project.keyValidation'));
+		if (createErrors.any) {
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -293,6 +292,7 @@
 
 	async function openEditModal(project: Project, event: Event) {
 		event.stopPropagation();
+		editErrors.clear();
 		editingProject = project;
 		remoteProject = null;
 		projectUnavailable = false;
@@ -310,8 +310,11 @@
 	}
 
 	async function handleUpdate() {
-		if (!editingProject || !editForm.name.trim()) {
-			toast.error(get(t)('project.enterName'));
+		if (!editingProject) return;
+		editErrors.clear();
+		if (!editForm.name.trim()) {
+			editErrors.set('name', get(t)('project.enterName'));
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -635,6 +638,8 @@
 			label={$t('project.name')}
 			placeholder={$t('project.namePlaceholder')}
 			bind:value={createForm.name}
+			error={createErrors.get('name')}
+			oninput={() => createErrors.clear('name')}
 			required
 			maxlength={100}
 		/>
@@ -642,10 +647,12 @@
 			label={$t('project.key')}
 			placeholder={$t('project.keyPlaceholder')}
 			bind:value={createForm.key}
+			error={createErrors.get('key')}
 			oninput={(e) => {
 				const t = e.currentTarget;
 				t.value = t.value.toUpperCase();
 				createForm.key = t.value;
+				createErrors.clear('key');
 			}}
 			required
 			maxlength={10}
@@ -731,6 +738,8 @@
 			label={$t('project.name')}
 			placeholder={$t('project.namePlaceholder')}
 			bind:value={editForm.name}
+			error={editErrors.get('name')}
+			oninput={() => editErrors.clear('name')}
 			required
 			maxlength={100}
 		/>

@@ -2,7 +2,8 @@
 	"ui": {
 		"dialog": {
 			"close": "Close",
-			"cancel": "Cancel"
+			"cancel": "Cancel",
+			"dismiss": "Dismiss"
 		},
 		"confirm": {
 			"verb": {

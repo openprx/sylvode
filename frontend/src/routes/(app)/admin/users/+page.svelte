@@ -12,6 +12,7 @@
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import { AGENT_TYPES, agentTypeKey, type AgentType } from '#lib/admin/agent-types.js';
 	import BotIcon from '#lib/components/BotIcon.svelte';
 	import Modal from '#lib/components/Modal.svelte';
@@ -89,18 +90,28 @@
 		});
 	});
 
+	const createErrors = new FieldErrors<'email' | 'password' | 'name'>();
+	const editErrors = new FieldErrors<'name' | 'email'>();
+	const passwordErrors = new FieldErrors<'newPassword' | 'confirmPassword'>();
+
+	function required(field: string): string {
+		return get(t)('forms.fieldRequired', { values: { field } });
+	}
+
 	async function handleCreateUser() {
 		if (creating) return;
-		if (!createForm.email.trim() || !createForm.name.trim()) {
-			toast.error(get(t)('admin.fillUserFields'));
-			return;
+		createErrors.clear();
+		if (!createForm.email.trim()) createErrors.set('email', required(get(t)('admin.email')));
+		if (entityType === 'human') {
+			if (!createForm.password.trim()) {
+				createErrors.set('password', required(get(t)('auth.password')));
+			} else if (createForm.password.trim().length < 8) {
+				createErrors.set('password', get(t)('settings.passwordLength'));
+			}
 		}
-		if (entityType === 'human' && !createForm.password.trim()) {
-			toast.error(get(t)('admin.fillUserFields'));
-			return;
-		}
-		if (entityType === 'human' && createForm.password.trim().length < 8) {
-			toast.error(get(t)('settings.passwordLength'));
+		if (!createForm.name.trim()) createErrors.set('name', required(get(t)('admin.name')));
+		if (createErrors.any) {
+			void focusFirstInvalid();
 			return;
 		}
 		creating = true;
@@ -137,6 +148,7 @@
 	}
 
 	function openEditUser(user: ManagedUser) {
+		editErrors.clear();
 		editingUserId = user.id;
 		editForm = {
 			name: user.name,
@@ -151,8 +163,11 @@
 
 		const name = editForm.name.trim();
 		const email = editForm.email.trim().toLowerCase();
-		if (!name || !email) {
-			toast.error(get(t)('admin.nameEmailRequired'));
+		editErrors.clear();
+		if (!name) editErrors.set('name', required(get(t)('admin.name')));
+		if (!email) editErrors.set('email', required(get(t)('admin.email')));
+		if (editErrors.any) {
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -175,6 +190,7 @@
 	}
 
 	function openResetPassword(user: ManagedUser) {
+		passwordErrors.clear();
 		passwordUser = user;
 		passwordForm = { newPassword: '', confirmPassword: '' };
 		showPasswordModal = true;
@@ -185,12 +201,14 @@
 
 		const newPassword = passwordForm.newPassword;
 		const confirmPassword = passwordForm.confirmPassword;
+		passwordErrors.clear();
 		if (newPassword.length < 8) {
-			toast.error(get(t)('settings.passwordLength'));
-			return;
+			passwordErrors.set('newPassword', get(t)('settings.passwordLength'));
+		} else if (newPassword !== confirmPassword) {
+			passwordErrors.set('confirmPassword', get(t)('settings.passwordMismatch'));
 		}
-		if (newPassword !== confirmPassword) {
-			toast.error(get(t)('settings.passwordMismatch'));
+		if (passwordErrors.any) {
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -250,6 +268,7 @@
 	}
 
 	function openCreateModal() {
+		createErrors.clear();
 		showCreateModal = true;
 		createForm = { email: '', password: '', name: '' };
 		entityType = 'human';
@@ -500,17 +519,32 @@
 				<option value="bot">{$t('admin.bot')}</option>
 			</select>
 		</div>
-		<Input type="email" label={$t('admin.email')} bind:value={createForm.email} required />
+		<Input
+			type="email"
+			label={$t('admin.email')}
+			bind:value={createForm.email}
+			error={createErrors.get('email')}
+			oninput={() => createErrors.clear('email')}
+			required
+		/>
 		{#if entityType === 'human'}
 			<Input
 				type="password"
 				label={$t('auth.password')}
 				bind:value={createForm.password}
+				error={createErrors.get('password')}
+				oninput={() => createErrors.clear('password')}
 				required
 				minlength={8}
 			/>
 		{/if}
-		<Input label={$t('admin.name')} bind:value={createForm.name} required />
+		<Input
+			label={$t('admin.name')}
+			bind:value={createForm.name}
+			error={createErrors.get('name')}
+			oninput={() => createErrors.clear('name')}
+			required
+		/>
 		{#if entityType === 'bot'}
 			<div>
 				<label class="mb-1 block text-sm font-medium text-fg" for="agentType"
@@ -546,8 +580,21 @@
 			}}
 			class="space-y-4"
 		>
-			<Input label={$t('admin.name')} bind:value={editForm.name} required />
-			<Input type="email" label={$t('admin.email')} bind:value={editForm.email} required />
+			<Input
+				label={$t('admin.name')}
+				bind:value={editForm.name}
+				error={editErrors.get('name')}
+				oninput={() => editErrors.clear('name')}
+				required
+			/>
+			<Input
+				type="email"
+				label={$t('admin.email')}
+				bind:value={editForm.email}
+				error={editErrors.get('email')}
+				oninput={() => editErrors.clear('email')}
+				required
+			/>
 			<div>
 				<label class="mb-1 block text-sm font-medium text-fg" for="editRole"
 					>{$t('admin.role')}</label
@@ -587,6 +634,8 @@
 				type="password"
 				label={$t('settings.newPassword')}
 				bind:value={passwordForm.newPassword}
+				error={passwordErrors.get('newPassword')}
+				oninput={() => passwordErrors.clear('newPassword')}
 				required
 				minlength={8}
 			/>
@@ -594,6 +643,8 @@
 				type="password"
 				label={$t('settings.confirmPassword')}
 				bind:value={passwordForm.confirmPassword}
+				error={passwordErrors.get('confirmPassword')}
+				oninput={() => passwordErrors.clear('confirmPassword')}
 				required
 				minlength={8}
 			/>
