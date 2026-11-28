@@ -114,7 +114,7 @@ def wasm_package(wasm):
     html = entry_html()
     manifest = samples.base_manifest("order_amount_v3", "Order amount", html, "order_line")
     manifest["profile"] = "wasm"
-    manifest["wasm"] = {"abi": "openpr.plugin.v1", "path": "plugin.wasm", "size": len(wasm),
+    manifest["wasm"] = {"abi": "sylvode.plugin.v1", "path": "plugin.wasm", "size": len(wasm),
                         "sha256": digest(wasm), "form_key": "order_line"}
     manifest["capabilities"] = [samples.capability("amount.preview", "record.read"),
                                 samples.capability("amount.apply", "record.update")]

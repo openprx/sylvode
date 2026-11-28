@@ -127,7 +127,7 @@ export async function buildCreatorPackage(draft: CreatorDraft): Promise<CreatorP
 	const webSha = await sha256(web);
 	const manifest: PluginManifestV3 = {
 		...template.manifest,
-		schema_version: 'openpr.plugin.v3',
+		schema_version: 'sylvode.plugin.v3',
 		host_protocol: { min: 3, max: 3 },
 		profile: 'wasm',
 		bridge_version: 2,
@@ -137,7 +137,7 @@ export async function buildCreatorPackage(draft: CreatorDraft): Promise<CreatorP
 		version: version.trim(),
 		entry: { path: 'panel.html', size: web.length, sha256: webSha },
 		wasm: {
-			abi: 'openpr.plugin.v1',
+			abi: 'sylvode.plugin.v1',
 			path: 'plugin.wasm',
 			size: template.manifest.wasm.size,
 			sha256: template.manifest.wasm.sha256,
@@ -197,17 +197,17 @@ async function runFixedGuest(): Promise<number> {
 	const { exports } = await WebAssembly.instantiate(module, {});
 	const guest = exports as unknown as {
 		memory: WebAssembly.Memory;
-		openpr_plugin_abi_version: () => number;
-		openpr_alloc: (length: number) => number;
-		openpr_invoke: (pointer: number, length: number) => bigint;
+		sylvode_plugin_abi_version: () => number;
+		sylvode_alloc: (length: number) => number;
+		sylvode_invoke: (pointer: number, length: number) => bigint;
 	};
-	if (guest.openpr_plugin_abi_version() !== 1) throw new Error('Unsupported template ABI');
+	if (guest.sylvode_plugin_abi_version() !== 1) throw new Error('Unsupported template ABI');
 	const input = encoder.encode(
 		JSON.stringify({ capability: 'amount.preview', quantity: 2, unit_price_cents: 1250 })
 	);
-	const pointer = guest.openpr_alloc(input.length);
+	const pointer = guest.sylvode_alloc(input.length);
 	new Uint8Array(guest.memory.buffer, pointer, input.length).set(input);
-	const output = guest.openpr_invoke(pointer, input.length);
+	const output = guest.sylvode_invoke(pointer, input.length);
 	const offset = Number(output >> 32n);
 	const size = Number(output & 0xffffffffn);
 	if (size < 1 || size > 64) throw new Error('Invalid template output');

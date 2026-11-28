@@ -4,11 +4,11 @@ Sylvode runs two kinds of project-scoped extensions:
 
 | Kind | Manifest `schema_version` | What it does | Managed through |
 |---|---|---|---|
-| WASM plugin | `openpr.plugin.v1` | Server-side hooks on universal form records: field validators, formulas and event handlers | `/api/v1/projects/{project_id}/plugins`, `/api/v1/plugins/{plugin_id}`, MCP `plugins.*` tools |
-| Form plugin package | `openpr.plugin.v3` | Sandboxed HTML panels, actions and project views in the web app, optionally with a WASM order amount calculation | Project settings "Plugins", "My plugin library", "Plugin Creator", `/api/v1/projects/{project_id}/plugin-packages` and the endpoints below |
+| WASM plugin | `sylvode.plugin.v1` | Server-side hooks on universal form records: field validators, formulas and event handlers | `/api/v1/projects/{project_id}/plugins`, `/api/v1/plugins/{plugin_id}`, MCP `plugins.*` tools |
+| Form plugin package | `sylvode.plugin.v3` | Sandboxed HTML panels, actions and project views in the web app, optionally with a WASM order amount calculation | Project settings "Plugins", "My plugin library", "Plugin Creator", `/api/v1/projects/{project_id}/plugin-packages` and the endpoints below |
 
 Both kinds run WebAssembly through the same runtime and the same core ABI, described in
-[`openpr-plugin-v1.wit`](openpr-plugin-v1.wit) and in [The WASM ABI](#the-wasm-abi) below.
+[`sylvode-plugin-v1.wit`](sylvode-plugin-v1.wit) and in [The WASM ABI](#the-wasm-abi) below.
 
 For forms, fields and records themselves see [the forms guide](../guide/forms.md). For request
 and response conventions of the REST API see [the API reference](../integrations/api.md).
@@ -20,15 +20,15 @@ A plugin is a core WebAssembly module (not a component). The runtime looks for t
 | Export | Signature | Required |
 |---|---|---|
 | `memory` | linear memory | yes |
-| `openpr_alloc` | `(len: i32) -> i32` | yes |
-| `openpr_invoke` | `(ptr: i32, len: i32) -> i64` | yes |
-| `openpr_plugin_abi_version` | `() -> i32`, must return `1` | no; when present, any other value fails the run |
+| `sylvode_alloc` | `(len: i32) -> i32` | yes |
+| `sylvode_invoke` | `(ptr: i32, len: i32) -> i64` | yes |
+| `sylvode_plugin_abi_version` | `() -> i32`, must return `1` | no; when present, any other value fails the run |
 
 One invocation works like this:
 
-1. The host serialises the input as UTF-8 JSON and calls `openpr_alloc(len)`.
+1. The host serialises the input as UTF-8 JSON and calls `sylvode_alloc(len)`.
 2. The host writes the input bytes into `memory` at the returned pointer.
-3. The host calls `openpr_invoke(ptr, len)`. The guest returns a packed `i64`: the high 32 bits are
+3. The host calls `sylvode_invoke(ptr, len)`. The guest returns a packed `i64`: the high 32 bits are
    the output pointer, the low 32 bits the output length.
 4. The host reads that range from `memory` and parses it as JSON. The output may be at most 1 MiB.
 
@@ -58,7 +58,7 @@ Form plugin packages call their WASM guest with a different, fixed input; see
 
 ```json
 {
-  "schema_version": "openpr.plugin.v1",
+  "schema_version": "sylvode.plugin.v1",
   "key": "order_calc",
   "name": "Order calculation",
   "version": "0.1.0",
@@ -79,7 +79,7 @@ Form plugin packages call their WASM guest with a different, fixed input; see
 
 | Field | Rules |
 |---|---|
-| `schema_version` | `openpr.plugin.v1`; it is the default when omitted, and any other value is refused |
+| `schema_version` | `sylvode.plugin.v1`; it is the default when omitted, and any other value is refused |
 | `key` | normalised to a form-style key (lowercase letters, digits, underscores) |
 | `name`, `version` | required, non-empty after trimming |
 | `description` | optional |
@@ -209,7 +209,7 @@ them, and both must be set to exactly `1` for packages to work:
 | Variable | Read in | Gates |
 |---|---|---|
 | `SV_FORM_PLUGIN_PACKAGES_ENABLED` | `apps/api/src/routes/plugin_package.rs` (`enabled`) | Every package endpoint: the project catalog, install, binding, invocation log, the personal library, contributions, data reads and invocations. When it is not `1`, these endpoints answer that form plugin packages are disabled. |
-| `SV_FORM_PLUGIN_EXTENSIONS_ENABLED` | `apps/api/src/routes/plugin_package.rs` (`extensions_enabled`, `require_extensions`) | Installing or saving an `openpr.plugin.v3` package, binding a package, attaching a library release to a project, approving a request, contribution discovery and entry, data reads, amount invocations and configuration reset. When it is not `1`, these fail with reason `extensions_disabled`; the catalog reports `"extension_supported": false`, and disabling a binding still works. |
+| `SV_FORM_PLUGIN_EXTENSIONS_ENABLED` | `apps/api/src/routes/plugin_package.rs` (`extensions_enabled`, `require_extensions`) | Installing or saving an `sylvode.plugin.v3` package, binding a package, attaching a library release to a project, approving a request, contribution discovery and entry, data reads, amount invocations and configuration reset. When it is not `1`, these fail with reason `extensions_disabled`; the catalog reports `"extension_supported": false`, and disabling a binding still works. |
 
 Both are read from the process environment on each request; restart the `api` process after
 changing them. The Plugin Creator also needs both.
@@ -226,7 +226,7 @@ An install request is one JSON object, which is also the `.json` file that the p
 
 | Field | Content |
 |---|---|
-| `manifest` | the `openpr.plugin.v3` manifest |
+| `manifest` | the `sylvode.plugin.v3` manifest |
 | `web_base64` | base64 of the panel HTML (`panel.html`) |
 | `wasm_base64` | base64 of the WASM guest (`plugin.wasm`); present only for the `wasm` profile |
 
@@ -234,7 +234,7 @@ The manifest:
 
 ```json
 {
-  "schema_version": "openpr.plugin.v3",
+  "schema_version": "sylvode.plugin.v3",
   "key": "order_board",
   "name": "Order board",
   "version": "1.0.0",
@@ -261,7 +261,7 @@ Unknown fields are refused everywhere in the manifest.
 
 | Field | Rules |
 |---|---|
-| `schema_version` | `openpr.plugin.v3`; any other value fails with reason `manifest_protocol_unsupported` |
+| `schema_version` | `sylvode.plugin.v3`; any other value fails with reason `manifest_protocol_unsupported` |
 | `host_protocol`, `bridge_version` | exactly `{"min": 3, "max": 3}` and `2` |
 | `key` | lowercase letters, digits and underscores, at most 64 characters; `library` is reserved |
 | `name`, `publisher` | non-empty display labels of at most 120 characters, no surrounding spaces or control characters |
@@ -294,11 +294,11 @@ responses carry a stable reason string in `details.reason`.
 A `wasm` package declares:
 
 ```json
-"wasm": { "abi": "openpr.plugin.v1", "path": "plugin.wasm", "size": 4492,
+"wasm": { "abi": "sylvode.plugin.v1", "path": "plugin.wasm", "size": 4492,
           "sha256": "<64 lowercase hex>", "form_key": "order_line" }
 ```
 
-- `abi` is `openpr.plugin.v1`: the guest implements [the WASM ABI](#the-wasm-abi).
+- `abi` is `sylvode.plugin.v1`: the guest implements [the WASM ABI](#the-wasm-abi).
 - `size` is 1 byte to 256 KiB.
 - At least one `form.record.detail` or `form.record.actions` contribution must target `form_key`
   (otherwise `capability_target_missing`).

@@ -57,14 +57,14 @@ function validV3(value: Record<string, unknown>): boolean {
 	);
 }
 
-/** Reads a package file. Only protocol 3 packages (`openpr.plugin.v3`) are accepted. */
+/** Reads a package file. Only protocol 3 packages (`sylvode.plugin.v3`) are accepted. */
 export async function readPluginUpload(file: File): Promise<PluginUploadV3> {
 	if (file.size > 8 * 1024 * 1024) throw new Error();
 	const parsed: unknown = JSON.parse(await file.text());
 	if (
 		!isObject(parsed) ||
 		!isObject(parsed.manifest) ||
-		parsed.manifest.schema_version !== 'openpr.plugin.v3' ||
+		parsed.manifest.schema_version !== 'sylvode.plugin.v3' ||
 		!validV3(parsed)
 	)
 		throw new Error();

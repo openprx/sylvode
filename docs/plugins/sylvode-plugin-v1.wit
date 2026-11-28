@@ -1,18 +1,18 @@
-package openpr:plugin@1.0.0;
+package sylvode:plugin@1.0.0;
 
-/// Sylvode plugin ABI v1 (manifest `openpr.plugin.v1`; also the `wasm.abi` of `openpr.plugin.v3`
-/// packages). The package is `openpr:plugin` and the world is `openpr-plugin`.
+/// Sylvode plugin ABI v1 (manifest `sylvode.plugin.v1`; also the `wasm.abi` of `sylvode.plugin.v3`
+/// packages). The package is `sylvode:plugin` and the world is `sylvode-plugin`.
 ///
 /// The runtime loads plugins as core WebAssembly modules, not components. A module implements this
 /// interface through these exports and is instantiated with no imports:
 ///
 /// - export `memory`
-/// - export `openpr_alloc(len: i32) -> i32`
-/// - export `openpr_invoke(ptr: i32, len: i32) -> i64`
-/// - optionally export `openpr_plugin_abi_version() -> i32`, returning `1`
+/// - export `sylvode_alloc(len: i32) -> i32`
+/// - export `sylvode_invoke(ptr: i32, len: i32) -> i64`
+/// - optionally export `sylvode_plugin_abi_version() -> i32`, returning `1`
 ///
-/// The host calls `openpr_alloc` for the input length, writes UTF-8 JSON input at the returned
-/// pointer and calls `openpr_invoke`, which returns a packed pointer/length:
+/// The host calls `sylvode_alloc` for the input length, writes UTF-8 JSON input at the returned
+/// pointer and calls `sylvode_invoke`, which returns a packed pointer/length:
 ///
 /// - high 32 bits: output pointer
 /// - low 32 bits: output length
@@ -33,6 +33,6 @@ interface plugin {
   invoke: func(input: invocation-input) -> result<invocation-output, string>;
 }
 
-world openpr-plugin {
+world sylvode-plugin {
   export plugin;
 }

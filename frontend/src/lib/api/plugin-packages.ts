@@ -34,7 +34,7 @@ export interface PluginReadV3 {
 }
 
 export interface PluginManifestV3 {
-	schema_version: 'openpr.plugin.v3';
+	schema_version: 'sylvode.plugin.v3';
 	key: string;
 	name: string;
 	version: string;
@@ -44,7 +44,7 @@ export interface PluginManifestV3 {
 	bridge_version: 2;
 	entry: { path: 'panel.html'; size: number; sha256: string };
 	wasm: null | {
-		abi: 'openpr.plugin.v1';
+		abi: 'sylvode.plugin.v1';
 		path: 'plugin.wasm';
 		size: number;
 		sha256: string;
