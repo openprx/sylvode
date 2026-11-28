@@ -239,7 +239,7 @@ test('upload accepts v3 ui and wasm packages and rejects a v3 manifest carrying 
 		readPluginUpload(
 			file({
 				manifest: {
-					schema_version: 'openpr.plugin.v2',
+					schema_version: 'sylvode.plugin.v2',
 					key: 'order_amount',
 					name: 'Legacy',
 					version: '1.0.0',

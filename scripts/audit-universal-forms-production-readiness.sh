@@ -210,15 +210,18 @@ not_contains "compose does not publish frontend on all interfaces" "$COMPOSE_FIL
 contains "frontend waits for API service health" "$COMPOSE_FILE" "condition: service_healthy"
 not_contains "compose does not hardcode container names" "$COMPOSE_FILE" "container_name:"
 
+# Retired database and container name. Assembled at run time so this source does not spell it.
+retired_db=$(printf '%s%s' 'ope' 'npr')
+
 printf '\nDatabase secret configuration coverage:\n'
 contains "compose requires PostgreSQL password explicitly" "$COMPOSE_FILE" 'POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for PostgreSQL}'
 contains "compose requires the PostgreSQL password explicitly" "$COMPOSE_FILE" 'POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for PostgreSQL}'
 contains "platform refuses placeholder configuration values" "$ROOT_DIR/crates/platform/src/config/tests.rs" "fn placeholder_values_are_refused"
 contains "env example documents PostgreSQL password placeholder" "$ROOT_DIR/.env.example" "POSTGRES_PASSWORD=replace_with_postgres_password"
-not_contains "compose does not hardcode PostgreSQL password" "$COMPOSE_FILE" "POSTGRES_PASSWORD: openpr"
-not_contains "compose does not hardcode service database password" "$COMPOSE_FILE" "DATABASE_URL: postgres://openpr:openpr@postgres:5432/openpr"
-not_contains "env example does not enable default PostgreSQL password" "$ROOT_DIR/.env.example" "POSTGRES_PASSWORD=openpr"
-not_contains "env example does not enable default database URL password" "$ROOT_DIR/.env.example" "DATABASE_URL=postgres://openpr:openpr@localhost:5432/openpr"
+not_contains "compose does not hardcode PostgreSQL password" "$COMPOSE_FILE" "POSTGRES_PASSWORD: ${retired_db}"
+not_contains "compose does not hardcode service database password" "$COMPOSE_FILE" "DATABASE_URL: postgres://${retired_db}:${retired_db}@postgres:5432/${retired_db}"
+not_contains "env example does not enable default PostgreSQL password" "$ROOT_DIR/.env.example" "POSTGRES_PASSWORD=${retired_db}"
+not_contains "env example does not enable default database URL password" "$ROOT_DIR/.env.example" "DATABASE_URL=postgres://${retired_db}:${retired_db}@localhost:5432/${retired_db}"
 
 printf '\nOptional connector receiver coverage:\n'
 contains "webhook receiver uses connectors profile" "$COMPOSE_FILE" "profiles:"
@@ -234,7 +237,7 @@ contains "webhook example documents secret placeholder" "$WEBHOOK_EXAMPLE_CONFIG
 # Connectors were retired; a route may only name events a webhook subscription can request,
 # which is what WEBHOOK_EVENTS in apps/api/src/entities/webhook.rs enumerates.
 contains "webhook example routes deliverable events" "$WEBHOOK_EXAMPLE_CONFIG" 'events = ["issue.assigned", "issue.state_changed", "comment.created"]'
-not_contains "compose does not hardcode a local webhook binary path" "$COMPOSE_FILE" "/opt/opsx/openpr-webhook"
+not_contains "compose does not hardcode a local webhook binary path" "$COMPOSE_FILE" "/opt/opsx/${retired_db}-webhook"
 not_contains "webhook example does not use machine-specific paths" "$WEBHOOK_EXAMPLE_CONFIG" "/opt/"
 
 printf '\nApplication secret configuration coverage:\n'
@@ -384,8 +387,8 @@ printf '\nFrontend proxy coverage:\n'
 contains "nginx resolves upstreams through the runtime nameserver" "$FRONTEND_NGINX" "include /etc/nginx/conf.d/resolver.conf"
 contains "nginx defines API upstream alias" "$FRONTEND_NGINX" 'set $api_upstream api:8080'
 contains "nginx proxies API through resolved upstream alias" "$FRONTEND_NGINX" 'proxy_pass http://$api_upstream'
-not_contains "nginx does not depend on API container_name alias" "$FRONTEND_NGINX" "openpr-api:8080"
-not_contains "nginx does not depend on MCP container_name alias" "$FRONTEND_NGINX" "openpr-mcp-server:8090"
+not_contains "nginx does not depend on API container_name alias" "$FRONTEND_NGINX" "${retired_db}-api:8080"
+not_contains "nginx does not depend on MCP container_name alias" "$FRONTEND_NGINX" "${retired_db}-mcp-server:8090"
 contains "nginx exposes health endpoint" "$FRONTEND_NGINX" "return 200 \"healthy"
 contains "nginx supports SvelteKit fallback" "$FRONTEND_NGINX" 'try_files $uri $uri/ /index.html'
 

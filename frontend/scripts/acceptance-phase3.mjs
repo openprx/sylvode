@@ -1352,7 +1352,7 @@ async function pluginPackage() {
 	});
 	const form = 'order_line';
 	const manifest = {
-		schema_version: 'openpr.plugin.v3',
+		schema_version: 'sylvode.plugin.v3',
 		key: 'order_board',
 		name: 'Order board',
 		version: '1.0.0',
