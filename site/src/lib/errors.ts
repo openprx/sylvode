@@ -25,6 +25,29 @@ export function failureOf(error: unknown): Failure {
     : { code: failureCode(error) };
 }
 
+/**
+ * The page cannot be shown because a layout source names a binding this site has not published.
+ * The API answers `layout_invalid` with `binding_missing` on an error, or `binding_missing` itself.
+ */
+export function isBindingMissing(failure: {
+  code?: string | undefined;
+  details?: unknown;
+}): boolean {
+  if (failure.code === "binding_missing") return true;
+  if (failure.code !== "layout_invalid" || !failure.details || typeof failure.details !== "object")
+    return false;
+  const errors = (failure.details as { errors?: unknown }).errors;
+  return (
+    Array.isArray(errors) &&
+    errors.some(
+      (item) =>
+        !!item &&
+        typeof item === "object" &&
+        (item as { code?: unknown }).code === "binding_missing",
+    )
+  );
+}
+
 export function isRateLimited(code: string): boolean {
   return code === "rate_limited" || code === "http_429";
 }

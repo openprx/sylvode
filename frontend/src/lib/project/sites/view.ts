@@ -127,9 +127,10 @@ export function settingsBody(
 	return body;
 }
 
-/** The binding key a layout data source names (`$bind.<key>` or `form:<key>`). */
+/** The binding key a layout data source names (`$bind.<key>`, `form:<key>` or `binding:<key>`). */
 export function bindingOf(form: string): string | null {
 	if (form.startsWith('$bind.')) return form.slice('$bind.'.length);
+	if (form.startsWith('binding:')) return form.slice('binding:'.length);
 	if (form.startsWith('form:')) return form.slice('form:'.length);
 	return null;
 }
