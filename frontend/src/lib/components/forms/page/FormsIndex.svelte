@@ -15,11 +15,11 @@
 <section class="rounded-card border border-line bg-raised p-4" data-form-list-home>
 	<div class="mb-4">
 		<div>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('forms.formListTitle')}
 			</h2>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.formListDescription')}
 			</p>
 		</div>
@@ -37,29 +37,31 @@
 						<div class="flex items-center gap-2">
 							<TableProperties class="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
 
-							<h3 class="truncate text-base font-semibold text-fg">
+							<h3 class="truncate text-body font-semibold text-fg">
 								{form.name}
 							</h3>
 						</div>
 
-						<p class="mt-1 font-mono text-xs text-fg-muted">
+						<p class="mt-1 font-mono text-meta text-fg-muted">
 							{form.key}
 						</p>
 					</div>
 
 					<span
-						class="rounded bg-raised px-2 py-0.5 text-xs font-medium text-fg-muted ring-1 ring-line"
+						class="rounded bg-raised px-2 py-0.5 text-meta font-medium text-fg-muted ring-1 ring-line"
 						>{$t('forms.fieldCount', {
 							values: { count: formListFields(form).length }
 						})}</span
 					>
 				</div>
 
-				<p class="mt-3 line-clamp-2 min-h-10 text-sm leading-5 text-fg-muted">
+				<p class="mt-3 line-clamp-2 min-h-10 text-support leading-5 text-fg-muted">
 					{form.description || formFieldSummary(form)}
 				</p>
 
-				<div class="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3 text-xs">
+				<div
+					class="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3 text-meta"
+				>
 					<span class="truncate text-fg-muted"
 						>{$t('forms.updatedAt', { values: { date: formatDate(form.updated_at) } })}</span
 					>

@@ -105,7 +105,7 @@
 
 {#snippet receiptView(receipt: FlowOperationReceipt, testid: string)}
 	<dl
-		class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]"
+		class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-support sm:grid-cols-[max-content_1fr]"
 		data-testid={testid}
 	>
 		<dt class="text-fg-muted">{$t('flow.operations.receipt.operation')}</dt>
@@ -126,7 +126,7 @@
 				{RECEIPT_SCOPE_KEYS[receipt.scope.kind]
 					? $t(RECEIPT_SCOPE_KEYS[receipt.scope.kind])
 					: receipt.scope.kind}
-				<span class="block break-all font-mono text-xs"
+				<span class="block break-all font-mono text-meta"
 					>{receipt.scope.kind === 'object'
 						? receipt.scope.object_id
 						: receipt.scope.document_id}</span
@@ -144,14 +144,14 @@
 			<dd class="font-mono">{receipt.observed_head_seq}</dd>
 		{/if}
 		<dt class="text-fg-muted">{$t('flow.operations.receipt.operationId')}</dt>
-		<dd class="break-all font-mono text-xs" data-testid={`${testid}-operation-id`}>
+		<dd class="break-all font-mono text-meta" data-testid={`${testid}-operation-id`}>
 			{receipt.operation_id}
 		</dd>
 		{#if receipt.started_at}
 			<dt class="text-fg-muted">{$t('flow.operations.receipt.startedAt')}</dt>
-			<dd class="text-xs">{formatTime(receipt.started_at)}</dd>
+			<dd class="text-meta">{formatTime(receipt.started_at)}</dd>
 			<dt class="text-fg-muted">{$t('flow.operations.receipt.finishedAt')}</dt>
-			<dd class="text-xs">
+			<dd class="text-meta">
 				{receipt.finished_at
 					? formatTime(receipt.finished_at)
 					: $t('flow.operations.receipt.notFinished')}
@@ -161,25 +161,25 @@
 			<dt class="text-fg-muted">
 				{$t('flow.operations.receipt.auditEventId')}
 			</dt>
-			<dd class="break-all font-mono text-xs" data-testid={`${testid}-audit-event`}>
+			<dd class="break-all font-mono text-meta" data-testid={`${testid}-audit-event`}>
 				{receipt.audit_event_id}
 			</dd>
 		{/if}
 		{#each receiptRows(receipt) as row (row.field)}
-			<dt class={row.labelKey ? 'text-fg-muted' : 'font-mono text-xs text-fg-muted'}>
+			<dt class={row.labelKey ? 'text-fg-muted' : 'font-mono text-meta text-fg-muted'}>
 				{row.labelKey ? $t(row.labelKey) : row.field}
 			</dt>
-			<dd class="break-all font-mono text-xs" data-field={row.field}>{row.value}</dd>
+			<dd class="break-all font-mono text-meta" data-field={row.field}>{row.value}</dd>
 		{/each}
 	</dl>
 	{@const changes = receiptChanges(receipt)}
 	{@const warningKeys = receiptWarningKeys(receipt)}
 	<section class="mt-3" data-testid={`${testid}-changes`}>
-		<h4 class="text-sm font-medium text-fg">
+		<h4 class="text-support font-medium text-fg">
 			{$t('flow.operations.receipt.changesHeading')}
 		</h4>
 		{#if changes.length === 0}
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('flow.operations.receipt.changesNone')}
 			</p>
 		{/if}
@@ -190,13 +190,15 @@
 				data-kind={change.kind}
 				data-changed={String(change.changed)}
 			>
-				<p class="break-all text-sm">{$t(change.labelKey, { values: { id: change.subjectId } })}</p>
-				<p class="text-xs text-fg-muted">
+				<p class="break-all text-support">
+					{$t(change.labelKey, { values: { id: change.subjectId } })}
+				</p>
+				<p class="text-meta text-fg-muted">
 					{change.changed
 						? $t('flow.operations.receipt.change.changed')
 						: $t('flow.operations.receipt.change.unchanged')}
 				</p>
-				<table class="mt-1 w-full table-fixed text-left text-xs">
+				<table class="mt-1 w-full table-fixed text-left text-meta">
 					<thead class="text-fg-muted">
 						<tr>
 							<th scope="col" class="py-1 pr-2">{$t('flow.operations.receipt.change.field')}</th>
@@ -221,7 +223,7 @@
 					</tbody>
 				</table>
 				{#if change.deletedUpdates !== null}
-					<p class="mt-1 text-xs">
+					<p class="mt-1 text-meta">
 						{$t('flow.operations.receipt.change.deletedUpdates', {
 							values: { n: change.deletedUpdates }
 						})}
@@ -232,10 +234,10 @@
 	</section>
 	{#if warningKeys.length > 0}
 		<section class="mt-3" data-testid={`${testid}-warnings`}>
-			<h4 class="text-sm font-medium text-warning">
+			<h4 class="text-support font-medium text-warning">
 				{$t('flow.operations.receipt.warningsHeading')}
 			</h4>
-			<ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-warning">
+			<ul class="mt-1 list-disc space-y-1 pl-5 text-support text-warning">
 				{#each warningKeys as key, index (index)}
 					<li>{$t(key)}</li>
 				{/each}
@@ -253,7 +255,7 @@
 	{#if snap}
 		<div class="space-y-4" data-testid="flow-ops-drawer" data-kind={snap.kind}>
 			<p class="sr-only" role="status" aria-live="polite">{announcement}</p>
-			<div class="text-sm">
+			<div class="text-support">
 				<p class="text-fg-muted">
 					{snap.kind === 'rebuild'
 						? $t('flow.operations.drawer.targetObject')
@@ -265,7 +267,7 @@
 			</div>
 
 			{#if snap.kind === 'verify'}
-				<label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-fg">
+				<label class="flex min-h-11 cursor-pointer items-center gap-3 text-support text-fg">
 					<input
 						type="checkbox"
 						class="h-5 w-5"
@@ -278,24 +280,24 @@
 			{/if}
 
 			<div>
-				<label for="flow-ops-expected-head" class="block text-sm font-medium text-fg">
+				<label for="flow-ops-expected-head" class="block text-support font-medium text-fg">
 					{$t('flow.operations.drawer.expectedHead')}
 				</label>
 				<input
 					id="flow-ops-expected-head"
 					inputmode="numeric"
-					class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-sm bg-field"
+					class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-label bg-field"
 					value={snap.expectedHeadText}
 					disabled={snap.busy || snap.closed || snap.executed !== null}
 					aria-describedby="flow-ops-expected-head-hint"
 					aria-invalid={headInvalid}
 					oninput={setHead}
 				/>
-				<p id="flow-ops-expected-head-hint" class="mt-1 text-xs text-fg-muted">
+				<p id="flow-ops-expected-head-hint" class="mt-1 text-meta text-fg-muted">
 					{headLabelHint}
 				</p>
 				{#if headInvalid}
-					<p class="mt-1 text-xs text-danger">
+					<p class="mt-1 text-meta text-danger">
 						{$t('flow.operations.drawer.invalidHead')}
 					</p>
 				{/if}
@@ -304,7 +306,7 @@
 			{#if snap.executed === null}
 				<button
 					type="button"
-					class="min-h-11 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+					class="min-h-11 rounded-control bg-primary rf-filled px-4 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 					disabled={!snap.canDryRun}
 					onclick={dryRun}
 					data-testid="flow-ops-drawer-dry-run"
@@ -319,7 +321,7 @@
 
 			{#if snap.failure}
 				<div
-					class="flex flex-col gap-3 rounded-card border border-line bg-danger-soft p-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+					class="flex flex-col gap-3 rounded-card border border-line bg-danger-soft p-3 text-support text-danger sm:flex-row sm:items-center sm:justify-between"
 					role="alert"
 					data-testid="flow-ops-drawer-error"
 				>
@@ -332,7 +334,7 @@
 					{#if snap.retry === 'dry_run'}
 						<button
 							type="button"
-							class="min-h-11 rounded-control border border-danger px-4 text-sm font-medium"
+							class="min-h-11 rounded-control border border-danger px-4 text-label font-medium"
 							onclick={dryRun}
 						>
 							{$t('flow.operations.retry')}
@@ -340,7 +342,7 @@
 					{:else if snap.retry === 'execute'}
 						<button
 							type="button"
-							class="min-h-11 rounded-control border border-danger px-4 text-sm font-medium"
+							class="min-h-11 rounded-control border border-danger px-4 text-label font-medium"
 							onclick={execute}
 						>
 							{$t('flow.operations.retry')}
@@ -351,10 +353,10 @@
 
 			{#if snap.preview && snap.executed === null}
 				<div class="rounded-card border border-line bg-surface p-3">
-					<h3 class="text-sm font-semibold text-fg">
+					<h3 class="text-support font-semibold text-fg">
 						{$t('flow.operations.drawer.previewHeading')}
 					</h3>
-					<p class="mt-1 text-xs font-medium text-warning">
+					<p class="mt-1 text-meta font-medium text-warning">
 						{$t('flow.operations.drawer.previewNote')}
 					</p>
 					{@render receiptView(snap.preview, 'flow-ops-preview')}
@@ -362,14 +364,14 @@
 
 				{#if snap.kind !== 'verify'}
 					<div>
-						<label for="flow-ops-confirm" class="block text-sm font-medium text-fg">
+						<label for="flow-ops-confirm" class="block text-support font-medium text-fg">
 							{snap.kind === 'rebuild'
 								? $t('flow.operations.drawer.confirmLabelObject')
 								: $t('flow.operations.drawer.confirmLabelDocument')}
 						</label>
 						<input
 							id="flow-ops-confirm"
-							class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-sm bg-field"
+							class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-label bg-field"
 							autocomplete="off"
 							spellcheck="false"
 							value={snap.confirmText}
@@ -377,14 +379,14 @@
 							oninput={setConfirm}
 						/>
 						{#if snap.confirmText !== '' && !snap.confirmMatches}
-							<p class="mt-1 text-xs text-danger">
+							<p class="mt-1 text-meta text-danger">
 								{$t('flow.operations.drawer.confirmMismatch')}
 							</p>
 						{/if}
 					</div>
 					<button
 						type="button"
-						class="min-h-11 rounded-control bg-danger-soft px-4 text-sm font-medium text-danger disabled:bg-surface disabled:text-fg-muted"
+						class="min-h-11 rounded-control bg-danger-soft px-4 text-label font-medium text-danger disabled:bg-surface disabled:text-fg-muted"
 						disabled={!snap.canExecute}
 						onclick={execute}
 						data-testid="flow-ops-drawer-execute"
@@ -400,10 +402,10 @@
 
 			{#if snap.executed}
 				<div class="rounded-card border border-line bg-success-soft p-3">
-					<h3 class="text-sm font-semibold text-fg">
+					<h3 class="text-support font-semibold text-fg">
 						{$t('flow.operations.drawer.executedHeading')}
 					</h3>
-					<p class="mt-1 text-xs text-success">
+					<p class="mt-1 text-meta text-success">
 						{$t('flow.operations.drawer.executedNote')}
 					</p>
 					{@render receiptView(snap.executed, 'flow-ops-executed')}

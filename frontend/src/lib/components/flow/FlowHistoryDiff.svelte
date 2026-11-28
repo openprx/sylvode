@@ -36,7 +36,7 @@
 	};
 </script>
 
-<div class="mt-2 space-y-1 text-xs" data-testid="flow-history-diff" aria-live="polite">
+<div class="mt-2 space-y-1 text-meta" data-testid="flow-history-diff" aria-live="polite">
 	{#if result === null}
 		<p class="text-fg-muted">{$t('flow.history.diff.loading')}</p>
 	{:else if result.status === 'failed'}

@@ -71,15 +71,15 @@
 
 {#if !data.flowEnabled}
 	<div class="flex h-full min-h-[60vh] flex-col items-center justify-center gap-2 p-8 text-center">
-		<h1 class="text-lg font-semibold text-fg">
+		<h1 class="text-page font-semibold text-fg">
 			{$t(failureCopy.title)}
 		</h1>
-		<p class="max-w-md text-sm text-fg-muted">
+		<p class="max-w-md text-support text-fg-muted">
 			{$t(failureCopy.body)}
 		</p>
 		<button
 			type="button"
-			class="min-h-11 rounded-control border border-fg px-3 text-sm bg-raised"
+			class="min-h-11 rounded-control border border-fg px-3 text-label bg-raised"
 			onclick={() => invalidateAll()}>{$t('flow.personal.retry')}</button
 		>
 	</div>
@@ -95,7 +95,7 @@
 		>
 			<button
 				type="button"
-				class="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-control px-3 text-sm font-medium text-fg hover:bg-surface"
+				class="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-control px-3 text-label font-medium text-fg hover:bg-surface"
 				aria-expanded={navOpen}
 				aria-controls="flow-navigator-drawer"
 				data-testid="flow-nav-toggle"

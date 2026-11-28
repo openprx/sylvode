@@ -34,7 +34,7 @@
 </script>
 
 <div
-	class="flex items-center gap-2 rounded-full border border-line bg-raised px-3 py-1 text-xs font-medium text-fg-muted"
+	class="flex items-center gap-2 rounded-full border border-line bg-raised px-3 py-1 text-meta font-medium text-fg-muted"
 	role="status"
 	aria-live="polite"
 	data-testid="flow-sync-indicator"

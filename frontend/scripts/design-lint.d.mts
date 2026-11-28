@@ -1,4 +1,4 @@
-export type LintRule = 'palette' | 'dark' | 'hex' | 'rounded' | 'confirm' | 'toast';
+export type LintRule = 'palette' | 'dark' | 'hex' | 'rounded' | 'font-size' | 'confirm' | 'toast';
 
 export type LintCounts = Record<LintRule, number> & { total: number };
 

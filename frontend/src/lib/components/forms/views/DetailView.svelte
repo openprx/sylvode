@@ -33,7 +33,7 @@
 				>
 					<span class="block truncate font-medium text-fg">{record.title}</span>
 
-					<span class="mt-1 block text-xs text-fg-muted"
+					<span class="mt-1 block text-meta text-fg-muted"
 						>{$t('forms.updatedAt', {
 							values: { date: formatDate(record.updated_at) }
 						})}</span
@@ -63,14 +63,14 @@
 						<summary
 							class={section.collapsible ? 'cursor-pointer list-none' : 'cursor-default list-none'}
 						>
-							<h4 class="mb-2 inline text-xs font-semibold text-fg-muted">
+							<h4 class="mb-2 inline text-meta font-semibold text-fg-muted">
 								{section.title}
 							</h4>
 						</summary>
 
 						{#if section.description}
 							<p
-								class="mb-3 text-sm text-fg-muted"
+								class="mb-3 text-support text-fg-muted"
 								data-detail-view-section-description={`${record.id}:${section.key}`}
 							>
 								{section.description}
@@ -86,11 +86,11 @@
 									class={detailLayoutSectionFieldClass(field, section.columns)}
 									data-detail-view-field={`${record.id}:${section.key}:${field.key}`}
 								>
-									<dt class="truncate text-xs font-medium text-fg-muted">
+									<dt class="truncate text-meta font-medium text-fg-muted">
 										{fieldLabel(field)}
 									</dt>
 
-									<dd class="mt-1 truncate text-sm text-fg">
+									<dd class="mt-1 truncate text-support text-fg">
 										<OptionValueBadges {field} value={record.values[field.key]} />
 									</dd>
 								</div>

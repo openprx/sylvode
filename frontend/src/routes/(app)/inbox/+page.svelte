@@ -284,11 +284,11 @@
 		</div>
 	{:else if errorMessage}
 		<div class="rounded-card border bg-danger-soft p-6 text-center">
-			<p class="mb-2 text-sm font-medium text-danger">{$t('notification.loadFailed')}</p>
-			<p class="mb-4 text-sm text-danger">{errorMessage}</p>
+			<p class="mb-2 text-support font-medium text-danger">{$t('notification.loadFailed')}</p>
+			<p class="mb-4 text-support text-danger">{errorMessage}</p>
 			<button
 				onclick={loadNotifications}
-				class="rounded-control bg-danger-soft px-4 py-2 text-sm text-danger"
+				class="rounded-control bg-danger-soft px-4 py-2 text-label text-danger"
 			>
 				{$t('common.retry')}
 			</button>
@@ -305,15 +305,15 @@
 					></path>
 				</svg>
 			</div>
-			<p class="text-sm text-fg-muted">{$t('notification.noNotifications')}</p>
+			<p class="text-support text-fg-muted">{$t('notification.noNotifications')}</p>
 		</div>
 	{:else}
 		<section class="space-y-3">
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('notification.unread')} ({unreadNotifications.length})
 			</h2>
 			{#if unreadNotifications.length === 0}
-				<div class="rounded-card border border-line bg-raised p-5 text-sm text-fg-muted">
+				<div class="rounded-card border border-line bg-raised p-5 text-support text-fg-muted">
 					{$t('notification.noUnread')}
 				</div>
 			{:else}
@@ -339,12 +339,12 @@
 										<p class="font-medium text-fg">
 											{getNotificationTitle(item)}
 										</p>
-										<p class="mt-1 text-sm text-fg-muted">
+										<p class="mt-1 text-support text-fg-muted">
 											{getNotificationContent(item)}
 										</p>
 									</div>
 								</div>
-								<span class="shrink-0 text-xs text-fg-muted"
+								<span class="shrink-0 text-meta text-fg-muted"
 									>{formatRelativeTime(item.created_at)}</span
 								>
 							</div>
@@ -352,7 +352,7 @@
 								{#if item.related_issue_id}
 									<button
 										onclick={() => goToIssue(item)}
-										class="rounded-control border border-fg bg-raised px-3 py-1.5 text-sm text-fg hover:bg-surface"
+										class="rounded-control border border-fg bg-raised px-3 py-1.5 text-label text-fg hover:bg-surface"
 									>
 										{$t('notification.viewIssue')}
 									</button>
@@ -360,14 +360,14 @@
 								<button
 									onclick={() => markRead(item.id)}
 									disabled={operatingId === item.id}
-									class="rounded-control border px-3 py-1.5 text-sm text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+									class="rounded-control border px-3 py-1.5 text-label text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 								>
 									{operatingId === item.id ? $t('common.processing') : $t('notification.markRead')}
 								</button>
 								<button
 									onclick={() => deleteNotification(item.id)}
 									disabled={operatingId === item.id}
-									class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
+									class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
 								>
 									{$t('common.delete')}
 								</button>
@@ -379,11 +379,11 @@
 		</section>
 
 		<section class="space-y-3">
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('notification.read')} ({readNotifications.length})
 			</h2>
 			{#if readNotifications.length === 0}
-				<div class="rounded-card border border-line bg-raised p-5 text-sm text-fg-muted">
+				<div class="rounded-card border border-line bg-raised p-5 text-support text-fg-muted">
 					{$t('notification.noRead')}
 				</div>
 			{:else}
@@ -408,12 +408,12 @@
 										<p class="font-medium text-fg">
 											{getNotificationTitle(item)}
 										</p>
-										<p class="mt-1 text-sm text-fg-muted">
+										<p class="mt-1 text-support text-fg-muted">
 											{getNotificationContent(item)}
 										</p>
 									</div>
 								</div>
-								<span class="shrink-0 text-xs text-fg-muted"
+								<span class="shrink-0 text-meta text-fg-muted"
 									>{formatRelativeTime(item.created_at)}</span
 								>
 							</div>
@@ -421,7 +421,7 @@
 								{#if item.related_issue_id}
 									<button
 										onclick={() => goToIssue(item)}
-										class="rounded-control border border-fg bg-raised px-3 py-1.5 text-sm text-fg hover:bg-surface"
+										class="rounded-control border border-fg bg-raised px-3 py-1.5 text-label text-fg hover:bg-surface"
 									>
 										{$t('notification.viewIssue')}
 									</button>
@@ -429,7 +429,7 @@
 								<button
 									onclick={() => deleteNotification(item.id)}
 									disabled={operatingId === item.id}
-									class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
+									class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
 								>
 									{$t('common.delete')}
 								</button>

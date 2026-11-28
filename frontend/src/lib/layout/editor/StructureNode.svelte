@@ -202,13 +202,13 @@
 				<GripVertical size={16} aria-hidden="true" />
 			</button>
 		{/if}
-		<span class="shrink-0 text-xs font-medium text-fg">{typeName}</span>
+		<span class="shrink-0 text-meta font-medium text-fg">{typeName}</span>
 		{#if summary}
-			<span class="min-w-0 truncate text-xs text-fg-muted">{summary}</span>
+			<span class="min-w-0 truncate text-meta text-fg-muted">{summary}</span>
 		{/if}
 		{#if inGrid && parentColumns && parentColumns > 1}
 			<div
-				class="ml-auto flex shrink-0 items-center gap-1 text-xs text-fg-muted"
+				class="ml-auto flex shrink-0 items-center gap-1 text-meta text-fg-muted"
 				data-span-control={path}
 			>
 				<span class="font-mono text-fg">{shownSpan}/{parentColumns}</span>
@@ -245,7 +245,7 @@
 	</div>
 
 	{#if errors.length > 0}
-		<ul class="mt-1 text-xs text-danger" role="alert" data-snode-errors={path}>
+		<ul class="mt-1 text-meta text-danger" role="alert" data-snode-errors={path}>
 			{#each errors as error, i (i)}
 				<li title={error.code}>{errorMessage(error, $t)}</li>
 			{/each}
@@ -253,7 +253,7 @@
 	{/if}
 
 	{#if isGrid}
-		<div class="mt-2 flex items-center gap-2 text-xs text-fg-muted">
+		<div class="mt-2 flex items-center gap-2 text-meta text-fg-muted">
 			<ArrowLeftRight size={14} aria-hidden="true" />
 			<span>{$t('layout.editor.structure.columns')}</span>
 			<div
@@ -303,7 +303,7 @@
 	{/if}
 
 	{#if palette.length > 0}
-		<details class="mt-2 text-xs" data-palette={path}>
+		<details class="mt-2 text-meta" data-palette={path}>
 			<summary
 				class="inline-flex min-h-6 cursor-pointer items-center text-fg-muted hover:text-fg pointer-coarse:min-h-11"
 			>

@@ -373,7 +373,7 @@
 
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-		<div class="mb-4 text-sm text-fg-muted">
+		<div class="mb-4 text-support text-fg-muted">
 			<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 			<span class="mx-1 text-fg-muted">/</span>
 			<a
@@ -415,7 +415,7 @@
 			data-testid="cycles-load-failed"
 		/>
 		{#if projectMissing}
-			<p class="text-center text-sm">
+			<p class="text-center text-support">
 				<a
 					href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })}
 					class="font-medium text-fg underline"
@@ -427,11 +427,11 @@
 		{/if}
 	{:else}
 		<section class="space-y-3">
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('cycles.current')}
 			</h2>
 			{#if activeSprints.length === 0}
-				<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+				<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 					{$t('cycles.noActive')}
 				</div>
 			{:else}
@@ -440,15 +440,15 @@
 						<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
 							<div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 								<div>
-									<h3 class="text-lg font-semibold text-fg">
+									<h3 class="text-subhead font-semibold text-fg">
 										{sprint.name}
 									</h3>
-									<p class="text-sm text-fg-muted">
+									<p class="text-support text-fg-muted">
 										{formatRange(sprint)}
 									</p>
 								</div>
 								<span
-									class="inline-flex w-fit rounded px-2 py-1 text-xs font-medium {getStatusClass(
+									class="inline-flex w-fit rounded px-2 py-1 text-meta font-medium {getStatusClass(
 										sprint.status
 									)}"
 								>
@@ -457,7 +457,7 @@
 							</div>
 
 							{#if sprint.description}
-								<p class="mb-3 text-sm text-fg">
+								<p class="mb-3 text-support text-fg">
 									{$t('cycles.description')}: {sprint.description}
 								</p>
 							{/if}
@@ -476,20 +476,20 @@
 							<div class="mt-4 flex flex-wrap gap-2">
 								<button
 									onclick={() => goSprintBoard(sprint.id)}
-									class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface"
+									class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface"
 								>
 									{$t('cycles.viewDetail')}
 								</button>
 								{#if canManage}
 									<button
 										onclick={() => openEndDialog(sprint, 'cancelled')}
-										class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft"
+										class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft"
 									>
 										{$t('cycles.cancelSprint')}
 									</button>
 									<button
 										onclick={() => openEndDialog(sprint, 'completed')}
-										class="rounded-control rf-filled bg-primary px-3 py-1.5 text-sm text-on-primary"
+										class="rounded-control rf-filled bg-primary px-3 py-1.5 text-label text-on-primary"
 									>
 										{$t('cycles.completeSprint')}
 									</button>
@@ -502,11 +502,11 @@
 		</section>
 
 		<section class="space-y-3">
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('cycles.planned')}
 			</h2>
 			{#if plannedSprints.length === 0}
-				<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+				<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 					{$t('cycles.noPlanned')}
 				</div>
 			{:else}
@@ -515,15 +515,15 @@
 						<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
 							<div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 								<div>
-									<h3 class="text-lg font-semibold text-fg">
+									<h3 class="text-subhead font-semibold text-fg">
 										{sprint.name}
 									</h3>
-									<p class="text-sm text-fg-muted">
+									<p class="text-support text-fg-muted">
 										{formatRange(sprint)}
 									</p>
 								</div>
 								<span
-									class="inline-flex w-fit rounded px-2 py-1 text-xs font-medium {getStatusClass(
+									class="inline-flex w-fit rounded px-2 py-1 text-meta font-medium {getStatusClass(
 										sprint.status
 									)}"
 								>
@@ -532,7 +532,7 @@
 							</div>
 
 							{#if sprint.description}
-								<p class="mb-3 text-sm text-fg">
+								<p class="mb-3 text-support text-fg">
 									{$t('cycles.description')}: {sprint.description}
 								</p>
 							{/if}
@@ -541,26 +541,26 @@
 							<div class="mt-4 flex flex-wrap gap-2">
 								<button
 									onclick={() => openEditModal(sprint)}
-									class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface"
+									class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface"
 								>
 									{$t('common.edit')}
 								</button>
 								{#if canManage}
 									<button
 										onclick={() => removeSprint(sprint)}
-										class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft"
+										class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft"
 									>
 										{$t('common.delete')}
 									</button>
 									<button
 										onclick={() => openEndDialog(sprint, 'cancelled')}
-										class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft"
+										class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft"
 									>
 										{$t('cycles.cancelSprint')}
 									</button>
 									<button
 										onclick={() => startSprint(sprint)}
-										class="rounded-control rf-filled bg-primary px-3 py-1.5 text-sm text-on-primary"
+										class="rounded-control rf-filled bg-primary px-3 py-1.5 text-label text-on-primary"
 									>
 										{$t('cycles.startSprint')}
 									</button>
@@ -577,15 +577,15 @@
 			data-testid="cycles-completed-group"
 		>
 			<details>
-				<summary class="cursor-pointer list-none text-lg font-semibold text-fg">
+				<summary class="cursor-pointer list-none text-subhead font-semibold text-fg">
 					<span class="inline-flex items-center gap-2"
 						>{$t('cycles.completedList')}
-						<span class="text-sm text-fg-muted">({completedSprints.length})</span></span
+						<span class="text-support text-fg-muted">({completedSprints.length})</span></span
 					>
 				</summary>
 				<div class="mt-4 space-y-3">
 					{#if completedSprints.length === 0}
-						<p class="text-sm text-fg-muted">{$t('cycles.noCompleted')}</p>
+						<p class="text-support text-fg-muted">{$t('cycles.noCompleted')}</p>
 					{:else}
 						{#each completedSprints as sprint (sprint.id)}
 							{@render pastCard(sprint)}
@@ -599,15 +599,15 @@
 			data-testid="cycles-cancelled-group"
 		>
 			<details>
-				<summary class="cursor-pointer list-none text-lg font-semibold text-fg">
+				<summary class="cursor-pointer list-none text-subhead font-semibold text-fg">
 					<span class="inline-flex items-center gap-2"
 						>{$t('cycles.cancelledList')}
-						<span class="text-sm text-fg-muted">({cancelledSprints.length})</span></span
+						<span class="text-support text-fg-muted">({cancelledSprints.length})</span></span
 					>
 				</summary>
 				<div class="mt-4 space-y-3">
 					{#if cancelledSprints.length === 0}
-						<p class="text-sm text-fg-muted">{$t('cycles.noCancelled')}</p>
+						<p class="text-support text-fg-muted">{$t('cycles.noCancelled')}</p>
 					{:else}
 						{#each cancelledSprints as sprint (sprint.id)}
 							{@render pastCard(sprint)}
@@ -624,14 +624,14 @@
 	{@const list = issueLists[sprint.id]}
 	<div class="mt-4 rounded-control border border-line bg-surface p-3">
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<p class="text-xs font-medium text-fg-muted">
+			<p class="text-meta font-medium text-fg-muted">
 				{$t('cycles.linkedIssues', { values: { count: progress?.total ?? 0 } })}
 			</p>
 			{#if (progress?.total ?? 0) > 0}
 				<button
 					onclick={() => toggleIssues(sprint.id)}
 					aria-expanded={expanded.has(sprint.id)}
-					class="rounded-control border border-fg px-2 py-1 text-xs text-fg hover:bg-surface"
+					class="rounded-control border border-fg px-2 py-1 text-meta text-fg hover:bg-surface"
 					data-testid="cycles-toggle-issues"
 				>
 					{expanded.has(sprint.id) ? $t('cycles.hideIssues') : $t('cycles.showIssues')}
@@ -639,7 +639,7 @@
 			{/if}
 		</div>
 		{#if (progress?.total ?? 0) === 0}
-			<p class="mt-2 text-sm text-fg-muted">{$t('cycles.noLinkedIssue')}</p>
+			<p class="mt-2 text-support text-fg-muted">{$t('cycles.noLinkedIssue')}</p>
 		{:else if expanded.has(sprint.id)}
 			<div class="mt-2 space-y-2" data-testid="cycles-issue-list">
 				{#each list?.items ?? [] as issue (issue.id)}
@@ -649,20 +649,20 @@
 							projectId,
 							issueId: issue.id
 						})}
-						class="block rounded border border-line bg-raised px-3 py-2 text-sm hover:border-line-strong hover:bg-surface"
+						class="block rounded border border-line bg-raised px-3 py-2 text-label hover:border-line-strong hover:bg-surface"
 					>
 						<p class="font-medium text-fg">{issue.title}</p>
-						<p class="font-mono text-xs text-fg-muted">{formatIssueCode(issue)}</p>
+						<p class="font-mono text-meta text-fg-muted">{formatIssueCode(issue)}</p>
 					</a>
 				{/each}
 				{#if list?.failed}
-					<p class="text-sm text-danger" role="alert">{$t('cycles.loadIssuesFailed')}</p>
+					<p class="text-support text-danger" role="alert">{$t('cycles.loadIssuesFailed')}</p>
 				{/if}
 				{#if list && hasMoreIssues(list)}
 					<button
 						onclick={() => void loadIssues(sprint.id)}
 						disabled={list.loading}
-						class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface disabled:text-fg-muted"
+						class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface disabled:text-fg-muted"
 						data-testid="cycles-load-more"
 					>
 						{list.loading ? $t('common.loading') : $t('cycles.loadMore')}
@@ -678,12 +678,12 @@
 		<div class="mb-2 flex items-start justify-between gap-2">
 			<div>
 				<p class="font-medium text-fg">{sprint.name}</p>
-				<p class="text-sm text-fg-muted">
+				<p class="text-support text-fg-muted">
 					{formatRange(sprint)}
 				</p>
 			</div>
 			<span
-				class="inline-flex rounded px-2 py-1 text-xs font-medium {getStatusClass(sprint.status)}"
+				class="inline-flex rounded px-2 py-1 text-meta font-medium {getStatusClass(sprint.status)}"
 			>
 				{$t(`cycles.status.${sprint.status}`)}
 			</span>
@@ -704,14 +704,14 @@
 {#snippet createFooter()}
 	<button
 		onclick={() => (showCreateModal = false)}
-		class="rounded-control border border-fg px-4 py-2 text-sm text-fg hover:bg-surface"
+		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
 	>
 		{$t('common.cancel')}
 	</button>
 	<button
 		onclick={submitCreate}
 		disabled={saving}
-		class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+		class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 	>
 		{saving ? $t('common.creating') : $t('common.create')}
 	</button>
@@ -725,7 +725,7 @@
 >
 	<div class="space-y-4">
 		<div>
-			<label for="create-name" class="mb-1 block text-sm font-medium text-fg"
+			<label for="create-name" class="mb-1 block text-support font-medium text-fg"
 				>{$t('cycles.name')}</label
 			>
 			<input
@@ -737,16 +737,16 @@
 				aria-invalid={createNameError ? 'true' : undefined}
 				aria-describedby={createNameError ? 'create-name-error' : undefined}
 				placeholder={$t('cycles.namePlaceholder')}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 			/>
 			{#if createNameError}
-				<p id="create-name-error" role="alert" class="mt-1 text-sm text-danger">
+				<p id="create-name-error" role="alert" class="mt-1 text-support text-danger">
 					{createNameError}
 				</p>
 			{/if}
 		</div>
 		<div>
-			<label for="create-description" class="mb-1 block text-sm font-medium text-fg"
+			<label for="create-description" class="mb-1 block text-support font-medium text-fg"
 				>{$t('cycles.description')}</label
 			>
 			<textarea
@@ -754,30 +754,30 @@
 				bind:value={createForm.description}
 				rows="3"
 				placeholder={$t('cycles.descriptionPlaceholder')}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 			></textarea>
 		</div>
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<div>
-				<label for="create-start-date" class="mb-1 block text-sm font-medium text-fg"
+				<label for="create-start-date" class="mb-1 block text-support font-medium text-fg"
 					>{$t('cycles.startDate')}</label
 				>
 				<input
 					id="create-start-date"
 					type="date"
 					bind:value={createForm.start_date}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 			</div>
 			<div>
-				<label for="create-end-date" class="mb-1 block text-sm font-medium text-fg"
+				<label for="create-end-date" class="mb-1 block text-support font-medium text-fg"
 					>{$t('cycles.endDate')}</label
 				>
 				<input
 					id="create-end-date"
 					type="date"
 					bind:value={createForm.end_date}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 			</div>
 		</div>
@@ -790,14 +790,14 @@
 			showEditModal = false;
 			editingSprint = null;
 		}}
-		class="rounded-control border border-fg px-4 py-2 text-sm text-fg hover:bg-surface"
+		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
 	>
 		{$t('common.cancel')}
 	</button>
 	<button
 		onclick={submitEdit}
 		disabled={saving}
-		class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+		class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 	>
 		{saving ? $t('common.saving') : $t('common.save')}
 	</button>
@@ -814,48 +814,48 @@
 >
 	<div class="space-y-4">
 		<div>
-			<label for="edit-name" class="mb-1 block text-sm font-medium text-fg"
+			<label for="edit-name" class="mb-1 block text-support font-medium text-fg"
 				>{$t('cycles.name')}</label
 			>
 			<input
 				id="edit-name"
 				type="text"
 				bind:value={editForm.name}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
 		</div>
 		<div>
-			<label for="edit-description" class="mb-1 block text-sm font-medium text-fg"
+			<label for="edit-description" class="mb-1 block text-support font-medium text-fg"
 				>{$t('cycles.description')}</label
 			>
 			<textarea
 				id="edit-description"
 				bind:value={editForm.description}
 				rows="3"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			></textarea>
 		</div>
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<div>
-				<label for="edit-start-date" class="mb-1 block text-sm font-medium text-fg"
+				<label for="edit-start-date" class="mb-1 block text-support font-medium text-fg"
 					>{$t('cycles.startDate')}</label
 				>
 				<input
 					id="edit-start-date"
 					type="date"
 					bind:value={editForm.start_date}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 			</div>
 			<div>
-				<label for="edit-end-date" class="mb-1 block text-sm font-medium text-fg"
+				<label for="edit-end-date" class="mb-1 block text-support font-medium text-fg"
 					>{$t('cycles.endDate')}</label
 				>
 				<input
 					id="edit-end-date"
 					type="date"
 					bind:value={editForm.end_date}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 			</div>
 		</div>
@@ -865,7 +865,7 @@
 {#snippet endFooter()}
 	<button
 		onclick={() => (showEndDialog = false)}
-		class="rounded-control border border-fg px-4 py-2 text-sm text-fg hover:bg-surface"
+		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
 	>
 		{$t('cycles.rolloverKeep')}
 	</button>
@@ -873,7 +873,7 @@
 		onclick={submitEnd}
 		disabled={saving}
 		data-testid="cycles-end-confirm"
-		class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+		class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 	>
 		{endDialog?.status === 'cancelled' ? $t('cycles.cancelSprint') : $t('cycles.completeSprint')}
 	</button>
@@ -896,16 +896,16 @@
 	footer={endFooter}
 >
 	<div class="space-y-4">
-		<p class="text-sm text-fg-muted">{$t('cycles.rolloverBody')}</p>
+		<p class="text-support text-fg-muted">{$t('cycles.rolloverBody')}</p>
 		<div>
-			<label for="end-rollover" class="mb-1 block text-sm font-medium text-fg"
+			<label for="end-rollover" class="mb-1 block text-support font-medium text-fg"
 				>{$t('cycles.rolloverTarget')}</label
 			>
 			<select
 				id="end-rollover"
 				bind:value={rolloverChoice}
 				data-testid="cycles-end-target"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="">{$t('cycles.rolloverBacklog')}</option>
 				{#each endTargets as target (target.id)}

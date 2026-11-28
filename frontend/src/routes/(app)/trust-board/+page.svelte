@@ -140,17 +140,17 @@
 	<div class="rounded-card border border-line bg-raised p-4">
 		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
 			<div>
-				<h1 class="text-xl font-semibold text-fg">
+				<h1 class="text-page font-semibold text-fg">
 					{$t('trustBoard.title')}
 				</h1>
-				<p class="text-sm text-fg-muted">{$t('trustBoard.subtitle')}</p>
+				<p class="text-support text-fg-muted">{$t('trustBoard.subtitle')}</p>
 			</div>
 			<div class="flex gap-2">
 				<input
 					type="text"
 					bind:value={projectId}
 					placeholder={$t('trustBoard.projectIdPlaceholder')}
-					class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 				<Button variant="primary" onclick={search} {loading}>{$t('common.search')}</Button>
 			</div>
@@ -161,7 +161,7 @@
 				<button
 					type="button"
 					onclick={() => (selectedDomain = domain)}
-					class={`rounded-control px-3 py-1.5 text-sm ${
+					class={`rounded-control px-3 py-1.5 text-label ${
 						selectedDomain === domain
 							? 'rf-filled bg-primary text-on-primary'
 							: 'bg-surface text-fg hover:bg-surface'
@@ -184,7 +184,7 @@
 							<div class="min-w-0 flex-1">
 								<div class="flex items-center gap-2">
 									<span
-										class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-on-primary"
+										class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-meta font-semibold text-on-primary"
 									>
 										#{index + 1}
 									</span>
@@ -195,7 +195,7 @@
 									>
 										{shortId(item.user_id)}
 									</a>
-									<span class="rounded bg-surface px-2 py-0.5 text-xs text-fg-muted"
+									<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg-muted"
 										>{item.user_type === 'ai'
 											? $t('trustBoard.typeAi')
 											: $t('trustBoard.typeHuman')}</span
@@ -204,30 +204,30 @@
 										<span title={$t('trustBoard.hasVeto')} class="text-warning">⚡</span>
 									{/if}
 								</div>
-								<div class="mt-1 text-xs text-fg-muted">
+								<div class="mt-1 text-meta text-fg-muted">
 									{$t('trustBoard.projectLabel')}: {item.project_id}
 								</div>
 							</div>
 
-							<div class="flex items-center gap-4 text-sm">
+							<div class="flex items-center gap-4 text-support">
 								<div class="text-right">
-									<div class="text-xs text-fg-muted">{$t('trustBoard.score')}</div>
+									<div class="text-meta text-fg-muted">{$t('trustBoard.score')}</div>
 									<div class="font-semibold text-fg">{item.score}</div>
 								</div>
 								<div class="text-right">
-									<div class="text-xs text-fg-muted">{$t('trustBoard.weight')}</div>
+									<div class="text-meta text-fg-muted">{$t('trustBoard.weight')}</div>
 									<div class="font-semibold text-fg">
 										{item.vote_weight.toFixed(2)}x
 									</div>
 								</div>
 								<div class="text-right">
-									<div class="text-xs text-fg-muted">{$t('trustBoard.level')}</div>
-									<span class={`rounded px-2 py-0.5 text-xs font-medium ${levelTone(item.level)}`}
+									<div class="text-meta text-fg-muted">{$t('trustBoard.level')}</div>
+									<span class={`rounded px-2 py-0.5 text-meta font-medium ${levelTone(item.level)}`}
 										>{levelLabel(item.level)}</span
 									>
 								</div>
 								<div class="text-right">
-									<div class="text-xs text-fg-muted">{$t('trustBoard.trendLabel')}</div>
+									<div class="text-meta text-fg-muted">{$t('trustBoard.trendLabel')}</div>
 									{#key item.updated_at + item.consecutive_rejections}
 										{@const trend = trendMeta(item)}
 										<div class={`font-medium ${trend.className}`}>{trend.label}</div>
@@ -240,7 +240,7 @@
 			</div>
 		{/if}
 
-		<div class="mt-4 flex items-center justify-end gap-2 text-sm text-fg-muted">
+		<div class="mt-4 flex items-center justify-end gap-2 text-support text-fg-muted">
 			<span>{$t('trustBoard.pagination', { values: { total, page, pages: totalPages } })}</span>
 			<Button size="sm" variant="secondary" onclick={prevPage} disabled={loading || page <= 1}
 				>{$t('trustBoard.prevPage')}</Button

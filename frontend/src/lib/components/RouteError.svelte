@@ -52,7 +52,11 @@
 			data-testid="route-error-failed"
 		/>
 		<p class="mt-2 text-center">
-			<button type="button" class="text-sm text-fg-muted underline hover:text-fg" onclick={goHome}>
+			<button
+				type="button"
+				class="text-label text-fg-muted underline hover:text-fg"
+				onclick={goHome}
+			>
 				{$t('errorPage.home')}
 			</button>
 		</p>

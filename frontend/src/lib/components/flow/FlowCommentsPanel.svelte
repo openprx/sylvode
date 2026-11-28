@@ -281,11 +281,11 @@
 	{/each}
 {/snippet}
 
-{#if !canComment}<p class="mb-3 text-xs text-fg-muted" role="status">
+{#if !canComment}<p class="mb-3 text-meta text-fg-muted" role="status">
 		{$t('flow.personal.commentsReadOnly')}
 	</p>{/if}
 
-<div class="space-y-3 text-sm" data-testid="flow-comments">
+<div class="space-y-3 text-support" data-testid="flow-comments">
 	{#if loading && items.length === 0}
 		<p class="text-fg-muted">{$t('flow.comments.loading')}</p>
 	{:else if visibleRoots.length === 0}
@@ -295,7 +295,7 @@
 			{#each visibleRoots as comment (comment.id)}
 				<li class="rounded-card border border-line p-2">
 					{#if comment.anchor_status === 'orphaned'}<p
-							class="mb-1 text-xs text-fg-muted"
+							class="mb-1 text-meta text-fg-muted"
 							data-comment-anchor-status="orphaned"
 						>
 							{$t('flow.comments.anchorUnavailable')}
@@ -315,7 +315,7 @@
 					{:else}
 						<p class="whitespace-pre-wrap text-fg">{@render commentText(comment)}</p>
 						{#if comment.resolved_at}
-							<p class="text-xs text-fg-muted">
+							<p class="text-meta text-fg-muted">
 								{$t('flow.comments.resolved')}{#if comment.resolved_by}
 									· {$t('flow.comments.resolvedBy', {
 										values: { name: personLabel(comment.resolved_by, $t) }
@@ -323,7 +323,7 @@
 							</p>
 						{/if}
 						{#if canComment}
-							<div class="mt-1 flex flex-wrap gap-2 text-xs">
+							<div class="mt-1 flex flex-wrap gap-2 text-meta">
 								<button type="button" onclick={() => (replyTo = comment.id)}
 									>{$t('flow.comments.reply')}</button
 								>
@@ -353,14 +353,14 @@
 								<li>
 									<p class="whitespace-pre-wrap text-fg">{@render commentText(reply)}</p>
 									{#if reply.anchor_status === 'orphaned'}<p
-											class="text-xs text-fg-muted"
+											class="text-meta text-fg-muted"
 											data-comment-anchor-status="orphaned"
 										>
 											{$t('flow.comments.anchorUnavailable')}
 										</p>{/if}
 									{#if actions(reply).delete}<button
 											type="button"
-											class="text-xs"
+											class="text-meta"
 											disabled={busy}
 											onclick={() => remove(reply.id)}>{$t('flow.comments.delete')}</button
 										>{/if}
@@ -373,9 +373,9 @@
 		</ul>
 	{/if}
 	{#if truncated}
-		<p class="text-xs text-fg-muted">{$t('flow.comments.truncated')}</p>
+		<p class="text-meta text-fg-muted">{$t('flow.comments.truncated')}</p>
 	{/if}
-	{#if replyTo}<p role="status" class="text-xs text-fg-muted">
+	{#if replyTo}<p role="status" class="text-meta text-fg-muted">
 			{$t('flow.comments.replyingInThread')} · {#if items.find((item) => item.id === replyTo)?.anchor_status === 'orphaned'}{$t(
 					'flow.comments.anchorUnavailable'
 				)}{/if}<button type="button" class="ms-2 underline" onclick={() => (replyTo = null)}
@@ -384,7 +384,7 @@
 		</p>{/if}
 
 	{#if anchor}
-		<p class="text-xs text-fg-muted">
+		<p class="text-meta text-fg-muted">
 			{$t('flow.comments.anchored')}
 			<button type="button" class="ml-2 underline" onclick={() => (anchor = null)}
 				>{$t('flow.comments.clearAnchor')}</button
@@ -392,7 +392,7 @@
 		</p>
 	{/if}
 	{#if anchoredBlocks.length > 0}
-		<div class="flex flex-wrap gap-2 text-xs">
+		<div class="flex flex-wrap gap-2 text-meta">
 			<button type="button" class="underline" onclick={() => (anchor = null)}
 				>{$t('flow.comments.page')}</button
 			>
@@ -404,7 +404,7 @@
 		</div>
 	{/if}
 	<label class="relative block">
-		<span class="mb-1 block text-xs text-fg-muted">{$t('flow.comments.body')}</span>
+		<span class="mb-1 block text-meta text-fg-muted">{$t('flow.comments.body')}</span>
 		<textarea
 			class="min-h-16 w-full rounded-control border border-input bg-field p-2 text-fg"
 			bind:value={body}
@@ -417,7 +417,7 @@
 				aria-label={$t('flow.comments.mention')}
 			>
 				{#if people.length === 0}
-					<li class="px-2 py-1 text-xs text-fg-muted">{$t('flow.comments.noPeople')}</li>
+					<li class="px-2 py-1 text-meta text-fg-muted">{$t('flow.comments.noPeople')}</li>
 				{/if}
 				{#each people as person (person.user_id)}
 					<li>
@@ -427,7 +427,7 @@
 							onclick={() => pickPerson(person)}
 						>
 							{nameOrSomeone(person.name, $t)}
-							<span class="text-xs text-fg-muted"
+							<span class="text-meta text-fg-muted"
 								>{person.kind === 'guest'
 									? $t('flow.comments.guest')
 									: $t('flow.comments.member')}</span
@@ -439,7 +439,7 @@
 		{/if}
 	</label>
 	{#if picked.length > 0}
-		<ul class="flex flex-wrap gap-1 text-xs">
+		<ul class="flex flex-wrap gap-1 text-meta">
 			{#each picked as person (person.id)}
 				<li class="rounded bg-surface px-2 py-1">@{person.text}</li>
 			{/each}

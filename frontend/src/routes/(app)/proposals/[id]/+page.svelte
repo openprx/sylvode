@@ -668,12 +668,12 @@
 		<div class="space-y-4 lg:col-span-2">
 			<div class="rounded-card border border-line bg-raised p-5">
 				<div class="mb-3 flex items-start justify-between gap-3">
-					<h1 class="text-xl font-semibold text-fg">{proposal.title}</h1>
-					<span class={`rounded px-2 py-1 text-xs font-medium ${statusTone(proposal.status)}`}
+					<h1 class="text-page font-semibold text-fg">{proposal.title}</h1>
+					<span class={`rounded px-2 py-1 text-meta font-medium ${statusTone(proposal.status)}`}
 						>{statusLabel(proposal.status)}</span
 					>
 				</div>
-				<div class="mb-4 text-sm text-fg-muted">
+				<div class="mb-4 text-support text-fg-muted">
 					{typeLabel(proposal.proposal_type)} · {proposalAuthorName} · {new Date(
 						proposal.created_at
 					).toLocaleString()}
@@ -686,7 +686,7 @@
 									class={`h-1.5 rounded ${idx <= stageIndex(proposal.status) ? 'bg-primary' : 'bg-surface'}`}
 								></div>
 								<p
-									class={`text-xs ${idx === stageIndex(proposal.status) ? 'font-medium text-fg' : 'text-fg-muted'}`}
+									class={`text-meta ${idx === stageIndex(proposal.status) ? 'font-medium text-fg' : 'text-fg-muted'}`}
 								>
 									{stageLabel(stage, proposal.status)}
 								</p>
@@ -694,7 +694,7 @@
 						{/each}
 					</div>
 					{#if getDeadline(proposal).at}
-						<div class="text-xs text-fg-muted">
+						<div class="text-meta text-fg-muted">
 							<p>{getDeadline(proposal).label}: {countdownText(getDeadline(proposal).at)}</p>
 							<p>
 								{$t('governance.deadlineAtLabel')}: {new Date(
@@ -711,12 +711,12 @@
 			</div>
 
 			<div class="rounded-card border border-line bg-raised p-5">
-				<h2 class="mb-3 text-lg font-semibold text-fg">
+				<h2 class="mb-3 text-subhead font-semibold text-fg">
 					{$t('governance.discussion')}
 				</h2>
 				<div class="space-y-3">
 					{#if comments.length === 0}
-						<p class="text-sm text-fg-muted">{$t('governance.noComments')}</p>
+						<p class="text-support text-fg-muted">{$t('governance.noComments')}</p>
 					{:else}
 						{#each comments as comment (comment.id)}
 							<div class="rounded-control border border-line p-3">
@@ -729,20 +729,20 @@
 										/>
 									{:else}
 										<div
-											class="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-xs font-semibold text-fg"
+											class="flex h-8 w-8 items-center justify-center rounded-full bg-surface text-meta font-semibold text-fg"
 										>
 											{commentAvatarText(comment)}
 										</div>
 									{/if}
 									<div>
-										<div class="text-xs text-fg-muted">
+										<div class="text-meta text-fg-muted">
 											{commentAuthorName(comment)} · {comment.comment_type} · {new Date(
 												comment.created_at
 											).toLocaleString()}
 										</div>
 									</div>
 								</div>
-								<div class="prose prose-sm max-w-none markdown-body text-sm text-fg">
+								<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
 									<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
 									{@html renderCommentContent(comment)}
 								</div>
@@ -758,7 +758,7 @@
 							{#each filteredMentionCandidates as member (member.id)}
 								<button
 									type="button"
-									class="w-full px-3 py-2 text-left text-sm hover:bg-surface"
+									class="w-full px-3 py-2 text-left text-label hover:bg-surface"
 									onclick={() => selectMention(member)}
 								>
 									{member.name}
@@ -768,7 +768,7 @@
 					{/if}
 
 					<div
-						class="mb-1 inline-flex overflow-hidden rounded-control border border-input bg-field text-xs"
+						class="mb-1 inline-flex overflow-hidden rounded-control border border-input bg-field text-meta"
 					>
 						<button
 							type="button"
@@ -796,23 +796,25 @@
 							bind:this={commentTextareaEl}
 							rows="4"
 							placeholder={$t('governance.commentPlaceholder')}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							oninput={handleNewCommentInput}
 							onpaste={handleCommentPaste}></textarea>
 					{:else}
 						<div class="min-h-24 rounded-control border border-line bg-surface px-3 py-2">
 							{#if newComment.trim()}
-								<div class="prose prose-sm max-w-none markdown-body text-sm text-fg">
+								<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
 									<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
 									{@html renderPendingContent(newComment)}
 								</div>
 							{:else}
-								<p class="text-sm text-fg-muted">{$t('issue.noDescriptionPreview')}</p>
+								<p class="text-support text-fg-muted">{$t('issue.noDescriptionPreview')}</p>
 							{/if}
 						</div>
 					{/if}
 					<div class="flex items-center justify-between">
-						<label class="inline-flex cursor-pointer items-center gap-1 text-sm text-fg underline">
+						<label
+							class="inline-flex cursor-pointer items-center gap-1 text-support text-fg underline"
+						>
 							<span>{uploadingCommentImage ? $t('search.searching') : $t('issue.uploadImage')}</span
 							>
 							<input
@@ -826,7 +828,7 @@
 						<button
 							type="button"
 							onclick={addComment}
-							class="rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+							class="rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 							disabled={!newComment.trim()}
 						>
 							{$t('governance.commentSubmit')}
@@ -837,31 +839,31 @@
 
 			<div class="rounded-card border border-line bg-raised p-5">
 				<div class="mb-3 flex items-center justify-between gap-3">
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('impactReview.title')}
 					</h2>
 					<a
 						href={resolve('/(app)/proposals/[id]/review', { id: proposal.id })}
-						class="text-sm text-fg underline"
+						class="text-support text-fg underline"
 					>
 						{$t('impactReview.detailLink')}
 					</a>
 				</div>
 				{#if loadingImpactReview}
-					<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+					<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 				{:else if !impactReviewDetail}
-					<p class="text-sm text-fg-muted">{$t('impactReview.notCreated')}</p>
+					<p class="text-support text-fg-muted">{$t('impactReview.notCreated')}</p>
 					{#if proposal.status === 'approved'}
 						<button
 							type="button"
 							onclick={createImpactReview}
-							class="mt-3 rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+							class="mt-3 rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 						>
 							{$t('impactReview.create')}
 						</button>
 					{/if}
 				{:else}
-					<div class="mb-3 grid grid-cols-1 gap-2 text-xs text-fg-muted md:grid-cols-4">
+					<div class="mb-3 grid grid-cols-1 gap-2 text-meta text-fg-muted md:grid-cols-4">
 						<p>{$t('impactReview.reviewId')}: {impactReviewDetail.review.id}</p>
 						<p>
 							{$t('impactReview.scheduledAt')}: {impactReviewDetail.review.scheduled_at
@@ -882,13 +884,13 @@
 					<div class="space-y-3">
 						<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
 							<div>
-								<label for="proposal-impact-status" class="mb-1 block text-sm text-fg-muted"
+								<label for="proposal-impact-status" class="mb-1 block text-support text-fg-muted"
 									>{$t('common.status')}</label
 								>
 								<select
 									id="proposal-impact-status"
 									bind:value={impactStatus}
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+									class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 								>
 									<option value="pending">{$t('impactReview.status.pending')}</option>
 									<option value="collecting">{$t('impactReview.status.collecting')}</option>
@@ -897,13 +899,13 @@
 								</select>
 							</div>
 							<div>
-								<label for="proposal-impact-rating" class="mb-1 block text-sm text-fg-muted"
+								<label for="proposal-impact-rating" class="mb-1 block text-support text-fg-muted"
 									>{$t('impactReview.rating')}</label
 								>
 								<select
 									id="proposal-impact-rating"
 									bind:value={impactRating}
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+									class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 								>
 									<option value="">{`- ${$t('impactReview.ratingAll')} -`}</option>
 									<option value="S">S</option>
@@ -917,43 +919,45 @@
 						<div>
 							<label
 								for="proposal-impact-goal-achievements"
-								class="mb-1 block text-sm text-fg-muted"
+								class="mb-1 block text-support text-fg-muted"
 								>{$t('impactReview.goalAchievements')}</label
 							>
 							<textarea
 								id="proposal-impact-goal-achievements"
 								bind:value={impactGoalAchievementsText}
 								rows="5"
-								class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
 							></textarea>
 						</div>
 						<div>
-							<label for="proposal-impact-achievements" class="mb-1 block text-sm text-fg-muted"
+							<label
+								for="proposal-impact-achievements"
+								class="mb-1 block text-support text-fg-muted"
 								>{$t('impactReview.achievements')}</label
 							>
 							<textarea
 								id="proposal-impact-achievements"
 								bind:value={impactAchievements}
 								rows="3"
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							></textarea>
 						</div>
 						<div>
-							<label for="proposal-impact-lessons" class="mb-1 block text-sm text-fg-muted"
+							<label for="proposal-impact-lessons" class="mb-1 block text-support text-fg-muted"
 								>{$t('impactReview.lessons')}</label
 							>
 							<textarea
 								id="proposal-impact-lessons"
 								bind:value={impactLessons}
 								rows="3"
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							></textarea>
 						</div>
 						<div class="flex justify-end">
 							<button
 								type="button"
 								onclick={saveImpactReview}
-								class="rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+								class="rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 								disabled={impactSaving}
 							>
 								{impactSaving ? $t('common.saving') : $t('common.save')}
@@ -966,26 +970,26 @@
 
 		<div class="space-y-4">
 			<div class="rounded-card border border-line bg-raised p-4">
-				<h3 class="mb-3 text-sm font-semibold text-fg">
+				<h3 class="mb-3 text-support font-semibold text-fg">
 					{$t('governance.actions')}
 				</h3>
 				<div class="space-y-2">
 					{#if proposal.status === 'draft' && isAuthor}
 						<a
 							href={resolve('/(app)/proposals/[id]/edit', { id: proposal.id })}
-							class="block w-full rounded-control border border-fg bg-raised px-3 py-2 text-center text-sm hover:bg-surface"
+							class="block w-full rounded-control border border-fg bg-raised px-3 py-2 text-center text-label hover:bg-surface"
 							>{$t('governance.editDraft')}</a
 						>
 						<button
 							type="button"
 							onclick={actDeleteDraft}
-							class="w-full rounded-control bg-danger-soft px-3 py-2 text-sm text-danger"
+							class="w-full rounded-control bg-danger-soft px-3 py-2 text-label text-danger"
 							>{$t('governance.deleteDraft')}</button
 						>
 						<button
 							type="button"
 							onclick={actSubmit}
-							class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+							class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 							>{$t('governance.submitDiscussion')}</button
 						>
 					{/if}
@@ -993,23 +997,23 @@
 						<button
 							type="button"
 							onclick={actStartVoting}
-							class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+							class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 							>{$t('governance.startVoting')}</button
 						>
 					{/if}
 					{#if proposal.status === 'voting'}
-						<p class="text-xs text-fg-muted">{$t('governance.votingInProgress')}</p>
+						<p class="text-meta text-fg-muted">{$t('governance.votingInProgress')}</p>
 					{/if}
 					{#if (proposal.status === 'approved' || proposal.status === 'rejected' || proposal.status === 'vetoed') && isAuthor}
 						<button
 							type="button"
 							onclick={actArchive}
-							class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+							class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 							>{$t('governance.archiveAction')}</button
 						>
 					{/if}
 					{#if proposal.status === 'archived'}
-						<p class="text-xs text-fg-muted">{$t('governance.archivedStatus')}</p>
+						<p class="text-meta text-fg-muted">{$t('governance.archivedStatus')}</p>
 					{/if}
 					<ExerciseVetoPanel
 						proposalId={proposal.id}
@@ -1021,10 +1025,10 @@
 			</div>
 
 			<div class="rounded-card border border-line bg-raised p-4">
-				<h3 class="mb-2 text-sm font-semibold text-fg">
+				<h3 class="mb-2 text-support font-semibold text-fg">
 					{$t('governance.voting')}
 				</h3>
-				<div class="mb-2 grid grid-cols-3 gap-2 text-xs">
+				<div class="mb-2 grid grid-cols-3 gap-2 text-meta">
 					<div class="rounded bg-surface px-2 py-1 text-fg">
 						{$t('governance.voteChoice.yes')}: {tally.yes}
 					</div>
@@ -1040,49 +1044,49 @@
 						bind:value={voteReason}
 						rows="2"
 						placeholder={$t('governance.voteReasonPlaceholder')}
-						class="mb-2 w-full rounded-control border border-input bg-field px-2 py-1 text-sm"
+						class="mb-2 w-full rounded-control border border-input bg-field px-2 py-1 text-label"
 					></textarea>
 					<div class="grid grid-cols-3 gap-2">
 						<button
 							type="button"
 							onclick={() => vote('yes')}
-							class="rounded rf-filled bg-primary px-2 py-2 text-xs text-on-primary"
+							class="rounded rf-filled bg-primary px-2 py-2 text-meta text-on-primary"
 							>{$t('governance.voteButton.yes')}</button
 						>
 						<button
 							type="button"
 							onclick={() => vote('no')}
-							class="rounded bg-danger-soft px-2 py-2 text-xs text-danger"
+							class="rounded bg-danger-soft px-2 py-2 text-meta text-danger"
 							>{$t('governance.voteButton.no')}</button
 						>
 						<button
 							type="button"
 							onclick={() => vote('abstain')}
-							class="rounded bg-surface px-2 py-2 text-xs text-fg"
+							class="rounded bg-surface px-2 py-2 text-meta text-fg"
 							>{$t('governance.voteButton.abstain')}</button
 						>
 					</div>
 					<button
 						type="button"
 						onclick={withdrawVote}
-						class="mt-2 w-full rounded border border-fg bg-raised px-2 py-2 text-xs text-fg hover:bg-surface"
+						class="mt-2 w-full rounded border border-fg bg-raised px-2 py-2 text-meta text-fg hover:bg-surface"
 						>{$t('governance.withdrawVote')}</button
 					>
 				{:else}
-					<p class="text-xs text-fg-muted">{$t('governance.votingOnlyHint')}</p>
+					<p class="text-meta text-fg-muted">{$t('governance.votingOnlyHint')}</p>
 				{/if}
 			</div>
 
 			<div class="rounded-card border border-line bg-raised p-4">
-				<h3 class="mb-2 text-sm font-semibold text-fg">
+				<h3 class="mb-2 text-support font-semibold text-fg">
 					{$t('governance.issueLinks')}
 				</h3>
 				<div class="space-y-2">
 					{#if links.length === 0}
-						<p class="text-xs text-fg-muted">{$t('governance.noIssueLinks')}</p>
+						<p class="text-meta text-fg-muted">{$t('governance.noIssueLinks')}</p>
 					{:else}
 						{#each links as link (link.issue_id)}
-							<div class="rounded border border-line px-2 py-1 text-xs">
+							<div class="rounded border border-line px-2 py-1 text-meta">
 								{link.identifier} · {link.issue_title} · {link.issue_state}
 							</div>
 						{/each}
@@ -1095,22 +1099,22 @@
 								bind:value={issueSearch}
 								onkeydown={(e) => e.key === 'Enter' && searchIssues()}
 								placeholder={$t('governance.searchIssuePlaceholder')}
-								class="w-full rounded-control border border-input bg-field px-2 py-1 text-xs"
+								class="w-full rounded-control border border-input bg-field px-2 py-1 text-meta"
 							/>
 							<button
 								type="button"
 								onclick={searchIssues}
-								class="rounded-control rf-filled bg-primary px-3 py-1 text-xs text-on-primary"
+								class="rounded-control rf-filled bg-primary px-3 py-1 text-meta text-on-primary"
 								>{$t('common.search')}</button
 							>
 						</div>
 						{#if searchingIssues}
-							<p class="text-xs text-fg-muted">{$t('governance.searchingIssues')}</p>
+							<p class="text-meta text-fg-muted">{$t('governance.searchingIssues')}</p>
 						{:else if issueResults.length > 0}
 							<div class="space-y-1">
 								{#each issueResults as issue (issue.id)}
 									<div
-										class="flex items-center justify-between rounded border border-line px-2 py-1 text-xs"
+										class="flex items-center justify-between rounded border border-line px-2 py-1 text-meta"
 									>
 										<span class="truncate pr-2">{issue.title} · {issue.state}</span>
 										<button
@@ -1128,33 +1132,33 @@
 			</div>
 
 			<div class="rounded-card border border-line bg-raised p-4">
-				<h3 class="mb-2 text-sm font-semibold text-fg">
+				<h3 class="mb-2 text-support font-semibold text-fg">
 					{$t('governance.decisions.title')}
 				</h3>
 				{#if decisionId}
-					<p class="text-xs text-fg-muted">
+					<p class="text-meta text-fg-muted">
 						{$t('governance.decisions.linkedDecision', { values: { id: decisionId } })}
 					</p>
 				{:else}
-					<p class="text-xs text-fg-muted">{$t('governance.decisions.none')}</p>
+					<p class="text-meta text-fg-muted">{$t('governance.decisions.none')}</p>
 				{/if}
 				<div class="mt-3 flex flex-wrap gap-2">
 					<a
 						href={resolve('/(app)/proposals/[id]/review', { id: proposal.id })}
-						class="inline-flex rounded-control border border-fg bg-raised px-3 py-1.5 text-xs hover:bg-surface"
+						class="inline-flex rounded-control border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
 					>
 						{$t('impactReview.detailLink')}
 					</a>
 					<a
 						href={resolve('/(app)/proposals/[id]/veto', { id: proposal.id })}
-						class="inline-flex rounded-control border border-fg bg-raised px-3 py-1.5 text-xs hover:bg-surface"
+						class="inline-flex rounded-control border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
 					>
 						{$t('vetoDetail.title')}
 					</a>
 				</div>
 				<a
 					href={resolve('/(app)/proposals/[id]/chain', { id: proposal.id })}
-					class="mt-3 inline-block text-xs text-fg underline"
+					class="mt-3 inline-block text-meta text-fg underline"
 				>
 					{$t('governanceExt.viewChain')}
 				</a>

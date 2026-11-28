@@ -152,7 +152,7 @@
 
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-		<div class="mb-4 text-sm text-fg-muted">
+		<div class="mb-4 text-support text-fg-muted">
 			<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 			<span class="mx-1 text-fg-muted">/</span>
 			<a
@@ -179,7 +179,7 @@
 			/>
 		</div>
 		{#if role && !canManage}
-			<p class="mt-3 text-sm text-fg-muted" data-testid="milestones-read-only">
+			<p class="mt-3 text-support text-fg-muted" data-testid="milestones-read-only">
 				{$t('milestones.readOnly')}
 			</p>
 		{/if}
@@ -228,7 +228,7 @@
 				>
 					<div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
 						<div class="min-w-0">
-							<h2 class="text-lg font-semibold text-fg">
+							<h2 class="text-subhead font-semibold text-fg">
 								<a
 									href={resolve('/(app)/workspace/[workspaceId]/milestones/[milestoneId]', {
 										workspaceId,
@@ -237,7 +237,7 @@
 									class="hover:underline">{milestone.name}</a
 								>
 							</h2>
-							<p class="text-sm text-fg-muted">
+							<p class="text-support text-fg-muted">
 								{#if milestone.target_date}
 									{$t('milestones.targetDate')}: {formatTargetDate(
 										milestone.target_date,
@@ -245,7 +245,7 @@
 									)}
 									{#if isOverdue(milestone)}
 										<span
-											class="ml-2 rounded bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger"
+											class="ml-2 rounded bg-danger-soft px-2 py-0.5 text-meta font-medium text-danger"
 											>{$t('milestones.overdue')}</span
 										>
 									{/if}
@@ -254,7 +254,7 @@
 								{/if}
 							</p>
 							{#if milestone.description}
-								<p class="mt-2 text-sm text-fg">{milestone.description}</p>
+								<p class="mt-2 text-support text-fg">{milestone.description}</p>
 							{/if}
 						</div>
 						{#if canManage}
@@ -263,7 +263,7 @@
 									type="button"
 									onclick={() => openEdit(milestone)}
 									disabled={busyId !== null}
-									class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface disabled:text-fg-muted"
+									class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface disabled:text-fg-muted"
 								>
 									{$t('milestones.editAction')}
 								</button>
@@ -272,7 +272,7 @@
 									onclick={() =>
 										setStatus(milestone, milestone.status === 'open' ? 'closed' : 'open')}
 									disabled={busyId !== null}
-									class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface disabled:text-fg-muted"
+									class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface disabled:text-fg-muted"
 								>
 									{$t(milestone.status === 'open' ? 'milestones.close' : 'milestones.reopen')}
 								</button>
@@ -280,7 +280,7 @@
 									type="button"
 									onclick={() => remove(milestone)}
 									disabled={busyId !== null}
-									class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft disabled:text-fg-muted"
+									class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:text-fg-muted"
 								>
 									{$t('milestones.deleteAction')}
 								</button>
@@ -289,7 +289,7 @@
 					</div>
 					<div class="mt-3">
 						{#if progress.total === 0}
-							<p class="text-sm text-fg-muted">{$t('milestones.noItems')}</p>
+							<p class="text-support text-fg-muted">{$t('milestones.noItems')}</p>
 						{:else}
 							<ProgressBar
 								value={progress.percent}
@@ -297,7 +297,7 @@
 									values: { done: progress.done, total: progress.total }
 								})}
 							/>
-							<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+							<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-meta text-fg-muted">
 								{#each milestone.progress.by_project as entry (entry.project_id)}
 									<li>
 										{$t('milestones.projectCount', {

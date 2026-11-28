@@ -404,7 +404,7 @@
 				<Card clickable hover onclick={() => goToWorkspace(workspace.id)}>
 					<div class="flex items-center justify-between mb-3">
 						<div
-							class="w-12 h-12 bg-avatar text-on-avatar rounded-card flex items-center justify-center text-xl font-semibold"
+							class="w-12 h-12 bg-avatar text-on-avatar rounded-card flex items-center justify-center text-title font-semibold"
 						>
 							{workspace.name.charAt(0).toUpperCase()}
 						</div>
@@ -452,16 +452,16 @@
 							</svg>
 						</div>
 					</div>
-					<h3 class="mb-2 text-lg font-semibold text-fg">
+					<h3 class="mb-2 text-subhead font-semibold text-fg">
 						{workspace.name}
 					</h3>
 					{#if workspace.description}
-						<p class="mb-3 line-clamp-2 text-sm text-fg-muted">
+						<p class="mb-3 line-clamp-2 text-support text-fg-muted">
 							{workspace.description}
 						</p>
 					{/if}
 					<div class="mt-4 border-t border-line pt-4">
-						<div class="text-xs text-fg-muted">
+						<div class="text-meta text-fg-muted">
 							{$t('common.createdAt')}
 							{formatDate(workspace.created_at)}
 						</div>
@@ -476,7 +476,7 @@
 			<div class="xl:col-span-3">
 				<Card>
 					<div class="mb-4 flex items-center justify-between">
-						<h3 class="flex items-center gap-2 text-lg font-semibold text-fg">
+						<h3 class="flex items-center gap-2 text-subhead font-semibold text-fg">
 							<svg
 								class="h-5 w-5 text-fg-muted"
 								fill="none"
@@ -494,11 +494,11 @@
 						</h3>
 					</div>
 					{#if loadingDashboard}
-						<div class="py-8 text-sm text-fg-muted">
+						<div class="py-8 text-support text-fg-muted">
 							{$t('common.loading')}
 						</div>
 					{:else if myIssues.length === 0}
-						<div class="py-8 text-sm text-fg-muted">
+						<div class="py-8 text-support text-fg-muted">
 							{$t('workspace.noWork')}
 						</div>
 					{:else}
@@ -509,13 +509,14 @@
 									onclick={() => goToIssue(issue.workspace_id, issue.project_id, issue.id)}
 								>
 									<div class="mb-2 flex items-center justify-between gap-2">
-										<p class="line-clamp-1 text-sm font-medium text-fg">
+										<p class="line-clamp-1 text-support font-medium text-fg">
 											{issue.title}
 										</p>
-										<span class="text-xs text-fg-muted">{formatRelativeTime(issue.updated_at)}</span
+										<span class="text-meta text-fg-muted"
+											>{formatRelativeTime(issue.updated_at)}</span
 										>
 									</div>
-									<div class="flex flex-wrap items-center gap-2 text-xs">
+									<div class="flex flex-wrap items-center gap-2 text-meta">
 										<span class={`rounded-full px-2 py-1 ${getStatusClass(issue.status)}`}>
 											{formatStatus(issue.status)}
 										</span>
@@ -533,7 +534,7 @@
 			<div class="xl:col-span-2">
 				<Card>
 					<div class="mb-4 flex items-center justify-between">
-						<h3 class="flex items-center gap-2 text-lg font-semibold text-fg">
+						<h3 class="flex items-center gap-2 text-subhead font-semibold text-fg">
 							<svg
 								class="h-5 w-5 text-fg-muted"
 								fill="none"
@@ -551,11 +552,11 @@
 						</h3>
 					</div>
 					{#if loadingDashboard}
-						<div class="py-8 text-sm text-fg-muted">
+						<div class="py-8 text-support text-fg-muted">
 							{$t('common.loading')}
 						</div>
 					{:else if myActivities.length === 0}
-						<div class="py-8 text-sm text-fg-muted">
+						<div class="py-8 text-support text-fg-muted">
 							{$t('workspace.noActivity')}
 						</div>
 					{:else}
@@ -574,11 +575,11 @@
 										onclick={() =>
 											goToIssue(activity.workspace_id, activity.project_id, activity.issue_id)}
 									>
-										<p class="text-sm text-fg">
+										<p class="text-support text-fg">
 											<span class="font-medium">{getActivityAuthor(activity)}</span>
 											<span class="ml-1">{formatActivity(activity)}</span>
 										</p>
-										<p class="text-xs text-fg-muted">
+										<p class="text-meta text-fg-muted">
 											{activity.identifier} · {activity.issue_title} · {formatRelativeTime(
 												activity.created_at
 											)}
@@ -592,7 +593,7 @@
 								<button
 									onclick={loadMoreActivities}
 									disabled={loadingMoreActivities}
-									class="rounded-control px-4 py-2 text-sm text-fg hover:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+									class="rounded-control px-4 py-2 text-label text-fg hover:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 								>
 									{loadingMoreActivities ? $t('common.loading') : $t('workspace.loadMore')}
 								</button>
@@ -695,7 +696,7 @@
 			{$t('workspace.deleteConfirm', { values: { name: deletingWorkspace?.name } })}
 		</p>
 		<div class="rounded-control border bg-danger-soft p-4">
-			<p class="inline-flex items-start gap-2 text-sm text-danger">
+			<p class="inline-flex items-start gap-2 text-support text-danger">
 				<svg class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 					<path
 						stroke-linecap="round"

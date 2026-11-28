@@ -12,7 +12,7 @@
 
 <div class="space-y-2 rounded-card border border-line bg-raised p-3">
 	<div>
-		<h5 class="text-xs font-semibold text-fg-muted">
+		<h5 class="text-meta font-semibold text-fg-muted">
 			{$t('forms.cardFieldOrder')}
 		</h5>
 	</div>
@@ -20,7 +20,7 @@
 	<div class="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
 		{#each viewDraftCardFields() as field, fieldIndex (field.key)}
 			<div
-				class="flex min-w-0 items-center justify-between gap-2 rounded-control border border-line bg-nav px-2 py-1.5 text-sm"
+				class="flex min-w-0 items-center justify-between gap-2 rounded-control border border-line bg-nav px-2 py-1.5 text-support"
 				data-card-field-order={`${fieldIndex + 1}:${field.key}`}
 			>
 				<span class="min-w-0 truncate text-fg">{fieldIndex + 1}. {fieldLabel(field)}</span>

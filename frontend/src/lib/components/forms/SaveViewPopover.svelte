@@ -76,17 +76,17 @@
 	testId="save-view"
 >
 	<form class="space-y-3 p-2" onsubmit={submit} data-save-view-form>
-		<h3 id="save-view-title" class="text-sm font-semibold text-fg">
+		<h3 id="save-view-title" class="text-support font-semibold text-fg">
 			{$t('forms.views.saveTitle')}
 		</h3>
 		<label class="block space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.views.nameLabel')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.views.nameLabel')}</span>
 			<input
 				bind:this={input}
 				bind:value={name}
 				maxlength="80"
 				required
-				class="h-9 w-full rounded-control border bg-field px-2 text-sm {message
+				class="h-9 w-full rounded-control border bg-field px-2 text-label {message
 					? 'border-danger'
 					: 'border-input'}"
 				aria-invalid={message ? 'true' : undefined}
@@ -95,24 +95,24 @@
 			/>
 		</label>
 		{#if message}
-			<p id="save-view-error" class="text-xs text-danger" role="alert">
+			<p id="save-view-error" class="text-meta text-danger" role="alert">
 				{message}
 			</p>
 		{:else if duplicate}
-			<p id="save-view-hint" class="text-xs text-fg-muted">
+			<p id="save-view-hint" class="text-meta text-fg-muted">
 				{$t('forms.views.duplicateNameHint')}
 			</p>
 		{/if}
 		{#if canShare}
 			<fieldset class="space-y-1.5" data-save-view-audience>
-				<legend class="mb-1 text-xs font-medium text-fg-muted">
+				<legend class="mb-1 text-meta font-medium text-fg-muted">
 					{$t('forms.views.audienceLabel')}
 				</legend>
-				<label class="flex min-h-6 items-center gap-2 text-sm">
+				<label class="flex min-h-6 items-center gap-2 text-support">
 					<input type="radio" name="save-view-audience" value="private" bind:group={visibility} />
 					{$t('forms.views.audiencePrivate')}
 				</label>
-				<label class="flex min-h-6 items-center gap-2 text-sm">
+				<label class="flex min-h-6 items-center gap-2 text-support">
 					<input type="radio" name="save-view-audience" value="shared" bind:group={visibility} />
 					{$t('forms.views.audienceShared')}
 				</label>
@@ -121,7 +121,7 @@
 		<div class="flex justify-end gap-2">
 			<button
 				type="button"
-				class="h-8 rounded-control px-3 text-sm text-fg hover:bg-surface"
+				class="h-8 rounded-control px-3 text-label text-fg hover:bg-surface"
 				onclick={() => {
 					oncancel();
 					anchor?.focus();
@@ -129,7 +129,7 @@
 			>
 			<button
 				type="submit"
-				class="h-8 rounded-control rf-filled bg-primary px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+				class="h-8 rounded-control rf-filled bg-primary px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 				disabled={saving}
 				data-save-view-submit>{$t('common.save')}</button
 			>

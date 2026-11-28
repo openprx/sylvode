@@ -153,11 +153,11 @@
 	let menuElement: HTMLDivElement | undefined = $state();
 	let menuTrigger: HTMLButtonElement | undefined;
 	const toolButton =
-		'inline-flex disabled:text-fg-muted disabled:hover:bg-transparent min-h-8 items-center justify-center gap-1.5 rounded-control px-2 text-xs font-medium text-fg hover:bg-surface aria-expanded:bg-surface';
+		'inline-flex disabled:text-fg-muted disabled:hover:bg-transparent min-h-8 items-center justify-center gap-1.5 rounded-control px-2 text-meta font-medium text-fg hover:bg-surface aria-expanded:bg-surface';
 	const toolIcon =
 		'grid size-8 shrink-0 place-items-center rounded-control hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent';
 	const toolInput =
-		'min-w-0 flex-1 rounded-control border border-input bg-transparent px-2 py-1.5 text-sm';
+		'min-w-0 flex-1 rounded-control border border-input bg-transparent px-2 py-1.5 text-support';
 	const toolPanel =
 		'absolute right-0 top-full mt-1 max-w-full rounded-float border border-overlay-line bg-overlay text-fg shadow-overlay';
 	const menuClass =
@@ -184,7 +184,7 @@
 		code: 'flow.format.code'
 	};
 	const menuItemClass =
-		'block w-full rounded px-3 py-1.5 text-left text-sm hover:bg-surface focus:bg-surface';
+		'block w-full rounded px-3 py-1.5 text-left text-support hover:bg-surface focus:bg-surface';
 
 	$effect(() => {
 		if (readOnly) {
@@ -844,7 +844,7 @@
 				<li>
 					<button
 						type="button"
-						class="w-full rounded px-2 py-1.5 text-start text-sm break-words hover:bg-surface"
+						class="w-full rounded px-2 py-1.5 text-start text-label break-words hover:bg-surface"
 						onclick={() => void jumpToHeading(item.pos)}
 					>
 						<span class="sr-only"
@@ -922,10 +922,10 @@
 					>
 				</div>
 				<div class="flex flex-wrap items-center justify-between gap-x-2">
-					<span id={`flow-find-scope-${objectId}`} class="text-xs text-fg-muted"
+					<span id={`flow-find-scope-${objectId}`} class="text-meta text-fg-muted"
 						>{$t('flow.canvas.find.scope')}</span
 					>
-					<span role="status" class="text-xs tabular-nums text-fg-muted">
+					<span role="status" class="text-meta tabular-nums text-fg-muted">
 						{#if findQuery.trim()}
 							{found.total
 								? $t('flow.canvas.find.position', { values: found })
@@ -978,7 +978,7 @@
 	</div>
 	{#if plainPasteArmed}<div
 			role="status"
-			class="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-xs text-fg-muted"
+			class="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-meta text-fg-muted"
 		>
 			<span>{$t('flow.canvas.plainPasteHint')}</span><button
 				type="button"
@@ -989,7 +989,7 @@
 
 	{#if inputError}<div
 			role="alert"
-			class="mx-auto mb-3 flex max-w-3xl items-center gap-2 rounded border border-line bg-warning-soft p-2 text-sm text-fg"
+			class="mx-auto mb-3 flex max-w-3xl items-center gap-2 rounded border border-line bg-warning-soft p-2 text-support text-fg"
 		>
 			<span class="flex-1">{$t('flow.canvas.editNotApplied')}</span><button
 				type="button"
@@ -1000,7 +1000,7 @@
 	{#if dropMessage}<p role="status" class="sr-only">{dropMessage}</p>{/if}
 	{#if peers.length > 0}
 		<ul
-			class="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 text-xs text-fg-muted"
+			class="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 text-meta text-fg-muted"
 			aria-label={$t('flow.presence.listLabel')}
 			data-testid="flow-presence-list"
 		>
@@ -1020,7 +1020,7 @@
 		</ul>
 	{/if}
 	{#if readOnly}
-		<p class="mx-auto mb-3 max-w-3xl text-xs text-fg-muted" data-testid="flow-canvas-read-only">
+		<p class="mx-auto mb-3 max-w-3xl text-meta text-fg-muted" data-testid="flow-canvas-read-only">
 			{$t('flow.canvas.readOnlyNotice')}
 		</p>
 	{/if}
@@ -1057,7 +1057,7 @@
 			{#if readOnly && onTransferBlock}
 				<button
 					type="button"
-					class="rounded p-1 text-xs underline"
+					class="rounded p-1 text-meta underline"
 					onclick={() => {
 						if (hoverBlockId) onTransferBlock?.(hoverBlockId, 'copy');
 					}}>{$t('flow.transfer.copyToPage')}</button
@@ -1107,7 +1107,7 @@
 			onkeydown={onMenuKeyDown}
 			tabindex="-1"
 		>
-			<p class="px-3 py-2 text-xs text-fg-muted">{$t('flow.canvas.cutShareNotice')}</p>
+			<p class="px-3 py-2 text-meta text-fg-muted">{$t('flow.canvas.cutShareNotice')}</p>
 			{#each [...(onShareBlock ? ['share block'] : []), ...(onTransferBlock ? [...(canMoveToPage ? ['move to page'] : []), 'copy to page'] : []), 'select', 'copy', 'cut', 'duplicate', 'move up', 'move down', 'nest', 'outdent', 'paste plain text', 'add image', 'add file', 'new child page', 'link page', 'delete'] as action (action)}
 				<button
 					type="button"
@@ -1188,7 +1188,7 @@
 			{#each markIcons as [mark, Mark] (mark)}
 				<button
 					type="button"
-					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-sm hover:bg-surface"
+					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-label hover:bg-surface"
 					aria-label={$t(markLabelKeys[mark])}
 					aria-pressed={selection.marks.includes(mark)}
 					onmousedown={(event) => event.preventDefault()}
@@ -1199,7 +1199,7 @@
 			<button
 				type="button"
 				aria-label={$t('flow.shared.link')}
-				class="rounded px-2 py-1 text-sm hover:bg-surface"
+				class="rounded px-2 py-1 text-label hover:bg-surface"
 				onmousedown={(event) => event.preventDefault()}
 				onclick={() => {
 					linkOpen = !linkOpen;
@@ -1221,9 +1221,9 @@
 						aria-label={$t('flow.shared.linkUrl')}
 						bind:value={linkHref}
 						placeholder="https://"
-						class="w-44 rounded border px-2 py-1 text-sm"
+						class="w-44 rounded border px-2 py-1 text-label"
 					/>
-					<button type="submit" class="px-2 text-sm">{$t('flow.shared.applyLink')}</button>
+					<button type="submit" class="px-2 text-label">{$t('flow.shared.applyLink')}</button>
 					<button
 						type="button"
 						aria-label={$t('flow.shared.removeLink')}
@@ -1232,7 +1232,7 @@
 							linkOpen = false;
 						}}>×</button
 					>
-					{#if linkError}<span role="alert" class="text-xs text-danger">{linkError}</span>{/if}
+					{#if linkError}<span role="alert" class="text-meta text-danger">{linkError}</span>{/if}
 				</form>
 			{/if}
 		</div>
@@ -1276,7 +1276,7 @@
 			style={`left: ${Math.max(8, Math.min(commandAnchor.left, window.innerWidth - 296))}px; top: ${Math.max(8, Math.min(commandAnchor.top + 4, window.innerHeight - 330))}px`}
 		>
 			{#if addTarget}
-				<div class="px-3 pt-2 text-xs font-medium text-fg-muted">
+				<div class="px-3 pt-2 text-meta font-medium text-fg-muted">
 					{$t(
 						addTarget.blockId == null
 							? 'flow.body.addContent'
@@ -1303,7 +1303,7 @@
 					aria-activedescendant={commandCount ? `${commandListId}-${activeOption}` : undefined}
 					aria-label={$t('flow.canvas.slashMenu.search')}
 					placeholder={$t('flow.canvas.slashMenu.search')}
-					class="w-full rounded-t-md border-b border-line bg-transparent px-3 py-2 text-sm text-fg outline-none"
+					class="w-full rounded-t-md border-b border-line bg-transparent px-3 py-2 text-label text-fg outline-none"
 				/>
 			{/if}
 			<div
@@ -1313,12 +1313,12 @@
 				aria-label={$t('flow.canvas.slashMenu.insert')}
 			>
 				{#if filteredOptions.length === 0 && filteredBody.length === 0 && filteredBridgeOptions.length === 0}
-					<p class="px-3 py-2 text-sm text-fg-muted">{$t('flow.canvas.slashMenu.empty')}</p>
+					<p class="px-3 py-2 text-support text-fg-muted">{$t('flow.canvas.slashMenu.empty')}</p>
 				{:else}
 					{#each filteredOptions as option, index (option.labelKey + String(option.level ?? ''))}
 						<button
 							type="button"
-							class="block w-full px-3 py-1.5 text-left text-sm text-fg hover:bg-surface"
+							class="block w-full px-3 py-1.5 text-left text-label text-fg hover:bg-surface"
 							onclick={() => pick(option)}
 							id={`${commandListId}-${index}`}
 							tabindex="-1"
@@ -1337,7 +1337,7 @@
 							tabindex="-1"
 							onmousedown={(event) => event.preventDefault()}
 							aria-selected={activeOption === filteredOptions.length + index}
-							class="block w-full px-3 py-1.5 text-left text-sm text-fg hover:bg-surface"
+							class="block w-full px-3 py-1.5 text-left text-label text-fg hover:bg-surface"
 							class:bg-surface={activeOption === filteredOptions.length + index}
 							onclick={() => pickBody(option.action)}
 							data-testid={`flow-slash-${option.action}`}>{$t(option.labelKey)}</button
@@ -1348,7 +1348,7 @@
 						{#each filteredBridgeOptions as option, index (option.action)}
 							<button
 								type="button"
-								class="block w-full px-3 py-1.5 text-left text-sm text-fg hover:bg-surface"
+								class="block w-full px-3 py-1.5 text-left text-label text-fg hover:bg-surface"
 								onclick={() => pickBridge(option)}
 								id={`${commandListId}-${filteredOptions.length + filteredBody.length + index}`}
 								tabindex="-1"
@@ -1359,7 +1359,7 @@
 								data-testid={`flow-slash-${option.action}`}
 							>
 								<span class="block">{$t(option.labelKey)}</span>
-								<span class="block text-xs text-fg-muted">{$t(option.noteKey)}</span>
+								<span class="block text-meta text-fg-muted">{$t(option.noteKey)}</span>
 							</button>
 						{/each}
 					{/if}
@@ -1431,7 +1431,7 @@
 		white-space: nowrap;
 		border-radius: 0.25rem;
 		padding: 0 0.25rem;
-		font-size: 0.7rem;
+		font-size: var(--rf-size-caption);
 		line-height: 1.2rem;
 		color: var(--flow-presence-ink, white);
 		user-select: none;
@@ -1448,7 +1448,7 @@
 		align-items: center;
 		justify-content: center;
 		border-radius: 9999px;
-		font-size: 0.6rem;
+		font-size: var(--rf-size-caption);
 		color: white;
 		user-select: none;
 		pointer-events: none;

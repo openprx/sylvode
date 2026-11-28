@@ -184,10 +184,10 @@
 	<div class="rounded-card border border-line bg-raised p-4">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<div>
-				<h1 class="text-xl font-semibold text-fg">
+				<h1 class="text-page font-semibold text-fg">
 					{$t('appeals.title')}
 				</h1>
-				<p class="text-sm text-fg-muted">{$t('appeals.subtitle')}</p>
+				<p class="text-support text-fg-muted">{$t('appeals.subtitle')}</p>
 			</div>
 			<Button variant="primary" onclick={() => (showCreate = true)}>{$t('appeals.create')}</Button>
 		</div>
@@ -196,7 +196,7 @@
 			<select
 				bind:value={statusFilter}
 				onchange={load}
-				class="rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="all">{$t('appeals.status.all')}</option>
 				<option value="pending">{$t('appeals.status.pending')}</option>
@@ -204,7 +204,7 @@
 				<option value="rejected">{$t('appeals.status.rejected')}</option>
 			</select>
 			<label
-				class="inline-flex items-center gap-2 rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="inline-flex items-center gap-2 rounded-control border border-input bg-field px-3 py-2 text-support"
 			>
 				<input type="checkbox" bind:checked={mineOnly} onchange={load} />
 				{$t('appeals.mineOnly')}
@@ -225,12 +225,12 @@
 									<span class="font-medium text-fg"
 										>{$t('appeals.logId', { values: { id: item.log_id } })}</span
 									>
-									<span class={`rounded px-2 py-0.5 text-xs ${statusTone(item.status)}`}
+									<span class={`rounded px-2 py-0.5 text-meta ${statusTone(item.status)}`}
 										>{appealStatusLabel(item.status)}</span
 									>
 								</div>
-								<p class="mt-1 text-sm text-fg">{item.reason}</p>
-								<p class="mt-1 text-xs text-fg-muted">
+								<p class="mt-1 text-support text-fg">{item.reason}</p>
+								<p class="mt-1 text-meta text-fg-muted">
 									{$t('appeals.meta', {
 										values: {
 											appellant: item.appellant_id,
@@ -239,7 +239,7 @@
 									})}
 								</p>
 								{#if item.review_note}
-									<p class="mt-1 text-xs text-fg-muted">
+									<p class="mt-1 text-meta text-fg-muted">
 										{$t('appeals.reviewNote')}: {item.review_note}
 									</p>
 								{/if}

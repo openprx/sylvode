@@ -286,7 +286,7 @@
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
 		<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div class="text-sm text-fg-muted">
+			<div class="text-support text-fg-muted">
 				<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 				<span class="mx-1 text-fg-muted">/</span>
 				<a
@@ -306,14 +306,14 @@
 			</div>
 			<button
 				type="button"
-				class="inline-flex items-center justify-center rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary transition"
+				class="inline-flex items-center justify-center rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary transition"
 				onclick={() => (showCreateModal = true)}>+ {$t('issue.create')}</button
 			>
 		</div>
 
 		<div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-8">
 			<div class="xl:col-span-2">
-				<label class="mb-1 block text-sm font-medium text-fg" for="keyword"
+				<label class="mb-1 block text-support font-medium text-fg" for="keyword"
 					>{$t('common.search')}</label
 				>
 				<input
@@ -322,18 +322,18 @@
 					bind:value={keyword}
 					oninput={resetPageAndLoad}
 					placeholder={$t('issue.searchPlaceholder')}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="statusFilter"
+				<label class="mb-1 block text-support font-medium text-fg" for="statusFilter"
 					>{$t('common.status')}</label
 				>
 				<select
 					id="statusFilter"
 					bind:value={statusFilter}
 					onchange={resetPageAndLoad}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('issue.all')}</option>
 					{#if workflowStates.length > 0}
@@ -349,14 +349,14 @@
 				</select>
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="priorityFilter"
+				<label class="mb-1 block text-support font-medium text-fg" for="priorityFilter"
 					>{$t('common.priority')}</label
 				>
 				<select
 					id="priorityFilter"
 					bind:value={priorityFilter}
 					onchange={resetPageAndLoad}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('issue.all')}</option>
 					<option value="low">{$t('issue.low')}</option>
@@ -366,14 +366,14 @@
 				</select>
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="assigneeFilter"
+				<label class="mb-1 block text-support font-medium text-fg" for="assigneeFilter"
 					>{$t('common.assignee')}</label
 				>
 				<select
 					id="assigneeFilter"
 					bind:value={assigneeFilter}
 					onchange={resetPageAndLoad}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('issue.all')}</option>
 					{#each assigneeOptions as assigneeId, idx (idx)}
@@ -382,14 +382,14 @@
 				</select>
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="milestoneFilter"
+				<label class="mb-1 block text-support font-medium text-fg" for="milestoneFilter"
 					>{$t('milestones.filterItems.label')}</label
 				>
 				<select
 					id="milestoneFilter"
 					bind:value={milestoneFilter}
 					onchange={resetPageAndLoad}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('milestones.filterItems.all')}</option>
 					<option value="none">{$t('milestones.filterItems.none')}</option>
@@ -403,7 +403,7 @@
 				</select>
 			</div>
 			<div class="relative" bind:this={labelFilterContainer}>
-				<span id={labelFilterLabelId} class="mb-1 block text-sm font-medium text-fg"
+				<span id={labelFilterLabelId} class="mb-1 block text-support font-medium text-fg"
 					>{$t('common.label')}</span
 				>
 				<button
@@ -411,7 +411,7 @@
 					aria-expanded={showLabelFilterDropdown}
 					aria-haspopup="listbox"
 					aria-labelledby={labelFilterLabelId}
-					class="flex w-full items-center justify-between rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="flex w-full items-center justify-between rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					onclick={(event) => {
 						event.stopPropagation();
 						showLabelFilterDropdown = !showLabelFilterDropdown;
@@ -432,11 +432,11 @@
 					<div
 						class="absolute z-20 mt-1 w-full rounded-float border border-line bg-overlay p-2 shadow-overlay"
 					>
-						<p class="mb-2 px-2 text-xs font-medium text-fg-muted">
+						<p class="mb-2 px-2 text-meta font-medium text-fg-muted">
 							{$t('common.label')}
 						</p>
 						{#if workspaceLabels.length === 0}
-							<p class="px-2 py-1 text-xs text-fg-muted">
+							<p class="px-2 py-1 text-meta text-fg-muted">
 								{$t('issue.noWorkspaceLabels')}
 							</p>
 						{:else}
@@ -444,7 +444,7 @@
 								{#each workspaceLabels as label (label.id)}
 									<button
 										type="button"
-										class="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-surface"
+										class="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-label hover:bg-surface"
 										onclick={() => toggleLabelSelection(label.id)}
 									>
 										<div class="flex min-w-0 items-center gap-2">
@@ -456,7 +456,7 @@
 											<Tag label={label.name} color={label.color} />
 										</div>
 										{#if selectedLabelIds.includes(label.id)}
-											<span class="text-xs text-fg">✓</span>
+											<span class="text-meta text-fg">✓</span>
 										{/if}
 									</button>
 								{/each}
@@ -466,7 +466,7 @@
 				{/if}
 			</div>
 			<div>
-				<label class="mb-1 block text-sm font-medium text-fg" for="sortBy"
+				<label class="mb-1 block text-support font-medium text-fg" for="sortBy"
 					>{$t('issue.sortBy')}</label
 				>
 				<div class="flex gap-2">
@@ -474,7 +474,7 @@
 						id="sortBy"
 						bind:value={sortBy}
 						onchange={resetPageAndLoad}
-						class="w-full rounded-control border border-input bg-field px-2 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-2 py-2 text-label text-fg"
 					>
 						<option value="updated_at">{$t('common.updatedAt')}</option>
 						<option value="created_at">{$t('common.createdAt')}</option>
@@ -484,7 +484,7 @@
 					<select
 						bind:value={sortOrder}
 						onchange={resetPageAndLoad}
-						class="rounded-control border border-input bg-field px-2 py-2 text-sm text-fg"
+						class="rounded-control border border-input bg-field px-2 py-2 text-label text-fg"
 					>
 						<option value="desc">{$t('common.desc')}</option>
 						<option value="asc">{$t('common.asc')}</option>
@@ -512,19 +512,19 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('issue.title')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.status')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.priority')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.assignee')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.updatedAt')}</th
 							>
 						</tr>
@@ -537,7 +537,7 @@
 							>
 								<td class="px-4 py-3">
 									<div class="space-y-1">
-										<p class="text-sm font-medium text-fg">
+										<p class="text-support font-medium text-fg">
 											<a
 												href={resolve(
 													'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
@@ -554,7 +554,7 @@
 												{issue.title}
 											</a>
 										</p>
-										<p class="font-mono text-xs text-fg-muted">
+										<p class="font-mono text-meta text-fg-muted">
 											{formatIssueCode(issue)}
 										</p>
 										{#if issue.labels?.length}
@@ -566,7 +566,7 @@
 										{/if}
 										{#if issue.sprint_id}
 											<span
-												class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-xs font-medium text-fg"
+												class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 											>
 												<svg
 													class="mr-1 h-3.5 w-3.5"
@@ -595,15 +595,15 @@
 											{#if isBotAssignee(issue.assignee_id)}
 												<BotIcon class="h-3.5 w-3.5 text-fg-muted" title={$t('admin.botBadge')} />
 											{/if}
-											<span class="text-xs text-fg-muted"
+											<span class="text-meta text-fg-muted"
 												>{memberNameMap[issue.assignee_id] || $t('people.someone')}</span
 											>
 										</div>
 									{:else}
-										<span class="text-xs text-fg-muted">{$t('common.unassigned')}</span>
+										<span class="text-meta text-fg-muted">{$t('common.unassigned')}</span>
 									{/if}
 								</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{formatDate(issue.updated_at)}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(issue.updated_at)}</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -618,8 +618,8 @@
 					>
 						<div class="flex items-start justify-between gap-3">
 							<div>
-								<p class="text-sm font-medium text-fg">{issue.title}</p>
-								<p class="font-mono text-xs text-fg-muted">
+								<p class="text-support font-medium text-fg">{issue.title}</p>
+								<p class="font-mono text-meta text-fg-muted">
 									{formatIssueCode(issue)}
 								</p>
 								{#if issue.labels?.length}
@@ -631,7 +631,7 @@
 								{/if}
 								{#if issue.sprint_id}
 									<span
-										class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-xs font-medium text-fg"
+										class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 									>
 										<svg
 											class="mr-1 h-3.5 w-3.5"
@@ -660,15 +660,15 @@
 									{#if isBotAssignee(issue.assignee_id)}
 										<BotIcon class="h-3.5 w-3.5 text-fg-muted" title={$t('admin.botBadge')} />
 									{/if}
-									<span class="text-xs text-fg-muted"
+									<span class="text-meta text-fg-muted"
 										>{memberNameMap[issue.assignee_id] || $t('people.someone')}</span
 									>
 								</div>
 							{:else}
-								<span class="text-xs text-fg-muted">{$t('common.unassigned')}</span>
+								<span class="text-meta text-fg-muted">{$t('common.unassigned')}</span>
 							{/if}
 						</div>
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{$t('project.updatedAt')}
 							{formatDate(issue.updated_at)}
 						</p>
@@ -679,14 +679,14 @@
 
 		{#if totalPages > 1}
 			<div class="mt-6 flex items-center justify-between px-2">
-				<span class="text-sm text-fg-muted"
+				<span class="text-support text-fg-muted"
 					>{$t('issue.pagination', {
 						values: { total, current: currentPage, pages: totalPages }
 					})}</span
 				>
 				<div class="flex items-center gap-1">
 					<button
-						class="rounded border px-3 py-1 text-sm {currentPage === 1
+						class="rounded border px-3 py-1 text-label {currentPage === 1
 							? 'cursor-not-allowed bg-surface text-fg-muted'
 							: 'hover:bg-surface'}"
 						onclick={() => goToPage(currentPage - 1)}
@@ -699,7 +699,7 @@
 							<span class="px-2 text-fg-muted">...</span>
 						{:else}
 							<button
-								class="rounded px-3 py-1 text-sm {p === currentPage
+								class="rounded px-3 py-1 text-label {p === currentPage
 									? 'bg-selected text-fg'
 									: 'border hover:bg-surface'}"
 								onclick={() => goToPage(p)}
@@ -709,7 +709,7 @@
 						{/if}
 					{/each}
 					<button
-						class="rounded border px-3 py-1 text-sm {currentPage === totalPages
+						class="rounded border px-3 py-1 text-label {currentPage === totalPages
 							? 'cursor-not-allowed bg-surface text-fg-muted'
 							: 'hover:bg-surface'}"
 						onclick={() => goToPage(currentPage + 1)}

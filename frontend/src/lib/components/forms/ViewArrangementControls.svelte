@@ -131,8 +131,8 @@
 	}
 
 	const toolButton =
-		'inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-sm text-fg hover:bg-surface';
-	const control = 'h-8 rounded-control border border-input bg-field px-2 text-sm';
+		'inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-support text-fg hover:bg-surface';
+	const control = 'h-8 rounded-control border border-input bg-field px-2 text-support';
 </script>
 
 <button
@@ -192,7 +192,7 @@
 >
 	<div class="space-y-2 p-1">
 		{#if advanced}
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{$t('forms.views.advancedFiltersInUse')}
 			</p>
 		{:else}
@@ -203,7 +203,7 @@
 							type="button"
 							role="radio"
 							aria-checked={filterLogic === value}
-							class="h-7 rounded-control px-2 text-xs font-medium {filterLogic === value
+							class="h-7 rounded-control px-2 text-meta font-medium {filterLogic === value
 								? 'rf-filled bg-primary text-on-primary'
 								: 'bg-surface text-fg'}"
 							onclick={() => onfilters(filters, value as 'all' | 'any')}>{label}</button
@@ -212,7 +212,7 @@
 				</div>
 			{/if}
 			{#if filters.length === 0}
-				<p class="text-sm text-fg-muted">{$t('forms.views.noFilters')}</p>
+				<p class="text-support text-fg-muted">{$t('forms.views.noFilters')}</p>
 			{/if}
 			{#each filters as filter, index (index)}
 				<div class="flex flex-wrap items-center gap-1.5" data-view-filter-row={index}>
@@ -256,7 +256,7 @@
 			{/each}
 			<button
 				type="button"
-				class="inline-flex h-8 items-center gap-1 rounded-control px-2 text-sm text-fg hover:bg-surface disabled:text-fg-muted"
+				class="inline-flex h-8 items-center gap-1 rounded-control px-2 text-label text-fg hover:bg-surface disabled:text-fg-muted"
 				disabled={fields.length === 0}
 				data-view-filter-add
 				onclick={addFilter}
@@ -266,7 +266,7 @@
 		<div class="border-t border-line pt-2">
 			<button
 				type="button"
-				class="h-8 rounded-control px-2 text-sm text-fg hover:bg-surface"
+				class="h-8 rounded-control px-2 text-label text-fg hover:bg-surface"
 				data-view-filter-advanced
 				onclick={() => {
 					open = null;
@@ -287,7 +287,7 @@
 >
 	<div class="space-y-2 p-1">
 		<label class="block space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.views.sortField')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.views.sortField')}</span>
 			<select
 				class="{control} w-full"
 				value={sort?.field ?? ''}
@@ -310,7 +310,7 @@
 					role="radio"
 					aria-checked={sort?.direction === value}
 					disabled={!sort}
-					class="h-8 flex-1 rounded-control px-2 text-sm font-medium disabled:text-fg-muted {sort?.direction ===
+					class="h-8 flex-1 rounded-control px-2 text-label font-medium disabled:text-fg-muted {sort?.direction ===
 					value
 						? 'rf-filled bg-primary text-on-primary'
 						: 'bg-surface text-fg'}"
@@ -323,7 +323,7 @@
 		{#if sort}
 			<button
 				type="button"
-				class="h-8 rounded-control px-2 text-sm text-fg hover:bg-surface"
+				class="h-8 rounded-control px-2 text-label text-fg hover:bg-surface"
 				onclick={() => onsort(null)}>{$t('forms.views.clear')}</button
 			>
 		{/if}
@@ -342,7 +342,7 @@
 		<div class="flex gap-1 pb-1">
 			<button
 				type="button"
-				class="h-7 rounded-control px-2 text-xs text-fg hover:bg-surface"
+				class="h-7 rounded-control px-2 text-meta text-fg hover:bg-surface"
 				onclick={() => oncolumns(orderedColumns.filter((key) => !hiddenByPermission.has(key)))}
 				>{$t('forms.views.showAll')}</button
 			>
@@ -363,10 +363,10 @@
 							onkeydown={(event) => onColumnKey(event, key)}
 							data-view-column-toggle={key}
 						/>
-						<label for={`view-column-${key}`} class="min-w-0 flex-1 truncate text-sm">
+						<label for={`view-column-${key}`} class="min-w-0 flex-1 truncate text-support">
 							{fieldLabel(field)}
 							{#if blocked}
-								<span class="block text-xs text-fg-muted"
+								<span class="block text-meta text-fg-muted"
 									>{$t('forms.views.hiddenByPermission')}</span
 								>
 							{/if}

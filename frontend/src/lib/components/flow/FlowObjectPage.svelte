@@ -692,7 +692,7 @@
 	<div
 		role="status"
 		data-testid="flow-transfer-resolution"
-		class="mx-auto my-2 flex max-w-3xl items-center justify-between gap-2 rounded border p-3 text-sm"
+		class="mx-auto my-2 flex max-w-3xl items-center justify-between gap-2 rounded border p-3 text-support"
 		class:border-warning={!applied}
 	>
 		<p>{applied ? $t('flow.transfer.applied') : $t('flow.transfer.pending')}</p>
@@ -779,12 +779,12 @@
 	</div>
 {:else if loadError}
 	<div class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center" role="alert">
-		<h1 class="text-lg font-semibold text-fg">
+		<h1 class="text-page font-semibold text-fg">
 			{loadError.code === 'not_found'
 				? $t('flow.route.notFoundTitle')
 				: $t('flow.route.disabledTitle')}
 		</h1>
-		<p class="max-w-md text-sm text-fg-muted">
+		<p class="max-w-md text-support text-fg-muted">
 			{$t(flowErrorI18nKey(loadError))}
 		</p>
 	</div>
@@ -813,7 +813,7 @@
 {:else if collectionObject}
 	{@const routeScopeId = collectionObject.scope_id}
 	<div class="flex items-center justify-between border-b border-line px-6 py-3">
-		<h1 class="flex-1 truncate text-lg font-semibold text-fg">
+		<h1 class="flex-1 truncate text-page font-semibold text-fg">
 			{collectionObject.object_type === 'record'
 				? collectionObject.title || $t('flow.collection.record.untitled')
 				: collectionObject.title || $t('flow.nav.untitled')}
@@ -839,7 +839,7 @@
 	</div>
 {:else if unsupportedObject}
 	<div class="flex items-center justify-between border-b border-line px-6 py-3">
-		<h1 class="flex-1 truncate text-lg font-semibold text-fg">
+		<h1 class="flex-1 truncate text-page font-semibold text-fg">
 			{unsupportedObject.title || $t('flow.nav.untitled')}
 		</h1>
 	</div>
@@ -849,7 +849,7 @@
 			data-testid="flow-object-unsupported"
 			data-object-type={unsupportedObject.object_type}
 		>
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{$t(
 					unsupportedObject.object_type === 'record'
 						? 'flow.personal.recordContextUnavailable'
@@ -892,7 +892,7 @@
 		>
 			{#if runtimeError}
 				<div
-					class="flex flex-wrap items-center gap-3 border-b border-line bg-warning-soft px-6 py-2 text-sm text-fg"
+					class="flex flex-wrap items-center gap-3 border-b border-line bg-warning-soft px-6 py-2 text-support text-fg"
 					role="alert"
 				>
 					<!-- Key selection lives in `#lib/flow/errors.js`, not in this template: the inline
@@ -973,7 +973,7 @@
 			{#if canvasRenderer}
 				{#if upgradingRichEditor}<p
 						role="status"
-						class="mx-auto mb-2 max-w-3xl text-xs text-fg-muted"
+						class="mx-auto mb-2 max-w-3xl text-meta text-fg-muted"
 					>
 						{$t('flow.canvas.upgrading')}
 					</p>{/if}
@@ -1014,7 +1014,7 @@
 				{/key}
 			{:else}
 				<div class="flex flex-1 items-center justify-center p-8 text-center">
-					<p class="text-sm text-fg-muted">{$t('flow.canvas.unsupported')}</p>
+					<p class="text-support text-fg-muted">{$t('flow.canvas.unsupported')}</p>
 				</div>
 			{/if}
 		</div>

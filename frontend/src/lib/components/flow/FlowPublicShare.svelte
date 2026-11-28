@@ -98,10 +98,10 @@
 			{:else if iconUrl}
 				<img src={iconUrl} alt="" class="h-16 w-16 rounded object-cover" />
 			{/if}
-			<h1 class="mb-6 text-4xl font-semibold text-fg">
+			<h1 class="mb-6 text-page font-semibold text-fg">
 				{title || $t('flow.publicShare.untitled')}
 			</h1>
-			<p class="text-xs text-fg-muted">{$t('flow.publicShare.readOnly')}</p>
+			<p class="text-meta text-fg-muted">{$t('flow.publicShare.readOnly')}</p>
 			{#each visibleBlocks as { block, index, order } (`${block.kind}-${index}`)}
 				{@const body = publicBodyAtom(block)}
 				{#if block.kind === 'heading'}
@@ -176,7 +176,7 @@
 						<FlowBodyChild childId="" publicView />
 					</div>
 				{:else if block.kind === 'embed'}
-					<p class="rounded-card border border-line px-3 py-2 text-sm text-fg-muted">
+					<p class="rounded-card border border-line px-3 py-2 text-support text-fg-muted">
 						{$t('flow.publicShare.embed')}
 					</p>
 				{:else}

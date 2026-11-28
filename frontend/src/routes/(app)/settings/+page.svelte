@@ -121,7 +121,7 @@
 		</div>
 	{:else}
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('settings.profile')}
 			</h2>
 			<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -137,12 +137,12 @@
 				</div>
 			</div>
 			<div class="mt-4">
-				<label class="mb-1 block text-sm font-medium text-fg" for="language"
+				<label class="mb-1 block text-support font-medium text-fg" for="language"
 					>{$t('settings.language')}</label
 				>
 				<select
 					id="language"
-					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					onchange={(e) => setLocale((e.target as HTMLSelectElement).value)}
 					value={$locale}
 				>
@@ -151,12 +151,12 @@
 				</select>
 			</div>
 			<div class="mt-4">
-				<label class="mb-1 block text-sm font-medium text-fg" for="theme"
+				<label class="mb-1 block text-support font-medium text-fg" for="theme"
 					>{$t('settings.theme')}</label
 				>
 				<select
 					id="theme"
-					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					onchange={handleThemeChange}
 					value={currentTheme}
 				>
@@ -173,7 +173,7 @@
 		</Card>
 
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('settings.changePassword')}
 			</h2>
 			<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">

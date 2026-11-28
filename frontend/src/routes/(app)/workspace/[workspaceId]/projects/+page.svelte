@@ -402,7 +402,7 @@
 
 <div class="mx-auto max-w-7xl">
 	<div class="mb-6">
-		<nav class="mb-4 flex items-center gap-2 text-sm text-fg-muted">
+		<nav class="mb-4 flex items-center gap-2 text-support text-fg-muted">
 			<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 			<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"
@@ -474,13 +474,13 @@
 							<button
 								type="button"
 								onclick={() => goToProject(project)}
-								class="truncate text-left text-lg font-semibold text-fg motion-safe:transition-colors hover:underline"
+								class="truncate text-left text-subhead font-semibold text-fg motion-safe:transition-colors hover:underline"
 							>
 								{project.name}
 							</button>
 							<div class="mt-1">
 								<span
-									class="inline-flex items-center rounded-control bg-surface px-2 py-0.5 text-xs font-semibold text-fg"
+									class="inline-flex items-center rounded-control bg-surface px-2 py-0.5 text-meta font-semibold text-fg"
 								>
 									{project.key}
 								</span>
@@ -518,7 +518,7 @@
 						</div>
 					</div>
 
-					<p class="mb-4 min-h-10 text-sm text-fg-muted line-clamp-2">
+					<p class="mb-4 min-h-10 text-support text-fg-muted line-clamp-2">
 						{project.description || $t('project.noDescription')}
 					</p>
 
@@ -528,8 +528,8 @@
 						>
 							<TableProperties class="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" />
 							<div class="min-w-0">
-								<p class="text-sm font-semibold">{$t('project.formsProjectHome')}</p>
-								<p class="mt-0.5 line-clamp-2 text-xs leading-5 text-fg">
+								<p class="text-support font-semibold">{$t('project.formsProjectHome')}</p>
+								<p class="mt-0.5 line-clamp-2 text-meta leading-5 text-fg">
 									{$t('project.formsProjectHomeDesc')}
 								</p>
 							</div>
@@ -537,20 +537,20 @@
 					{:else}
 						<div class="mb-4 grid grid-cols-4 gap-2">
 							<div class="rounded-card bg-surface px-2 py-2 text-center text-fg-muted">
-								<div class="text-base font-semibold">{getIssueCount(project, 'backlog')}</div>
-								<div class="text-[11px] font-medium">{$t('workflow.backlog')}</div>
+								<div class="text-body font-semibold">{getIssueCount(project, 'backlog')}</div>
+								<div class="text-caption font-medium">{$t('workflow.backlog')}</div>
 							</div>
 							<div class="rounded-card bg-surface px-2 py-2 text-center text-fg">
-								<div class="text-base font-semibold">{getIssueCount(project, 'todo')}</div>
-								<div class="text-[11px] font-medium">{$t('workflow.todo')}</div>
+								<div class="text-body font-semibold">{getIssueCount(project, 'todo')}</div>
+								<div class="text-caption font-medium">{$t('workflow.todo')}</div>
 							</div>
 							<div class="rounded-card bg-warning-soft px-2 py-2 text-center text-warning">
-								<div class="text-base font-semibold">{getIssueCount(project, 'in_progress')}</div>
-								<div class="text-[11px] font-medium">{$t('workflow.inProgress')}</div>
+								<div class="text-body font-semibold">{getIssueCount(project, 'in_progress')}</div>
+								<div class="text-caption font-medium">{$t('workflow.inProgress')}</div>
 							</div>
 							<div class="rounded-card bg-success-soft px-2 py-2 text-center text-success">
-								<div class="text-base font-semibold">{getIssueCount(project, 'done')}</div>
-								<div class="text-[11px] font-medium">{$t('workflow.done')}</div>
+								<div class="text-body font-semibold">{getIssueCount(project, 'done')}</div>
+								<div class="text-caption font-medium">{$t('workflow.done')}</div>
 							</div>
 						</div>
 					{/if}
@@ -558,11 +558,11 @@
 					<div class="flex items-center justify-between gap-3 border-t border-line pt-3">
 						<a
 							href={projectHref(project)}
-							class="inline-flex items-center rounded-control border border-line px-2.5 py-1 text-xs font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
+							class="inline-flex items-center rounded-control border border-line px-2.5 py-1 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 						>
 							{isFormsProject(project) ? $t('project.openForms') : $t('project.openProject')}
 						</a>
-						<span class="text-xs text-fg-muted"
+						<span class="text-meta text-fg-muted"
 							>{$t('project.updatedAt')} {formatRelativeTime(project.updated_at)}</span
 						>
 					</div>
@@ -586,7 +586,7 @@
 		class="space-y-5"
 	>
 		<div class="space-y-2">
-			<p class="text-sm font-medium text-fg">
+			<p class="text-support font-medium text-fg">
 				{$t('project.projectType')}
 			</p>
 			<div class="grid gap-3 md:grid-cols-2">
@@ -604,11 +604,11 @@
 							<div class="min-w-0">
 								<div class="flex items-center gap-2">
 									<Icon class="h-5 w-5 text-fg-muted" />
-									<p class="truncate text-sm font-semibold text-fg">
+									<p class="truncate text-support font-semibold text-fg">
 										{getProjectTypeName(item.key)}
 									</p>
 								</div>
-								<p class="mt-3 line-clamp-3 text-xs leading-5 text-fg-muted">
+								<p class="mt-3 line-clamp-3 text-meta leading-5 text-fg-muted">
 									{projectTypeDescription(item, $t)}
 								</p>
 							</div>
@@ -620,7 +620,7 @@
 				{/each}
 			</div>
 			{#if selectedProjectType}
-				<p class="text-xs text-fg-muted">
+				<p class="text-meta text-fg-muted">
 					{$t('project.projectTypeBoundary')}
 				</p>
 			{/if}
@@ -651,26 +651,26 @@
 			hint={$t('project.keyHint')}
 		/>
 		<div class="space-y-1">
-			<label class="block text-sm font-medium text-fg" for="create-project-description"
+			<label class="block text-support font-medium text-fg" for="create-project-description"
 				>{$t('project.description')}</label
 			>
 			<textarea
 				id="create-project-description"
-				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted resize-y"
+				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted resize-y"
 				placeholder={$t('project.descriptionPlaceholder')}
 				bind:value={createForm.description}
 				maxlength={350}
 				rows="3"></textarea>
-			<p class="text-xs text-fg-muted text-right">{createForm.description.length}/350</p>
+			<p class="text-meta text-fg-muted text-right">{createForm.description.length}/350</p>
 		</div>
 		{#if templatePackages.length > 0}
 			<div class="space-y-1">
-				<label class="block text-sm font-medium text-fg" for="create-project-template"
+				<label class="block text-support font-medium text-fg" for="create-project-template"
 					>{$t('project.template')}</label
 				>
 				<select
 					id="create-project-template"
-					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					bind:value={createForm.template_package}
 				>
 					<option value="">{$t('project.noTemplate')}</option>
@@ -705,7 +705,7 @@
 	>
 		{#if remoteProject && editingProject}
 			<section
-				class="rounded border bg-warning-soft p-3 text-sm"
+				class="rounded border bg-warning-soft p-3 text-support"
 				data-testid="task-conflict"
 				role="alert"
 			>
@@ -736,26 +736,26 @@
 			maxlength={100}
 		/>
 		<div class="space-y-1">
-			<label class="block text-sm font-medium text-fg" for="edit-project-description"
+			<label class="block text-support font-medium text-fg" for="edit-project-description"
 				>{$t('project.description')}</label
 			>
 			<textarea
 				id="edit-project-description"
-				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted resize-y"
+				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted resize-y"
 				placeholder={$t('project.descriptionPlaceholder')}
 				bind:value={editForm.description}
 				maxlength={350}
 				rows="3"></textarea>
-			<p class="text-xs text-fg-muted text-right">{editForm.description.length}/350</p>
+			<p class="text-meta text-fg-muted text-right">{editForm.description.length}/350</p>
 		</div>
 		<div class="space-y-1">
-			<label class="block text-sm font-medium text-fg" for="edit-project-workflow">
+			<label class="block text-support font-medium text-fg" for="edit-project-workflow">
 				{$t('project.workflow')}
 			</label>
 			<select
 				id="edit-project-workflow"
 				bind:value={editForm.workflow_id}
-				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="">{$t('workflow.useWorkspaceDefault')}</option>
 				{#each availableWorkflows as wf (wf.id)}
@@ -763,7 +763,7 @@
 				{/each}
 			</select>
 		</div>
-		<div class="text-sm text-fg-muted">
+		<div class="text-support text-fg-muted">
 			<strong>{$t('project.note')}:</strong>
 			{$t('project.keyImmutable', { values: { key: editingProject?.key } })}
 		</div>
@@ -792,7 +792,7 @@
 			})}
 		</p>
 		<div class="rounded-control border bg-danger-soft p-4">
-			<p class="inline-flex items-start gap-2 text-sm text-danger">
+			<p class="inline-flex items-start gap-2 text-support text-danger">
 				<svg class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 					<path
 						stroke-linecap="round"

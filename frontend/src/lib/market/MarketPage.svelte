@@ -133,8 +133,8 @@
 
 <div class="space-y-6 p-6" data-market-page>
 	<div>
-		<h1 class="text-2xl font-semibold text-fg">{$t('market.marketTitle')}</h1>
-		<p class="mt-1 max-w-2xl text-sm text-fg-muted">{$t('market.marketLead')}</p>
+		<h1 class="text-page font-semibold text-fg">{$t('market.marketTitle')}</h1>
+		<p class="mt-1 max-w-2xl text-support text-fg-muted">{$t('market.marketLead')}</p>
 	</div>
 
 	<Tabs
@@ -178,8 +178,8 @@
 						>
 							<div class="flex items-start justify-between gap-2">
 								<div class="min-w-0">
-									<div class="truncate text-sm font-semibold text-fg">{pkg.package_key}</div>
-									<div class="text-xs text-fg-muted">
+									<div class="truncate text-support font-semibold text-fg">{pkg.package_key}</div>
+									<div class="text-meta text-fg-muted">
 										{$t('market.version', { values: { version: pkg.version } })}
 									</div>
 								</div>
@@ -187,10 +187,10 @@
 									<StatusChip tone="success">{$t('market.installedBadge')}</StatusChip>
 								{/if}
 							</div>
-							<p class="line-clamp-2 min-h-8 text-sm text-fg-muted">
+							<p class="line-clamp-2 min-h-8 text-support text-fg-muted">
 								{pickText(pkg.summary, $locale ?? 'en')}
 							</p>
-							<div class="flex flex-wrap items-center gap-2 text-xs">
+							<div class="flex flex-wrap items-center gap-2 text-meta">
 								<StatusChip>{kindName(pkg.kind)}</StatusChip>
 								<StatusChip>{$t(`market.tier.${pkg.tier}`)}</StatusChip>
 								{#if pkg.custom_code}

@@ -56,7 +56,7 @@
 	}
 
 	const actionClass =
-		'min-h-11 rounded-control border px-3 text-sm font-medium disabled:text-fg-muted disabled:hover:bg-transparent';
+		'min-h-11 rounded-control border px-3 text-support font-medium disabled:text-fg-muted disabled:hover:bg-transparent';
 </script>
 
 <section
@@ -66,22 +66,22 @@
 >
 	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 		<div class="flex flex-wrap items-center gap-3">
-			<h2 id="flow-ops-integrity-heading" class="text-lg font-semibold text-fg">
+			<h2 id="flow-ops-integrity-heading" class="text-subhead font-semibold text-fg">
 				{$t('flow.operations.integrity.heading')}
 			</h2>
 			{#if integrity}
 				<span
-					class={`rounded-full px-3 py-1 text-xs font-semibold ${integrity.status === 'healthy' ? 'bg-surface text-fg' : 'bg-danger-soft text-danger'}`}
+					class={`rounded-full px-3 py-1 text-meta font-semibold ${integrity.status === 'healthy' ? 'bg-surface text-fg' : 'bg-danger-soft text-danger'}`}
 					data-testid="flow-ops-integrity-status"
 				>
 					{$t(statusKey(INTEGRITY_STATUS_KEYS, integrity.status))}
 				</span>
 			{/if}
 		</div>
-		<label class="flex items-center gap-2 text-sm text-fg">
+		<label class="flex items-center gap-2 text-support text-fg">
 			<span>{$t('flow.operations.integrity.limit')}</span>
 			<select
-				class="min-h-11 rounded-control border border-input bg-field px-3 text-sm"
+				class="min-h-11 rounded-control border border-input bg-field px-3 text-label"
 				value={String(limit)}
 				disabled={busy}
 				onchange={changeLimit}
@@ -94,7 +94,7 @@
 	</div>
 
 	{#if errorKey}
-		<p class="mt-3 text-sm text-danger" role="alert">
+		<p class="mt-3 text-support text-danger" role="alert">
 			{$t('flow.operations.integrity.loadFailed')}
 			{$t(errorKey)}
 		</p>
@@ -102,7 +102,7 @@
 
 	{#if integrity}
 		<dl
-			class="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4"
+			class="mt-4 grid grid-cols-2 gap-4 text-support sm:grid-cols-4"
 			data-testid="flow-ops-integrity-counts"
 		>
 			<div>
@@ -137,7 +137,7 @@
 				</dd>
 			</div>
 		</dl>
-		<p class="mt-2 text-xs text-fg-muted">
+		<p class="mt-2 text-meta text-fg-muted">
 			{$t('flow.operations.integrity.checkedAt', {
 				values: { time: new Date(integrity.checked_at).toLocaleString() }
 			})}
@@ -145,15 +145,15 @@
 		</p>
 
 		{#if rows.length === 0}
-			<p class="mt-4 text-sm text-fg-muted">
+			<p class="mt-4 text-support text-fg-muted">
 				{$t('flow.operations.integrity.empty')}
 			</p>
 		{:else}
 			<table
-				class="mt-4 hidden w-full text-left text-sm md:table"
+				class="mt-4 hidden w-full text-left text-support md:table"
 				data-testid="flow-ops-integrity-table"
 			>
-				<thead class="text-xs uppercase text-fg-muted">
+				<thead class="text-meta uppercase text-fg-muted">
 					<tr>
 						<th scope="col" class="py-2 pr-3">{$t('flow.operations.integrity.documentId')}</th>
 						<th scope="col" class="py-2 pr-3">{$t('flow.operations.integrity.rowStatus')}</th>
@@ -172,8 +172,8 @@
 							data-status={row.status}
 						>
 							<td class="py-2 pr-3">
-								<p class="break-all font-mono text-xs">{row.documentId}</p>
-								<p class="mt-1 break-all font-mono text-xs text-fg-muted">
+								<p class="break-all font-mono text-meta">{row.documentId}</p>
+								<p class="mt-1 break-all font-mono text-meta text-fg-muted">
 									{$t('flow.operations.integrity.objectId')}: {row.objectId}
 								</p>
 							</td>
@@ -182,14 +182,14 @@
 									<span class="text-success">{$t('flow.operations.integrity.rowOk')}</span>
 								{:else}
 									<p class="text-danger">{$t(row.failureKey)}</p>
-									<p class="mt-1 text-xs text-fg-muted">{$t(row.errorKey)}</p>
+									<p class="mt-1 text-meta text-fg-muted">{$t(row.errorKey)}</p>
 								{/if}
 							</td>
 							{#if row.status === 'ok'}
 								<td class="py-2 pr-3 font-mono">{row.headSeq}</td>
 								<td class="py-2 pr-3 font-mono">{row.projectionSeq}</td>
 								<td
-									class="max-w-[10rem] truncate py-2 pr-3 font-mono text-xs"
+									class="max-w-[10rem] truncate py-2 pr-3 font-mono text-meta"
 									title={row.semanticHash}>{row.semanticHash}</td
 								>
 							{:else}
@@ -232,9 +232,9 @@
 			<ul class="mt-4 space-y-3 md:hidden">
 				{#each rows as row (row.documentId)}
 					{@const head = row.status === 'ok' ? row.headSeq : null}
-					<li class="rounded-card border border-line p-3 text-sm" data-status={row.status}>
-						<p class="break-all font-mono text-xs">{row.documentId}</p>
-						<p class="mt-1 break-all font-mono text-xs text-fg-muted">
+					<li class="rounded-card border border-line p-3 text-support" data-status={row.status}>
+						<p class="break-all font-mono text-meta">{row.documentId}</p>
+						<p class="mt-1 break-all font-mono text-meta text-fg-muted">
 							{$t('flow.operations.integrity.objectId')}: {row.objectId}
 						</p>
 						{#if row.status === 'ok'}
@@ -247,7 +247,7 @@
 							</p>
 						{:else}
 							<p class="mt-1 text-danger">{$t(row.failureKey)}</p>
-							<p class="mt-1 text-xs text-fg-muted">{$t(row.errorKey)}</p>
+							<p class="mt-1 text-meta text-fg-muted">{$t(row.errorKey)}</p>
 						{/if}
 						<div class="mt-2 flex flex-wrap gap-2">
 							<button
@@ -287,19 +287,19 @@
 			>
 				<button
 					type="button"
-					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 					disabled={busy || !hasPrevious}
 					data-testid="flow-ops-integrity-pager-previous"
 					onclick={onprevious}
 				>
 					{$t('flow.operations.lag.previous')}
 				</button>
-				<span class="text-sm text-fg-muted" aria-live="polite">
+				<span class="text-support text-fg-muted" aria-live="polite">
 					{$t('flow.operations.lag.page', { values: { n: page } })}
 				</span>
 				<button
 					type="button"
-					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+					class="min-h-11 rounded-control border border-fg bg-raised px-4 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 					disabled={busy || !hasNext}
 					data-testid="flow-ops-integrity-pager-next"
 					onclick={onnext}
@@ -311,27 +311,27 @@
 	{/if}
 
 	<div class="mt-6 border-t border-line pt-4">
-		<h3 class="text-sm font-semibold text-fg">
+		<h3 class="text-support font-semibold text-fg">
 			{$t('flow.operations.integrity.manual.heading')}
 		</h3>
-		<p class="mt-1 text-xs text-fg-muted">
+		<p class="mt-1 text-meta text-fg-muted">
 			{$t('flow.operations.integrity.manual.description')}
 		</p>
 		<div class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
 			<div>
-				<label for="flow-ops-manual-document" class="block text-sm font-medium text-fg">
+				<label for="flow-ops-manual-document" class="block text-support font-medium text-fg">
 					{$t('flow.operations.integrity.manual.documentId')}
 				</label>
 				<input
 					id="flow-ops-manual-document"
-					class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-sm bg-field"
+					class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-label bg-field"
 					autocomplete="off"
 					spellcheck="false"
 					bind:value={manualDocument}
 					aria-invalid={manualDocument !== '' && !documentValid}
 				/>
 				{#if manualDocument !== '' && !documentValid}
-					<p class="mt-1 text-xs text-danger">
+					<p class="mt-1 text-meta text-danger">
 						{$t('flow.operations.integrity.manual.invalid')}
 					</p>
 				{/if}
@@ -355,19 +355,19 @@
 				</div>
 			</div>
 			<div>
-				<label for="flow-ops-manual-object" class="block text-sm font-medium text-fg">
+				<label for="flow-ops-manual-object" class="block text-support font-medium text-fg">
 					{$t('flow.operations.integrity.manual.objectId')}
 				</label>
 				<input
 					id="flow-ops-manual-object"
-					class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-sm bg-field"
+					class="mt-1 block min-h-11 w-full rounded-control border border-input px-3 font-mono text-label bg-field"
 					autocomplete="off"
 					spellcheck="false"
 					bind:value={manualObject}
 					aria-invalid={manualObject !== '' && !objectValid}
 				/>
 				{#if manualObject !== '' && !objectValid}
-					<p class="mt-1 text-xs text-danger">
+					<p class="mt-1 text-meta text-danger">
 						{$t('flow.operations.integrity.manual.invalid')}
 					</p>
 				{/if}

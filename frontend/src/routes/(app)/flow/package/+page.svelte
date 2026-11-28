@@ -31,10 +31,10 @@
 
 <div class="flex-1 overflow-y-auto p-4 md:p-6">
 	<div class="mx-auto max-w-3xl space-y-6">
-		<h1 class="text-xl font-semibold">{$t('flow.personal.packages')}</h1>
-		<p class="text-sm text-fg-muted">{$t('flow.personal.packageNote')}</p>
-		{#if loading}<p class="text-sm text-fg-muted" role="status">{$t('common.loading')}</p>{/if}
-		{#if failed}<p class="text-sm text-danger" role="alert">
+		<h1 class="text-page font-semibold">{$t('flow.personal.packages')}</h1>
+		<p class="text-support text-fg-muted">{$t('flow.personal.packageNote')}</p>
+		{#if loading}<p class="text-support text-fg-muted" role="status">{$t('common.loading')}</p>{/if}
+		{#if failed}<p class="text-support text-danger" role="alert">
 				{$t('flow.personal.packageAvailabilityFailed')}
 			</p>{/if}
 		{#if readiness.exports}
@@ -44,20 +44,20 @@
 				projects={[]}
 				allowHistory
 			/>
-		{:else if !loading}<p class="text-sm text-fg-muted">
+		{:else if !loading}<p class="text-support text-fg-muted">
 				{$t('flow.personal.packageExportUnavailable')}
 			</p>{/if}
 		{#if readiness.imports}
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{$t('flow.personal.packageHistoryReplay')}
 			</p>
 			<PackageImportWizard {scopeId} projects={[]} allowHistory />
-		{:else if !loading}<p class="text-sm text-fg-muted">
+		{:else if !loading}<p class="text-support text-fg-muted">
 				{$t('flow.personal.packageImportUnavailable')}
 			</p>{/if}
 		<button
 			type="button"
-			class="min-h-11 rounded-control border border-fg bg-raised px-3 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+			class="min-h-11 rounded-control border border-fg bg-raised px-3 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 			onclick={refreshReadiness}
 			disabled={loading}>{$t('flow.personal.packageCheckAvailability')}</button
 		>

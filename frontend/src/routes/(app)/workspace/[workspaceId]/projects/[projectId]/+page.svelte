@@ -168,8 +168,8 @@
 		<div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div>
 				<div class="mb-2 flex items-center gap-3">
-					<span class="rounded bg-surface px-2 py-1 text-sm text-fg-muted">{project.key}</span>
-					<h1 class="text-2xl font-semibold text-fg">{project.name}</h1>
+					<span class="rounded bg-surface px-2 py-1 text-support text-fg-muted">{project.key}</span>
+					<h1 class="text-page font-semibold text-fg">{project.name}</h1>
 				</div>
 				{#if project.description}
 					<p class="text-fg-muted">{project.description}</p>
@@ -181,7 +181,7 @@
 					>{$t('project.exportJson')}</Button
 				>
 				<label
-					class="inline-flex cursor-pointer items-center justify-center rounded-control bg-primary px-4 py-2 text-sm font-medium text-on-primary"
+					class="inline-flex cursor-pointer items-center justify-center rounded-control bg-primary px-4 py-2 text-support font-medium text-on-primary"
 				>
 					{importing ? $t('project.importingJson') : $t('project.importJson')}
 					<input
@@ -198,10 +198,10 @@
 		<div class="mb-8 grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
 			<section class="rounded-card border border-line bg-raised p-5">
 				<div class="mb-4">
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('project.projectManagement')}
 					</h2>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('project.projectManagementDesc')}
 					</p>
 				</div>
@@ -213,10 +213,10 @@
 						})}
 						class="rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
-						<h3 class="text-sm font-semibold text-fg">
+						<h3 class="text-support font-semibold text-fg">
 							{$t('project.workItems')}
 						</h3>
-						<p class="mt-1 text-sm text-fg-muted">
+						<p class="mt-1 text-support text-fg-muted">
 							{$t('project.workItemsDesc')}
 						</p>
 					</a>
@@ -227,10 +227,10 @@
 						})}
 						class="rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
-						<h3 class="text-sm font-semibold text-fg">
+						<h3 class="text-support font-semibold text-fg">
 							{$t('project.boardView')}
 						</h3>
-						<p class="mt-1 text-sm text-fg-muted">
+						<p class="mt-1 text-support text-fg-muted">
 							{$t('project.boardViewDesc')}
 						</p>
 					</a>
@@ -241,10 +241,10 @@
 						})}
 						class="rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
-						<h3 class="text-sm font-semibold text-fg">
+						<h3 class="text-support font-semibold text-fg">
 							{$t('project.sprintPlan')}
 						</h3>
-						<p class="mt-1 text-sm text-fg-muted">
+						<p class="mt-1 text-support text-fg-muted">
 							{$t('project.sprintPlanDesc')}
 						</p>
 					</a>
@@ -253,10 +253,10 @@
 
 			<section class="rounded-card border border-line bg-raised p-5">
 				<div class="mb-4">
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{$t('project.businessData')}
 					</h2>
-					<p class="mt-1 text-sm text-fg-muted">
+					<p class="mt-1 text-support text-fg-muted">
 						{$t('project.businessDataDesc')}
 					</p>
 				</div>
@@ -269,10 +269,10 @@
 				>
 					<FileText class="mt-0.5 h-5 w-5 text-fg-muted" aria-hidden="true" />
 					<span>
-						<span class="block text-sm font-semibold text-fg">
+						<span class="block text-support font-semibold text-fg">
 							{$t('project.forms')}
 						</span>
-						<span class="mt-1 block text-sm text-fg-muted">
+						<span class="mt-1 block text-support text-fg-muted">
 							{$t('project.formsDesc')}
 						</span>
 					</span>
@@ -290,7 +290,7 @@
 		/>
 
 		<div class="rounded-card border border-line bg-raised p-6">
-			<h2 class="mb-4 text-lg font-semibold text-fg">
+			<h2 class="mb-4 text-subhead font-semibold text-fg">
 				{$t('project.recentUpdates')}
 			</h2>
 			{#if recentIssues.length === 0}
@@ -307,12 +307,12 @@
 						>
 							<div class="space-y-1.5">
 								<div class="flex items-center gap-2">
-									<span class="font-mono text-sm text-fg-muted">{issue.identifier}</span>
+									<span class="font-mono text-support text-fg-muted">{issue.identifier}</span>
 
-									<span class="text-sm font-medium text-fg">{issue.title}</span>
+									<span class="text-support font-medium text-fg">{issue.title}</span>
 
 									<span
-										class="ml-auto rounded px-2 py-1 text-xs {issue.status === 'done'
+										class="ml-auto rounded px-2 py-1 text-meta {issue.status === 'done'
 											? 'bg-success-soft text-success'
 											: 'bg-surface text-fg-muted'}"
 									>

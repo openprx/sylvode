@@ -33,14 +33,14 @@
 	<div class="mb-3 flex items-center gap-2">
 		<Link class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-		<h4 class="text-sm font-semibold text-fg">
+		<h4 class="text-support font-semibold text-fg">
 			{$t('forms.recordLinks')}
 		</h4>
 	</div>
 
 	<div class="space-y-2">
 		{#each s.selectedRecordLinks as item (item.id)}
-			<div class="rounded-card border border-line px-3 py-2 text-xs">
+			<div class="rounded-card border border-line px-3 py-2 text-meta">
 				<div class="font-medium text-fg">
 					{item.relation_key} / {item.relation_type}
 				</div>
@@ -52,7 +52,7 @@
 		{/each}
 
 		{#if s.selectedRecordLinks.length === 0}
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{$t('forms.noLinkedData')}
 			</p>
 		{/if}
@@ -60,20 +60,20 @@
 
 	<div class="mt-3 space-y-2">
 		<input
-			class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+			class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			bind:value={s.linkDraft.target_id}
 			placeholder={$t('forms.targetPlaceholder')}
 		/>
 
 		<div class="grid grid-cols-2 gap-2">
 			<input
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				bind:value={s.linkDraft.relation_key}
 				placeholder={$t('forms.relationKeyPlaceholder')}
 			/>
 
 			<input
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				bind:value={s.linkDraft.relation_type}
 				placeholder={$t('forms.relationTypePlaceholder')}
 			/>
@@ -99,7 +99,7 @@
 		<div class="mb-3 flex items-center gap-2">
 			<FileText class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-			<h4 class="text-sm font-semibold text-fg">
+			<h4 class="text-support font-semibold text-fg">
 				{$t('forms.recordComments')}
 			</h4>
 		</div>
@@ -107,7 +107,7 @@
 		<div class="space-y-2">
 			{#each s.selectedRecordComments.slice(0, 5) as comment (comment.id)}
 				<div
-					class="rounded-card border border-line px-3 py-2 text-xs"
+					class="rounded-card border border-line px-3 py-2 text-meta"
 					data-record-detail-comment={comment.id}
 				>
 					<div class="flex flex-wrap items-center justify-between gap-2">
@@ -116,13 +116,13 @@
 						>
 
 						<span
-							class="font-mono text-[11px] text-fg-muted"
+							class="font-mono text-caption text-fg-muted"
 							data-record-detail-comment-created={comment.id}>{formatDate(comment.created_at)}</span
 						>
 					</div>
 
 					<p
-						class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-fg"
+						class="mt-2 whitespace-pre-wrap text-support leading-relaxed text-fg"
 						data-record-detail-comment-body={comment.id}
 					>
 						{comment.body}
@@ -131,18 +131,21 @@
 			{/each}
 
 			{#if s.recordCommentsLoading && s.selectedRecordComments.length === 0}
-				<p class="text-sm text-fg-muted">
+				<p class="text-support text-fg-muted">
 					{$t('common.loading')}
 				</p>
 			{:else if s.selectedRecordComments.length === 0}
-				<p class="text-sm text-fg-muted" data-record-detail-comments-empty={s.selectedRecord.id}>
+				<p
+					class="text-support text-fg-muted"
+					data-record-detail-comments-empty={s.selectedRecord.id}
+				>
 					{$t('forms.noRecordComments')}
 				</p>
 			{/if}
 
 			<div class="space-y-2 pt-1">
 				<textarea
-					class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					bind:value={s.recordCommentDraft}
 					placeholder={$t('forms.recordCommentPlaceholder')}
 					data-record-detail-comment-input={s.selectedRecord.id}></textarea>
@@ -171,7 +174,7 @@
 			<div class="mb-3 flex items-center gap-2">
 				<FileDown class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-				<h4 class="text-sm font-semibold text-fg">
+				<h4 class="text-support font-semibold text-fg">
 					{$t('forms.attachmentConfig')}
 				</h4>
 			</div>
@@ -182,7 +185,7 @@
 					{@const valueUrls = selectedRecordAttachmentValueUrls(field)}
 
 					<section
-						class="rounded-card border border-line px-3 py-2 text-xs"
+						class="rounded-card border border-line px-3 py-2 text-meta"
 						data-record-detail-attachment-field={field.key}
 						data-record-detail-attachment-field-count={`${field.key}:${metadataAttachments.length + valueUrls.length}`}
 					>
@@ -211,7 +214,7 @@
 										</div>
 
 										<div
-											class="truncate font-mono text-[11px] text-fg-muted"
+											class="truncate font-mono text-caption text-fg-muted"
 											data-record-detail-attachment-url={attachment.id}
 										>
 											{attachment.url}
@@ -248,7 +251,7 @@
 									class="flex flex-wrap items-center gap-2 rounded bg-nav px-2 py-1.5"
 									data-record-detail-attachment-value={`${field.key}:${url}`}
 								>
-									<div class="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-muted">
+									<div class="min-w-0 flex-1 truncate font-mono text-caption text-fg-muted">
 										{url}
 									</div>
 
@@ -265,7 +268,7 @@
 										<!-- eslint-enable svelte/no-navigation-without-resolve -->
 									{:else}
 										<span
-											class="rounded px-2 py-1 text-[11px] font-medium text-warning"
+											class="rounded px-2 py-1 text-caption font-medium text-warning"
 											data-record-detail-attachment-value-blocked={field.key}
 											>{$t('forms.attachmentUrlUnsafe')}</span
 										>
@@ -274,7 +277,10 @@
 							{/each}
 
 							{#if metadataAttachments.length === 0 && valueUrls.length === 0}
-								<p class="text-sm text-fg-muted" data-record-detail-attachment-empty={field.key}>
+								<p
+									class="text-support text-fg-muted"
+									data-record-detail-attachment-empty={field.key}
+								>
 									{$t('forms.noRecordAttachments')}
 								</p>
 							{/if}
@@ -293,7 +299,7 @@
 		<div class="mb-3 flex items-center gap-2">
 			<FileText class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-			<h4 class="text-sm font-semibold text-fg">
+			<h4 class="text-support font-semibold text-fg">
 				{$t('forms.timelineSourceEvents')}
 			</h4>
 		</div>
@@ -301,7 +307,7 @@
 		<div class="space-y-2">
 			{#each s.selectedRecordEvents.slice(0, 5) as event (event.id)}
 				<details
-					class="rounded-card border border-line px-3 py-2 text-xs"
+					class="rounded-card border border-line px-3 py-2 text-meta"
 					data-record-detail-event={event.id}
 					data-record-detail-event-type={event.event_type}
 				>
@@ -313,7 +319,7 @@
 								</div>
 
 								<div
-									class="mt-1 font-mono text-[11px] text-fg-muted"
+									class="mt-1 font-mono text-caption text-fg-muted"
 									data-record-detail-event-aggregate={event.id}
 								>
 									{timelineEventAggregateKey(event)}
@@ -321,12 +327,12 @@
 							</div>
 
 							<span
-								class="rounded bg-surface px-2 py-0.5 font-mono text-[11px] text-fg-muted"
+								class="rounded bg-surface px-2 py-0.5 font-mono text-caption text-fg-muted"
 								data-record-detail-event-created={event.id}>{formatDate(event.created_at)}</span
 							>
 						</div>
 
-						<div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
+						<div class="mt-2 flex flex-wrap items-center gap-2 text-caption text-fg-muted">
 							<span data-record-detail-event-kind={event.id}>{event.event_type}</span>
 
 							{#if event.actor_id}
@@ -339,18 +345,18 @@
 
 					<div class="mt-3 grid gap-2 lg:grid-cols-2">
 						<pre
-							class="max-h-40 overflow-auto rounded bg-nav p-2 font-mono text-[11px] text-fg-muted"
+							class="max-h-40 overflow-auto rounded bg-nav p-2 font-mono text-caption text-fg-muted"
 							data-record-detail-event-payload={event.id}>{timelineEventJson(event.payload)}</pre>
 
 						<pre
-							class="max-h-40 overflow-auto rounded bg-nav p-2 font-mono text-[11px] text-fg-muted"
+							class="max-h-40 overflow-auto rounded bg-nav p-2 font-mono text-caption text-fg-muted"
 							data-record-detail-event-source={event.id}>{timelineEventJson(event.source)}</pre>
 					</div>
 				</details>
 			{/each}
 
 			{#if s.selectedRecordEvents.length === 0}
-				<p class="text-sm text-fg-muted" data-record-detail-event-empty={s.selectedRecord.id}>
+				<p class="text-support text-fg-muted" data-record-detail-event-empty={s.selectedRecord.id}>
 					{$t('forms.noRecordEvents')}
 				</p>
 			{/if}

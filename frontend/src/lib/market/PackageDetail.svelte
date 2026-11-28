@@ -58,10 +58,10 @@
 
 <div class="space-y-4" data-market-detail={detail.package_key}>
 	{#if summary}
-		<p class="text-sm text-fg">{summary}</p>
+		<p class="text-support text-fg">{summary}</p>
 	{/if}
 
-	<div class="flex flex-wrap items-center gap-2 text-sm text-fg-muted" data-market-trust>
+	<div class="flex flex-wrap items-center gap-2 text-support text-fg-muted" data-market-trust>
 		<StatusChip>{lookup('market.kindOne', detail.kind)}</StatusChip>
 		<span>{$t('market.version', { values: { version: detail.version } })}</span>
 		<StatusChip>{lookup('market.tier', detail.tier)}</StatusChip>
@@ -74,7 +74,7 @@
 	</div>
 
 	{#if detail.origin}
-		<p class="text-sm text-fg-muted" data-market-origin>
+		<p class="text-support text-fg-muted" data-market-origin>
 			{$t('market.index.originLine', {
 				values: {
 					source: detail.origin.source,
@@ -85,7 +85,7 @@
 		</p>
 	{/if}
 
-	<div class="text-sm text-fg">
+	<div class="text-support text-fg">
 		<div class="font-medium">{$t('market.contents')}</div>
 		<ul class="mt-1 space-y-1 text-fg-muted">
 			{#if forms.length}<li>
@@ -107,7 +107,7 @@
 	</div>
 
 	{#if pages.length}
-		<div class="text-sm text-fg" data-market-site-pages>
+		<div class="text-support text-fg" data-market-site-pages>
 			<div class="font-medium">{$t('market.sitePages')}</div>
 			<ul class="mt-2 space-y-1">
 				{#each pages as page (page.route)}
@@ -122,11 +122,11 @@
 					</li>
 				{/each}
 			</ul>
-			<p class="mt-2 text-xs text-fg-muted">{$t('market.sitePagesNote')}</p>
+			<p class="mt-2 text-meta text-fg-muted">{$t('market.sitePagesNote')}</p>
 		</div>
 	{/if}
 
-	<div class="text-sm text-fg" data-market-requests>
+	<div class="text-support text-fg" data-market-requests>
 		<div class="font-medium">{$t('market.asksDetail')}</div>
 		{#if detail.analysis.requests.length === 0}
 			<p class="mt-1 text-fg-muted">{$t('market.asksNothing')}</p>
@@ -135,7 +135,7 @@
 				{#each detail.analysis.requests as request, index (index)}
 					<li class="rounded-card border border-line p-3">
 						<div class="text-fg">{words(request.id)}</div>
-						<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+						<div class="mt-1 flex flex-wrap items-center gap-2 text-meta text-fg-muted">
 							{#if request.risk}
 								<StatusChip tone={riskTone(request.risk as Risk)}
 									>{$t(`market.risk.${request.risk}`)}</StatusChip
@@ -157,7 +157,7 @@
 				>{$t('market.install')}</Button
 			>
 		{:else}
-			<span class="text-xs text-fg-muted" data-market-member-note>{$t('market.memberNote')}</span>
+			<span class="text-meta text-fg-muted" data-market-member-note>{$t('market.memberNote')}</span>
 		{/if}
 	</div>
 </div>

@@ -20,15 +20,15 @@
 >
 	<div class="space-y-4">
 		<div class="rounded-card border border-line bg-warning-soft p-3">
-			<div class="flex items-start gap-2 text-sm text-warning">
+			<div class="flex items-start gap-2 text-support text-warning">
 				<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
 				<p>{$t('forms.schemaChangeConfirmDescription')}</p>
 			</div>
 		</div>
 
 		<div class="overflow-hidden rounded-control border border-line">
-			<table class="min-w-full divide-y divide-line text-sm">
-				<thead class="bg-nav text-left text-xs font-medium text-fg-muted">
+			<table class="min-w-full divide-y divide-line text-support">
+				<thead class="bg-nav text-left text-meta font-medium text-fg-muted">
 					<tr>
 						<th class="px-3 py-2">{$t('forms.changeType')}</th>
 						<th class="px-3 py-2">{$t('forms.field')}</th>
@@ -57,12 +57,12 @@
 									{change.fieldLabel}
 								</div>
 
-								<div class="font-mono text-xs text-fg-muted">
+								<div class="font-mono text-meta text-fg-muted">
 									{change.fieldKey}
 								</div>
 							</td>
 
-							<td class="px-3 py-2 font-mono text-xs text-fg-muted">
+							<td class="px-3 py-2 font-mono text-meta text-fg-muted">
 								{#if change.to}
 									{change.from} -> {change.to}
 								{:else}

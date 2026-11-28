@@ -31,17 +31,17 @@
 >
 	<div class="mb-3 flex items-start justify-between gap-3">
 		<div>
-			<h3 class="text-base font-semibold text-fg">
+			<h3 class="text-body font-semibold text-fg">
 				{$t('forms.detailPageWidgets')}
 			</h3>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.detailPageWidgetsDescription')}
 			</p>
 		</div>
 
 		{#if s.detailPageWidgetSaving}
-			<span class="text-xs font-medium text-fg-muted">{$t('common.saving')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('common.saving')}</span>
 		{/if}
 	</div>
 
@@ -73,16 +73,16 @@
 				</label>
 
 				<div class="min-w-0">
-					<div class="truncate text-sm font-medium text-fg">
+					<div class="truncate text-support font-medium text-fg">
 						{$t(option.labelKey)}
 					</div>
 
-					<p class="mt-0.5 text-xs leading-5 text-fg-muted">
+					<p class="mt-0.5 text-meta leading-5 text-fg-muted">
 						{$t(option.descriptionKey)}
 					</p>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium text-fg-muted"
+						<span class="text-caption font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetCustomTitle')}</span
 						>
 
@@ -90,7 +90,7 @@
 							value={widget.title}
 							disabled={s.detailPageWidgetSaving}
 							placeholder={$t(option.labelKey)}
-							class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+							class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 							data-detail-page-widget-title={widget.key}
 							onchange={(event) =>
 								void setDetailPageWidgetTitle(
@@ -101,7 +101,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium text-fg-muted"
+						<span class="text-caption font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetDescription')}</span
 						>
 
@@ -110,7 +110,7 @@
 							disabled={s.detailPageWidgetSaving}
 							rows="2"
 							placeholder={$t('forms.detailPageWidgetDescriptionPlaceholder')}
-							class="w-full resize-y rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+							class="w-full resize-y rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 							data-detail-page-widget-description={widget.key}
 							onchange={(event) =>
 								void setDetailPageWidgetDescription(
@@ -122,7 +122,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium text-fg-muted"
+						<span class="text-caption font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetLimit')}</span
 						>
 
@@ -133,7 +133,7 @@
 							value={widget.limit}
 							disabled={s.detailPageWidgetSaving}
 							placeholder={$t('forms.detailPageWidgetLimitDefault')}
-							class="w-28 rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+							class="w-28 rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 							data-detail-page-widget-limit={widget.key}
 							onchange={(event) =>
 								void setDetailPageWidgetLimit(
@@ -144,14 +144,14 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium text-fg-muted"
+						<span class="text-caption font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetDensity')}</span
 						>
 
 						<select
 							value={widget.density}
 							disabled={s.detailPageWidgetSaving}
-							class="w-40 rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+							class="w-40 rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 							data-detail-page-widget-density={widget.key}
 							onchange={(event) =>
 								void setDetailPageWidgetDensity(
@@ -167,7 +167,7 @@
 						</select>
 					</label>
 
-					<label class="mt-2 inline-flex items-center gap-2 text-xs text-fg-muted">
+					<label class="mt-2 inline-flex items-center gap-2 text-meta text-fg-muted">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -186,7 +186,7 @@
 						<span>{$t('forms.detailPageWidgetShowCount')}</span>
 					</label>
 
-					<label class="mt-2 inline-flex items-center gap-2 text-xs text-fg-muted">
+					<label class="mt-2 inline-flex items-center gap-2 text-meta text-fg-muted">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -205,7 +205,7 @@
 						<span>{$t('forms.detailPageWidgetHideEmpty')}</span>
 					</label>
 
-					<label class="mt-2 inline-flex items-center gap-2 text-xs text-fg-muted">
+					<label class="mt-2 inline-flex items-center gap-2 text-meta text-fg-muted">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -224,7 +224,7 @@
 						<span>{$t('forms.detailPageWidgetCollapsible')}</span>
 					</label>
 
-					<label class="mt-2 inline-flex items-center gap-2 text-xs text-fg-muted">
+					<label class="mt-2 inline-flex items-center gap-2 text-meta text-fg-muted">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -244,7 +244,7 @@
 					</label>
 
 					<label class="mt-2 block space-y-1">
-						<span class="text-[11px] font-medium text-fg-muted"
+						<span class="text-caption font-medium text-fg-muted"
 							>{$t('forms.detailPageWidgetEmptyText')}</span
 						>
 
@@ -253,7 +253,7 @@
 							disabled={s.detailPageWidgetSaving}
 							rows="2"
 							placeholder={$t('forms.detailPageWidgetEmptyTextPlaceholder')}
-							class="w-full resize-y rounded-control border border-input bg-field px-2 py-1.5 text-xs text-fg"
+							class="w-full resize-y rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
 							data-detail-page-widget-empty-text={widget.key}
 							onchange={(event) =>
 								void setDetailPageWidgetEmptyText(

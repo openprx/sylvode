@@ -289,7 +289,7 @@
 		onkeydown={onDrawerKeydown}
 	>
 		<div class="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-			<h3 id="designer-library-title" class="text-sm font-semibold text-fg">
+			<h3 id="designer-library-title" class="text-support font-semibold text-fg">
 				{$t('forms.fieldLibrary')}
 			</h3>
 			<button
@@ -304,14 +304,14 @@
 		<div class="space-y-4 overflow-y-auto p-3 xl:max-h-[calc(100vh-11rem)]">
 			{#each fieldGroups as group, idx (idx)}
 				<div>
-					<p class="px-1 text-xs font-medium text-fg-muted">
+					<p class="px-1 text-meta font-medium text-fg-muted">
 						{group.label}
 					</p>
 					<div class="mt-2 grid gap-1">
 						{#each group.types as type, idx (idx)}
 							<button
 								type="button"
-								class="flex min-h-10 items-center justify-between gap-2 rounded-row px-3 text-left text-sm text-fg hover:bg-surface"
+								class="flex min-h-10 items-center justify-between gap-2 rounded-row px-3 text-left text-label text-fg hover:bg-surface"
 								data-field-library-type={type}
 								onclick={() => {
 									onAppendField?.(type);
@@ -337,8 +337,8 @@
 			class="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
 		>
 			<div>
-				<h3 class="text-base font-semibold text-fg">{form.name}</h3>
-				<p class="mt-0.5 font-mono text-xs text-fg-muted">
+				<h3 class="text-body font-semibold text-fg">{form.name}</h3>
+				<p class="mt-0.5 font-mono text-meta text-fg-muted">
 					{form.key} · v{form.schema_version} · {$t('forms.fieldCount', {
 						values: { count: fieldDrafts.length }
 					})}
@@ -346,7 +346,7 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<span
-					class="text-xs {dirty ? 'text-warning' : 'text-fg-muted'}"
+					class="text-meta {dirty ? 'text-warning' : 'text-fg-muted'}"
 					role="status"
 					data-designer-save-state={saving ? 'saving' : dirty ? 'unsaved' : 'saved'}
 				>
@@ -369,7 +369,7 @@
 		</div>
 		{#if (schemaIssues['']?.length ?? 0) > 0}
 			<ul
-				class="space-y-1 border-b border-line bg-danger-soft px-4 py-2 text-xs text-danger"
+				class="space-y-1 border-b border-line bg-danger-soft px-4 py-2 text-meta text-danger"
 				role="alert"
 			>
 				{#each schemaIssues[''] ?? [] as issue, index (index)}
@@ -383,7 +383,7 @@
 		<div class="min-h-[520px] bg-surface p-4">
 			{#if fieldDrafts.length === 0}
 				<div class="rounded-card border border-dashed border-line bg-raised p-8 text-center">
-					<p class="text-sm text-fg-muted">{$t('forms.emptyCanvas')}</p>
+					<p class="text-support text-fg-muted">{$t('forms.emptyCanvas')}</p>
 				</div>
 			{:else}
 				<ul class="mx-auto grid max-w-3xl gap-2" aria-label={$t('forms.fieldList')}>
@@ -405,7 +405,7 @@
 								<GripVertical class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 								<span class="min-w-0">
 									<span
-										class="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-medium text-fg"
+										class="flex min-w-0 flex-wrap items-center gap-1.5 text-support font-medium text-fg"
 									>
 										<span class="truncate">
 											{field.label || field.key || $t('forms.unnamedField')}
@@ -413,7 +413,7 @@
 										</span>
 										{#if fieldHidden(field)}
 											<span
-												class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+												class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 												data-designer-field-permission-hidden={field.key}
 											>
 												{$t('forms.fieldHiddenBadge')}
@@ -421,14 +421,14 @@
 										{/if}
 										{#if fieldLocked(field)}
 											<span
-												class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-designer-field-permission-locked={field.key}
 											>
 												{$t('forms.fieldLockedBadge')}
 											</span>
 										{/if}
 									</span>
-									<span class="mt-0.5 block truncate font-mono text-xs text-fg-muted">
+									<span class="mt-0.5 block truncate font-mono text-meta text-fg-muted">
 										{field.key || 'field_key'} · {$t(`forms.fieldTypes.${field.type}`)}
 									</span>
 								</span>
@@ -478,11 +478,11 @@
 	>
 		<div class="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
 			<div class="min-w-0">
-				<p id="designer-inspector-title" class="text-sm font-semibold text-fg">
+				<p id="designer-inspector-title" class="text-support font-semibold text-fg">
 					{$t('forms.properties')}
 				</p>
 				{#if selectedField}
-					<p class="mt-0.5 truncate font-mono text-xs text-fg-muted">
+					<p class="mt-0.5 truncate font-mono text-meta text-fg-muted">
 						{selectedField.key || 'field_key'} · {$t(`forms.fieldTypes.${selectedField.type}`)}
 					</p>
 				{/if}
@@ -502,7 +502,7 @@
 					<div class="flex flex-wrap items-center gap-1.5">
 						{#if selectedFieldHidden}
 							<span
-								class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+								class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 								data-designer-property-permission-hidden={selectedField.key}
 							>
 								{$t('forms.fieldHiddenBadge')}
@@ -510,7 +510,7 @@
 						{/if}
 						{#if selectedFieldLocked}
 							<span
-								class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+								class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 								data-designer-property-permission-locked={selectedField.key}
 							>
 								{$t('forms.fieldLockedBadge')}
@@ -538,7 +538,7 @@
 					value={selectedField.type}
 					onchange={(next) => next !== null && updateSelected({ type: next as FormFieldType })}
 				/>
-				<label class="flex items-center gap-2 text-sm text-fg">
+				<label class="flex items-center gap-2 text-support text-fg">
 					<input
 						type="checkbox"
 						class="h-4 w-4 rounded-control border-input text-fg"
@@ -630,7 +630,7 @@
 				{/if}
 				{#if ['formula', 'amount', 'number', 'integer'].includes(selectedField.type)}
 					<div class="space-y-3 rounded-card border border-line p-3">
-						<p class="text-xs font-semibold text-fg-muted">
+						<p class="text-meta font-semibold text-fg-muted">
 							{$t('forms.formulaConfig')}
 						</p>
 						<Select
@@ -679,7 +679,7 @@
 				{/if}
 				{#if selectedField.type === 'relation' || selectedField.type === 'child_table'}
 					<div class="space-y-3 rounded-card border border-line p-3">
-						<p class="text-xs font-semibold text-fg-muted">
+						<p class="text-meta font-semibold text-fg-muted">
 							{$t('forms.relationConfig')}
 						</p>
 						<div class="grid grid-cols-2 gap-3">
@@ -722,7 +722,7 @@
 				{/if}
 				{#if selectedField.type === 'attachment' || selectedField.type === 'image'}
 					<div class="space-y-3 rounded-card border border-line p-3">
-						<p class="text-xs font-semibold text-fg-muted">
+						<p class="text-meta font-semibold text-fg-muted">
 							{$t('forms.attachmentConfig')}
 						</p>
 						<Textarea
@@ -742,7 +742,7 @@
 								updateSelected({ attachmentMaxSizeMb: event.currentTarget.value })}
 						/>
 						<div class="grid grid-cols-2 gap-2">
-							<label class="flex items-center gap-2 text-sm text-fg">
+							<label class="flex items-center gap-2 text-support text-fg">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded-control border-input text-fg"
@@ -757,7 +757,7 @@
 								/>
 								{$t('forms.multipleFiles')}
 							</label>
-							<label class="flex items-center gap-2 text-sm text-fg">
+							<label class="flex items-center gap-2 text-support text-fg">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded-control border-input text-fg"
@@ -845,7 +845,7 @@
 					data-field-inspector-section="input-behavior"
 				>
 					<summary
-						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold text-fg-muted marker:hidden"
+						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-meta font-semibold text-fg-muted marker:hidden"
 					>
 						<span>{$t('forms.inputBehavior')}</span>
 						<span class="font-normal normal-case text-fg-muted">
@@ -896,7 +896,7 @@
 							{/if}
 						</div>
 						<div class="grid grid-cols-2 gap-2">
-							<label class="flex items-center gap-2 text-sm text-fg">
+							<label class="flex items-center gap-2 text-support text-fg">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded-control border-input text-fg"
@@ -911,7 +911,7 @@
 								/>
 								{$t('forms.listVisible')}
 							</label>
-							<label class="flex items-center gap-2 text-sm text-fg">
+							<label class="flex items-center gap-2 text-support text-fg">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded-control border-input text-fg"
@@ -926,7 +926,7 @@
 								/>
 								{$t('forms.detailVisible')}
 							</label>
-							<label class="col-span-2 flex items-center gap-2 text-sm text-fg">
+							<label class="col-span-2 flex items-center gap-2 text-support text-fg">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded-control border-input text-fg"
@@ -972,7 +972,7 @@
 					open={selectedField.rules.length > 0 || otherIssues.length > 0}
 				>
 					<summary
-						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold text-fg-muted marker:hidden"
+						class="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-meta font-semibold text-fg-muted marker:hidden"
 					>
 						<span>{$t('forms.validationRules')}</span>
 						<span class="font-normal normal-case text-fg-muted">
@@ -998,7 +998,7 @@
 					data-field-safety-dependencies={selectedDependencyCount}
 					data-field-safety-blocking={selectedBlockingDependencyCount}
 					open={selectedSafetyWarning || usageLoading}
-					class="rounded-card border p-3 text-sm {selectedBlockingDependencyCount > 0
+					class="rounded-card border p-3 text-support {selectedBlockingDependencyCount > 0
 						? 'border-danger bg-danger-soft text-danger'
 						: selectedSafetyWarning
 							? 'border-line bg-warning-soft text-warning'
@@ -1015,16 +1015,16 @@
 							{/if}
 							<span>{$t('forms.fieldSafetyTitle')}</span>
 						</span>
-						<span class="text-xs">
+						<span class="text-meta">
 							{selectedSafetyWarning
 								? $t('forms.fieldInspectorReview')
 								: $t('forms.fieldInspectorClear')}
 						</span>
 					</summary>
 					{#if usageLoading}
-						<p class="mt-2 text-xs">{$t('forms.fieldSafetyLoading')}</p>
+						<p class="mt-2 text-meta">{$t('forms.fieldSafetyLoading')}</p>
 					{:else if selectedSafetyWarning}
-						<div class="mt-2 grid grid-cols-2 gap-2 text-xs">
+						<div class="mt-2 grid grid-cols-2 gap-2 text-meta">
 							<div>
 								<span class="block">{$t('forms.valueUsage')}</span>
 								<span class="font-mono font-semibold">{selectedValueCount}</span>
@@ -1043,7 +1043,7 @@
 							</div>
 						</div>
 						{#if selectedFieldDependencies.length > 0}
-							<ul class="mt-2 space-y-1 text-xs">
+							<ul class="mt-2 space-y-1 text-meta">
 								{#each selectedFieldDependencies.slice(0, 4) as dependency, idx (idx)}
 									<li class="break-words">
 										<span class="font-medium">{dependency.source_type}</span>
@@ -1056,7 +1056,7 @@
 							</ul>
 						{/if}
 					{:else}
-						<p class="mt-2 text-xs">{$t('forms.fieldSafetyClear')}</p>
+						<p class="mt-2 text-meta">{$t('forms.fieldSafetyClear')}</p>
 					{/if}
 				</details>
 				<div class="grid gap-2 pt-2">
@@ -1077,7 +1077,7 @@
 				</div>
 			</div>
 		{:else}
-			<div class="p-4 text-sm text-fg-muted">
+			<div class="p-4 text-support text-fg-muted">
 				{$t('forms.noFieldSelected')}
 			</div>
 		{/if}

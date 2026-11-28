@@ -36,11 +36,11 @@
 >
 	<div class="mb-3 flex items-start justify-between gap-3">
 		<div>
-			<h3 class="text-base font-semibold text-fg">
+			<h3 class="text-body font-semibold text-fg">
 				{$t('forms.detailLayoutSections')}
 			</h3>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.detailLayoutSectionsDescription')}
 			</p>
 		</div>
@@ -58,13 +58,13 @@
 					class="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 md:grid-cols-[minmax(0,1fr)_120px_132px_auto]"
 				>
 					<label class="min-w-0 space-y-1">
-						<span class="text-xs font-medium text-fg-muted"
+						<span class="text-meta font-medium text-fg-muted"
 							>{$t('forms.detailLayoutSectionTitle')}</span
 						>
 
 						<input
 							value={section.title}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							data-detail-layout-section-title={section.key}
 							oninput={(event) =>
 								updateDetailLayoutSectionTitle(
@@ -75,14 +75,14 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted"
+						<span class="text-meta font-medium text-fg-muted"
 							>{$t('forms.detailLayoutSectionColumns')}</span
 						>
 
 						<select
 							value={String(section.columns)}
 							disabled={s.detailLayoutSectionSaving}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							data-detail-layout-section-columns={section.key}
 							onchange={(event) =>
 								updateDetailLayoutSectionColumns(
@@ -99,14 +99,14 @@
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted"
+						<span class="text-meta font-medium text-fg-muted"
 							>{$t('forms.detailLayoutSectionDensity')}</span
 						>
 
 						<select
 							value={section.density}
 							disabled={s.detailLayoutSectionSaving}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							data-detail-layout-section-density={section.key}
 							onchange={(event) =>
 								updateDetailLayoutSectionDensity(
@@ -162,7 +162,7 @@
 				</div>
 
 				<label class="mb-3 block space-y-1">
-					<span class="text-xs font-medium text-fg-muted"
+					<span class="text-meta font-medium text-fg-muted"
 						>{$t('forms.detailLayoutSectionDescription')}</span
 					>
 
@@ -171,7 +171,7 @@
 						rows="2"
 						disabled={s.detailLayoutSectionSaving}
 						placeholder={$t('forms.detailLayoutSectionDescriptionPlaceholder')}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 						data-detail-layout-section-description={section.key}
 						oninput={(event) =>
 							updateDetailLayoutSectionDescription(
@@ -180,7 +180,7 @@
 							)}></textarea>
 				</label>
 
-				<label class="mb-3 flex items-center gap-2 text-sm text-fg">
+				<label class="mb-3 flex items-center gap-2 text-support text-fg">
 					<input
 						type="checkbox"
 						class="h-4 w-4 rounded border-input accent-primary"
@@ -200,7 +200,7 @@
 				</label>
 
 				<div class="mb-3 grid gap-2 sm:grid-cols-2">
-					<label class="flex items-center gap-2 text-sm text-fg">
+					<label class="flex items-center gap-2 text-support text-fg">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -219,7 +219,7 @@
 						<span>{$t('forms.detailLayoutSectionCollapsible')}</span>
 					</label>
 
-					<label class="flex items-center gap-2 text-sm text-fg">
+					<label class="flex items-center gap-2 text-support text-fg">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -245,7 +245,7 @@
 						{@const fieldIndex = section.fields.indexOf(field.key)}
 
 						<div
-							class="grid min-h-9 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-control px-2 py-1 text-sm hover:bg-surface"
+							class="grid min-h-9 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-control px-2 py-1 text-support hover:bg-surface"
 							data-detail-layout-section-field={`${section.key}:${field.key}`}
 							data-detail-layout-section-field-assigned={assignedSectionKey || 'unassigned'}
 						>
@@ -269,7 +269,9 @@
 								<span class="block truncate text-fg">{fieldLabel(field)}</span>
 
 								{#if assignedSectionKey && assignedSectionKey !== section.key}
-									<span class="text-xs text-fg-muted">{$t('forms.detailLayoutFieldAssigned')}</span>
+									<span class="text-meta text-fg-muted"
+										>{$t('forms.detailLayoutFieldAssigned')}</span
+									>
 								{/if}
 							</div>
 

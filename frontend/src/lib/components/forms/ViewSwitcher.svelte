@@ -134,13 +134,13 @@
 	}
 
 	const optionClass =
-		'flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-row px-2 py-1.5 text-start text-sm text-fg';
+		'flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-row px-2 py-1.5 text-start text-support text-fg';
 </script>
 
 <button
 	type="button"
 	bind:this={button}
-	class="inline-flex h-8 max-w-[18rem] items-center gap-1.5 rounded-control px-2 text-sm font-semibold text-fg hover:bg-surface"
+	class="inline-flex h-8 max-w-[18rem] items-center gap-1.5 rounded-control px-2 text-label font-semibold text-fg hover:bg-surface"
 	aria-haspopup="listbox"
 	aria-expanded={open}
 	aria-label={`${$t('forms.views.switcherLabel')}: ${currentName}`}
@@ -169,7 +169,7 @@
 	{#if filterable}
 		<input
 			type="search"
-			class="mb-2 h-8 w-full rounded-control border border-input bg-field px-2 text-sm"
+			class="mb-2 h-8 w-full rounded-control border border-input bg-field px-2 text-label"
 			placeholder={$t('forms.views.filterViews')}
 			aria-label={$t('forms.views.filterViews')}
 			aria-controls="view-switcher-listbox"
@@ -191,7 +191,7 @@
 	>
 		{#each groups as group (group.key)}
 			{#if group.label}
-				<div class="px-2 pt-2 pb-1 text-[11px] font-semibold text-fg-muted" role="presentation">
+				<div class="px-2 pt-2 pb-1 text-caption font-semibold text-fg-muted" role="presentation">
 					{group.label}
 				</div>
 			{/if}
@@ -219,7 +219,7 @@
 						<span class="sr-only">{$t('forms.views.privateBadge')}</span>
 					{/if}
 					{#if option.id === defaultId}
-						<span class="rounded-control bg-surface px-1 text-[10px] font-medium text-fg-muted"
+						<span class="rounded-control bg-surface px-1 text-caption font-medium text-fg-muted"
 							>{$t('forms.views.defaultBadge')}</span
 						>
 					{/if}

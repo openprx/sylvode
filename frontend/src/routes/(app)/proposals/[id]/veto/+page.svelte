@@ -223,10 +223,10 @@
 						></path>
 					</svg>
 				</div>
-				<p class="mt-4 text-base font-medium text-fg">
+				<p class="mt-4 text-body font-medium text-fg">
 					{$t('vetoDetail.empty')}
 				</p>
-				<p class="mt-1 text-sm text-fg-muted">{$t('vetoDetail.emptyHint')}</p>
+				<p class="mt-1 text-support text-fg-muted">{$t('vetoDetail.emptyHint')}</p>
 				<div class="mt-5">
 					<Button
 						variant="secondary"
@@ -247,17 +247,17 @@
 		<div class="rounded-card border border-line bg-raised p-4">
 			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<h1 class="text-xl font-semibold text-fg">
+					<h1 class="text-page font-semibold text-fg">
 						{$t('vetoDetail.title')}
 					</h1>
-					<p class="text-sm text-fg-muted">{proposal.title}</p>
+					<p class="text-support text-fg-muted">{proposal.title}</p>
 				</div>
-				<span class={`rounded px-2 py-1 text-xs font-medium ${statusTone(vetoEvent.status)}`}
+				<span class={`rounded px-2 py-1 text-meta font-medium ${statusTone(vetoEvent.status)}`}
 					>{statusLabel(vetoEvent.status)}</span
 				>
 			</div>
 
-			<div class="grid grid-cols-1 gap-3 text-sm text-fg md:grid-cols-2">
+			<div class="grid grid-cols-1 gap-3 text-support text-fg md:grid-cols-2">
 				<div>
 					<p>
 						<span class="text-fg-muted">{$t('vetoDetail.vetoer')}:</span>
@@ -285,29 +285,29 @@
 				</div>
 			</div>
 
-			<div class="mt-3 rounded border border-line bg-surface p-3 text-sm text-fg">
+			<div class="mt-3 rounded border border-line bg-surface p-3 text-support text-fg">
 				<div class="font-medium text-fg">{$t('vetoDetail.reason')}</div>
 				<p class="mt-1 whitespace-pre-wrap">{vetoEvent.reason}</p>
 			</div>
 		</div>
 
 		<div class="rounded-card border border-line bg-raised p-4">
-			<h2 class="text-sm font-semibold text-fg">
+			<h2 class="text-support font-semibold text-fg">
 				{$t('vetoDetail.escalationTitle')}
 			</h2>
 			{#if hasEscalation}
 				<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-					<div class="rounded border bg-success-soft p-3 text-sm text-success">
-						<div class="text-xs">{$t('vetoDetail.overturnVotes')}</div>
-						<div class="mt-1 text-xl font-semibold">{vetoEvent.escalation_votes.overturned}</div>
+					<div class="rounded border bg-success-soft p-3 text-support text-success">
+						<div class="text-meta">{$t('vetoDetail.overturnVotes')}</div>
+						<div class="mt-1 text-title font-semibold">{vetoEvent.escalation_votes.overturned}</div>
 					</div>
-					<div class="rounded border bg-danger-soft p-3 text-sm text-danger">
-						<div class="text-xs">{$t('vetoDetail.upholdVotes')}</div>
-						<div class="mt-1 text-xl font-semibold">{vetoEvent.escalation_votes.upheld}</div>
+					<div class="rounded border bg-danger-soft p-3 text-support text-danger">
+						<div class="text-meta">{$t('vetoDetail.upholdVotes')}</div>
+						<div class="mt-1 text-title font-semibold">{vetoEvent.escalation_votes.upheld}</div>
 					</div>
-					<div class="rounded border border-line bg-surface p-3 text-sm text-fg">
-						<div class="text-xs">{$t('vetoDetail.voteProgress')}</div>
-						<div class="mt-1 text-xl font-semibold">
+					<div class="rounded border border-line bg-surface p-3 text-support text-fg">
+						<div class="text-meta">{$t('vetoDetail.voteProgress')}</div>
+						<div class="mt-1 text-title font-semibold">
 							{Object.keys(vetoEvent.escalation_votes.ballots).length}/{totalVetoers || '-'}
 						</div>
 					</div>
@@ -326,7 +326,7 @@
 					</div>
 				{/if}
 			{:else if canEscalate}
-				<div class="mt-3 rounded border bg-warning-soft p-3 text-sm text-warning">
+				<div class="mt-3 rounded border bg-warning-soft p-3 text-support text-warning">
 					<p>{$t('vetoDetail.canEscalateHint')}</p>
 					<div class="mt-2">
 						<Button variant="primary" onclick={startEscalation} loading={actionLoading}
@@ -335,12 +335,12 @@
 					</div>
 				</div>
 			{:else}
-				<div class="mt-3 text-sm text-fg-muted">{$t('vetoDetail.noEscalationAction')}</div>
+				<div class="mt-3 text-support text-fg-muted">{$t('vetoDetail.noEscalationAction')}</div>
 			{/if}
 		</div>
 
 		<div class="rounded-card border border-line bg-raised p-4">
-			<h2 class="text-sm font-semibold text-fg">
+			<h2 class="text-support font-semibold text-fg">
 				{$t('vetoDetail.authorActions')}
 			</h2>
 			<div class="mt-3 flex flex-wrap gap-2">

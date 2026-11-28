@@ -95,27 +95,27 @@
 </script>
 
 <section class="space-y-2 border-t border-line pt-4" data-testid="flow-public-links">
-	<h3 class="text-xs font-semibold uppercase text-fg-muted">
+	<h3 class="text-meta font-semibold uppercase text-fg-muted">
 		{$t('flow.share.public.title')}
 	</h3>
-	<p class="text-xs text-fg-muted">{$t('flow.share.public.help')}</p>
+	<p class="text-meta text-fg-muted">{$t('flow.share.public.help')}</p>
 	{#if loading}
-		<p class="text-sm text-fg-muted">{$t('flow.share.public.loading')}</p>
+		<p class="text-support text-fg-muted">{$t('flow.share.public.loading')}</p>
 	{:else if active.length === 0}
-		<p class="text-sm text-fg-muted">{$t('flow.share.public.empty')}</p>
+		<p class="text-support text-fg-muted">{$t('flow.share.public.empty')}</p>
 	{:else}
 		<ul class="space-y-2">
 			{#each active as link (link.id)}
-				<li class="flex items-center justify-between gap-2 text-sm">
-					<span class="font-mono text-xs text-fg-muted">{link.token_prefix}…</span>
-					<button type="button" class="text-xs text-danger" onclick={() => revoke(link.id)}>
+				<li class="flex items-center justify-between gap-2 text-support">
+					<span class="font-mono text-meta text-fg-muted">{link.token_prefix}…</span>
+					<button type="button" class="text-meta text-danger" onclick={() => revoke(link.id)}>
 						{$t('flow.share.public.revoke')}
 					</button>
 				</li>
 			{/each}
 		</ul>
 	{/if}
-	<label class="block text-xs text-fg-muted">
+	<label class="block text-meta text-fg-muted">
 		{$t('flow.share.public.expiry')}
 		<input
 			type="datetime-local"
@@ -125,20 +125,20 @@
 	</label>
 	<button
 		type="button"
-		class="min-h-11 w-full rounded-control bg-primary rf-filled px-3 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+		class="min-h-11 w-full rounded-control bg-primary rf-filled px-3 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 		disabled={busy}
 		onclick={create}
 	>
 		{busy ? $t('flow.share.public.creating') : $t('flow.share.public.create')}
 	</button>
 	{#if freshToken}
-		<p class="text-xs text-fg-muted">{$t('flow.share.public.tokenOnce')}</p>
+		<p class="text-meta text-fg-muted">{$t('flow.share.public.tokenOnce')}</p>
 		<input
 			readonly
-			class="w-full font-mono text-xs"
+			class="w-full font-mono text-meta"
 			value={`${typeof location === 'undefined' ? '' : location.origin}/s/${freshToken}`}
 		/>
-		<button type="button" class="text-xs text-fg underline" onclick={copyToken}>
+		<button type="button" class="text-meta text-fg underline" onclick={copyToken}>
 			{copied ? $t('flow.share.public.copied') : $t('flow.share.public.copy')}
 		</button>
 	{/if}

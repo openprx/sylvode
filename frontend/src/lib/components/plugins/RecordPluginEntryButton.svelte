@@ -19,12 +19,12 @@
 
 <button
 	type="button"
-	class="rounded-control border border-input px-3 py-1.5 text-sm hover:bg-surface"
+	class="rounded-control border border-input px-3 py-1.5 text-label hover:bg-surface"
 	data-plugin-contribution={entry.id}
 	aria-expanded={expanded}
 	aria-controls={expanded ? panelId : undefined}
 	onclick={(event) => onToggle(entry, event.currentTarget)}
 >
 	{entry.label}
-	{#if showVersion}<span class="text-xs text-fg-muted">v{version}</span>{/if}
+	{#if showVersion}<span class="text-meta text-fg-muted">v{version}</span>{/if}
 </button>

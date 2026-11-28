@@ -99,7 +99,7 @@
 <Modal {open} title={$t('flow.nav.createCollection.title')} {onclose}>
 	<form
 		id="flow-create-collection-form"
-		class="space-y-4 text-sm text-fg"
+		class="space-y-4 text-support text-fg"
 		data-testid="flow-create-collection"
 		onsubmit={submit}
 		oninput={() => (errorKey = null)}
@@ -117,11 +117,11 @@
 
 		<fieldset>
 			<legend class="mb-1 font-medium">{$t('flow.nav.createCollection.fieldsLabel')}</legend>
-			<p class="mb-2 text-xs text-fg-muted">
+			<p class="mb-2 text-meta text-fg-muted">
 				{$t('flow.nav.createCollection.fieldsHint')}
 			</p>
 			{#if fieldLabels.length === 0}
-				<p class="mb-2 text-xs text-fg-muted">
+				<p class="mb-2 text-meta text-fg-muted">
 					{$t('flow.nav.createCollection.noFields')}
 				</p>
 			{/if}
@@ -138,7 +138,7 @@
 							class="min-h-11 flex-1 rounded-control border border-input bg-field px-3 text-fg"
 							data-testid="flow-create-collection-field"
 						/>
-						<span class="text-xs text-fg-muted"
+						<span class="text-meta text-fg-muted"
 							>{$t('flow.nav.createCollection.fieldTypeText')}</span
 						>
 						<button
@@ -196,7 +196,7 @@
 	{#snippet footer()}
 		<button
 			type="button"
-			class="min-h-11 rounded-control px-4 text-sm font-medium text-fg hover:bg-surface"
+			class="min-h-11 rounded-control px-4 text-label font-medium text-fg hover:bg-surface"
 			onclick={onclose}
 		>
 			{$t('common.cancel')}
@@ -204,7 +204,7 @@
 		<button
 			type="submit"
 			form="flow-create-collection-form"
-			class="min-h-11 rounded-control bg-primary rf-filled px-4 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+			class="min-h-11 rounded-control bg-primary rf-filled px-4 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 			disabled={submitting || (errorKey !== null && !errorRetryable)}
 			data-testid="flow-create-collection-submit"
 		>

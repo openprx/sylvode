@@ -98,8 +98,8 @@
 <div class="mx-auto max-w-5xl space-y-6 px-1">
 	<header class="flex flex-wrap items-start justify-between gap-3">
 		<div>
-			<h1 class="text-2xl font-semibold">{$t('plugins.library.title')}</h1>
-			<p class="mt-2 text-sm text-fg-muted">{$t('plugins.library.summary')}</p>
+			<h1 class="text-page font-semibold">{$t('plugins.library.title')}</h1>
+			<p class="mt-2 text-support text-fg-muted">{$t('plugins.library.summary')}</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
 			<Button
@@ -131,7 +131,7 @@
 			aria-label={$t('plugins.library.import')}
 			class="space-y-3 rounded-card border border-line bg-raised p-4"
 		>
-			<label class="grid gap-2 text-sm">
+			<label class="grid gap-2 text-support">
 				{$t('plugins.packageFile')}
 				<input
 					type="file"
@@ -141,7 +141,7 @@
 				/>
 			</label>
 			{#if upload}
-				<div class="space-y-2 border-l-2 border-line-strong pl-3 text-sm">
+				<div class="space-y-2 border-l-2 border-line-strong pl-3 text-support">
 					<p class="font-medium">{upload.manifest.name} · v{upload.manifest.version}</p>
 					<p>{upload.manifest.key} · {upload.manifest.publisher}</p>
 					<p>
@@ -158,10 +158,10 @@
 					>
 				</div>
 			{/if}
-			{#if importError}<p role="alert" class="text-sm text-danger">
+			{#if importError}<p role="alert" class="text-support text-danger">
 					{$t(importError)}
 				</p>{/if}
-			{#if importNotice}<p role="status" class="text-sm">{$t(importNotice)}</p>{/if}
+			{#if importNotice}<p role="status" class="text-support">{$t(importNotice)}</p>{/if}
 		</section>
 	{/if}
 
@@ -170,7 +170,7 @@
 			<h2 id="personal-drafts" class="font-semibold">{$t('plugins.library.drafts')}</h2>
 			<ul class="divide-y divide-line rounded-card border border-line bg-raised px-4">
 				{#each drafts as entry (`${entry.templateId}:${entry.id}`)}
-					<li class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+					<li class="flex flex-wrap items-center justify-between gap-2 py-3 text-support">
 						<span class="break-all"
 							>{entry.draft.name || $t('plugins.library.untitled')} · v{entry.draft.version}</span
 						>
@@ -192,12 +192,12 @@
 	<section class="space-y-3" aria-labelledby="saved-personal-versions">
 		<h2 id="saved-personal-versions" class="font-semibold">{$t('plugins.library.versions')}</h2>
 		{#if error}
-			<p role="alert" class="text-sm text-danger">{$t(error)}</p>
+			<p role="alert" class="text-support text-danger">{$t(error)}</p>
 			<Button variant="secondary" onclick={refresh}>{$t('plugins.library.retry')}</Button>
 		{:else if loading}
-			<p role="status" class="text-sm">{$t('common.loading')}</p>
+			<p role="status" class="text-support">{$t('common.loading')}</p>
 		{:else if !packages.length}
-			<p class="text-sm text-fg-muted">{$t('plugins.library.empty')}</p>
+			<p class="text-support text-fg-muted">{$t('plugins.library.empty')}</p>
 		{/if}
 		{#each packages as item (item.id)}
 			<PersonalPluginVersion {item} {projects} onChanged={refresh} />

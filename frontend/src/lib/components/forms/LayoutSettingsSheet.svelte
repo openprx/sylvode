@@ -54,7 +54,7 @@
 				id="layout-settings-title"
 				tabindex="-1"
 				bind:this={heading}
-				class="min-w-0 truncate text-base font-semibold text-fg"
+				class="min-w-0 truncate text-body font-semibold text-fg"
 			>
 				{$t('forms.views.layoutSettingsTitle', { values: { name: viewName } })}
 			</h2>
@@ -71,10 +71,10 @@
 		<footer
 			class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3"
 		>
-			<p class="text-xs text-fg-muted">{$t('forms.views.layoutHint')}</p>
+			<p class="text-meta text-fg-muted">{$t('forms.views.layoutHint')}</p>
 			<button
 				type="button"
-				class="h-8 rounded-control rf-filled bg-primary px-3 text-sm font-medium text-on-primary"
+				class="h-8 rounded-control rf-filled bg-primary px-3 text-label font-medium text-on-primary"
 				data-layout-settings-done
 				onclick={onclose}>{$t('forms.views.done')}</button
 			>

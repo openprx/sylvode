@@ -70,12 +70,12 @@
 	>
 		<h2 id="plugin-library-requests" class="font-semibold">{$t('plugins.library.requests')}</h2>
 		{#if failed}
-			<p role="alert" class="text-sm text-danger">
+			<p role="alert" class="text-support text-danger">
 				{$t('plugins.library.requestsFailed')}
 			</p>
 			<Button variant="secondary" onclick={load}>{$t('plugins.library.retry')}</Button>
 		{:else if !requests.length}
-			<p class="text-sm text-fg-muted">{$t('plugins.library.noRequests')}</p>
+			<p class="text-support text-fg-muted">{$t('plugins.library.noRequests')}</p>
 		{/if}
 		{#if requests.length}
 			<ul class="divide-y divide-line">
@@ -85,7 +85,7 @@
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<div>
 								<h3 class="font-medium">{item.manifest.name} · v{item.manifest.version}</h3>
-								<p class="text-sm">{item.manifest.key} · {item.manifest.publisher}</p>
+								<p class="text-support">{item.manifest.key} · {item.manifest.publisher}</p>
 							</div>
 							<Button
 								variant="secondary"
@@ -100,9 +100,9 @@
 							</Button>
 						</div>
 						{#if selected?.source_id === item.source_id}
-							<div class="space-y-3 border-l-2 border-line-strong pl-3 text-sm">
+							<div class="space-y-3 border-l-2 border-line-strong pl-3 text-support">
 								<p>{$t('plugins.library.submittedBy', { values: { owner: item.owner_id } })}</p>
-								<p class="break-all font-mono text-xs">SHA-256 {item.package_sha256}</p>
+								<p class="break-all font-mono text-meta">SHA-256 {item.package_sha256}</p>
 								<p>{$t(`plugins.layoutV3.profile.${manifest.profile}`)}</p>
 								<h4 class="font-medium">{$t('plugins.contributedLocations')}</h4>
 								<ul class="list-disc pl-5">
@@ -158,7 +158,7 @@
 				{/each}
 			</ul>
 		{/if}
-		{#if error}<p role="alert" class="text-sm text-danger">{$t(error)}</p>{/if}
-		{#if notice}<p role="status" class="text-sm">{$t(notice)}</p>{/if}
+		{#if error}<p role="alert" class="text-support text-danger">{$t(error)}</p>{/if}
+		{#if notice}<p role="status" class="text-support">{$t(notice)}</p>{/if}
 	</section>
 {/if}

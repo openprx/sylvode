@@ -152,7 +152,7 @@
 	{/if}
 
 	{#if s.loading}
-		<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+		<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 			{$t('forms.loadingForms')}
 		</div>
 	{:else}

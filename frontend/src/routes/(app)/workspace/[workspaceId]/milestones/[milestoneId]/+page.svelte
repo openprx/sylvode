@@ -116,7 +116,7 @@
 
 <div class="mx-auto max-w-5xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-		<div class="mb-4 text-sm text-fg-muted">
+		<div class="mb-4 text-support text-fg-muted">
 			<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
 			<span class="mx-1 text-fg-muted">/</span>
 			<a
@@ -129,7 +129,7 @@
 		</div>
 
 		{#if loading}
-			<p class="text-sm text-fg-muted" role="status">{$t('milestones.loading')}</p>
+			<p class="text-support text-fg-muted" role="status">{$t('milestones.loading')}</p>
 		{:else if failure}
 			<StateBlock
 				kind={failure.missing ? 'notFound' : 'loadFailed'}
@@ -150,10 +150,10 @@
 		{:else if milestone}
 			<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div class="min-w-0">
-					<h1 class="text-2xl font-semibold text-fg">{milestone.name}</h1>
-					<p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+					<h1 class="text-page font-semibold text-fg">{milestone.name}</h1>
+					<p class="mt-1 flex flex-wrap items-center gap-2 text-support text-fg-muted">
 						<span
-							class="inline-flex rounded px-2 py-0.5 text-xs font-medium {milestone.status ===
+							class="inline-flex rounded px-2 py-0.5 text-meta font-medium {milestone.status ===
 							'open'
 								? 'bg-success-soft text-success'
 								: 'bg-surface text-fg'}"
@@ -169,7 +169,7 @@
 								)}</span
 							>
 							{#if isOverdue(milestone)}
-								<span class="rounded bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger"
+								<span class="rounded bg-danger-soft px-2 py-0.5 text-meta font-medium text-danger"
 									>{$t('milestones.overdue')}</span
 								>
 							{/if}
@@ -178,7 +178,7 @@
 						{/if}
 					</p>
 					{#if milestone.description}
-						<p class="mt-3 whitespace-pre-wrap text-sm text-fg">{milestone.description}</p>
+						<p class="mt-3 whitespace-pre-wrap text-support text-fg">{milestone.description}</p>
 					{/if}
 				</div>
 				{#if canManage}
@@ -187,7 +187,7 @@
 							type="button"
 							onclick={() => (dialogOpen = true)}
 							disabled={busy}
-							class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface disabled:text-fg-muted"
+							class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface disabled:text-fg-muted"
 						>
 							{$t('milestones.editAction')}
 						</button>
@@ -195,7 +195,7 @@
 							type="button"
 							onclick={() => setStatus(milestone?.status === 'open' ? 'closed' : 'open')}
 							disabled={busy}
-							class="rounded-control border border-fg px-3 py-1.5 text-sm text-fg hover:bg-surface disabled:text-fg-muted"
+							class="rounded-control border border-fg px-3 py-1.5 text-label text-fg hover:bg-surface disabled:text-fg-muted"
 						>
 							{$t(milestone.status === 'open' ? 'milestones.close' : 'milestones.reopen')}
 						</button>
@@ -203,7 +203,7 @@
 							type="button"
 							onclick={remove}
 							disabled={busy}
-							class="rounded-control border px-3 py-1.5 text-sm text-danger hover:bg-danger-soft disabled:text-fg-muted"
+							class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:text-fg-muted"
 						>
 							{$t('milestones.deleteAction')}
 						</button>
@@ -219,7 +219,7 @@
 							values: { done: progress.done, total: progress.total }
 						})}
 					/>
-					<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+					<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-meta text-fg-muted">
 						{#each milestone.progress.by_project as entry (entry.project_id)}
 							<li>
 								{$t('milestones.projectCount', {
@@ -229,11 +229,11 @@
 						{/each}
 					</ul>
 				{:else}
-					<p class="text-sm text-fg-muted">{$t('milestones.noItems')}</p>
+					<p class="text-support text-fg-muted">{$t('milestones.noItems')}</p>
 				{/if}
 			</div>
 			{#if role && !canManage}
-				<p class="mt-3 text-sm text-fg-muted" data-testid="milestone-read-only">
+				<p class="mt-3 text-support text-fg-muted" data-testid="milestone-read-only">
 					{$t('milestones.readOnly')}
 				</p>
 			{/if}
@@ -242,11 +242,11 @@
 
 	{#if milestone}
 		<section class="space-y-3" aria-labelledby="milestone-items-heading">
-			<h2 id="milestone-items-heading" class="text-lg font-semibold text-fg">
+			<h2 id="milestone-items-heading" class="text-subhead font-semibold text-fg">
 				{$t('milestones.items')}
 			</h2>
 			{#if milestone.items_by_project.length === 0}
-				<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+				<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 					{$t('milestones.itemsNone')}
 				</div>
 			{:else}
@@ -255,7 +255,7 @@
 						class="rounded-card border border-line bg-raised p-4 sm:p-5"
 						data-project-group={group.project_id}
 					>
-						<h3 class="mb-2 text-sm font-semibold text-fg">
+						<h3 class="mb-2 text-support font-semibold text-fg">
 							{$t('milestones.projectItems', {
 								values: { key: group.project_key, count: group.items.length }
 							})}
@@ -268,14 +268,16 @@
 											'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
 											{ workspaceId, projectId: group.project_id, issueId: item.id }
 										)}
-										class="flex items-baseline justify-between gap-3 rounded border border-line bg-surface px-3 py-2 text-sm hover:border-line-strong"
+										class="flex items-baseline justify-between gap-3 rounded border border-line bg-surface px-3 py-2 text-label hover:border-line-strong"
 									>
 										<span class="min-w-0">
 											<span class="font-medium text-fg">{item.title}</span>
-											<span class="ml-2 font-mono text-xs text-fg-muted">{item.identifier}</span>
+											<span class="ml-2 font-mono text-meta text-fg-muted">{item.identifier}</span>
 										</span>
 										{#if item.done}
-											<span class="shrink-0 text-xs text-success">{$t('milestones.itemDone')}</span>
+											<span class="shrink-0 text-meta text-success"
+												>{$t('milestones.itemDone')}</span
+											>
 										{/if}
 									</a>
 								</li>
@@ -284,7 +286,7 @@
 					</div>
 				{/each}
 				{#if milestone.truncated}
-					<p class="text-sm text-fg-muted" data-testid="milestone-truncated">
+					<p class="text-support text-fg-muted" data-testid="milestone-truncated">
 						{$t('milestones.truncated')}
 					</p>
 				{/if}

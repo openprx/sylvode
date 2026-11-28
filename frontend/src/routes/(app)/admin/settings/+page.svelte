@@ -41,21 +41,21 @@
 	/>
 
 	<Card>
-		<h2 class="text-lg font-semibold text-fg">
+		<h2 class="text-subhead font-semibold text-fg">
 			{$t('admin.basicSettings')}
 		</h2>
 		<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
 			<Input label={$t('admin.siteName')} bind:value={basicSettings.siteName} disabled />
 			<Input label={$t('admin.siteUrl')} bind:value={basicSettings.siteUrl} disabled />
 			<div class="md:col-span-2">
-				<label class="mb-1 block text-sm font-medium text-fg" for="allowWorkspaceCreate"
+				<label class="mb-1 block text-support font-medium text-fg" for="allowWorkspaceCreate"
 					>{$t('admin.workspaceCreatePermission')}</label
 				>
 				<select
 					id="allowWorkspaceCreate"
 					bind:value={basicSettings.allowWorkspaceCreate}
 					disabled
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="admin_only">{$t('admin.adminOnly')}</option>
 					<option value="all_users">{$t('admin.allUsers')}</option>
@@ -65,7 +65,7 @@
 	</Card>
 
 	<Card>
-		<h2 class="text-lg font-semibold text-fg">
+		<h2 class="text-subhead font-semibold text-fg">
 			{$t('admin.securitySettings')}
 		</h2>
 		<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -82,7 +82,7 @@
 				disabled
 			/>
 			<label
-				class="flex items-center gap-2 rounded-control border border-line px-3 py-2 text-sm text-fg"
+				class="flex items-center gap-2 rounded-control border border-line px-3 py-2 text-support text-fg"
 			>
 				<input type="checkbox" bind:checked={securitySettings.requireStrongPassword} disabled />
 				{$t('admin.strongPasswordPolicy')}
@@ -94,7 +94,7 @@
 
 	<ConnectedAppsAdmin />
 
-	<div class="rounded-card border border-line bg-raised px-4 py-3 text-sm text-fg-muted">
+	<div class="rounded-card border border-line bg-raised px-4 py-3 text-support text-fg-muted">
 		{$t('admin.settingsReadOnly')}
 	</div>
 </div>

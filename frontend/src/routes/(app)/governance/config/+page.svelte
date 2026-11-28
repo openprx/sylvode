@@ -115,18 +115,18 @@
 
 	<div class="rounded-card border border-line bg-raised p-5">
 		{#if loading}
-			<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 		{:else}
 			<div class="space-y-4">
 				<div>
-					<label for="governance-config-project" class="mb-1 block text-sm text-fg-muted"
+					<label for="governance-config-project" class="mb-1 block text-support text-fg-muted"
 						>{$t('impactReview.project')}</label
 					>
 					<select
 						id="governance-config-project"
 						bind:value={selectedProjectId}
 						onchange={onProjectChange}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					>
 						{#each groupedProjects as group, index (index)}
 							<optgroup label={group.workspaceName}>
@@ -139,7 +139,7 @@
 				</div>
 
 				<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-					<label class="flex items-center gap-2 text-sm text-fg">
+					<label class="flex items-center gap-2 text-support text-fg">
 						<input
 							id="governance-config-review-required"
 							type="checkbox"
@@ -148,7 +148,9 @@
 						{$t('governanceConfig.reviewRequired')}
 					</label>
 					<div>
-						<label for="governance-config-auto-review-days" class="mb-1 block text-sm text-fg-muted"
+						<label
+							for="governance-config-auto-review-days"
+							class="mb-1 block text-support text-fg-muted"
 							>{$t('governanceConfig.autoReviewDays')}</label
 						>
 						<input
@@ -156,13 +158,13 @@
 							bind:value={autoReviewDays}
 							type="number"
 							min="0"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						/>
 					</div>
 					<div>
 						<label
 							for="governance-config-review-reminder-days"
-							class="mb-1 block text-sm text-fg-muted"
+							class="mb-1 block text-support text-fg-muted"
 							>{$t('governanceConfig.reviewReminderDays')}</label
 						>
 						<input
@@ -170,46 +172,46 @@
 							bind:value={reviewReminderDays}
 							type="number"
 							min="0"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						/>
 					</div>
 					<div>
 						<label
 							for="governance-config-audit-report-cron"
-							class="mb-1 block text-sm text-fg-muted"
+							class="mb-1 block text-support text-fg-muted"
 							>{$t('governanceConfig.auditReportCron')}</label
 						>
 						<input
 							id="governance-config-audit-report-cron"
 							bind:value={auditReportCron}
 							type="text"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						/>
 					</div>
 					<div class="md:col-span-2">
 						<label
 							for="governance-config-trust-update-mode"
-							class="mb-1 block text-sm text-fg-muted"
+							class="mb-1 block text-support text-fg-muted"
 							>{$t('governanceConfig.trustUpdateMode')}</label
 						>
 						<input
 							id="governance-config-trust-update-mode"
 							bind:value={trustUpdateMode}
 							type="text"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						/>
 					</div>
 				</div>
 
 				<div>
-					<label for="governance-config-json" class="mb-1 block text-sm text-fg-muted"
+					<label for="governance-config-json" class="mb-1 block text-support text-fg-muted"
 						>{$t('governanceConfig.configJson')}</label
 					>
 					<textarea
 						id="governance-config-json"
 						bind:value={configText}
 						rows="10"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
 					></textarea>
 				</div>
 
@@ -217,7 +219,7 @@
 					<button
 						type="button"
 						onclick={saveConfig}
-						class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary"
+						class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary"
 						disabled={saving}
 					>
 						{saving ? $t('common.saving') : $t('common.save')}

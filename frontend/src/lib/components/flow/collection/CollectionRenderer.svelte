@@ -135,12 +135,12 @@
 
 {#if $viewState.collection || $viewState.status === 'error'}
 	<div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-		<p class="flex-1 text-xs text-fg-muted">
+		<p class="flex-1 text-meta text-fg-muted">
 			{$t('flow.personal.refreshHint')}
 		</p>
 		<button
 			type="button"
-			class="min-h-11 rounded-control border border-fg bg-raised px-3 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+			class="min-h-11 rounded-control border border-fg bg-raised px-3 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 			data-testid="collection-refresh"
 			disabled={refreshing || $viewState.status === 'loading' || hasPendingWritesIn($viewState)}
 			aria-busy={refreshing}
@@ -150,16 +150,18 @@
 {/if}
 
 {#if $viewState.status === 'error'}
-	<div class="p-8 text-center text-sm text-danger" role="alert">
+	<div class="p-8 text-center text-support text-danger" role="alert">
 		{$t($viewState.errorKey ?? 'flow.collection.loadFailed')}
 	</div>
 {:else if $viewState.status === 'loading' && !$viewState.collection}
-	<div class="p-8 text-center text-sm text-fg-muted" aria-live="polite">
+	<div class="p-8 text-center text-support text-fg-muted" aria-live="polite">
 		{$t('common.loading')}
 	</div>
 {:else if recordId}
 	{#if missingRecord}
-		<p class="p-8 text-center text-sm text-fg-muted" role="alert">{$t('flow.record.notFound')}</p>
+		<p class="p-8 text-center text-support text-fg-muted" role="alert">
+			{$t('flow.record.notFound')}
+		</p>
 	{:else if panelComponent}
 		{@const Panel = panelComponent}
 
@@ -185,7 +187,7 @@
 							id={`collection-view-tab-${view.viewId}`}
 							aria-selected={view.viewId === $viewState.activeViewId}
 							tabindex={view.viewId === $viewState.activeViewId ? 0 : -1}
-							class="min-h-11 rounded px-3 text-sm font-medium {view.viewId ===
+							class="min-h-11 rounded px-3 text-label font-medium {view.viewId ===
 							$viewState.activeViewId
 								? 'bg-primary rf-filled text-on-primary'
 								: 'text-fg-muted hover:bg-surface'}"
@@ -202,13 +204,13 @@
 							</span>
 						</button>
 					{:else}
-						<span class="text-xs text-fg-muted">{$t('flow.collection.view.none')}</span>
+						<span class="text-meta text-fg-muted">{$t('flow.collection.view.none')}</span>
 					{/each}
 				</div>
 				<div class="ml-auto flex items-center gap-2">
 					<button
 						type="button"
-						class="min-h-11 rounded border px-3 text-sm font-medium {schemaMode
+						class="min-h-11 rounded border px-3 text-label font-medium {schemaMode
 							? 'border-line bg-warning-soft text-fg'
 							: 'border-line-strong text-fg'}"
 						aria-pressed={schemaMode}
@@ -221,14 +223,14 @@
 			</div>
 
 			{#if $viewState.collection?.fieldSecrecyEnabled}
-				<p class="border-b border-line px-4 py-2 text-xs text-fg-muted" role="note">
+				<p class="border-b border-line px-4 py-2 text-meta text-fg-muted" role="note">
 					{$t('flow.collection.secrecyNotice')}
 				</p>
 			{/if}
 
 			{#if $viewState.notice}
 				<div
-					class="flex items-center gap-3 border-b border-line bg-warning-soft px-4 py-2 text-sm text-fg"
+					class="flex items-center gap-3 border-b border-line bg-warning-soft px-4 py-2 text-support text-fg"
 					role="status"
 					data-notice-code={$viewState.notice.code ?? ''}
 				>
@@ -252,7 +254,7 @@
 
 				<View {controller} snapshot={$viewState} {scopeId} />
 			{:else}
-				<p class="p-4 text-sm text-fg-muted" aria-live="polite">{$t('common.loading')}</p>
+				<p class="p-4 text-support text-fg-muted" aria-live="polite">{$t('common.loading')}</p>
 			{/if}
 		</div>
 

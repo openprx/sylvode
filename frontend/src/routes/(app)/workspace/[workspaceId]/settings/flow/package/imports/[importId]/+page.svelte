@@ -40,14 +40,14 @@
 	<div>
 		<a
 			href={resolve('/(app)/workspace/[workspaceId]/settings/flow/package', { workspaceId })}
-			class="inline-flex min-h-11 items-center text-sm text-fg underline"
+			class="inline-flex min-h-11 items-center text-support text-fg underline"
 		>
 			{$t('flow.import.report.back')}
 		</a>
-		<h1 class="text-2xl font-semibold text-fg">
+		<h1 class="text-page font-semibold text-fg">
 			{$t('flow.import.report.title')}
 		</h1>
-		<p class="mt-1 break-all font-mono text-xs text-fg-muted">{importId}</p>
+		<p class="mt-1 break-all font-mono text-meta text-fg-muted">{importId}</p>
 	</div>
 
 	{#if reportState.status === 'loading' || reportState.status === 'pending'}
@@ -71,7 +71,7 @@
 		</div>
 	{:else if reportState.status === 'failed'}
 		<div
-			class="rounded-card border border-line bg-danger-soft p-6 text-sm text-danger"
+			class="rounded-card border border-line bg-danger-soft p-6 text-support text-danger"
 			role="alert"
 		>
 			{$t(reportState.failure.messageKey, { values: reportState.failure.values })}

@@ -20,7 +20,7 @@
 
 <div class="grid grid-cols-2 gap-2">
 	<label class="space-y-1">
-		<span class="text-xs font-medium text-fg-muted">{$t('forms.viewType')}</span>
+		<span class="text-meta font-medium text-fg-muted">{$t('forms.viewType')}</span>
 
 		<select
 			value={s.viewDraft.view_type}
@@ -101,7 +101,7 @@
 						selectValue(event) === 'timeline' ? s.viewDraft.timelineSubtitleField : '',
 					wipLimits: selectValue(event) === 'kanban' ? s.viewDraft.wipLimits : {}
 				})}
-			class="w-full rounded-card border border-input bg-raised px-3 py-2 text-sm text-fg"
+			class="w-full rounded-card border border-input bg-raised px-3 py-2 text-support text-fg"
 		>
 			<option value="grid">{$t('forms.views.types.grid')}</option>
 			<option value="detail">{$t('forms.views.types.detail')}</option>
@@ -116,7 +116,7 @@
 
 	{#if s.viewDraft.view_type === 'timeline'}
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineSource')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineSource')}</span>
 
 			<select
 				value={s.viewDraft.timelineSource}
@@ -140,7 +140,7 @@
 							timelineSource === 'events' ? '' : s.viewDraft.timelineSubtitleField
 					};
 				}}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-support text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="records">{$t('forms.timelineSourceRecords')}</option>
 				<option value="events">{$t('forms.timelineSourceEvents')}</option>
@@ -148,7 +148,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventLayout')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineEventLayout')}</span>
 
 			<select
 				value={s.viewDraft.timelineEventLayout}
@@ -158,7 +158,7 @@
 						...s.viewDraft,
 						timelineEventLayout: timelineEventLayout(selectValue(event))
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="summary">{$t('forms.timelineEventLayoutSummary')}</option>
 				<option value="detailed">{$t('forms.timelineEventLayoutDetailed')}</option>
@@ -166,7 +166,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventType')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineEventType')}</span>
 
 			<select
 				value={s.viewDraft.timelineEventType}
@@ -176,7 +176,7 @@
 						...s.viewDraft,
 						timelineEventType: selectValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="">{$t('forms.timelineEventTypeAll')}</option>
 
@@ -187,7 +187,8 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventActorFilter')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineEventActorFilter')}</span
+			>
 
 			<select
 				value={s.viewDraft.timelineEventActor}
@@ -197,7 +198,7 @@
 						...s.viewDraft,
 						timelineEventActor: selectValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="">{$t('forms.timelineEventActorAll')}</option>
 
@@ -208,7 +209,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted"
+			<span class="text-meta font-medium text-fg-muted"
 				>{$t('forms.timelineEventAggregateFilter')}</span
 			>
 
@@ -220,7 +221,7 @@
 						...s.viewDraft,
 						timelineEventAggregate: selectValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="">{$t('forms.timelineEventAggregateAll')}</option>
 
@@ -231,7 +232,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventSearch')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineEventSearch')}</span>
 
 			<input
 				value={s.viewDraft.timelineEventQuery}
@@ -241,13 +242,13 @@
 						...s.viewDraft,
 						timelineEventQuery: inputValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 				placeholder={$t('forms.timelineEventSearchPlaceholder')}
 			/>
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventFrom')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineEventFrom')}</span>
 
 			<input
 				type="datetime-local"
@@ -258,12 +259,12 @@
 						...s.viewDraft,
 						timelineEventFrom: inputValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			/>
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineEventTo')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineEventTo')}</span>
 
 			<input
 				type="datetime-local"
@@ -274,12 +275,12 @@
 						...s.viewDraft,
 						timelineEventTo: inputValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			/>
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineTitleField')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineTitleField')}</span>
 
 			<select
 				value={s.viewDraft.timelineTitleField}
@@ -296,7 +297,7 @@
 								: s.viewDraft.timelineSubtitleField
 					};
 				}}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="">{$t('forms.recordTitle')}</option>
 
@@ -307,7 +308,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.timelineSubtitleField')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.timelineSubtitleField')}</span>
 
 			<select
 				value={s.viewDraft.timelineSubtitleField}
@@ -317,7 +318,7 @@
 						...s.viewDraft,
 						timelineSubtitleField: selectValue(event)
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="">{$t('forms.viewNoRule')}</option>
 
@@ -330,7 +331,7 @@
 
 	{#if s.viewDraft.view_type === 'card'}
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverAspect')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.cardCoverAspect')}</span>
 
 			<select
 				value={s.viewDraft.cardCoverAspect}
@@ -339,7 +340,7 @@
 						...s.viewDraft,
 						cardCoverAspect: viewCardCoverAspect(selectValue(event))
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="auto">{$t('forms.cardCoverAspectAuto')}</option>
 				<option value="wide">{$t('forms.cardCoverAspectWide')}</option>
@@ -349,7 +350,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverFit')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.cardCoverFit')}</span>
 
 			<select
 				value={s.viewDraft.cardCoverFit}
@@ -358,7 +359,7 @@
 						...s.viewDraft,
 						cardCoverFit: viewCardCoverFit(selectValue(event))
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="cover">{$t('forms.cardCoverFitCover')}</option>
 				<option value="contain">{$t('forms.cardCoverFitContain')}</option>
@@ -366,7 +367,7 @@
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-xs font-medium text-fg-muted">{$t('forms.cardCoverPosition')}</span>
+			<span class="text-meta font-medium text-fg-muted">{$t('forms.cardCoverPosition')}</span>
 
 			<select
 				value={s.viewDraft.cardCoverPosition}
@@ -375,7 +376,7 @@
 						...s.viewDraft,
 						cardCoverPosition: viewCardCoverPosition(selectValue(event))
 					})}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg disabled:bg-surface disabled:text-fg-muted"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg disabled:bg-surface disabled:text-fg-muted"
 			>
 				<option value="top">{$t('forms.cardCoverPositionTop')}</option>
 				<option value="left">{$t('forms.cardCoverPositionLeft')}</option>

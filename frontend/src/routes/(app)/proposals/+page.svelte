@@ -134,7 +134,7 @@
 			<select
 				bind:value={statusFilter}
 				onchange={applyFilters}
-				class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="all">{$t('governance.status.all')}</option>
 				<option value="draft">{$t('governance.status.draft')}</option>
@@ -148,7 +148,7 @@
 			<select
 				bind:value={typeFilter}
 				onchange={applyFilters}
-				class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="all">{$t('governance.type.all')}</option>
 				<option value="feature">{$t('governance.type.feature')}</option>
@@ -162,12 +162,12 @@
 				bind:value={domainFilter}
 				onkeydown={(e) => e.key === 'Enter' && applyFilters()}
 				placeholder={$t('governance.domainPlaceholder')}
-				class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
 			<select
 				bind:value={sort}
 				onchange={applyFilters}
-				class="rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="created_at:desc">{$t('governance.sort.createdDesc')}</option>
 				<option value="created_at:asc">{$t('governance.sort.createdAsc')}</option>
@@ -179,7 +179,7 @@
 			<button
 				type="button"
 				onclick={applyFilters}
-				class="rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+				class="rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 				>{$t('governance.filter')}</button
 			>
 		</div>
@@ -197,14 +197,14 @@
 						class="rounded-card border border-line bg-raised p-4 text-left motion-safe:transition"
 					>
 						<div class="mb-2 flex items-start justify-between gap-2">
-							<h2 class="line-clamp-2 text-base font-semibold text-fg">
+							<h2 class="line-clamp-2 text-body font-semibold text-fg">
 								{item.title}
 							</h2>
-							<span class={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(item.status)}`}
+							<span class={`rounded px-2 py-0.5 text-meta font-medium ${statusTone(item.status)}`}
 								>{statusLabel(item.status)}</span
 							>
 						</div>
-						<div class="space-y-1 text-xs text-fg-muted">
+						<div class="space-y-1 text-meta text-fg-muted">
 							<p>{$t('governance.typeLabel')}: {typeLabel(item.proposal_type)}</p>
 							<p>{$t('governance.authorLabel')}: {item.author_id}</p>
 							<p>{$t('governance.domainLabel')}: {item.domains.join(', ') || '-'}</p>
@@ -220,7 +220,7 @@
 			</div>
 		{/if}
 
-		<div class="flex items-center justify-between border-t border-line pt-3 text-sm">
+		<div class="flex items-center justify-between border-t border-line pt-3 text-support">
 			<p class="text-fg-muted">
 				{$t('governance.pagination', { values: { total, page, pages: totalPages } })}
 			</p>

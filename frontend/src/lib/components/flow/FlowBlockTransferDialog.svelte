@@ -197,7 +197,7 @@
 >
 	<div class="space-y-4" data-testid="flow-block-transfer" data-phase={snapshot.phase}>
 		{#if rootCid && !['committing', 'unknown', 'undoing', 'applied', 'undone'].includes(snapshot.phase)}
-			<fieldset class="space-y-2 text-sm" disabled={blocked}>
+			<fieldset class="space-y-2 text-support" disabled={blocked}>
 				<legend class="font-medium">{$t('flow.transfer.selection')}</legend><label class="block"
 					><input
 						type="radio"
@@ -229,7 +229,7 @@
 					void search();
 				}}
 			>
-				<label class="min-w-0 flex-1 text-sm"
+				<label class="min-w-0 flex-1 text-support"
 					>{$t('flow.transfer.targetPage')}<input
 						class="mt-1 block w-full rounded border p-2"
 						type="search"
@@ -239,7 +239,7 @@
 					/></label
 				><button
 					type="submit"
-					class="self-end rounded border px-3 py-2 text-sm"
+					class="self-end rounded border px-3 py-2 text-label"
 					disabled={blocked || searching}>{$t('common.search')}</button
 				>
 			</form>
@@ -249,19 +249,19 @@
 			>
 				{#each pages as page (page.id)}<button
 						type="button"
-						class="block w-full rounded px-2 py-2 text-left text-sm hover:bg-surface"
+						class="block w-full rounded px-2 py-2 text-left text-label hover:bg-surface"
 						aria-pressed={targetId === page.id}
 						disabled={blocked || loadingTarget}
 						onclick={() => target(page)}>{page.title || $t('flow.nav.untitled')}</button
-					>{/each}{#if searching}<p role="status" class="text-sm text-fg-muted">
+					>{/each}{#if searching}<p role="status" class="text-support text-fg-muted">
 						{$t('common.loading')}
-					</p>{:else if !pages.length}<p class="text-sm text-fg-muted">
+					</p>{:else if !pages.length}<p class="text-support text-fg-muted">
 						{$t('flow.transfer.noTargets')}
 					</p>{/if}
 			</div>
 			{#if nextCursor}<button
 					type="button"
-					class="text-sm underline"
+					class="text-label underline"
 					disabled={searching || blocked}
 					onclick={() => search(true)}>{$t('common.loadMore')}</button
 				>{/if}
@@ -269,11 +269,11 @@
 					class="space-y-2 rounded border p-3"
 					data-testid="flow-transfer-placement"
 				>
-					<p class="text-sm font-medium">
+					<p class="text-support font-medium">
 						{preview.source.title || $t('flow.nav.untitled')} → {preview.target.title ||
 							$t('flow.nav.untitled')}
 					</p>
-					<label class="block text-sm"
+					<label class="block text-support"
 						>{$t('flow.transfer.targetParent')}<select
 							class="mt-1 block w-full rounded border p-2"
 							value={parentCid ?? ''}
@@ -289,7 +289,7 @@
 								>{/each}</select
 						></label
 					>
-					<label class="block text-sm"
+					<label class="block text-support"
 						>{$t('flow.transfer.targetIndex')}<select
 							class="mt-1 block rounded border p-2"
 							value={index}
@@ -309,7 +309,7 @@
 				</section>{/if}
 			<button
 				type="button"
-				class="rounded border px-3 py-2 text-sm disabled:text-fg-muted disabled:hover:bg-transparent"
+				class="rounded border px-3 py-2 text-label disabled:text-fg-muted disabled:hover:bg-transparent"
 				data-testid="flow-transfer-review"
 				disabled={!targetId || blocked || loadingTarget || snapshot.phase === 'preparing'}
 				onclick={prepare}
@@ -319,17 +319,17 @@
 					class="space-y-3 rounded border p-3"
 					data-testid="flow-transfer-fixed-review"
 				>
-					<p class="text-sm font-medium">
+					<p class="text-support font-medium">
 						{$t('flow.transfer.fixedCount', { values: { count: snapshot.review.memberCount } })}
 					</p>
-					<ol class="max-h-44 space-y-2 overflow-y-auto text-sm">
+					<ol class="max-h-44 space-y-2 overflow-y-auto text-support">
 						{#each preview.selected as block (block.cid)}<li
 								style={`margin-inline-start:${block.depth * 16}px`}
 							>
 								{block.text || $t('flow.transfer.block')}
 							</li>{/each}
 					</ol>
-					<p class="text-xs text-fg-muted">
+					<p class="text-meta text-fg-muted">
 						{$t('flow.transfer.assetsAndShares', {
 							values: {
 								assets: snapshot.review.assetCount,
@@ -338,25 +338,25 @@
 						})}
 					</p>
 					{#if kind === 'copy' || snapshot.review.affectedShareCount > 0}
-						<p class="text-sm text-fg" data-testid="flow-transfer-share-impact">
+						<p class="text-support text-fg" data-testid="flow-transfer-share-impact">
 							{$t(
 								kind === 'copy' ? 'flow.transfer.copyShareImpact' : 'flow.transfer.moveShareImpact'
 							)}
 						</p>
 					{/if}
-					<p class="text-sm text-warning">
+					<p class="text-support text-warning">
 						{kind === 'copy'
 							? $t('flow.transfer.copyUndoBoundary')
 							: $t('flow.transfer.moveUndoBoundary')}
 					</p>
-					<label class="flex gap-2 text-sm"
+					<label class="flex gap-2 text-support"
 						><input type="checkbox" bind:checked={consent} disabled={blocked} />{$t(
 							'flow.transfer.acceptBoundary'
 						)}</label
 					>
 					<button
 						type="button"
-						class="rounded bg-primary rf-filled px-3 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted"
+						class="rounded bg-primary rf-filled px-3 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted"
 						data-testid="flow-transfer-commit"
 						disabled={blocked || !consent || snapshot.phase !== 'prepared'}
 						onclick={() => runtime.operation.commit(consent)}
@@ -368,7 +368,7 @@
 		{/if}
 		{#if blocked}<section
 				role="status"
-				class="space-y-2 rounded border border-warning p-3 text-sm"
+				class="space-y-2 rounded border border-warning p-3 text-support"
 				data-testid="flow-transfer-pending"
 			>
 				<p>{$t('flow.transfer.pending')}</p>
@@ -382,7 +382,7 @@
 			</section>{/if}
 		{#if snapshot.phase === 'applied' || snapshot.phase === 'undone'}<section
 				role="status"
-				class="space-y-3 rounded border p-3 text-sm"
+				class="space-y-3 rounded border p-3 text-support"
 				data-testid="flow-transfer-receipt"
 			>
 				<p>
@@ -421,9 +421,9 @@
 			</section>{/if}
 		{#if snapshot.phase === 'prepared' || snapshot.phase === 'unknown'}<button
 				type="button"
-				class="text-sm underline"
+				class="text-label underline"
 				onclick={() => runtime.operation.cancel()}>{$t('flow.transfer.cancelPrepared')}</button
 			>{/if}
-		{#if error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
+		{#if error}<p role="alert" class="text-support text-danger">{error}</p>{/if}
 	</div>
 </Modal>

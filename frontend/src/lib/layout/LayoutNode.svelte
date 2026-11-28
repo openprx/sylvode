@@ -50,10 +50,10 @@
 	};
 	const spanClass = (child: NodeSpec) => COL_SPAN[Number(child.col_span)] ?? '';
 	const TEXT_STYLE: Record<string, string> = {
-		body: 'text-sm text-fg',
-		muted: 'text-sm text-fg-muted',
-		heading: 'text-base font-semibold text-fg',
-		caption: 'text-xs text-fg-muted'
+		body: 'text-support text-fg',
+		muted: 'text-support text-fg-muted',
+		heading: 'text-body font-semibold text-fg',
+		caption: 'text-meta text-fg-muted'
 	};
 	const TONES = new Set(['success', 'warning', 'danger']);
 
@@ -147,16 +147,16 @@
 				<header class="mb-3 flex items-start justify-between gap-2">
 					<div class="min-w-0">
 						{#if cfg.title}
-							<h3 class="truncate text-sm font-semibold text-fg">{text(cfg.title)}</h3>
+							<h3 class="truncate text-support font-semibold text-fg">{text(cfg.title)}</h3>
 						{/if}
 						{#if cfg.subtitle}
-							<p class="text-xs text-fg-muted">{text(cfg.subtitle)}</p>
+							<p class="text-meta text-fg-muted">{text(cfg.subtitle)}</p>
 						{/if}
 					</div>
 					{#if cfg.collapsible === true}
 						<button
 							type="button"
-							class="text-xs text-fg-muted hover:text-fg"
+							class="text-meta text-fg-muted hover:text-fg"
 							aria-expanded={!collapsed}
 							onclick={() => (collapsed = !collapsed)}
 						>
@@ -179,7 +179,7 @@
 						type="button"
 						role="tab"
 						aria-selected={activeTab === index}
-						class="px-3 py-2 text-sm {activeTab === index
+						class="px-3 py-2 text-label {activeTab === index
 							? 'border-b-2 border-primary font-medium text-fg'
 							: 'text-fg-muted hover:text-fg'}"
 						onclick={() => (activeTab = index)}
@@ -200,7 +200,7 @@
 			{text(cfg.value)}
 		</p>
 	{:else if node.type === 'markdown'}
-		<div class="min-w-0 break-words text-sm text-fg" data-layout-node="markdown">
+		<div class="min-w-0 break-words text-support text-fg" data-layout-node="markdown">
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes all HTML and only emits http(s) and relative links -->
 			{@html renderMarkdown(text(cfg.value))}
 		</div>
@@ -219,11 +219,13 @@
 	{:else if node.type === 'table'}
 		<div class="min-w-0 overflow-x-auto" data-layout-node="table">
 			{#if rows.length === 0}
-				<p class="text-sm text-fg-muted">{cfg.empty ? text(cfg.empty) : $t('layout.noRows')}</p>
+				<p class="text-support text-fg-muted">
+					{cfg.empty ? text(cfg.empty) : $t('layout.noRows')}
+				</p>
 			{:else}
-				<table class="w-full text-left text-sm">
+				<table class="w-full text-left text-support">
 					<thead>
-						<tr class="border-b border-line text-xs text-fg-muted">
+						<tr class="border-b border-line text-meta text-fg-muted">
 							{#each columnsSpec as column, index (index)}
 								<th class="px-2 py-1 font-medium"
 									>{column.label ? text(column.label) : column.field}</th
@@ -251,9 +253,9 @@
 			{/if}
 		</div>
 	{:else if node.type === 'field-display'}
-		<div class="min-w-0 text-sm" data-layout-node="field-display">
+		<div class="min-w-0 text-support" data-layout-node="field-display">
 			{#if cfg.label !== false}
-				<span class="text-xs text-fg-muted">{fieldDef?.label ?? fieldKey}</span>
+				<span class="text-meta text-fg-muted">{fieldDef?.label ?? fieldKey}</span>
 			{/if}
 			<div class="break-words text-fg">
 				{displayValue((fieldRecord?.values as Record<string, unknown> | undefined)?.[fieldKey])}
@@ -274,7 +276,7 @@
 		</span>
 	{:else}
 		<div
-			class="rounded-control border border-dashed border-line px-3 py-2 text-xs text-fg-muted"
+			class="rounded-control border border-dashed border-line px-3 py-2 text-meta text-fg-muted"
 			data-layout-placeholder={node.type}
 		>
 			{$t('layout.unknownNode', { values: { type: node.type } })}

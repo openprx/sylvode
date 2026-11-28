@@ -266,31 +266,31 @@
 {:else}
 	<div class="mx-auto max-w-3xl">
 		<div class="rounded-card border border-line bg-raised p-5">
-			<h1 class="mb-4 text-xl font-semibold text-fg">
+			<h1 class="mb-4 text-page font-semibold text-fg">
 				{$t('governance.editTitle')}
 			</h1>
 			<div class="space-y-4">
 				<div>
-					<label for="proposal-title" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-title" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.title')}</label
 					>
 					<input
 						id="proposal-title"
 						type="text"
 						bind:value={title}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					/>
 				</div>
 
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<div>
-						<label for="proposal-type" class="mb-1 block text-sm text-fg-muted"
+						<label for="proposal-type" class="mb-1 block text-support text-fg-muted"
 							>{$t('governance.field.type')}</label
 						>
 						<select
 							id="proposal-type"
 							bind:value={proposalType}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						>
 							{#each proposalTypeOptions as option, index (index)}
 								<option value={option.value}>{$t(option.labelKey)}</option>
@@ -298,30 +298,30 @@
 						</select>
 					</div>
 					<div>
-						<label for="proposal-voting-rule" class="mb-1 block text-sm text-fg-muted"
+						<label for="proposal-voting-rule" class="mb-1 block text-support text-fg-muted"
 							>{$t('governance.field.votingRule')}</label
 						>
 						<select
 							id="proposal-voting-rule"
 							bind:value={votingRule}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						>
 							{#each votingRuleOptions as option, index (index)}
 								<option value={option.value}>{$t(option.labelKey)}</option>
 							{/each}
 						</select>
-						<p class="mt-1 text-xs text-fg-muted">
+						<p class="mt-1 text-meta text-fg-muted">
 							{$t(`governance.votingRuleDescription.${votingRule}`)}
 						</p>
 					</div>
 					<div>
-						<label for="proposal-cycle-template" class="mb-1 block text-sm text-fg-muted"
+						<label for="proposal-cycle-template" class="mb-1 block text-support text-fg-muted"
 							>{$t('governance.field.cycleTemplate')}</label
 						>
 						<select
 							id="proposal-cycle-template"
 							bind:value={cycleTemplate}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						>
 							{#each cycleTemplateOptions as option, index (index)}
 								<option value={option.value}>{$t(option.labelKey)}</option>
@@ -331,24 +331,24 @@
 				</div>
 
 				<div>
-					<label for="proposal-domains" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-domains" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.domains')}</label
 					>
 					<input
 						id="proposal-domains"
 						type="text"
 						bind:value={domains}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					/>
 				</div>
 
 				<div>
-					<label for="proposal-content" class="mb-1 block text-sm text-fg-muted"
+					<label for="proposal-content" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.content')}</label
 					>
 
 					<div
-						class="mb-2 inline-flex overflow-hidden rounded-control border border-input bg-field text-xs"
+						class="mb-2 inline-flex overflow-hidden rounded-control border border-input bg-field text-meta"
 					>
 						<button
 							type="button"
@@ -376,11 +376,11 @@
 							bind:value={content}
 							bind:this={contentTextareaEl}
 							rows="12"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							onpaste={handleContentPaste}></textarea>
 						<div class="mt-2">
 							<label
-								class="inline-flex cursor-pointer items-center gap-1 text-sm text-fg underline"
+								class="inline-flex cursor-pointer items-center gap-1 text-support text-fg underline"
 							>
 								<span
 									>{uploadingContentImage ? $t('search.searching') : $t('issue.uploadImage')}</span
@@ -396,7 +396,7 @@
 						</div>
 					{:else}
 						<div
-							class="markdown-body min-h-[280px] rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
+							class="markdown-body min-h-[280px] rounded-control border border-line bg-surface px-3 py-2 text-support text-fg"
 						>
 							{#if content.trim()}
 								<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
@@ -411,14 +411,14 @@
 				<div class="flex items-center justify-end gap-2">
 					<a
 						href={resolve('/(app)/proposals/[id]', { id: proposalId })}
-						class="rounded-control border border-input bg-field px-4 py-2 text-sm"
+						class="rounded-control border border-input bg-field px-4 py-2 text-label"
 						>{$t('common.cancel')}</a
 					>
 					<button
 						type="button"
 						onclick={submit}
 						disabled={saving}
-						class="rounded-control rf-filled bg-primary px-4 py-2 text-sm font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
+						class="rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 					>
 						{saving ? $t('common.saving') : $t('governance.saveDraft')}
 					</button>

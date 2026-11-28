@@ -125,7 +125,7 @@
 				type="search"
 				bind:value={query}
 				placeholder={$t('search.placeholder')}
-				class="flex-1 rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+				class="flex-1 rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 			/>
 			<Button variant="primary" type="submit" loading={searching}>{$t('common.search')}</Button>
 		</div>
@@ -143,7 +143,7 @@
 		<div class="space-y-4">
 			{#if issues.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
-					<h2 class="text-sm font-semibold text-fg-muted">
+					<h2 class="text-support font-semibold text-fg-muted">
 						Issues ({issues.length})
 					</h2>
 					<div class="mt-3 space-y-2">
@@ -156,7 +156,7 @@
 							>
 								<p class="font-medium text-fg">{item.title}</p>
 								{#if item.description}
-									<p class="mt-1 text-sm text-fg-muted line-clamp-2">
+									<p class="mt-1 text-support text-fg-muted line-clamp-2">
 										{previewText(item.description, 100)}
 									</p>
 								{/if}
@@ -169,7 +169,7 @@
 
 			{#if projects.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
-					<h2 class="text-sm font-semibold text-fg-muted">
+					<h2 class="text-support font-semibold text-fg-muted">
 						Projects ({projects.length})
 					</h2>
 					<div class="mt-3 space-y-2">
@@ -182,7 +182,7 @@
 							>
 								<p class="font-medium text-fg">{item.name}</p>
 								{#if item.description}
-									<p class="mt-1 text-sm text-fg-muted line-clamp-2">
+									<p class="mt-1 text-support text-fg-muted line-clamp-2">
 										{previewText(item.description, 100)}
 									</p>
 								{/if}
@@ -195,7 +195,7 @@
 
 			{#if comments.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
-					<h2 class="text-sm font-semibold text-fg-muted">
+					<h2 class="text-support font-semibold text-fg-muted">
 						Comments ({comments.length})
 					</h2>
 					<div class="mt-3 space-y-2">
@@ -207,7 +207,7 @@
 								class="block rounded-control border border-line p-3 hover:bg-surface"
 							>
 								<p class="font-medium text-fg">{$t('issue.comments')}</p>
-								<p class="mt-1 text-sm text-fg-muted line-clamp-2">
+								<p class="mt-1 text-support text-fg-muted line-clamp-2">
 									{previewText(item.body, 100)}
 								</p>
 							</a>

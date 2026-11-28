@@ -18,5 +18,15 @@
 		"file": "src/lib/forms/state/attachments.ts",
 		"rules": ["hex"],
 		"reason": "fixed ink colour of the signature canvas, which is always white paper: the stroke of a drawing exported as a stored PNG, independent of the theme"
+	},
+	{
+		"file": "src/lib/components/flow/FlowPublicShare.svelte",
+		"rules": ["font-size"],
+		"reason": "decorative emoji glyph at 48px on the public share page: an illustration, not a text role of the type scale"
+	},
+	{
+		"file": "src/lib/ui/avatar/Avatar.svelte",
+		"rules": ["font-size"],
+		"reason": "the design specification keeps a literal 16px initial inside the 40px avatar (type table, literal row); no token exists for it"
 	}
 ]

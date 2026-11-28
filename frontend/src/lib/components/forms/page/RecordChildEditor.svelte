@@ -58,7 +58,7 @@
 {#if s.childEditor}
 	<div class="mb-3 rounded-card border border-line bg-surface p-3">
 		<div class="mb-3 flex items-center justify-between gap-3">
-			<h5 class="text-sm font-semibold text-fg">
+			<h5 class="text-support font-semibold text-fg">
 				{s.childEditor.recordId ? $t('forms.editChildRecord') : $t('forms.addChildRecord')}
 			</h5>
 
@@ -69,11 +69,11 @@
 		</div>
 
 		<div class="grid gap-3 md:grid-cols-2">
-			<label class="space-y-1 text-sm">
+			<label class="space-y-1 text-support">
 				<span class="font-medium text-fg">{$t('forms.titleOverride')}</span>
 
 				<input
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					value={s.childEditor.title}
 					oninput={(event) => updateChildTitle(inputValue(event))}
 				/>
@@ -81,7 +81,7 @@
 
 			{#each childFieldsForForm(s.childEditor.childFormId) as childField, index (index)}
 				<label
-					class="space-y-1 text-sm {fieldHiddenByCondition(childField, s.childEditor.draft)
+					class="space-y-1 text-support {fieldHiddenByCondition(childField, s.childEditor.draft)
 						? 'hidden'
 						: ''}"
 					data-child-record-edit-field={childField.key}
@@ -123,7 +123,7 @@
 							value={draftStringFrom(s.childEditor.draft, childField.key)}
 							disabled={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
 							onchange={(event) => updateChildDraftValue(childField.key, selectValue(event))}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 						>
 							<option value="">{$t('forms.selectPlaceholder')}</option>
 
@@ -140,7 +140,7 @@
 							{/each}
 						</select>
 					{:else if fieldType(childField) === 'multi_select' && fieldOptions(childField).length > 0}
-						<div class="grid gap-2 rounded-control border border-input bg-field p-2 text-sm">
+						<div class="grid gap-2 rounded-control border border-input bg-field p-2 text-support">
 							{#each recordSelectOptions(childField, s.childEditor.draft) as option, index (index)}
 								<label
 									class="flex items-start gap-2 text-fg"
@@ -169,7 +169,7 @@
 										<span class="block">{optionDisplayLabel(childField, option)}</span>
 
 										{#if optionDescription(childField, option)}
-											<span class="block text-xs text-fg-muted"
+											<span class="block text-meta text-fg-muted"
 												>{optionDescription(childField, option)}</span
 											>
 										{/if}
@@ -183,7 +183,7 @@
 							disabled={fieldReadOnlyByCondition(childField, s.childEditor.draft) ||
 								s.workspaceMembersLoading}
 							onchange={(event) => updateChildDraftValue(childField.key, selectValue(event))}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 						>
 							<option value="">
 								{s.workspaceMembersLoading
@@ -197,7 +197,7 @@
 						</select>
 					{:else if fieldType(childField) === 'textarea' || fieldType(childField) === 'rich_text'}
 						<textarea
-							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							value={draftStringFrom(s.childEditor.draft, childField.key)}
 							placeholder={fieldPlaceholder(childField)}
 							readonly={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
@@ -266,7 +266,7 @@
 							</div>
 
 							<textarea
-								class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
+								class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta text-fg"
 								value={draftStringFrom(s.childEditor.draft, childField.key)}
 								placeholder={fieldPlaceholder(childField)}
 								readonly={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
@@ -283,7 +283,7 @@
 					{:else if fieldType(childField) === 'autonumber'}
 						<input
 							type="text"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg-muted"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg-muted"
 							value={draftStringFrom(s.childEditor.draft, childField.key)}
 							placeholder={$t('forms.autonumberGeneratedAfterSave')}
 							readonly
@@ -291,7 +291,7 @@
 						/>
 					{:else if fieldType(childField) === 'child_table'}
 						<div
-							class="rounded-card border border-line bg-nav px-3 py-2 text-sm text-fg-muted"
+							class="rounded-card border border-line bg-nav px-3 py-2 text-support text-fg-muted"
 							data-child-table-field={childField.key}
 						>
 							{$t('forms.childRecords')}
@@ -316,7 +316,7 @@
 								: ['amount', 'number'].includes(fieldType(childField))
 									? '0.01'
 									: undefined}
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							value={draftStringFrom(s.childEditor.draft, childField.key)}
 							placeholder={fieldPlaceholder(childField)}
 							readonly={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
@@ -334,7 +334,7 @@
 					/>
 
 					{#if childField.help_text}
-						<span class="block text-xs text-fg-muted">{childField.help_text}</span>
+						<span class="block text-meta text-fg-muted">{childField.help_text}</span>
 					{/if}
 				</label>
 			{/each}

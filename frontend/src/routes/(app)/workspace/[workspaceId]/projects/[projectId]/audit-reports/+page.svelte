@@ -92,25 +92,25 @@
 
 	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-4">
 		<div>
-			<label for="audit-period-start" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-period-start" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceExt.periodStart')}</label
 			>
 			<input
 				id="audit-period-start"
 				bind:value={periodStart}
 				type="date"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div>
-			<label for="audit-period-end" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-period-end" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceExt.periodEnd')}</label
 			>
 			<input
 				id="audit-period-end"
 				bind:value={periodEnd}
 				type="date"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div class="md:col-span-2 flex items-end">
@@ -118,7 +118,7 @@
 				type="button"
 				onclick={generateReport}
 				disabled={generating}
-				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 			>
 				{generating ? $t('common.processing') : $t('governanceExt.generateReport')}
 			</button>
@@ -127,14 +127,14 @@
 
 	<div class="rounded-card border border-line bg-raised p-4">
 		{#if loading}
-			<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 		{:else if reports.length === 0}
-			<p class="text-sm text-fg-muted">{$t('common.noData')}</p>
+			<p class="text-support text-fg-muted">{$t('common.noData')}</p>
 		{:else}
 			<div class="overflow-x-auto">
-				<table class="min-w-full text-left text-sm">
+				<table class="min-w-full text-left text-support">
 					<thead>
-						<tr class="border-b border-line text-xs text-fg-muted">
+						<tr class="border-b border-line text-meta text-fg-muted">
 							<th class="px-2 py-2">{$t('common.id')}</th>
 							<th class="px-2 py-2">{$t('governanceExt.period')}</th>
 							<th class="px-2 py-2">{$t('governanceExt.totalDecisions')}</th>
@@ -146,20 +146,20 @@
 					<tbody>
 						{#each reports as report (report.id)}
 							<tr class="border-b border-line">
-								<td class="px-2 py-2 text-xs text-fg-muted">{report.id}</td>
-								<td class="px-2 py-2 text-xs">
+								<td class="px-2 py-2 text-meta text-fg-muted">{report.id}</td>
+								<td class="px-2 py-2 text-meta">
 									{report.period_start} ~ {report.period_end}
 								</td>
-								<td class="px-2 py-2 text-xs">{report.total_proposals}</td>
-								<td class="px-2 py-2 text-xs">
+								<td class="px-2 py-2 text-meta">{report.total_proposals}</td>
+								<td class="px-2 py-2 text-meta">
 									{report.total_proposals > 0
 										? `${((report.approved_proposals / report.total_proposals) * 100).toFixed(1)}%`
 										: '0.0%'}
 								</td>
-								<td class="px-2 py-2 text-xs text-fg-muted"
+								<td class="px-2 py-2 text-meta text-fg-muted"
 									>{new Date(report.generated_at).toLocaleString()}</td
 								>
-								<td class="px-2 py-2 text-xs">
+								<td class="px-2 py-2 text-meta">
 									<a
 										href={resolve(
 											'/(app)/workspace/[workspaceId]/projects/[projectId]/audit-reports/[id]',
@@ -177,7 +177,7 @@
 			</div>
 		{/if}
 
-		<div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-sm">
+		<div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-support">
 			<p class="text-fg-muted">
 				{$t('governance.pagination', { values: { total, page: pageNum, pages: totalPages || 1 } })}
 			</p>
@@ -186,7 +186,7 @@
 					type="button"
 					onclick={() => goPage(pageNum - 1)}
 					disabled={pageNum <= 1}
-					class="rounded border border-fg px-3 py-1.5 text-xs hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+					class="rounded border border-fg px-3 py-1.5 text-meta hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 				>
 					{$t('governance.prevPage')}
 				</button>
@@ -194,7 +194,7 @@
 					type="button"
 					onclick={() => goPage(pageNum + 1)}
 					disabled={totalPages > 0 && pageNum >= totalPages}
-					class="rounded border border-fg px-3 py-1.5 text-xs hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+					class="rounded border border-fg px-3 py-1.5 text-meta hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 				>
 					{$t('governance.nextPage')}
 				</button>

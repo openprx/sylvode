@@ -218,7 +218,7 @@
 			if (current === generation) busy = false;
 		}
 	}
-	const field = 'min-h-11 w-full rounded-control border border-input bg-field px-2 text-sm';
+	const field = 'min-h-11 w-full rounded-control border border-input bg-field px-2 text-support';
 </script>
 
 <section
@@ -226,14 +226,16 @@
 	aria-labelledby={`${uid}-title`}
 	data-testid="flow-mounts"
 >
-	<h3 id={`${uid}-title`} class="text-sm font-semibold">{$t('flow.mounts.title')}</h3>
-	<p class="text-xs text-fg-muted">{$t('flow.mounts.ownership')}</p>
+	<h3 id={`${uid}-title`} class="text-support font-semibold">{$t('flow.mounts.title')}</h3>
+	<p class="text-meta text-fg-muted">{$t('flow.mounts.ownership')}</p>
 	{#if loading}<p role="status">{$t('flow.mounts.loading')}</p>
-	{:else if !enabled && !failed}<p class="text-sm text-fg-muted">{$t('flow.mounts.disabled')}</p>
+	{:else if !enabled && !failed}<p class="text-support text-fg-muted">
+			{$t('flow.mounts.disabled')}
+		</p>
 	{:else if enabled}
 		<ul class="space-y-2">
 			{#each mounts as mount (mount.id)}
-				<li class="space-y-2 text-sm">
+				<li class="space-y-2 text-support">
 					<span
 						>{workspaces.find((item) => item.id === mount.destination_workspace_id)?.name ??
 							mount.destination_workspace_id} · {mount.destination_project_id
@@ -314,10 +316,12 @@
 							}}>{$t('flow.mounts.remove')}</button
 						>{/if}
 				</li>
-			{:else}<li class="text-sm text-fg-muted">{$t('flow.mounts.empty')}</li>{/each}
+			{:else}<li class="text-support text-fg-muted">{$t('flow.mounts.empty')}</li>{/each}
 		</ul>
 		<form class="space-y-3" onsubmit={create} aria-busy={busy}>
-			<label class="block text-sm" for={`${uid}-workspace`}>{$t('flow.mounts.workspace')}</label>
+			<label class="block text-support" for={`${uid}-workspace`}
+				>{$t('flow.mounts.workspace')}</label
+			>
 			<select
 				id={`${uid}-workspace`}
 				class={field}
@@ -332,7 +336,7 @@
 					>{/each}
 			</select>
 			{#if workspaceId}
-				<label class="block text-sm" for={`${uid}-project`}>{$t('flow.mounts.project')}</label>
+				<label class="block text-support" for={`${uid}-project`}>{$t('flow.mounts.project')}</label>
 				<select
 					id={`${uid}-project`}
 					class={field}
@@ -344,7 +348,7 @@
 						>{/each}</select
 				>
 			{/if}
-			<label class="block text-sm" for={`${uid}-level`}>{$t('flow.mounts.level')}</label>
+			<label class="block text-support" for={`${uid}-level`}>{$t('flow.mounts.level')}</label>
 			<select id={`${uid}-level`} class={field} bind:value={level} disabled={busy}
 				>{#each ['view', 'comment', 'edit'] as access (access)}<option value={access}
 						>{$t(shareLevelKey(access as 'view' | 'comment' | 'edit'))}</option
@@ -352,25 +356,25 @@
 			>
 			<button
 				type="submit"
-				class="min-h-11 rounded-control border border-fg bg-raised px-3 text-sm disabled:bg-surface disabled:text-fg-muted disabled:border-line"
+				class="min-h-11 rounded-control border border-fg bg-raised px-3 text-label disabled:bg-surface disabled:text-fg-muted disabled:border-line"
 				disabled={busy || !workspaceId || placed || projectLoading}
 				>{$t('flow.mounts.create')}</button
 			>
-			{#if placed}<p class="text-sm">{$t('flow.mounts.alreadyPlaced')}</p>{/if}
+			{#if placed}<p class="text-support">{$t('flow.mounts.alreadyPlaced')}</p>{/if}
 			{#if projectLoading}<p role="status">{$t('common.loading')}</p>{/if}
 		</form>
 	{/if}
-	{#if failed}<div role="alert" class="text-sm text-danger">
+	{#if failed}<div role="alert" class="text-support text-danger">
 			<p>{$t('flow.mounts.failed')}</p>
 			<button type="button" class="min-h-11 underline" disabled={busy} onclick={load}
 				>{$t('flow.mounts.retry')}</button
 			>
 		</div>{/if}
-	{#if denied}<p role="alert" class="text-sm text-danger">
+	{#if denied}<p role="alert" class="text-support text-danger">
 			{$t('flow.mounts.permissionRequired')}
 		</p>{/if}
-	{#if conflict}<p role="alert" class="text-sm text-danger">
+	{#if conflict}<p role="alert" class="text-support text-danger">
 			{$t('flow.mounts.accessChanged')}
 		</p>{/if}
-	<p role="status" class="text-sm">{announcement}</p>
+	<p role="status" class="text-support">{announcement}</p>
 </section>

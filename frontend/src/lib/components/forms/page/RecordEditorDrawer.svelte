@@ -88,11 +88,11 @@
 		>
 			<div class="mb-3 flex items-center justify-between gap-3">
 				<div>
-					<h3 id="record-editor-title" class="text-base font-semibold text-fg">
+					<h3 id="record-editor-title" class="text-body font-semibold text-fg">
 						{s.editingRecordId ? $t('forms.editRecord') : $t('forms.newRecord')}
 					</h3>
 
-					<span class="text-xs text-fg-muted">{$t('forms.decimalHint')}</span>
+					<span class="text-meta text-fg-muted">{$t('forms.decimalHint')}</span>
 				</div>
 
 				<Button size="sm" variant="secondary" onclick={closeRecordEditorDrawer}>
@@ -104,10 +104,10 @@
 			<FormsSessionNotice />
 			<div class="grid gap-3 md:grid-cols-2">
 				<label class="space-y-1 md:col-span-2">
-					<span class="text-sm font-medium text-fg">{$t('forms.titleOverride')}</span>
+					<span class="text-support font-medium text-fg">{$t('forms.titleOverride')}</span>
 
 					<input
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 						bind:value={s.recordTitle}
 						placeholder={s.selectedForm.title_template}
 					/>
@@ -129,7 +129,7 @@
 							? field.key
 							: undefined}
 					>
-						<span class="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
+						<span class="flex flex-wrap items-center gap-2 text-support font-medium text-fg">
 							<span>{fieldLabel(field)}</span>
 
 							{#if field.required}
@@ -138,7 +138,7 @@
 
 							{#if memberFieldHidden(field)}
 								<span
-									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning"
+									class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 									data-record-edit-permission-hidden={field.key}
 									>{$t('forms.fieldHiddenBadge')}</span
 								>
@@ -146,7 +146,7 @@
 
 							{#if memberFieldLocked(field)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[11px] font-medium text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 									data-record-edit-permission-locked={field.key}
 									>{$t('forms.fieldLockedBadge')}</span
 								>
@@ -172,7 +172,7 @@
 								value={draftString(field.key)}
 								disabled={fieldReadOnlyByCondition(field, s.recordDraft)}
 								onchange={(event) => setDraftValue(field.key, selectValue(event))}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
 								<option value="">{$t('forms.selectPlaceholder')}</option>
 
@@ -189,7 +189,7 @@
 								{/each}
 							</select>
 						{:else if fieldType(field) === 'multi_select' && fieldOptions(field).length > 0}
-							<div class="grid gap-2 rounded-control border border-input bg-field p-2 text-sm">
+							<div class="grid gap-2 rounded-control border border-input bg-field p-2 text-support">
 								{#each recordSelectOptions(field, s.recordDraft) as option, index (index)}
 									<label
 										class="flex items-start gap-2 text-fg"
@@ -218,7 +218,7 @@
 											<span class="block">{optionDisplayLabel(field, option)}</span>
 
 											{#if optionDescription(field, option)}
-												<span class="block text-xs text-fg-muted"
+												<span class="block text-meta text-fg-muted"
 													>{optionDescription(field, option)}</span
 												>
 											{/if}
@@ -232,7 +232,7 @@
 								disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
 									s.relationTargetsLoading}
 								onchange={(event) => setDraftValue(field.key, selectValue(event))}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
 								<option value="">
 									{s.relationTargetsLoading
@@ -246,7 +246,7 @@
 							</select>
 						{:else if fieldType(field) === 'child_table'}
 							<div
-								class="rounded-card border border-line bg-nav px-3 py-2 text-sm text-fg-muted"
+								class="rounded-card border border-line bg-nav px-3 py-2 text-support text-fg-muted"
 								data-child-table-field={field.key}
 							>
 								{$t('forms.childRecords')}
@@ -257,7 +257,7 @@
 								disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
 									s.workspaceMembersLoading}
 								onchange={(event) => setDraftValue(field.key, selectValue(event))}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
 								<option value="">
 									{s.workspaceMembersLoading
@@ -274,7 +274,7 @@
 								<div class="flex gap-2">
 									<input
 										type="url"
-										class="min-w-0 flex-1 rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+										class="min-w-0 flex-1 rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 										value={attachmentUrl(field)}
 										placeholder={fieldPlaceholder(field) || $t('forms.attachmentUrlPlaceholder')}
 										readonly={fieldReadOnlyByCondition(field, s.recordDraft)}
@@ -298,7 +298,7 @@
 
 								<div class="flex flex-wrap items-center gap-2">
 									<label
-										class="inline-flex cursor-pointer items-center rounded-control border border-input px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface"
+										class="inline-flex cursor-pointer items-center rounded-control border border-input px-3 py-1.5 text-support font-medium text-fg hover:bg-surface"
 									>
 										<FileUp class="mr-2 h-4 w-4" aria-hidden="true" />
 										{$t('forms.attachmentChooseFile')}
@@ -315,7 +315,7 @@
 									</label>
 
 									{#if field.attachment?.max_size_mb}
-										<span class="text-xs text-fg-muted"
+										<span class="text-meta text-fg-muted"
 											>{$t('forms.attachmentMaxSizeLabel', {
 												values: { size: field.attachment.max_size_mb }
 											})}</span
@@ -324,7 +324,7 @@
 								</div>
 
 								{#if !s.editingRecordId}
-									<p class="text-xs text-fg-muted">
+									<p class="text-meta text-fg-muted">
 										{$t('forms.attachmentSaveRecordFirst')}
 									</p>
 								{/if}
@@ -342,7 +342,7 @@
 									<div class="space-y-2">
 										{#each fieldAttachments(field.key) as attachment (attachment.id)}
 											<div
-												class="flex flex-wrap items-center gap-2 rounded-card border border-line bg-nav px-3 py-2 text-xs"
+												class="flex flex-wrap items-center gap-2 rounded-card border border-line bg-nav px-3 py-2 text-meta"
 												data-attachment-item={attachment.id}
 											>
 												{#if attachment.url && attachmentIsPreviewableImage(attachment)}
@@ -361,7 +361,7 @@
 														{attachment.file_name}
 													</div>
 
-													<div class="truncate font-mono text-[11px] text-fg-muted">
+													<div class="truncate font-mono text-caption text-fg-muted">
 														{attachment.content_type || attachment.storage_key}
 													</div>
 												</div>
@@ -372,7 +372,7 @@
 														href={attachmentSignedUrl(attachment) || undefined}
 														target="_blank"
 														rel="noreferrer"
-														class="inline-flex items-center rounded-control px-2 py-1 text-xs font-medium text-fg underline hover:bg-surface"
+														class="inline-flex items-center rounded-control px-2 py-1 text-meta font-medium text-fg underline hover:bg-surface"
 														data-attachment-open={attachment.id}
 														data-attachment-signed-url={attachmentSignedUrl(attachment)}
 														>{$t('forms.attachmentOpen')}</a
@@ -383,7 +383,7 @@
 													<a
 														href={attachmentSignedUrl(attachment) || undefined}
 														download={attachment.file_name}
-														class="inline-flex items-center rounded-control px-2 py-1 text-xs font-medium text-fg hover:bg-surface"
+														class="inline-flex items-center rounded-control px-2 py-1 text-meta font-medium text-fg hover:bg-surface"
 														data-attachment-download={attachment.id}
 														data-attachment-signed-download={attachmentSignedUrl(attachment)}
 													>
@@ -408,7 +408,7 @@
 							</div>
 						{:else if fieldType(field) === 'textarea' || fieldType(field) === 'rich_text'}
 							<textarea
-								class="min-h-24 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="min-h-24 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 								value={draftString(field.key)}
 								placeholder={fieldPlaceholder(field)}
 								readonly={fieldReadOnlyByCondition(field, s.recordDraft)}
@@ -474,7 +474,7 @@
 								</div>
 
 								<textarea
-									class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-xs text-fg"
+									class="min-h-16 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta text-fg"
 									value={draftString(field.key)}
 									placeholder={fieldPlaceholder(field)}
 									readonly={fieldReadOnlyByCondition(field, s.recordDraft)}
@@ -488,7 +488,7 @@
 						{:else if fieldType(field) === 'autonumber'}
 							<input
 								type="text"
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg-muted"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg-muted"
 								value={draftString(field.key)}
 								placeholder={$t('forms.autonumberGeneratedAfterSave')}
 								readonly
@@ -514,7 +514,7 @@
 									: ['amount', 'number'].includes(fieldType(field))
 										? '0.01'
 										: undefined}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 								value={draftString(field.key)}
 								placeholder={fieldPlaceholder(field)}
 								readonly={fieldReadOnlyByCondition(field, s.recordDraft)}
@@ -532,11 +532,11 @@
 						/>
 
 						{#if field.help_text}
-							<span class="block text-xs text-fg-muted">{field.help_text}</span>
+							<span class="block text-meta text-fg-muted">{field.help_text}</span>
 						{/if}
 
 						{#if fieldType(field) === 'multi_select' && fieldOptions(field).length > 0}
-							<span class="block text-xs text-fg-muted"
+							<span class="block text-meta text-fg-muted"
 								>{$t('forms.options', {
 									values: { options: fieldOptions(field).join(', ') }
 								})}</span

@@ -99,13 +99,13 @@
 
 	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-6">
 		<div class="md:col-span-2">
-			<label for="audit-log-project" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-log-project" class="mb-1 block text-support text-fg-muted"
 				>{$t('impactReview.project')}</label
 			>
 			<select
 				id="audit-log-project"
 				bind:value={selectedProjectId}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="">{`- ${$t('impactReview.allProjects')} -`}</option>
 				{#each groupedProjects as group, index (index)}
@@ -118,54 +118,54 @@
 			</select>
 		</div>
 		<div>
-			<label for="audit-log-action" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-log-action" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceAuditLogs.action')}</label
 			>
 			<input
 				id="audit-log-action"
 				bind:value={action}
 				type="text"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div>
-			<label for="audit-log-resource-type" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-log-resource-type" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceAuditLogs.resourceType')}</label
 			>
 			<input
 				id="audit-log-resource-type"
 				bind:value={resourceType}
 				type="text"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div>
-			<label for="audit-log-start-at" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-log-start-at" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceAuditLogs.startAt')}</label
 			>
 			<input
 				id="audit-log-start-at"
 				bind:value={startAt}
 				type="datetime-local"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div>
-			<label for="audit-log-end-at" class="mb-1 block text-sm text-fg-muted"
+			<label for="audit-log-end-at" class="mb-1 block text-support text-fg-muted"
 				>{$t('governanceAuditLogs.endAt')}</label
 			>
 			<input
 				id="audit-log-end-at"
 				bind:value={endAt}
 				type="datetime-local"
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
 		<div class="md:col-span-6">
 			<button
 				type="button"
 				onclick={onSearch}
-				class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary"
+				class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary"
 			>
 				{$t('common.search')}
 			</button>
@@ -174,14 +174,14 @@
 
 	<div class="rounded-card border border-line bg-raised p-4">
 		{#if loading}
-			<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 		{:else if logs.length === 0}
-			<p class="text-sm text-fg-muted">{$t('governanceAuditLogs.empty')}</p>
+			<p class="text-support text-fg-muted">{$t('governanceAuditLogs.empty')}</p>
 		{:else}
 			<div class="overflow-x-auto">
-				<table class="min-w-full text-left text-sm">
+				<table class="min-w-full text-left text-support">
 					<thead>
-						<tr class="border-b border-line text-xs text-fg-muted">
+						<tr class="border-b border-line text-meta text-fg-muted">
 							<th class="px-2 py-2">ID</th>
 							<th class="px-2 py-2">{$t('common.createdAt')}</th>
 							<th class="px-2 py-2">{$t('governanceAuditLogs.action')}</th>
@@ -194,15 +194,15 @@
 					<tbody>
 						{#each logs as item (item.id)}
 							<tr class="border-b border-line align-top">
-								<td class="px-2 py-2 text-xs text-fg-muted">{item.id}</td>
-								<td class="px-2 py-2 text-xs text-fg-muted"
+								<td class="px-2 py-2 text-meta text-fg-muted">{item.id}</td>
+								<td class="px-2 py-2 text-meta text-fg-muted"
 									>{new Date(item.created_at).toLocaleString()}</td
 								>
-								<td class="px-2 py-2 text-xs">{item.action}</td>
-								<td class="px-2 py-2 text-xs">{item.resource_type}</td>
-								<td class="px-2 py-2 text-xs">{item.actor_id || '-'}</td>
-								<td class="px-2 py-2 text-xs">{item.resource_id || '-'}</td>
-								<td class="max-w-xl px-2 py-2 text-xs text-fg-muted">
+								<td class="px-2 py-2 text-meta">{item.action}</td>
+								<td class="px-2 py-2 text-meta">{item.resource_type}</td>
+								<td class="px-2 py-2 text-meta">{item.actor_id || '-'}</td>
+								<td class="px-2 py-2 text-meta">{item.resource_id || '-'}</td>
+								<td class="max-w-xl px-2 py-2 text-meta text-fg-muted">
 									<div class="space-y-1">
 										<p>
 											<span class="font-medium">{$t('governanceAuditLogs.old')}</span>
@@ -221,7 +221,7 @@
 			</div>
 		{/if}
 
-		<div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-sm">
+		<div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-support">
 			<p class="text-fg-muted">
 				{$t('governance.pagination', { values: { total, page, pages: totalPages || 1 } })}
 			</p>
@@ -229,7 +229,7 @@
 				<button
 					type="button"
 					onclick={prevPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-xs hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
 					disabled={page <= 1}
 				>
 					{$t('governance.prevPage')}
@@ -237,7 +237,7 @@
 				<button
 					type="button"
 					onclick={nextPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-xs hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
 					disabled={totalPages > 0 && page >= totalPages}
 				>
 					{$t('governance.nextPage')}

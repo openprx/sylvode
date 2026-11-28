@@ -56,13 +56,13 @@
 </script>
 
 <Card>
-	<h2 class="text-lg font-semibold text-fg">{$t('notificationPrefs.title')}</h2>
+	<h2 class="text-subhead font-semibold text-fg">{$t('notificationPrefs.title')}</h2>
 	{#if !view.emailAvailable}
-		<p class="mt-2 text-sm text-fg-muted" data-testid="email-unavailable">
+		<p class="mt-2 text-support text-fg-muted" data-testid="email-unavailable">
 			{$t('notificationPrefs.emailUnavailable')}
 		</p>
 	{/if}
-	<div class="mt-4 space-y-4 text-sm text-fg">
+	<div class="mt-4 space-y-4 text-support text-fg">
 		<div>
 			<Switch
 				label={$t('notificationPrefs.email')}
@@ -81,7 +81,7 @@
 				onchange={(event) => (view.form = withDigest(view.form, event.currentTarget.checked))}
 			/>
 			{#if view.emailAvailable && digestState.reasonKey}
-				<p class="mt-1 text-xs text-fg-muted">{$t(digestState.reasonKey)}</p>
+				<p class="mt-1 text-meta text-fg-muted">{$t(digestState.reasonKey)}</p>
 			{/if}
 		</div>
 		<div>
@@ -93,10 +93,10 @@
 				onchange={(event) =>
 					(view.form = { ...view.form, mentionOnly: event.currentTarget.checked })}
 			/>
-			<p class="mt-1 text-xs text-fg-muted">{$t('notificationPrefs.mentionOnlyHelp')}</p>
+			<p class="mt-1 text-meta text-fg-muted">{$t('notificationPrefs.mentionOnlyHelp')}</p>
 		</div>
 	</div>
-	<p class="mt-4 text-xs text-fg-muted">
+	<p class="mt-4 text-meta text-fg-muted">
 		{$t('notificationPrefs.languageNote', { values: { language } })}
 	</p>
 	<div class="mt-4 flex justify-end">

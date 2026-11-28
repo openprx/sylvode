@@ -550,7 +550,7 @@
 						workspaceId,
 						projectId
 					})}
-			class="inline-flex items-center gap-2 text-sm font-medium text-fg-muted hover:text-fg"
+			class="inline-flex items-center gap-2 text-support font-medium text-fg-muted hover:text-fg"
 			data-durable-record-detail-back
 		>
 			<ArrowLeft class="h-4 w-4" aria-hidden="true" />
@@ -558,7 +558,7 @@
 		</a>
 
 		{#if loading}
-			<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+			<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 				{$t('common.loading')}
 			</div>
 		{:else if errorMessage}
@@ -593,19 +593,19 @@
 			>
 				<div class="flex flex-wrap items-start justify-between gap-4">
 					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2 text-xs font-medium text-fg-muted">
+						<div class="flex flex-wrap items-center gap-2 text-meta font-medium text-fg-muted">
 							<span>{form.name}</span>
 							<span class="font-mono">{form.key}</span>
 						</div>
-						<h1 class="mt-2 truncate text-2xl font-semibold text-fg">
+						<h1 class="mt-2 truncate text-page font-semibold text-fg">
 							{record.title}
 						</h1>
 						{#if detailHeaderSubtitleField}
 							<p
-								class="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-muted"
+								class="mt-1 flex flex-wrap items-center gap-2 text-support text-fg-muted"
 								data-durable-record-detail-header-subtitle={`${detailHeaderSubtitleField.key}:${record.id}`}
 							>
-								<span class="text-xs font-medium text-fg-muted">
+								<span class="text-meta font-medium text-fg-muted">
 									{fieldLabel(detailHeaderSubtitleField)}
 								</span>
 								<FieldValue
@@ -616,9 +616,9 @@
 								/>
 							</p>
 						{/if}
-						<p class="mt-1 font-mono text-xs text-fg-muted">{record.id}</p>
+						<p class="mt-1 font-mono text-meta text-fg-muted">{record.id}</p>
 					</div>
-					<div class="grid gap-2 text-right text-xs text-fg-muted">
+					<div class="grid gap-2 text-right text-meta text-fg-muted">
 						{#if detailHeaderBadgeField}
 							<div
 								class="flex justify-end"
@@ -660,7 +660,7 @@
 
 			{#if permissions}
 				<section
-					class="rounded-card border border-line bg-surface px-4 py-3 text-sm"
+					class="rounded-card border border-line bg-surface px-4 py-3 text-support"
 					data-permission-state-summary
 					data-durable-record-detail-permission-state={record.id}
 					data-permission-state-mode="durable-detail"
@@ -675,12 +675,12 @@
 								<p class="font-medium text-fg">
 									{$t('forms.permissionState')}
 								</p>
-								<p class="truncate text-xs text-fg-muted">
+								<p class="truncate text-meta text-fg-muted">
 									{$t('forms.permissionStateDescription')}
 								</p>
 							</div>
 						</div>
-						<div class="grid gap-2 text-xs sm:grid-cols-3 lg:min-w-[520px]">
+						<div class="grid gap-2 text-meta sm:grid-cols-3 lg:min-w-[520px]">
 							<div class="rounded-card border border-line bg-raised px-3 py-2">
 								<span class="block font-medium text-fg-muted">
 									{$t('forms.recordScope')}
@@ -723,11 +723,11 @@
 							class="min-w-0 rounded-card border border-line bg-raised p-4"
 							data-durable-record-detail-highlight={`${record.id}:${field.key}`}
 						>
-							<div class="truncate text-xs font-medium text-fg-muted">
+							<div class="truncate text-meta font-medium text-fg-muted">
 								{fieldLabel(field)}
 							</div>
 
-							<div class="mt-2 break-words text-sm font-semibold text-fg">
+							<div class="mt-2 break-words text-support font-semibold text-fg">
 								<FieldValue
 									{field}
 									value={record.values[field.key]}
@@ -779,13 +779,13 @@
 									? 'cursor-pointer list-none'
 									: 'cursor-default list-none'}
 							>
-								<h2 class="inline text-xs font-semibold text-fg-muted">
+								<h2 class="inline text-meta font-semibold text-fg-muted">
 									{section.title}
 								</h2>
 							</summary>
 							{#if section.description}
 								<p
-									class="mt-2 text-sm text-fg-muted"
+									class="mt-2 text-support text-fg-muted"
 									data-durable-record-detail-section-description={`${record.id}:${section.key}`}
 								>
 									{section.description}
@@ -802,12 +802,12 @@
 										data-durable-record-detail-field={`${record.id}:${field.key}`}
 									>
 										<dt
-											class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted"
+											class="flex flex-wrap items-center gap-1.5 text-meta font-medium text-fg-muted"
 										>
 											<span>{fieldLabel(field)}</span>
 											{#if memberFieldHidden(field)}
 												<span
-													class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+													class="rounded-[var(--radius-sm)] bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 													data-durable-record-detail-permission-hidden={field.key}
 												>
 													{$t('forms.fieldHiddenBadge')}
@@ -815,14 +815,14 @@
 											{/if}
 											{#if memberFieldLocked(field)}
 												<span
-													class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+													class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 													data-durable-record-detail-permission-locked={field.key}
 												>
 													{$t('forms.fieldLockedBadge')}
 												</span>
 											{/if}
 										</dt>
-										<dd class="mt-1 break-words text-sm text-fg">
+										<dd class="mt-1 break-words text-support text-fg">
 											{#if fieldType(field) === 'child_table'}
 												<span class="text-fg-muted">{$t('forms.childRecords')}</span>
 											{:else}
@@ -874,14 +874,14 @@
 										<div class="min-w-0">
 											<div class="flex min-w-0 flex-wrap items-center gap-2">
 												<h2
-													class="text-sm font-semibold text-fg"
+													class="text-support font-semibold text-fg"
 													data-durable-record-detail-widget-title={`children:${record.id}`}
 												>
 													{detailPageWidgetTitle('children', $t('forms.childRecords'))}
 												</h2>
 												{#if detailPageWidgetShowCount('children')}
 													<span
-														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-[11px] text-fg-muted"
+														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-caption text-fg-muted"
 														data-durable-record-detail-widget-count-badge={`children:${record.id}`}
 													>
 														{children.length}
@@ -890,7 +890,7 @@
 											</div>
 											{#if childrenWidgetDescription}
 												<p
-													class="mt-1 text-xs leading-5 text-fg-muted"
+													class="mt-1 text-meta leading-5 text-fg-muted"
 													data-durable-record-detail-widget-description={`children:${record.id}`}
 												>
 													{childrenWidgetDescription}
@@ -900,7 +900,7 @@
 									</summary>
 									{#if children.length > 0}
 										<div class="overflow-x-auto">
-											<table class="min-w-full divide-y divide-line text-xs">
+											<table class="min-w-full divide-y divide-line text-meta">
 												<thead>
 													<tr>
 														<th class="px-3 py-2 text-left font-medium text-fg-muted">
@@ -927,7 +927,7 @@
 										</div>
 									{:else}
 										<p
-											class="text-sm text-fg-muted"
+											class="text-support text-fg-muted"
 											data-durable-record-detail-widget-empty={`children:${record.id}`}
 										>
 											{detailPageWidgetEmptyText('children', $t('forms.noChildRecords'))}
@@ -955,14 +955,14 @@
 										<div class="min-w-0">
 											<div class="flex min-w-0 flex-wrap items-center gap-2">
 												<h2
-													class="text-sm font-semibold text-fg"
+													class="text-support font-semibold text-fg"
 													data-durable-record-detail-widget-title={`links:${record.id}`}
 												>
 													{detailPageWidgetTitle('links', $t('forms.recordLinks'))}
 												</h2>
 												{#if detailPageWidgetShowCount('links')}
 													<span
-														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-[11px] text-fg-muted"
+														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-caption text-fg-muted"
 														data-durable-record-detail-widget-count-badge={`links:${record.id}`}
 													>
 														{links.length}
@@ -971,7 +971,7 @@
 											</div>
 											{#if linksWidgetDescription}
 												<p
-													class="mt-1 text-xs leading-5 text-fg-muted"
+													class="mt-1 text-meta leading-5 text-fg-muted"
 													data-durable-record-detail-widget-description={`links:${record.id}`}
 												>
 													{linksWidgetDescription}
@@ -981,7 +981,7 @@
 									</summary>
 									<div class={detailPageWidgetBodyClass('links')}>
 										{#each links.slice(0, detailPageWidgetLimit('links', 50)) as item (item.id)}
-											<div class="rounded-card border border-line px-3 py-2 text-xs">
+											<div class="rounded-card border border-line px-3 py-2 text-meta">
 												<div class="font-medium text-fg">
 													{item.relation_key} / {item.relation_type}
 												</div>
@@ -993,7 +993,7 @@
 										{/each}
 										{#if links.length === 0}
 											<p
-												class="text-sm text-fg-muted"
+												class="text-support text-fg-muted"
 												data-durable-record-detail-widget-empty={`links:${record.id}`}
 											>
 												{detailPageWidgetEmptyText('links', $t('forms.noLinkedData'))}
@@ -1022,14 +1022,14 @@
 										<div class="min-w-0">
 											<div class="flex min-w-0 flex-wrap items-center gap-2">
 												<h2
-													class="text-sm font-semibold text-fg"
+													class="text-support font-semibold text-fg"
 													data-durable-record-detail-widget-title={`comments:${record.id}`}
 												>
 													{detailPageWidgetTitle('comments', $t('forms.recordComments'))}
 												</h2>
 												{#if detailPageWidgetShowCount('comments')}
 													<span
-														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-[11px] text-fg-muted"
+														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-caption text-fg-muted"
 														data-durable-record-detail-widget-count-badge={`comments:${record.id}`}
 													>
 														{comments.length}
@@ -1038,7 +1038,7 @@
 											</div>
 											{#if commentsWidgetDescription}
 												<p
-													class="mt-1 text-xs leading-5 text-fg-muted"
+													class="mt-1 text-meta leading-5 text-fg-muted"
 													data-durable-record-detail-widget-description={`comments:${record.id}`}
 												>
 													{commentsWidgetDescription}
@@ -1049,32 +1049,32 @@
 									<div class={detailPageWidgetBodyClass('comments')}>
 										{#each comments.slice(0, detailPageWidgetLimit('comments', 5)) as comment (comment.id)}
 											<div
-												class="rounded-card border border-line px-3 py-2 text-xs"
+												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-comment={comment.id}
 											>
 												<div class="flex flex-wrap items-center justify-between gap-2">
 													<span class="font-medium text-fg">
 														{comment.author_name || comment.author_email || $t('people.someone')}
 													</span>
-													<span class="font-mono text-[11px] text-fg-muted">
+													<span class="font-mono text-caption text-fg-muted">
 														{formatDate(comment.created_at)}
 													</span>
 												</div>
-												<p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-fg">
+												<p class="mt-2 whitespace-pre-wrap text-support leading-relaxed text-fg">
 													{comment.body}
 												</p>
 											</div>
 										{/each}
 										{#if comments.length === 0}
 											<p
-												class="text-sm text-fg-muted"
+												class="text-support text-fg-muted"
 												data-durable-record-detail-widget-empty={`comments:${record.id}`}
 											>
 												{detailPageWidgetEmptyText('comments', $t('forms.noRecordComments'))}
 											</p>
 										{/if}
 										<textarea
-											class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+											class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 											bind:value={commentDraft}
 											placeholder={$t('forms.recordCommentPlaceholder')}
 											data-durable-record-detail-comment-input={record.id}></textarea>
@@ -1111,14 +1111,14 @@
 										<div class="min-w-0">
 											<div class="flex min-w-0 flex-wrap items-center gap-2">
 												<h2
-													class="text-sm font-semibold text-fg"
+													class="text-support font-semibold text-fg"
 													data-durable-record-detail-widget-title={`attachments:${record.id}`}
 												>
 													{detailPageWidgetTitle('attachments', $t('forms.attachmentConfig'))}
 												</h2>
 												{#if detailPageWidgetShowCount('attachments')}
 													<span
-														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-[11px] text-fg-muted"
+														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-caption text-fg-muted"
 														data-durable-record-detail-widget-count-badge={`attachments:${record.id}`}
 													>
 														{attachmentWidgetItemCount()}
@@ -1127,7 +1127,7 @@
 											</div>
 											{#if attachmentsWidgetDescription}
 												<p
-													class="mt-1 text-xs leading-5 text-fg-muted"
+													class="mt-1 text-meta leading-5 text-fg-muted"
 													data-durable-record-detail-widget-description={`attachments:${record.id}`}
 												>
 													{attachmentsWidgetDescription}
@@ -1144,7 +1144,7 @@
 											{@const metadataAttachments = fieldAttachments(field.key)}
 											{@const valueUrls = recordAttachmentValueUrls(field)}
 											<div
-												class="rounded-card border border-line px-3 py-2 text-xs"
+												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-attachment-field={field.key}
 												data-durable-record-detail-attachment-field-count={`${field.key}:${metadataAttachments.length + valueUrls.length}`}
 											>
@@ -1169,7 +1169,7 @@
 																	{attachment.file_name}
 																</div>
 
-																<div class="truncate font-mono text-[11px] text-fg-muted">
+																<div class="truncate font-mono text-caption text-fg-muted">
 																	{attachment.url}
 																</div>
 															</div>
@@ -1194,7 +1194,7 @@
 																href={safeLinkUrl(url)}
 																target="_blank"
 																rel="noreferrer"
-																class="block truncate rounded-control bg-surface px-2 py-1.5 font-mono text-[11px] text-fg"
+																class="block truncate rounded-control bg-surface px-2 py-1.5 font-mono text-caption text-fg"
 																data-durable-record-detail-attachment-value={`${field.key}:${url}`}
 															>
 																{url}
@@ -1202,7 +1202,7 @@
 															<!-- eslint-enable svelte/no-navigation-without-resolve -->
 														{:else}
 															<span
-																class="block truncate rounded-control bg-surface px-2 py-1.5 font-mono text-[11px] text-warning"
+																class="block truncate rounded-control bg-surface px-2 py-1.5 font-mono text-caption text-warning"
 																data-durable-record-detail-attachment-value={`${field.key}:${url}`}
 																data-durable-record-detail-attachment-value-blocked={field.key}
 															>
@@ -1211,7 +1211,7 @@
 														{/if}
 													{/each}
 													{#if metadataAttachments.length === 0 && valueUrls.length === 0}
-														<p class="text-sm text-fg-muted">
+														<p class="text-support text-fg-muted">
 															{detailPageWidgetEmptyText(
 																'attachments',
 																$t('forms.noRecordAttachments')
@@ -1224,7 +1224,7 @@
 										{#if attachmentFields.length === 0 && activeAttachments.length > 0}
 											{#each activeAttachments as attachment (attachment.id)}
 												<div
-													class="flex flex-wrap items-center gap-2 rounded-card border border-line px-3 py-2 text-xs"
+													class="flex flex-wrap items-center gap-2 rounded-card border border-line px-3 py-2 text-meta"
 													data-durable-record-detail-attachment={attachment.id}
 												>
 													{#if attachmentIsPreviewableImage(attachment)}
@@ -1239,7 +1239,7 @@
 															{attachment.file_name}
 														</div>
 
-														<div class="truncate font-mono text-[11px] text-fg-muted">
+														<div class="truncate font-mono text-caption text-fg-muted">
 															{attachment.field_key} · {attachment.url}
 														</div>
 													</div>
@@ -1261,7 +1261,7 @@
 										{#if attachmentFields.length === 0}
 											{#if activeAttachments.length === 0}
 												<p
-													class="text-sm text-fg-muted"
+													class="text-support text-fg-muted"
 													data-durable-record-detail-widget-empty={`attachments:${record.id}`}
 												>
 													{detailPageWidgetEmptyText(
@@ -1294,14 +1294,14 @@
 										<div class="min-w-0">
 											<div class="flex min-w-0 flex-wrap items-center gap-2">
 												<h2
-													class="text-sm font-semibold text-fg"
+													class="text-support font-semibold text-fg"
 													data-durable-record-detail-widget-title={`events:${record.id}`}
 												>
 													{detailPageWidgetTitle('events', $t('forms.timelineSourceEvents'))}
 												</h2>
 												{#if detailPageWidgetShowCount('events')}
 													<span
-														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-[11px] text-fg-muted"
+														class="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-mono text-caption text-fg-muted"
 														data-durable-record-detail-widget-count-badge={`events:${record.id}`}
 													>
 														{recordEvents.length}
@@ -1310,7 +1310,7 @@
 											</div>
 											{#if eventsWidgetDescription}
 												<p
-													class="mt-1 text-xs leading-5 text-fg-muted"
+													class="mt-1 text-meta leading-5 text-fg-muted"
 													data-durable-record-detail-widget-description={`events:${record.id}`}
 												>
 													{eventsWidgetDescription}
@@ -1321,7 +1321,7 @@
 									<div class={detailPageWidgetBodyClass('events')}>
 										{#each recordEvents.slice(0, detailPageWidgetLimit('events', 5)) as event (event.id)}
 											<details
-												class="rounded-card border border-line px-3 py-2 text-xs"
+												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-event={event.id}
 											>
 												<summary class="cursor-pointer list-none">
@@ -1331,25 +1331,25 @@
 																{eventTitle(event)}
 															</div>
 
-															<div class="mt-1 font-mono text-[11px] text-fg-muted">
+															<div class="mt-1 font-mono text-caption text-fg-muted">
 																{event.event_type}
 															</div>
 														</div>
 
-														<span class="font-mono text-[11px] text-fg-muted"
+														<span class="font-mono text-caption text-fg-muted"
 															>{formatDate(event.created_at)}</span
 														>
 													</div>
 												</summary>
 												<pre
-													class="mt-3 max-h-40 overflow-auto rounded-card bg-surface p-2 font-mono text-[11px] text-fg-muted">{eventJson(
+													class="mt-3 max-h-40 overflow-auto rounded-card bg-surface p-2 font-mono text-caption text-fg-muted">{eventJson(
 														event.payload
 													)}</pre>
 											</details>
 										{/each}
 										{#if recordEvents.length === 0}
 											<p
-												class="text-sm text-fg-muted"
+												class="text-support text-fg-muted"
 												data-durable-record-detail-widget-empty={`events:${record.id}`}
 											>
 												{detailPageWidgetEmptyText('events', $t('forms.noRecordEvents'))}
@@ -1373,10 +1373,10 @@
 							>
 								<Workflow class="h-4 w-4 text-fg" aria-hidden="true" />
 								<div class="min-w-0">
-									<h2 class="text-sm font-semibold text-fg">
+									<h2 class="text-support font-semibold text-fg">
 										{$t('forms.flowLineage.title')}
 									</h2>
-									<p class="mt-1 text-xs leading-5 text-fg-muted">
+									<p class="mt-1 text-meta leading-5 text-fg-muted">
 										{$t('forms.flowLineage.description')}
 									</p>
 								</div>
@@ -1385,14 +1385,14 @@
 								<section aria-labelledby="record-flow-lineage-references">
 									<h3
 										id="record-flow-lineage-references"
-										class="text-xs font-semibold text-fg-muted"
+										class="text-meta font-semibold text-fg-muted"
 									>
 										{$t('forms.flowLineage.references')}
 									</h3>
 									<ul class="mt-2 space-y-2">
 										{#each flowLineage.references as row (row.key)}
 											<li
-												class="rounded-[var(--radius-sm)] border border-line px-3 py-2 text-xs"
+												class="rounded-[var(--radius-sm)] border border-line px-3 py-2 text-meta"
 												data-testid="record-flow-lineage-reference"
 												data-available={row.available}
 											>
@@ -1423,7 +1423,7 @@
 												{/if}
 											</li>
 										{:else}
-											<li class="text-sm text-fg-muted">
+											<li class="text-support text-fg-muted">
 												{$t('forms.flowLineage.noReferences')}
 											</li>
 										{/each}
@@ -1432,14 +1432,14 @@
 								<section aria-labelledby="record-flow-lineage-conversions">
 									<h3
 										id="record-flow-lineage-conversions"
-										class="text-xs font-semibold text-fg-muted"
+										class="text-meta font-semibold text-fg-muted"
 									>
 										{$t('forms.flowLineage.conversions')}
 									</h3>
 									<ul class="mt-2 space-y-2">
 										{#each flowLineage.conversions as row (row.key)}
 											<li
-												class="rounded-[var(--radius-sm)] border border-line px-3 py-2 text-xs"
+												class="rounded-[var(--radius-sm)] border border-line px-3 py-2 text-meta"
 												data-testid="record-flow-lineage-conversion"
 												data-available={row.available}
 											>
@@ -1485,13 +1485,13 @@
 												{/if}
 											</li>
 										{:else}
-											<li class="text-sm text-fg-muted">
+											<li class="text-support text-fg-muted">
 												{$t('forms.flowLineage.noConversions')}
 											</li>
 										{/each}
 									</ul>
 								</section>
-								<p class="text-xs leading-5 text-fg-muted">
+								<p class="text-meta leading-5 text-fg-muted">
 									{$t('forms.flowLineage.readOnlyNote')}
 								</p>
 							</div>

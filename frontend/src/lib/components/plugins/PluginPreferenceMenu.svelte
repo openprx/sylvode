@@ -77,7 +77,7 @@
 	<div class="relative inline-block" data-plugin-prefs>
 		<button
 			type="button"
-			class="rounded-control px-2 py-1 text-sm text-fg underline"
+			class="rounded-control px-2 py-1 text-label text-fg underline"
 			aria-expanded={open}
 			onclick={() => (open = !open)}>{$t('plugins.prefs.menu')}</button
 		>
@@ -85,11 +85,11 @@
 			<div
 				role="group"
 				aria-label={$t('plugins.prefs.menu')}
-				class="absolute right-0 z-30 mt-1 w-80 max-w-[90vw] space-y-3 rounded-float border border-overlay-line bg-overlay p-3 text-sm text-fg shadow-overlay"
+				class="absolute right-0 z-30 mt-1 w-80 max-w-[90vw] space-y-3 rounded-float border border-overlay-line bg-overlay p-3 text-support text-fg shadow-overlay"
 			>
 				{#each slots as group (group.slot)}
 					<section>
-						<h4 class="text-xs font-semibold text-fg-muted">
+						<h4 class="text-meta font-semibold text-fg-muted">
 							{$t(slotLabels[group.slot])}
 						</h4>
 						<ul class="mt-1 space-y-2">
@@ -103,7 +103,7 @@
 									<p class="font-medium">
 										{item.contribution.label}
 										{#if item.preference.hidden}
-											<span class="text-xs font-normal text-fg-muted"
+											<span class="text-meta font-normal text-fg-muted"
 												>· {$t('plugins.prefs.hiddenSection')}</span
 											>
 										{/if}
@@ -152,7 +152,7 @@
 											>{$t('plugins.prefs.reset')}</button
 										>
 									</div>
-									<label class="flex items-center gap-2 text-xs">
+									<label class="flex items-center gap-2 text-meta">
 										<span>{$t('plugins.prefs.positionLabel')}</span>
 										<input
 											type="number"
@@ -180,7 +180,7 @@
 					>
 				{/if}
 				{#if message}
-					<p role="status" class="text-xs text-fg-muted">{$t(message)}</p>
+					<p role="status" class="text-meta text-fg-muted">{$t(message)}</p>
 				{/if}
 			</div>
 		{/if}

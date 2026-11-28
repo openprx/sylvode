@@ -184,7 +184,7 @@
 		{#each layout.inline as item (itemKey(item))}
 			<button
 				type="button"
-				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-surface"
 				data-plugin-contribution={item.contribution.id}
 				aria-expanded={active ? itemKey(active) === itemKey(item) : false}
 				aria-controls={active && itemKey(active) === itemKey(item) ? drawerId : undefined}
@@ -195,11 +195,11 @@
 		{#if layout.more.length}
 			<details class="relative">
 				<summary
-					class="inline-flex h-8 cursor-pointer items-center rounded-control border border-input px-2.5 text-xs font-medium"
+					class="inline-flex h-8 cursor-pointer items-center rounded-control border border-input px-2.5 text-meta font-medium"
 					>{$t('plugins.host.more')}</summary
 				>
 				<ul
-					class="absolute right-0 z-20 mt-1 min-w-44 space-y-1 rounded-float border border-overlay-line bg-overlay p-2 text-sm shadow-overlay"
+					class="absolute right-0 z-20 mt-1 min-w-44 space-y-1 rounded-float border border-overlay-line bg-overlay p-2 text-support shadow-overlay"
 				>
 					{#each layout.more as item (itemKey(item))}
 						<li>
@@ -221,7 +221,7 @@
 		<PluginPreferenceMenu {projectId} items={discovery.items} />
 		<CreatorPluginLink {workspaceId} {projectId} slot="form.list.toolbar" formKey={form.key} />
 		{#if notice && phase === 'closed'}
-			<span class="text-xs text-fg-muted" role="status">{$t(notice)}</span>
+			<span class="text-meta text-fg-muted" role="status">{$t(notice)}</span>
 		{/if}
 	</div>
 {/if}
@@ -236,17 +236,18 @@
 		onkeydown={onKeydown}
 	>
 		<div class="flex items-center justify-between gap-2 border-b border-line p-3">
-			<h3 class="text-sm font-semibold">{active.name} · {active.contribution.label}</h3>
+			<h3 class="text-support font-semibold">{active.name} · {active.contribution.label}</h3>
 			<button
 				type="button"
 				bind:this={closeButton}
 				onclick={() => closeDrawer()}
-				class="rounded-control px-2 py-1 text-sm underline">{$t('plugins.host.closeDrawer')}</button
+				class="rounded-control px-2 py-1 text-label underline"
+				>{$t('plugins.host.closeDrawer')}</button
 			>
 		</div>
 		<div class="min-h-0 flex-1 overflow-auto">
 			{#if phase === 'loading'}
-				<p class="p-3 text-sm text-fg-muted" role="status">
+				<p class="p-3 text-support text-fg-muted" role="status">
 					{$t('plugins.host.loading')}
 				</p>
 			{/if}

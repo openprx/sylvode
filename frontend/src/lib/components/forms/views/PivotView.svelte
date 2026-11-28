@@ -45,19 +45,19 @@
 <div class="overflow-x-auto p-4" data-view-renderer="pivot">
 	{#if !s.pivotTable.rowField || !s.pivotTable.columnField || !s.pivotTable.valueField}
 		<div
-			class="rounded-card border border-dashed border-input bg-nav px-4 py-6 text-sm text-fg-muted"
+			class="rounded-card border border-dashed border-input bg-nav px-4 py-6 text-support text-fg-muted"
 		>
 			{$t('forms.pivotConfigureFields')}
 		</div>
 	{:else}
-		<div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+		<div class="mb-3 flex flex-wrap items-center gap-2 text-meta text-fg-muted">
 			<span data-pivot-row-field={s.pivotTable.rowField.key}
 				>{$t('forms.pivotRowField')}: {fieldLabel(s.pivotTable.rowField)}</span
 			>
 
 			{#if fieldHasConditionalHidden(s.pivotTable.rowField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 					data-pivot-row-field-conditional-hidden={s.pivotTable.rowField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -65,7 +65,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.pivotTable.rowField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 					data-pivot-row-field-conditional-readonly={s.pivotTable.rowField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -79,7 +79,7 @@
 
 			{#if fieldHasConditionalHidden(s.pivotTable.columnField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 					data-pivot-column-field-conditional-hidden={s.pivotTable.columnField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -87,7 +87,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.pivotTable.columnField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 					data-pivot-column-field-conditional-readonly={s.pivotTable.columnField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -100,7 +100,7 @@
 
 			{#if fieldHasConditionalHidden(s.pivotTable.valueField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 					data-pivot-value-field-conditional-hidden={s.pivotTable.valueField.key}
 					>{$t('forms.fieldConditionHiddenBadge')}</span
 				>
@@ -108,7 +108,7 @@
 
 			{#if fieldHasConditionalReadOnly(s.pivotTable.valueField)}
 				<span
-					class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+					class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 					data-pivot-value-field-conditional-readonly={s.pivotTable.valueField.key}
 					>{$t('forms.fieldConditionReadOnlyBadge')}</span
 				>
@@ -210,7 +210,7 @@
 		<div class="mb-3 flex flex-wrap justify-end gap-2">
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface"
 				onclick={copyPivotTableMatrix}
 				data-pivot-copy-table
 				data-pivot-table-copied={s.copiedPivotTableMatrix ? 'true' : undefined}
@@ -221,7 +221,7 @@
 
 			<button
 				type="button"
-				class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface"
+				class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface"
 				onclick={exportPivotTableMatrixCsv}
 				data-pivot-export-table
 				data-pivot-table-exported={s.exportedPivotTableMatrix ? 'true' : undefined}
@@ -231,8 +231,8 @@
 			</button>
 		</div>
 
-		<table class="min-w-full divide-y divide-line text-sm">
-			<thead class="bg-nav text-left text-xs text-fg-muted">
+		<table class="min-w-full divide-y divide-line text-support">
+			<thead class="bg-nav text-left text-meta text-fg-muted">
 				<tr>
 					<th class="px-4 py-3 font-medium">
 						<div class="flex flex-wrap items-center gap-1.5">
@@ -240,7 +240,7 @@
 
 							{#if fieldHasConditionalHidden(s.pivotTable.rowField)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 									data-pivot-table-row-field-conditional-hidden={s.pivotTable.rowField.key}
 									>{$t('forms.fieldConditionHiddenBadge')}</span
 								>
@@ -248,7 +248,7 @@
 
 							{#if fieldHasConditionalReadOnly(s.pivotTable.rowField)}
 								<span
-									class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+									class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 									data-pivot-table-row-field-conditional-readonly={s.pivotTable.rowField.key}
 									>{$t('forms.fieldConditionReadOnlyBadge')}</span
 								>
@@ -263,7 +263,7 @@
 
 								{#if recordsFieldHiddenByCondition(s.pivotTable.columnField, pivotColumnRecords(column))}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-pivot-column-conditional-hidden={`${column.label}:${s.pivotTable.columnField.key}`}
 										>{$t('forms.fieldConditionHiddenBadge')}</span
 									>
@@ -271,7 +271,7 @@
 
 								{#if recordsFieldReadOnlyByCondition(s.pivotTable.columnField, pivotColumnRecords(column))}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-pivot-column-conditional-readonly={`${column.label}:${s.pivotTable.columnField.key}`}
 										>{$t('forms.fieldConditionReadOnlyBadge')}</span
 									>
@@ -295,7 +295,7 @@
 
 								{#if recordsFieldHiddenByCondition(s.pivotTable.rowField, pivotRowRecords(row))}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-pivot-row-conditional-hidden={`${row.label}:${s.pivotTable.rowField.key}`}
 										>{$t('forms.fieldConditionHiddenBadge')}</span
 									>
@@ -303,7 +303,7 @@
 
 								{#if recordsFieldReadOnlyByCondition(s.pivotTable.rowField, pivotRowRecords(row))}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-pivot-row-conditional-readonly={`${row.label}:${s.pivotTable.rowField.key}`}
 										>{$t('forms.fieldConditionReadOnlyBadge')}</span
 									>
@@ -337,7 +337,7 @@
 
 									{#if s.pivotTable.showCounts}
 										<span
-											class="mt-0.5 text-[11px] font-normal text-fg-muted"
+											class="mt-0.5 text-caption font-normal text-fg-muted"
 											data-pivot-cell-count={`${row.label}:${column.label}`}
 											data-record-count={row.cellCounts[column.key] ?? 0}
 											>{$t('forms.pivotCellRecordCount', {
@@ -348,7 +348,7 @@
 
 									{#if recordsFieldHiddenByCondition(s.pivotTable.rowField, pivotCellRecords(row, column))}
 										<span
-											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-pivot-cell-row-conditional-hidden={`${row.label}:${column.label}:${s.pivotTable.rowField.key}`}
 											>{$t('forms.fieldConditionHiddenBadge')}</span
 										>
@@ -356,7 +356,7 @@
 
 									{#if recordsFieldReadOnlyByCondition(s.pivotTable.columnField, pivotCellRecords(row, column))}
 										<span
-											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+											class="mt-0.5 rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 											data-pivot-cell-column-conditional-readonly={`${row.label}:${column.label}:${s.pivotTable.columnField.key}`}
 											>{$t('forms.fieldConditionReadOnlyBadge')}</span
 										>
@@ -395,7 +395,7 @@
 			</tbody>
 
 			{#if pivotShowColumnTotals(s.pivotTable.totalsMode)}
-				<tfoot class="bg-nav text-sm font-semibold text-fg">
+				<tfoot class="bg-nav text-support font-semibold text-fg">
 					<tr>
 						<th class="px-4 py-3 text-left">{$t('forms.pivotTotal')}</th>
 
@@ -449,11 +449,11 @@
 			>
 				<div class="mb-3 flex items-start justify-between gap-3">
 					<div>
-						<h3 class="text-sm font-semibold text-fg">
+						<h3 class="text-support font-semibold text-fg">
 							{$t('forms.pivotDrilldown')}
 						</h3>
 
-						<p class="mt-1 text-xs text-fg-muted">
+						<p class="mt-1 text-meta text-fg-muted">
 							{$t('forms.pivotDrilldownFor', {
 								values: {
 									row: s.pivotDrilldown.rowLabel,
@@ -467,7 +467,7 @@
 					<div class="flex shrink-0 items-center gap-2">
 						<button
 							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 							onclick={copyPivotDrilldownRecordIds}
 							disabled={s.pivotDrilldownRecords.length === 0}
 							data-pivot-drilldown-copy-ids
@@ -478,7 +478,7 @@
 
 						<button
 							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 							onclick={exportPivotDrilldownRecordsCsv}
 							disabled={s.pivotDrilldownRecords.length === 0}
 							data-pivot-drilldown-export-csv
@@ -492,7 +492,7 @@
 
 						<button
 							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 							onclick={applyPivotDrilldownFilters}
 							disabled={!canApplyPivotDrilldownFilters()}
 							data-pivot-drilldown-apply-filters
@@ -507,7 +507,7 @@
 
 						<button
 							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+							class="inline-flex items-center gap-1 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
 							onclick={focusPivotDrilldownRecords}
 							disabled={s.pivotDrilldownRecords.length === 0}
 							data-pivot-drilldown-focus
@@ -526,7 +526,7 @@
 				</div>
 
 				{#if s.pivotDrilldownRecords.length === 0}
-					<p class="text-sm text-fg-muted">
+					<p class="text-support text-fg-muted">
 						{$t('forms.pivotDrilldownEmpty')}
 					</p>
 				{:else}
@@ -537,18 +537,18 @@
 								data-pivot-drilldown-record={record.id}
 							>
 								<div class="min-w-0">
-									<div class="truncate text-sm font-medium text-fg">
+									<div class="truncate text-support font-medium text-fg">
 										{record.title}
 									</div>
 
-									<div class="mt-0.5 text-xs text-fg-muted">
+									<div class="mt-0.5 text-meta text-fg-muted">
 										{record.id}
 									</div>
 
 									<div class="mt-1 flex flex-wrap items-center gap-1.5">
 										{#if recordFieldHiddenByCondition(s.pivotTable.rowField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-pivot-drilldown-row-conditional-hidden={`${record.id}:${s.pivotTable.rowField.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -556,7 +556,7 @@
 
 										{#if recordFieldReadOnlyByCondition(s.pivotTable.rowField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-pivot-drilldown-row-conditional-readonly={`${record.id}:${s.pivotTable.rowField.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>
@@ -564,7 +564,7 @@
 
 										{#if recordFieldHiddenByCondition(s.pivotTable.columnField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-pivot-drilldown-column-conditional-hidden={`${record.id}:${s.pivotTable.columnField.key}`}
 												>{$t('forms.fieldConditionHiddenBadge')}</span
 											>
@@ -572,7 +572,7 @@
 
 										{#if recordFieldReadOnlyByCondition(s.pivotTable.columnField, record)}
 											<span
-												class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+												class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 												data-pivot-drilldown-column-conditional-readonly={`${record.id}:${s.pivotTable.columnField.key}`}
 												>{$t('forms.fieldConditionReadOnlyBadge')}</span
 											>
@@ -582,7 +582,7 @@
 
 								<button
 									type="button"
-									class="shrink-0 rounded-control border border-input px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface"
+									class="shrink-0 rounded-control border border-input px-2.5 py-1 text-meta font-medium text-fg hover:bg-surface"
 									onclick={() => selectRecord(record)}
 									data-pivot-drilldown-open={record.id}>{$t('forms.openRecord')}</button
 								>

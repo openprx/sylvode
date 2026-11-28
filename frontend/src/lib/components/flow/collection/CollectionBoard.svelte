@@ -78,12 +78,12 @@
 </script>
 
 {#if !groupField}
-	<div class="p-6 text-sm text-fg-muted" data-testid="collection-board-disabled" role="note">
+	<div class="p-6 text-support text-fg-muted" data-testid="collection-board-disabled" role="note">
 		{$t('flow.collection.board.needsSelect')}
 	</div>
 {:else}
 	{#if errorKey}
-		<p class="px-4 pt-2 text-sm text-danger" role="alert">{$t(errorKey)}</p>
+		<p class="px-4 pt-2 text-support text-danger" role="alert">{$t(errorKey)}</p>
 	{/if}
 	<div
 		class="flex gap-3 overflow-x-auto p-4"
@@ -108,13 +108,13 @@
 				ondrop={(event) => onDrop(event, index)}
 			>
 				<header class="flex items-center justify-between gap-2 px-3 py-2">
-					<h3 class="truncate text-sm font-semibold text-fg">
+					<h3 class="truncate text-support font-semibold text-fg">
 						{columnLabel(column)}
-						<span class="ml-1 text-xs font-normal text-fg-muted">{column.rows.length}</span>
+						<span class="ml-1 text-meta font-normal text-fg-muted">{column.rows.length}</span>
 					</h3>
 					<button
 						type="button"
-						class="min-h-11 min-w-11 rounded text-lg text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
+						class="min-h-11 min-w-11 rounded text-subhead text-fg hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
 						aria-label={$t('flow.collection.board.newInColumn', {
 							values: { column: columnLabel(column) }
 						})}
@@ -148,7 +148,7 @@
 						>
 							<!-- The card body is the drag source: Chromium starts no drag from a <button>. -->
 							<div
-								class="flex min-h-11 cursor-grab flex-col gap-0.5 text-sm"
+								class="flex min-h-11 cursor-grab flex-col gap-0.5 text-support"
 								data-testid="collection-board-card-body"
 							>
 								{#each cardFields as field (field.fieldId)}
@@ -163,14 +163,14 @@
 							<div class="mt-1 flex items-center justify-end gap-1">
 								<button
 									type="button"
-									class="mr-auto min-h-11 rounded px-2 text-sm text-fg hover:bg-surface"
+									class="mr-auto min-h-11 rounded px-2 text-label text-fg hover:bg-surface"
 									data-testid="collection-board-open"
 									onclick={() => void controller.openPanel(row.recordId)}
 									>{$t('flow.collection.table.openRecord')}</button
 								>
 								<button
 									type="button"
-									class="min-h-11 min-w-11 rounded text-sm hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
+									class="min-h-11 min-w-11 rounded text-label hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
 									aria-label={$t('flow.collection.board.moveLeft')}
 									disabled={index === 0}
 									data-testid="collection-board-move-left"
@@ -178,7 +178,7 @@
 								>
 								<button
 									type="button"
-									class="min-h-11 min-w-11 rounded text-sm hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
+									class="min-h-11 min-w-11 rounded text-label hover:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent"
 									aria-label={$t('flow.collection.board.moveRight')}
 									disabled={index === columns.length - 1}
 									data-testid="collection-board-move-right"
@@ -195,7 +195,7 @@
 		<div class="px-4 pb-4">
 			<button
 				type="button"
-				class="min-h-11 rounded border border-fg px-3 text-sm bg-raised"
+				class="min-h-11 rounded border border-fg px-3 text-label bg-raised"
 				disabled={snapshot.loadingRecords}
 				onclick={() => void controller.loadMore()}>{$t('flow.collection.table.loadMore')}</button
 			>

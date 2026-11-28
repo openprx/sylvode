@@ -67,14 +67,14 @@
 	<div>
 		<a
 			href={resolve('/(app)/workspace/[workspaceId]/settings/flow', { workspaceId })}
-			class="inline-flex min-h-11 items-center text-sm text-fg underline"
+			class="inline-flex min-h-11 items-center text-support text-fg underline"
 		>
 			{$t('flow.operations.backToSettings')}
 		</a>
-		<h1 class="text-2xl font-semibold text-fg">
+		<h1 class="text-page font-semibold text-fg">
 			{$t('flow.operations.title')}
 		</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('flow.operations.subtitle')}</p>
+		<p class="mt-1 text-support text-fg-muted">{$t('flow.operations.subtitle')}</p>
 	</div>
 
 	{#if !panel || panel.view === 'loading'}

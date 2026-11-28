@@ -27,12 +27,12 @@
 			<div class="flex items-center gap-2">
 				<Shield class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-				<h3 class="text-base font-semibold text-fg">
+				<h3 class="text-body font-semibold text-fg">
 					{$t('forms.permissions')}
 				</h3>
 			</div>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.permissionsDescription')}
 			</p>
 		</div>
@@ -46,13 +46,13 @@
 	</div>
 
 	{#if s.permissionsLoading}
-		<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+		<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 	{:else}
 		<div class="grid gap-3 lg:grid-cols-[180px_minmax(0,1fr)]">
-			<div class="rounded-card border border-line bg-nav p-3 text-sm">
+			<div class="rounded-card border border-line bg-nav p-3 text-support">
 				<p class="font-medium text-fg">{$t('roles.member')}</p>
 
-				<p class="mt-1 text-xs text-fg-muted">
+				<p class="mt-1 text-meta text-fg-muted">
 					{$t('forms.memberPermissionHint')}
 				</p>
 			</div>
@@ -60,7 +60,7 @@
 			<div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
 				{#each formPermissionActions as action, index (index)}
 					<label
-						class="flex min-h-12 items-center gap-2 rounded-control border border-line px-3 py-2 text-sm text-fg"
+						class="flex min-h-12 items-center gap-2 rounded-control border border-line px-3 py-2 text-support text-fg"
 					>
 						<input
 							type="checkbox"
@@ -80,34 +80,34 @@
 				{/each}
 			</div>
 
-			<label class="rounded-control border border-line px-3 py-2 text-sm text-fg">
-				<span class="block text-xs font-medium text-fg-muted">{$t('forms.recordScope')}</span>
+			<label class="rounded-control border border-line px-3 py-2 text-support text-fg">
+				<span class="block text-meta font-medium text-fg-muted">{$t('forms.recordScope')}</span>
 
 				<select
 					value={s.memberRecordScopeDraft}
 					onchange={(event) => setMemberRecordScope(selectValue(event) as FormRecordScope)}
-					class="mt-2 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+					class="mt-2 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('forms.recordScopeAll')}</option>
 					<option value="owned">{$t('forms.recordScopeOwned')}</option>
 				</select>
 
-				<span class="mt-1 block text-xs text-fg-muted">{$t('forms.recordScopeHint')}</span>
+				<span class="mt-1 block text-meta text-fg-muted">{$t('forms.recordScopeHint')}</span>
 			</label>
 
-			<div class="lg:col-span-2 rounded-card border border-line px-3 py-2 text-sm">
+			<div class="lg:col-span-2 rounded-card border border-line px-3 py-2 text-support">
 				<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
 					<div>
-						<p class="text-xs font-medium text-fg-muted">
+						<p class="text-meta font-medium text-fg-muted">
 							{$t('forms.fieldPermissions')}
 						</p>
 
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{$t('forms.fieldPermissionsHint')}
 						</p>
 					</div>
 
-					<div class="flex gap-3 text-xs text-fg-muted">
+					<div class="flex gap-3 text-meta text-fg-muted">
 						<span
 							data-field-read-denied-count={s.fields.filter(
 								(field) => s.memberFieldReadDraft[field.key] === false
@@ -144,16 +144,16 @@
 						<div class="flex items-center gap-2">
 							<AlertTriangle class="h-4 w-4 text-warning" aria-hidden="true" />
 
-							<p class="text-xs font-medium text-warning">
+							<p class="text-meta font-medium text-warning">
 								{$t('forms.hiddenFieldEffect')}
 							</p>
 						</div>
 
-						<p class="mt-1 text-xs text-warning">
+						<p class="mt-1 text-meta text-warning">
 							{permissionFieldList(s.memberHiddenFieldLabels)}
 						</p>
 
-						<p class="mt-1 text-xs text-warning">
+						<p class="mt-1 text-meta text-warning">
 							{$t('forms.hiddenFieldEffectHint')}
 						</p>
 					</div>
@@ -165,16 +165,16 @@
 						<div class="flex items-center gap-2">
 							<Shield class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
-							<p class="text-xs font-medium text-fg-muted">
+							<p class="text-meta font-medium text-fg-muted">
 								{$t('forms.lockedFieldEffect')}
 							</p>
 						</div>
 
-						<p class="mt-1 text-xs text-fg">
+						<p class="mt-1 text-meta text-fg">
 							{permissionFieldList(s.memberLockedFieldLabels)}
 						</p>
 
-						<p class="mt-1 text-xs text-fg-muted">
+						<p class="mt-1 text-meta text-fg-muted">
 							{$t('forms.lockedFieldEffectHint')}
 						</p>
 					</div>
@@ -183,11 +183,11 @@
 				<div class="mt-3 grid gap-2">
 					{#each s.fields as field (field.key)}
 						<div
-							class="grid min-h-10 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-card border border-line px-3 py-2 text-sm text-fg"
+							class="grid min-h-10 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-card border border-line px-3 py-2 text-support text-fg"
 						>
 							<span class="min-w-0 truncate">{field.label ?? field.key}</span>
 
-							<label class="flex items-center gap-2 text-xs">
+							<label class="flex items-center gap-2 text-meta">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded border-input accent-primary"
@@ -205,7 +205,7 @@
 								<span>{$t('forms.fieldRead')}</span>
 							</label>
 
-							<label class="flex items-center gap-2 text-xs">
+							<label class="flex items-center gap-2 text-meta">
 								<input
 									type="checkbox"
 									class="h-4 w-4 rounded border-input accent-primary"
@@ -229,7 +229,7 @@
 		</div>
 
 		{#if s.formPermissions}
-			<div class="mt-3 rounded-control bg-nav px-3 py-2 text-xs text-fg-muted">
+			<div class="mt-3 rounded-control bg-nav px-3 py-2 text-meta text-fg-muted">
 				{$t('forms.currentEffectiveRole', {
 					values: { role: s.formPermissions.effective.role }
 				})} · {formPermissionActions

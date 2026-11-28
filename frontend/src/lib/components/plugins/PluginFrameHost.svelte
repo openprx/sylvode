@@ -288,7 +288,7 @@
 />
 
 {#if stage === 'verifying' || stage === 'opening'}
-	<p class="px-3 pb-2 text-sm text-fg-muted" role="status">
+	<p class="px-3 pb-2 text-support text-fg-muted" role="status">
 		{$t('plugins.host.loading')}
 	</p>
 {/if}

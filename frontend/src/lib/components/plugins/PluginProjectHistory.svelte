@@ -108,20 +108,20 @@
 
 <div class="space-y-3">
 	<details class="rounded-card border border-line bg-raised p-4">
-		<summary class="cursor-pointer text-base font-semibold">{$t('plugins.bindingHistory')}</summary>
+		<summary class="cursor-pointer text-body font-semibold">{$t('plugins.bindingHistory')}</summary>
 		{#if history === undefined}
-			<p class="mt-3 text-sm">{$t('plugins.historyUnavailable')}</p>
+			<p class="mt-3 text-support">{$t('plugins.historyUnavailable')}</p>
 		{:else if !history.length}
-			<p class="mt-3 text-sm">{$t('plugins.historyNoChanges')}</p>
+			<p class="mt-3 text-support">{$t('plugins.historyNoChanges')}</p>
 		{:else}
 			<ol class="mt-3 divide-y divide-line">
 				{#each history as row (row.request_id + row.key)}
-					<li class="space-y-2 py-3 text-sm">
+					<li class="space-y-2 py-3 text-support">
 						<div class="flex flex-wrap items-baseline justify-between gap-2">
 							<h3 class="font-semibold">
 								{row.key} · {packageVersion(row.previous_version)} → {packageVersion(row.version)}
 							</h3>
-							<time datetime={row.created_at} class="text-xs text-fg-muted"
+							<time datetime={row.created_at} class="text-meta text-fg-muted"
 								>{formatDate(row.created_at, $locale)}</time
 							>
 						</div>
@@ -153,14 +153,14 @@
 						<dl class="grid gap-2 sm:grid-cols-2">
 							<div>
 								<dt>{$t('plugins.historyActor')}</dt>
-								<dd class="break-all font-mono text-xs">{row.actor_id}</dd>
+								<dd class="break-all font-mono text-meta">{row.actor_id}</dd>
 							</div>
 							<div>
 								<dt>{$t('plugins.historyRequest')}</dt>
-								<dd class="break-all font-mono text-xs">{row.request_id}</dd>
+								<dd class="break-all font-mono text-meta">{row.request_id}</dd>
 							</div>
 						</dl>
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{$t('plugins.historyGeneration', { values: { generation: row.generation } })}
 						</p>
 					</li>
@@ -170,26 +170,26 @@
 	</details>
 
 	<details class="rounded-card border border-line bg-raised p-4">
-		<summary class="cursor-pointer text-base font-semibold"
+		<summary class="cursor-pointer text-body font-semibold"
 			>{$t('plugins.invocationHistory')}</summary
 		>
 		<div class="mt-3 flex flex-wrap items-center gap-2">
 			<Button variant="secondary" size="sm" {loading} onclick={refresh}
 				>{$t('plugins.historyRefresh')}</Button
 			>
-			{#if loading}<span role="status" class="text-sm">{$t('common.loading')}</span>{/if}
+			{#if loading}<span role="status" class="text-support">{$t('common.loading')}</span>{/if}
 		</div>
 		{#if loadError}
-			<p role="alert" class="mt-3 text-sm text-danger">{$t(loadError)}</p>
+			<p role="alert" class="mt-3 text-support text-danger">{$t(loadError)}</p>
 		{:else if !receipts.length && !loading}
-			<p class="mt-3 text-sm">{$t('plugins.historyNoInvocations')}</p>
+			<p class="mt-3 text-support">{$t('plugins.historyNoInvocations')}</p>
 		{:else}
 			<ol class="mt-3 divide-y divide-line">
 				{#each receipts as row (row.request_id + row.record_id + row.actor_id + row.capability + row.generation + row.package_id)}
-					<li class="space-y-2 py-3 text-sm">
+					<li class="space-y-2 py-3 text-support">
 						<div class="flex flex-wrap items-baseline justify-between gap-2">
 							<h3 class="font-semibold">{recordVersion(row)} · {grantLabel(row.capability)}</h3>
-							<time datetime={row.created_at} class="text-xs text-fg-muted"
+							<time datetime={row.created_at} class="text-meta text-fg-muted"
 								>{formatDate(row.created_at, $locale)}</time
 							>
 						</div>
@@ -204,22 +204,22 @@
 						<dl class="grid gap-2 sm:grid-cols-2">
 							<div>
 								<dt>{$t('plugins.historyRecord')}</dt>
-								<dd class="break-all font-mono text-xs">{row.record_id}</dd>
+								<dd class="break-all font-mono text-meta">{row.record_id}</dd>
 							</div>
 							<div>
 								<dt>{$t('plugins.historyRequest')}</dt>
-								<dd class="break-all font-mono text-xs">{row.request_id}</dd>
+								<dd class="break-all font-mono text-meta">{row.request_id}</dd>
 							</div>
 							<div>
 								<dt>{$t('plugins.historyActor')}</dt>
-								<dd class="break-all font-mono text-xs">{row.actor_id}</dd>
+								<dd class="break-all font-mono text-meta">{row.actor_id}</dd>
 							</div>
 							{#if row.preview_request_id}<div>
 									<dt>{$t('plugins.historyPreview')}</dt>
-									<dd class="break-all font-mono text-xs">{row.preview_request_id}</dd>
+									<dd class="break-all font-mono text-meta">{row.preview_request_id}</dd>
 								</div>{/if}
 						</dl>
-						<p class="text-xs text-fg-muted">
+						<p class="text-meta text-fg-muted">
 							{$t('plugins.historyGeneration', { values: { generation: row.generation } })}
 						</p>
 					</li>

@@ -59,18 +59,18 @@
 
 <div class="space-y-4" data-market-catalogue>
 	<div>
-		<h2 class="text-lg font-semibold text-fg">{$t('market.catTitle')}</h2>
-		<p class="mt-1 max-w-2xl text-sm text-fg-muted">{$t('market.catLead')}</p>
+		<h2 class="text-subhead font-semibold text-fg">{$t('market.catTitle')}</h2>
+		<p class="mt-1 max-w-2xl text-support text-fg-muted">{$t('market.catLead')}</p>
 	</div>
 
 	<div class="flex flex-wrap items-end gap-3">
 		<div class="min-w-64 flex-1">
 			<TextField label={$t('market.catSearch')} bind:value={query} spellcheck={false} />
 		</div>
-		<label class="text-sm text-fg">
+		<label class="text-support text-fg">
 			<span class="mb-1 block">{$t('market.catArea')}</span>
 			<select
-				class="rounded-control border border-line bg-raised px-3 py-2 text-sm"
+				class="rounded-control border border-line bg-raised px-3 py-2 text-label"
 				bind:value={area}
 			>
 				<option value="">{$t('market.catAreaAll')}</option>
@@ -94,7 +94,7 @@
 			{$t('market.catEmpty')}
 		</div>
 	{:else}
-		<p class="text-xs text-fg-muted">
+		<p class="text-meta text-fg-muted">
 			{$t('market.catCounts', { values: { ops: opTotal, ids: shown.length } })}
 		</p>
 		<div class="space-y-3">
@@ -105,22 +105,22 @@
 					data-catalogue-area={key}
 				>
 					<summary class="cursor-pointer px-4 py-3">
-						<span class="text-sm font-medium text-fg">{areaName(key)}</span>
-						<span class="ml-2 text-xs text-fg-muted">{key} · {items.length}</span>
+						<span class="text-support font-medium text-fg">{areaName(key)}</span>
+						<span class="ml-2 text-meta text-fg-muted">{key} · {items.length}</span>
 						{#if areaDescription(key)}
-							<span class="block text-xs text-fg-muted">{areaDescription(key)}</span>
+							<span class="block text-meta text-fg-muted">{areaDescription(key)}</span>
 						{/if}
 					</summary>
 					<ul class="divide-y divide-line border-t border-line">
 						{#each items as capability (capability.id)}
 							<li class="space-y-1 px-4 py-3">
 								<div class="flex flex-wrap items-center gap-2">
-									<code class="text-sm text-fg">{capability.id}</code>
+									<code class="text-support text-fg">{capability.id}</code>
 									<StatusChip tone={riskTone(capability.risk)}
 										>{$t(`market.risk.${capability.risk}`)}</StatusChip
 									>
 								</div>
-								<ul class="space-y-0.5 text-xs text-fg-muted">
+								<ul class="space-y-0.5 text-meta text-fg-muted">
 									{#each capability.operations as operation (operation.op)}
 										<li>
 											<code class="text-fg">{operation.op}</code>

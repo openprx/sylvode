@@ -341,25 +341,25 @@
 					<div class="flex items-start justify-between gap-4">
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-2 flex-wrap">
-								<span class="text-lg font-semibold text-fg">{wf.name}</span>
+								<span class="text-subhead font-semibold text-fg">{wf.name}</span>
 								{#if wf.is_system_default}
 									<span
-										class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-surface text-fg"
+										class="inline-flex items-center rounded-full px-2.5 py-0.5 text-meta font-medium bg-surface text-fg"
 									>
 										{$t('workflow.systemDefault')}
 									</span>
 								{:else}
 									<span
-										class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-surface text-fg"
+										class="inline-flex items-center rounded-full px-2.5 py-0.5 text-meta font-medium bg-surface text-fg"
 									>
 										{$t('workflow.custom')}
 									</span>
 								{/if}
 							</div>
 							{#if wf.description}
-								<p class="mt-1 text-sm text-fg-muted">{wf.description}</p>
+								<p class="mt-1 text-support text-fg-muted">{wf.description}</p>
 							{/if}
-							<p class="mt-1 text-xs text-fg-muted">
+							<p class="mt-1 text-meta text-fg-muted">
 								{$t('workflow.stateCount', { values: { count: wf.state_count } })}
 							</p>
 						</div>
@@ -410,12 +410,12 @@
 			required
 		/>
 		<div class="space-y-1">
-			<label class="block text-sm font-medium text-fg" for="create-wf-description">
+			<label class="block text-support font-medium text-fg" for="create-wf-description">
 				{$t('workflow.description')}
 			</label>
 			<textarea
 				id="create-wf-description"
-				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted resize-y"
+				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted resize-y"
 				placeholder={$t('workflow.descriptionPlaceholder')}
 				bind:value={createForm.description}
 				rows={3}></textarea>
@@ -448,12 +448,12 @@
 			required
 		/>
 		<div class="space-y-1">
-			<label class="block text-sm font-medium text-fg" for="edit-wf-description">
+			<label class="block text-support font-medium text-fg" for="edit-wf-description">
 				{$t('workflow.description')}
 			</label>
 			<textarea
 				id="edit-wf-description"
-				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted resize-y"
+				class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted resize-y"
 				placeholder={$t('workflow.descriptionPlaceholder')}
 				bind:value={editForm.description}
 				rows={3}></textarea>
@@ -479,27 +479,28 @@
 	{#if managingWorkflow}
 		<div class="space-y-4">
 			{#if managingWorkflow.states.length === 0}
-				<p class="text-sm text-fg-muted">{$t('workflow.noStates')}</p>
+				<p class="text-support text-fg-muted">{$t('workflow.noStates')}</p>
 			{:else}
 				<div class="overflow-x-auto rounded-control border border-line">
-					<table class="w-full text-left text-sm">
+					<table class="w-full text-left text-support">
 						<thead>
 							<tr class="bg-nav">
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted w-10"></th>
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted w-8"
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted w-10"></th>
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted w-8"
 									>{$t('workflow.color')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted"
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted"
 									>{$t('workflow.stateKey')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted"
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted"
 									>{$t('workflow.displayName')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted"
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted"
 									>{$t('workflow.category')}</th
 								>
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted">{$t('workflow.flags')}</th>
-								<th class="px-3 py-2 text-xs font-medium text-fg-muted text-right"
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted">{$t('workflow.flags')}</th
+								>
+								<th class="px-3 py-2 text-meta font-medium text-fg-muted text-right"
 									>{$t('workflow.actions')}</th
 								>
 							</tr>
@@ -519,7 +520,7 @@
 										class="px-3 py-2 text-fg-muted cursor-grab select-none text-center"
 										title={$t('workflow.dragToReorder')}
 									>
-										<span class="text-lg leading-none">⠿</span>
+										<span class="text-subhead leading-none">⠿</span>
 									</td>
 									<td class="px-3 py-2">
 										<span
@@ -532,13 +533,13 @@
 									<td class="px-3 py-2">
 										{#if state.category === 'done'}
 											<span
-												class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-success-soft text-success"
+												class="inline-flex items-center rounded-full px-2.5 py-0.5 text-meta font-medium bg-success-soft text-success"
 											>
 												{$t('workflow.categoryDone')}
 											</span>
 										{:else}
 											<span
-												class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-surface text-fg"
+												class="inline-flex items-center rounded-full px-2.5 py-0.5 text-meta font-medium bg-surface text-fg"
 											>
 												{$t('workflow.categoryActive')}
 											</span>
@@ -548,14 +549,14 @@
 										<div class="flex gap-1 flex-wrap">
 											{#if state.is_initial}
 												<span
-													class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-warning-soft text-warning"
+													class="inline-flex items-center rounded-full px-2 py-0.5 text-meta font-medium bg-warning-soft text-warning"
 												>
 													{$t('workflow.initial')}
 												</span>
 											{/if}
 											{#if state.is_terminal}
 												<span
-													class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-surface text-fg"
+													class="inline-flex items-center rounded-full px-2 py-0.5 text-meta font-medium bg-surface text-fg"
 												>
 													{$t('workflow.terminal')}
 												</span>
@@ -586,7 +587,7 @@
 			{/if}
 
 			{#if statesReadOnly}
-				<p class="text-sm text-fg-muted">{$t('workflow.statesReadOnly')}</p>
+				<p class="text-support text-fg-muted">{$t('workflow.statesReadOnly')}</p>
 			{:else if !showStateForm}
 				<div>
 					<Button variant="secondary" size="sm" onclick={openAddStateForm}
@@ -595,13 +596,13 @@
 				</div>
 			{:else}
 				<div class="rounded-control border border-line bg-surface p-4 space-y-3">
-					<h3 class="text-sm font-semibold text-fg">
+					<h3 class="text-support font-semibold text-fg">
 						{editingState ? $t('workflow.editState') : $t('workflow.addState')}
 					</h3>
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						{#if !editingState}
 							<div class="space-y-1">
-								<label class="block text-sm font-medium text-fg" for="state-key">
+								<label class="block text-support font-medium text-fg" for="state-key">
 									{$t('workflow.stateKey')} <span class="text-danger">*</span>
 								</label>
 								<input
@@ -609,12 +610,12 @@
 									type="text"
 									placeholder={$t('workflow.stateKeyPlaceholder')}
 									bind:value={stateForm.key}
-									class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+									class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 								/>
 							</div>
 						{/if}
 						<div class="space-y-1">
-							<label class="block text-sm font-medium text-fg" for="state-display-name">
+							<label class="block text-support font-medium text-fg" for="state-display-name">
 								{$t('workflow.displayName')} <span class="text-danger">*</span>
 							</label>
 							<input
@@ -622,24 +623,24 @@
 								type="text"
 								placeholder={$t('workflow.displayNamePlaceholder')}
 								bind:value={stateForm.display_name}
-								class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+								class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 							/>
 						</div>
 						<div class="space-y-1">
-							<label class="block text-sm font-medium text-fg" for="state-category">
+							<label class="block text-support font-medium text-fg" for="state-category">
 								{$t('workflow.category')}
 							</label>
 							<select
 								id="state-category"
 								bind:value={stateForm.category}
-								class="block w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
 								<option value="active">{$t('workflow.categoryActive')}</option>
 								<option value="done">{$t('workflow.categoryDone')}</option>
 							</select>
 						</div>
 						<div class="space-y-1">
-							<label class="block text-sm font-medium text-fg" for="state-color">
+							<label class="block text-support font-medium text-fg" for="state-color">
 								{$t('workflow.color')}
 							</label>
 							<input
@@ -651,7 +652,7 @@
 						</div>
 					</div>
 					<div class="flex gap-4">
-						<label class="inline-flex items-center gap-2 text-sm text-fg cursor-pointer">
+						<label class="inline-flex items-center gap-2 text-support text-fg cursor-pointer">
 							<input
 								type="checkbox"
 								bind:checked={stateForm.is_initial}
@@ -659,7 +660,7 @@
 							/>
 							{$t('workflow.isInitial')}
 						</label>
-						<label class="inline-flex items-center gap-2 text-sm text-fg cursor-pointer">
+						<label class="inline-flex items-center gap-2 text-support text-fg cursor-pointer">
 							<input
 								type="checkbox"
 								bind:checked={stateForm.is_terminal}

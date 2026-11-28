@@ -101,8 +101,8 @@
 		{#each items as item, index (index)}
 			<span
 				class={optionColor(item)
-					? 'inline-flex max-w-full items-center gap-1 rounded-control px-1.5 py-0.5 text-xs font-medium text-fg ring-1 ring-[color:var(--option-color)]/30'
-					: 'inline-flex max-w-full items-center gap-1 rounded-control bg-surface px-1.5 py-0.5 text-xs font-medium text-fg'}
+					? 'inline-flex max-w-full items-center gap-1 rounded-control px-1.5 py-0.5 text-meta font-medium text-fg ring-1 ring-[color:var(--option-color)]/30'
+					: 'inline-flex max-w-full items-center gap-1 rounded-control bg-surface px-1.5 py-0.5 text-meta font-medium text-fg'}
 				style={optionColor(item)
 					? `${optionStyle(item)} background-color: color-mix(in srgb, var(--option-color) 16%, transparent);`
 					: undefined}

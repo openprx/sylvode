@@ -268,13 +268,13 @@
 		>
 			<Redo2 size={14} aria-hidden="true" />
 		</Button>
-		<span class="text-xs text-fg-muted" data-structure-history>
+		<span class="text-meta text-fg-muted" data-structure-history>
 			{$t('layout.editor.structure.history', {
 				values: { done: history.cursor, total: history.ops.length }
 			})}
 		</span>
 	</div>
-	<p id="structure-help" class="mb-2 text-xs text-fg-muted">
+	<p id="structure-help" class="mb-2 text-meta text-fg-muted">
 		{$t('layout.editor.structure.help')}
 	</p>
 	<div role="tree" aria-label={$t('layout.editor.structure.title')}>

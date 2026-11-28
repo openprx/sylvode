@@ -158,10 +158,10 @@
 				<section class="min-w-0" data-layout-placement={entry.placement_id}>
 					{#if chrome}
 						<div class="mb-1 flex items-center justify-between gap-2">
-							<h2 class="truncate text-xs font-semibold text-fg-muted">
+							<h2 class="truncate text-meta font-semibold text-fg-muted">
 								{titleOf(entry)}
 							</h2>
-							<span class="flex shrink-0 gap-3 text-xs text-fg-muted">
+							<span class="flex shrink-0 gap-3 text-meta text-fg-muted">
 								<button
 									type="button"
 									class="hover:text-fg"
@@ -195,7 +195,7 @@
 								installations={loaded?.installations ?? {}}
 							/>
 							{#snippet failed()}
-								<p class="text-xs text-fg-muted" data-layout-failed>{$t('layout.failed')}</p>
+								<p class="text-meta text-fg-muted" data-layout-failed>{$t('layout.failed')}</p>
 							{/snippet}
 						</svelte:boundary>
 					{/if}
@@ -203,7 +203,7 @@
 			{/each}
 		{/key}
 		{#each hidden as entry (entry.placement_id)}
-			<p class="text-xs text-fg-muted" data-layout-hidden={entry.placement_id}>
+			<p class="text-meta text-fg-muted" data-layout-hidden={entry.placement_id}>
 				{$t('layout.hiddenNote', { values: { title: titleOf(entry) } })}
 				<button type="button" class="underline hover:text-fg" onclick={() => void restore(entry)}>
 					{$t('layout.undo')}
@@ -211,7 +211,7 @@
 			</p>
 		{/each}
 		{#if removeFailed}
-			<p class="text-xs text-danger" role="alert">{$t('layout.editor.removeFailed')}</p>
+			<p class="text-meta text-danger" role="alert">{$t('layout.editor.removeFailed')}</p>
 		{/if}
 		{#if canEdit && descriptor}
 			{#if creating}
@@ -224,7 +224,7 @@
 					onclose={() => (creating = false)}
 				/>
 			{:else}
-				<p class="text-xs text-fg-muted">
+				<p class="text-meta text-fg-muted">
 					<button
 						type="button"
 						class="underline hover:text-fg"

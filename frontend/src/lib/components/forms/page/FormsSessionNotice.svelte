@@ -12,7 +12,7 @@
 
 {#if s.formsSessionRefreshFailed}
 	<p
-		class="rounded border border-line bg-warning-soft p-3 text-sm"
+		class="rounded border border-line bg-warning-soft p-3 text-support"
 		role="status"
 		data-testid="task-refresh-stale"
 	>
@@ -21,7 +21,7 @@
 {/if}
 {#if s.formsSessionRemoteChanged || s.formsSessionConflict}
 	<section
-		class="rounded border border-line bg-warning-soft p-3 text-sm"
+		class="rounded border border-line bg-warning-soft p-3 text-support"
 		role="status"
 		data-testid="task-remote-change"
 	>

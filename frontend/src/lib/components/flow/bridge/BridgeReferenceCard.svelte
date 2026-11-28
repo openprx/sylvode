@@ -43,7 +43,7 @@
 	});
 
 	const linkClass =
-		'inline-flex min-h-11 items-center rounded px-2 text-sm font-medium text-fg underline';
+		'inline-flex min-h-11 items-center rounded px-2 text-support font-medium text-fg underline';
 
 	const badgeClass: Record<string, string> = {
 		controlled: 'bg-surface text-fg',
@@ -64,15 +64,15 @@
 >
 	<div class="flex flex-wrap items-start gap-2">
 		<div class="min-w-0 flex-1">
-			<p class="text-xs font-medium uppercase tracking-wide text-fg-muted">
+			<p class="text-meta font-medium uppercase tracking-wide text-fg-muted">
 				{$t(REFERENCE_MODE_KEYS[mode])} · {$t(TARGET_TYPE_KEYS[reference.target_type])}
 			</p>
-			<h3 class="truncate text-sm font-semibold text-fg" data-testid="flow-bridge-card-title">
+			<h3 class="truncate text-support font-semibold text-fg" data-testid="flow-bridge-card-title">
 				{reference.title || $t('flow.bridge.card.untitled')}
 			</h3>
 		</div>
 		<span
-			class="rounded px-2 py-0.5 text-xs font-medium {badgeClass[badge]}"
+			class="rounded px-2 py-0.5 text-meta font-medium {badgeClass[badge]}"
 			data-testid="flow-bridge-card-permission"
 		>
 			{$t(PERMISSION_BADGE_KEYS[badge])}
@@ -82,18 +82,18 @@
 	{#if mode === 'embed'}
 		<div class="mt-3" data-testid="flow-bridge-embed-body" aria-live="polite">
 			{#if !viewable || content?.kind === 'restricted'}
-				<p class="text-sm text-fg-muted" data-testid="flow-bridge-embed-restricted">
+				<p class="text-support text-fg-muted" data-testid="flow-bridge-embed-restricted">
 					{$t('flow.bridge.card.restricted')}
 				</p>
 			{:else if !content}
-				<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+				<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 			{:else if content.kind === 'failed'}
-				<p class="text-sm text-danger" role="alert">{$t('flow.bridge.card.contentFailed')}</p>
+				<p class="text-support text-danger" role="alert">{$t('flow.bridge.card.contentFailed')}</p>
 			{:else if content.kind === 'record'}
 				{#if content.fields.length === 0}
-					<p class="text-sm text-fg-muted">{$t('flow.bridge.card.emptyRecord')}</p>
+					<p class="text-support text-fg-muted">{$t('flow.bridge.card.emptyRecord')}</p>
 				{:else}
-					<dl class="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+					<dl class="grid grid-cols-1 gap-x-4 gap-y-1 text-support sm:grid-cols-[auto_1fr]">
 						{#each content.fields as field (field.label)}
 							<dt class="font-medium text-fg-muted">{field.label}</dt>
 							<dd class="break-words text-fg">{field.value}</dd>
@@ -101,19 +101,19 @@
 					</dl>
 				{/if}
 			{:else if content.kind === 'form'}
-				<p class="text-sm text-fg">
+				<p class="text-support text-fg">
 					{content.description || $t('flow.bridge.card.noDescription')}
 				</p>
-				<p class="mt-1 text-xs text-fg-muted">
+				<p class="mt-1 text-meta text-fg-muted">
 					{$t('flow.bridge.card.fieldCount', { values: { count: content.fieldCount } })}
 				</p>
 			{/if}
 		</div>
-		<p class="mt-2 text-xs text-fg-muted">
+		<p class="mt-2 text-meta text-fg-muted">
 			{$t('flow.canvas.slashMenu.embedNote')}
 		</p>
 	{:else}
-		<p class="mt-2 text-xs text-fg-muted">
+		<p class="mt-2 text-meta text-fg-muted">
 			{$t('flow.canvas.slashMenu.referenceNote')}
 		</p>
 	{/if}
@@ -151,7 +151,7 @@
 		{/if}
 		<button
 			type="button"
-			class="ml-auto inline-flex min-h-11 items-center rounded px-3 text-sm font-medium text-danger hover:bg-danger-soft"
+			class="ml-auto inline-flex min-h-11 items-center rounded px-3 text-label font-medium text-danger hover:bg-danger-soft"
 			data-testid="flow-bridge-card-remove"
 			onclick={() => onremove(reference.reference_id)}
 		>

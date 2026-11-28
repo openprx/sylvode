@@ -112,7 +112,7 @@
 	<span class="flex-1"></span>
 	{#if props.modified}
 		<span
-			class="inline-flex items-center gap-1.5 text-xs font-medium text-warning"
+			class="inline-flex items-center gap-1.5 text-meta font-medium text-warning"
 			data-view-modified
 			><span class="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true"></span>{$t(
 				'forms.views.modified'
@@ -120,15 +120,15 @@
 		>
 		<button
 			type="button"
-			class="h-8 rounded-control px-2 text-sm text-fg hover:bg-surface"
+			class="h-8 rounded-control px-2 text-label text-fg hover:bg-surface"
 			data-view-reset
 			onclick={props.onreset}>{$t('forms.views.reset')}</button
 		>
 	{:else if props.undoAvailable}
-		<span class="text-xs text-fg-muted">{$t('forms.views.resetDone')}</span>
+		<span class="text-meta text-fg-muted">{$t('forms.views.resetDone')}</span>
 		<button
 			type="button"
-			class="h-8 rounded-control px-2 text-sm font-medium text-fg hover:bg-surface"
+			class="h-8 rounded-control px-2 text-label font-medium text-fg hover:bg-surface"
 			data-view-undo-reset
 			onclick={props.onundo}>{$t('forms.views.undo')}</button
 		>
@@ -137,7 +137,7 @@
 		<button
 			type="button"
 			bind:this={saveButton}
-			class="h-8 rounded-control px-3 text-sm font-medium {props.modified
+			class="h-8 rounded-control px-3 text-label font-medium {props.modified
 				? 'rf-filled bg-primary text-on-primary'
 				: 'border border-input text-fg hover:bg-surface'}"
 			aria-haspopup="dialog"
@@ -160,7 +160,7 @@
 </div>
 {#if props.conflict}
 	<div
-		class="flex flex-wrap items-center gap-2 border-b border-line bg-warning-soft px-4 py-2 text-sm text-warning"
+		class="flex flex-wrap items-center gap-2 border-b border-line bg-warning-soft px-4 py-2 text-support text-warning"
 		role="alert"
 		data-view-conflict
 	>
@@ -177,7 +177,7 @@
 {/if}
 {#if props.partialNotice}
 	<p
-		class="border-b border-line bg-surface px-4 py-1.5 text-xs text-fg-muted"
+		class="border-b border-line bg-surface px-4 py-1.5 text-meta text-fg-muted"
 		data-view-partial-filter
 	>
 		{props.partialNotice}

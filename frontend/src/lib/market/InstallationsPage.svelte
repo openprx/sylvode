@@ -439,9 +439,9 @@
 	<div class="flex items-start justify-between gap-4">
 		<div>
 			{#if !embedded}
-				<h1 class="text-2xl font-semibold text-fg">{$t('market.title')}</h1>
+				<h1 class="text-page font-semibold text-fg">{$t('market.title')}</h1>
 			{/if}
-			<p class="mt-1 max-w-2xl text-sm text-fg-muted">{$t('market.lead')}</p>
+			<p class="mt-1 max-w-2xl text-support text-fg-muted">{$t('market.lead')}</p>
 		</div>
 		{#if admin && !loadError}
 			<Button variant="primary" onclick={openRequest}>{$t('market.request')}</Button>
@@ -477,7 +477,7 @@
 				<thead class="bg-nav">
 					<tr>
 						{#each ['colPackage', 'colVersion', 'colGeneration', 'colScope', 'colStatus'] as column (column)}
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t(`market.${column}`)}</th
 							>
 						{/each}
@@ -492,7 +492,7 @@
 						{@const origin = originOf(installation)}
 						{@const update = updateOf(installation)}
 						<tr>
-							<td class="px-4 py-3 text-sm text-fg">
+							<td class="px-4 py-3 text-support text-fg">
 								{installation.package_key}
 								{#if origin}
 									<div class="mt-1 flex flex-wrap items-center gap-2" data-market-origin>
@@ -511,33 +511,33 @@
 									</div>
 								{/if}
 							</td>
-							<td class="px-4 py-3 text-sm text-fg-muted">
+							<td class="px-4 py-3 text-support text-fg-muted">
 								{active?.package.version ?? pendingOf(installation)?.package.version ?? ''}
 								{#if pendingOf(installation) && active}
 									<span class="ml-1 text-warning">→ {pendingOf(installation)?.package.version}</span
 									>
 								{/if}
 							</td>
-							<td class="px-4 py-3 text-sm text-fg-muted">
+							<td class="px-4 py-3 text-support text-fg-muted">
 								{installation.active_generation ?? '-'}
 								{#if pendingOf(installation)}
 									<span class="ml-1 text-warning">→ {pendingOf(installation)?.generation}</span>
 								{/if}
 							</td>
-							<td class="px-4 py-3 text-sm text-fg-muted">
+							<td class="px-4 py-3 text-support text-fg-muted">
 								{installation.scope.kind === 'project'
 									? $t('market.scopeProjectShort')
 									: $t('market.scopeWorkspaceShort')}
 							</td>
-							<td class="px-4 py-3 text-sm">
+							<td class="px-4 py-3 text-support">
 								<StatusChip tone={tone(installation.status)}
 									>{$t(`market.status.${installation.status}`)}</StatusChip
 								>
 								{#if installation.status === 'active' && installation.approver_active === false}
-									<div class="mt-1 text-xs text-warning">{$t('market.needsReapproval')}</div>
+									<div class="mt-1 text-meta text-warning">{$t('market.needsReapproval')}</div>
 								{/if}
 								{#if installation.disabled_reason}
-									<div class="mt-1 text-xs text-fg-muted">
+									<div class="mt-1 text-meta text-fg-muted">
 										{$t(`market.disabledReason.${installation.disabled_reason}`)}
 									</div>
 								{/if}
@@ -594,12 +594,12 @@
 <Modal bind:open={requestOpen} title={$t('market.request')} maxWidthClass="max-w-2xl">
 	<div class="space-y-4">
 		{#if sortedPackages.length === 0}
-			<p class="text-sm text-fg-muted">{$t('market.noPackages')}</p>
+			<p class="text-support text-fg-muted">{$t('market.noPackages')}</p>
 		{:else}
-			<label class="block text-sm text-fg">
+			<label class="block text-support text-fg">
 				<span class="mb-1 block">{$t('market.package')}</span>
 				<select
-					class="w-full rounded-control border border-line bg-raised px-3 py-2 text-sm"
+					class="w-full rounded-control border border-line bg-raised px-3 py-2 text-label"
 					bind:value={digest}
 					onchange={choosePackage}
 				>
@@ -612,12 +612,12 @@
 
 			{#if detail}
 				<fieldset class="space-y-2">
-					<legend class="text-sm text-fg">{$t('market.scope')}</legend>
-					<label class="flex items-center gap-2 text-sm text-fg">
+					<legend class="text-support text-fg">{$t('market.scope')}</legend>
+					<label class="flex items-center gap-2 text-support text-fg">
 						<input type="radio" bind:group={scopeKind} value="workspace" />
 						{$t('market.scopeWorkspace')}
 					</label>
-					<label class="flex items-center gap-2 text-sm text-fg">
+					<label class="flex items-center gap-2 text-support text-fg">
 						<input type="radio" bind:group={scopeKind} value="project" />
 						{$t('market.scopeProject')}
 					</label>
@@ -628,17 +628,17 @@
 
 				{#if detail.analysis.forms.length > 0}
 					<fieldset class="space-y-3">
-						<legend class="text-sm text-fg">{$t('market.binds')}</legend>
+						<legend class="text-support text-fg">{$t('market.binds')}</legend>
 						{#each detail.analysis.forms as form (form.bind)}
 							<div class="space-y-1 rounded-card border border-line p-3">
-								<div class="text-sm font-medium text-fg">{form.bind}</div>
+								<div class="text-support font-medium text-fg">{form.bind}</div>
 								{#if form.create}
-									<label class="flex items-center gap-2 text-sm text-fg">
+									<label class="flex items-center gap-2 text-support text-fg">
 										<input type="radio" bind:group={bindKind[form.bind]} value="create" />
 										{$t('market.bindCreate')}
 									</label>
 								{/if}
-								<label class="flex items-center gap-2 text-sm text-fg">
+								<label class="flex items-center gap-2 text-support text-fg">
 									<input type="radio" bind:group={bindKind[form.bind]} value="existing" />
 									{$t('market.bindExisting')}
 								</label>
@@ -692,7 +692,7 @@
 		{/if}
 		{@render previewBody(review, true, reviewDetail)}
 	{:else}
-		<p class="text-sm text-fg-muted">{$t('market.loading')}</p>
+		<p class="text-support text-fg-muted">{$t('market.loading')}</p>
 	{/if}
 	{#snippet footer()}
 		<Button variant="text" onclick={() => (reviewOpen = false)}>{$t('common.cancel')}</Button>
@@ -719,13 +719,13 @@
 	title={$t('market.logTitle', { values: { name: logFor?.package_key ?? '' } })}
 	maxWidthClass="max-w-2xl"
 >
-	<div class="mb-2 text-sm font-medium text-fg">{$t('market.logInvocations')}</div>
+	<div class="mb-2 text-support font-medium text-fg">{$t('market.logInvocations')}</div>
 	{#if log.length === 0}
-		<p class="text-sm text-fg-muted">{$t('market.logEmpty')}</p>
+		<p class="text-support text-fg-muted">{$t('market.logEmpty')}</p>
 	{:else}
-		<table class="min-w-full divide-y divide-line text-sm">
+		<table class="min-w-full divide-y divide-line text-support">
 			<thead>
-				<tr class="text-left text-xs text-fg-muted">
+				<tr class="text-left text-meta text-fg-muted">
 					<th class="py-2 pr-3">{$t('market.logColWhen')}</th>
 					<th class="py-2 pr-3">{$t('market.logColEntry')}</th>
 					<th class="py-2 pr-3">{$t('market.logColOutcome')}</th>
@@ -744,15 +744,15 @@
 			</tbody>
 		</table>
 	{/if}
-	<p class="mt-3 text-xs text-fg-muted">{$t('market.logNote')}</p>
+	<p class="mt-3 text-meta text-fg-muted">{$t('market.logNote')}</p>
 
-	<div class="mb-2 mt-6 text-sm font-medium text-fg">{$t('market.callsTitle')}</div>
+	<div class="mb-2 mt-6 text-support font-medium text-fg">{$t('market.callsTitle')}</div>
 	{#if calls.length === 0}
-		<p class="text-sm text-fg-muted" data-market-calls-empty>{$t('market.callsEmpty')}</p>
+		<p class="text-support text-fg-muted" data-market-calls-empty>{$t('market.callsEmpty')}</p>
 	{:else}
-		<table class="min-w-full divide-y divide-line text-sm" data-market-calls>
+		<table class="min-w-full divide-y divide-line text-support" data-market-calls>
 			<thead>
-				<tr class="text-left text-xs text-fg-muted">
+				<tr class="text-left text-meta text-fg-muted">
 					<th class="py-2 pr-3">{$t('market.logColWhen')}</th>
 					<th class="py-2 pr-3">{$t('market.callsColOp')}</th>
 					<th class="py-2 pr-3">{$t('market.logColOutcome')}</th>
@@ -765,7 +765,7 @@
 						<td class="py-2 pr-3 text-fg-muted">{new Date(call.created_at).toLocaleString()}</td>
 						<td class="py-2 pr-3 text-fg">
 							<div>{call.op}</div>
-							<div class="text-xs text-fg-muted">
+							<div class="text-meta text-fg-muted">
 								<StatusChip tone={riskTone(call.risk)}>{$t(`market.risk.${call.risk}`)}</StatusChip>
 								{call.method}
 							</div>
@@ -777,12 +777,12 @@
 			</tbody>
 		</table>
 	{/if}
-	<p class="mt-3 text-xs text-fg-muted">{$t('market.callsNote')}</p>
+	<p class="mt-3 text-meta text-fg-muted">{$t('market.callsNote')}</p>
 </Modal>
 
 {#snippet previewBody(preview: InstallPreview, selectable: boolean, info: PackageDetail | null)}
 	<div class="space-y-4">
-		<div class="flex flex-wrap items-center gap-2 text-sm text-fg-muted" data-market-trust>
+		<div class="flex flex-wrap items-center gap-2 text-support text-fg-muted" data-market-trust>
 			<span>{$t('market.version', { values: { version: preview.package.version } })}</span>
 			{#if info}
 				<StatusChip>{tierLabel(info.tier)}</StatusChip>
@@ -796,7 +796,7 @@
 		</div>
 
 		{#if !preview.valid}
-			<div class="rounded-card border border-danger p-3 text-sm text-danger">
+			<div class="rounded-card border border-danger p-3 text-support text-danger">
 				<div class="font-medium">{$t('market.problems')}</div>
 				<ul class="mt-1 list-disc pl-5">
 					{#each preview.errors as problem (problem.code + problem.path)}
@@ -807,7 +807,7 @@
 		{/if}
 
 		{#if preview.installation && preview.installation.changed_grants.length > 0}
-			<div class="rounded-card border border-warning p-3 text-sm text-fg">
+			<div class="rounded-card border border-warning p-3 text-support text-fg">
 				<div>{$t('market.changedGrants')}</div>
 				<ul class="mt-1 list-disc pl-5">
 					{#each preview.installation.changed_grants as grant (grant.capability + JSON.stringify(grant.selector))}
@@ -818,29 +818,29 @@
 		{/if}
 
 		<div>
-			<div class="text-sm font-medium text-fg">{$t('market.asks')}</div>
+			<div class="text-support font-medium text-fg">{$t('market.asks')}</div>
 			{#if preview.requests.length === 0}
-				<p class="mt-1 text-sm text-fg-muted">{$t('market.asksNothing')}</p>
+				<p class="mt-1 text-support text-fg-muted">{$t('market.asksNothing')}</p>
 			{:else}
 				<div class="mt-2 space-y-4" data-market-areas>
 					{#each groupRequests(preview.requests, counts) as group (group.area)}
 						<section class="rounded-card border border-line" data-market-area={group.area}>
 							<header class="border-b border-line bg-nav px-3 py-2">
 								<div class="flex flex-wrap items-baseline justify-between gap-2">
-									<span class="text-sm font-medium text-fg">{areaName(group.area)}</span>
+									<span class="text-support font-medium text-fg">{areaName(group.area)}</span>
 									{#if group.ops !== null}
-										<span class="text-xs text-fg-muted"
+										<span class="text-meta text-fg-muted"
 											>{$t('market.areaOps', { values: { count: group.ops } })}</span
 										>
 									{/if}
 								</div>
 								{#if areaDescription(group.area)}
-									<p class="mt-0.5 text-xs text-fg-muted">{areaDescription(group.area)}</p>
+									<p class="mt-0.5 text-meta text-fg-muted">{areaDescription(group.area)}</p>
 								{/if}
 							</header>
 							{#each group.tiers as tier (tier.tier)}
 								<div class="px-3 py-2" data-market-tier={tier.tier}>
-									<div class="mb-1 text-xs font-medium text-fg-muted">
+									<div class="mb-1 text-meta font-medium text-fg-muted">
 										{$t(`market.riskTier.${tier.tier}`)}
 									</div>
 									<ul class="space-y-2">
@@ -853,14 +853,14 @@
 														aria-label={words(request.capability)}
 													/>
 												{/if}
-												<div class="text-sm">
+												<div class="text-support">
 													<div class="text-fg">
 														{words(request.capability)}
 														{#if request.new && preview.existing.installation_id}
 															<StatusChip tone="warning">{$t('market.newRequest')}</StatusChip>
 														{/if}
 													</div>
-													<div class="text-xs text-fg-muted">
+													<div class="text-meta text-fg-muted">
 														<StatusChip tone={riskTone(request.risk)}
 															>{$t(`market.risk.${request.risk}`)}</StatusChip
 														>
@@ -886,13 +886,13 @@
 					{/each}
 				</div>
 				{#if selectable}
-					<p class="mt-2 text-xs text-fg-muted">{$t('market.approveSubset')}</p>
+					<p class="mt-2 text-meta text-fg-muted">{$t('market.approveSubset')}</p>
 				{/if}
 			{/if}
 		</div>
 
 		{#if preview.requests.length > 0}
-			<div class="text-sm text-fg" data-market-data-access>
+			<div class="text-support text-fg" data-market-data-access>
 				<div class="font-medium">{$t('market.dataAccess')}</div>
 				<ul class="mt-1 space-y-1 text-fg-muted">
 					{#each dataAccess(preview.requests, words) as row, at (at)}
@@ -919,7 +919,7 @@
 		{/if}
 
 		{#if info && publicPages(info).length > 0}
-			<div class="rounded-card border border-warning p-3 text-sm text-fg" data-market-public>
+			<div class="rounded-card border border-warning p-3 text-support text-fg" data-market-public>
 				<div class="font-medium">{$t('market.publicExposure')}</div>
 				<p class="mt-1 text-fg-muted">
 					{$t('market.publicPages', { values: { list: publicPages(info).join(', ') } })}
@@ -927,7 +927,7 @@
 			</div>
 		{/if}
 
-		<div class="text-sm text-fg">
+		<div class="text-support text-fg">
 			<div class="font-medium">{$t('market.creates')}</div>
 			<ul class="mt-1 space-y-1 text-fg-muted">
 				{#if preview.creates.forms.length}

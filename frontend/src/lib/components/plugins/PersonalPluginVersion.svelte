@@ -165,9 +165,9 @@
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0 space-y-1">
 			<h3 class="break-words font-semibold">
-				{item.manifest.name} <span class="text-sm font-normal">v{item.manifest.version}</span>
+				{item.manifest.name} <span class="text-support font-normal">v{item.manifest.version}</span>
 			</h3>
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{item.manifest.key} · {item.manifest.publisher}
 			</p>
 		</div>
@@ -178,7 +178,7 @@
 		{/if}
 	</div>
 
-	<div class="space-y-1 text-sm">
+	<div class="space-y-1 text-support">
 		<p>{$t(`plugins.layoutV3.profile.${manifest.profile}`)}</p>
 		<ul class="list-disc pl-5">
 			{#each manifest.contributions as contribution (contribution.id)}
@@ -200,7 +200,7 @@
 	{#if open && !item.archived_at && calculator}
 		<form class="space-y-3 border-l-2 border-line-strong pl-3" onsubmit={preview}>
 			<div class="grid max-w-lg gap-3 sm:grid-cols-2">
-				<label class="grid gap-1 text-sm">
+				<label class="grid gap-1 text-support">
 					{$t('plugins.library.quantity')}
 					<input
 						type="number"
@@ -216,7 +216,7 @@
 						class="w-full rounded-control border border-input bg-transparent px-3 py-2"
 					/>
 				</label>
-				<label class="grid gap-1 text-sm">
+				<label class="grid gap-1 text-support">
 					{$t('plugins.library.unitPrice')}
 					<input
 						type="number"
@@ -252,7 +252,7 @@
 	{#if open && !item.archived_at}
 		{#if html && picked}
 			{#if manifest.contributions.length > 1}
-				<label class="flex flex-wrap items-center gap-2 text-sm">
+				<label class="flex flex-wrap items-center gap-2 text-support">
 					{$t('plugins.creatorV3.slotChoice')}
 					<select
 						bind:value={pickedId}
@@ -266,7 +266,7 @@
 					</select>
 				</label>
 			{/if}
-			<p class="text-sm">{$t('plugins.layoutV3.personalSampleNote')}</p>
+			<p class="text-support">{$t('plugins.layoutV3.personalSampleNote')}</p>
 			{#key picked.id}
 				<CreatorPanelPreview
 					{html}
@@ -282,19 +282,19 @@
 				/>
 			{/key}
 		{:else if panelState === 'loading'}
-			<p role="status" class="text-sm">{$t('plugins.loadingPanel')}</p>
+			<p role="status" class="text-support">{$t('plugins.loadingPanel')}</p>
 		{:else if panelState === 'error'}
-			<p role="alert" class="text-sm text-danger">{$t('plugins.loadFailed')}</p>
+			<p role="alert" class="text-support text-danger">{$t('plugins.loadFailed')}</p>
 		{/if}
 	{/if}
 
 	<div class="space-y-3 border-t border-line pt-3">
-		<h4 class="text-sm font-semibold">{$t('plugins.library.projectUse')}</h4>
+		<h4 class="text-support font-semibold">{$t('plugins.library.projectUse')}</h4>
 		{#if item.project_links.length}
 			<ul class="divide-y divide-line">
 				{#each item.project_links as link (link.project_id)}
 					{@const project = projects.find((entry) => entry.id === link.project_id)}
-					<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+					<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-support">
 						<div class="min-w-0">
 							<p class="break-words font-medium">
 								{project
@@ -317,7 +317,7 @@
 								>
 							{/if}
 							{#if confirmRemoval === link.project_id}
-								<p class="text-sm">
+								<p class="text-support">
 									{$t(
 										link.status === 'pending'
 											? 'plugins.library.cancelQuestion'
@@ -359,11 +359,11 @@
 				{/each}
 			</ul>
 		{:else}
-			<p class="text-sm text-fg-muted">{$t('plugins.library.noProjectUse')}</p>
+			<p class="text-support text-fg-muted">{$t('plugins.library.noProjectUse')}</p>
 		{/if}
 		{#if canConnect.length && !item.archived_at}
 			<div class="flex flex-wrap items-end gap-2">
-				<label class="grid min-w-0 gap-1 text-sm">
+				<label class="grid min-w-0 gap-1 text-support">
 					{$t('plugins.library.targetProject')}
 					<select
 						bind:value={projectId}
@@ -390,6 +390,6 @@
 			</div>
 		{/if}
 	</div>
-	{#if error}<p role="alert" class="text-sm text-danger">{$t(error)}</p>{/if}
-	{#if notice}<p role="status" class="text-sm">{$t(notice)}</p>{/if}
+	{#if error}<p role="alert" class="text-support text-danger">{$t(error)}</p>{/if}
+	{#if notice}<p role="status" class="text-support">{$t(notice)}</p>{/if}
 </article>

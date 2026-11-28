@@ -347,7 +347,7 @@
 		}}
 	/>
 
-	<div class="rounded-card border border-line bg-surface p-4 text-sm text-fg">
+	<div class="rounded-card border border-line bg-surface p-4 text-support text-fg">
 		{$t('members.roleDescription')}
 	</div>
 
@@ -365,19 +365,19 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.member')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('admin.email')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('admin.role')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.joinedAt')}</th
 							>
-							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-right text-meta font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -385,7 +385,7 @@
 					<tbody class="divide-y divide-line bg-raised">
 						{#each members as member (member.user_id)}
 							<tr>
-								<td class="px-4 py-3 text-sm font-medium text-fg">
+								<td class="px-4 py-3 text-support font-medium text-fg">
 									<div class="flex items-center gap-1.5">
 										{#if isBotMember(member)}
 											<BotIcon class="h-4 w-4 text-fg-muted" title={$t('admin.botBadge')} />
@@ -393,11 +393,11 @@
 										<span>{directoryName(member, $t)}</span>
 									</div>
 								</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{member.email || '-'}</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">
+								<td class="px-4 py-3 text-support text-fg-muted">{member.email || '-'}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">
 									{#if isBotMember(member)}
 										<span
-											class="inline-flex rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-fg"
+											class="inline-flex rounded-full bg-surface px-2.5 py-1 text-meta font-medium text-fg"
 										>
 											{getBotRoleLabel(member)}
 										</span>
@@ -409,7 +409,7 @@
 												const target = event.currentTarget as HTMLSelectElement;
 												changeRole(member, target.value as WorkspaceMemberRole);
 											}}
-											class="rounded-control border border-input bg-field px-2 py-1 text-sm text-fg disabled:cursor-not-allowed disabled:bg-surface"
+											class="rounded-control border border-input bg-field px-2 py-1 text-label text-fg disabled:cursor-not-allowed disabled:bg-surface"
 										>
 											<option value="owner">{$t('roles.owner')}</option>
 											<option value="admin">{$t('roles.admin')}</option>
@@ -417,7 +417,7 @@
 										</select>
 									{/if}
 								</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{formatDate(member.joined_at)}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(member.joined_at)}</td>
 								<td class="px-4 py-3 text-right">
 									<Button
 										variant="danger-quiet"
@@ -445,10 +445,10 @@
 			class="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center sm:justify-between"
 		>
 			<div>
-				<h2 class="text-lg font-semibold text-fg">
+				<h2 class="text-subhead font-semibold text-fg">
 					{$t('members.apiTokensTitle')}
 				</h2>
-				<p class="mt-1 text-sm text-fg-muted">
+				<p class="mt-1 text-support text-fg-muted">
 					{$t('members.apiTokensSubtitle')}
 				</p>
 			</div>
@@ -458,9 +458,9 @@
 		</div>
 
 		{#if botsLoading}
-			<div class="p-6 text-sm text-fg-muted">{$t('common.loading')}</div>
+			<div class="p-6 text-support text-fg-muted">{$t('common.loading')}</div>
 		{:else if bots.length === 0}
-			<div class="p-10 text-center text-sm text-fg-muted">
+			<div class="p-10 text-center text-support text-fg-muted">
 				{$t('members.apiTokensEmpty')}
 			</div>
 		{:else}
@@ -468,31 +468,31 @@
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
 						<tr>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.tokenName')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.tokenPrefix')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.transportSurfaceColumn')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.permissions')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('botAccess.column')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.status')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('members.lastUsedAt')}</th
 							>
-							<th class="px-4 py-3 text-left text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.createdAt')}</th
 							>
-							<th class="px-4 py-3 text-right text-xs font-medium text-fg-muted"
+							<th class="px-4 py-3 text-right text-meta font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -500,7 +500,7 @@
 					<tbody class="divide-y divide-line bg-raised">
 						{#each bots as bot (bot.id)}
 							<tr>
-								<td class="px-4 py-3 text-sm font-medium text-fg">
+								<td class="px-4 py-3 text-support font-medium text-fg">
 									<div>{bot.name}</div>
 									{#if parseManagedBy(bot.managed_by)}
 										{@const managed = parseManagedBy(bot.managed_by)}
@@ -509,10 +509,10 @@
 										{/if}
 									{/if}
 								</td>
-								<td class="px-4 py-3 text-sm font-mono text-fg-muted">{bot.token_prefix}</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">
+								<td class="px-4 py-3 text-support font-mono text-fg-muted">{bot.token_prefix}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">
 									<span
-										class="inline-flex rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-fg"
+										class="inline-flex rounded-full bg-surface px-2.5 py-1 text-meta font-medium text-fg"
 										title={getSurfaceDescription(bot.transport_surface)}
 										data-testid="bot-transport-surface"
 										data-surface={bot.transport_surface}
@@ -520,14 +520,14 @@
 										{getSurfaceLabel(bot.transport_surface)}
 									</span>
 								</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">
+								<td class="px-4 py-3 text-support text-fg-muted">
 									<div class="flex flex-wrap gap-1.5">
 										{#if bot.permissions.length === 0}
 											<span>-</span>
 										{:else}
 											{#each bot.permissions as permission, index (index)}
 												<span
-													class={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${getPermissionClass(permission)}`}
+													class={`inline-flex rounded-full px-2.5 py-1 text-meta font-medium ${getPermissionClass(permission)}`}
 												>
 													{getPermissionLabel(permission)}
 												</span>
@@ -536,29 +536,29 @@
 									</div>
 								</td>
 								<td
-									class="px-4 py-3 text-sm text-fg-muted"
+									class="px-4 py-3 text-support text-fg-muted"
 									data-testid="bot-project-scope"
 									data-scope={bot.project_scope ?? 'workspace'}
 								>
 									{accessSummary(bot, managedBots.has(bot.id), $t, $locale)}
 								</td>
-								<td class="px-4 py-3 text-sm">
+								<td class="px-4 py-3 text-support">
 									{#if bot.is_active}
 										<span
-											class="inline-flex rounded-full bg-success-soft px-2.5 py-1 text-xs font-medium text-success"
+											class="inline-flex rounded-full bg-success-soft px-2.5 py-1 text-meta font-medium text-success"
 										>
 											{$t('members.tokenStatus.active')}
 										</span>
 									{:else}
 										<span
-											class="inline-flex rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-fg"
+											class="inline-flex rounded-full bg-surface px-2.5 py-1 text-meta font-medium text-fg"
 										>
 											{$t('members.tokenStatus.disabled')}
 										</span>
 									{/if}
 								</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{formatDate(bot.last_used_at)}</td>
-								<td class="px-4 py-3 text-sm text-fg-muted">{formatDate(bot.created_at)}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(bot.last_used_at)}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(bot.created_at)}</td>
 								<td class="px-4 py-3 text-right">
 									<Button
 										variant="secondary"
@@ -618,13 +618,13 @@
 		</form>
 
 		<div>
-			<label class="mb-1 block text-sm font-medium text-fg" for="inviteRole"
+			<label class="mb-1 block text-support font-medium text-fg" for="inviteRole"
 				>{$t('admin.role')}</label
 			>
 			<select
 				id="inviteRole"
 				bind:value={selectedRole}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="member">{$t('roles.member')}</option>
 				<option value="admin">{$t('roles.admin')}</option>
@@ -633,17 +633,17 @@
 
 		<div class="max-h-72 space-y-2 overflow-y-auto rounded-control border border-line p-2">
 			{#if searchingUsers}
-				<p class="p-2 text-sm text-fg-muted">{$t('search.searching')}</p>
+				<p class="p-2 text-support text-fg-muted">{$t('search.searching')}</p>
 			{:else if searchResults.length === 0}
-				<p class="p-2 text-sm text-fg-muted">
+				<p class="p-2 text-support text-fg-muted">
 					{$t('members.noSearchResults')}
 				</p>
 			{:else}
 				{#each searchResults as user (user.id)}
 					<div class="flex items-center justify-between rounded-row px-2 py-2 hover:bg-surface">
 						<div>
-							<p class="text-sm font-medium text-fg">{user.name}</p>
-							<p class="text-xs text-fg-muted">{user.email}</p>
+							<p class="text-support font-medium text-fg">{user.name}</p>
+							<p class="text-meta text-fg-muted">{user.email}</p>
 						</div>
 						{#if memberIds.has(user.id)}
 							<Button size="sm" variant="secondary" disabled>{$t('members.added')}</Button>
@@ -686,17 +686,17 @@
 		/>
 
 		<fieldset aria-describedby="tokenSurfaceHint">
-			<legend class="mb-1 block text-sm font-medium text-fg">
+			<legend class="mb-1 block text-support font-medium text-fg">
 				{$t('members.transportSurface')}
 				<span class="text-danger" aria-hidden="true">*</span>
 			</legend>
-			<p id="tokenSurfaceHint" class="mb-2 text-xs text-fg-muted">
+			<p id="tokenSurfaceHint" class="mb-2 text-meta text-fg-muted">
 				{$t('members.transportSurfaceHint')}
 			</p>
 			<div class="space-y-2">
 				{#each BOT_TRANSPORT_SURFACES as surface (surface)}
 					<label
-						class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-sm {tokenSurface ===
+						class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-support {tokenSurface ===
 						surface
 							? 'border-fg bg-surface'
 							: 'border-input bg-field'}"
@@ -712,7 +712,7 @@
 						/>
 						<span>
 							<span class="block font-medium text-fg">{$t(surfaceLabelKey(surface))}</span>
-							<span id={`tokenSurface-${surface}-description`} class="block text-xs text-fg-muted"
+							<span id={`tokenSurface-${surface}-description`} class="block text-meta text-fg-muted"
 								>{$t(surfaceDescriptionKey(surface))}</span
 							>
 						</span>
@@ -722,13 +722,13 @@
 		</fieldset>
 
 		<div>
-			<p class="mb-2 block text-sm font-medium text-fg">
+			<p class="mb-2 block text-support font-medium text-fg">
 				{$t('members.permissions')}
 			</p>
 			<div class="flex flex-wrap gap-2">
 				{#each botPermissionOptions as permission, index (index)}
 					<label
-						class="inline-flex items-center gap-2 rounded-control border border-input bg-field px-3 py-1.5 text-sm text-fg"
+						class="inline-flex items-center gap-2 rounded-control border border-input bg-field px-3 py-1.5 text-support text-fg"
 					>
 						<input
 							type="checkbox"
@@ -743,16 +743,16 @@
 		</div>
 
 		<div>
-			<label class="mb-1 block text-sm font-medium text-fg" for="tokenExpiresAt"
+			<label class="mb-1 block text-support font-medium text-fg" for="tokenExpiresAt"
 				>{$t('members.expiresAt')}</label
 			>
 			<input
 				id="tokenExpiresAt"
 				type="date"
 				bind:value={tokenExpiresAt}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
-			<p class="mt-1 text-xs text-fg-muted">{$t('members.expiresAtHint')}</p>
+			<p class="mt-1 text-meta text-fg-muted">{$t('members.expiresAtHint')}</p>
 		</div>
 
 		<div class="flex justify-end gap-2 pt-2">
@@ -775,12 +775,12 @@
 >
 	{#if createdToken}
 		<div class="space-y-4">
-			<div class="rounded-control border bg-warning-soft p-3 text-sm text-warning">
+			<div class="rounded-control border bg-warning-soft p-3 text-support text-warning">
 				{$t('members.tokenCreatedHint')}
 			</div>
 
 			<div
-				class="rounded-control border bg-surface p-3 text-sm text-fg"
+				class="rounded-control border bg-surface p-3 text-support text-fg"
 				data-testid="created-token-surface"
 			>
 				<p class="font-medium">
@@ -788,29 +788,30 @@
 						values: { surface: getSurfaceLabel(createdToken.transport_surface) }
 					})}
 				</p>
-				<p class="mt-1 text-xs">{getSurfaceDescription(createdToken.transport_surface)}</p>
-				<p class="mt-1 text-xs">{$t('members.tokenWorksOnlyThere')}</p>
+				<p class="mt-1 text-meta">{getSurfaceDescription(createdToken.transport_surface)}</p>
+				<p class="mt-1 text-meta">{$t('members.tokenWorksOnlyThere')}</p>
 			</div>
 
 			<div>
-				<p class="mb-1 text-sm font-medium text-fg">
+				<p class="mb-1 text-support font-medium text-fg">
 					{$t('members.fullToken')}
 				</p>
-				<code class="block rounded-control bg-surface p-3 text-xs sm:text-sm text-fg break-all"
+				<code
+					class="block rounded-control bg-surface p-3 text-meta sm:text-support text-fg break-all"
 					>{createdToken.token}</code
 				>
 			</div>
 
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<div>
-					<p class="text-xs text-fg-muted">{$t('members.tokenPrefix')}</p>
-					<p class="text-sm font-mono text-fg">
+					<p class="text-meta text-fg-muted">{$t('members.tokenPrefix')}</p>
+					<p class="text-support font-mono text-fg">
 						{createdToken.token_prefix}
 					</p>
 				</div>
 				<div>
-					<p class="text-xs text-fg-muted">{$t('common.createdAt')}</p>
-					<p class="text-sm text-fg">
+					<p class="text-meta text-fg-muted">{$t('common.createdAt')}</p>
+					<p class="text-support text-fg">
 						{formatDate(createdToken.created_at)}
 					</p>
 				</div>

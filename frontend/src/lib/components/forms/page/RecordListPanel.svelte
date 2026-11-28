@@ -126,7 +126,7 @@
 	/>
 	{#if s.lastDeletedRecord}
 		<div
-			class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-warning-soft px-4 py-2 text-sm text-warning"
+			class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-warning-soft px-4 py-2 text-support text-warning"
 			data-record-restore-banner={s.lastDeletedRecord.id}
 		>
 			<span
@@ -155,7 +155,7 @@
 
 	{#if s.focusedRecords.length > 0}
 		<div
-			class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2 text-sm text-fg-muted"
+			class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2 text-support text-fg-muted"
 			data-record-focus={s.focusedRecords.map((record) => record.id).join('|')}
 		>
 			<span class="min-w-0 truncate">
@@ -170,7 +170,7 @@
 
 			<button
 				type="button"
-				class="rounded-control px-2 py-1 text-xs font-medium text-fg hover:bg-surface"
+				class="rounded-control px-2 py-1 text-meta font-medium text-fg hover:bg-surface"
 				onclick={clearFocusedRecord}
 				data-record-focus-clear>{$t('forms.clearFocusedRecord')}</button
 			>
@@ -178,13 +178,13 @@
 	{/if}
 
 	{#if s.records.length === 0}
-		<div class="p-8 text-center text-sm text-fg-muted">
+		<div class="p-8 text-center text-support text-fg-muted">
 			<FileText class="mx-auto mb-3 h-8 w-8 text-fg-muted" aria-hidden="true" />
 
 			{$t('forms.noRecords')}
 		</div>
 	{:else if s.viewRecords.length === 0}
-		<div class="p-8 text-center text-sm text-fg-muted" data-view-empty-filter>
+		<div class="p-8 text-center text-support text-fg-muted" data-view-empty-filter>
 			<FileText class="mx-auto mb-3 h-8 w-8 text-fg-muted" aria-hidden="true" />
 
 			{$t('forms.noMatchingRecords')}

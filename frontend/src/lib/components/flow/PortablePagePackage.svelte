@@ -35,7 +35,7 @@
 	let openPageLink = $state<HTMLAnchorElement | null>(null);
 	const id = $props.id();
 	const action =
-		'min-h-11 rounded-control border border-fg bg-raised px-3 text-sm font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line';
+		'min-h-11 rounded-control border border-fg bg-raised px-3 text-support font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line';
 
 	async function prepareExport() {
 		if (pending || !exportReady) return;
@@ -133,7 +133,7 @@
 {#snippet summary(packageData: PortablePagePackagePreview)}
 	<p class="break-words font-medium">{packageData.title}</p>
 	<div class="space-y-2">
-		<p class="text-xs text-fg-muted">
+		<p class="text-meta text-fg-muted">
 			{$t('flow.portablePackage.contents', {
 				values: {
 					blocks: String(packageData.block_count),
@@ -155,12 +155,12 @@
 			</details>
 		{/if}
 		{#if packageData.assets.length}
-			<h4 class="text-xs font-medium">{$t('flow.portablePackage.media')}</h4>
+			<h4 class="text-meta font-medium">{$t('flow.portablePackage.media')}</h4>
 			<ul class="max-h-56 list-disc space-y-1 overflow-auto pl-5">
 				{#each packageData.assets as media, index (index)}
 					<li class="break-words">
 						{media.filename}
-						<span class="text-xs text-fg-muted">
+						<span class="text-meta text-fg-muted">
 							({$t('flow.package.bytes', { values: { n: media.size.toLocaleString() } })})
 						</span>
 					</li>
@@ -172,13 +172,13 @@
 
 <section
 	aria-labelledby={`${id}-heading`}
-	class="space-y-3 text-sm"
+	class="space-y-3 text-support"
 	data-testid="flow-portable-page-package"
 >
-	<h2 id={`${id}-heading`} class="text-sm font-semibold text-fg">
+	<h2 id={`${id}-heading`} class="text-support font-semibold text-fg">
 		{$t('flow.portablePackage.heading')}
 	</h2>
-	<p class="text-xs text-fg-muted">{$t('flow.portablePackage.scope')}</p>
+	<p class="text-meta text-fg-muted">{$t('flow.portablePackage.scope')}</p>
 	<button
 		type="button"
 		class={action}
@@ -188,7 +188,7 @@
 		data-testid="flow-portable-prepare">{$t('flow.portablePackage.prepare')}</button
 	>
 	{#if !exportReady}
-		<p id={`${id}-sync`} class="text-xs text-fg-muted">
+		<p id={`${id}-sync`} class="text-meta text-fg-muted">
 			{$t('flow.portablePackage.waitForSync')}
 		</p>
 	{/if}
@@ -222,11 +222,11 @@
 					disabled={!!pending}
 					onchange={chooseFile}
 					data-testid="flow-portable-file"
-					class="block w-full min-w-0 text-sm file:mr-2 file:min-h-11 file:rounded file:border-0 file:bg-surface file:px-2"
+					class="block w-full min-w-0 text-label file:mr-2 file:min-h-11 file:rounded file:border-0 file:bg-surface file:px-2"
 					aria-describedby={`${id}-destination`}
 				/>
 			</label>
-			<p id={`${id}-destination`} class="text-xs text-fg-muted">
+			<p id={`${id}-destination`} class="text-meta text-fg-muted">
 				{$t('flow.portablePackage.destination')}
 			</p>
 			{#if pending === 'read'}<p role="status">{$t('flow.portablePackage.reading')}</p>{/if}
@@ -274,7 +274,7 @@
 			{/if}
 		</div>
 	{:else}
-		<p class="text-xs text-fg-muted">
+		<p class="text-meta text-fg-muted">
 			{$t('flow.portablePackage.editRequired')}
 		</p>
 	{/if}

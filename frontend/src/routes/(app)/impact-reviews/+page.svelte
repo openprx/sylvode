@@ -121,13 +121,13 @@
 
 	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-4">
 		<div>
-			<label for="impact-review-project" class="mb-1 block text-sm text-fg-muted"
+			<label for="impact-review-project" class="mb-1 block text-support text-fg-muted"
 				>{$t('impactReview.project')}</label
 			>
 			<select
 				id="impact-review-project"
 				bind:value={selectedProjectId}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="">{`- ${$t('impactReview.allProjects')} -`}</option>
 				{#each groupedProjects as group, index (index)}
@@ -140,13 +140,13 @@
 			</select>
 		</div>
 		<div>
-			<label for="impact-review-status" class="mb-1 block text-sm text-fg-muted"
+			<label for="impact-review-status" class="mb-1 block text-support text-fg-muted"
 				>{$t('common.status')}</label
 			>
 			<select
 				id="impact-review-status"
 				bind:value={status}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="all">{$t('impactReview.status.all')}</option>
 				<option value="pending">{$t('impactReview.status.pending')}</option>
@@ -156,13 +156,13 @@
 			</select>
 		</div>
 		<div>
-			<label for="impact-review-rating" class="mb-1 block text-sm text-fg-muted"
+			<label for="impact-review-rating" class="mb-1 block text-support text-fg-muted"
 				>{$t('impactReview.rating')}</label
 			>
 			<select
 				id="impact-review-rating"
 				bind:value={rating}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="all">{$t('impactReview.ratingAll')}</option>
 				<option value="S">S</option>
@@ -176,7 +176,7 @@
 			<button
 				type="button"
 				onclick={onSearch}
-				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-sm text-on-primary"
+				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
 			>
 				{$t('common.search')}
 			</button>
@@ -185,9 +185,9 @@
 
 	<div class="rounded-card border border-line bg-raised p-4">
 		{#if loading}
-			<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 		{:else if reviews.length === 0}
-			<p class="text-sm text-fg-muted">{$t('impactReview.empty')}</p>
+			<p class="text-support text-fg-muted">{$t('impactReview.empty')}</p>
 		{:else}
 			<div class="space-y-2">
 				{#each reviews as review (review.id)}
@@ -195,24 +195,24 @@
 						<div class="mb-2 flex flex-wrap items-center gap-2">
 							<a
 								href={resolve('/(app)/proposals/[id]', { id: review.proposal_id })}
-								class="text-sm font-medium text-fg underline"
+								class="text-support font-medium text-fg underline"
 							>
 								{review.proposal_id}
 							</a>
 							<a
 								href={resolve('/(app)/proposals/[id]/review', { id: review.proposal_id })}
-								class="text-xs text-fg-muted hover:underline"
+								class="text-meta text-fg-muted hover:underline"
 							>
 								{$t('impactReview.detailLink')}
 							</a>
-							<span class={`rounded px-2 py-0.5 text-xs ${statusTone(review.status)}`}>
+							<span class={`rounded px-2 py-0.5 text-meta ${statusTone(review.status)}`}>
 								{$t(`impactReview.status.${review.status}`)}
 							</span>
-							<span class={`rounded px-2 py-0.5 text-xs ${ratingTone(review.rating)}`}>
+							<span class={`rounded px-2 py-0.5 text-meta ${ratingTone(review.rating)}`}>
 								{review.rating || '-'}
 							</span>
 						</div>
-						<div class="grid grid-cols-1 gap-2 text-xs text-fg-muted md:grid-cols-4">
+						<div class="grid grid-cols-1 gap-2 text-meta text-fg-muted md:grid-cols-4">
 							<p>{$t('impactReview.reviewId')}: {review.id}</p>
 							<p>
 								{$t('impactReview.scheduledAt')}: {review.scheduled_at
@@ -235,7 +235,7 @@
 			</div>
 		{/if}
 
-		<div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-sm">
+		<div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-support">
 			<p class="text-fg-muted">
 				{$t('governance.pagination', { values: { total, page, pages: totalPages || 1 } })}
 			</p>
@@ -243,7 +243,7 @@
 				<button
 					type="button"
 					onclick={prevPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-xs hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
 					disabled={page <= 1}
 				>
 					{$t('governance.prevPage')}
@@ -251,7 +251,7 @@
 				<button
 					type="button"
 					onclick={nextPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-xs hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
 					disabled={totalPages > 0 && page >= totalPages}
 				>
 					{$t('governance.nextPage')}

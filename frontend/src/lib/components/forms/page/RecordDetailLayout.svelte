@@ -48,14 +48,14 @@
 				<summary
 					class={section.collapsible ? 'cursor-pointer list-none' : 'cursor-default list-none'}
 				>
-					<h4 class="mb-3 inline text-xs font-semibold text-fg-muted">
+					<h4 class="mb-3 inline text-meta font-semibold text-fg-muted">
 						{section.title}
 					</h4>
 				</summary>
 
 				{#if section.description}
 					<p
-						class="mb-3 text-sm text-fg-muted"
+						class="mb-3 text-support text-fg-muted"
 						data-record-detail-section-description={`${s.selectedRecord.id}:${section.key}`}
 					>
 						{section.description}
@@ -71,12 +71,12 @@
 							class={detailLayoutSectionFieldClass(field, section.columns)}
 							data-record-detail-field={`${s.selectedRecord.id}:${section.key}:${field.key}`}
 						>
-							<dt class="flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted">
+							<dt class="flex flex-wrap items-center gap-1.5 text-meta font-medium text-fg-muted">
 								<span class="min-w-0 truncate">{fieldLabel(field)}</span>
 
 								{#if memberFieldHidden(field)}
 									<span
-										class="rounded-control bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning"
+										class="rounded-control bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
 										data-record-detail-permission-hidden={field.key}
 										>{$t('forms.fieldHiddenBadge')}</span
 									>
@@ -84,7 +84,7 @@
 
 								{#if memberFieldLocked(field)}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-record-detail-permission-locked={field.key}
 										>{$t('forms.fieldLockedBadge')}</span
 									>
@@ -92,7 +92,7 @@
 
 								{#if recordFieldHiddenByCondition(field, s.selectedRecord)}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-record-detail-conditional-hidden={field.key}
 										>{$t('forms.fieldConditionHiddenBadge')}</span
 									>
@@ -100,14 +100,14 @@
 
 								{#if recordFieldReadOnlyByCondition(field, s.selectedRecord)}
 									<span
-										class="rounded-control bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted"
+										class="rounded-control bg-surface px-1.5 py-0.5 text-caption font-medium text-fg-muted"
 										data-record-detail-conditional-readonly={field.key}
 										>{$t('forms.fieldConditionReadOnlyBadge')}</span
 									>
 								{/if}
 							</dt>
 
-							<dd class="mt-1 break-words text-sm text-fg">
+							<dd class="mt-1 break-words text-support text-fg">
 								{#if fieldType(field) === 'child_table'}
 									{@const childRecords = childRecordsForRelationField(field)}
 									{@const childFields = childGridFieldsForRelationField(field)}
@@ -124,14 +124,14 @@
 										>
 											<div class="min-w-0">
 												<div
-													class="truncate text-xs font-semibold text-fg-muted"
+													class="truncate text-meta font-semibold text-fg-muted"
 													data-record-detail-child-table-title={`${s.selectedRecord.id}:${field.key}`}
 												>
 													{fieldLabel(field)}
 												</div>
 
 												<div
-													class="mt-0.5 text-[11px] text-fg-muted"
+													class="mt-0.5 text-caption text-fg-muted"
 													data-record-detail-child-table-meta={`${s.selectedRecord.id}:${field.key}`}
 												>
 													{childForm?.name ?? childRelationKeyForField(field)} · {childRelationKeyForField(
@@ -141,7 +141,7 @@
 											</div>
 
 											<span
-												class="rounded bg-raised px-2 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-line"
+												class="rounded bg-raised px-2 py-0.5 text-caption font-medium text-fg-muted ring-1 ring-line"
 												data-record-detail-child-table-count={`${field.key}:${childRecords.length}`}
 												>{$t('forms.groupRecordCount', {
 													values: { count: childRecords.length }
@@ -152,7 +152,7 @@
 										{#if childRecords.length > 0}
 											<div class="overflow-x-auto">
 												<table
-													class="min-w-full divide-y divide-line text-xs"
+													class="min-w-full divide-y divide-line text-meta"
 													data-record-detail-child-table-grid={field.key}
 												>
 													<thead class="bg-nav">
@@ -221,7 +221,7 @@
 											</div>
 										{:else}
 											<p
-												class="px-3 py-3 text-sm text-fg-muted"
+												class="px-3 py-3 text-support text-fg-muted"
 												data-record-detail-child-table-empty={field.key}
 											>
 												{$t('forms.noChildRecords')}
@@ -240,7 +240,7 @@
 
 		{#if parentChildRelationFields().length > 0}
 			<section class="px-4 py-4" data-record-detail-section={`${s.selectedRecord.id}:child_tables`}>
-				<h4 class="mb-3 text-xs font-semibold text-fg-muted">
+				<h4 class="mb-3 text-meta font-semibold text-fg-muted">
 					{$t('forms.childRecords')}
 				</h4>
 
@@ -261,14 +261,14 @@
 							>
 								<div class="min-w-0">
 									<div
-										class="truncate text-xs font-semibold text-fg-muted"
+										class="truncate text-meta font-semibold text-fg-muted"
 										data-record-detail-child-table-title={`${s.selectedRecord.id}:${relationField.key}`}
 									>
 										{fieldLabel(relationField)}
 									</div>
 
 									<div
-										class="mt-0.5 text-[11px] text-fg-muted"
+										class="mt-0.5 text-caption text-fg-muted"
 										data-record-detail-child-table-meta={`${s.selectedRecord.id}:${relationField.key}`}
 									>
 										{childForm?.name ?? childRelationKeyForField(relationField)} · {childRelationKeyForField(
@@ -278,7 +278,7 @@
 								</div>
 
 								<span
-									class="rounded bg-raised px-2 py-0.5 text-[11px] font-medium text-fg-muted ring-1 ring-line"
+									class="rounded bg-raised px-2 py-0.5 text-caption font-medium text-fg-muted ring-1 ring-line"
 									data-record-detail-child-table-count={`${relationField.key}:${childRecords.length}`}
 									>{$t('forms.groupRecordCount', {
 										values: { count: childRecords.length }
@@ -289,7 +289,7 @@
 							{#if childRecords.length > 0}
 								<div class="overflow-x-auto">
 									<table
-										class="min-w-full divide-y divide-line text-xs"
+										class="min-w-full divide-y divide-line text-meta"
 										data-record-detail-child-table-grid={relationField.key}
 									>
 										<thead class="bg-nav">
@@ -358,7 +358,7 @@
 								</div>
 							{:else}
 								<p
-									class="px-3 py-3 text-sm text-fg-muted"
+									class="px-3 py-3 text-support text-fg-muted"
 									data-record-detail-child-table-empty={relationField.key}
 								>
 									{$t('forms.noChildRecords')}

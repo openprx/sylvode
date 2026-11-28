@@ -131,33 +131,33 @@
 	{:else}
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
 			<Card>
-				<p class="text-sm text-fg-muted">{$t('admin.totalUsers')}</p>
-				<p class="mt-2 text-3xl font-semibold text-fg">{stats.users}</p>
+				<p class="text-support text-fg-muted">{$t('admin.totalUsers')}</p>
+				<p class="mt-2 text-metric font-semibold text-fg">{stats.users}</p>
 			</Card>
 			<Card>
-				<p class="text-sm text-fg-muted">{$t('admin.totalWorkspaces')}</p>
-				<p class="mt-2 text-3xl font-semibold text-fg">{stats.workspaces}</p>
+				<p class="text-support text-fg-muted">{$t('admin.totalWorkspaces')}</p>
+				<p class="mt-2 text-metric font-semibold text-fg">{stats.workspaces}</p>
 			</Card>
 			<Card>
-				<p class="text-sm text-fg-muted">{$t('admin.totalProjects')}</p>
-				<p class="mt-2 text-3xl font-semibold text-fg">{stats.projects}</p>
+				<p class="text-support text-fg-muted">{$t('admin.totalProjects')}</p>
+				<p class="mt-2 text-metric font-semibold text-fg">{stats.projects}</p>
 			</Card>
 			<Card>
-				<p class="text-sm text-fg-muted">{$t('admin.totalIssues')}</p>
-				<p class="mt-2 text-3xl font-semibold text-fg">{stats.issues}</p>
+				<p class="text-support text-fg-muted">{$t('admin.totalIssues')}</p>
+				<p class="mt-2 text-metric font-semibold text-fg">{stats.issues}</p>
 			</Card>
 		</div>
 
 		<Card>
-			<h2 class="text-lg font-semibold text-fg">
+			<h2 class="text-subhead font-semibold text-fg">
 				{$t('admin.systemStatus')}
 			</h2>
 			<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
 				{#each statusItems as item, index (index)}
 					<div class="rounded-control border border-line p-3">
-						<p class="text-sm text-fg-muted">{item.label}</p>
+						<p class="text-support text-fg-muted">{item.label}</p>
 						<span
-							class="mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-medium {item.color}"
+							class="mt-2 inline-flex rounded-full px-2.5 py-1 text-meta font-medium {item.color}"
 						>
 							{item.value}
 						</span>

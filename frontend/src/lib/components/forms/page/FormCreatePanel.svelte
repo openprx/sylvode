@@ -28,11 +28,11 @@
 <section class="rounded-card border border-line bg-raised p-4">
 	<div class="mb-4 flex items-start justify-between gap-4">
 		<div>
-			<h2 class="text-base font-semibold text-fg">
+			<h2 class="text-body font-semibold text-fg">
 				{$t('forms.defineType')}
 			</h2>
 
-			<p class="mt-1 text-sm text-fg-muted">
+			<p class="mt-1 text-support text-fg-muted">
 				{$t('forms.defineTypeDescription')}
 			</p>
 		</div>
@@ -41,11 +41,11 @@
 	<div class="mb-5 rounded-card border border-line bg-nav p-3">
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 			<div>
-				<h3 class="text-sm font-semibold text-fg">
+				<h3 class="text-support font-semibold text-fg">
 					{$t('forms.templateLibrary')}
 				</h3>
 
-				<p class="text-xs text-fg-muted">
+				<p class="text-meta text-fg-muted">
 					{$t('forms.templateLibraryDescription')}
 				</p>
 			</div>
@@ -66,15 +66,15 @@
 				{#each s.templatePackages as template (template.id)}
 					<div class="rounded-card border border-line bg-raised p-3">
 						<div class="min-w-0">
-							<h4 class="truncate font-mono text-sm font-semibold text-fg">
+							<h4 class="truncate font-mono text-support font-semibold text-fg">
 								{template.package_key}
 							</h4>
 
-							<p class="mt-1 line-clamp-3 text-xs text-fg-muted">
+							<p class="mt-1 line-clamp-3 text-meta text-fg-muted">
 								{packageSummary(template.summary, $locale)}
 							</p>
 
-							<p class="mt-2 font-mono text-[11px] text-fg-muted">{template.version}</p>
+							<p class="mt-2 font-mono text-caption text-fg-muted">{template.version}</p>
 						</div>
 
 						<div class="mt-3 flex flex-wrap justify-end gap-2">
@@ -93,7 +93,7 @@
 				{/each}
 			</div>
 		{:else}
-			<p class="mt-3 text-sm text-fg-muted">
+			<p class="mt-3 text-support text-fg-muted">
 				{s.templatesLoading ? $t('common.loading') : $t('forms.noTemplates')}
 			</p>
 		{/if}
@@ -101,37 +101,37 @@
 
 	<div class="grid gap-3 md:grid-cols-4">
 		<label class="space-y-1">
-			<span class="text-sm font-medium text-fg">{$t('forms.key')}</span>
+			<span class="text-support font-medium text-fg">{$t('forms.key')}</span>
 
 			<input
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				bind:value={s.formDraft.key}
 			/>
 		</label>
 
 		<label class="space-y-1 md:col-span-2">
-			<span class="text-sm font-medium text-fg">{$t('forms.name')}</span>
+			<span class="text-support font-medium text-fg">{$t('forms.name')}</span>
 
 			<input
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				bind:value={s.formDraft.name}
 			/>
 		</label>
 
 		<label class="space-y-1">
-			<span class="text-sm font-medium text-fg">{$t('forms.titleTemplate')}</span>
+			<span class="text-support font-medium text-fg">{$t('forms.titleTemplate')}</span>
 
 			<input
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				bind:value={s.formDraft.title_template}
 			/>
 		</label>
 
 		<label class="space-y-1 md:col-span-4">
-			<span class="text-sm font-medium text-fg">{$t('forms.description')}</span>
+			<span class="text-support font-medium text-fg">{$t('forms.description')}</span>
 
 			<input
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				bind:value={s.formDraft.description}
 			/>
 		</label>
@@ -142,18 +142,18 @@
 			class="flex flex-col gap-2 border-b border-line px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
 		>
 			<div>
-				<h3 class="text-sm font-semibold text-fg">
+				<h3 class="text-support font-semibold text-fg">
 					{$t('forms.fieldDesigner')}
 				</h3>
 
-				<p class="text-xs text-fg-muted">
+				<p class="text-meta text-fg-muted">
 					{$t('forms.fieldDesignerDescription')}
 				</p>
 			</div>
 
 			<button
 				type="button"
-				class="rounded-control border border-line px-3 py-1.5 text-sm text-fg hover:bg-surface"
+				class="rounded-control border border-line px-3 py-1.5 text-label text-fg hover:bg-surface"
 				onclick={addFieldDraft}>{$t('forms.addField')}</button
 			>
 		</div>
@@ -162,30 +162,30 @@
 			{#each s.fieldDrafts as field, index (index)}
 				<div class="grid gap-3 p-3 md:grid-cols-[1fr_1fr_160px_90px_44px]">
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.fieldKey')}</span>
+						<span class="text-meta font-medium text-fg-muted">{$t('forms.fieldKey')}</span>
 
 						<input
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							placeholder="customer_name"
 							bind:value={field.key}
 						/>
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.fieldLabel')}</span>
+						<span class="text-meta font-medium text-fg-muted">{$t('forms.fieldLabel')}</span>
 
 						<input
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							placeholder={$t('forms.fieldLabelPlaceholder')}
 							bind:value={field.label}
 						/>
 					</label>
 
 					<label class="space-y-1">
-						<span class="text-xs font-medium text-fg-muted">{$t('forms.fieldType')}</span>
+						<span class="text-meta font-medium text-fg-muted">{$t('forms.fieldType')}</span>
 
 						<select
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							bind:value={field.type}
 						>
 							{#each fieldTypeOptions as type, idx (idx)}
@@ -194,7 +194,7 @@
 						</select>
 					</label>
 
-					<label class="flex items-end gap-2 pb-2 text-sm text-fg">
+					<label class="flex items-end gap-2 pb-2 text-support text-fg">
 						<input
 							type="checkbox"
 							class="h-4 w-4 rounded border-input accent-primary"
@@ -217,10 +217,10 @@
 
 					{#if field.type === 'single_select' || field.type === 'multi_select'}
 						<label class="space-y-1 md:col-span-5">
-							<span class="text-xs font-medium text-fg-muted">{$t('forms.optionList')}</span>
+							<span class="text-meta font-medium text-fg-muted">{$t('forms.optionList')}</span>
 
 							<textarea
-								class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+								class="min-h-20 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 								placeholder={$t('forms.optionListPlaceholder')}
 								bind:value={field.optionsText}></textarea>
 						</label>
@@ -229,23 +229,23 @@
 					{#if field.type === 'amount'}
 						<div class="grid gap-3 md:col-span-5 md:grid-cols-[160px_120px]">
 							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.currency')}</span>
+								<span class="text-meta font-medium text-fg-muted">{$t('forms.currency')}</span>
 
 								<input
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm uppercase text-fg"
+									class="w-full rounded-control border border-input bg-field px-3 py-2 text-label uppercase text-fg"
 									maxlength="3"
 									bind:value={field.currency}
 								/>
 							</label>
 
 							<label class="space-y-1">
-								<span class="text-xs font-medium text-fg-muted">{$t('forms.scale')}</span>
+								<span class="text-meta font-medium text-fg-muted">{$t('forms.scale')}</span>
 
 								<input
 									type="number"
 									min="0"
 									max="8"
-									class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+									class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 									bind:value={field.scale}
 								/>
 							</label>
@@ -259,7 +259,7 @@
 	<div class="mt-4 rounded-card border border-line">
 		<button
 			type="button"
-			class="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-fg hover:bg-surface"
+			class="flex w-full items-center justify-between px-3 py-2 text-left text-label font-medium text-fg hover:bg-surface"
 			onclick={() => {
 				if (!s.showAdvancedSchema) buildSchemaFromDrafts();
 
@@ -267,17 +267,17 @@
 			}}
 		>
 			<span>{$t('forms.advancedSchema')}</span>
-			<span class="text-xs text-fg-muted"
+			<span class="text-meta text-fg-muted"
 				>{s.showAdvancedSchema ? $t('forms.hideAdvanced') : $t('forms.showAdvanced')}</span
 			>
 		</button>
 
 		{#if s.showAdvancedSchema}
 			<label class="block space-y-1 border-t border-line p-3">
-				<span class="text-sm font-medium text-fg">{$t('forms.schemaJson')}</span>
+				<span class="text-support font-medium text-fg">{$t('forms.schemaJson')}</span>
 
 				<textarea
-					class="h-56 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-sm text-fg"
+					class="h-56 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-label text-fg"
 					bind:value={s.formDraft.schemaText}></textarea>
 			</label>
 		{/if}

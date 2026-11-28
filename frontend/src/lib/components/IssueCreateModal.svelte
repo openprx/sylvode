@@ -315,13 +315,13 @@
 
 			<div class="space-y-2">
 				<div class="flex items-center justify-between">
-					<label class="text-sm font-medium text-fg" for="issueDescription"
+					<label class="text-support font-medium text-fg" for="issueDescription"
 						>{$t('issue.description')}</label
 					>
 					<div class="inline-flex rounded-control border border-line bg-surface p-0.5">
 						<button
 							type="button"
-							class={`rounded px-2 py-1 text-xs ${
+							class={`rounded px-2 py-1 text-meta ${
 								descriptionTab === 'edit' ? 'bg-raised text-fg' : 'text-fg-muted hover:text-fg'
 							}`}
 							onclick={() => (descriptionTab = 'edit')}
@@ -330,7 +330,7 @@
 						</button>
 						<button
 							type="button"
-							class={`rounded px-2 py-1 text-xs ${
+							class={`rounded px-2 py-1 text-meta ${
 								descriptionTab === 'preview' ? 'bg-raised text-fg' : 'text-fg-muted hover:text-fg'
 							}`}
 							onclick={() => (descriptionTab = 'preview')}
@@ -344,7 +344,7 @@
 					<textarea
 						id="issueDescription"
 						bind:value={form.description}
-						class="min-h-[220px] w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg placeholder:text-fg-muted"
+						class="min-h-[220px] w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 						placeholder={$t('issue.descriptionPlaceholder')}
 						onpaste={handleDescriptionPaste}></textarea>
 					<FileUpload
@@ -356,7 +356,7 @@
 					/>
 				{:else}
 					<div
-						class="markdown-body min-h-[220px] rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
+						class="markdown-body min-h-[220px] rounded-control border border-line bg-surface px-3 py-2 text-support text-fg"
 					>
 						{#if form.description.trim()}
 							<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
@@ -370,13 +370,13 @@
 
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<div>
-					<label class="mb-1 block text-sm font-medium text-fg" for="issueStatus"
+					<label class="mb-1 block text-support font-medium text-fg" for="issueStatus"
 						>{$t('issue.status')}</label
 					>
 					<select
 						id="issueStatus"
 						bind:value={form.status}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						{#each statusSelectOptions as opt (opt.value)}
 							<option value={opt.value}>{opt.label}</option>
@@ -385,13 +385,13 @@
 				</div>
 
 				<div>
-					<label class="mb-1 block text-sm font-medium text-fg" for="issuePriority"
+					<label class="mb-1 block text-support font-medium text-fg" for="issuePriority"
 						>{$t('issue.priority')}</label
 					>
 					<select
 						id="issuePriority"
 						bind:value={form.priority}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						<option value="low">{$t('issue.low')}</option>
 						<option value="medium">{$t('issue.medium')}</option>
@@ -401,13 +401,13 @@
 				</div>
 
 				<div>
-					<label class="mb-1 block text-sm font-medium text-fg" for="issueAssignee"
+					<label class="mb-1 block text-support font-medium text-fg" for="issueAssignee"
 						>{$t('issue.assignee')}</label
 					>
 					<select
 						id="issueAssignee"
 						bind:value={form.assignee_id}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						<option value="">{$t('common.unassigned')}</option>
 						{#each members as member (member.user_id)}
@@ -417,13 +417,13 @@
 				</div>
 
 				<div>
-					<label class="mb-1 block text-sm font-medium text-fg" for="issueSprint"
+					<label class="mb-1 block text-support font-medium text-fg" for="issueSprint"
 						>{$t('issue.sprint')}</label
 					>
 					<select
 						id="issueSprint"
 						bind:value={form.sprint_id}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						{#each sprintSelectChoices as choice (choice.value)}
 							<option value={choice.value} disabled={choice.disabled}>{choice.label}</option>
@@ -433,10 +433,10 @@
 			</div>
 
 			<fieldset class="space-y-2">
-				<legend class="block text-sm font-medium text-fg">{$t('issue.labels')}</legend>
+				<legend class="block text-support font-medium text-fg">{$t('issue.labels')}</legend>
 				{#if labels.length === 0}
 					<p
-						class="rounded-control border border-dashed border-input bg-surface px-3 py-2 text-sm text-fg-muted"
+						class="rounded-control border border-dashed border-input bg-surface px-3 py-2 text-support text-fg-muted"
 					>
 						{$t('issue.noWorkspaceLabels')}
 					</p>
@@ -444,7 +444,7 @@
 					<div class="max-h-36 space-y-1 overflow-y-auto rounded-control border border-line p-2">
 						{#each labels as label (label.id)}
 							<label
-								class="flex cursor-pointer items-center justify-between rounded px-2 py-1 text-sm hover:bg-surface"
+								class="flex cursor-pointer items-center justify-between rounded px-2 py-1 text-support hover:bg-surface"
 							>
 								<div class="flex items-center gap-2">
 									<input

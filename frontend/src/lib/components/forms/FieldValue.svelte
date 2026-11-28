@@ -88,7 +88,7 @@
 			{#if overflowing || expanded}
 				<button
 					type="button"
-					class="mt-1 inline-flex min-h-6 items-center rounded-control text-xs font-medium text-fg hover:underline"
+					class="mt-1 inline-flex min-h-6 items-center rounded-control text-meta font-medium text-fg hover:underline"
 					aria-expanded={expanded}
 					onclick={() => (expanded = !expanded)}
 					>{expanded ? $t('forms.recordPanel.showLess') : $t('forms.recordPanel.showMore')}</button
@@ -108,10 +108,10 @@
 	{@render clamped(
 		display.text,
 		display.clampLines,
-		`${display.multiline ? 'whitespace-pre-line' : ''} ${display.mono ? 'font-mono text-xs [unicode-bidi:isolate]' : ''}`
+		`${display.multiline ? 'whitespace-pre-line' : ''} ${display.mono ? 'font-mono text-meta [unicode-bidi:isolate]' : ''}`
 	)}
 {:else if display.kind === 'json'}
-	{@render clamped(display.text, 4, 'font-mono text-xs [unicode-bidi:isolate]')}
+	{@render clamped(display.text, 4, 'font-mono text-meta [unicode-bidi:isolate]')}
 {:else if display.kind === 'number'}
 	<span
 		class="tabular-nums {panel ? '' : 'block truncate text-end'}"
@@ -120,7 +120,7 @@
 	>
 {:else if display.kind === 'rating'}
 	<span
-		class="inline-flex items-center gap-0.5 text-warning {panel ? 'text-base' : 'text-xs'}"
+		class="inline-flex items-center gap-0.5 text-warning {panel ? 'text-body' : 'text-meta'}"
 		role="img"
 		aria-label={$t('forms.fieldValue.ratingOf', {
 			values: { value: display.value, max: display.max }
@@ -145,7 +145,7 @@
 				style={`width:${display.value}%`}
 			></span>
 		</span>
-		<span class="text-xs tabular-nums text-fg" aria-hidden="true">{display.text}</span>
+		<span class="text-meta tabular-nums text-fg" aria-hidden="true">{display.text}</span>
 	</span>
 {:else if display.kind === 'date'}
 	<time datetime={display.iso} class={panel ? '' : 'block truncate'} title={display.iso}
@@ -157,7 +157,7 @@
 	{:else}
 		<span class="inline-flex max-w-full items-center gap-1">
 			<OptionValueBadges {field} value={display.labels.slice(0, 2)} />
-			<span class="text-xs text-fg-muted">+{display.labels.length - 2}</span>
+			<span class="text-meta text-fg-muted">+{display.labels.length - 2}</span>
 		</span>
 	{/if}
 {:else if display.kind === 'boolean'}
@@ -182,7 +182,7 @@
 				{/if}
 			</span>
 			{#if panel && display.email && display.email !== display.name}
-				<span class="block truncate text-xs text-fg-muted">{display.email}</span>
+				<span class="block truncate text-meta text-fg-muted">{display.email}</span>
 			{/if}
 		</span>
 	</span>
@@ -197,7 +197,7 @@
 	<span class={panel ? 'block' : 'block truncate'} data-field-value-location>
 		{#if display.label}<span class="me-1">{display.label}</span>{/if}
 		{#if panel || !display.label}
-			<span class="font-mono text-xs text-fg-muted" dir="ltr">{display.coordinates}</span>
+			<span class="font-mono text-meta text-fg-muted" dir="ltr">{display.coordinates}</span>
 		{/if}
 	</span>
 {:else if display.kind === 'images'}
@@ -215,7 +215,7 @@
 				</button>
 			{/each}
 			{#if display.blocked > 0}
-				<span class="self-center text-xs text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
+				<span class="self-center text-meta text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
 			{/if}
 		</span>
 	{:else if display.items.length > 0}
@@ -227,11 +227,11 @@
 				loading="lazy"
 			/>
 			{#if display.items.length > 1}
-				<span class="text-xs text-fg-muted">+{display.items.length - 1}</span>
+				<span class="text-meta text-fg-muted">+{display.items.length - 1}</span>
 			{/if}
 		</span>
 	{:else}
-		<span class="text-xs text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
+		<span class="text-meta text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
 	{/if}
 {:else if display.kind === 'files'}
 	{#if panel}
@@ -258,13 +258,13 @@
 					<span class="min-w-0 flex-1">
 						<span class="block truncate" title={item.name}>{item.name}</span>
 						{#if item.typeLabel || item.sizeLabel}
-							<span class="block text-xs text-fg-muted"
+							<span class="block text-meta text-fg-muted"
 								>{[item.typeLabel, item.sizeLabel].filter(Boolean).join(' · ')}</span
 							>
 						{/if}
 					</span>
 					{#if item.blocked}
-						<span class="text-xs text-warning" data-record-detail-attachment-value-blocked
+						<span class="text-meta text-warning" data-record-detail-attachment-value-blocked
 							>{$t('forms.fieldValue.linkBlocked')}</span
 						>
 					{:else}
@@ -272,13 +272,13 @@
 							href={item.href}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="inline-flex min-h-6 items-center rounded-control px-1 text-xs font-medium text-fg hover:underline"
+							class="inline-flex min-h-6 items-center rounded-control px-1 text-meta font-medium text-fg hover:underline"
 							>{$t('forms.fieldValue.open')}</a
 						>
 						<a
 							href={item.download}
 							download={item.name}
-							class="inline-flex min-h-6 items-center rounded-control px-1 text-xs font-medium text-fg hover:underline"
+							class="inline-flex min-h-6 items-center rounded-control px-1 text-meta font-medium text-fg hover:underline"
 							>{$t('forms.fieldValue.download')}</a
 						>
 					{/if}
@@ -288,7 +288,7 @@
 	{:else}
 		<span class="inline-flex items-center gap-1 text-fg-muted">
 			<Paperclip class="h-3.5 w-3.5" aria-hidden="true" />
-			<span class="text-xs tabular-nums">{display.items.length}</span>
+			<span class="text-meta tabular-nums">{display.items.length}</span>
 			<span class="sr-only"
 				>{$t('forms.fieldValue.files', { values: { count: display.items.length } })}</span
 			>
@@ -296,7 +296,7 @@
 	{/if}
 {:else if display.kind === 'signature'}
 	{#if display.blocked}
-		<span class="text-xs text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
+		<span class="text-meta text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
 	{:else if panel}
 		<button
 			type="button"
@@ -322,7 +322,7 @@
 		</button>
 	{:else}
 		<span
-			class="inline-flex items-center gap-1 rounded-control bg-surface px-1.5 py-0.5 text-xs text-fg"
+			class="inline-flex items-center gap-1 rounded-control bg-surface px-1.5 py-0.5 text-meta text-fg"
 		>
 			<PenLine class="h-3 w-3" aria-hidden="true" />
 			{$t('forms.fieldValue.signed')}
@@ -334,7 +334,7 @@
 	{:else}
 		<a
 			href={recordHref?.(display.recordId)}
-			class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-control border border-line px-2 py-0.5 text-sm text-fg hover:bg-surface"
+			class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-control border border-line px-2 py-0.5 text-label text-fg hover:bg-surface"
 			data-row-ignore
 			data-field-value-relation={display.recordId}
 			onclick={(event) => openRelation(event, display.recordId, display.sameForm)}

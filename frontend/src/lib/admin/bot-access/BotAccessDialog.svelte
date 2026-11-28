@@ -112,7 +112,7 @@
 	<button
 		type="button"
 		onclick={() => (open = false)}
-		class="rounded-control border border-fg px-4 py-2 text-sm text-fg hover:bg-surface"
+		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
 	>
 		{$t('common.cancel')}
 	</button>
@@ -122,7 +122,7 @@
 			onclick={save}
 			disabled={saving}
 			data-testid="bot-access-save"
-			class="rounded-control rf-filled bg-primary px-4 py-2 text-sm text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+			class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 		>
 			{saving ? $t('common.saving') : $t('common.save')}
 		</button>
@@ -136,17 +136,17 @@
 	{footer}
 >
 	{#if phase === 'loading'}
-		<p class="text-sm text-fg-muted">{$t('common.loading')}</p>
+		<p class="text-support text-fg-muted">{$t('common.loading')}</p>
 	{:else if phase === 'managed'}
-		<p class="text-sm text-fg" data-testid="bot-access-managed">{$t('botAccess.managed')}</p>
-		<p class="mt-1 text-xs text-fg-muted">{$t('botAccess.managedHelp')}</p>
+		<p class="text-support text-fg" data-testid="bot-access-managed">{$t('botAccess.managed')}</p>
+		<p class="mt-1 text-meta text-fg-muted">{$t('botAccess.managedHelp')}</p>
 	{:else if phase === 'failed'}
-		<p class="text-sm text-danger" role="alert">{failure}</p>
+		<p class="text-support text-danger" role="alert">{failure}</p>
 	{:else}
 		<div class="space-y-4">
 			<fieldset class="space-y-2">
-				<legend class="mb-1 text-sm font-medium text-fg">{$t('botAccess.scope')}</legend>
-				<label class="flex cursor-pointer items-start gap-3 text-sm text-fg">
+				<legend class="mb-1 text-support font-medium text-fg">{$t('botAccess.scope')}</legend>
+				<label class="flex cursor-pointer items-start gap-3 text-support text-fg">
 					<input
 						type="radio"
 						name="bot-access-scope"
@@ -157,10 +157,10 @@
 					/>
 					<span>
 						<span class="block font-medium">{$t('botAccess.scopeWorkspace')}</span>
-						<span class="block text-xs text-fg-muted">{$t('botAccess.scopeWorkspaceHelp')}</span>
+						<span class="block text-meta text-fg-muted">{$t('botAccess.scopeWorkspaceHelp')}</span>
 					</span>
 				</label>
-				<label class="flex cursor-pointer items-start gap-3 text-sm text-fg">
+				<label class="flex cursor-pointer items-start gap-3 text-support text-fg">
 					<input
 						type="radio"
 						name="bot-access-scope"
@@ -171,14 +171,14 @@
 					/>
 					<span>
 						<span class="block font-medium">{$t('botAccess.scopeProjects')}</span>
-						<span class="block text-xs text-fg-muted">{$t('botAccess.scopeProjectsHelp')}</span>
+						<span class="block text-meta text-fg-muted">{$t('botAccess.scopeProjectsHelp')}</span>
 					</span>
 				</label>
 			</fieldset>
 
 			{#if form.scope === 'projects'}
 				<div>
-					<label for="bot-access-default" class="mb-1 block text-sm font-medium text-fg"
+					<label for="bot-access-default" class="mb-1 block text-support font-medium text-fg"
 						>{$t('botAccess.otherProjects')}</label
 					>
 					<select
@@ -191,7 +191,7 @@
 								defaultLevel: DEFAULT_LEVELS.find((level) => level === next) ?? 'none'
 							};
 						}}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-sm text-fg"
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 					>
 						{#each DEFAULT_LEVELS as level (level)}
 							<option value={level}>{$t(`botAccess.defaultLevel.${level}`)}</option>
@@ -200,17 +200,17 @@
 				</div>
 
 				<div>
-					<p class="mb-1 text-sm font-medium text-fg">{$t('botAccess.projects')}</p>
+					<p class="mb-1 text-support font-medium text-fg">{$t('botAccess.projects')}</p>
 					{#if projects.length === 0}
-						<p class="text-sm text-fg-muted">{$t('botAccess.noProjects')}</p>
+						<p class="text-support text-fg-muted">{$t('botAccess.noProjects')}</p>
 					{:else}
 						<div class="max-h-72 overflow-y-auto rounded-control border border-line">
 							<table class="min-w-full divide-y divide-line">
 								<tbody class="divide-y divide-line">
 									{#each projects as project (project.id)}
 										<tr>
-											<td class="px-3 py-2 text-sm text-fg">
-												<span class="font-mono text-xs text-fg-muted">{project.key}</span>
+											<td class="px-3 py-2 text-support text-fg">
+												<span class="font-mono text-meta text-fg-muted">{project.key}</span>
 												{project.name}
 											</td>
 											<td class="px-3 py-2 text-right">
@@ -222,7 +222,7 @@
 														const next = event.currentTarget.value;
 														form = withGrant(form, project.id, isGrantLevel(next) ? next : '');
 													}}
-													class="rounded-control border border-input bg-field px-2 py-1 text-sm text-fg"
+													class="rounded-control border border-input bg-field px-2 py-1 text-label text-fg"
 												>
 													<option value="">{$t('botAccess.likeOthers')}</option>
 													{#each GRANT_LEVELS as level (level)}
@@ -241,7 +241,7 @@
 
 			{#if writeHint}
 				<p
-					class="rounded-control border bg-warning-soft p-3 text-sm text-warning"
+					class="rounded-control border bg-warning-soft p-3 text-support text-warning"
 					role="note"
 					data-testid="bot-access-write-hint"
 				>
@@ -249,7 +249,7 @@
 				</p>
 			{/if}
 			{#if saveError}
-				<p class="text-sm text-danger" role="alert">{saveError}</p>
+				<p class="text-support text-danger" role="alert">{saveError}</p>
 			{/if}
 		</div>
 	{/if}

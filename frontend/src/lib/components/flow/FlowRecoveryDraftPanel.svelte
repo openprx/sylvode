@@ -41,7 +41,7 @@
 </script>
 
 <section
-	class="border-b border-line bg-danger-soft px-6 py-3 text-sm text-danger"
+	class="border-b border-line bg-danger-soft px-6 py-3 text-support text-danger"
 	aria-label={$t('flow.recovery.title')}
 	data-testid="flow-recovery-draft"
 	data-count={entries.length}
@@ -77,7 +77,7 @@
 			{$t('flow.recovery.discard')}
 		</button>
 	</div>
-	<ol class="mt-2 list-decimal space-y-0.5 pl-6 text-xs">
+	<ol class="mt-2 list-decimal space-y-0.5 pl-6 text-meta">
 		{#each entries as entry (entry.updateId)}
 			<li
 				data-testid="flow-recovery-entry"

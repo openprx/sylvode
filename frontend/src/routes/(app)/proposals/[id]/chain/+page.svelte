@@ -76,25 +76,25 @@
 
 <div class="mx-auto max-w-6xl space-y-4">
 	<div class="rounded-card border border-line bg-raised p-5">
-		<h1 class="text-xl font-semibold text-fg">
+		<h1 class="text-page font-semibold text-fg">
 			{$t('governanceExt.chainTitle')}
 		</h1>
-		<p class="mt-1 text-sm text-fg-muted">{$t('governanceExt.chainSubtitle')}</p>
+		<p class="mt-1 text-support text-fg-muted">{$t('governanceExt.chainSubtitle')}</p>
 	</div>
 
 	{#if loading}
-		<div class="rounded-card border border-line bg-raised p-6 text-sm text-fg-muted">
+		<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 			{$t('common.loading')}
 		</div>
 	{:else if noLinkedIssues}
 		<div class="rounded-card border border-line bg-raised p-6">
-			<p class="text-sm text-fg-muted">
+			<p class="text-support text-fg-muted">
 				{$t('governanceExt.chainEmptyNoLinkedIssues')}
 			</p>
 			<div class="mt-4">
 				<a
 					href={resolve('/(app)/proposals/[id]', { id: proposalId })}
-					class="inline-flex rounded-control border border-fg bg-raised px-3 py-2 text-xs hover:bg-surface"
+					class="inline-flex rounded-control border border-fg bg-raised px-3 py-2 text-meta hover:bg-surface"
 				>
 					{$t('governanceExt.backToProposal')}
 				</a>
@@ -104,20 +104,20 @@
 		<div class="rounded-card border border-line bg-raised p-5">
 			<div class="mb-4 flex items-center justify-between gap-3">
 				<div>
-					<h2 class="text-lg font-semibold text-fg">
+					<h2 class="text-subhead font-semibold text-fg">
 						{data.proposal.title}
 					</h2>
-					<p class="mt-1 text-xs text-fg-muted">{data.proposal.id}</p>
+					<p class="mt-1 text-meta text-fg-muted">{data.proposal.id}</p>
 				</div>
 				<a
 					href={resolve('/(app)/proposals/[id]', { id: data.proposal.id })}
-					class="rounded-control border border-fg bg-raised px-3 py-2 text-xs hover:bg-surface"
+					class="rounded-control border border-fg bg-raised px-3 py-2 text-meta hover:bg-surface"
 				>
 					{$t('governanceExt.backToProposal')}
 				</a>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-2 text-xs">
+			<div class="flex flex-wrap items-center gap-2 text-meta">
 				<div class="rounded border bg-surface px-3 py-2 text-fg">
 					{data.proposal.status}
 				</div>
@@ -143,19 +143,19 @@
 		<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
 			<div class="space-y-4 lg:col-span-2">
 				<div class="rounded-card border border-line bg-raised p-5">
-					<h3 class="mb-3 text-sm font-semibold text-fg">
+					<h3 class="mb-3 text-support font-semibold text-fg">
 						{$t('governanceExt.timeline')}
 					</h3>
 					<div class="space-y-2">
 						{#if events.length === 0}
-							<p class="text-sm text-fg-muted">{$t('common.noData')}</p>
+							<p class="text-support text-fg-muted">{$t('common.noData')}</p>
 						{:else}
 							{#each events as event, index (index)}
 								<div class="flex gap-2 rounded-control border border-line p-3">
-									<span class={`rounded px-2 py-0.5 text-xs ${eventTone(event.event_type)}`}
+									<span class={`rounded px-2 py-0.5 text-meta ${eventTone(event.event_type)}`}
 										>{event.event_type}</span
 									>
-									<div class="min-w-0 flex-1 text-xs">
+									<div class="min-w-0 flex-1 text-meta">
 										<p class="text-fg">{event.description}</p>
 										<p class="mt-1 text-fg-muted">
 											{new Date(event.timestamp).toLocaleString()} · {event.actor || '-'}
@@ -170,15 +170,15 @@
 
 			<div class="space-y-4">
 				<div class="rounded-card border border-line bg-raised p-4">
-					<h3 class="mb-2 text-sm font-semibold text-fg">
+					<h3 class="mb-2 text-support font-semibold text-fg">
 						{$t('governanceExt.votes')}
 					</h3>
-					<p class="text-xs text-fg-muted">
+					<p class="text-meta text-fg-muted">
 						{$t('governanceExt.voteCount', { values: { count: data.votes.length } })}
 					</p>
 					<div class="mt-2 max-h-72 space-y-2 overflow-auto">
 						{#each data.votes as vote, index (index)}
-							<div class="rounded border border-line px-2 py-1 text-xs">
+							<div class="rounded border border-line px-2 py-1 text-meta">
 								<p>{vote.voter_id} · {vote.choice}</p>
 								<p class="text-fg-muted">{new Date(vote.voted_at).toLocaleString()}</p>
 							</div>
@@ -187,17 +187,17 @@
 				</div>
 
 				<div class="rounded-card border border-line bg-raised p-4">
-					<h3 class="mb-2 text-sm font-semibold text-fg">
+					<h3 class="mb-2 text-support font-semibold text-fg">
 						{$t('governanceExt.feedbackProposals')}
 					</h3>
 					{#if data.feedback_proposals.length === 0}
-						<p class="text-xs text-fg-muted">{$t('common.noData')}</p>
+						<p class="text-meta text-fg-muted">{$t('common.noData')}</p>
 					{:else}
 						<div class="space-y-2">
 							{#each data.feedback_proposals as feedback (feedback.proposal_id)}
 								<a
 									href={resolve('/(app)/proposals/[id]', { id: feedback.proposal_id })}
-									class="block rounded border border-line px-2 py-1 text-xs hover:bg-surface"
+									class="block rounded border border-line px-2 py-1 text-meta hover:bg-surface"
 								>
 									<p class="font-medium text-fg">{feedback.title}</p>
 									<p class="text-fg-muted">{feedback.link_type}</p>

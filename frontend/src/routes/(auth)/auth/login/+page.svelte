@@ -67,14 +67,16 @@
 			<div class="mb-4 flex justify-center">
 				<BrandMark decorative size={40} />
 			</div>
-			<h1 class="text-3xl font-semibold text-fg">Sylvode</h1>
-			<p class="mt-2 text-sm text-fg-muted">{$t('auth.subtitle')}</p>
+			<h1 class="text-page font-semibold text-fg">Sylvode</h1>
+			<p class="mt-2 text-support text-fg-muted">{$t('auth.subtitle')}</p>
 		</div>
 
 		<form class="mt-8 space-y-6 rounded-card bg-raised p-8" on:submit|preventDefault={handleLogin}>
 			<div class="space-y-4">
 				<div>
-					<label for="email" class="block text-sm font-medium text-fg">{$t('auth.email')}</label>
+					<label for="email" class="block text-support font-medium text-fg"
+						>{$t('auth.email')}</label
+					>
 					<input
 						id="email"
 						type="email"
@@ -86,7 +88,7 @@
 				</div>
 
 				<div>
-					<label for="password" class="block text-sm font-medium text-fg"
+					<label for="password" class="block text-support font-medium text-fg"
 						>{$t('auth.password')}</label
 					>
 					<input
@@ -103,7 +105,7 @@
 			<button
 				type="submit"
 				disabled={loading}
-				class="w-full flex justify-center py-2 px-4 border border-transparent rounded-control text-sm font-medium text-on-primary rf-filled bg-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+				class="w-full flex justify-center py-2 px-4 border border-transparent rounded-control text-label font-medium text-on-primary rf-filled bg-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 			>
 				{loading ? $t('auth.loginLoading') : $t('auth.login')}
 			</button>
@@ -112,7 +114,7 @@
 		{#if needsSetup}
 			<p class="text-center">
 				<a
-					class="inline-flex min-h-11 items-center text-sm text-fg underline"
+					class="inline-flex min-h-11 items-center text-support text-fg underline"
 					href={resolve('/(auth)/auth/setup')}>{$t('setup.loginLink')}</a
 				>
 			</p>

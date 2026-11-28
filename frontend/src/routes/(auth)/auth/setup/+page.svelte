@@ -60,17 +60,17 @@
 			<div class="mb-4 flex justify-center">
 				<BrandMark decorative size={40} />
 			</div>
-			<h1 class="text-3xl font-semibold text-fg">{$t('setup.title')}</h1>
-			<p class="mt-2 text-sm text-fg-muted">{$t('setup.subtitle')}</p>
+			<h1 class="text-page font-semibold text-fg">{$t('setup.title')}</h1>
+			<p class="mt-2 text-support text-fg-muted">{$t('setup.subtitle')}</p>
 		</div>
 
 		{#if checking && !statusError}
-			<p class="text-center text-sm text-fg-muted" role="status">{$t('setup.checking')}</p>
+			<p class="text-center text-support text-fg-muted" role="status">{$t('setup.checking')}</p>
 		{:else if statusError}
 			<div class="rounded-card bg-raised p-8 space-y-4 text-center">
-				<p class="text-sm text-danger" role="alert">{statusError}</p>
+				<p class="text-support text-danger" role="alert">{statusError}</p>
 				<a
-					class="inline-flex min-h-11 items-center text-sm text-fg underline"
+					class="inline-flex min-h-11 items-center text-support text-fg underline"
 					href={resolve('/(auth)/auth/login')}>{$t('setup.backToLogin')}</a
 				>
 			</div>
@@ -94,7 +94,7 @@
 					minlength={8}
 				/>
 				{#if formError}
-					<p class="text-sm text-danger" role="alert">{formError}</p>
+					<p class="text-support text-danger" role="alert">{formError}</p>
 				{/if}
 				<div class="flex justify-end">
 					<Button variant="primary" type="submit" loading={saving}>

@@ -31,10 +31,10 @@
 	data-flow-scroll-owner
 	aria-busy={busy}
 >
-	<h1 class="break-words text-2xl font-semibold text-fg">
+	<h1 class="break-words text-page font-semibold text-fg">
 		{object.title || $t('flow.nav.untitled')}
 	</h1>
-	<div class="my-5 rounded-card border border-line bg-surface p-4 text-sm" role="status">
+	<div class="my-5 rounded-card border border-line bg-surface p-4 text-support" role="status">
 		<p class="font-medium">{$t('flow.legacyEditor.title')}</p>
 		<p class="mt-1 text-fg-muted">
 			{$t(
@@ -61,7 +61,7 @@
 			disabled={busy}>{$t('flow.legacyEditor.refresh')}</button
 		>
 	</div>
-	{#if error}<p class="mb-4 text-sm text-danger" role="alert">
+	{#if error}<p class="mb-4 text-support text-danger" role="alert">
 			{$t(flowErrorI18nKey(error))}
 		</p>{/if}
 	<div class="space-y-4 text-fg">
@@ -84,6 +84,6 @@
 						<FlowInlineText text={block.text} spans={block.inline_spans} />
 					</p>{/if}
 			</div>
-		{:else}<p class="text-sm text-fg-muted">{$t('flow.legacyEditor.empty')}</p>{/each}
+		{:else}<p class="text-support text-fg-muted">{$t('flow.legacyEditor.empty')}</p>{/each}
 	</div>
 </section>

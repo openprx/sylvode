@@ -12,7 +12,7 @@
 	let imageUrl = $state<string | null>(null);
 	const assetId = $derived(appearance?.icon?.kind === 'image' ? appearance.icon.asset_id : null);
 	const emoji = $derived(appearance?.icon?.kind === 'emoji' ? appearance.icon.emoji : null);
-	const box = $derived(size === 'lg' ? 'h-16 w-16 text-4xl' : 'h-5 w-5 text-sm');
+	const box = $derived(size === 'lg' ? 'h-16 w-16 text-metric' : 'h-5 w-5 text-support');
 
 	$effect(() => {
 		const id = assetId;

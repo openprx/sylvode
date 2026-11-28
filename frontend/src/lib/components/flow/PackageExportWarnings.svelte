@@ -7,7 +7,7 @@
 
 {#if entries.length > 0}
 	<ul
-		class="my-3 space-y-1 rounded-card border border-line bg-warning-soft p-3 text-sm text-fg"
+		class="my-3 space-y-1 rounded-card border border-line bg-warning-soft p-3 text-support text-fg"
 		data-testid="flow-package-export-warnings"
 		role="status"
 	>

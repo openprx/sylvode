@@ -131,7 +131,7 @@
 				{@const issues = groupedIssues[status]}
 				<Card>
 					<div class="mb-4 flex items-center justify-between">
-						<h3 class="flex items-center gap-2 text-lg font-semibold text-fg">
+						<h3 class="flex items-center gap-2 text-subhead font-semibold text-fg">
 							<svg
 								class="h-5 w-5 text-fg-muted"
 								fill="none"
@@ -147,13 +147,13 @@
 							</svg>
 							{formatStatus(status)}
 						</h3>
-						<span class="rounded-full bg-surface px-2 py-1 text-xs font-medium text-fg-muted">
+						<span class="rounded-full bg-surface px-2 py-1 text-meta font-medium text-fg-muted">
 							{issues.length}
 						</span>
 					</div>
 
 					{#if issues.length === 0}
-						<div class="py-8 text-center text-sm text-fg-muted">
+						<div class="py-8 text-center text-support text-fg-muted">
 							{$t('common.noItems')}
 						</div>
 					{:else}
@@ -164,20 +164,20 @@
 									onclick={() => goToIssue(issue.workspace_id, issue.project_id, issue.id)}
 								>
 									<div class="mb-2 flex items-start justify-between gap-2">
-										<p class="line-clamp-2 text-sm font-medium text-fg">
+										<p class="line-clamp-2 text-support font-medium text-fg">
 											{issue.title}
 										</p>
 									</div>
-									<div class="mb-2 text-xs text-fg-muted">
+									<div class="mb-2 text-meta text-fg-muted">
 										{issue.project_name}
 									</div>
 									<div class="flex flex-wrap items-center gap-2">
 										<span
-											class={`rounded-full px-2 py-1 text-xs ${getPriorityClass(issue.priority)}`}
+											class={`rounded-full px-2 py-1 text-meta ${getPriorityClass(issue.priority)}`}
 										>
 											{formatPriority(issue.priority)}
 										</span>
-										<span class="text-xs text-fg-muted">
+										<span class="text-meta text-fg-muted">
 											{formatRelativeTime(issue.updated_at)}
 										</span>
 									</div>
@@ -193,17 +193,17 @@
 		<div class="mt-8 grid grid-cols-2 gap-6 md:grid-cols-4">
 			<Card>
 				<div class="text-center">
-					<div class="text-3xl font-semibold text-fg">{myIssues.length}</div>
-					<div class="mt-1 text-sm text-fg-muted">{$t('common.total')}</div>
+					<div class="text-metric font-semibold text-fg">{myIssues.length}</div>
+					<div class="mt-1 text-support text-fg-muted">{$t('common.total')}</div>
 				</div>
 			</Card>
 			{#each ['backlog', 'todo', 'in_progress', 'done'] as status, index (index)}
 				<Card>
 					<div class="text-center">
-						<div class="text-3xl font-semibold text-fg">
+						<div class="text-metric font-semibold text-fg">
 							{groupedIssues[status].length}
 						</div>
-						<div class="mt-1 text-sm text-fg-muted">
+						<div class="mt-1 text-support text-fg-muted">
 							{formatStatus(status)}
 						</div>
 					</div>

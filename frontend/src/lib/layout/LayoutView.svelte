@@ -50,6 +50,6 @@
 <div class="min-w-0" data-layout-key={spec.key} aria-busy={runtime.loading || undefined}>
 	<LayoutNode node={spec.root} />
 	{#if failedSources}
-		<p class="mt-2 text-xs text-fg-muted" data-layout-source-error>{$t('layout.sourceError')}</p>
+		<p class="mt-2 text-meta text-fg-muted" data-layout-source-error>{$t('layout.sourceError')}</p>
 	{/if}
 </div>

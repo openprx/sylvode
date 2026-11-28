@@ -257,7 +257,7 @@
 	{#if compact}
 		<button
 			type="button"
-			class="inline-flex items-center gap-1 rounded-control border border-fg px-2.5 py-1.5 text-sm text-fg hover:bg-surface"
+			class="inline-flex items-center gap-1 rounded-control border border-fg px-2.5 py-1.5 text-label text-fg hover:bg-surface"
 			onclick={openFilePicker}
 		>
 			<span aria-hidden="true">📎</span>
@@ -281,11 +281,11 @@
 				}
 			}}
 		>
-			<p class="text-sm font-medium text-fg">
+			<p class="text-support font-medium text-fg">
 				📎 {$t('issue.addAttachments')}
 			</p>
-			<p class="mt-1 text-xs text-fg-muted">{$t('issue.dragFilesHere')}</p>
-			<p class="mt-1 text-xs text-fg-muted">
+			<p class="mt-1 text-meta text-fg-muted">{$t('issue.dragFilesHere')}</p>
+			<p class="mt-1 text-meta text-fg-muted">
 				{$t('issue.maxFileSizeHint', { values: { size: Math.floor(maxSize / (1024 * 1024)) } })}
 			</p>
 		</div>
@@ -294,10 +294,10 @@
 	{#if pendingUploads.length > 0}
 		<div class="space-y-2">
 			{#each pendingUploads as pending (pending.id)}
-				<div class="rounded-control border border-line bg-raised px-3 py-2 text-sm">
+				<div class="rounded-control border border-line bg-raised px-3 py-2 text-support">
 					<div class="mb-1 flex items-center justify-between gap-3">
 						<span class="truncate text-fg">{pending.filename}</span>
-						<span class="text-xs text-fg-muted">{$t('issue.uploading')} {pending.progress}%</span>
+						<span class="text-meta text-fg-muted">{$t('issue.uploading')} {pending.progress}%</span>
 					</div>
 					<div class="h-2 w-full overflow-hidden rounded bg-surface">
 						<div
@@ -314,7 +314,7 @@
 		<div class="grid gap-2 sm:grid-cols-2">
 			{#each value as file (file.url)}
 				<div
-					class="flex items-start gap-2 rounded-control border border-line bg-raised px-3 py-2 text-sm"
+					class="flex items-start gap-2 rounded-control border border-line bg-raised px-3 py-2 text-support"
 				>
 					<div class="pt-0.5" aria-hidden="true">
 						{file.mimeType.startsWith('image/') ? '🖼️' : '📄'}
@@ -330,7 +330,7 @@
 							{file.filename}
 						</a>
 						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-						<p class="text-xs text-fg-muted">{formatBytes(file.size)}</p>
+						<p class="text-meta text-fg-muted">{formatBytes(file.size)}</p>
 					</div>
 					<button
 						type="button"

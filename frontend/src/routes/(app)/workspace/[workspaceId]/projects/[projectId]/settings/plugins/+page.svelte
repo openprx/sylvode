@@ -289,26 +289,26 @@
 <div class="mx-auto max-w-5xl space-y-5 px-1">
 	<header class="space-y-2">
 		<a
-			class="text-sm text-fg underline"
+			class="text-support text-fg underline"
 			href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/forms', {
 				workspaceId,
 				projectId
 			})}>{$t('plugins.backToForms')}</a
 		>
-		<h1 class="text-2xl font-semibold">{$t('plugins.projectSettings')}</h1>
-		<a href={resolve('/(app)/plugins')} class="inline-block text-sm text-fg underline">
+		<h1 class="text-page font-semibold">{$t('plugins.projectSettings')}</h1>
+		<a href={resolve('/(app)/plugins')} class="inline-block text-support text-fg underline">
 			{$t('plugins.library.title')}
 		</a>
 	</header>
 
 	{#if error}
-		<p role="alert" class="rounded-control border border-danger px-3 py-2 text-sm text-danger">
+		<p role="alert" class="rounded-control border border-danger px-3 py-2 text-support text-danger">
 			{$t(error)}{#if backendMessage}
 				{backendMessage}{/if}
 		</p>
 	{/if}
-	{#if notice}<p role="status" class="text-sm">{$t(notice)}</p>{/if}
-	{#if loading}<p role="status" class="text-sm">{$t('common.loading')}</p>{/if}
+	{#if notice}<p role="status" class="text-support">{$t(notice)}</p>{/if}
+	{#if loading}<p role="status" class="text-support">{$t('common.loading')}</p>{/if}
 	{#if allowed}
 		{#key projectId}
 			<ProjectPluginRequests {projectId} onApproved={() => load(workspaceId, projectId, scope)} />
@@ -326,7 +326,8 @@
 						<CreatorPluginLink {workspaceId} {projectId} formKey={null} slot="project.view" />{/if}
 				</div>
 			</div>
-			<label for="plugin-package-file" class="block text-sm">{$t('plugins.packageFile')}</label>
+			<label for="plugin-package-file" class="block text-support">{$t('plugins.packageFile')}</label
+			>
 			<input
 				id="plugin-package-file"
 				type="file"
@@ -334,10 +335,10 @@
 				accept=".json,application/json"
 				disabled={busy}
 				onchange={chooseFile}
-				class="block max-w-full text-sm"
+				class="block max-w-full text-label"
 			/>
 			{#if candidate}
-				<div class="space-y-2 border-l-2 border-line-strong pl-3 text-sm">
+				<div class="space-y-2 border-l-2 border-line-strong pl-3 text-support">
 					<h3 class="font-medium">{candidate.manifest.name} · v{candidate.manifest.version}</h3>
 					<p>{$t('plugins.publisher', { values: { publisher: candidate.manifest.publisher } })}</p>
 					<p>{$t(`plugins.layoutV3.profile.${candidate.manifest.profile}`)}</p>
@@ -370,7 +371,7 @@
 
 		<section class="space-y-3" aria-labelledby="installed-plugins">
 			<h2 id="installed-plugins" class="font-semibold">{$t('plugins.installedVersions')}</h2>
-			{#if !packages.length}<p class="text-sm">{$t('plugins.noPackages')}</p>{/if}
+			{#if !packages.length}<p class="text-support">{$t('plugins.noPackages')}</p>{/if}
 			<ul class="space-y-2">
 				{#each packages as item (item.id)}
 					{@const binding = bindings.find((entry) => entry.key === item.manifest.key)}
@@ -379,11 +380,11 @@
 						<div class="flex flex-wrap items-start justify-between gap-2">
 							<div class="min-w-0 space-y-1">
 								<h3 class="font-semibold">{item.manifest.name} · v{item.manifest.version}</h3>
-								<p class="text-sm">
+								<p class="text-support">
 									{$t('plugins.publisher', { values: { publisher: item.manifest.publisher } })}
 								</p>
 								{#if item.installed_at}
-									<p class="text-xs text-fg-muted">
+									<p class="text-meta text-fg-muted">
 										{$t('plugins.installedAt', {
 											values: {
 												date: new Intl.DateTimeFormat($locale || 'en', {
@@ -393,13 +394,15 @@
 										})}
 									</p>
 								{/if}
-								<p class="text-sm">
+								<p class="text-support">
 									{active
 										? $t('plugins.activeVersion', { values: { generation: binding.generation } })
 										: $t('plugins.inactiveVersion')}
 								</p>
-								<p class="text-sm">{$t(`plugins.layoutV3.profile.${item.manifest.profile}`)}</p>
-								<ul class="list-disc pl-5 text-sm">
+								<p class="text-support">
+									{$t(`plugins.layoutV3.profile.${item.manifest.profile}`)}
+								</p>
+								<ul class="list-disc pl-5 text-support">
 									{#each item.manifest.contributions as contribution (contribution.id)}
 										<li>
 											{contribution.label} · {$t(slotLabelKey(contribution.slot))} ·
@@ -418,7 +421,7 @@
 						</div>
 						{#if item.library_source_id}
 							{#if removing === item.id}
-								<div class="flex flex-wrap items-center gap-2 text-sm">
+								<div class="flex flex-wrap items-center gap-2 text-support">
 									<p>{$t('plugins.library.removeQuestion')}</p>
 									<Button
 										variant="danger-quiet"
@@ -450,7 +453,7 @@
 						{/if}
 						{#if binding && binding.package_id === null && packages.find((entry) => entry.manifest.key === item.manifest.key)?.id === item.id}
 							{#if resetting === item.manifest.key}
-								<div class="flex flex-wrap items-center gap-2 text-sm">
+								<div class="flex flex-wrap items-center gap-2 text-support">
 									<p>
 										{$t('plugins.layoutV3.resetConfirm', { values: { key: item.manifest.key } })}
 									</p>
@@ -470,7 +473,7 @@
 									>
 								</div>
 							{:else}
-								<div class="flex flex-wrap items-center gap-2 text-sm">
+								<div class="flex flex-wrap items-center gap-2 text-support">
 									<p class="text-fg-muted">
 										{$t('plugins.layoutV3.resetHelp')}
 									</p>
@@ -487,12 +490,12 @@
 						{/if}
 						{#if selected?.id === item.id}
 							<fieldset class="space-y-2 rounded-card border border-line p-3">
-								<legend class="px-1 text-sm font-medium">{$t('plugins.grantAccess')}</legend>
-								<p class="text-sm text-fg-muted">
+								<legend class="px-1 text-support font-medium">{$t('plugins.grantAccess')}</legend>
+								<p class="text-support text-fg-muted">
 									{$t('plugins.layoutV3.grantsHelp')}
 								</p>
 								{#each grantOptionsV3(item.manifest) as option (option.grant)}
-									<label class="flex items-start gap-2 text-sm">
+									<label class="flex items-start gap-2 text-support">
 										<input
 											type="checkbox"
 											class="mt-1"
@@ -503,7 +506,7 @@
 										<span>{@render grantText(option)}</span>
 									</label>
 								{/each}
-								{#if !grants.includes('ui.display')}<p class="text-sm">
+								{#if !grants.includes('ui.display')}<p class="text-support">
 										{$t('plugins.layoutV3.displayRequired')}
 									</p>{/if}
 							</fieldset>

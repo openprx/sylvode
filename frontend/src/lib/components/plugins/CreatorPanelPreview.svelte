@@ -85,7 +85,7 @@
 
 {#if picked && previewContext}
 	{#if shown.closed !== null}
-		<div class="flex flex-wrap items-center gap-2 text-sm">
+		<div class="flex flex-wrap items-center gap-2 text-support">
 			{#if shown.closed}<p role="alert" class="text-danger">
 					{$t(shown.closed)}
 				</p>{/if}

@@ -25,14 +25,14 @@
 </script>
 
 {#if errors.length > 0}
-	<ul class="space-y-0.5 text-xs text-danger" role="alert" data-field-errors={field.key}>
+	<ul class="space-y-0.5 text-meta text-danger" role="alert" data-field-errors={field.key}>
 		{#each errors as error, index (index)}
 			<li data-field-error-code={error.code}>{errorMessage(field, error, $t, lang)}</li>
 		{/each}
 	</ul>
 {/if}
 {#if extraHints.length > 0}
-	<ul class="space-y-0.5 text-xs text-warning" aria-live="polite" data-field-hints={field.key}>
+	<ul class="space-y-0.5 text-meta text-warning" aria-live="polite" data-field-hints={field.key}>
 		{#each extraHints as hint, index (index)}
 			<li data-field-hint-code={hint.code}>{errorMessage(field, hint, $t, lang)}</li>
 		{/each}

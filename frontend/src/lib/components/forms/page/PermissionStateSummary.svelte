@@ -11,14 +11,14 @@
 </script>
 
 <section
-	class="rounded-card border border-line bg-raised px-3 py-2 text-sm"
+	class="rounded-card border border-line bg-raised px-3 py-2 text-support"
 	data-permission-state-summary
 	data-permission-state-mode={s.activeMode}
 	data-permission-state-scope={s.memberRecordScopeDraft}
 	data-permission-state-hidden-fields={s.memberHiddenFieldLabels.join('|')}
 	data-permission-state-locked-fields={s.memberLockedFieldLabels.join('|')}
 >
-	<div class="flex flex-wrap items-center gap-2 text-xs">
+	<div class="flex flex-wrap items-center gap-2 text-meta">
 		<span class="inline-flex items-center gap-1 font-medium text-fg">
 			<Shield class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 
