@@ -89,6 +89,7 @@ export class LoadersController extends FormsController {
 		this.s.memberPermissionDraft = defaultPermissionActions();
 		this.s.memberFieldReadDraft = {};
 		this.s.memberFieldWriteDraft = {};
+		this.s.fieldRevealDraft = { owner: {}, admin: {}, member: {} };
 		this.s.selectedViewId = precedence.ALL_RECORDS_VIEW_ID;
 		this.s.panelRecordId = null;
 		this.s.selectedRecord = null;

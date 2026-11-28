@@ -618,10 +618,14 @@ export function schemaFromDrafts(
 			};
 		}
 
-		if (field.placeholder) schemaField.placeholder = field.placeholder;
+		// A secret takes no placeholder, default, read-only flag or normalize ops (the server refuses them).
+		const isSecret = field.type === 'secret';
+
+		if (field.placeholder && !isSecret) schemaField.placeholder = field.placeholder;
 		if (field.helpText) schemaField.help_text = field.helpText;
 
 		if (
+			!isSecret &&
 			field.defaultMode === 'value' &&
 			field.defaultValue &&
 			!['single_select', 'multi_select'].includes(field.type)
@@ -629,7 +633,7 @@ export function schemaFromDrafts(
 			schemaField.default = { value: parseFieldDefaultValue(field.defaultValue, field.type) };
 		}
 
-		if (field.defaultMode === 'cel' && field.defaultCel) {
+		if (!isSecret && field.defaultMode === 'cel' && field.defaultCel) {
 			const code = checkDefaultCel(field.defaultCel);
 
 			if (code) {
@@ -645,7 +649,7 @@ export function schemaFromDrafts(
 
 		const rules: Record<string, unknown> = { ...field.rulesExtra };
 
-		if (field.normalize.length > 0) rules.normalize = field.normalize;
+		if (field.normalize.length > 0 && !isSecret) rules.normalize = field.normalize;
 		if (field.rules.length > 0) {
 			rules.validate = field.rules.map((rule) => ruleObjectFromDraft(rule, field.type));
 		}
@@ -660,7 +664,7 @@ export function schemaFromDrafts(
 		if (field.conditionalHiddenWhen) conditional.hidden_when = field.conditionalHiddenWhen;
 		if (field.conditionalReadOnlyWhen) conditional.read_only_when = field.conditionalReadOnlyWhen;
 		if (Object.keys(conditional).length > 0) schemaField.conditional = conditional;
-		if (field.readOnly) schemaField.read_only = true;
+		if (field.readOnly && !isSecret) schemaField.read_only = true;
 
 		const isFormulaCapableField = ['formula', 'amount', 'number', 'integer'].includes(field.type);
 		const isChildFormula = field.formulaOp.startsWith('child_');

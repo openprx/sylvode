@@ -35,6 +35,10 @@
 			</Button>
 		</div>
 
-		<FormWorkflowTabs activeMode={s.activeMode} onModeChange={handleModeChange} />
+		<FormWorkflowTabs
+			activeMode={s.activeMode}
+			onModeChange={handleModeChange}
+			showSecretAudit={s.canEditReveal && s.secretFields.length > 0}
+		/>
 	</section>
 {/if}

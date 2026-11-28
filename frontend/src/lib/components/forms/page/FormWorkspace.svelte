@@ -6,6 +6,7 @@
 	import PermissionStateSummary from '#lib/components/forms/page/PermissionStateSummary.svelte';
 	import FormPermissionsMode from '#lib/components/forms/page/FormPermissionsMode.svelte';
 	import FormImportExportMode from '#lib/components/forms/page/FormImportExportMode.svelte';
+	import SecretAuditMode from '#lib/components/forms/page/SecretAuditMode.svelte';
 	import FormDesignMode from '#lib/components/forms/page/FormDesignMode.svelte';
 	import DetailLayoutMode from '#lib/components/forms/page/DetailLayoutMode.svelte';
 	import RecordListStack from '#lib/components/forms/page/RecordListStack.svelte';
@@ -31,6 +32,8 @@
 		<FormPermissionsMode />
 	{:else if s.activeMode === 'importExport'}
 		<FormImportExportMode />
+	{:else if s.activeMode === 'secretAudit'}
+		<SecretAuditMode />
 	{:else if s.activeMode === 'design' || s.activeMode === 'layout'}
 		<div
 			class="grid min-w-0 gap-4"

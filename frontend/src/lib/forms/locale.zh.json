@@ -116,7 +116,139 @@
 			"validationFailed": "记录被拒绝：共 {count} 个字段错误。",
 			"recalculate": "重新计算",
 			"recalculated": "已重新计算。",
-			"carried": "已重新计算；{count} 个派生值不满足规则，已按计算结果保存：{items}"
+			"carried": "已重新计算；{count} 个派生值不满足规则，已按计算结果保存：{items}",
+			"secret": {
+				"state": {
+					"set": "已设置",
+					"unset": "未设置",
+					"unavailable": "不可用"
+				},
+				"markerSet": "已设置 · 更新于 {time}",
+				"markerSetBy": "已设置 · {who} 更新于 {time}",
+				"markerUnset": "未设置",
+				"markerUnavailable": "不可用 · 服务器缺少保护该值的密钥",
+				"cellSet": "已设置",
+				"cellTitle": "{state}",
+				"lockedLabel": "只写值",
+				"input": {
+					"newValue": "{field} 的新值",
+					"setHint": "只写：保存后不再显示该值。",
+					"replaceHint": "留空则保留已存的值。",
+					"unavailableHint": "因缺少密钥，已存的值无法读取。请输入新值替换。",
+					"show": "显示已输入内容",
+					"hide": "隐藏已输入内容",
+					"clear": "清除",
+					"pendingClear": "保存时将删除该值。",
+					"keep": "保留该值",
+					"clearConfirmTitle": "清除 {field}？",
+					"clearConfirmBody": "保存此记录时将删除已存的值，且无法恢复。",
+					"clearConfirmAction": "清除 {field}",
+					"tooLong": "最多 {max} 字节。"
+				},
+				"reveal": {
+					"action": "显示",
+					"revealing": "正在显示…",
+					"hide": "隐藏",
+					"copy": "复制",
+					"copied": "已复制",
+					"copyFailed": "复制失败",
+					"copyNote": "剪贴板不会自动清空。",
+					"autoHide": "{seconds} 秒后隐藏",
+					"revealedLabel": "{field} 的明文",
+					"hidden": "该值已重新隐藏。",
+					"notConfigured": "不可用：服务器未配置密钥。",
+					"insecureTransport": "需要安全连接（HTTPS）。",
+					"plainHttpWarning": "此服务器允许通过明文 HTTP 传输密文值，网络路径上的任何人都能读取。",
+					"retryIn": "显示次数过多，请 {seconds} 秒后重试。",
+					"retry": "{seconds} 秒后重试",
+					"errors": {
+						"secret_reveal_denied": "你无权显示该值。",
+						"secret_not_set": "尚未设置值。",
+						"secret_unavailable": "服务器缺少对应密钥，无法解密该值。",
+						"secret_requires_tls": "显示需要安全连接（HTTPS）。",
+						"fallback": "无法显示该值。"
+					}
+				},
+				"designer": {
+					"typeDisabled": "需要服务器密钥：请联系运维配置密钥环。",
+					"help": "只写字段。成员可设置或替换该值；它加密存储，不会出现在列表、导出、搜索、历史或通知中。只有被授予“显示”权限的角色才能读回，每次显示都有记录。",
+					"rulesNote": "密文字段只适用最小长度、最大长度和格式规则。",
+					"removeTitle": "移除 {label}？",
+					"removeBody": "保存设计后将删除该密文字段下的所有已存值，且无法恢复。",
+					"removeConfirm": "移除 {label}",
+					"typeChangeTitle": "更改 {label} 的类型？",
+					"typeChangeBody": "记录中已有值时，字段不能变为密文或从密文改为其他类型；清除这些值之前服务器会拒绝保存。",
+					"typeChangeConfirm": "更改类型",
+					"unsupported": "密文字段不能导入、导出、筛选，也不能用于公式。"
+				},
+				"permissions": {
+					"reveal": "显示",
+					"revealTitle": "显示密文值",
+					"revealHint": "允许该角色读取密文字段的明文。默认任何人都没有此权限，所有者也不例外。",
+					"revealWarning": "授予“显示”后，该角色的所有人都能看到已存的密文。请谨慎授予：每次授权和每次显示都会记入密文访问日志。",
+					"revealFor": "显示 {field}",
+					"role": {
+						"owner": "所有者",
+						"admin": "管理员",
+						"member": "成员"
+					}
+				},
+				"audit": {
+					"title": "密文访问日志",
+					"description": "谁设置、替换、清除或显示了密文，以及每次被拒绝的尝试。日志从不记录值。",
+					"open": "密文访问日志",
+					"close": "返回表单",
+					"columns": {
+						"time": "时间",
+						"event": "事件",
+						"actor": "操作者",
+						"record": "记录",
+						"field": "字段",
+						"origin": "地址"
+					},
+					"events": {
+						"set": "设置",
+						"replaced": "替换",
+						"cleared": "清除",
+						"revealed": "显示",
+						"reveal_denied": "显示被拒绝",
+						"reveal_rate_limited": "显示被限流",
+						"reveal_unavailable": "不可用",
+						"field_removed": "字段已移除"
+					},
+					"actors": {
+						"user": "成员",
+						"bot": "机器人",
+						"delegated": "已连接应用",
+						"system": "系统"
+					},
+					"allFields": "全部密文字段",
+					"filterField": "字段",
+					"loadMore": "加载更多",
+					"loading": "加载中…",
+					"empty": "暂无密文活动。",
+					"failed": "无法加载访问日志。",
+					"ownersOnly": "只有工作区所有者和管理员可以查看访问日志。"
+				},
+				"activity": {
+					"set": "已设置 {field}",
+					"replaced": "已替换 {field}",
+					"cleared": "已清除 {field}",
+					"unknown": "{field} 已变更"
+				},
+				"importNotMappable": "密文字段不能导入。"
+			}
+		}
+	},
+	"forms": {
+		"fieldTypes": {
+			"secret": "密文"
+		},
+		"modes": {
+			"secretAudit": "密文访问日志"
+		},
+		"modeContext": {
+			"secretAudit": "查看 {name} 中谁设置、显示或被拒绝访问了密文。"
 		}
 	}
 }

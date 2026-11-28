@@ -64,10 +64,14 @@ suite.check('descriptorDrift reports rule and CEL type differences only', () => 
 	assert(phone, 'phone listed');
 	phone.allowed_rules = ['cel'];
 	phone.cel_type = null;
-	document.types.push({ ...phone, name: 'secret' });
+	document.types.push({ ...phone, name: 'future_type' });
 	assertDeepEqual(
 		types.descriptorDrift(document),
-		['phone: allowed rules differ', 'phone: CEL type differs', 'secret: missing in the client'],
+		[
+			'phone: allowed rules differ',
+			'phone: CEL type differs',
+			'future_type: missing in the client'
+		],
 		'drift lines'
 	);
 });

@@ -4,6 +4,7 @@
 	import Button from '#lib/ui/button/Button.svelte';
 	import { X, Pencil } from '@lucide/svelte';
 	import FieldErrorList from '#lib/components/forms/FieldErrorList.svelte';
+	import SecretFieldInput from '#lib/components/forms/SecretFieldInput.svelte';
 	import { fieldInputHints } from '#lib/forms/field-rules.js';
 	import { inputValue, selectValue } from '#lib/forms/record-format.js';
 	import { fieldHiddenByCondition, fieldReadOnlyByCondition } from '#lib/forms/field-conditions.js';
@@ -45,6 +46,12 @@
 		clearSignatureCanvas,
 		setSignatureValue
 	} = fp.attachments;
+	const editedChildRecord = $derived(
+		s.childEditor?.recordId
+			? (s.selectedRecordChildren.find((item) => item.record.id === s.childEditor?.recordId)
+					?.record ?? null)
+			: null
+	);
 	const childHints = $derived.by(() => {
 		const editor = s.childEditor;
 		if (!editor) return {};
@@ -80,7 +87,8 @@
 			</label>
 
 			{#each childFieldsForForm(s.childEditor.childFormId) as childField, index (index)}
-				<label
+				<svelte:element
+					this={fieldType(childField) === 'secret' ? 'div' : 'label'}
 					class="space-y-1 text-support {fieldHiddenByCondition(childField, s.childEditor.draft)
 						? 'hidden'
 						: ''}"
@@ -280,6 +288,14 @@
 								}}
 								data-child-signature-value={childField.key}></textarea>
 						</div>
+					{:else if fieldType(childField) === 'secret'}
+						<SecretFieldInput
+							field={childField}
+							draft={s.childEditor.draft[childField.key]}
+							marker={editedChildRecord?.secrets?.[childField.key] ?? null}
+							disabled={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
+							onchange={(next) => updateChildDraftValue(childField.key, next)}
+						/>
 					{:else if fieldType(childField) === 'autonumber'}
 						<input
 							type="text"
@@ -336,7 +352,7 @@
 					{#if childField.help_text}
 						<span class="block text-meta text-fg-muted">{childField.help_text}</span>
 					{/if}
-				</label>
+				</svelte:element>
 			{/each}
 		</div>
 

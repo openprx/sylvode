@@ -221,6 +221,13 @@ const CASES: Record<FormFieldType, Case> = {
 		value: 'A summary',
 		kind: 'text',
 		copy: 'A summary'
+	},
+	// A secret's "value" is the record's marker; there is nothing to copy.
+	secret: {
+		field: field('api_key', 'secret'),
+		value: { set: true, updated_at: '2026-01-01T00:00:00Z', updated_by: null, unavailable: false },
+		kind: 'secret',
+		copy: null
 	}
 };
 
@@ -234,7 +241,7 @@ suite.check('every field type the product defines has a presentation', () => {
 		[...FORM_FIELD_TYPES].sort(),
 		'renderer table matches FORM_FIELD_TYPES'
 	);
-	assertEqual(FORM_FIELD_TYPES.length, 27, 'the union has 27 members');
+	assertEqual(FORM_FIELD_TYPES.length, 28, 'the union has 28 members');
 });
 
 for (const type of FORM_FIELD_TYPES) {

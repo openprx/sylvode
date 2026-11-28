@@ -31,7 +31,7 @@
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 
-			{#each s.fields.filter((field) => field.visibility?.list !== false) as field (field.key)}
+			{#each s.queryableFields as field (field.key)}
 				<option value={field.key}>{fieldLabel(field)}</option>
 			{/each}
 		</select>
@@ -74,7 +74,7 @@
 		>
 			<option value="">{$t('forms.viewNoRule')}</option>
 
-			{#each s.fields.filter((field) => field.visibility?.list !== false) as field (field.key)}
+			{#each s.queryableFields as field (field.key)}
 				<option value={field.key}>{fieldLabel(field)}</option>
 			{/each}
 		</select>

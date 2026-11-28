@@ -10,6 +10,7 @@
 		attachmentIsPreviewableImage,
 		attachmentThumbnailUrl
 	} from '#lib/forms/attachment-files.js';
+	import { secretChangesOf } from '#lib/forms/secret.js';
 	import { safeLinkUrl } from '#lib/utils/safe-url.js';
 	import {
 		timelineEventTitle,
@@ -27,6 +28,12 @@
 		selectedRecordAttachmentValueUrls
 	} = fp.recordDetail;
 	const { fieldAttachments, attachmentSignedUrl } = fp.attachments;
+
+	/** The label of a field named in a secret change (the key itself when the field is gone). */
+	function secretFieldLabel(key: string): string {
+		const field = s.fields.find((item) => item.key === key);
+		return field ? fieldLabel(field) : key;
+	}
 </script>
 
 {#if s.selectedRecord}
@@ -342,6 +349,21 @@
 							{/if}
 						</div>
 					</summary>
+
+					{#if secretChangesOf(event.payload).length > 0}
+						<ul
+							class="mt-3 space-y-0.5 text-support text-fg"
+							data-record-detail-event-secrets={event.id}
+						>
+							{#each secretChangesOf(event.payload) as change (change.key)}
+								<li>
+									{$t(`lowcode.forms.secret.activity.${change.op}`, {
+										values: { field: secretFieldLabel(change.key) }
+									})}
+								</li>
+							{/each}
+						</ul>
+					{/if}
 
 					<div class="mt-3 grid gap-2 lg:grid-cols-2">
 						<pre

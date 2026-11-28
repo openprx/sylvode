@@ -6,6 +6,7 @@
 	import Button from '#lib/ui/button/Button.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import { fieldLabel } from '#lib/forms/field-options.js';
+	import { isSecretField } from '#lib/forms/secret.js';
 	import { inputValue } from '#lib/forms/record-format.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
@@ -193,7 +194,7 @@
 								<option value="__skip">{$t('forms.importMappingSkip')}</option>
 								<option value="__title">{$t('forms.recordTitle')}</option>
 
-								{#each s.fields as field (field.key)}
+								{#each s.fields.filter((field) => !isSecretField(field)) as field (field.key)}
 									<option value={field.key}>{fieldLabel(field)}</option>
 								{/each}
 							</select>

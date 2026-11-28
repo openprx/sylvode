@@ -2,12 +2,14 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
-	import { AlertTriangle, Shield } from '@lucide/svelte';
+	import { AlertTriangle, KeyRound, Shield } from '@lucide/svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { formPermissionActions } from '#lib/forms/page-constants.js';
 	import type { FormRecordScope } from '#lib/forms/page-types.js';
 	import { permissionActionLabel, permissionFieldList } from '#lib/forms/permission-drafts.js';
 	import { selectValue } from '#lib/forms/record-format.js';
+	import { SECRET_REVEAL_ROLES } from '#lib/forms/secret.js';
+	import { fieldLabel } from '#lib/forms/field-options.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
 	const fp = getFormsPageContext();
@@ -17,7 +19,8 @@
 		setMemberPermission,
 		setMemberRecordScope,
 		setMemberFieldRead,
-		setMemberFieldWrite
+		setMemberFieldWrite,
+		setReveal
 	} = fp.permissions;
 </script>
 
@@ -227,6 +230,68 @@
 				</div>
 			</div>
 		</div>
+
+		{#if s.canEditReveal && s.secretFields.length > 0}
+			<div
+				class="mt-3 rounded-card border border-line px-3 py-2 text-support"
+				data-permission-reveal-section
+			>
+				<div class="flex items-center gap-2">
+					<KeyRound class="h-4 w-4 text-fg-muted" aria-hidden="true" />
+					<p class="text-meta font-medium text-fg-muted">
+						{$t('lowcode.forms.secret.permissions.revealTitle')}
+					</p>
+				</div>
+				<p class="mt-1 text-meta text-fg-muted">
+					{$t('lowcode.forms.secret.permissions.revealHint')}
+				</p>
+				<div
+					class="mt-2 flex items-start gap-2 rounded-card border border-line bg-warning-soft px-3 py-2"
+					data-permission-reveal-warning
+				>
+					<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+					<p class="text-meta text-warning">
+						{$t('lowcode.forms.secret.permissions.revealWarning')}
+					</p>
+				</div>
+
+				<div class="mt-3 grid gap-2">
+					{#each s.secretFields as field (field.key)}
+						<div
+							class="grid min-h-10 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-card border border-line px-3 py-2 text-support text-fg sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]"
+							data-permission-reveal-field={field.key}
+						>
+							<span class="min-w-0 truncate">{fieldLabel(field)}</span>
+
+							{#each SECRET_REVEAL_ROLES as role (role)}
+								<label class="flex items-center gap-2 text-meta">
+									<input
+										type="checkbox"
+										class="h-4 w-4 rounded border-input accent-primary"
+										checked={s.fieldRevealDraft[role][field.key] === true}
+										data-field-reveal-permission={`${role}:${field.key}`}
+										onchange={(event) =>
+											setReveal(
+												role,
+												field.key,
+												event.currentTarget instanceof HTMLInputElement
+													? event.currentTarget.checked
+													: false
+											)}
+									/>
+
+									<span
+										>{$t('lowcode.forms.secret.permissions.reveal')} · {$t(
+											`lowcode.forms.secret.permissions.role.${role}`
+										)}</span
+									>
+								</label>
+							{/each}
+						</div>
+					{/each}
+				</div>
+			</div>
+		{/if}
 
 		{#if s.formPermissions}
 			<div class="mt-3 rounded-control bg-nav px-3 py-2 text-meta text-fg-muted">

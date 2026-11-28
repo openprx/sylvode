@@ -17,6 +17,7 @@
  */
 
 import type { FormField, FormFieldType } from '#lib/api/forms.js';
+import { isSecretClearDraft } from '#lib/forms/secret.js';
 
 export interface RelationTargetInfo {
 	title?: string;
@@ -261,6 +262,20 @@ const autonumberCodec: FieldCodec = {
 };
 
 /**
+ * A secret is write-only: the draft is empty unless the person typed a new value or chose Clear,
+ * and it is never filled from a record. A typed value is sent exactly as typed (no trim); Clear
+ * is an explicit `null`; an untouched field is omitted, which leaves the stored value as it is.
+ */
+const secretCodec: FieldCodec = {
+	toDraft: () => '',
+	toValue: (_field, draft) => {
+		if (isSecretClearDraft(draft)) return null;
+		return typeof draft === 'string' && draft !== '' ? draft : undefined;
+	},
+	emptyDraft: () => ''
+};
+
+/**
  * Exhaustive by construction: a new `FormFieldType` without an entry here fails
  * `bun run check`.
  */
@@ -291,7 +306,8 @@ const FIELD_CODECS: Record<FormFieldType, FieldCodec> = {
 	relation: relationCodec,
 	child_table: childTableCodec,
 	formula: jsonishCodec,
-	ai_summary: textCodec
+	ai_summary: textCodec,
+	secret: secretCodec
 };
 
 export const FORM_FIELD_TYPES = Object.keys(FIELD_CODECS) as FormFieldType[];
@@ -356,5 +372,8 @@ export function titleForSave(edited: string, loaded: string | undefined): string
 export function isMissingRequiredValue(field: FormField, value: unknown): boolean {
 	if (!field.required) return false;
 	if ((field.type ?? 'text') === 'autonumber') return false;
+	// A stored secret is not in the record, so an untouched required secret is not missing; the
+	// server refuses a create without it and a clear of it.
+	if (field.type === 'secret') return false;
 	return value === undefined;
 }

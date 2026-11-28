@@ -14,6 +14,7 @@
 	const {
 		addDesignerField,
 		updateDesignerField,
+		changeDesignerFieldType,
 		duplicateDesignerField,
 		removeDesignerField,
 		moveDesignerField,
@@ -77,6 +78,7 @@
 		onSelectField={(index) => (s.selectedDesignerFieldIndex = index)}
 		onAppendField={addDesignerField}
 		onUpdateField={updateDesignerField}
+		onChangeFieldType={changeDesignerFieldType}
 		onDuplicateField={duplicateDesignerField}
 		onRemoveField={removeDesignerField}
 		onMoveField={moveDesignerField}

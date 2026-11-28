@@ -59,6 +59,8 @@
 	let sortButton = $state<HTMLButtonElement | null>(null);
 	let fieldsButton = $state<HTMLButtonElement | null>(null);
 
+	// A secret has no queryable value, so a filter never offers it.
+	const filterFields = $derived(fields.filter((field) => field.type !== 'secret'));
 	const activeFilters = $derived(filters.filter((filter) => !filter.disabled && filter.field));
 	const fieldLabel = (field: FormField) => field.label?.trim() || field.key.replaceAll('_', ' ');
 	const systemSortKeys = $derived([
@@ -96,7 +98,7 @@
 
 	function addFilter() {
 		onfilters(
-			[...filters, { field: fields[0]?.key ?? '', operator: 'contains', value: '' }],
+			[...filters, { field: filterFields[0]?.key ?? '', operator: 'contains', value: '' }],
 			filterLogic
 		);
 	}
@@ -222,7 +224,7 @@
 						value={filter.field}
 						onchange={(event) => updateFilter(index, { field: event.currentTarget.value })}
 					>
-						{#each fields as field (field.key)}
+						{#each filterFields as field (field.key)}
 							<option value={field.key}>{fieldLabel(field)}</option>
 						{/each}
 					</select>
@@ -257,7 +259,7 @@
 			<button
 				type="button"
 				class="inline-flex h-8 items-center gap-1 rounded-control px-2 text-label text-fg hover:bg-surface disabled:text-fg-muted"
-				disabled={fields.length === 0}
+				disabled={filterFields.length === 0}
 				data-view-filter-add
 				onclick={addFilter}
 				><Plus class="h-4 w-4" aria-hidden="true" />{$t('forms.views.addCondition')}</button

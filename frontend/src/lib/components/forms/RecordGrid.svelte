@@ -16,6 +16,7 @@
 	 * tabindex: only one title link is in the Tab order and the arrow keys move between rows.
 	 */
 	import { tick } from 'svelte';
+	import { recordFieldValue } from '#lib/forms/secret.js';
 	import { t } from 'svelte-i18n';
 	import {
 		ArrowDown,
@@ -298,7 +299,7 @@
 								<span class="min-w-0 max-w-full truncate"
 									><FieldValue
 										{field}
-										value={record.values[field.key]}
+										value={recordFieldValue(record, field)}
 										variant="cell"
 										{ctx}
 									/></span

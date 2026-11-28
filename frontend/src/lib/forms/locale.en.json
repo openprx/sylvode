@@ -116,7 +116,139 @@
 			"validationFailed": "The record was refused: {count} field errors.",
 			"recalculate": "Recalculate values",
 			"recalculated": "Values recalculated.",
-			"carried": "Recalculated; {count} derived values break a rule and were stored as computed: {items}"
+			"carried": "Recalculated; {count} derived values break a rule and were stored as computed: {items}",
+			"secret": {
+				"state": {
+					"set": "Set",
+					"unset": "Not set",
+					"unavailable": "Unavailable"
+				},
+				"markerSet": "Set · updated {time}",
+				"markerSetBy": "Set · updated {time} by {who}",
+				"markerUnset": "Not set",
+				"markerUnavailable": "Unavailable · the key that protects this value is missing on the server",
+				"cellSet": "Set",
+				"cellTitle": "{state}",
+				"lockedLabel": "Write-only value",
+				"input": {
+					"newValue": "New value for {field}",
+					"setHint": "Write-only: once saved, the value is not shown again.",
+					"replaceHint": "Leave empty to keep the stored value.",
+					"unavailableHint": "The stored value cannot be read because its key is missing. Enter a new value to replace it.",
+					"show": "Show what you typed",
+					"hide": "Hide what you typed",
+					"clear": "Clear",
+					"pendingClear": "The value is deleted when you save.",
+					"keep": "Keep value",
+					"clearConfirmTitle": "Clear {field}?",
+					"clearConfirmBody": "The stored value is deleted when you save this record. It cannot be restored.",
+					"clearConfirmAction": "Clear {field}",
+					"tooLong": "At most {max} bytes."
+				},
+				"reveal": {
+					"action": "Reveal",
+					"revealing": "Revealing…",
+					"hide": "Hide",
+					"copy": "Copy",
+					"copied": "Copied",
+					"copyFailed": "Could not copy",
+					"copyNote": "The clipboard is not cleared automatically.",
+					"autoHide": "Hides in {seconds} s",
+					"revealedLabel": "Revealed value of {field}",
+					"hidden": "The value is hidden again.",
+					"notConfigured": "Not available: the server has no key ring configured.",
+					"insecureTransport": "Needs a secure connection (HTTPS).",
+					"plainHttpWarning": "This server allows secrets over plain HTTP. Anyone on the network path can read them.",
+					"retryIn": "Too many reveals. Try again in {seconds} s.",
+					"retry": "Try again in {seconds} s",
+					"errors": {
+						"secret_reveal_denied": "You are not allowed to reveal this value.",
+						"secret_not_set": "No value is set.",
+						"secret_unavailable": "The value cannot be decrypted because its key is missing on the server.",
+						"secret_requires_tls": "Reveal needs a secure connection (HTTPS).",
+						"fallback": "Could not reveal the value."
+					}
+				},
+				"designer": {
+					"typeDisabled": "Needs a server key: ask the operator to configure the secret key ring.",
+					"help": "Write-only. People set or replace the value; it is stored encrypted and never appears in lists, exports, search, history or notifications. Only roles with Reveal can read it back, and every reveal is logged.",
+					"rulesNote": "Only minimum length, maximum length and pattern apply to a secret.",
+					"removeTitle": "Remove {label}?",
+					"removeBody": "Saving the design deletes every stored value of this secret field. It cannot be restored.",
+					"removeConfirm": "Remove {label}",
+					"typeChangeTitle": "Change the type of {label}?",
+					"typeChangeBody": "A field cannot change to or from secret once records hold values for it; the server refuses the save until the values are cleared.",
+					"typeChangeConfirm": "Change type",
+					"unsupported": "Secret fields cannot be imported, exported, filtered or used in formulas."
+				},
+				"permissions": {
+					"reveal": "Reveal",
+					"revealTitle": "Reveal secret values",
+					"revealHint": "Lets the role read the clear value of a secret field. Nobody has this by default, not even owners.",
+					"revealWarning": "Reveal shows the stored secret to everyone with the role. Grant it sparingly: each grant and each reveal is recorded in the secret access log.",
+					"revealFor": "Reveal {field}",
+					"role": {
+						"owner": "Owner",
+						"admin": "Admin",
+						"member": "Member"
+					}
+				},
+				"audit": {
+					"title": "Secret access log",
+					"description": "Who set, replaced, cleared or revealed a secret, and every refused attempt. Values are never logged.",
+					"open": "Secret access log",
+					"close": "Back to the form",
+					"columns": {
+						"time": "Time",
+						"event": "Event",
+						"actor": "Who",
+						"record": "Record",
+						"field": "Field",
+						"origin": "Address"
+					},
+					"events": {
+						"set": "Set",
+						"replaced": "Replaced",
+						"cleared": "Cleared",
+						"revealed": "Revealed",
+						"reveal_denied": "Reveal denied",
+						"reveal_rate_limited": "Reveal rate limited",
+						"reveal_unavailable": "Unavailable",
+						"field_removed": "Field removed"
+					},
+					"actors": {
+						"user": "Person",
+						"bot": "Bot",
+						"delegated": "Connected app",
+						"system": "System"
+					},
+					"allFields": "All secret fields",
+					"filterField": "Field",
+					"loadMore": "Load more",
+					"loading": "Loading…",
+					"empty": "No secret activity yet.",
+					"failed": "Could not load the access log.",
+					"ownersOnly": "Only workspace owners and admins can read the access log."
+				},
+				"activity": {
+					"set": "{field} set",
+					"replaced": "{field} replaced",
+					"cleared": "{field} cleared",
+					"unknown": "{field} changed"
+				},
+				"importNotMappable": "Secret fields cannot be imported."
+			}
+		}
+	},
+	"forms": {
+		"fieldTypes": {
+			"secret": "Secret"
+		},
+		"modes": {
+			"secretAudit": "Secret access log"
+		},
+		"modeContext": {
+			"secretAudit": "Who set, revealed or was refused a secret in {name}."
 		}
 	}
 }

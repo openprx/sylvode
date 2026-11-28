@@ -12,11 +12,12 @@
  * calendar dates do not shift with the viewer's timezone.
  */
 
-import type { FormAttachment, FormField, FormFieldType } from '#lib/api/forms.js';
+import type { FormAttachment, FormField, FormFieldType, FormSecretMarker } from '#lib/api/forms.js';
 import { safeImageUrl, safeLinkUrl } from '#lib/utils/safe-url.js';
 import { recordValueIsEmpty } from './detail-layout.js';
 import { richTextToPlainText } from './rich-text.js';
 import { fieldRuleValue } from './field-rules.js';
+import { isSecretMarker, secretState, type SecretState } from './secret.js';
 
 export interface FileItem {
 	name: string;
@@ -59,6 +60,7 @@ export type FieldDisplay =
 			available: boolean;
 	  }
 	| { kind: 'children'; count: number }
+	| { kind: 'secret'; state: SecretState; marker: FormSecretMarker }
 	| { kind: 'json'; text: string };
 
 export interface FieldDisplayContext {
@@ -74,6 +76,8 @@ export interface FieldDisplayContext {
 	relationTitle?: (field: FormField, recordId: string) => string | undefined;
 	/** Viewer timezone for datetimes; defaults to the runtime's. Tests pin it. */
 	timeZone?: string;
+	/** Whether the viewer may reveal a secret field (the effective `reveal` permission). */
+	canReveal?: (field: FormField) => boolean;
 }
 
 const EMPTY: FieldDisplay = { kind: 'empty' };
@@ -656,6 +660,15 @@ function textDisplay(
 	return text ? { kind: 'text', text, ...options } : EMPTY;
 }
 
+/**
+ * A secret has no value to show: the renderer receives the record's marker for the field (see
+ * `recordFieldValue`). No marker means the viewer may not read the field, so nothing is shown.
+ */
+function secretDisplay(value: unknown): FieldDisplay {
+	if (!isSecretMarker(value)) return EMPTY;
+	return { kind: 'secret', state: secretState(value), marker: value };
+}
+
 type Renderer = (field: FormField, value: unknown, ctx: FieldDisplayContext) => FieldDisplay;
 
 const RENDERERS = {
@@ -688,7 +701,8 @@ const RENDERERS = {
 	image: (f, v, c) => imagesDisplay(f, v, c),
 	attachment: (f, v, c) => filesDisplay(f, v, c),
 	relation: (f, v, c) => relationDisplay(f, v, c),
-	child_table: (_f, v) => childrenDisplay(v)
+	child_table: (_f, v) => childrenDisplay(v),
+	secret: (_f, v) => secretDisplay(v)
 } satisfies Record<FormFieldType, Renderer>;
 
 /** The field types with a read-only presentation; equal to the `FormFieldType` union. */
@@ -755,6 +769,7 @@ export function copyText(display: FieldDisplay): string | null {
 		case 'boolean':
 		case 'signature':
 		case 'children':
+		case 'secret':
 		case 'empty':
 			return null;
 	}
