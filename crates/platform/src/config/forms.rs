@@ -128,7 +128,17 @@ impl RawForms {
                 issues.push(format!("{field} must not equal auth.jwt_secret; keys are independent"));
                 continue;
             }
-            keys.insert(id, Secret::new(text.to_ascii_lowercase()));
+            let material = text.to_ascii_lowercase();
+            if let Some(other) = keys
+                .iter()
+                .find_map(|(other, kept): (&String, &Secret)| (kept.expose() == material.as_str()).then_some(other))
+            {
+                issues.push(format!(
+                    "{field} has the same key material as forms.secrets.keys.{other}; each key id needs its own key"
+                ));
+                continue;
+            }
+            keys.insert(id, Secret::new(material));
         }
 
         let active_key = match raw.active_key.map(|id| id.trim().to_string()) {

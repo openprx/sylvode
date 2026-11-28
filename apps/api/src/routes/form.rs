@@ -942,6 +942,7 @@ pub async fn update_form(
                 changed_fields,
                 expected_schema_version: req.expected_schema_version,
                 actor_id: event_actor,
+                secret_caller: crate::forms::secrets::schema::SchemaCaller::for_request(actor_id, is_bot),
                 source,
                 change_summary: "schema updated".to_owned(),
             },

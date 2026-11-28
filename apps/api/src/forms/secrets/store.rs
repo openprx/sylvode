@@ -211,23 +211,6 @@ pub async fn find<C: ConnectionTrait>(conn: &C, record_id: Uuid, field_id: &str)
     .await
 }
 
-/// Decrypts a stored row. The binding is rebuilt from the row's own columns, so a row re-pointed
-/// to another record, form or field in the database fails to open.
-pub fn open(
-    ring: &SecretKeyRing,
-    row: &SecretRow,
-    record_id: Uuid,
-    field_id: &str,
-) -> Result<SecretValue, CryptoError> {
-    let binding = Binding {
-        workspace_id: row.workspace_id,
-        form_id: row.form_id,
-        record_id,
-        field_id,
-    };
-    ring.open(&binding, &row.key_id, &row.nonce, &row.ciphertext)
-}
-
 /// Every key id some stored value was written with.
 pub async fn stored_key_ids<C: ConnectionTrait>(conn: &C) -> Result<BTreeSet<String>, DbErr> {
     let rows = KeyIdRow::find_by_statement(Statement::from_string(

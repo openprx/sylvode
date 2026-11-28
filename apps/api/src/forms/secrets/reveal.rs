@@ -3,8 +3,8 @@
 //!
 //! Console sessions only: the route sits behind the JWT layer, so bot tokens and OAuth-delegated
 //! tokens never reach it, and the handler refuses a plugin call that arrives through the internal
-//! dispatch. Every outcome after the field is known writes one `form_secret_audit` row; the rate
-//! limits are counted from those rows (inside one transaction, serialised per user by an advisory
+//! dispatch. Every outcome after the field is known writes one `form_secret_audit` row (a limited
+//! user's rows are capped at one a minute); the rate limits are counted from those rows (inside one transaction, serialised per user by an advisory
 //! lock), so they hold across processes and restarts.
 //!
 //! The clear value lives in a [`SecretValue`] for the length of the request and is borrowed, not
@@ -73,7 +73,8 @@ const COUNT_SQL: &str = "SELECT \
             + interval '60 seconds' - now()))) AS bigint) AS minute_wait, \
        CAST(CEIL(EXTRACT(EPOCH FROM (min(occurred_at) + interval '24 hours' - now()))) AS bigint) AS day_wait \
      FROM form_secret_audit \
-     WHERE actor_id = $1 AND event = 'revealed' AND occurred_at > now() - interval '24 hours'";
+     WHERE actor_id = $1 \
+       AND event IN ('revealed', 'reveal_denied', 'reveal_unavailable') AND occurred_at > now() - interval '24 hours'";
 
 /// What the caller is told when a reveal is refused before any value is read.
 fn refusal(status: i32, code: &'static str, message: &'static str) -> ApiError {
@@ -187,7 +188,7 @@ pub async fn reveal_secret(
     ensure_record_scope_allows_created_by(&state, form.id, &role, user_id, record.created_by).await?;
     // Step 2: transport.
     transport::ensure_secure_for_reveal()?;
-    // Step 3: the field, `read` and the explicit `reveal` grant.
+    // Step 3: the field.
     let Some(field) = secret_fields(&form.schema)
         .into_iter()
         .find(|field| field.key == field_key)
@@ -196,6 +197,41 @@ pub async fn reveal_secret(
     };
     let scope = (form.workspace_id, form.project_id, form.id);
     let names = (field.field_id.as_str(), field.key.as_str());
+    let tx = state.db.begin().await?;
+    lock_user(&tx, user_id).await?;
+    // Step 4: rate limits, counted from the audit trail. Every attempt that wrote a row counts
+    // (a reveal, a denial, an unavailable value), so refusals cannot flood the append-only
+    // table; a limited user gets one `reveal_rate_limited` row a minute and no more.
+    let counts = RevealCounts::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        COUNT_SQL,
+        vec![user_id.into()],
+    ))
+    .one(&tx)
+    .await?;
+    if let Some(counts) = counts.filter(|counts| counts.minute >= MINUTE_LIMIT || counts.day >= DAY_LIMIT) {
+        let recent = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT EXISTS(SELECT 1 FROM form_secret_audit WHERE actor_id = $1 \
+                 AND event = 'reveal_rate_limited' AND occurred_at > now() - interval '60 seconds') AS present",
+                vec![user_id.into()],
+            ))
+            .await?
+            .map(|row| row.try_get::<bool>("", "present"))
+            .transpose()?
+            .unwrap_or(false);
+        if !recent {
+            let row = audit_row(AuditEvent::RevealRateLimited, user_id, scope, record.id, names).with_detail(
+                "window",
+                DetailValue::Code(if counts.minute >= MINUTE_LIMIT { "minute" } else { "day" }),
+            );
+            audit::write(&tx, &row).await?;
+        }
+        tx.commit().await?;
+        return Ok(too_many(retry_after_seconds(&counts)));
+    }
+    // Step 3: `read` and the explicit `reveal` grant.
     let denied_reason = if denied_read_field_keys(&state, form.id, &role)
         .await?
         .contains(&field.key)
@@ -209,32 +245,13 @@ pub async fn reveal_secret(
     if let Some(reason) = denied_reason {
         let row = audit_row(AuditEvent::RevealDenied, user_id, scope, record.id, names)
             .with_detail("reason", DetailValue::Code(reason));
-        audit::write(&state.db, &row).await?;
+        audit::write(&tx, &row).await?;
+        tx.commit().await?;
         return Err(refusal(
             403,
             "secret_reveal_denied",
             "revealing this secret is not permitted",
         ));
-    }
-
-    let tx = state.db.begin().await?;
-    lock_user(&tx, user_id).await?;
-    // Step 4: rate limits, counted from the audit trail.
-    let counts = RevealCounts::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        COUNT_SQL,
-        vec![user_id.into()],
-    ))
-    .one(&tx)
-    .await?;
-    if let Some(counts) = counts.filter(|counts| counts.minute >= MINUTE_LIMIT || counts.day >= DAY_LIMIT) {
-        let row = audit_row(AuditEvent::RevealRateLimited, user_id, scope, record.id, names).with_detail(
-            "window",
-            DetailValue::Code(if counts.minute >= MINUTE_LIMIT { "minute" } else { "day" }),
-        );
-        audit::write(&tx, &row).await?;
-        tx.commit().await?;
-        return Ok(too_many(retry_after_seconds(&counts)));
     }
     // Step 5: the stored value.
     let Some(stored) = store::find(&tx, record.id, &field.field_id).await? else {
