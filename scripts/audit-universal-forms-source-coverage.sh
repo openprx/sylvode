@@ -290,7 +290,8 @@ contains "MCP exposes form_records.aggregate" "apps/mcp-server/src/tools/forms.r
 contains "MCP exposes events.tail" "apps/mcp-server/src/tools/forms.rs" "events.tail"
 contains "MCP exposes plugin install" "apps/mcp-server/src/tools/plugins.rs" "plugins.install"
 contains "MCP exposes plugin invoke" "apps/mcp-server/src/tools/plugins.rs" "plugins.invoke"
-contains "MCP registry pins current tool count" "apps/mcp-server/src/tools/mod.rs" "tools.len(),"
+contains "MCP registry pins current tool count" "apps/mcp-server/src/tools/mod.rs" 'Some(names.len() as u64)'
+contains "MCP registry compares the pinned baseline count" "apps/mcp-server/src/tools/mod.rs" 'baseline.get("count")'
 contains "MCP registry embeds its surface snapshot" "apps/mcp-server/src/tools/mod.rs" 'include_str!("mcp-surface.snapshot.md")'
 contains "MCP skill validation derives the expected registry count" "skills/sylvode-mcp/scripts/validate-mcp.sh" "expected-tool-count.py"
 contains "MCP regression derives the expected registry count" "skills/sylvode-mcp/scripts/mcp-regression.py" "expected-tool-count.py"
