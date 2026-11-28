@@ -7,6 +7,8 @@
 		"loadFailed": "The installations could not be loaded.",
 		"thingInstallations": "installations",
 		"previewStale": "The package, scope or form choices changed after the check. Check again before requesting.",
+		"changedSinceRequest": "This installation changed after it was requested.",
+		"previewChanged": "This installation changed. Check it again.",
 		"submitNeedsCheck": "Check the package again first",
 		"approveDetailsLoading": "Loading package details",
 		"approveDetailsUnavailable": "Package details are unavailable",

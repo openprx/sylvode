@@ -87,10 +87,18 @@ export interface InstallPreview {
 	actions: { name: string; label: Record<string, string> | null }[];
 	rules: { name: string; stages: string[]; field_types: string[] }[];
 	requests: PreviewRequest[];
+	/** Routes of the pages a visitor can open without an account. */
+	public: string[];
 	existing: { installation_id: string | null; active_generation: number | null };
+	/** Binds a request or an approval to what was shown; the server refuses a changed state. */
+	preview_digest: string;
 	/** Only on a review. */
 	installation?: Installation;
 	pending?: boolean;
+	/** Only on a review: the digest the requester saw. */
+	request_digest?: string;
+	/** Only on a review: the state differs from what the requester saw. */
+	changed_since_request?: boolean;
 }
 
 export interface PackageSummary {
@@ -200,6 +208,7 @@ export const marketApi = {
 			package_digest: string;
 			scope: { kind: 'workspace' | 'project'; project_id?: string };
 			bind_map: Record<string, BindChoice>;
+			preview_digest: string;
 		}
 	): Promise<ApiResult<Installation>> {
 		return apiClient.post(`/api/v1/workspaces/${enc(workspaceId)}/installations`, body);
@@ -210,11 +219,13 @@ export const marketApi = {
 	approve(
 		installationId: string,
 		generation: number,
+		previewDigest: string,
 		grants: ApproveGrant[],
 		confirm: string[] = []
 	): Promise<ApiResult<Installation>> {
 		return apiClient.post(`/api/v1/installations/${enc(installationId)}/approve`, {
 			generation,
+			preview_digest: previewDigest,
 			grants,
 			confirm
 		});

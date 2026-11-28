@@ -129,7 +129,7 @@ pub async fn insert_installation(
 
 pub const GENERATION_COLUMNS: &str = "g.id, g.installation_id, g.generation, g.package_row_id, g.status, \
      g.requested_capabilities, g.bind_map, g.requested_by_kind, g.requested_by, g.requested_at, g.reviewed_by, \
-     g.reviewed_at, p.digest AS package_digest, p.version AS package_version";
+     g.reviewed_at, g.request_digest, g.approved_digest, p.digest AS package_digest, p.version AS package_version";
 
 #[derive(Debug, Clone, FromQueryResult)]
 pub struct GenerationRow {
@@ -145,6 +145,10 @@ pub struct GenerationRow {
     pub requested_at: Timestamp,
     pub reviewed_by: Option<Uuid>,
     pub reviewed_at: Option<Timestamp>,
+    /// The install preview digest the requester saw (`''` for a generation that predates it).
+    pub request_digest: String,
+    /// The review digest the approver approved.
+    pub approved_digest: Option<String>,
     pub package_digest: String,
     pub package_version: String,
 }
@@ -163,6 +167,8 @@ impl GenerationRow {
             "requested_at": self.requested_at,
             "reviewed_by": self.reviewed_by,
             "reviewed_at": self.reviewed_at,
+            "request_digest": self.request_digest,
+            "approved_digest": self.approved_digest,
         })
     }
 }
@@ -205,12 +211,13 @@ pub async fn insert_generation(
     bind_map: &Value,
     requested_by_kind: &str,
     requested_by: Uuid,
+    request_digest: &str,
 ) -> Result<(), ApiError> {
     db.execute(stmt(
         "INSERT INTO installation_generations \
            (installation_id, generation, package_row_id, status, requested_capabilities, bind_map, \
-            requested_by_kind, requested_by) \
-         VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7)",
+            requested_by_kind, requested_by, request_digest) \
+         VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8)",
         vec![
             installation_id.into(),
             generation.into(),
@@ -219,6 +226,7 @@ pub async fn insert_generation(
             bind_map.clone().into(),
             requested_by_kind.to_owned().into(),
             requested_by.into(),
+            request_digest.to_owned().into(),
         ],
     ))
     .await
@@ -320,6 +328,16 @@ pub async fn review_generation(
     db.execute(stmt(
         "UPDATE installation_generations SET status = $2, reviewed_by = $3, reviewed_at = now() WHERE id = $1",
         vec![generation_id.into(), status.to_owned().into(), reviewer.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Stores the review digest an approval was given for.
+pub async fn set_approved_digest(db: &impl ConnectionTrait, generation_id: Uuid, digest: &str) -> Result<(), ApiError> {
+    db.execute(stmt(
+        "UPDATE installation_generations SET approved_digest = $2 WHERE id = $1",
+        vec![generation_id.into(), digest.to_owned().into()],
     ))
     .await?;
     Ok(())

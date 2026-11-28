@@ -14,10 +14,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::access::{self, Requester};
-use super::approve::{ApproveRequest, approve};
+use super::approve::{ApproveRequest, GrantInput, approve};
 use super::artefacts;
 use super::rate;
-use super::review::{Existing, preview};
+use super::review::{DigestScope, existing_of, preview, preview_digest};
 use super::store::{self, InstallationRow};
 use super::validate::{self, Check};
 use crate::catalogue::{Refusal, RefusalCode};
@@ -62,6 +62,8 @@ pub struct RequestBody {
     scope: ScopeInput,
     #[serde(default = "empty_object")]
     bind_map: Value,
+    /// The `preview_digest` of the preview the requester looked at.
+    preview_digest: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,6 +85,20 @@ pub struct UpgradeBody {
     package_digest: String,
     #[serde(default = "empty_object")]
     bind_map: Value,
+    /// The `preview_digest` of the preview the requester looked at.
+    preview_digest: String,
+}
+
+/// The approve body: the generation, the digest of the review the approver looked at, the grants.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveBody {
+    generation: i32,
+    preview_digest: String,
+    #[serde(default)]
+    grants: Vec<GrantInput>,
+    #[serde(default)]
+    confirm: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,6 +143,19 @@ async fn prepare(
     let opened = open::open(&state.db, workspace_id, &stored).await?;
     let check = validate::check(state, workspace_id, project_id, &opened, bind_map).await?;
     Ok(Prepared { stored, opened, check })
+}
+
+/// Refuses `installation_preview_stale` unless `sent` is the digest the server computes now.
+fn ensure_digest(sent: &str, current: &str) -> Result<(), ApiError> {
+    if sent == current {
+        Ok(())
+    } else {
+        Err(ApiError::conflict_coded(
+            "installation_preview_stale",
+            "the installation changed since it was previewed; preview again",
+            Some(json!({ "preview_digest": current })),
+        ))
+    }
 }
 
 fn scope_of(input: &ScopeInput) -> Result<Option<Uuid>, ApiError> {
@@ -218,6 +247,20 @@ pub async fn request_installation(
         return Err(validate::invalid(&prepared.check.problems));
     }
     let manifest = &prepared.opened.package.manifest;
+    let existing = existing_of(&state.db, workspace_id, project_id, &prepared.stored.package_key).await?;
+    let current = preview_digest(
+        &prepared.opened,
+        &prepared.check,
+        &prepared.stored,
+        &DigestScope {
+            workspace_id,
+            kind: &body.scope.kind,
+            project_id,
+        },
+        existing.next_generation,
+        &existing.view,
+    )?;
+    ensure_digest(&body.preview_digest, &current)?;
     let Requester { kind, id } = requester;
     let tx = state.db.begin().await?;
     let installation = store::insert_installation(&tx, workspace_id, project_id, &manifest.id, kind, id).await?;
@@ -230,6 +273,7 @@ pub async fn request_installation(
         &body.bind_map,
         kind,
         id,
+        &current,
     )
     .await?;
     tx.commit().await?;
@@ -265,6 +309,26 @@ pub async fn upgrade_installation(
     if !prepared.check.valid() {
         return Err(validate::invalid(&prepared.check.problems));
     }
+    let existing = existing_of(
+        &state.db,
+        probe.workspace_id,
+        probe.project_id,
+        &prepared.stored.package_key,
+    )
+    .await?;
+    let current = preview_digest(
+        &prepared.opened,
+        &prepared.check,
+        &prepared.stored,
+        &DigestScope {
+            workspace_id: probe.workspace_id,
+            kind: &probe.scope_kind,
+            project_id: probe.project_id,
+        },
+        existing.next_generation,
+        &existing.view,
+    )?;
+    ensure_digest(&body.preview_digest, &current)?;
     let Requester { kind, id } = requester;
     let tx = state.db.begin().await?;
     let installation = store::lock_installation(&tx, installation_id)
@@ -290,6 +354,7 @@ pub async fn upgrade_installation(
         &body.bind_map,
         kind,
         id,
+        &current,
     )
     .await?;
     tx.commit().await?;
@@ -311,54 +376,28 @@ pub async fn preview_installation(
         project_exists(&state, workspace_id, project).await?;
     }
     let prepared = prepare(&state, workspace_id, project_id, &body.package_digest, &body.bind_map).await?;
-    let existing = existing_of(&state, workspace_id, project_id, &prepared.stored.package_key).await?;
+    let existing = existing_of(&state.db, workspace_id, project_id, &prepared.stored.package_key).await?;
     let generation = existing.next_generation;
+    let digest = preview_digest(
+        &prepared.opened,
+        &prepared.check,
+        &prepared.stored,
+        &DigestScope {
+            workspace_id,
+            kind: &body.scope.kind,
+            project_id,
+        },
+        generation,
+        &existing.view,
+    )?;
     Ok(ApiResponse::success(preview(
         &prepared.opened,
         &prepared.check,
         &body.scope.kind,
         generation,
         &existing.view,
-        &json!({}),
+        &json!({"preview_digest": digest}),
     )))
-}
-
-struct ExistingState {
-    view: Existing,
-    next_generation: i32,
-}
-
-async fn existing_of(
-    state: &AppState,
-    workspace_id: Uuid,
-    project_id: Option<Uuid>,
-    package_key: &str,
-) -> Result<ExistingState, ApiError> {
-    let Some(row) = store::find_live(&state.db, workspace_id, project_id, package_key).await? else {
-        return Ok(ExistingState {
-            view: Existing::default(),
-            next_generation: 1,
-        });
-    };
-    let generations = store::generations_of(&state.db, row.id).await?;
-    let active_requests = generations
-        .iter()
-        .find(|generation| Some(generation.generation) == row.active_generation && generation.status == "approved")
-        .map(|generation| generation.requested_capabilities.iter().cloned().collect())
-        .unwrap_or_default();
-    Ok(ExistingState {
-        next_generation: generations
-            .iter()
-            .map(|generation| generation.generation)
-            .max()
-            .unwrap_or(0)
-            + 1,
-        view: Existing {
-            installation_id: Some(row.id),
-            active_generation: row.active_generation,
-            active_requests,
-        },
-    })
 }
 
 /// `GET /api/v1/workspaces/{workspace_id}/installations`
@@ -420,8 +459,20 @@ pub async fn review_installation(
         .ok_or_else(|| ApiError::not_found("package not found"))?;
     let opened = open::open(&state.db, row.workspace_id, &stored).await?;
     let check = validate::check(&state, row.workspace_id, row.project_id, &opened, &subject.bind_map).await?;
-    let existing = existing_of(&state, row.workspace_id, row.project_id, &row.package_key).await?;
+    let existing = existing_of(&state.db, row.workspace_id, row.project_id, &row.package_key).await?;
     let installation = installation_json(&state.db, &row).await?;
+    let digest = preview_digest(
+        &opened,
+        &check,
+        &stored,
+        &DigestScope {
+            workspace_id: row.workspace_id,
+            kind: &row.scope_kind,
+            project_id: row.project_id,
+        },
+        subject.generation,
+        &existing.view,
+    )?;
     Ok(ApiResponse::success(preview(
         &opened,
         &check,
@@ -431,6 +482,9 @@ pub async fn review_installation(
         &json!({
             "installation": installation,
             "pending": subject.status == "pending",
+            "preview_digest": digest,
+            "request_digest": subject.request_digest,
+            "changed_since_request": subject.request_digest != digest,
         }),
     )))
 }
@@ -440,10 +494,15 @@ pub async fn approve_installation(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
     Path(installation_id): Path<Uuid>,
-    Json(body): Json<ApproveRequest>,
+    Json(body): Json<ApproveBody>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (_, admin) = access::installation_for_admin(&state, &claims, installation_id).await?;
-    approve(&state, admin, installation_id, &body).await?;
+    let request = ApproveRequest {
+        generation: body.generation,
+        grants: body.grants,
+        confirm: body.confirm,
+    };
+    approve(&state, admin, installation_id, &request, &body.preview_digest).await?;
     let row = store::load_installation(&state.db, installation_id)
         .await?
         .ok_or_else(not_found)?;
