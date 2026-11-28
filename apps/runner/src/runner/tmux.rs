@@ -772,6 +772,8 @@ pub struct Tmux {
     extra_env: Vec<(OsString, OsString)>,
     under_systemd: bool,
     timeout: Duration,
+    #[cfg(test)]
+    fake: Option<Arc<tests::CommandFake>>,
 }
 
 impl Tmux {
@@ -785,6 +787,8 @@ impl Tmux {
             extra_env: Vec::new(),
             under_systemd: std::env::var_os("INVOCATION_ID").is_some(),
             timeout: CALL_TIMEOUT,
+            #[cfg(test)]
+            fake: None,
         }
     }
 
@@ -982,6 +986,10 @@ impl Tmux {
     }
 
     fn run(&self, call: &Call) -> Result<Output, TmuxError> {
+        #[cfg(test)]
+        if let Some(fake) = &self.fake {
+            return fake.run(call);
+        }
         self.run_command(self.command(false, false), call)
     }
 

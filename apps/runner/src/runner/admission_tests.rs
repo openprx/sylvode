@@ -264,12 +264,16 @@ async fn an_enqueue_in_flight_counts_against_its_member_and_a_refusal_leaves_no_
     let first = rx0.try_recv().expect("t1");
     // Member 0 reads idle, but its held enqueue counts: t2 is chosen for member 1.
     assert_eq!(manager.enqueue(task("t2", &m0)).await, Ok(None));
-    assert_eq!(queued_id(rx1.try_recv().expect("t2 on member 1")), "t2");
-    assert_eq!(queued_id(first), "t1");
+    let second = rx1.try_recv().expect("t2 on member 1");
     // Both members are at the cap now: the pool falls back to the unmasked choice, the member
     // refuses, and the refusal remembers nothing.
     assert_eq!(manager.enqueue(task("t3", &m0)).await, Err(EnqueueRefusal::Capped));
     assert!(rx0.try_recv().is_err() && rx1.try_recv().is_err());
+    assert_eq!(queued_id(first), "t1");
+    assert_eq!(queued_id(second), "t2");
+    // A refused task leaves no affinity once capacity is available again.
+    assert_eq!(manager.enqueue(task("t3", &m0)).await, Ok(None));
+    assert_eq!(queued_id(rx0.try_recv().expect("t3 on member 0")), "t3");
 }
 
 #[tokio::test]
