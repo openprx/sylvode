@@ -48,6 +48,29 @@ fn migration_checksums_are_content_addressed() {
     assert_eq!(migration_checksum("").len(), 64);
 }
 
+/// Pin every shipped migration through 0156. New migrations may be appended, but the
+/// SQL of an applied migration must never change.
+#[test]
+fn shipped_migration_checksums_match_the_manifest_through_0156() {
+    let pinned: std::collections::BTreeMap<_, _> = include_str!("checksums.sha256")
+        .lines()
+        .map(|line| {
+            let (checksum, name) = line.split_once("  ").expect("checksum and migration name");
+            (name, checksum.to_string())
+        })
+        .collect();
+    let shipped: std::collections::BTreeMap<_, _> = MIGRATIONS
+        .iter()
+        .filter(|(name, _)| *name < "0157")
+        .map(|(name, sql)| (*name, migration_checksum(sql)))
+        .collect();
+    assert!(pinned.contains_key("0156_installation_preview_digest.sql"));
+    assert_eq!(
+        shipped, pinned,
+        "applied migrations are immutable; add a new migration instead"
+    );
+}
+
 const FILES: &[(&str, &str)] = &[
     ("0000_a.sql", "select 0;"),
     ("0001_b.sql", "select 1;"),
