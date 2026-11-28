@@ -112,45 +112,49 @@ pub const RETENTION_DAYS: i64 = 30;
 /// Writes the record to `extension_invocations`. A failure is logged and does not change the result
 /// of the invocation. A record without an installation (a refusal before one was known) is not stored.
 pub async fn store(state: &AppState, record: &InvocationRecord) {
-    if record.installation_id.is_nil() {
+    let Some(statement) = statement(record) else {
         return;
+    };
+    if state.db.execute(statement).await.is_err() {
+        tracing::warn!(target: "sv::extensions", invocation = %record.id, "the invocation record was not stored");
+    }
+}
+
+/// A redacted invocation insert, reusable by a create's independent audit batch.
+pub(crate) fn statement(record: &InvocationRecord) -> Option<Statement> {
+    if record.installation_id.is_nil() {
+        return None;
     }
     let size = |value: usize| i32::try_from(value).unwrap_or(i32::MAX);
-    let result = state
-        .db
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "INSERT INTO extension_invocations \
+    Some(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO extension_invocations \
                (id, workspace_id, installation_id, generation, world, entry, principal_kind, principal_id, \
                 input_digest, input_size, output_digest, output_size, outcome, error_code, duration_ms, \
                 fuel_used, host_calls, log_lines, read_calls) \
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
-            vec![
-                record.id.into(),
-                record.workspace_id.into(),
-                record.installation_id.into(),
-                record.generation.into(),
-                record.world.to_string().into(),
-                record.entry.clone().into(),
-                record.principal_kind.to_string().into(),
-                record.principal_id.into(),
-                record.input_digest.clone().into(),
-                size(record.input_size).into(),
-                record.output_digest.clone().into(),
-                record.output_size.map(size).into(),
-                record.outcome.to_string().into(),
-                record.error_code.clone().into(),
-                i32::try_from(record.duration_ms).unwrap_or(i32::MAX).into(),
-                record.fuel_used.and_then(|fuel| i64::try_from(fuel).ok()).into(),
-                i32::try_from(record.host_calls).unwrap_or(i32::MAX).into(),
-                i32::try_from(record.log_lines).unwrap_or(i32::MAX).into(),
-                i32::try_from(record.read_calls).unwrap_or(i32::MAX).into(),
-            ],
-        ))
-        .await;
-    if let Err(error) = result {
-        tracing::warn!(target: "sv::extensions", invocation = %record.id, %error, "the invocation record was not stored");
-    }
+        vec![
+            record.id.into(),
+            record.workspace_id.into(),
+            record.installation_id.into(),
+            record.generation.into(),
+            record.world.to_string().into(),
+            record.entry.clone().into(),
+            record.principal_kind.to_string().into(),
+            record.principal_id.into(),
+            record.input_digest.clone().into(),
+            size(record.input_size).into(),
+            record.output_digest.clone().into(),
+            record.output_size.map(size).into(),
+            record.outcome.to_string().into(),
+            record.error_code.clone().into(),
+            i32::try_from(record.duration_ms).unwrap_or(i32::MAX).into(),
+            record.fuel_used.and_then(|fuel| i64::try_from(fuel).ok()).into(),
+            i32::try_from(record.host_calls).unwrap_or(i32::MAX).into(),
+            i32::try_from(record.log_lines).unwrap_or(i32::MAX).into(),
+            i32::try_from(record.read_calls).unwrap_or(i32::MAX).into(),
+        ],
+    ))
 }
 
 /// Writes the call audit rows of an invocation (migration 0151), one multi-row insert. Call after

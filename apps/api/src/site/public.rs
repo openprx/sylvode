@@ -348,76 +348,82 @@ pub async fn submit_record(
         &binding.form.schema,
     )
     .await?;
-    let tx = state.db.begin().await?;
-    let mut new_cookie = None;
-    let (actor, source);
-    if let Some(operator) = &caller.operator {
-        source = json!({
-            "kind": "site",
-            "site_id": caller.site.id,
-            "binding": binding.row.binding_key,
-            "operator_id": operator.user_id,
-        });
-        actor = CreateActor {
-            caller: RuleCaller {
-                actor_id: Some(operator.user_id),
-                role: operator.workspace_role.clone(),
-                is_bot: false,
-            },
-            policy_role: Some(operator_role.as_str()),
-            hook_role: operator_role.as_str(),
-            created_by: Some(operator.user_id),
-            audit_kind: "site_operator",
-            audit_id: operator.user_id,
-        };
-    } else {
-        // Only the site submit may store a visitor origin (checked by the 0137 trigger).
-        tx.execute_unprepared("SET LOCAL sv.site_writer = 'on'").await?;
-        let visitor_id = if let Some(visitor) = caller.visitor_id {
-            visitor
-        } else {
-            let token = session::new_token();
-            let visitor = store::insert_visitor(&tx, caller.site.id, &token.hash).await?;
-            new_cookie = Some(session::visitor_cookie(&token.value, &caller.site.slug));
-            visitor
-        };
-        source = json!({
-            "kind": "site",
-            "site_id": caller.site.id,
-            "binding": binding.row.binding_key,
-            "site_visitor_id": visitor_id,
-        });
-        actor = CreateActor {
-            caller: RuleCaller {
-                actor_id: None,
-                role: "site_visitor".to_string(),
-                is_bot: false,
-            },
-            policy_role: None,
-            // Legacy formula hooks check their patch against a role policy; a visitor gets the
-            // least privileged workspace role's.
-            hook_role: "member",
-            created_by: None,
-            audit_kind: "site_visitor",
-            audit_id: visitor_id,
-        };
-    }
-    let creation = rules
-        .scope(create_record_as(
-            &state,
-            &tx,
-            &binding.form,
-            actor,
-            NativeRecordCreateRequest {
-                values: Value::Object(body.values),
-                title: None,
-                source,
-                idempotency_key: None,
-            },
-        ))
-        .await
-        .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-    tx.commit().await?;
+    let audit_tx = crate::forms::deferred_audits::CreateTransaction::new(&state.db, state.db.begin().await?);
+    let result = audit_tx
+        .scope(Box::pin(async {
+            let tx = audit_tx.connection()?;
+            let mut new_cookie = None;
+            let (actor, source);
+            if let Some(operator) = &caller.operator {
+                source = json!({
+                    "kind": "site",
+                    "site_id": caller.site.id,
+                    "binding": binding.row.binding_key,
+                    "operator_id": operator.user_id,
+                });
+                actor = CreateActor {
+                    caller: RuleCaller {
+                        actor_id: Some(operator.user_id),
+                        role: operator.workspace_role.clone(),
+                        is_bot: false,
+                    },
+                    policy_role: Some(operator_role.as_str()),
+                    hook_role: operator_role.as_str(),
+                    created_by: Some(operator.user_id),
+                    audit_kind: "site_operator",
+                    audit_id: operator.user_id,
+                };
+            } else {
+                // Only the site submit may store a visitor origin (checked by the 0137 trigger).
+                tx.execute_unprepared("SET LOCAL sv.site_writer = 'on'").await?;
+                let visitor_id = if let Some(visitor) = caller.visitor_id {
+                    visitor
+                } else {
+                    let token = session::new_token();
+                    let visitor = store::insert_visitor(tx, caller.site.id, &token.hash).await?;
+                    new_cookie = Some(session::visitor_cookie(&token.value, &caller.site.slug));
+                    visitor
+                };
+                source = json!({
+                    "kind": "site",
+                    "site_id": caller.site.id,
+                    "binding": binding.row.binding_key,
+                    "site_visitor_id": visitor_id,
+                });
+                actor = CreateActor {
+                    caller: RuleCaller {
+                        actor_id: None,
+                        role: "site_visitor".to_string(),
+                        is_bot: false,
+                    },
+                    policy_role: None,
+                    // Legacy formula hooks check their patch against a role policy; a visitor gets the
+                    // least privileged workspace role's.
+                    hook_role: "member",
+                    created_by: None,
+                    audit_kind: "site_visitor",
+                    audit_id: visitor_id,
+                };
+            }
+            let creation = rules
+                .scope(create_record_as(
+                    &state,
+                    tx,
+                    &binding.form,
+                    actor,
+                    NativeRecordCreateRequest {
+                        values: Value::Object(body.values),
+                        title: None,
+                        source,
+                        idempotency_key: None,
+                    },
+                ))
+                .await
+                .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
+            Ok::<_, SiteError>((creation, new_cookie))
+        }))
+        .await;
+    let (creation, new_cookie) = audit_tx.finish(result).await?;
     let record = finish_record_creation(&state, &binding.form, &creation).await?;
     let mut response = ok(
         StatusCode::CREATED,
