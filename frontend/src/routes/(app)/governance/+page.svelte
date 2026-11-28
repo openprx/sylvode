@@ -521,7 +521,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
 				<a
 					href={module.href}
-					class="group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5"
+					class="group rounded-card border border-line bg-raised p-5 motion-safe:transition hover:-translate-y-0.5"
 				>
 					<div class="flex items-start justify-between gap-3">
 						<div>
@@ -695,12 +695,12 @@
 							</h3>
 							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
-								<div class="mt-2 h-4 w-44 animate-pulse rounded bg-surface"></div>
+								<div class="mt-2 h-4 w-44 motion-safe:animate-pulse rounded bg-surface"></div>
 							{:else}
 								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
+						<span class="text-lg text-fg-muted motion-safe:transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -717,7 +717,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
 				<a
 					href={module.href}
-					class={`group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5 ${
+					class={`group rounded-card border border-line bg-raised p-5 motion-safe:transition hover:-translate-y-0.5 ${
 						module.disabled ? 'pointer-events-none opacity-60' : ''
 					}`}
 				>
@@ -893,7 +893,7 @@
 							</h3>
 							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
-								<div class="mt-2 h-4 w-44 animate-pulse rounded bg-surface"></div>
+								<div class="mt-2 h-4 w-44 motion-safe:animate-pulse rounded bg-surface"></div>
 							{:else}
 								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
@@ -903,7 +903,7 @@
 								</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
+						<span class="text-lg text-fg-muted motion-safe:transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -920,7 +920,7 @@
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
 				<a
 					href={module.href}
-					class="group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5"
+					class="group rounded-card border border-line bg-raised p-5 motion-safe:transition hover:-translate-y-0.5"
 				>
 					<div class="flex items-start justify-between gap-3">
 						<div>
@@ -1094,12 +1094,12 @@
 							</h3>
 							<p class="mt-1 text-sm text-fg-muted">{$t(module.descriptionKey)}</p>
 							{#if moduleStatsLoading}
-								<div class="mt-2 h-4 w-44 animate-pulse rounded bg-surface"></div>
+								<div class="mt-2 h-4 w-44 motion-safe:animate-pulse rounded bg-surface"></div>
 							{:else}
 								<p class="mt-2 text-xs text-fg-muted">{moduleStats[module.id]}</p>
 							{/if}
 						</div>
-						<span class="text-lg text-fg-muted transition group-hover:text-fg">→</span>
+						<span class="text-lg text-fg-muted motion-safe:transition group-hover:text-fg">→</span>
 					</div>
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->

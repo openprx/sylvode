@@ -235,7 +235,11 @@
 		background: transparent;
 		color: var(--rf-text);
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.close {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.action {
 		height: 24px;

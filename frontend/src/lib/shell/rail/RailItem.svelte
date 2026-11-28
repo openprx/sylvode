@@ -99,7 +99,11 @@
 		border-radius: var(--rf-radius-sm);
 		font-family: var(--rf-font-sans-stack);
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.rail-item {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.rail-item:hover {
 		background: var(--rf-hover-rail);

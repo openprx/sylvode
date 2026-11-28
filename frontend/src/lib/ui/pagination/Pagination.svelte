@@ -178,7 +178,11 @@
 		background: transparent;
 		color: var(--rf-text);
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.nav-button {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.nav-button:hover:not([aria-disabled='true']) {
 		background: var(--rf-hover);

@@ -1,103 +1,188 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { t } from 'svelte-i18n';
+	import Search from '@lucide/svelte/icons/search';
+	import ListTree from '@lucide/svelte/icons/list-tree';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import type { FlowObjectView } from '#lib/api/flow.js';
 	import type { SyncState } from '#lib/flow/types.js';
+	import Dialog from '#lib/ui/dialog/Dialog.svelte';
+	import Menu from '#lib/ui/menu/Menu.svelte';
+	import MenuItem from '#lib/ui/menu/MenuItem.svelte';
+	import MenuSeparator from '#lib/ui/menu/MenuSeparator.svelte';
 	import FlowSyncIndicator from './FlowSyncIndicator.svelte';
 	import FlowContextPanel from './FlowContextPanel.svelte';
+	import type { FlowCanvasTools } from './flow-page-tools.js';
 	let {
 		object,
 		permittedActions = null,
 		activeTool = $bindable(null),
 		syncState,
 		pending = 0,
+		canvasTools = null,
 		onManageSharedBlocks
 	}: {
 		object: FlowObjectView;
 		syncState?: SyncState;
 		pending?: number;
+		/** Find and outline of the open canvas; absent while no canvas is mounted. */
+		canvasTools?: FlowCanvasTools | null;
 		onManageSharedBlocks?: () => void;
 		permittedActions?: readonly string[] | null;
 		activeTool?: 'info' | 'comments' | 'relations' | 'history' | null;
 	} = $props();
-	let dialog = $state<HTMLDialogElement | null>(null);
+	/** Below this width find, outline and comments move into the More menu. */
+	const NARROW = 640;
+	let innerWidth = $state(1024);
+	const narrow = $derived(innerWidth < NARROW);
 	let shareOpen = $state(false);
-	let more = $state<HTMLDetailsElement | null>(null);
-	function select(tool: 'info' | 'relations' | 'history') {
-		activeTool = tool;
-		if (more) more.open = false;
-	}
+	let moreOpen = $state(false);
+	let moreButton = $state<HTMLButtonElement | null>(null);
 	const MORE_TOOLS = [
 		{ id: 'info', labelKey: 'flow.panel.tabs.info' },
 		{ id: 'history', labelKey: 'flow.panel.tabs.history' },
 		{ id: 'relations', labelKey: 'flow.panel.tabs.relations' }
 	] as const;
-	const button = 'min-h-10 rounded-control px-3 text-sm text-fg-muted hover:bg-surface';
+	const button =
+		'inline-flex min-h-10 items-center gap-1.5 rounded-control px-3 text-sm text-fg-muted hover:bg-surface aria-expanded:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent';
+
+	function toggleComments() {
+		activeTool = activeTool === 'comments' ? null : 'comments';
+	}
+	/** Registers the toolbar element and the find/outline buttons with the canvas. */
+	function toolbarNode(node: HTMLElement) {
+		canvasTools?.setToolbar(node);
+		return { destroy: () => canvasTools?.setToolbar(null) };
+	}
+	function toolButton(node: HTMLElement, kind: 'find' | 'outline') {
+		canvasTools?.setButton(kind, node);
+		return { destroy: () => canvasTools?.setButton(kind, null) };
+	}
 </script>
+
+<svelte:window bind:innerWidth />
 
 <div
 	class="flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas px-3 py-1"
 	data-testid="flow-page-tools"
+	use:toolbarNode
 >
 	{#if syncState}<FlowSyncIndicator state={syncState} {pending} />{/if}
-	<button
-		type="button"
-		class={button}
-		aria-pressed={activeTool === 'comments'}
-		data-testid="flow-comments-toggle"
-		onclick={() => {
-			activeTool = activeTool === 'comments' ? null : 'comments';
-			if (more) more.open = false;
-		}}>{$t('flow.panel.tabs.comments')}</button
-	>
+	{#if canvasTools && !narrow}
+		<button
+			type="button"
+			class={button}
+			use:toolButton={'find'}
+			data-testid="flow-page-find"
+			disabled={!canvasTools.ready}
+			aria-expanded={canvasTools.findOpen}
+			aria-controls={canvasTools.findOpen ? `flow-find-${canvasTools.objectId}` : undefined}
+			onclick={() => canvasTools?.toggleFind()}
+		>
+			<Search size={14} aria-hidden="true" />
+			{$t('flow.canvas.find.label')}
+		</button>
+		{#if canvasTools.hasOutline}
+			<button
+				type="button"
+				class={button}
+				use:toolButton={'outline'}
+				data-testid="flow-page-outline"
+				aria-expanded={canvasTools.outlineOpen}
+				aria-controls={canvasTools.outlineOpen ? `flow-outline-${canvasTools.objectId}` : undefined}
+				onclick={() => canvasTools?.toggleOutline()}
+			>
+				<ListTree size={14} aria-hidden="true" />
+				{$t('flow.canvas.outline.label')}
+			</button>
+		{/if}
+	{/if}
+	{#if !narrow}
+		<button
+			type="button"
+			class={button}
+			aria-pressed={activeTool === 'comments'}
+			data-testid="flow-comments-toggle"
+			onclick={toggleComments}>{$t('flow.panel.tabs.comments')}</button
+		>
+	{/if}
 	<button
 		type="button"
 		class={button}
 		data-testid="flow-share-open"
 		onclick={() => {
 			activeTool = null;
-			if (more) more.open = false;
 			shareOpen = true;
-			dialog?.showModal();
 		}}>{$t('flow.panel.tabs.share')}</button
 	>
-	<details class="relative" bind:this={more}>
-		<summary
-			class={`${button} cursor-pointer list-none inline-flex items-center`}
-			data-testid="flow-more">{$t('flow.layout.more')} ···</summary
-		>
-		<div
-			class="absolute right-0 z-[45] min-w-40 rounded-float border border-overlay-line bg-overlay p-1 shadow-overlay"
-		>
-			{#if onManageSharedBlocks}<button
-					type="button"
-					class={`${button} block w-full text-left`}
-					data-testid="flow-manage-shared-blocks"
-					onclick={() => {
-						if (more) more.open = false;
-						onManageSharedBlocks?.();
-					}}>{$t('flow.shared.manageSource')}</button
-				>{/if}
-
-			{#each MORE_TOOLS as tool (tool.id)}<button
-					type="button"
-					class={`${button} block w-full text-left`}
-					data-testid={`flow-open-${tool.id}`}
-					onclick={() => select(tool.id)}>{$t(tool.labelKey)}</button
-				>{/each}
-		</div>
-	</details>
+	<button
+		type="button"
+		class={button}
+		bind:this={moreButton}
+		data-testid="flow-more"
+		aria-haspopup="menu"
+		aria-expanded={moreOpen}
+		onclick={() => (moreOpen = !moreOpen)}
+	>
+		{$t('flow.layout.more')}
+		<Ellipsis size={16} aria-hidden="true" />
+	</button>
 </div>
-<dialog
-	bind:this={dialog}
+
+<Menu
+	open={moreOpen}
+	anchor={moreButton}
+	onclose={() => (moreOpen = false)}
+	label={$t('flow.layout.more')}
+	placement="bottom-end"
+	testId="flow-more-menu"
+>
+	{#if narrow}
+		{#if canvasTools}
+			<MenuItem
+				data-testid="flow-menu-find"
+				disabled={!canvasTools.ready}
+				onselect={() => canvasTools?.toggleFind()}>{$t('flow.canvas.find.label')}</MenuItem
+			>
+			{#if canvasTools.hasOutline}
+				<MenuItem data-testid="flow-menu-outline" onselect={() => canvasTools?.toggleOutline()}
+					>{$t('flow.canvas.outline.label')}</MenuItem
+				>
+			{/if}
+		{/if}
+		<MenuItem
+			role="menuitemcheckbox"
+			checked={activeTool === 'comments'}
+			data-testid="flow-menu-comments"
+			onselect={toggleComments}>{$t('flow.panel.tabs.comments')}</MenuItem
+		>
+		<MenuSeparator />
+	{/if}
+	{#if onManageSharedBlocks}
+		<MenuItem data-testid="flow-manage-shared-blocks" onselect={() => onManageSharedBlocks?.()}
+			>{$t('flow.shared.manageSource')}</MenuItem
+		>
+	{/if}
+	{#each MORE_TOOLS as tool (tool.id)}
+		<MenuItem data-testid={`flow-open-${tool.id}`} onselect={() => (activeTool = tool.id)}
+			>{$t(tool.labelKey)}</MenuItem
+		>
+	{/each}
+</Menu>
+
+<Dialog
+	open={shareOpen}
+	title={$t('flow.panel.tabs.share')}
 	onclose={() => (shareOpen = false)}
-	class="m-auto max-h-[85vh] w-[min(92vw,520px)] overflow-auto rounded-float border border-overlay-line p-0 shadow-overlay bg-overlay backdrop:bg-scrim"
-	aria-label={$t('flow.panel.tabs.share')}
-	data-testid="flow-share-dialog"
+	size="wide"
+	headless
+	testId="flow-share-dialog"
 >
 	{#if shareOpen}<FlowContextPanel
 			{object}
 			{permittedActions}
 			selectedTool="share"
-			onclose={() => dialog?.close()}
+			onclose={() => (shareOpen = false)}
 		/>{/if}
-</dialog>
+</Dialog>

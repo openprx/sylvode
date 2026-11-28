@@ -417,9 +417,13 @@
 		color: var(--rf-text);
 		font-family: var(--rf-font-sans-stack);
 		cursor: pointer;
-		transition:
-			background var(--rf-duration-fast) var(--rf-ease-standard),
-			border-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.card {
+			transition:
+				background var(--rf-duration-fast) var(--rf-ease-standard),
+				border-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.card:hover {
 		background: var(--rf-hover);

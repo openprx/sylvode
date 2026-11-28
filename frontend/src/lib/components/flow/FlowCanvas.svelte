@@ -8,6 +8,7 @@
 	// is ProseMirror's own render of that doc via `LoroSyncPlugin` -- there is no second copy of
 	// block text sitting in this component's `$state`.
 
+	import type { FlowCanvasTools } from './flow-page-tools.js';
 	import { rememberEditorSelection, recalledEditorSelection } from '#lib/flow/editor-session.js';
 	import type { FlowMark } from '#lib/flow/editor-schema.js';
 	import { onDestroy, onMount, getContext, tick } from 'svelte';
@@ -32,10 +33,12 @@
 		type RemotePresence
 	} from '#lib/flow/presence.js';
 	import FlowPageBlocks from './FlowPageBlocks.svelte';
-	import { ChevronDown, ChevronUp, ListTree, Plus, Search, X } from '@lucide/svelte';
+	import { ChevronDown, ChevronUp, Plus, X } from '@lucide/svelte';
 	import { outlineTree, type PageOutlineEntry } from '#lib/flow/editor-page-tools.js';
 
 	interface Props {
+		/** Filled with the find and outline controls for the page toolbar; cleared on unmount. */
+		pageTools?: FlowCanvasTools | null;
 		doc: LoroDocType;
 		scopeId: string;
 		pickerScopeId?: string;
@@ -77,7 +80,8 @@
 		onTransferBlock,
 		canMoveToPage = false,
 		onEnsureStructure,
-		lifecycleInfo
+		lifecycleInfo,
+		pageTools = $bindable(null)
 	}: Props = $props();
 	let peers = $state<ReadonlyArray<RemotePresence>>([]);
 
@@ -91,9 +95,11 @@
 	let slashMenu = $state<SlashMenuState>({ active: false, query: '', coords: null });
 	let findOpen = $state(false);
 	let findInput: HTMLInputElement | undefined = $state();
-	let findButton: HTMLButtonElement | undefined;
-	let tools: HTMLDivElement | undefined = $state();
-	let outlineButton: HTMLButtonElement | undefined = $state();
+	let findButton: HTMLElement | null = null;
+	let outlineButton: HTMLElement | null = null;
+	let toolbar: HTMLElement | null = null;
+	/** The sticky anchor of the find and outline panels, just under the page toolbar. */
+	let panels: HTMLDivElement | undefined = $state();
 	let outlinePanel: HTMLElement | undefined = $state();
 	let findFromEditor = false;
 	let outlineOpen = $state(false);
@@ -187,7 +193,7 @@
 		findOpen = true;
 		await tick();
 		findInput?.focus({ preventScroll: true });
-		if (fromEditor) tools?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		if (fromEditor) panels?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 
 	function closeFind(restoreFocus = true): void {
@@ -202,6 +208,30 @@
 			else findButton?.focus({ preventScroll: true });
 		}
 	}
+
+	function inTools(node: Node): boolean {
+		return !!(panels?.contains(node) || toolbar?.contains(node));
+	}
+
+	$effect(() => {
+		pageTools = {
+			objectId,
+			ready: bodyReady,
+			findOpen,
+			hasOutline: headings.length > 0,
+			outlineOpen,
+			toggleFind: () => (findOpen ? closeFind() : void openFind()),
+			toggleOutline: () => void toggleOutline(),
+			setToolbar: (node) => (toolbar = node),
+			setButton: (kind, node) => {
+				if (kind === 'find') findButton = node;
+				else outlineButton = node;
+			}
+		};
+	});
+	$effect(() => () => {
+		pageTools = null;
+	});
 
 	function findText(query: string, direction?: 1 | -1): void {
 		found = adapter?.findText(query, direction) ?? { current: 0, total: 0 };
@@ -738,7 +768,7 @@
 			event.key === 'Escape' &&
 			!event.defaultPrevented &&
 			!event.isComposing &&
-			(tools?.contains(event.target as Node) || host?.contains(event.target as Node))
+			(inTools(event.target as Node) || host?.contains(event.target as Node))
 		) {
 			if (outlineOpen) {
 				event.preventDefault();
@@ -755,7 +785,7 @@
 	}}
 	onpointerdown={(event) => {
 		const target = event.target as Node | null;
-		if (target && outlineOpen && !tools?.contains(target)) closeOutline();
+		if (target && outlineOpen && !inTools(target)) closeOutline();
 		if (target && menuTrigger && !menuTrigger.contains(target) && !menuElement?.contains(target))
 			closeMenu();
 		if (target && addTarget && !insertTrigger?.contains(target) && !insertMenu?.contains(target))
@@ -815,39 +845,10 @@
 		</ol>
 	{/snippet}
 	<div
-		bind:this={tools}
-		class="sticky top-0 z-40 mx-auto mb-2 max-w-3xl"
-		data-testid="flow-page-tools"
+		bind:this={panels}
+		class="sticky top-0 z-40 mx-auto h-0 max-w-3xl"
+		data-testid="flow-page-tool-panels"
 	>
-		<div class="flex flex-wrap justify-end gap-0.5 bg-canvas py-0.5">
-			<button
-				type="button"
-				class={toolButton}
-				bind:this={findButton}
-				data-testid="flow-page-find"
-				disabled={!bodyReady}
-				aria-expanded={findOpen}
-				aria-controls={findOpen ? `flow-find-${objectId}` : undefined}
-				onclick={() => (findOpen ? closeFind() : void openFind())}
-			>
-				<Search size={14} aria-hidden="true" />
-				{$t('flow.canvas.find.label')}
-			</button>
-			{#if headings.length}
-				<button
-					type="button"
-					class={toolButton}
-					bind:this={outlineButton}
-					data-testid="flow-page-outline"
-					aria-expanded={outlineOpen}
-					aria-controls={outlineOpen ? `flow-outline-${objectId}` : undefined}
-					onclick={() => void toggleOutline()}
-				>
-					<ListTree size={14} aria-hidden="true" />
-					{$t('flow.canvas.outline.label')}
-				</button>
-			{/if}
-		</div>
 		{#if findOpen}
 			<form
 				role="search"

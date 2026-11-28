@@ -282,7 +282,11 @@
 		background: transparent;
 		color: var(--rf-secondary);
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.more {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.more:hover {
 		background: var(--rf-hover);

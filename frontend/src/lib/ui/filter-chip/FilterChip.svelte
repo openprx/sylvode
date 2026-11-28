@@ -42,7 +42,11 @@
 		font-weight: var(--rf-weight-regular);
 		white-space: nowrap;
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ui-filter-chip {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.ui-filter-chip.selected {
 		background: var(--rf-selected);

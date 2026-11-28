@@ -176,7 +176,8 @@
   --rf-icon-2xl: 24px;
 
   /* ================= PROPOSED (not in file) ================= */
-  /* States. The file draws hover only for menu items (fill = rf-surface) and never draws pressed. */
+  /* States. The file draws hover only for menu items (fill = rf-surface) and never draws pressed.
+     Hover and pressed values ACCEPTED 2026-11-28 (lead decision D6-ADOPT). */
   --rf-hover: var(--rf-surface);            /* on bg, surface-white, overlay */
   --rf-hover-nav: var(--rf-selected);       /* on nav */
   --rf-hover-rail: var(--rf-rail-active);   /* on rail; uses the file's reserved variable */
@@ -202,7 +203,8 @@
   --rf-density-text: var(--rf-size-body);
   --rf-density-control: 32px;
 
-  /* Motion. The file defines none. */
+  /* Motion. The file defines none. ACCEPTED 2026-11-28 (lead decision D6-ADOPT): the single definition of
+     the duration and easing tokens; every transition uses them inside prefers-reduced-motion: no-preference. */
   --rf-duration-fast: 120ms;
   --rf-duration-base: 180ms;
   --rf-duration-slow: 240ms;

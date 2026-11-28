@@ -57,7 +57,11 @@
 		/* The off track uses the field boundary colour (D3). */
 		background: var(--rf-input-border);
 		cursor: inherit;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		input {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	input:checked {
 		background: var(--rf-primary);
@@ -84,7 +88,11 @@
 		border-radius: var(--rf-radius-full);
 		background: var(--rf-surface-white);
 		pointer-events: none;
-		transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.knob {
+			transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	input:checked + .knob {
 		transform: translateX(16px);

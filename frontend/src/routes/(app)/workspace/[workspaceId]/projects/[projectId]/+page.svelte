@@ -210,7 +210,7 @@
 							workspaceId,
 							projectId
 						})}
-						class="rounded-control border border-line p-4 transition-colors hover:border-line-strong hover:bg-surface"
+						class="rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
 						<h3 class="text-sm font-semibold text-fg">
 							{$t('project.workItems')}
@@ -224,7 +224,7 @@
 							workspaceId,
 							projectId
 						})}
-						class="rounded-control border border-line p-4 transition-colors hover:border-line-strong hover:bg-surface"
+						class="rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
 						<h3 class="text-sm font-semibold text-fg">
 							{$t('project.boardView')}
@@ -238,7 +238,7 @@
 							workspaceId,
 							projectId
 						})}
-						class="rounded-control border border-line p-4 transition-colors hover:border-line-strong hover:bg-surface"
+						class="rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
 						<h3 class="text-sm font-semibold text-fg">
 							{$t('project.sprintPlan')}
@@ -264,7 +264,7 @@
 						workspaceId,
 						projectId
 					})}
-					class="flex items-start gap-3 rounded-control border border-line p-4 transition-colors hover:border-line-strong hover:bg-surface"
+					class="flex items-start gap-3 rounded-control border border-line p-4 motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 				>
 					<FileText class="mt-0.5 h-5 w-5 text-fg-muted" aria-hidden="true" />
 					<span>

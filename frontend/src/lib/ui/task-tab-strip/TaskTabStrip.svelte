@@ -497,7 +497,11 @@
 		height: 32px;
 		padding-inline-end: var(--rf-space-2);
 		border-radius: var(--rf-radius-sm);
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.slot {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.slot:hover:not(.active) {
 		background: var(--rf-hover-nav);

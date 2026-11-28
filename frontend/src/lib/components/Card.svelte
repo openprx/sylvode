@@ -53,8 +53,10 @@
 	.pad-lg {
 		padding: var(--rf-space-9);
 	}
-	.interactive {
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	@media (prefers-reduced-motion: no-preference) {
+		.interactive {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.interactive:hover {
 		background: var(--rf-hover);

@@ -121,7 +121,11 @@
 		height: 100%;
 		border-radius: 2px;
 		background: var(--rf-primary);
-		transition: width var(--rf-duration-base) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.fill {
+			transition: width var(--rf-duration-base) var(--rf-ease-standard);
+		}
 	}
 	.value {
 		min-width: 36px;

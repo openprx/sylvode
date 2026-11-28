@@ -55,7 +55,11 @@
 		border-radius: var(--rf-radius-button);
 		background: transparent;
 		cursor: pointer;
-		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ui-icon-button {
+			transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+		}
 	}
 	.tone-secondary {
 		color: var(--rf-secondary);

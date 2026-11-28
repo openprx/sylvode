@@ -475,14 +475,14 @@
 		<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 			{#each filteredProjects as project (project.id)}
 				<article
-					class="group rounded-card border border-line bg-raised p-5 transition-all hover:-translate-y-0.5 hover:border-line-strong"
+					class="group rounded-card border border-line bg-raised p-5 motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong"
 				>
 					<div class="mb-3 flex items-start justify-between gap-3">
 						<div class="min-w-0">
 							<button
 								type="button"
 								onclick={() => goToProject(project)}
-								class="truncate text-left text-lg font-semibold text-fg transition-colors hover:underline"
+								class="truncate text-left text-lg font-semibold text-fg motion-safe:transition-colors hover:underline"
 							>
 								{project.name}
 							</button>
@@ -497,7 +497,7 @@
 						<div class="flex items-center gap-1">
 							<button
 								onclick={(e) => openEditModal(project, e)}
-								class="rounded-control p-1 text-fg-muted transition-colors hover:bg-surface hover:text-fg"
+								class="rounded-control p-1 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
 								aria-label={$t('common.edit')}
 							>
 								<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -511,7 +511,7 @@
 							</button>
 							<button
 								onclick={(e) => openDeleteModal(project, e)}
-								class="rounded-control p-1 text-fg-muted transition-colors hover:bg-surface hover:text-danger"
+								class="rounded-control p-1 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-danger"
 								aria-label={$t('common.delete')}
 							>
 								<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -566,7 +566,7 @@
 					<div class="flex items-center justify-between gap-3 border-t border-line pt-3">
 						<a
 							href={projectHref(project)}
-							class="inline-flex items-center rounded-control border border-line px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-line-strong hover:bg-surface"
+							class="inline-flex items-center rounded-control border border-line px-2.5 py-1 text-xs font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 						>
 							{isFormsProject(project) ? $t('project.openForms') : $t('project.openProject')}
 						</a>
@@ -603,7 +603,7 @@
 					<button
 						type="button"
 						onclick={() => selectProjectType(item.key)}
-						class="min-h-32 rounded-card border p-4 text-left transition-colors {createForm.type_key ===
+						class="min-h-32 rounded-card border p-4 text-left motion-safe:transition-colors {createForm.type_key ===
 						item.key
 							? 'border-fg bg-surface'
 							: 'border-line bg-raised hover:border-line-strong hover:bg-surface'}"
