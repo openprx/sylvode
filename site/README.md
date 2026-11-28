@@ -31,6 +31,11 @@ The app is built for the base `/site/` (served by the API at `/site` and `/site/
 every `<a href>` and full-page navigation use the same base (`src/lib/base.ts`); API calls stay absolute
 at `/api/site/v1`. With `VITE_SV_SITE_ROUTING=hash` the router base is empty (routes live in the hash).
 
+Same-origin mode (contract C3 §6.4) serves this app under the mount path. The site is selected by
+`?site=<slug>` on that path: `/site/?site=<slug>` and `/site/<route>?site=<slug>`. `/site/<slug>/<route>`
+does not select a site. A build with `VITE_SV_SITE_SLUG` is one site and omits the query. Every in-app
+link, including the operator sign-in redirect, keeps `?site=` (and `lang` when it is set).
+
 ## Structure
 
 - `src/main.tsx`, `src/app.tsx`: mount, router (`/`, `/gallery`, `/p/:slug`, 404) and shell.
@@ -49,7 +54,8 @@ at `/api/site/v1`. With `VITE_SV_SITE_ROUTING=hash` the router base is empty (ro
 - Routing: the app's own routes are `/login`, `/mine/:binding`, `/operator/:binding`, `/gallery`; every other
   path (including `/` and `/p/:slug` = route `/<slug>`) is matched against the manifest pages
   (`src/routes/page.tsx`, static routes win over `:param` routes) and loaded with `GET /pages?route=`.
-  Unknown routes show the 404 page. The site is chosen by `VITE_SV_SITE_SLUG` or `?site=<slug>`.
+  Unknown routes show the 404 page. The canonical same-origin address is `{mount}<route>?site=<slug>`
+  (`VITE_SV_SITE_SLUG` pins one site and drops the query). The slug is never a path segment.
 - `src/lib/layout/`, `src/components/layout/`: renderer of the 12 components, same layout JSON and same
   `data-layout-node` structure as the console (`frontend/src/lib/layout`). `when` and `{cel}` use the vendored
   rules mirror; unknown nodes render a neutral placeholder; every node sits in its own `Errored` boundary.

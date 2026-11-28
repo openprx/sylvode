@@ -500,6 +500,9 @@ enabled = false
 # `/`, uses only letters, digits, `-`, `_`, `.` and `/`, and may not start with a top-level API route
 # (`/api`, `/uploads`, `/mcp`, `/health`, `/ready`, `/.well-known`). Build the site app with
 # VITE_SV_SITE_BASE set to mount_path plus `/` (for `/portal`: `/portal/`); both must match.
+# A site served here is opened at mount_path + `/?site=<slug>` (default `/site/?site=<slug>`).
+# The slug is that query parameter, not a path segment: `/site/<slug>/...` does not select a site.
+# The site app keeps `?site=` on its links and on the operator sign-in redirect.
 # ---------------------------------------------------------------------------------------------
 [site]
 # same_origin_trial = false
