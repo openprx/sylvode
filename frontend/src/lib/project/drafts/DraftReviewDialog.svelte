@@ -13,7 +13,10 @@
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import { draftsApi } from './api';
+	import DraftChanges from './DraftChanges.svelte';
 	import {
+		baseBlocksApproval,
+		baseNotice,
 		canApprove,
 		changeSummary,
 		formatBytes,
@@ -86,12 +89,21 @@
 		if (!draft || busy || comment.trim() === '') return;
 		busy = true;
 		problem = '';
-		const result = await draftsApi.reject(draft.id, comment.trim());
+		const result = await draftsApi.reject(draft.id, draft.review_digest, comment.trim());
 		busy = false;
 		if (result.code === 0) {
 			toast.success($t('drafts.review.rejected'));
 			onclose();
-		} else problem = describeResult(result, $t('drafts.review.rejectFailed'));
+			return;
+		}
+		if (result.error_code === 'draft_stale' || staleDigest(result.details) !== null) {
+			// The typed reason stays; the reviewer reads the new state and rejects again.
+			stale = true;
+			rejecting = false;
+			await load();
+			return;
+		}
+		problem = describeResult(result, $t('drafts.review.rejectFailed'));
 	}
 
 	/** A translation, or the value as written when the vocabulary has no word for it. */
@@ -126,6 +138,15 @@
 
 	const pending = $derived(draft?.status === 'pending');
 	const upload = $derived(draft?.kind === 'package_upload' ? uploadFacts(draft.spec) : null);
+	const baseBlocked = $derived(baseBlocksApproval(draft?.changes ?? null));
+	const blockedReason = $derived(
+		draft?.changes && baseBlocked
+			? (() => {
+					const notice = baseNotice(draft.changes.base);
+					return $t(`drafts.changes.base_${notice.key}`, { values: notice.values });
+				})()
+			: ''
+	);
 	const glance = $derived(draft ? changeSummary(draft) : null);
 	const specText = $derived(draft ? JSON.stringify(draft.spec, null, 2) : '');
 </script>
@@ -212,6 +233,10 @@
 					{/if}
 					<p class="sub">{$t('drafts.review.uploadNote')}</p>
 				</section>
+			{/if}
+
+			{#if draft.changes}
+				<DraftChanges changes={draft.changes} />
 			{/if}
 
 			{#if glance}
@@ -335,8 +360,8 @@
 				{/if}
 			</section>
 
-			<section aria-labelledby="draft-spec">
-				<h2 id="draft-spec">{$t('drafts.review.spec')}</h2>
+			<details class="disclosure" data-testid="draft-spec-details">
+				<summary id="draft-spec">{$t('drafts.review.spec')}</summary>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<pre
 					class="spec"
@@ -344,7 +369,7 @@
 					tabindex="0"
 					aria-labelledby="draft-spec"
 					data-testid="draft-spec">{specText}</pre>
-			</section>
+			</details>
 
 			{#if draft.review?.comment}
 				<p class="note">{$t('drafts.review.comment')}: {draft.review.comment}</p>
@@ -391,8 +416,8 @@
 					variant="primary"
 					loading={busy}
 					loadingLabel={$t('drafts.review.working')}
-					disabled={!canApprove(draft, true)}
-					disabledReason={$t('drafts.review.cannotApprove')}
+					disabled={!canApprove(draft, true) || baseBlocked}
+					disabledReason={baseBlocked ? blockedReason : $t('drafts.review.cannotApprove')}
 					onclick={() => void approve()}>{$t('drafts.review.approve')}</Button
 				>
 			{/if}
@@ -468,8 +493,17 @@
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);
 		outline-offset: 2px;
 	}
+	.disclosure summary {
+		cursor: pointer;
+		font-size: var(--rf-size-secondary);
+		font-weight: var(--rf-weight-semibold);
+	}
+	.disclosure summary:focus-visible {
+		outline: var(--rf-border-width-focus) solid var(--rf-focus);
+		outline-offset: 2px;
+	}
 	.spec {
-		margin: 0;
+		margin: var(--rf-space-3) 0 0;
 		padding: var(--rf-space-4);
 		max-height: 240px;
 		overflow: auto;

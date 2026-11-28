@@ -55,7 +55,61 @@ export interface CapabilityDiffItem {
 	paths?: string[];
 }
 
+/** What the diff was taken against: the state the draft was written on, the live state, or nothing. */
+export type ChangesBaseState = 'unchanged' | 'moved' | 'missing' | 'none';
+
+export interface ChangesBase {
+	state: ChangesBaseState;
+	compared_with: 'base' | 'live' | 'nothing';
+	/** Form schema version the draft was written on. */
+	version?: number;
+	/** Form schema version now. */
+	current_version?: number;
+	/** What the live side is called, e.g. the package version compared with. */
+	label?: string;
+	digest: string | null;
+}
+
+/** A label of one path segment: the name is a string or a map of language to text. */
+export interface ChangeWhere {
+	kind: 'field' | 'node' | 'prop' | 'page' | 'package' | string;
+	name: string | Record<string, string>;
+}
+
+export type ChangeOp = 'added' | 'removed' | 'changed';
+
+export interface ChangeEntry {
+	/** JSON Pointer into the new document (the old one for removed values). */
+	path: string;
+	op: ChangeOp;
+	where: ChangeWhere[];
+	old?: unknown;
+	new?: unknown;
+	/** The value is secret: the server sent none. */
+	redacted?: boolean;
+	/** The value is a long string cut by the server. */
+	clipped?: boolean;
+}
+
+/** Layout drafts only: where the layout would go. */
+export interface ChangesContext {
+	slot_id: string;
+	enabled_in_slot: number;
+	capacity: number | null;
+}
+
+export interface DraftChanges {
+	base: ChangesBase;
+	context?: ChangesContext;
+	summary: { added: number; removed: number; changed: number };
+	entries: ChangeEntry[];
+	/** More entries exist than are listed; the summary counts stay complete. */
+	truncated: boolean;
+}
+
 export interface Draft extends DraftSummary {
+	/** Null for a kind with no diff (package install). */
+	changes: DraftChanges | null;
 	spec: unknown;
 	note: string | null;
 	validation: DraftValidation;

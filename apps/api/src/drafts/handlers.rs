@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    apply,
+    apply, base, diff,
     prepare::{
         self, FormTarget, KIND_FORM_SCHEMA, KIND_LAYOUT, KIND_PACKAGE_UPLOAD, KIND_SITE_PAGE, LayoutTarget,
         MAX_SPEC_BYTES, PackageUploadTarget, Prepared, public_exposure, review_digest,
@@ -135,6 +135,8 @@ pub struct Draft {
     review_digest: String,
     review: Option<Review>,
     result: Option<Value>,
+    /// What the draft changes against its before; `null` for a kind with no review yet.
+    changes: Option<Value>,
 }
 
 fn summary(row: &DraftRow) -> DraftSummary {
@@ -155,9 +157,24 @@ fn summary(row: &DraftRow) -> DraftSummary {
     }
 }
 
-async fn body(db: &impl ConnectionTrait, row: &DraftRow) -> Result<Draft, ApiError> {
+/// What a reader of the draft sees now: the public-exposure list, the before and the digest over
+/// them and the stored report. One read of each, so the diff and the digest describe one state.
+async fn current(db: &impl ConnectionTrait, row: &DraftRow) -> Result<(Vec<Value>, base::Before, String), ApiError> {
     let public = public_exposure(db, row.workspace_id, row.project_id, &row.kind, &row.target, &row.spec).await?;
-    let digest = review_digest(&row.spec, &row.validation, &row.capability_diff, &public)?;
+    let before = base::load_before(db, row.workspace_id, row.project_id, &row.kind, &row.target, &row.spec).await?;
+    let digest = review_digest(
+        &row.spec,
+        &row.validation,
+        &row.capability_diff,
+        &public,
+        &before.binding()?,
+    )?;
+    Ok((public, before, digest))
+}
+
+async fn body(db: &impl ConnectionTrait, row: &DraftRow) -> Result<Draft, ApiError> {
+    let (public, before, digest) = current(db, row).await?;
+    let changes = diff::changes(&row.kind, &before, &row.spec)?;
     Ok(Draft {
         summary: summary(row),
         spec: row.spec.clone(),
@@ -172,6 +189,7 @@ async fn body(db: &impl ConnectionTrait, row: &DraftRow) -> Result<Draft, ApiErr
             comment: row.review_comment.clone(),
         }),
         result: row.result.clone(),
+        changes,
     })
 }
 
@@ -407,6 +425,16 @@ async fn store_draft(
         &candidate.prepared.spec,
     )
     .await?;
+    candidate.prepared.base = base::load_before(
+        &state.db,
+        project.workspace_id,
+        Some(project.id),
+        kind,
+        &candidate.target,
+        &candidate.prepared.spec,
+    )
+    .await?
+    .binding()?;
     let digest = candidate.prepared.digest()?;
     let source = plugin_source(&state.db).await?;
     let source_installation = crate::extensions::current().map(|call| call.installation_id);
@@ -577,10 +605,20 @@ pub(crate) async fn create_package_upload_draft(
         return Err(rate_limited("too many drafts in the last minute"));
     }
     let info = upload.info();
-    let prepared = prepare::package_upload(&info);
-    let digest = prepared.digest()?;
+    let mut prepared = prepare::package_upload(&info);
     let target = PackageUploadTarget::from_info(&info);
     let target_json = serde_json::to_value(&target).map_err(|_| ApiError::internal())?;
+    prepared.base = base::load_before(
+        &state.db,
+        workspace_id,
+        None,
+        KIND_PACKAGE_UPLOAD,
+        &target_json,
+        &prepared.spec,
+    )
+    .await?
+    .binding()?;
+    let digest = prepared.digest()?;
 
     let tx = state.db.begin().await?;
     store::lock_author(&tx, bot_id).await?;
@@ -823,6 +861,8 @@ pub async fn approve_draft(
 #[serde(deny_unknown_fields)]
 pub struct RejectRequest {
     comment: String,
+    /// The digest of the state the reviewer saw.
+    review_digest: String,
 }
 
 /// `POST /api/v1/drafts/{id}/reject`
@@ -843,6 +883,15 @@ pub async fn reject_draft(
     let row = store::load(&tx, id, true).await?.ok_or_else(draft_not_found)?;
     let (reviewer_id, _) = reviewer(&state, &claims, &row).await?;
     ensure_pending(&row)?;
+    // The digest is the one a read of the draft shows now; a reject never re-judges the draft.
+    let (_, _, digest) = current(&tx, &row).await?;
+    if digest != req.review_digest {
+        return Err(ApiError::conflict_coded(
+            "draft_stale",
+            "the draft changed since it was reviewed; review the new state",
+            Some(json!({ "review_digest": digest })),
+        ));
+    }
     store::close(&tx, id, "rejected", reviewer_id, Some(&req.comment), None).await?;
     let closed = store::load(&tx, id, false).await?.ok_or_else(ApiError::internal)?;
     tx.commit().await?;

@@ -12,6 +12,15 @@ name.
 
 ### Added
 
+- **Drafts review shows a real diff (API).** `GET /api/v1/drafts/{id}` (and every response that
+  returns a draft) carries `changes`: per form field, layout node, site page property or package
+  field, what was added, removed or changed with old and new values, against the version the draft
+  was written on (the live state when that is gone), computed in the same read as `review_digest`.
+  Values under secret-looking keys are hidden, long values clipped, and the list capped at 300
+  entries with complete counts. The review digest now also binds the before (a layout slot that
+  filled meanwhile, a newer package version), so approving a stale review answers `409
+  draft_stale`; rejecting a draft now takes `review_digest` too and answers the same `409`.
+  Approving a layout draft whose key is taken in its scope answers `409 layout_key_taken`.
 - **Public plugin index, API side (M15-3).** `[packages]` gains `index_sources` (default: the
   official `openprx/sylvode-plugins` index), `index_refresh_secs` and `index_download_hosts`. A
   background task in the `api` fetches each source through the outbound address policy (https only,

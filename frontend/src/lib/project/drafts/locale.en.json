@@ -59,7 +59,7 @@
 			"public": "What visitors would see",
 			"noPublic": "Nothing on a published site shows it.",
 			"publicWarning": "This would be shown to visitors of a published site",
-			"spec": "Spec",
+			"spec": "Full spec (JSON)",
 			"comment": "Review comment",
 			"package": "Package",
 			"packageKey": "Package",
@@ -88,7 +88,7 @@
 				"one": "Shown on {count} published page",
 				"other": "Shown on {count} published pages"
 			},
-			"glanceNote": "These counts describe what is proposed. The full spec is below.",
+			"glanceNote": "These counts describe what is proposed. The changes are listed above; the full spec is under Full spec (JSON).",
 			"glance_publicNone": "Not shown on any published site",
 			"glance_errors": {
 				"one": "{count} error",
@@ -115,6 +115,46 @@
 		"uploads": {
 			"title": "Package uploads",
 			"lead": "Signed packages that agents submit. Approving one stores it as a package; installing it is a separate review."
+		},
+		"changes": {
+			"title": "What changes",
+			"summary": "{added} added, {removed} removed, {changed} changed",
+			"none": "Nothing differs from what it is compared with.",
+			"what": "Where",
+			"op": "Change",
+			"before": "Before",
+			"after": "After",
+			"document": "Whole document",
+			"whole": "Whole item",
+			"op_added": "Added",
+			"op_removed": "Removed",
+			"op_changed": "Changed",
+			"hidden": "hidden",
+			"cut": "cut",
+			"cutNote": "Long values are cut here. The full text is in the full spec.",
+			"truncated": "More changes exist than are listed. The counts above are complete; read the full spec for the rest.",
+			"cannotApprove": "It cannot be approved",
+			"base_moved": "The form changed since this draft was written (version {version} to {current}). The changes below are against version {version}. Ask the author for a new draft.",
+			"base_movedTarget": "The target changed since this draft was written. The changes below are against what the draft was written on. Ask the author for a new draft.",
+			"base_missingLive": "What this draft was written on is gone. The changes below are against what exists now. Ask the author for a new draft.",
+			"base_missingNothing": "What this draft was written on is gone, so there is nothing to compare with. Ask the author for a new draft.",
+			"base_comparedVersion": "Compared with version {version}, the one this draft was written on.",
+			"base_comparedLabel": "Compared with {label}.",
+			"base_comparedLive": "Compared with what is live now.",
+			"base_nothing": "Nothing to compare with, so everything below is new.",
+			"slotCapacity": {
+				"one": "Slot {slot}: {count} layout already enabled, room for {capacity}.",
+				"other": "Slot {slot}: {count} layouts already enabled, room for {capacity}."
+			},
+			"slotUnlimited": {
+				"one": "Slot {slot}: {count} layout already enabled, no limit.",
+				"other": "Slot {slot}: {count} layouts already enabled, no limit."
+			},
+			"where_field": "Field",
+			"where_node": "Node",
+			"where_prop": "Property",
+			"where_page": "Page",
+			"where_package": "Package"
 		}
 	}
 }

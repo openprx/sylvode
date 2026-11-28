@@ -6,6 +6,8 @@
 //! applications can create and read drafts and can never approve or reject them.
 
 mod apply;
+mod base;
+mod diff;
 pub mod handlers;
 mod prepare;
 mod store;

@@ -349,6 +349,87 @@ pub async fn check_base(tx: &DatabaseTransaction, target: &PageTarget) -> Result
     Ok(Base::Unchanged)
 }
 
+/// What a `site_page` draft is compared with: the live page values (and layout spec) it would
+/// change, in the shape of the draft's spec.
+pub struct LiveBefore {
+    /// How the live page compares with the base the draft recorded; `None` for a create and a
+    /// title change, which record none.
+    pub base: Option<Base>,
+    /// The live values; `None` when there is nothing to compare with.
+    pub value: Option<Value>,
+}
+
+/// Reads (without locking) the live values a `site_page` draft would change: the site title for a
+/// title change, the page values for a delete, and for an update the page values and layout spec
+/// the spec names. Never fails on a site or page that is gone: that is `Base::Missing`.
+pub async fn live_before(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    target: &PageTarget,
+    spec: &Value,
+) -> Result<LiveBefore, ApiError> {
+    let gone = LiveBefore {
+        base: target.page_id.map(|_| Base::Missing),
+        value: None,
+    };
+    let Some(site) = store::load_site(db, target.site_id)
+        .await?
+        .filter(|site| site.workspace_id == workspace_id && site.project_id == project_id)
+    else {
+        return Ok(gone);
+    };
+    let Some(page_id) = target.page_id else {
+        let value = (target.op == PageOp::Update).then(|| json!({ "title": site.title }));
+        return Ok(LiveBefore { base: None, value });
+    };
+    let Some(page) = store::load_page(db, page_id)
+        .await?
+        .filter(|page| page.site_id == site.id)
+    else {
+        return Ok(gone);
+    };
+    let layout = store::load_layout(db, page.layout_id).await?;
+    let layout_moved = match (target.base_layout_version, layout.as_ref()) {
+        (Some(version), Some(layout)) => (layout.version != version).then_some(Base::Changed),
+        (Some(_), None) => Some(Base::Missing),
+        (None, _) => None,
+    };
+    let base = if target.base_page.as_ref() == Some(&BasePage::of(&page)) {
+        layout_moved.unwrap_or(Base::Unchanged)
+    } else {
+        Base::Changed
+    };
+    let mut values = json!({
+        "route": page.route,
+        "audience": page.audience,
+        "nav": page.nav,
+        "position": page.position,
+        "layout_id": page.layout_id,
+    });
+    if target.op == PageOp::Update
+        && let Some(object) = values.as_object_mut()
+    {
+        // Only what the draft's spec speaks of (and the nav, which an update replaces).
+        object.retain(|key, _| key == "nav" || spec.get(key).is_some());
+        if spec.get("layout_spec").is_some() {
+            let named = spec.get("layout_id").and_then(Value::as_str).map(str::parse::<Uuid>);
+            let shown = layout.filter(|layout| match named {
+                Some(Ok(id)) => id == layout.id,
+                Some(Err(_)) => false,
+                None => layout.scope_kind == "site" && layout.scope_id == site.id,
+            });
+            if let Some(layout) = shown {
+                object.insert("layout_spec".to_owned(), layout.spec);
+            }
+        }
+    }
+    Ok(LiveBefore {
+        base: Some(base),
+        value: Some(values),
+    })
+}
+
 /// Judges a `site_page` draft against the current state of its site. A missing site or page is
 /// `not_found` (the review turns it into `draft_stale`); everything else is in the report.
 pub async fn judge(

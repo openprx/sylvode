@@ -154,6 +154,30 @@ pub(super) async fn insert_layout(
     .ok_or_else(ApiError::internal)
 }
 
+/// Whether an active layout of the scope already holds `key` (the index `layouts_key`, for layouts
+/// that belong to no package generation).
+pub(super) async fn key_taken(
+    db: &impl ConnectionTrait,
+    scope_kind: &str,
+    scope_id: Uuid,
+    key: &str,
+) -> Result<bool, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Count {
+        total: i64,
+    }
+    Ok(Count::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT COUNT(*)::bigint AS total FROM layouts \
+         WHERE scope_kind = $1 AND scope_id = $2 AND layout_key = $3 AND status = 'active' \
+           AND COALESCE(generation, 0) = 0",
+        vec![scope_kind.to_owned().into(), scope_id.into(), key.to_owned().into()],
+    ))
+    .one(db)
+    .await?
+    .is_some_and(|row| row.total > 0))
+}
+
 /// Replaces the spec of a layout whose version is still `expected_version`; `None` when the
 /// version moved on.
 pub(super) async fn update_layout(
@@ -195,7 +219,7 @@ fn key_violation(err: sea_orm::DbErr) -> ApiError {
     if err.to_string().contains("layouts_key") {
         ApiError::conflict_coded(
             "layout_key_taken",
-            "a layout with this key already exists in the scope (an archived one still holds its key)",
+            "a layout with this key already exists in the scope",
             None,
         )
     } else {
