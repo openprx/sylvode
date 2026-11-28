@@ -34,10 +34,10 @@ use crate::{
         },
         validation::{caller, validate_create, write_context, writer_for_source},
     },
-    plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks, run_formula_hooks},
+    plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks_with_conn, run_formula_hooks_with_conn},
     routes::form::{
         FormResponse, RecordResponse, apply_autonumber_values, calculate_values, ensure_json_object,
-        ensure_record_objects_claimable, find_form_with_conn, find_idempotent_record, find_record,
+        ensure_record_objects_claimable_with_conn, find_form_with_conn, find_idempotent_record, find_record,
         insert_form_event_with_idempotency, insert_schema_version, recalculate_parent_records_for_child, render_title,
     },
 };
@@ -253,7 +253,8 @@ pub async fn create_record_as(
     if !secret_errors.is_empty() {
         return Err(secret_errors.into_api_error());
     }
-    let values_with_formula = run_formula_hooks(
+    let values_with_formula = run_formula_hooks_with_conn(
+        tx,
         state,
         form.workspace_id,
         form.project_id,
@@ -277,7 +278,7 @@ pub async fn create_record_as(
     let normalized = validate_create(&form.schema, &ctx, with_autonumber, &defaulted).await?;
     let signature_materialization = materialize_signature_values_with_audit(&form.schema, normalized).await?;
     let normalized = signature_materialization.values;
-    ensure_record_objects_claimable(state, form.workspace_id, &normalized, None).await?;
+    ensure_record_objects_claimable_with_conn(tx, form.workspace_id, &normalized, None).await?;
     let signature_audit_entries = annotate_signature_audit_entries(
         signature_materialization.audit_entries,
         actor.audit_kind,
@@ -288,7 +289,8 @@ pub async fn create_record_as(
         form.schema_version,
     );
     let source = append_signature_audit_source(source, signature_audit_entries)?;
-    run_field_validator_hooks(
+    run_field_validator_hooks_with_conn(
+        tx,
         state,
         form.workspace_id,
         form.project_id,
