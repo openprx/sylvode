@@ -967,8 +967,12 @@ mod tests {
 /// route and the real automatic hook path, against a migrated scratch database.
 #[cfg(test)]
 mod invocation_record_database_tests {
-    use super::{InvokePluginRequest, invoke_plugin};
+    use super::{
+        InvokePluginRequest, get_plugin_runtime_row, insert_failed_invocation, insert_plugin_invoked_event,
+        invoke_plugin,
+    };
     use crate::plugins::hooks::run_event_handler_hooks;
+    use crate::plugins::runtime::{PluginFailureKind, PluginRuntimeError};
     use crate::routes::context::tenant_fixture::{Tenant, exec, seed_tenant};
     use crate::scratch_or_skip;
     use axum::extract::{Extension, Json, Path, State};
@@ -1095,6 +1099,8 @@ mod invocation_record_database_tests {
         duration_ms: i64,
         fuel_consumed: Option<i64>,
         event_status: Option<String>,
+        event_duration_ms: Option<i64>,
+        event_fuel_consumed: Option<i64>,
     }
 
     /// The single invocation row of `plugin_id`, with the status its `plugin.invoked` event carries.
@@ -1103,7 +1109,11 @@ mod invocation_record_database_tests {
             DbBackend::Postgres,
             "SELECT i.status, i.error_message, i.duration_ms, i.fuel_consumed, \
                     (SELECT e.payload->>'status' FROM business_events e \
-                      WHERE e.event_type = 'plugin.invoked' AND e.aggregate_id = $1::text) AS event_status \
+                      WHERE e.event_type = 'plugin.invoked' AND e.aggregate_id = $1::text) AS event_status, \
+                    (SELECT (e.payload->>'duration_ms')::bigint FROM business_events e \
+                      WHERE e.event_type = 'plugin.invoked' AND e.aggregate_id = $1::text) AS event_duration_ms, \
+                    (SELECT (e.payload->>'fuel_consumed')::bigint FROM business_events e \
+                      WHERE e.event_type = 'plugin.invoked' AND e.aggregate_id = $1::text) AS event_fuel_consumed \
                FROM plugin_invocations i WHERE i.plugin_id = $1",
             vec![plugin_id.into()],
         ))
@@ -1277,8 +1287,19 @@ mod invocation_record_database_tests {
     /// so a deadline test must expire well before that to reach the deadline rather than fuel.
     const DEADLINE_FIRST_MS: i64 = 20;
 
-    /// A deadline expiry is stored as `timeout`, not `failed`, with the elapsed wall time and the
-    /// fuel the guest had burnt when it was interrupted; the message keeps its exact text.
+    /// Fuel is unknown if the deadline expires while queued or compiling. If a store existed,
+    /// its fuel figure can also be zero when the deadline prevented any guest work.
+    fn assert_timeout_cost(row: &Recorded) {
+        assert!(
+            row.fuel_consumed.is_none_or(|fuel| (0..=50_000_000).contains(&fuel)),
+            "timeout cost must respect the runtime fuel cap: {row:?}"
+        );
+        assert_eq!(row.event_duration_ms, Some(row.duration_ms), "{row:?}");
+        assert_eq!(row.event_fuel_consumed, row.fuel_consumed, "{row:?}");
+    }
+
+    /// A deadline expiry is stored as `timeout`, with the elapsed wall time and the runtime's
+    /// optional fuel figure. Compilation and blocking-thread scheduling count toward the deadline.
     #[tokio::test]
     async fn a_deadline_expiry_is_recorded_as_timeout_with_its_real_cost() {
         let scratch = scratch_or_skip!("plugin_timeout_record");
@@ -1300,7 +1321,7 @@ mod invocation_record_database_tests {
         assert_eq!(row.status, "timeout", "{row:?}");
         assert_eq!(row.error_message.as_deref(), Some("plugin_timeout"));
         assert!(row.duration_ms >= DEADLINE_FIRST_MS, "{row:?}");
-        assert!(row.fuel_consumed.is_some_and(|fuel| fuel > 0), "{row:?}");
+        assert_timeout_cost(&row);
         assert_eq!(row.event_status.as_deref(), Some("timeout"), "{row:?}");
         assert_eq!(body.pointer("/data/status"), Some(&json!("timeout")), "{body}");
         assert_eq!(
@@ -1313,6 +1334,53 @@ mod invocation_record_database_tests {
             Some(&json!(row.fuel_consumed)),
             "{body}"
         );
+        scratch.drop_self().await;
+    }
+
+    /// Pin cost preservation independently of whether CI schedules a guest before its deadline.
+    #[tokio::test]
+    async fn timeout_persistence_preserves_unknown_zero_and_consumed_fuel() {
+        let scratch = scratch_or_skip!("plugin_timeout_cost");
+        let state = state_for(scratch.db.clone());
+        let tenant = seed_tenant(&scratch.db, "pcost").await;
+        for (key, fuel) in [("unknown", None), ("zero", Some(0)), ("consumed", Some(12_345))] {
+            let plugin_id = install(&scratch.db, &tenant, key, spin_forever_wasm(), 20, 1_000_000).await;
+            let plugin = get_plugin_runtime_row(&state, plugin_id).await.expect("stored plugin");
+            let error = PluginRuntimeError {
+                kind: PluginFailureKind::Timeout,
+                message: "wasm execution timeout after 20ms".to_string(),
+                duration_ms: 27,
+                fuel_consumed: fuel,
+            };
+
+            let tx = scratch.db.begin().await.expect("start invocation transaction");
+            let invocation = insert_failed_invocation(&tx, &plugin, "event_handler", json!({}), error)
+                .await
+                .expect("persist timeout");
+            insert_plugin_invoked_event(
+                &tx,
+                &plugin,
+                &invocation,
+                Some(tenant.member_id),
+                json!({"type": "user", "actor_id": tenant.member_id}),
+            )
+            .await
+            .expect("persist invocation event");
+            tx.commit().await.expect("commit timeout");
+            let row = recorded(&scratch.db, plugin_id).await;
+
+            assert_eq!(row.status, "timeout", "{row:?}");
+            assert_eq!(row.error_message.as_deref(), Some("plugin_timeout"), "{row:?}");
+            assert_eq!(row.duration_ms, 27, "{row:?}");
+            assert_eq!(
+                row.fuel_consumed,
+                fuel.map(i64::try_from).transpose().expect("fuel fits"),
+                "{row:?}"
+            );
+            assert_eq!(row.event_status.as_deref(), Some("timeout"), "{row:?}");
+            assert_eq!(row.event_duration_ms, Some(row.duration_ms), "{row:?}");
+            assert_eq!(row.event_fuel_consumed, row.fuel_consumed, "{row:?}");
+        }
         scratch.drop_self().await;
     }
 
@@ -1398,7 +1466,7 @@ mod invocation_record_database_tests {
         assert_eq!(row.status, "timeout", "{row:?}");
         assert_eq!(row.error_message.as_deref(), Some("plugin_timeout"));
         assert!(row.duration_ms >= DEADLINE_FIRST_MS, "{row:?}");
-        assert!(row.fuel_consumed.is_some_and(|fuel| fuel > 0), "{row:?}");
+        assert_timeout_cost(&row);
         assert_eq!(row.event_status.as_deref(), Some("timeout"), "{row:?}");
         scratch.drop_self().await;
     }

@@ -10,11 +10,12 @@
 )]
 
 use super::item_api_tests::{Api, exec};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// The smallest valid WebAssembly module (magic and version).
-const EMPTY_WASM_BASE64: &str = "AGFzbQEAAAA=";
+/// The checked-in module exports the current plugin ABI, including the exact signatures.
+const PLUGIN_WASM: &[u8] = include_bytes!("../tests/fixtures/plugin-abi-v1.wasm");
 
 fn manifest(key: &str, version: &str) -> Value {
     json!({
@@ -35,7 +36,7 @@ impl Api {
             .post(
                 &format!("/api/v1/projects/{}/plugins", self.project),
                 self.alice,
-                json!({"manifest": manifest(key, version), "wasm_base64": EMPTY_WASM_BASE64, "status": status}),
+                json!({"manifest": manifest(key, version), "wasm_base64": STANDARD.encode(PLUGIN_WASM), "status": status}),
             )
             .await;
         assert_eq!(answer.code(), Some(0), "install {key} {version}: {}", answer.body);
@@ -54,6 +55,14 @@ impl Api {
         )
         .await
     }
+}
+
+#[tokio::test]
+async fn the_install_fixture_passes_current_manifest_and_wasm_admission() {
+    api::plugins::manifest::parse_manifest(&manifest("calc", "1.0.0")).expect("current plugin manifest");
+    api::plugins::runtime::validate_wasm_module_blocking(PLUGIN_WASM.into())
+        .await
+        .expect("current plugin ABI");
 }
 
 #[tokio::test]
