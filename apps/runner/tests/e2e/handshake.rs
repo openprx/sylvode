@@ -150,7 +150,7 @@ async fn a_matching_protocol_is_reported_at_start_and_again_after_the_interval()
 
     // The token is never in the log, not even at trace level.
     let log = server.stdout().join("\n");
-    assert!(!log.contains(TOKEN) && !log.contains("opr_"), "{log}");
+    assert!(!log.contains(TOKEN) && !log.contains("svb_"), "{log}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -222,7 +222,7 @@ async fn a_refused_token_is_logged_without_the_token_and_once() {
         "{lines:?}"
     );
     assert!(
-        lines.iter().all(|l| !l.contains(TOKEN) && !l.contains("opr_")),
+        lines.iter().all(|l| !l.contains(TOKEN) && !l.contains("svb_")),
         "{lines:?}"
     );
     assert_eq!(health(&server.url("/health")).await["protocol"]["state"], "unreachable");

@@ -43,8 +43,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 /// The Flow scope bound to [`WORKSPACE`].
 const SCOPE: &str = "66666666-6666-4666-8666-666666666667";
-const BOT_TOKEN: &str = "opr_flow_policy_bypass_e2e_token";
-const CALLER_TOKEN: &str = "opr_flow_policy_bypass_e2e_caller_token";
+const BOT_TOKEN: &str = "svb_flow_policy_bypass_e2e_token";
+const CALLER_TOKEN: &str = "svb_flow_policy_bypass_e2e_caller_token";
 
 /// A Flow object owned by [`OWNING_PROJECT`].
 const OWNED_OBJECT: &str = "22222222-2222-4222-8222-222222222222";

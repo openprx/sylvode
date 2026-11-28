@@ -13,20 +13,6 @@
       "explanation": "Schema and version identifiers carried in API payloads, receipts, cursors and gate files (openpr.form.schema.v1, openpr.event.v1, openpr.plugin.v1, ...). ADR-0020 D3 keeps REST /api/v1 and its schema identifiers unchanged with no removal planned."
     },
     {
-      "id": "sylvode-schema-file-ids",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "**"
-      ],
-      "pattern": "https://openpr\\.(?:dev|local)/schemas/[A-Za-z0-9._-]+|openpr-(?:universal-forms-[a-z-]+|project-release-readiness)\\.schema\\.json",
-      "explanation": "JSON Schema $id URLs and the schema file names they resolve to; D3 keeps schema identifiers. Also covers the tracked file names that carry the identifier.",
-      "applies_to": [
-        "content",
-        "path"
-      ]
-    },
-    {
       "id": "sylvode-plugin-abi",
       "reason": "stable_identifier",
       "repo": "sylvode",
@@ -101,30 +87,6 @@
       "explanation": "Database, role and backup names: ADR-0020 D3 keeps database names, roles, tables, columns and the migration history. Backup files keep the openpr_backup_ prefix so existing backups stay in rotation and listing, and development databases created by scripts/dev-up.sh keep their openpr_dev_password."
     },
     {
-      "id": "sylvode-compose-network",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "docker-compose.yml",
-        "CHANGELOG.md"
-      ],
-      "pattern": "openpr-network",
-      "explanation": "The compose network name, kept with the compose service labels by ADR-0020 D3."
-    },
-    {
-      "id": "sylvode-postgres-notify-channels",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "apps/api/src/flow/collab/authz.rs",
-        "apps/api/src/flow/collab/fanout.rs",
-        "apps/api/src/flow/collab/write.rs",
-        "apps/api/src/flow/scope.rs"
-      ],
-      "pattern": "['\"]openpr_flow_(?:fanout|authz|scope_authz)['\"]",
-      "explanation": "PostgreSQL LISTEN/NOTIFY channel names shared by every API process of a deployment; a rename would split a rolling upgrade, so they are database-level identifiers kept under D3."
-    },
-    {
       "id": "sylvode-stored-identities",
       "reason": "stable_identifier",
       "repo": "sylvode",
@@ -157,16 +119,6 @@
       ],
       "pattern": "github\\.com/openprx/openpr-webhook[\\w./#-]*",
       "explanation": "The Sylvode Webhook repository keeps its URL github.com/openprx/openpr-webhook (ADR-0020 D4 renames only the main repository)."
-    },
-    {
-      "id": "sylvode-browser-storage-key",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "frontend/src/lib/forms/state/import.ts"
-      ],
-      "pattern": "openpr:forms:import-mapping:",
-      "explanation": "The browser localStorage key under which users' saved import column mappings live; renaming it silently discards every saved mapping."
     },
     {
       "id": "sylvode-migration-history",
@@ -551,16 +503,6 @@
       "explanation": "The webhook repository keeps its URL (ADR-0020 D4)."
     },
     {
-      "id": "sylvode-test-database-url",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "**"
-      ],
-      "pattern": "OPENPR_TEST_DATABASE_URL",
-      "explanation": "The database URL every database test reads; CI and developer environments set it."
-    },
-    {
       "id": "sylvode-legacy-compose-variables",
       "reason": "legacy_alias_documented",
       "repo": "sylvode",
@@ -569,55 +511,6 @@
       ],
       "pattern": "OPENPR_(?:BIND_HOST|API_PORT|FRONTEND_PORT|MCP_PORT|RUNTIME_BASE|FRONTEND_DOCKERFILE)\\b|`OPENPR_\\*`",
       "explanation": "Legacy compose variables that scripts/start.sh no longer reads; only history names them."
-    },
-    {
-      "id": "sylvode-script-environment-inputs",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "scripts/**",
-        "tests/**",
-        "frontend/scripts/**",
-        "frontend/tests/**",
-        "apps/*/tests/**",
-        "apps/api/src/**",
-        "apps/worker/src/**",
-        "apps/mcp-server/src/**",
-        "apps/api/build.rs",
-        "crates/**",
-        "spikes/**",
-        "Dockerfile",
-        "Dockerfile.prebuilt",
-        ".github/workflows/**",
-        "playwright.config.ts",
-        "skills/**",
-        "testing/**",
-        "migrations/*.sql"
-      ],
-      "pattern": "OPENPR_[A-Z0-9_]*|\\(SYLVODE\\|OPENPR\\)_",
-      "explanation": "Environment inputs of the gate scripts, smokes, test suites and build (for example OPENPR_V10_CAPACITY_RESULT, OPENPR_FRONTEND_URL, OPENPR_BUILD_GIT_COMMIT): CI jobs, release builds and frozen gate runs set them by these names, so renaming one needs an alias."
-    },
-    {
-      "id": "sylvode-backup-drill-environment",
-      "reason": "stable_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "docs/operations.md"
-      ],
-      "pattern": "OPENPR_BACKUP_(?:SOURCE_DATABASE_URL|RESTORE_ADMIN_URL|RESTORE_DATABASE_NAME)\\b",
-      "explanation": "The three environment variables that scripts/verify-flow-backup-restore.sh reads; the operations guide names them so an operator can run the backup and restore drill."
-    },
-    {
-      "id": "sylvode-rust-client-types",
-      "reason": "internal_identifier",
-      "repo": "sylvode",
-      "paths": [
-        "apps/**/*.rs",
-        "crates/**/*.rs",
-        "scripts/audit-universal-forms-production-readiness.sh"
-      ],
-      "pattern": "\\bOpenPr[A-Za-z0-9_]*",
-      "explanation": "Rust type names of the internal API client and configuration (OpenPrClient, OpenPrConfig); not visible to users, renamed only with a refactor that touches every caller. One script names OpenPrConfig::load when it checks the Rust source."
     },
     {
       "id": "webhook-legacy-environment",

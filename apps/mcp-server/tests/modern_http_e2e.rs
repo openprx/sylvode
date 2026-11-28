@@ -16,8 +16,8 @@ use tokio::process::{Child, Command};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const TOKEN: &str = "opr_modern_http_bot_token";
-const OTHER_TOKEN: &str = "opr_modern_http_other_token";
+const TOKEN: &str = "svb_modern_http_bot_token";
+const OTHER_TOKEN: &str = "svb_modern_http_other_token";
 const META: &str = "io.modelcontextprotocol/protocolVersion";
 
 async fn spawn_api() -> Result<String, Box<dyn Error>> {

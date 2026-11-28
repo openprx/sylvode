@@ -514,16 +514,16 @@ async fn a_task_is_typed_into_a_session_the_runner_created_and_the_next_waits_it
             && !argv.contains("--allowedTools"),
         "{argv}"
     );
-    assert!(!argv.contains("opr_"), "{argv}");
+    assert!(!argv.contains("svb_"), "{argv}");
     let env = std::fs::read_to_string(fx.tmux.state().join("standin.env.values")).unwrap_or_default();
-    assert!(!env.contains("opr_") && !env.contains(TOKEN), "{env}");
+    assert!(!env.contains("svb_") && !env.contains(TOKEN), "{env}");
     // `ps` for the pane's process: no token on any command line of the session.
     let ps = Command::new("/bin/ps").args(["-axo", "args="]).output().expect("ps");
     let ps = String::from_utf8_lossy(&ps.stdout);
     assert!(
         ps.lines()
             .filter(|l| l.contains("svtest-") || l.contains("standin") || l.contains("--mcp-config"))
-            .all(|l| !l.contains("opr_")),
+            .all(|l| !l.contains("svb_")),
         "a token is on a command line"
     );
     let state = fx.tmux.state();
@@ -1560,7 +1560,7 @@ async fn a_codex_task_is_typed_with_overrides_and_only_the_main_turn_end_is_repo
         assert!(argv.contains(wanted), "{wanted}: {argv}");
     }
     assert!(
-        !argv.contains("--settings") && !argv.contains("opr_") && !argv.contains(TOKEN),
+        !argv.contains("--settings") && !argv.contains("svb_") && !argv.contains(TOKEN),
         "{argv}"
     );
     assert!(

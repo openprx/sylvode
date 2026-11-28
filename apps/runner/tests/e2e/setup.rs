@@ -125,7 +125,7 @@ fn setup_without_apply_prints_and_writes_nothing() {
         "{text}"
     );
     // No token anywhere in what is printed.
-    assert!(!text.contains("opr_"), "{text}");
+    assert!(!text.contains("svb_"), "{text}");
     // Nothing was written: no project file, no state directory, nothing in HOME, no claude call.
     assert!(tree(&fx.project).is_empty(), "{:?}", tree(&fx.project));
     assert!(tree(fx.home.path()).is_empty(), "{:?}", tree(fx.home.path()));
@@ -154,7 +154,7 @@ fn setup_apply_is_idempotent_and_keeps_what_is_not_the_runners() {
     assert!(fx.added.is_file(), "the MCP entry was added through claude");
     let entry = std::fs::read_to_string(&fx.added).expect("entry");
     assert!(
-        entry.contains(&format!("{BOT}.toml")) && !entry.contains("opr_"),
+        entry.contains(&format!("{BOT}.toml")) && !entry.contains("svb_"),
         "{entry}"
     );
     assert_eq!(

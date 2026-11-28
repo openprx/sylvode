@@ -29,8 +29,8 @@ use tokio::process::{Child, Command};
 type TestResult = Result<(), Box<dyn Error>>;
 
 const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-const BOT_TOKEN: &str = "opr_http_auth_e2e_token";
-const CALLER_TOKEN: &str = "opr_caller_http_auth_e2e_token";
+const BOT_TOKEN: &str = "svb_http_auth_e2e_token";
+const CALLER_TOKEN: &str = "svb_caller_http_auth_e2e_token";
 
 /// Reserves a free localhost port by binding and releasing it.
 async fn free_port() -> Result<u16, Box<dyn Error>> {

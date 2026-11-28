@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_STDIO},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO},
     tools::objects::{
         compact_flow_document, compact_flow_document_tool, rebuild_flow_projection, rebuild_flow_projection_tool,
     },
@@ -100,8 +100,8 @@ async fn api_fixture(State(fixture): State<Fixture>, request: Request) -> Respon
     Json(json!({"code":0,"data":{"dry_run":dry_run,"status":"completed"}})).into_response()
 }
 
-fn client(base_url: &str, credential: Option<&str>) -> Result<OpenPrClient, Box<dyn Error>> {
-    Ok(OpenPrClient::new(ClientConfig {
+fn client(base_url: &str, credential: Option<&str>) -> Result<SylvodeClient, Box<dyn Error>> {
+    Ok(SylvodeClient::new(ClientConfig {
         base_url: base_url.to_string(),
         credential: credential.map(|value| Secret::new(value.to_string())),
         workspace_id: Some("55555555-5555-4555-8555-555555555555".to_string()),

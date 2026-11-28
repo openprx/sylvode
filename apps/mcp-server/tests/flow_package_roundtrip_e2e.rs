@@ -9,7 +9,7 @@ use axum::{
     extract::{Request, State},
 };
 use mcp_server::{
-    client::{ClientConfig, OpenPrClient, TRANSPORT_LABEL_STDIO},
+    client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO},
     tools::objects::{
         export_flow_object, export_flow_workspace, import_flow_artifact, import_flow_artifact_tool, import_flow_commit,
         import_flow_commit_tool, import_flow_preview, import_flow_preview_tool, import_flow_status,
@@ -76,9 +76,9 @@ async fn package_tools_follow_artifact_preview_commit_status_with_exact_contract
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    let client = OpenPrClient::new(ClientConfig {
+    let client = SylvodeClient::new(ClientConfig {
         base_url: format!("http://{address}"),
-        credential: Some(Secret::new("opr_flow_package_e2e")),
+        credential: Some(Secret::new("svb_flow_package_e2e")),
         workspace_id: Some(WORKSPACE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;
