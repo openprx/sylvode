@@ -34,6 +34,7 @@
 		)
 	);
 	const groups = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to the derivation, never mutated after it returns
 		const byArea = new Map<string, CatalogueCapability[]>();
 		for (const capability of shown) {
 			const key = areaOf(capability.id);

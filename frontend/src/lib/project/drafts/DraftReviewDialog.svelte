@@ -208,6 +208,7 @@
 				{#if draft.capability_diff.length === 0}
 					<p>{$t('drafts.review.noCapabilities')}</p>
 				{:else}
+					<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check still reports the focusable scroll region -->
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -- a focusable scroll region -->
 					<div class="scroll" role="region" tabindex="0" aria-labelledby="draft-capabilities">
 						<table class="diff" data-testid="draft-capabilities">
@@ -253,6 +254,7 @@
 
 			<section aria-labelledby="draft-spec">
 				<h2 id="draft-spec">{$t('drafts.review.spec')}</h2>
+				<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check still reports the focusable scroll region -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -- a focusable scroll region -->
 				<pre
 					class="spec"

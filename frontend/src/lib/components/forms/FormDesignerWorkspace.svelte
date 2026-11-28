@@ -274,6 +274,7 @@
 		</Button>
 	</div>
 
+	<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check still reports the conditional tabindex -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- the drawer is a dialog (tabindex -1) below md -->
 	<aside
 		class="{mobilePanel === 'library'
@@ -461,6 +462,7 @@
 		</div>
 	</section>
 
+	<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check still reports the conditional tabindex -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- the drawer is a dialog (tabindex -1) below md -->
 	<aside
 		class="{mobilePanel === 'inspector'

@@ -28,14 +28,11 @@ const denied = () => ({
 	data: null,
 	error_code: 'feature_disabled'
 });
-let homeReads = 0;
 let legacyReads = 0;
 function defaults() {
-	homeReads = 0;
 	legacyReads = 0;
 	flowApi.getCapabilities = async () => ok(capabilities);
 	flowApi.getHome = async () => {
-		homeReads++;
 		return denied();
 	};
 	flowApi.getObject = async () => ok({ id: 'object', scope_id: 'source-scope' } as never);

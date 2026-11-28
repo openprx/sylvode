@@ -173,7 +173,11 @@
 	});
 
 	function issueHref(issueId: string): string {
-		return `/workspace/${workspaceId}/projects/${projectId}/issues/${issueId}`;
+		return resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]', {
+			workspaceId,
+			projectId,
+			issueId
+		});
 	}
 
 	function goToIssue(issueId: string) {
@@ -543,7 +547,14 @@
 									<div class="space-y-1">
 										<p class="text-sm font-medium text-fg">
 											<a
-												href={issueHref(issue.id)}
+												href={resolve(
+													'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
+													{
+														workspaceId,
+														projectId,
+														issueId: issue.id
+													}
+												)}
 												target="_blank"
 												rel="noopener noreferrer"
 												class="rounded-control hover:underline"
