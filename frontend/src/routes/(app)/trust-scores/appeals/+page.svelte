@@ -7,6 +7,7 @@
 	import { vetoApi } from '#lib/api/veto.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import { trustApi, type Appeal, type AppealStatus } from '#lib/api/trust.js';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -100,24 +101,36 @@
 		}
 	}
 
-	async function createAppeal() {
-		const logId = Number(createForm.log_id);
-		if (!Number.isInteger(logId) || logId <= 0 || !createForm.reason.trim()) {
-			toast.error(get(t)('appeals.invalidCreateForm'));
-			return;
-		}
+	const createErrors = new FieldErrors<'log_id' | 'reason' | 'evidence'>();
 
-		saving = true;
+	function openCreate() {
+		createErrors.clear();
+		showCreate = true;
+	}
+
+	async function createAppeal() {
+		createErrors.clear();
+		const logId = Number(createForm.log_id);
+		if (!Number.isInteger(logId) || logId <= 0) {
+			createErrors.set('log_id', get(t)('appeals.invalidCreateForm'));
+		}
+		if (!createForm.reason.trim()) {
+			createErrors.set('reason', get(t)('appeals.invalidCreateForm'));
+		}
 		let evidence: unknown = undefined;
 		if (createForm.evidence.trim()) {
 			try {
 				evidence = JSON.parse(createForm.evidence);
 			} catch {
-				toast.error(get(t)('appeals.invalidEvidence'));
-				saving = false;
-				return;
+				createErrors.set('evidence', get(t)('appeals.invalidEvidence'));
 			}
 		}
+		if (createErrors.any) {
+			void focusFirstInvalid();
+			return;
+		}
+
+		saving = true;
 
 		const res = await trustApi.createAppeal({
 			log_id: logId,
@@ -189,7 +202,7 @@
 				</h1>
 				<p class="text-support text-fg-muted">{$t('appeals.subtitle')}</p>
 			</div>
-			<Button variant="primary" onclick={() => (showCreate = true)}>{$t('appeals.create')}</Button>
+			<Button variant="primary" onclick={openCreate}>{$t('appeals.create')}</Button>
 		</div>
 
 		<div class="mb-4 flex flex-wrap gap-2">
@@ -282,11 +295,27 @@
 		}}
 		class="space-y-3"
 	>
-		<Input type="number" label={$t('appeals.logIdInput')} bind:value={createForm.log_id} required />
-		<Textarea label={$t('appeals.reasonInput')} bind:value={createForm.reason} rows={4} required />
+		<Input
+			type="number"
+			label={$t('appeals.logIdInput')}
+			bind:value={createForm.log_id}
+			error={createErrors.get('log_id')}
+			oninput={() => createErrors.clear('log_id')}
+			required
+		/>
+		<Textarea
+			label={$t('appeals.reasonInput')}
+			bind:value={createForm.reason}
+			error={createErrors.get('reason')}
+			oninput={() => createErrors.clear('reason')}
+			rows={4}
+			required
+		/>
 		<Textarea
 			label={$t('appeals.evidenceInput')}
 			bind:value={createForm.evidence}
+			error={createErrors.get('evidence')}
+			oninput={() => createErrors.clear('evidence')}
 			rows={3}
 			hint={$t('appeals.evidenceHint')}
 		/>

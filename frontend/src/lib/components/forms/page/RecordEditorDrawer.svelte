@@ -5,6 +5,11 @@
 	import { directoryName } from '#lib/people/display.js';
 	import { FileDown, FileText, FileUp, Pencil, Plus, X } from '@lucide/svelte';
 	import Button from '#lib/ui/button/Button.svelte';
+	import DialogFeedbackBar from '#lib/ui/dialog/DialogFeedbackBar.svelte';
+	import {
+		registerDialogFeedback,
+		type DialogFeedbackTone
+	} from '#lib/ui/foundations/dialog-feedback.js';
 	import FormsSessionNotice from '#lib/components/forms/page/FormsSessionNotice.svelte';
 	import {
 		attachmentAcceptAttr,
@@ -71,6 +76,17 @@
 			: null
 	);
 
+	// The drawer's scrim covers the page, so an error reported while it is open appears inside it.
+	let reported = $state<{ message: string; tone: DialogFeedbackTone } | null>(null);
+	$effect(() =>
+		registerDialogFeedback({
+			show: (message, tone) => {
+				if (tone === 'warning' && reported?.tone === 'danger') return;
+				reported = { message, tone };
+			}
+		})
+	);
+
 	function memberLabel(userId: string | null | undefined): string {
 		if (!userId) return '';
 		const member = s.workspaceMembers.find((item) => item.user_id === userId);
@@ -115,6 +131,15 @@
 			</div>
 
 			<FormsSessionNotice />
+			{#if reported}
+				<div class="mb-3">
+					<DialogFeedbackBar
+						message={reported.message}
+						tone={reported.tone}
+						ondismiss={() => (reported = null)}
+					/>
+				</div>
+			{/if}
 			<div class="grid gap-3 md:grid-cols-2">
 				<label class="space-y-1 md:col-span-2">
 					<span class="text-support font-medium text-fg">{$t('forms.titleOverride')}</span>

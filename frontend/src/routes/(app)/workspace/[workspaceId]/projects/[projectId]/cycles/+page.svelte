@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -79,6 +80,8 @@
 	let showEditModal = $state(false);
 	let editingSprint = $state<Sprint | null>(null);
 
+	type SprintField = 'name' | 'start_date' | 'end_date';
+
 	type SprintForm = {
 		name: string;
 		description: string;
@@ -95,7 +98,8 @@
 
 	let createForm = $state<SprintForm>({ ...emptyForm });
 	// A refused name is shown under the field: a toast would sit behind the open dialog.
-	let createNameError = $state('');
+	const createErrors = new FieldErrors<SprintField>();
+	const editErrors = new FieldErrors<SprintField>();
 	let createNameInput = $state<HTMLInputElement | null>(null);
 	let editForm = $state<SprintForm>({ ...emptyForm });
 
@@ -214,11 +218,12 @@
 
 	function openCreateModal() {
 		createForm = { ...emptyForm };
-		createNameError = '';
+		createErrors.clear();
 		showCreateModal = true;
 	}
 
 	function openEditModal(sprint: Sprint) {
+		editErrors.clear();
 		editingSprint = sprint;
 		editForm = {
 			name: sprint.name,
@@ -238,26 +243,29 @@
 		};
 	}
 
-	function validateForm(form: SprintForm): string | null {
-		if (!form.name.trim()) {
-			return get(t)('cycles.enterName');
+	/** Marks each invalid field with its message; true when the form can be sent. */
+	function validateForm(form: SprintForm, errors: FieldErrors<SprintField>): boolean {
+		errors.clear();
+		if (!form.name.trim()) errors.set('name', get(t)('cycles.enterName'));
+		if (!form.start_date) errors.set('start_date', get(t)('cycles.selectDates'));
+		if (!form.end_date) errors.set('end_date', get(t)('cycles.selectDates'));
+		if (
+			form.start_date &&
+			form.end_date &&
+			new Date(form.start_date).getTime() > new Date(form.end_date).getTime()
+		) {
+			errors.set('end_date', get(t)('cycles.endDateAfterStart'));
 		}
-		if (!form.start_date || !form.end_date) {
-			return get(t)('cycles.selectDates');
+		if (errors.any) {
+			void focusFirstInvalid();
+			return false;
 		}
-		if (new Date(form.start_date).getTime() > new Date(form.end_date).getTime()) {
-			return get(t)('cycles.endDateAfterStart');
-		}
-		return null;
+		return true;
 	}
 
 	async function submitCreate() {
 		if (saving) return;
-		const validateError = validateForm(createForm);
-		if (validateError) {
-			toast.error(validateError);
-			return;
-		}
+		if (!validateForm(createForm, createErrors)) return;
 
 		saving = true;
 		const response = await sprintsApi.create(projectId, buildPayload(createForm));
@@ -265,7 +273,7 @@
 
 		if (response.code !== 0) {
 			if (response.error_code === 'sprint_name_taken') {
-				createNameError = sprintFailureMessage(get(t), response);
+				createErrors.set('name', sprintFailureMessage(get(t), response));
 				createNameInput?.focus();
 				createNameInput?.select();
 				return;
@@ -281,11 +289,7 @@
 
 	async function submitEdit() {
 		if (saving || !editingSprint) return;
-		const validateError = validateForm(editForm);
-		if (validateError) {
-			toast.error(validateError);
-			return;
-		}
+		if (!validateForm(editForm, editErrors)) return;
 
 		saving = true;
 		const payload: UpdateSprintData = buildPayload(editForm);
@@ -293,6 +297,11 @@
 		saving = false;
 
 		if (response.code !== 0) {
+			if (response.error_code === 'sprint_name_taken') {
+				editErrors.set('name', sprintFailureMessage(get(t), response));
+				void focusFirstInvalid();
+				return;
+			}
 			showFailure(response);
 			return;
 		}
@@ -733,15 +742,15 @@
 				type="text"
 				bind:value={createForm.name}
 				bind:this={createNameInput}
-				oninput={() => (createNameError = '')}
-				aria-invalid={createNameError ? 'true' : undefined}
-				aria-describedby={createNameError ? 'create-name-error' : undefined}
 				placeholder={$t('cycles.namePlaceholder')}
+				oninput={() => createErrors.clear('name')}
+				aria-invalid={createErrors.get('name') ? 'true' : undefined}
+				aria-describedby={createErrors.get('name') ? 'create-name-error' : undefined}
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
 			/>
-			{#if createNameError}
+			{#if createErrors.get('name')}
 				<p id="create-name-error" role="alert" class="mt-1 text-support text-danger">
-					{createNameError}
+					{createErrors.get('name')}
 				</p>
 			{/if}
 		</div>
@@ -766,8 +775,16 @@
 					id="create-start-date"
 					type="date"
 					bind:value={createForm.start_date}
+					oninput={() => createErrors.clear('start_date')}
+					aria-invalid={createErrors.get('start_date') ? 'true' : undefined}
+					aria-describedby={createErrors.get('start_date') ? 'create-start-date-error' : undefined}
 					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
+				{#if createErrors.get('start_date')}
+					<p id="create-start-date-error" role="alert" class="mt-1 text-support text-danger">
+						{createErrors.get('start_date')}
+					</p>
+				{/if}
 			</div>
 			<div>
 				<label for="create-end-date" class="mb-1 block text-support font-medium text-fg"
@@ -777,8 +794,16 @@
 					id="create-end-date"
 					type="date"
 					bind:value={createForm.end_date}
+					oninput={() => createErrors.clear('end_date')}
+					aria-invalid={createErrors.get('end_date') ? 'true' : undefined}
+					aria-describedby={createErrors.get('end_date') ? 'create-end-date-error' : undefined}
 					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
+				{#if createErrors.get('end_date')}
+					<p id="create-end-date-error" role="alert" class="mt-1 text-support text-danger">
+						{createErrors.get('end_date')}
+					</p>
+				{/if}
 			</div>
 		</div>
 	</div>
@@ -821,8 +846,16 @@
 				id="edit-name"
 				type="text"
 				bind:value={editForm.name}
+				oninput={() => editErrors.clear('name')}
+				aria-invalid={editErrors.get('name') ? 'true' : undefined}
+				aria-describedby={editErrors.get('name') ? 'edit-name-error' : undefined}
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
+			{#if editErrors.get('name')}
+				<p id="edit-name-error" role="alert" class="mt-1 text-support text-danger">
+					{editErrors.get('name')}
+				</p>
+			{/if}
 		</div>
 		<div>
 			<label for="edit-description" class="mb-1 block text-support font-medium text-fg"
@@ -844,8 +877,16 @@
 					id="edit-start-date"
 					type="date"
 					bind:value={editForm.start_date}
+					oninput={() => editErrors.clear('start_date')}
+					aria-invalid={editErrors.get('start_date') ? 'true' : undefined}
+					aria-describedby={editErrors.get('start_date') ? 'edit-start-date-error' : undefined}
 					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
+				{#if editErrors.get('start_date')}
+					<p id="edit-start-date-error" role="alert" class="mt-1 text-support text-danger">
+						{editErrors.get('start_date')}
+					</p>
+				{/if}
 			</div>
 			<div>
 				<label for="edit-end-date" class="mb-1 block text-support font-medium text-fg"
@@ -855,8 +896,16 @@
 					id="edit-end-date"
 					type="date"
 					bind:value={editForm.end_date}
+					oninput={() => editErrors.clear('end_date')}
+					aria-invalid={editErrors.get('end_date') ? 'true' : undefined}
+					aria-describedby={editErrors.get('end_date') ? 'edit-end-date-error' : undefined}
 					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				/>
+				{#if editErrors.get('end_date')}
+					<p id="edit-end-date-error" role="alert" class="mt-1 text-support text-danger">
+						{editErrors.get('end_date')}
+					</p>
+				{/if}
 			</div>
 		</div>
 	</div>

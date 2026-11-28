@@ -26,6 +26,7 @@
 	import Button from '#lib/ui/button/Button.svelte';
 	import BotIcon from '#lib/components/BotIcon.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import ManagedNotice from '#lib/project/connection/ManagedNotice.svelte';
 	import { managedBotIds, managedLock, parseManagedBy } from '#lib/project/connection/managed.js';
@@ -212,7 +213,10 @@
 		return key ? `${botLabel} (${get(t)(key)})` : botLabel;
 	}
 
+	const tokenErrors = new FieldErrors<'name' | 'surface'>();
+
 	function openCreateTokenModal() {
+		tokenErrors.clear();
 		tokenName = '';
 		tokenExpiresAt = '';
 		tokenPermissions = ['read'];
@@ -244,7 +248,12 @@
 			expiresAt: buildExpiresAt(tokenExpiresAt)
 		});
 		if (!built.ok) {
-			toast.error(get(t)(built.errorKey));
+			tokenErrors.clear();
+			tokenErrors.set(
+				built.errorKey === 'members.tokenNameRequired' ? 'name' : 'surface',
+				get(t)(built.errorKey)
+			);
+			void focusFirstInvalid();
 			return;
 		}
 
@@ -682,10 +691,16 @@
 			label={$t('members.tokenName')}
 			placeholder={$t('members.tokenNamePlaceholder')}
 			bind:value={tokenName}
+			error={tokenErrors.get('name')}
+			oninput={() => tokenErrors.clear('name')}
 			required
 		/>
 
-		<fieldset aria-describedby="tokenSurfaceHint">
+		<fieldset
+			aria-describedby={tokenErrors.get('surface')
+				? 'tokenSurfaceHint tokenSurfaceError'
+				: 'tokenSurfaceHint'}
+		>
 			<legend class="mb-1 block text-support font-medium text-fg">
 				{$t('members.transportSurface')}
 				<span class="text-danger" aria-hidden="true">*</span>
@@ -701,12 +716,18 @@
 							? 'border-fg bg-surface'
 							: 'border-input bg-field'}"
 					>
+						<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check reports it; eslint cannot see that diagnostic -->
+						<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
 						<input
 							type="radio"
 							name="tokenSurface"
 							value={surface}
 							bind:group={tokenSurface}
 							required
+							onchange={() => tokenErrors.clear('surface')}
+							aria-invalid={tokenErrors.get('surface') && surface === BOT_TRANSPORT_SURFACES[0]
+								? 'true'
+								: undefined}
 							aria-describedby={`tokenSurface-${surface}-description`}
 							class="mt-0.5 h-4 w-4 border-input accent-primary"
 						/>
@@ -719,6 +740,11 @@
 					</label>
 				{/each}
 			</div>
+			{#if tokenErrors.get('surface')}
+				<p id="tokenSurfaceError" class="mt-2 text-support text-danger">
+					{tokenErrors.get('surface')}
+				</p>
+			{/if}
 		</fieldset>
 
 		<div>

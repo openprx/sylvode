@@ -1,3 +1,4 @@
+import { focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 import { describeResult } from '#lib/i18n/describe.js';
 import {
 	type FormField,
@@ -116,6 +117,7 @@ export class RecordsController extends FormsController {
 
 		setErrors(errorsByField(errors));
 		toast.error(translate('lowcode.forms.validationFailed', { values: { count: errors.length } }));
+		void focusFirstInvalid();
 	};
 
 	/**

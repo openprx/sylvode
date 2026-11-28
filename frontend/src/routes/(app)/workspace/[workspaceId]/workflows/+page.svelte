@@ -66,6 +66,7 @@
 
 	const createErrors = new FieldErrors<'name'>();
 	const editErrors = new FieldErrors<'name'>();
+	const stateErrors = new FieldErrors<'key' | 'display_name'>();
 
 	function openCreateModal() {
 		createErrors.clear();
@@ -166,6 +167,7 @@
 	}
 
 	function openAddStateForm() {
+		stateErrors.clear();
 		editingState = null;
 		stateForm = {
 			key: '',
@@ -179,6 +181,7 @@
 	}
 
 	function openEditStateForm(state: WorkflowStateResponse) {
+		stateErrors.clear();
 		editingState = state;
 		stateForm = {
 			key: state.key,
@@ -198,8 +201,15 @@
 
 	async function handleSaveState() {
 		if (!managingWorkflow) return;
+		stateErrors.clear();
+		if (!editingState && !stateForm.key.trim()) {
+			stateErrors.set('key', get(t)('workflow.stateKeyRequired'));
+		}
 		if (!stateForm.display_name.trim()) {
-			toast.error(get(t)('workflow.displayNameRequired'));
+			stateErrors.set('display_name', get(t)('workflow.displayNameRequired'));
+		}
+		if (stateErrors.any) {
+			void focusFirstInvalid();
 			return;
 		}
 		savingState = true;
@@ -221,11 +231,6 @@
 				await refreshManagedWorkflow();
 			}
 		} else {
-			if (!stateForm.key.trim()) {
-				toast.error(get(t)('workflow.stateKeyRequired'));
-				savingState = false;
-				return;
-			}
 			const response = await workflowsApi.createState(managingWorkflow.id, {
 				key: stateForm.key.trim(),
 				display_name: stateForm.display_name.trim(),
@@ -601,31 +606,25 @@
 					</h3>
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						{#if !editingState}
-							<div class="space-y-1">
-								<label class="block text-support font-medium text-fg" for="state-key">
-									{$t('workflow.stateKey')} <span class="text-danger">*</span>
-								</label>
-								<input
-									id="state-key"
-									type="text"
-									placeholder={$t('workflow.stateKeyPlaceholder')}
-									bind:value={stateForm.key}
-									class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
-								/>
-							</div>
-						{/if}
-						<div class="space-y-1">
-							<label class="block text-support font-medium text-fg" for="state-display-name">
-								{$t('workflow.displayName')} <span class="text-danger">*</span>
-							</label>
-							<input
-								id="state-display-name"
-								type="text"
-								placeholder={$t('workflow.displayNamePlaceholder')}
-								bind:value={stateForm.display_name}
-								class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
+							<Input
+								id="state-key"
+								label={$t('workflow.stateKey')}
+								placeholder={$t('workflow.stateKeyPlaceholder')}
+								bind:value={stateForm.key}
+								error={stateErrors.get('key')}
+								oninput={() => stateErrors.clear('key')}
+								required
 							/>
-						</div>
+						{/if}
+						<Input
+							id="state-display-name"
+							label={$t('workflow.displayName')}
+							placeholder={$t('workflow.displayNamePlaceholder')}
+							bind:value={stateForm.display_name}
+							error={stateErrors.get('display_name')}
+							oninput={() => stateErrors.clear('display_name')}
+							required
+						/>
 						<div class="space-y-1">
 							<label class="block text-support font-medium text-fg" for="state-category">
 								{$t('workflow.category')}
