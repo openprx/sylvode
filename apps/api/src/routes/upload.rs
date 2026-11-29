@@ -4,6 +4,8 @@
 
 mod media;
 mod ownership;
+mod publication;
+pub(crate) use publication::cleanup_pending;
 #[cfg(test)]
 mod ownership_tests;
 use crate::middleware::scoped_bot::{BotAccess, Level};
@@ -81,21 +83,11 @@ pub struct UploadAccessQuery {
     pub signature: Option<String>,
 }
 
-/// Marker injected by [`uploads_access_middleware`] once a request proved it carries a
-/// valid, unexpired signed download URL for the requested object key.
-#[derive(Debug, Clone, Copy)]
-pub struct SignedUploadAccess;
-
-/// Authorization context of an uploaded-object download request.
-///
-/// Exactly one of the two legitimate access paths must be present:
-/// a session (JWT cookie/bearer or bot token) or a validated signed URL.
 #[derive(Debug)]
 pub struct UploadAccess {
     claims: Option<JwtClaims>,
     bot: Option<BotAuthContext>,
     bot_access: Option<BotAccess>,
-    signed: bool,
 }
 
 impl<S> FromRequestParts<S> for UploadAccess
@@ -109,63 +101,27 @@ where
             claims: parts.extensions.get::<JwtClaims>().cloned(),
             bot: parts.extensions.get::<BotAuthContext>().cloned(),
             bot_access: parts.extensions.get::<BotAccess>().copied(),
-            signed: parts.extensions.get::<SignedUploadAccess>().is_some(),
         })
     }
 }
 
-/// The access path a download request qualified for.
-#[derive(Debug)]
-enum UploadAccessMode {
-    /// Anonymous request carrying a signed URL already validated by the middleware.
-    SignedUrl,
-    /// Authenticated request; the object still has to belong to a workspace the actor is in.
-    Session,
-}
-
 impl UploadAccess {
-    /// Classify the request, rejecting anything that carries neither a session nor a signed URL.
-    fn mode(&self) -> Result<UploadAccessMode, ApiError> {
-        match (self.claims.as_ref(), self.signed) {
-            (Some(_), _) => Ok(UploadAccessMode::Session),
-            (None, true) => Ok(UploadAccessMode::SignedUrl),
-            (None, false) => Err(ApiError::Unauthorized("missing access token".to_string())),
-        }
-    }
-
-    /// Reject the request unless the caller may read `object_key`.
-    ///
-    /// Signed URLs are bound to one object and expiry. Signature URLs also require a live
-    /// attachment on every download. Sessions additionally require access to the owning workspace.
     async fn authorize(&self, state: &AppState, object_key: &str) -> Result<ownership::OwnedUpload, ApiError> {
-        let mode = self.mode()?;
         let owner = ownership::lookup(state, object_key)
             .await?
             .ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
-        if matches!(mode, UploadAccessMode::Session) {
-            owner
-                .scope
-                .authorize(state, self, Level::Read)
-                .await
-                .map_err(|err| match err {
-                    ApiError::Database(_) | ApiError::Internal => err,
-                    _ => ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE),
-                })?;
-        }
+        owner.authorize(state, self).await.map_err(|err| match err {
+            ApiError::Database(_) | ApiError::Internal => err,
+            _ => ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE),
+        })?;
         Ok(owner)
     }
 }
 
-/// Access gate shared by every `GET /uploads/...` route.
-///
-/// Two access paths are accepted:
-/// 1. a signed download URL (`?expires=...&signature=...`), which stays anonymous on purpose so
-///    that expiring links keep rendering in `<img>` tags outside an authenticated session;
-/// 2. a normal session, delegated to the shared bot/user auth middleware so the handlers can
-///    run per-object workspace checks on the injected claims.
+/// Validate supplied object signatures and authenticate the live reader on both URL prefixes.
 pub async fn uploads_access_middleware(
     State(state): State<AppState>,
-    mut req: Request,
+    req: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
     let query = Query::<UploadAccessQuery>::try_from_uri(req.uri())
@@ -183,8 +139,7 @@ pub async fn uploads_access_middleware(
         signature,
         Timestamp::now().unix_timestamp(),
     )?;
-    req.extensions_mut().insert(SignedUploadAccess);
-    Ok(next.run(req).await)
+    bot_or_user_auth_middleware(State(state), req, next).await
 }
 
 /// POST /api/v1/upload - Upload files for markdown content
@@ -195,16 +150,20 @@ pub async fn upload_file(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<impl IntoResponse, ApiError> {
-    let uploader = scope.authorize(&state, &access, Level::Write).await?;
-    let uploaded = upload_file_from_multipart(&state, scope, uploader, access.bot.is_some(), headers, body).await?;
+    scope.authorize(&state, &access, Level::Write).await?;
+    let claims = access
+        .claims
+        .as_ref()
+        .ok_or_else(|| ApiError::Unauthorized("missing access token".into()))?;
+    let credential = crate::locks::WriteCredential::from_auth(claims, access.bot.as_ref())?;
+    let uploaded = upload_file_from_multipart(&state, scope, &credential, headers, body).await?;
     Ok(ApiResponse::success(uploaded))
 }
 
 async fn upload_file_from_multipart(
     state: &AppState,
     scope: UploadScope,
-    uploader: Uuid,
-    bot: bool,
+    credential: &crate::locks::WriteCredential,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<UploadResponse, ApiError> {
@@ -235,7 +194,6 @@ async fn upload_file_from_multipart(
             "file content does not match its type",
         ));
     }
-    let size = i64::try_from(part.data.len()).map_err(|_| ApiError::Internal)?;
     let file_name = format!("{}.{}", Uuid::new_v4(), ext);
 
     let thumbnail = if is_image_extension(ext) {
@@ -252,39 +210,33 @@ async fn upload_file_from_multipart(
         None
     };
 
-    let object_ref = object_storage.put(&file_name, &part.data).await?;
-    let (thumbnail_url, thumbnail_object_key) = if let Some((url, key, bytes)) = thumbnail {
-        if let Err(error) = object_storage.put(&key, &bytes).await {
-            remove_failed_upload(&object_storage, &file_name).await;
-            return Err(error);
-        }
-        (Some(url), Some(key))
-    } else {
-        (None, None)
-    };
+    let reference = object_storage.reference(&file_name);
     let uploaded = UploadResponse {
         url: format!("/api/v1/uploads/{file_name}"),
         filename: file_name,
-        storage_backend: object_ref.backend,
-        object_key: object_ref.key,
-        thumbnail_url,
-        thumbnail_object_key,
+        storage_backend: reference.backend,
+        object_key: reference.key,
+        thumbnail_url: thumbnail.as_ref().map(|(url, _, _)| url.clone()),
+        thumbnail_object_key: thumbnail.as_ref().map(|(_, key, _)| key.clone()),
     };
-    if let Err(error) = ownership::record(state, scope, uploader, bot, &uploaded, size, media::content_type(ext)).await
-    {
-        remove_failed_upload(&object_storage, &uploaded.object_key).await;
-        if let Some(key) = &uploaded.thumbnail_object_key {
-            remove_failed_upload(&object_storage, key).await;
-        }
-        return Err(error);
-    }
+    let publication = publication::Publication {
+        scope,
+        credential,
+        upload: &uploaded,
+    };
+    publication
+        .stage(
+            state,
+            &object_storage,
+            &part.data,
+            thumbnail.as_ref().map(|(_, _, bytes)| bytes.as_slice()),
+            media::content_type(ext),
+        )
+        .await?;
+    #[cfg(test)]
+    ownership_tests::before_publish(&uploaded.object_key).await;
+    publication.publish(state).await?;
     Ok(uploaded)
-}
-
-async fn remove_failed_upload(storage: &ObjectStorage, key: &str) {
-    if let Err(error) = storage.delete(key).await {
-        tracing::warn!(%error, %key, "could not remove unpublished upload");
-    }
 }
 
 /// GET /`uploads/:file_name` - Serve uploaded file
@@ -294,14 +246,17 @@ pub async fn get_uploaded_file(
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     ensure_upload_file_name(&file_name)?;
-    let owner = access.authorize(&state, &file_name).await?;
+    read_owned_object(&state, &access, &file_name).await
+}
 
+async fn read_owned_object(state: &AppState, access: &UploadAccess, key: &str) -> Result<Response, ApiError> {
+    let owner = access.authorize(state, key).await?;
     let data = ObjectStorage::from_runtime_config()?
-        .get(&file_name)
+        .get(key)
         .await
         .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
-
-    Ok(download_response(&file_name, owner.content_type.as_deref(), data))
+    let mime = owner.verified_type(state, key, &data).await?;
+    Ok(download_response(key, mime, data))
 }
 
 fn download_response(name: &str, stored_type: Option<&str>, data: Vec<u8>) -> Response {
@@ -334,9 +289,8 @@ pub async fn get_uploaded_thumbnail(
     access: UploadAccess,
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let data = read_derivative_object(&state, &access, "thumbnails", &file_name).await?;
-
-    Ok(download_response(&file_name, None, data))
+    ensure_upload_file_name(&file_name)?;
+    read_owned_object(&state, &access, &format!("thumbnails/{file_name}")).await
 }
 
 /// GET /`uploads/previews/:file_name` - Serve uploaded preview derivative
@@ -345,9 +299,8 @@ pub async fn get_uploaded_preview(
     access: UploadAccess,
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let data = read_derivative_object(&state, &access, "previews", &file_name).await?;
-
-    Ok(download_response(&file_name, None, data))
+    ensure_upload_file_name(&file_name)?;
+    read_owned_object(&state, &access, &format!("previews/{file_name}")).await
 }
 
 /// GET /`uploads/variants/:file_name` - Serve uploaded configured variant derivative
@@ -356,9 +309,8 @@ pub async fn get_uploaded_variant(
     access: UploadAccess,
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let data = read_derivative_object(&state, &access, "variants", &file_name).await?;
-
-    Ok(download_response(&file_name, None, data))
+    ensure_upload_file_name(&file_name)?;
+    read_owned_object(&state, &access, &format!("variants/{file_name}")).await
 }
 
 /// GET /`uploads/signatures/:file_name` - Serve stored signature image
@@ -716,21 +668,6 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|window| window == needle)
 }
 
-async fn read_derivative_object(
-    state: &AppState,
-    access: &UploadAccess,
-    prefix: &str,
-    file_name: &str,
-) -> Result<Vec<u8>, ApiError> {
-    ensure_upload_file_name(file_name)?;
-    let object_key = format!("{prefix}/{file_name}");
-    access.authorize(state, &object_key).await?;
-    ObjectStorage::from_runtime_config()?
-        .get(&object_key)
-        .await
-        .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))
-}
-
 async fn read_signature_object(file_name: &str) -> Result<Vec<u8>, ApiError> {
     ensure_signature_file_name(file_name)?;
     ObjectStorage::from_runtime_config()?
@@ -844,35 +781,6 @@ mod tests {
     use image::{ImageBuffer, Rgba};
     use platform::timestamp::Timestamp;
     const TEST_SECRET: &str = "upload-access-test-secret";
-
-    #[test]
-    fn upload_access_rejects_requests_without_session_or_signed_url() {
-        let anonymous = UploadAccess {
-            claims: None,
-            bot: None,
-            bot_access: None,
-            signed: false,
-        };
-
-        let error = anonymous.mode().expect_err("anonymous download must be rejected");
-
-        assert!(matches!(error, ApiError::Unauthorized(_)));
-    }
-
-    #[test]
-    fn upload_access_accepts_validated_signed_url_without_session() {
-        let signed = UploadAccess {
-            claims: None,
-            bot: None,
-            bot_access: None,
-            signed: true,
-        };
-
-        assert!(matches!(
-            signed.mode().expect("signed download must be accepted"),
-            UploadAccessMode::SignedUrl
-        ));
-    }
 
     #[test]
     fn upload_object_key_maps_download_routes_to_storage_keys() {
@@ -1154,7 +1062,9 @@ mod tests {
             workspace_id: tenant.workspace_id,
             project_id: Some(tenant.project_id),
         };
-        let uploaded = upload_file_from_multipart(&state, scope, tenant.member_id, false, headers, Bytes::from(body))
+        let claims = crate::routes::context::tenant_fixture::claims_for(tenant.member_id);
+        let credential = crate::locks::WriteCredential::from_auth(&claims, None).expect("credential");
+        let uploaded = upload_file_from_multipart(&state, scope, &credential, headers, Bytes::from(body))
             .await
             .expect("upload should succeed");
         assert_eq!(uploaded.storage_backend, "s3");
@@ -1179,13 +1089,12 @@ mod tests {
             .expect("source object should be in MinIO");
         assert_eq!(stored_source, source_bytes);
 
-        let signed_access = || UploadAccess {
-            claims: None,
+        let reader = || UploadAccess {
+            claims: Some(claims.clone()),
             bot: None,
             bot_access: None,
-            signed: true,
         };
-        let source_response = get_uploaded_file(State(state.clone()), signed_access(), Path(uploaded.filename.clone()))
+        let source_response = get_uploaded_file(State(state.clone()), reader(), Path(uploaded.filename.clone()))
             .await
             .expect("source GET should succeed")
             .into_response();
@@ -1198,14 +1107,11 @@ mod tests {
         let thumbnail_file_name = thumbnail_key
             .strip_prefix("thumbnails/")
             .expect("thumbnail key should include prefix");
-        let thumbnail_response = get_uploaded_thumbnail(
-            State(state.clone()),
-            signed_access(),
-            Path(thumbnail_file_name.to_string()),
-        )
-        .await
-        .expect("thumbnail GET should succeed")
-        .into_response();
+        let thumbnail_response =
+            get_uploaded_thumbnail(State(state.clone()), reader(), Path(thumbnail_file_name.to_string()))
+                .await
+                .expect("thumbnail GET should succeed")
+                .into_response();
         assert_eq!(thumbnail_response.status(), axum::http::StatusCode::OK);
         let thumbnail_response_bytes = to_bytes(thumbnail_response.into_body(), usize::MAX)
             .await

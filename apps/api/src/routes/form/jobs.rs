@@ -1065,6 +1065,7 @@ pub async fn process_pending_form_jobs_from_worker(state: AppState, concurrency:
     processed += process_pending_form_export_jobs_from_worker(&state, limit).await?;
     processed += Box::pin(process_pending_form_attachment_package_jobs_from_worker(&state, limit)).await?;
     processed += cleanup_expired_attachment_package_artifacts_from_worker(&state, limit).await?;
+    processed += crate::routes::upload::cleanup_pending(&state, limit).await?;
     processed += signature_objects::run_tick(&state.db).await?;
     Ok(processed)
 }

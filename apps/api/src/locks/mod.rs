@@ -716,5 +716,21 @@ pub(crate) async fn project_workspace(db: &DatabaseConnection, project: Uuid) ->
         .try_get("", "workspace_id")?)
 }
 
+/// Claim one due storage journal row. Cleanup never takes workspace or project locks.
+pub(crate) async fn next_pending_upload(
+    tx: &DatabaseTransaction,
+    store: &str,
+) -> Result<Option<(String, Option<String>)>, ApiError> {
+    tx.query_one(sql(
+        "SELECT object_key,thumbnail_key FROM pending_multipart_uploads
+        WHERE store_id=$1 AND cleanup_after <= now() ORDER BY cleanup_after,object_key
+        LIMIT 1 FOR UPDATE SKIP LOCKED",
+        vec![store.into()],
+    ))
+    .await?
+    .map(|row| Ok((row.try_get("", "object_key")?, row.try_get("", "thumbnail_key")?)))
+    .transpose()
+}
+
 #[cfg(test)]
 mod tests;

@@ -709,10 +709,11 @@ where `identifiers` maps each identifier in the document to the one it got, such
 | GET | `/api/v1/uploads/signatures/{file_name}` | A form signature image. |
 | POST | `/api/v1/uploads/signatures/{file_name}/signed-url` | `{"url", "expires_at"}`: a download link valid for 10 minutes. |
 
-A download needs a session or bot token of a member of the workspace that owns the file, or a
-signed link (`?expires=...&signature=...`), which works without a session so that images render in
-the browser. A caller outside the owning workspace gets 404 `file not found`. The whole request body of any
-endpoint is limited to 200 MiB.
+Both download prefixes require an authenticated reader, including requests with an object signature.
+Readers outside the owning scope receive 404 `file not found`. A historical avatar is readable by
+accounts that share a current workspace membership with its owner. The dedicated form-signature
+`/download` endpoint accepts its expiring signed link. The whole request body of any endpoint is
+limited to 200 MiB.
 
 ## OAuth and connected applications
 

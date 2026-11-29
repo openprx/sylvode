@@ -1,4 +1,4 @@
-use super::{UploadAccess, UploadResponse};
+use super::UploadAccess;
 use crate::middleware::scoped_bot::{BotAccess, Level, Secondary, ensure_bot_level};
 use crate::{
     error::ApiError, middleware::bot_auth::require_workspace_access_from_auth, services::object_storage::ObjectStorage,
@@ -51,13 +51,79 @@ impl UploadScope {
 
 #[derive(FromQueryResult)]
 pub(super) struct OwnedUpload {
-    #[sea_orm(nested)]
-    pub scope: UploadScope,
-    pub content_type: Option<String>,
+    workspace_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+    avatar_user_id: Option<Uuid>,
+    content_type: Option<String>,
+    measure_legacy: bool,
+}
+
+impl OwnedUpload {
+    /// SQL cannot inspect the configured object store during migration. Measure on the first authorized read.
+    pub(super) async fn verified_type(
+        &self,
+        state: &AppState,
+        key: &str,
+        bytes: &[u8],
+    ) -> Result<Option<&str>, ApiError> {
+        if !self.measure_legacy {
+            return Ok(self.content_type.as_deref());
+        }
+        let mime = super::extension_from_filename(key)
+            .filter(|ext| super::media::matches(ext, bytes))
+            .map_or("application/octet-stream", super::media::content_type);
+        let size = i64::try_from(bytes.len()).map_err(|_| ApiError::Internal)?;
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE multipart_uploads SET size_bytes=$2,content_type=$3
+             WHERE object_key=$1 AND uploader_kind='unknown' AND content_type IS NULL",
+                [key.into(), size.into(), mime.into()],
+            ))
+            .await?;
+        Ok(Some(mime))
+    }
+
+    fn scope(&self) -> Option<UploadScope> {
+        Some(UploadScope {
+            workspace_id: self.workspace_id?,
+            project_id: self.project_id,
+        })
+    }
+
+    pub(super) async fn authorize(&self, state: &AppState, access: &UploadAccess) -> Result<(), ApiError> {
+        if let Some(scope) = self.scope() {
+            scope.authorize(state, access, Level::Read).await?;
+            return Ok(());
+        }
+        let claims = access
+            .claims
+            .as_ref()
+            .ok_or_else(|| ApiError::Unauthorized("missing access token".into()))?;
+        let reader = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user".into()))?;
+        let bound_workspace = access
+            .bot
+            .as_ref()
+            .map(|bot| bot.workspace_id)
+            .or_else(|| crate::oauth::delegated::current().map(|app| app.workspace_id))
+            .or_else(|| crate::extensions::current_cover().map(|cover| cover.workspace_id()));
+        state
+            .db
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM workspace_members a JOIN workspace_members r USING (workspace_id)
+             WHERE a.user_id=$1 AND r.user_id=$2 AND ($3::uuid IS NULL OR r.workspace_id=$3) LIMIT 1",
+                [self.avatar_user_id.into(), reader.into(), bound_workspace.into()],
+            ))
+            .await?
+            .ok_or_else(|| ApiError::not_found(super::UPLOAD_NOT_FOUND_MESSAGE))?;
+        Ok(())
+    }
 }
 
 pub async fn resolve_upload_object_owner(state: &AppState, object_key: &str) -> Result<Option<UploadScope>, ApiError> {
-    Ok(lookup(state, object_key).await?.map(|owner| owner.scope))
+    Ok(lookup(state, object_key).await?.and_then(|owner| owner.scope()))
 }
 
 pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<OwnedUpload>, ApiError> {
@@ -65,14 +131,14 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
     if object_key.starts_with("signatures/") {
         return Ok(OwnedUpload::find_by_statement(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT o.workspace_id, o.project_id, 'image/png'::text AS content_type FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
+            "SELECT o.workspace_id, o.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, 'image/png'::text AS content_type FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
              WHERE o.object_key=$1 AND o.state='attached' AND o.store_id=$2",
             [object_key.into(), ObjectStorage::from_runtime_config()?.store_id().into()],
         )).one(db).await?);
     }
     let owner = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT workspace_id, project_id, CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END AS content_type
+        "SELECT workspace_id, project_id, avatar_user_id, (uploader_kind='unknown' AND content_type IS NULL) AS measure_legacy, CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END AS content_type
          FROM multipart_uploads WHERE object_key=$1 OR thumbnail_key=$1",
         [object_key.into()],
     ))
@@ -82,14 +148,14 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
         return Ok(owner);
     }
     // Only server-generated form media can inherit a source's owner. Client-supplied
-    // URLs and storage keys never establish ownership, including for pre-migration files.
+    // URLs and storage labels cannot grant a new derivative an independent scope.
     let owners = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT DISTINCT u.workspace_id, u.project_id, NULL::text AS content_type FROM form_attachments a
+        "SELECT DISTINCT u.workspace_id, u.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, NULL::text AS content_type FROM form_attachments a
          JOIN multipart_uploads u ON a.workspace_id=u.workspace_id AND a.project_id=u.project_id AND
-             split_part(a.url,'?',1) IN ('/api/v1/uploads/' || u.object_key, '/uploads/' || u.object_key)
-         WHERE a.media_metadata @> $1::text::jsonb OR a.media_metadata @> $2::text::jsonb
-            OR a.media_metadata @> $3::text::jsonb LIMIT 2",
+             split_part(trim(a.url),'?',1) IN ('/api/v1/uploads/' || u.object_key, '/uploads/' || u.object_key)
+         WHERE NOT EXISTS (SELECT 1 FROM multipart_legacy_conflicts WHERE object_key=$4) AND (a.media_metadata @> $1::text::jsonb OR a.media_metadata @> $2::text::jsonb
+            OR a.media_metadata @> $3::text::jsonb) LIMIT 2",
         [
             json!({"thumbnail":{"object_key":object_key,"source":"server"}})
                 .to_string()
@@ -100,6 +166,7 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
             json!({"variants":[{"policy":{"object_key":object_key,"source":"server"}}]})
                 .to_string()
                 .into(),
+            object_key.into(),
         ],
     ))
     .all(db)
@@ -109,34 +176,4 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
     } else {
         None
     })
-}
-
-pub(super) async fn record(
-    state: &AppState,
-    scope: UploadScope,
-    uploader_id: Uuid,
-    bot: bool,
-    uploaded: &UploadResponse,
-    size: i64,
-    mime: &str,
-) -> Result<(), ApiError> {
-    state
-        .db
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "INSERT INTO multipart_uploads (object_key, thumbnail_key, workspace_id, project_id,
-         uploader_id, uploader_kind, size_bytes, content_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-            [
-                uploaded.object_key.as_str().into(),
-                uploaded.thumbnail_object_key.clone().into(),
-                scope.workspace_id.into(),
-                scope.project_id.into(),
-                uploader_id.into(),
-                (if bot { "bot" } else { "user" }).into(),
-                size.into(),
-                mime.into(),
-            ],
-        ))
-        .await?;
-    Ok(())
 }
