@@ -380,7 +380,14 @@ pub async fn submit_record(
     let result = audit_tx
         .scope(Box::pin(async {
             let tx = audit_tx.connection()?;
+            crate::forms::signature_objects::guard_writer(
+                tx,
+                binding.form.workspace_id,
+                caller.operator.as_ref().map(|op| op.user_id),
+            )
+            .await?;
             guard.lock(tx).await?;
+            crate::routes::form::lock_autonumber(tx, &binding.form).await?;
             let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
             if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
                 return Err(SiteError::not_found());

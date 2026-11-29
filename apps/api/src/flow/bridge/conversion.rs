@@ -132,6 +132,14 @@ async fn run_conversion(
     let preview = &run.preview;
     let staged = prepare_signatures(state, run, &actor).await?;
     let tx = state.db.begin().await?;
+    if staged.is_some() {
+        crate::forms::signature_objects::guard_writer(
+            &tx,
+            run.preview.workspace_id,
+            (!actor.is_bot).then_some(actor.id),
+        )
+        .await?;
+    }
     if !bridge_enabled(&tx, preview.workspace_id).await? {
         return Err(bridge_policy_rejected(
             "forms bridge conversion is not permitted",
@@ -223,6 +231,8 @@ async fn write_conversion(
             vec![form_id.to_string().into()],
         ))
         .await?;
+        let form = crate::routes::form::find_form_with_conn(tx, form_id).await?;
+        crate::routes::form::lock_autonumber(tx, &form).await?;
         crate::routes::form::find_form_with_lock(tx, form_id, " FOR SHARE").await?;
         let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?
@@ -405,6 +415,14 @@ pub(super) async fn run_scope_conversion(
     let epoch = authz::read_epoch(&state.db, run.preview.workspace_id).await?;
     let staged = prepare_signatures(state, run, &actor).await?;
     let tx = state.db.begin().await?;
+    if staged.is_some() {
+        crate::forms::signature_objects::guard_writer(
+            &tx,
+            run.preview.workspace_id,
+            (!actor.is_bot).then_some(actor.id),
+        )
+        .await?;
+    }
     crate::flow::scope::fence_many_with_workspaces(&tx, &[proof], &[(run.preview.workspace_id, epoch)]).await?;
     if !bridge_enabled(&tx, run.preview.workspace_id).await? {
         return Err(ApiError::policy_rejected("destination Forms bridge is disabled"));

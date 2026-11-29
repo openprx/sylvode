@@ -237,6 +237,31 @@ fn denied() -> ApiError {
     ApiError::forbidden("record write permission changed")
 }
 
+/// Acquire the workspace authority guard and the human actor lock before any binding or form lock.
+pub(crate) async fn guard_writer(
+    tx: &DatabaseTransaction,
+    workspace: Uuid,
+    human: Option<Uuid>,
+) -> Result<(), ApiError> {
+    tx.query_one(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+        [workspace.into()],
+    ))
+    .await?
+    .ok_or_else(denied)?;
+    if let Some(id) = human {
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM users WHERE id=$1 AND is_active FOR SHARE",
+            [id.into()],
+        ))
+        .await?
+        .ok_or_else(denied)?;
+    }
+    Ok(())
+}
+
 pub async fn writer_role(
     db: &impl ConnectionTrait,
     form: &FormResponse,
@@ -257,7 +282,7 @@ pub async fn writer_role(
             "SELECT permissions, project_scope, default_project_level, EXISTS (SELECT FROM bot_runners WHERE bot_id=b.id) AS runner
              FROM workspace_bots b WHERE id=$1 AND workspace_id=$2 AND is_active AND (expires_at IS NULL OR expires_at>statement_timestamp())
              AND encode(sha256(convert_to(b.token_hash,'UTF8')),'hex')=$3 AND transport_surface=$4
-             AND NOT EXISTS (SELECT FROM users WHERE id=b.id AND NOT is_active) FOR SHARE", [actor.into(),form.workspace_id.into(),fingerprint.into(),transport.into()]
+             AND NOT EXISTS (SELECT FROM users WHERE id=b.id AND NOT is_active)", [actor.into(),form.workspace_id.into(),fingerprint.into(),transport.into()]
         )).await?.ok_or_else(denied)?;
         ensure_bot_level(db, Some(actor), Secondary::Form(form.id), Level::Write).await?;
         let permissions = effective_bot_permissions(
@@ -278,6 +303,33 @@ pub async fn writer_role(
             version,
             expires,
         } if subject == &actor.to_string() => (Some(*version), *expires),
+        WriteCredential::Plugin {
+            actor: invoker,
+            version,
+            installation,
+            generation,
+            capability,
+            approver,
+            ..
+        } if *invoker == actor => {
+            use crate::extensions::{PluginCover, install::live};
+            let loaded = live::load(db, *installation).await.map_err(|error| match error {
+                live::LoadError::Unavailable => ApiError::Internal,
+                live::LoadError::Refused(_) => denied(),
+            })?;
+            if loaded.view.generation != *generation
+                || !loaded.view.requested.contains(capability)
+                || !PluginCover::new(&loaded.view, capability).allows(form.workspace_id, form.project_id, Some(form.id))
+                || (*approver
+                    && (loaded.approver != Some(actor)
+                        || !live::approver_is_admin(db, form.workspace_id, actor)
+                            .await
+                            .map_err(|_| ApiError::Internal)?))
+            {
+                return Err(denied());
+            }
+            (Some(*version), None)
+        }
         WriteCredential::Delegated { .. } => (None, None),
         _ => return Err(denied()),
     };
@@ -287,7 +339,7 @@ pub async fn writer_role(
             "SELECT m.role FROM workspace_members m JOIN users u ON u.id=m.user_id
          WHERE workspace_id=$1 AND user_id=$2 AND u.is_active
            AND ($3::bigint IS NULL OR u.session_version=$3)
-           AND ($4::bigint IS NULL OR to_timestamp($4::double precision)>statement_timestamp()) FOR SHARE OF m,u",
+           AND ($4::bigint IS NULL OR to_timestamp($4::double precision)>statement_timestamp())",
             [form.workspace_id.into(), actor.into(), version.into(), expires.into()],
         ))
         .await?
@@ -298,7 +350,7 @@ pub async fn writer_role(
             "SELECT 1 FROM oauth_grants g JOIN users u ON u.id=g.user_id JOIN oauth_tokens t ON t.grant_id=g.id WHERE g.id=$1 AND g.user_id=$2
              AND g.workspace_id=$3 AND g.status='active' AND g.expires_at>statement_timestamp() AND g.user_session_version=u.session_version
              AND (project_mode='all' OR EXISTS (SELECT FROM oauth_grant_projects WHERE grant_id=g.id AND project_id=$4))
-             AND t.id=$5 AND t.revoked_at IS NULL AND t.expires_at>statement_timestamp() FOR SHARE OF g,t",
+             AND t.id=$5 AND t.revoked_at IS NULL AND t.expires_at>statement_timestamp()",
             [
                 grant.into(),
                 actor.into(),

@@ -209,10 +209,15 @@ async fn create_record_for_form_in_slots(
     .await?;
     let tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let conn = tx.connection()?;
+    signature_objects::guard_writer(conn, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
     let result = tx
         .scope(Box::pin(async {
+            let family = parent
+                .as_ref()
+                .map(|link| std::slice::from_ref(&link.parent))
+                .unwrap_or_default();
+            lock_family(conn, form, staged.record_id, family).await?;
             if let Some(link) = &parent {
-                lock_family(conn, form.id, staged.record_id, std::slice::from_ref(&link.parent)).await?;
                 validate_parent_child_relation(&link.parent.form.schema, &form.key, &link.relation)?;
             }
             let creation = crate::forms::native_create::create_record_in_transaction(
@@ -382,7 +387,8 @@ pub async fn recalculate_form_record(
     let parents = prepare_parents(&state, record_id, actor_id, is_bot).await?;
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
-    lock_family(tx, form.id, record_id, &parents).await?;
+    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    lock_family(tx, &form, record_id, &parents).await?;
     let record = lock_form_record(tx, &form, record_id, false).await?;
     signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
     let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
@@ -802,6 +808,7 @@ async fn update_record_for_form_internal(
     };
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
+    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
     let result = owner
         .scope(async {
             let (event, visible) =
@@ -885,7 +892,7 @@ async fn write_record_update(
     if let UpdateBinding::Site(site) = input.binding {
         site.lock(tx).await?;
     }
-    lock_family(tx, form.id, record_id, &input.parents).await?;
+    lock_family(tx, form, record_id, &input.parents).await?;
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
     let visible = match input.binding {
         UpdateBinding::Site(site) => Some(
@@ -1120,54 +1127,18 @@ pub async fn delete_form_record(
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.delete").await?;
     ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
-    archive_record_for_form(&state, &form, record, actor_id, is_bot, query.idempotency_key).await?;
-    Ok(ApiResponse::ok())
-}
-
-async fn archive_record_for_form(
-    state: &AppState,
-    form: &FormResponse,
-    record: RecordResponse,
-    actor_id: Uuid,
-    is_bot: bool,
-    idempotency_key: Option<String>,
-) -> Result<RecordResponse, ApiError> {
-    let idempotency_key = normalize_optional_idempotency_key(idempotency_key)?;
-    if let Some(record) =
-        find_idempotent_record(&state.db, form, idempotency_key.as_deref(), "form.record.archived").await?
-    {
-        return Ok(record);
-    }
-    if record.archived_at.is_none() {
-        ensure_required_child_tables_keep_a_row(state, record.id).await?;
-    }
-    let created_by = if is_bot { None } else { Some(actor_id) };
-    let parents = prepare_parents(state, record.id, actor_id, is_bot).await?;
-    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
-    let tx = owner.connection()?;
-    lock_family(tx, form.id, record.id, &parents).await?;
-    insert_form_event_with_idempotency(
-        tx,
-        form,
-        Some(record.id),
-        "form.record.archived",
-        created_by,
-        json!({ "type": if is_bot { "bot" } else { "user" } }),
-        json!({ "record_id": record.id, "title": record.title }),
-        idempotency_key,
+    set_record_archived(
+        &state,
+        &form,
+        record,
+        actor_id,
+        &role,
+        is_bot,
+        true,
+        query.idempotency_key,
     )
     .await?;
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "UPDATE form_records SET archived_at = COALESCE(archived_at, now()), updated_at = now() WHERE id = $1",
-        vec![record.id.into()],
-    ))
-    .await?;
-    let result = owner
-        .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
-        .await;
-    owner.finish(result).await?;
-    find_record(state, record.id).await
+    Ok(ApiResponse::ok())
 }
 
 pub async fn restore_form_record(
@@ -1182,44 +1153,66 @@ pub async fn restore_form_record(
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.delete").await?;
     ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
-    let restored = restore_record_for_form(&state, &form, record, actor_id, is_bot, query.idempotency_key).await?;
+    let restored = set_record_archived(
+        &state,
+        &form,
+        record,
+        actor_id,
+        &role,
+        is_bot,
+        false,
+        query.idempotency_key,
+    )
+    .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(
         present_record(&state, restored, &read_policy).await?,
     ))
 }
 
-async fn restore_record_for_form(
+async fn set_record_archived(
     state: &AppState,
     form: &FormResponse,
     record: RecordResponse,
     actor_id: Uuid,
+    role: &str,
     is_bot: bool,
+    archive: bool,
     idempotency_key: Option<String>,
 ) -> Result<RecordResponse, ApiError> {
     let idempotency_key = normalize_optional_idempotency_key(idempotency_key)?;
-    if let Some(record) =
-        find_idempotent_record(&state.db, form, idempotency_key.as_deref(), "form.record.restored").await?
-    {
-        return Ok(record);
-    }
-    let created_by = if is_bot { None } else { Some(actor_id) };
+    let event = if archive {
+        "form.record.archived"
+    } else {
+        "form.record.restored"
+    };
     let parents = prepare_parents(state, record.id, actor_id, is_bot).await?;
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
-    lock_family(tx, form.id, record.id, &parents).await?;
+    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    lock_family(tx, form, record.id, &parents).await?;
+    let record = lock_form_record(tx, form, record.id, false).await?;
+    signature_objects::authorize_write(tx, form, actor_id, role, is_bot, "record.delete", record.created_by).await?;
+    if let Some(prior) = find_idempotent_record(tx, form, idempotency_key.as_deref(), event).await? {
+        if prior.id != record.id {
+            return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
+        }
+        return owner.finish(Ok(record)).await;
+    }
+    if archive && record.archived_at.is_none() {
+        ensure_required_child_tables_keep_a_row(tx, record.id).await?;
+    }
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "UPDATE form_records SET archived_at = NULL, updated_at = now() WHERE id = $1",
-        vec![record.id.into()],
-    ))
-    .await?;
+        "UPDATE form_records SET archived_at = CASE WHEN $2 THEN COALESCE(archived_at, now()) END, updated_at=now() WHERE id=$1",
+        [record.id.into(), archive.into()],
+    )).await?;
     insert_form_event_with_idempotency(
         tx,
         form,
         Some(record.id),
-        "form.record.restored",
-        created_by,
+        event,
+        (!is_bot).then_some(actor_id),
         json!({ "type": if is_bot { "bot" } else { "user" } }),
         json!({ "record_id": record.id, "title": record.title }),
         idempotency_key,
@@ -1248,6 +1241,7 @@ pub async fn create_record_link(
     let relation_type = normalize_relation_type(&req.relation_type)?;
     let relation_key = normalize_key(&req.relation_key).map_err(ApiError::BadRequest)?;
     let metadata = ensure_json_object(req.metadata.unwrap_or_else(|| json!({})), "metadata")?;
+    let mut child_target = None;
     let target_id = if target_type == "form_record" {
         let target_record_id = Uuid::parse_str(req.target_id.trim())
             .map_err(|_| ApiError::BadRequest("target_id must be a form record id".to_string()))?;
@@ -1265,6 +1259,7 @@ pub async fn create_record_link(
             .await?;
         if relation_type == "parent_child" {
             validate_optional_parent_child_relation(&form.schema, &target_form.key, &relation_key)?;
+            child_target = Some((target_form, target_record.id, target_role));
         }
         target_record_id.to_string()
     } else {
@@ -1279,8 +1274,21 @@ pub async fn create_record_link(
     };
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
-    if let Some(parent) = &parent {
-        lock_family(tx, form.id, record_id, std::slice::from_ref(parent)).await?;
+    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    if let (Some(parent), Some((child_form, child, child_role))) = (&parent, child_target) {
+        lock_family(tx, &child_form, child, std::slice::from_ref(parent)).await?;
+        let locked = lock_form_record(tx, &child_form, child, false).await?;
+        signature_objects::authorize_write(
+            tx,
+            &child_form,
+            actor_id,
+            &child_role,
+            is_bot,
+            "form.view",
+            locked.created_by,
+        )
+        .await?;
+        validate_optional_parent_child_relation(&parent.form.schema, &child_form.key, &relation_key)?;
     }
 
     tx.execute(Statement::from_sql_and_values(
@@ -1778,7 +1786,17 @@ pub async fn archive_child_record(
         None => None,
     };
     let link = find_parent_child_link(&state, record_id, child_record_id, relation_key.as_deref()).await?;
-    let archived = archive_record_for_form(&state, &child_form, child_record, actor_id, is_bot, None).await?;
+    let archived = set_record_archived(
+        &state,
+        &child_form,
+        child_record,
+        actor_id,
+        &child_role,
+        is_bot,
+        true,
+        None,
+    )
+    .await?;
     let read_policy = ReaderContext::new(&child_role)
         .policy(&state.db, (&child_form).into())
         .await?;
@@ -1830,7 +1848,17 @@ pub async fn restore_child_record(
         None => None,
     };
     let link = find_parent_child_link(&state, record_id, child_record_id, relation_key.as_deref()).await?;
-    let restored = restore_record_for_form(&state, &child_form, child_record, actor_id, is_bot, None).await?;
+    let restored = set_record_archived(
+        &state,
+        &child_form,
+        child_record,
+        actor_id,
+        &child_role,
+        is_bot,
+        false,
+        None,
+    )
+    .await?;
     let read_policy = ReaderContext::new(&child_role)
         .policy(&state.db, (&child_form).into())
         .await?;
@@ -1961,6 +1989,18 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
     overlay_calculated_values(values, &seeded, &calculated).map_err(ApiError::BadRequest)
 }
 
+pub(crate) async fn lock_autonumber(tx: &DatabaseTransaction, form: &FormResponse) -> Result<(), ApiError> {
+    if !autonumber_schema_fields(&form.schema).is_empty() {
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT pg_advisory_xact_lock(hashtext($1::text))",
+            vec![format!("forms.autonumber:{}", form.id).into()],
+        ))
+        .await?;
+    }
+    Ok(())
+}
+
 pub async fn apply_autonumber_values(
     tx: &DatabaseTransaction,
     form: &FormResponse,
@@ -1975,13 +2015,6 @@ pub async fn apply_autonumber_values(
     if autonumber_fields.is_empty() {
         return Ok(Value::Object(output));
     }
-
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_advisory_xact_lock(hashtext($1::text))",
-        vec![format!("forms.autonumber:{}", form.id).into()],
-    ))
-    .await?;
 
     for field in autonumber_fields {
         if let Some(existing) = existing_values.and_then(|item| item.get(&field.key))
@@ -2287,13 +2320,16 @@ pub(super) fn required_child_table_would_be_emptied(
 /// on every later write including the recalculation triggered by adding the first row. What can be
 /// checked is the row count, and the only request that can drive it to zero is archiving the last
 /// row, so that request is where the constraint is enforced.
-async fn ensure_required_child_tables_keep_a_row(state: &AppState, child_record_id: Uuid) -> Result<(), ApiError> {
+async fn ensure_required_child_tables_keep_a_row(
+    tx: &DatabaseTransaction,
+    child_record_id: Uuid,
+) -> Result<(), ApiError> {
     let parents = ParentRequiredChildTableRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         PARENT_REQUIRED_CHILD_TABLES_SQL,
         vec![child_record_id.to_string().into()],
     ))
-    .all(&state.db)
+    .all(tx)
     .await?;
     for parent in parents {
         if required_child_table_would_be_emptied(
@@ -2390,14 +2426,16 @@ async fn prepare_parents(
 // Binding callers have already locked the project and binding.
 async fn lock_family(
     tx: &DatabaseTransaction,
-    form: Uuid,
+    form: &FormResponse,
     child: Uuid,
     parents: &[PreparedParent],
 ) -> Result<(), ApiError> {
-    if parents.is_empty() {
-        return Ok(());
+    let mut forms = std::collections::BTreeMap::from([(form.id, form)]);
+    forms.extend(parents.iter().map(|parent| (parent.form.id, &parent.form)));
+    for form in forms.values() {
+        lock_autonumber(tx, form).await?;
     }
-    let forms: Vec<_> = std::iter::once(form).chain(parents.iter().map(|p| p.form.id)).collect();
+    let forms: Vec<_> = forms.into_keys().collect();
     let records: Vec<_> = std::iter::once(child)
         .chain(parents.iter().map(|p| p.staged.record_id))
         .collect();

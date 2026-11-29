@@ -14,6 +14,15 @@ pub enum WriteCredential {
         version: i64,
         expires: Option<i64>,
     },
+    Plugin {
+        actor: Uuid,
+        version: i64,
+        installation: Uuid,
+        generation: i32,
+        capability: String,
+        approver: bool,
+        cover: crate::extensions::PluginCover,
+    },
     Bot {
         fingerprint: String,
         transport: String,
@@ -38,6 +47,9 @@ impl WriteCredential {
     }
 
     pub(crate) fn current() -> Result<Self, ApiError> {
+        if let Ok(plugin @ Self::Plugin { .. }) = PRESENTED.try_with(Clone::clone) {
+            return Ok(plugin);
+        }
         if let Some(context) = crate::oauth::delegated::current() {
             return Ok(Self::Delegated {
                 grant: context.grant_id,
@@ -50,6 +62,22 @@ impl WriteCredential {
     }
 
     pub(crate) async fn scope<F: Future>(self, future: F) -> F::Output {
+        if let Self::Plugin {
+            actor,
+            installation,
+            generation,
+            cover,
+            ..
+        } = &self
+        {
+            let marker = crate::extensions::PluginCall {
+                installation_id: *installation,
+                generation: *generation,
+                actor_kind: "user",
+                actor_id: *actor,
+            };
+            return crate::extensions::scope_plugin_write(cover.clone(), marker, PRESENTED.scope(self, future)).await;
+        }
         PRESENTED.scope(self, future).await
     }
 }

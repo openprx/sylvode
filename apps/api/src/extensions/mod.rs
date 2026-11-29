@@ -61,7 +61,7 @@ pub fn current() -> Option<PluginCall> {
 ///
 /// It is what a scoped bot's access row is for a bot (see `middleware::scoped_bot`): secondary ids
 /// in a body or query and filtered lists are held to it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PluginCover {
     workspace_id: Uuid,
     /// The project of a project installation; `None` for a workspace installation.
@@ -132,6 +132,14 @@ tokio::task_local! {
 #[must_use]
 pub fn current_cover() -> Option<PluginCover> {
     COVER.try_with(Clone::clone).ok()
+}
+
+pub(crate) async fn scope_plugin_write<F: std::future::Future>(
+    cover: PluginCover,
+    call: PluginCall,
+    future: F,
+) -> F::Output {
+    COVER.scope(cover, scope(call, future)).await
 }
 
 /// Whether a caller counts as automated for the human-only gates (the bot-schema rule, the
@@ -313,14 +321,16 @@ pub async fn handle_internal(
         return Err(not_exposed());
     };
     let cover = PluginCover::new(installation, entry.capability());
-    let credential = crate::middleware::write_credential::WriteCredential::Session {
-        subject: call.actor.to_string(),
+    let credential = crate::middleware::write_credential::WriteCredential::Plugin {
+        actor: call.actor,
+        installation: call.installation_id,
+        generation: call.generation,
+        capability: entry.capability().to_owned(),
+        approver: matches!(call.principal.as_ref(), Principal::Installation { .. }),
+        cover,
         version: call.session_version,
-        expires: None,
     };
-    Ok(credential
-        .scope(COVER.scope(cover, scope(call.marker(), next.run(request))))
-        .await)
+    Ok(credential.scope(next.run(request)).await)
 }
 
 #[cfg(test)]
