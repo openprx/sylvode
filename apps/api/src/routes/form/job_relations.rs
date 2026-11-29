@@ -8,6 +8,7 @@ async fn projected(
     reader: &relation_v2::Reader<'_>,
     ids: Vec<Uuid>,
     reverse: Option<&[(String, Value)]>,
+    include_archived: bool,
 ) -> Result<HashMap<Uuid, (String, Value)>, ApiError> {
     let mut out = HashMap::new();
     if ids.is_empty() {
@@ -16,7 +17,7 @@ async fn projected(
     let Some(scope) = relation_v2::relation_read_scope(&state.db, reader, form, &form.key).await? else {
         return Ok(out);
     };
-    for row in scope.records(&state.db, "r.id=ANY($9)", vec![ids.into()], "").await? {
+    for row in scope.source_records(&state.db, ids, include_archived).await? {
         let title = scope.title(&row).unwrap_or_default();
         let mut values = row.values;
         if let Some(map) = values.as_object_mut() {
@@ -76,7 +77,7 @@ pub(super) async fn import_result(
         .iter()
         .filter_map(|(_, f)| f.pointer("/relation/reverse/key")?.as_str())
         .collect();
-    let mut live = projected(state, form, reader, ids, Some(&reverse)).await?;
+    let mut live = projected(state, form, reader, ids, Some(&reverse), false).await?;
     for row in rows {
         let id = row
             .get("id")
@@ -108,6 +109,7 @@ pub(super) async fn export(
     form: &FormResponse,
     reader: &relation_v2::Reader<'_>,
     result: &mut ExportRecordsResponse,
+    can_include_archived: bool,
 ) -> Result<(), ApiError> {
     let historical = historical_relation_keys(&state.db, form).await?;
     let keys: Vec<_> = result
@@ -122,7 +124,16 @@ pub(super) async fn export(
     let ids = result.rows.iter().map(|row| row.record_id).collect();
     let link_columns = relation_v2::fields(&form.schema)
         .any(|f| f.get("key").and_then(Value::as_str).is_some_and(|k| keys.contains(&k)));
-    let live = projected(state, form, reader, ids, link_columns.then_some([].as_slice())).await?;
+    let include_archived = result.export_policy.include_archived && can_include_archived;
+    let live = projected(
+        state,
+        form,
+        reader,
+        ids,
+        link_columns.then_some([].as_slice()),
+        include_archived,
+    )
+    .await?;
     for row in &mut result.rows {
         row.title = live
             .get(&row.record_id)

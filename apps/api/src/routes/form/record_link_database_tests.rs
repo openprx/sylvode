@@ -754,3 +754,6 @@ async fn relation_projection_intersects_user_and_installation_form_grant() {
 
 #[path = "record_link_fix1_tests.rs"]
 mod fix1;
+
+#[path = "record_link_fix2_tests.rs"]
+mod fix2;

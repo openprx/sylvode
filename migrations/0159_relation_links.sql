@@ -84,23 +84,43 @@ BEGIN
         CASE jsonb_typeof(v.schema->'fields') WHEN 'array' THEN v.schema->'fields' ELSE '[]'::jsonb END) d
     WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
         AND d->>'key' IS NOT NULL;
-    -- A reused key is scalar only if both schemas identify it as such. A missing
-    -- version cannot establish provenance. Keep independent parent-child fields.
+    -- A values-less update could stamp a later version on unchanged JSON. Check
+    -- the stored representation as well as the schema on both sides of a key reuse.
+    CREATE FUNCTION form_reused_key_matches(schema_doc jsonb, field_key text, cell jsonb)
+    RETURNS boolean LANGUAGE sql IMMUTABLE AS $matches$
+        SELECT EXISTS (
+            SELECT FROM jsonb_path_query(schema_doc, '$.fields[*]') d
+            WHERE d->>'key'=field_key AND CASE
+                WHEN d#>>'{relation,relation_type}'='parent_child' THEN true
+                WHEN d->>'type'='relation' THEN false
+                WHEN cell IS NULL THEN false
+                WHEN jsonb_path_exists(cell, '$[*] ? (exists(@.record_id) || exists(@.form_key))') THEN false
+                WHEN d->>'type' IN ('integer','progress','rating') THEN
+                    cell->>'type'=d->>'type' AND jsonb_typeof(cell->'value')='number'
+                WHEN d->>'type' IN ('number','amount') THEN
+                    cell->>'type'=CASE d->>'type' WHEN 'number' THEN 'decimal' ELSE 'amount' END
+                    AND jsonb_typeof(cell->'decimal')='string'
+                WHEN d->>'type'='boolean' THEN jsonb_typeof(cell)='boolean'
+                WHEN d->>'type'='multi_select' THEN jsonb_typeof(cell)='array'
+                    AND NOT jsonb_path_exists(cell, '$[*] ? (@.type() != "string")')
+                WHEN d->>'type'='member' THEN jsonb_typeof(cell->'user_id')='string'
+                WHEN d->>'type'='location' THEN jsonb_typeof(cell)='string' OR
+                    (jsonb_typeof(cell->'lat')='number' AND jsonb_typeof(cell->'lng')='number')
+                WHEN d->>'type' IN ('image','attachment','child_table') THEN
+                    NOT jsonb_path_exists(cell, '$[*] ? (exists(@.id))')
+                ELSE jsonb_typeof(cell)='string'
+            END
+        )
+    $matches$;
     CREATE TEMP TABLE retired_record_keys ON COMMIT DROP AS
     SELECT r.id, h.key
     FROM form_records r JOIN project_forms f ON f.id=r.form_id
     JOIN (SELECT DISTINCT form_id,key FROM relation_history) h ON h.form_id=r.form_id
     LEFT JOIN form_schema_versions v ON v.form_id=r.form_id AND v.version=r.schema_version
-    CROSS JOIN LATERAL (SELECT CASE WHEN f.schema_version=r.schema_version THEN f.schema ELSE v.schema END AS schema) written
-    WHERE NOT EXISTS (
-        SELECT FROM jsonb_array_elements(CASE jsonb_typeof(written.schema->'fields')
-            WHEN 'array' THEN written.schema->'fields' ELSE '[]'::jsonb END) d
-        WHERE d->>'key'=h.key AND (d->>'type'<>'relation' OR d#>>'{relation,relation_type}'='parent_child')
-    ) OR NOT EXISTS (
-        SELECT FROM jsonb_array_elements(CASE jsonb_typeof(f.schema->'fields')
-            WHEN 'array' THEN f.schema->'fields' ELSE '[]'::jsonb END) d WHERE d->>'key'=h.key
-    );
-    UPDATE form_records r SET values=r.values - removed.keys FROM (
+    WHERE NOT form_reused_key_matches(
+        CASE WHEN f.schema_version=r.schema_version THEN f.schema ELSE v.schema END, h.key, r.values->h.key)
+        OR NOT form_reused_key_matches(f.schema,h.key,r.values->h.key);
+    UPDATE form_records r SET values=r.values - removed.keys, title=r.id::text FROM (
         SELECT id,array_agg(key) AS keys FROM retired_record_keys GROUP BY id
     ) removed WHERE r.id=removed.id AND r.values ?| removed.keys;
     DELETE FROM form_record_field_index i USING retired_record_keys k WHERE i.record_id=k.id AND i.field_key=k.key;

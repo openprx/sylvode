@@ -98,23 +98,27 @@ const FROM: &str = "FROM form_records stored JOIN project_forms f ON f.id=stored
     LEFT JOIN form_schema_versions written ON written.form_id=f.id AND written.version=stored.schema_version
         AND stored.schema_version<>f.schema_version
     CROSS JOIN LATERAL (
-        SELECT stored.id,stored.workspace_id,stored.project_id,stored.form_id,stored.title,
+        SELECT ARRAY(
+            SELECT d->>'key' FROM jsonb_path_query(f.schema, '$.fields[*]') d
+            WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
+                AND stored.values ? (d->>'key')
+            UNION
+            SELECT h->>'key' FROM form_schema_versions v CROSS JOIN LATERAL jsonb_path_query(v.schema, '$.fields[*]') h
+            WHERE v.form_id=f.id AND h->>'type'='relation' AND h#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
+                AND stored.values ? (h->>'key') AND (
+                    NOT form_reused_key_matches(f.schema,h->>'key',stored.values->(h->>'key')) OR
+                    (stored.schema_version IS DISTINCT FROM f.schema_version AND
+                     NOT form_reused_key_matches(written.schema,h->>'key',stored.values->(h->>'key'))))
+        ) AS retired
+    ) cleanup
+    CROSS JOIN LATERAL (
+        SELECT stored.id,stored.workspace_id,stored.project_id,stored.form_id,
+            CASE WHEN cardinality(cleanup.retired)>0 THEN stored.id::text ELSE stored.title END AS title,
             stored.source,stored.schema_version,stored.created_by,stored.updated_by,stored.archived_at,
-            stored.created_at,stored.updated_at,
-            stored.values - ARRAY(
-                SELECT d->>'key' FROM jsonb_path_query(CASE WHEN stored.schema_version=f.schema_version
-                    THEN f.schema ELSE written.schema END, '$.fields[*]') d
-                WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
-                  AND d->>'key' IS NOT NULL
-                UNION ALL
-                SELECT h->>'key' FROM form_schema_versions v CROSS JOIN LATERAL jsonb_path_query(v.schema, '$.fields[*]') h
-                WHERE written.id IS NULL AND stored.schema_version IS DISTINCT FROM f.schema_version AND v.form_id=f.id
-                  AND h->>'type'='relation' AND h#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
-                  AND h->>'key' IS NOT NULL
-            ) AS values
+            stored.created_at,stored.updated_at,stored.values-cleanup.retired AS values
     ) r
     LEFT JOIN form_permissions p ON p.form_id=f.id AND p.subject_type='role' AND p.subject_id=$4
-    WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($3::uuid[] IS NULL OR f.id=ANY($3)) AND f.archived_at IS NULL AND r.archived_at IS NULL
+    WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($3::uuid[] IS NULL OR f.id=ANY($3)) AND f.archived_at IS NULL
     AND p.policy#>'{actions,form.view}' IS DISTINCT FROM 'false'::jsonb
     AND (coalesce(p.policy->>'record_scope','all') NOT IN ('own','owned','created_by_me') OR r.created_by=$5)
     AND (NOT $6 OR (r.source->>'kind'='site' AND r.source->>'site_id'=$7::uuid::text AND r.source->>'site_visitor_id'=$8::jsonb->>'visitor'))
@@ -282,7 +286,33 @@ impl ReadScope {
         params: Vec<sea_orm::Value>,
         tail: &str,
     ) -> Result<Vec<RecordResponse>, ApiError> {
-        let sql = format!("SELECT r.* {FROM} AND ({predicate}) {tail}");
+        self.select_records(db, predicate, params, tail, false).await
+    }
+
+    pub async fn source_records(
+        &self,
+        db: &impl ConnectionTrait,
+        ids: Vec<Uuid>,
+        include_archived: bool,
+    ) -> Result<Vec<RecordResponse>, ApiError> {
+        self.select_records(db, "r.id=ANY($9)", vec![ids.into()], "", include_archived)
+            .await
+    }
+
+    async fn select_records(
+        &self,
+        db: &impl ConnectionTrait,
+        predicate: &str,
+        params: Vec<sea_orm::Value>,
+        tail: &str,
+        include_archived: bool,
+    ) -> Result<Vec<RecordResponse>, ApiError> {
+        let active = if include_archived {
+            ""
+        } else {
+            "AND r.archived_at IS NULL"
+        };
+        let sql = format!("SELECT r.* {FROM} {active} AND ({predicate}) {tail}");
         let mut values = self.params.clone();
         values.extend(params);
         Ok(
@@ -297,7 +327,7 @@ impl ReadScope {
         predicate: &str,
         params: Vec<sea_orm::Value>,
     ) -> Result<i64, ApiError> {
-        let sql = format!("SELECT count(*) AS n {FROM} AND ({predicate})");
+        let sql = format!("SELECT count(*) AS n {FROM} AND r.archived_at IS NULL AND ({predicate})");
         let mut values = self.params.clone();
         values.extend(params);
         Ok(db
@@ -397,7 +427,7 @@ pub async fn resolve_record(
     params.push(id.into());
     RecordResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        format!("SELECT r.* {FROM} AND r.id=$9"),
+        format!("SELECT r.* {FROM} AND r.archived_at IS NULL AND r.id=$9"),
         params,
     ))
     .one(db)

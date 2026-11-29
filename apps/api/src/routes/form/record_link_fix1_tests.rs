@@ -175,7 +175,11 @@ async fn required_relation_uses_final_scalar_in_create_and_preview() {
         .expect("scalar rules");
     assert_eq!(values["status"], "draft");
     assert!(matches!(
-        relation_v2::plan(&tx, &Reader::System, &form, None, &input, &values).await,
+        relation_v2::plan(&tx, &Reader::System, &form, None, &input, &input)
+            .await
+            .expect("plan")
+            .expect("initial scalar normalization")
+            .validate_final(&values),
         Err(ApiError::Coded {
             code: "relation_cardinality",
             ..
@@ -218,7 +222,7 @@ async fn schema_writes_reserve_forward_and_reverse_names_on_the_target() {
         &tx,
         create(
             "customers",
-            schema(json!([{"field_id":"fld_name","key":"name","type":"text"}])),
+            schema(json!([{"field_id":"fld_name","key":"\tNaMe\t","type":"text"}])),
         ),
     )
     .await
@@ -251,7 +255,9 @@ async fn schema_writes_reserve_forward_and_reverse_names_on_the_target() {
         &tx,
         NativeFormSchemaUpdate {
             form_id: target.id,
-            schema: Some(schema(json!([{"field_id":"fld_orders","key":"orders","type":"text"}]))),
+            schema: Some(schema(
+                json!([{"field_id":"fld_orders","key":"\u{2003}OrDeRs\t","type":"text"}]),
+            )),
             changed_fields: vec!["schema"],
             expected_schema_version: Some(target.schema_version),
             actor_id: Some(user),
@@ -303,17 +309,19 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
         .await
         .expect("written schema");
     let old = create_record(&state, tenant, id, user).await;
+    let restamped = create_record(&state, tenant, id, user).await;
     let current = create_record(&state, tenant, id, user).await;
     let legacy = json!({"customer":{"record_id":Uuid::new_v4(),"title":"retired customer"}});
     for (record, version, values) in [
         (old, 1, legacy.clone()),
+        (restamped, 2, legacy.clone()),
         (current, 2, json!({"customer":"current scalar"})),
     ] {
         state
             .db
             .execute(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "UPDATE form_records SET schema_version=$2,values=$3,title=CASE WHEN $2=1 THEN 'retired customer' ELSE 'current scalar' END WHERE id=$1",
+                "UPDATE form_records SET schema_version=$2,values=$3,title=CASE WHEN jsonb_typeof($3::jsonb->'customer')='object' THEN 'retired customer' ELSE 'current scalar' END WHERE id=$1",
                 [record.into(), version.into(), values.into()],
             ))
             .await
@@ -327,7 +335,7 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
         .execute_unprepared(include_str!("../../../../../migrations/0159_relation_links.sql"))
         .await
         .expect("convert 0159");
-    for (record, expected) in [(old, None), (current, Some("current scalar"))] {
+    for (record, expected) in [(old, None), (restamped, None), (current, Some("current scalar"))] {
         let row=state.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
             "SELECT values->>'customer' AS cell,title,EXISTS(SELECT FROM form_record_field_index i WHERE i.record_id=r.id) AS indexed FROM form_records r WHERE id=$1",
             [record.into()])).await.expect("read").expect("record");
@@ -343,13 +351,13 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
     }
     let form = crate::routes::form::find_form(&state, id).await.expect("form");
     assert_eq!(form.title_template, "{customer}");
-    // Exercise readback independently of storage cleanup with a version-one snapshot.
+    // Exercise readback independently of storage cleanup for both version stamps.
     state
         .db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "UPDATE form_records SET values=$2 WHERE id=$1",
-            [old.into(), legacy.into()],
+            "UPDATE form_records SET values=$2,title='retired customer' WHERE id=ANY($1)",
+            [vec![old, restamped].into(), legacy.into()],
         ))
         .await
         .expect("old snapshot");
@@ -369,10 +377,10 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
         let mut result: ExportRecordsResponse=serde_json::from_value(json!({
             "form_id":id,"file_name":"orders.csv","format":"csv","columns":columns,
             "export_policy":{"scope":"all","view_id":null,"include_archived":false,"row_limit":1,"row_count":1,"truncated":false},
-            "rows":[{"record_id":old,"title":"retired customer","values": if columns.as_array().is_some_and(Vec::is_empty) {json!({})} else {json!({"customer":"retired customer"})}}],
+            "rows":[{"record_id":restamped,"title":"retired customer","values": if columns.as_array().is_some_and(Vec::is_empty) {json!({})} else {json!({"customer":"retired customer"})}}],
             "csv":"retired customer"
         })).expect("stored export");
-        crate::routes::form::job_relations::export(&state, &form, &Reader::System, &mut result)
+        crate::routes::form::job_relations::export(&state, &form, &Reader::System, &mut result, false)
             .await
             .expect("readback");
         assert!(

@@ -31,10 +31,7 @@ use crate::{
     error::ApiError,
     middleware::bot_auth::BotAuthContext,
     response::ApiResponse,
-    routes::form::{
-        calculate_values, calculate_values_with_existing, ensure_project_actor, find_form, find_record,
-        require_form_action,
-    },
+    routes::form::{calculate_values_with_existing, ensure_project_actor, find_form, find_record, require_form_action},
 };
 
 /// `GET /api/v1/field-types`: every field type's descriptor.
@@ -127,54 +124,56 @@ pub async fn validate_form_record(
         &schema,
     )
     .await?;
-    let outcome = if let Some(existing) = existing.as_ref() {
+    let (scalars, checked) = if updating {
         let submitted_denied = submitted
             .as_object()
-            .map(|submitted| {
-                submitted
-                    .keys()
-                    .filter(|key| denied_read_fields.contains(*key))
-                    .cloned()
-                    .collect::<BTreeSet<_>>()
-            })
-            .unwrap_or_default();
-        let calculated =
-            calculate_values_with_existing(&state.db, &form_for_rules, req.record_id, Some(existing), submitted)
-                .await?;
-        rules
-            .scope(validate_update_report(
-                &schema,
-                &ctx,
-                calculated,
-                existing,
-                &submitted_denied,
-                true,
-            ))
-            .await?
+            .into_iter()
+            .flat_map(|map| map.keys())
+            .filter(|key| denied_read_fields.contains(*key))
+            .cloned()
+            .collect();
+        (submitted, submitted_denied)
     } else {
-        let (with_defaults, defaulted) = apply_defaults(&schema, submitted, &caller(actor_id, &role, is_bot))?;
-        let calculated = calculate_values(&state, &form_for_rules, None, with_defaults).await?;
-        rules
-            .scope(validate_create_report(
-                &schema,
-                &ctx,
-                calculated,
-                &defaulted,
-                RulePolicy::Refuse,
-            ))
-            .await?
+        apply_defaults(&schema, submitted, &ctx.caller)?
     };
-    if let Ok(output) = &outcome {
-        super::relation_v2::plan(
-            &state.db,
-            &super::relation_v2::Reader::console(&role, actor_id, is_bot)?,
-            &form_for_rules,
-            ctx.record_id,
-            &condition_input,
-            &output.values,
-        )
-        .await?;
-    }
+    let relation_plan = super::relation_v2::plan(
+        &state.db,
+        &super::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &form_for_rules,
+        ctx.record_id.zip(existing.as_ref()),
+        &condition_input,
+        &scalars,
+    )
+    .await?;
+    let outcome = match relation_plan {
+        Err(errors) => Err(errors),
+        Ok(plan) => {
+            let calculated =
+                calculate_values_with_existing(&state.db, &form_for_rules, ctx.record_id, existing.as_ref(), scalars)
+                    .await?;
+            let outcome = if let Some(previous) = existing.as_ref() {
+                rules
+                    .scope(validate_update_report(
+                        &schema, &ctx, calculated, previous, &checked, true,
+                    ))
+                    .await?
+            } else {
+                rules
+                    .scope(validate_create_report(
+                        &schema,
+                        &ctx,
+                        calculated,
+                        &checked,
+                        RulePolicy::Refuse,
+                    ))
+                    .await?
+            };
+            if let Ok(output) = &outcome {
+                plan.validate_final(&output.values)?;
+            }
+            outcome
+        }
+    };
     let secret_input = outcome.as_ref().map_or(&condition_input, |output| &output.values);
     errors.extend(secret_writes.check(&schema, secret_input, existing.as_ref())?);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;

@@ -268,6 +268,15 @@ pub async fn preview_form_record_recalculation(
     let relation_input = req.values.clone();
     ensure_read_only_untouched(&form.schema, &req.values, None, &BTreeSet::new())?;
     let (with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &caller(actor_id, &role, is_bot))?;
+    let relation_plan = crate::forms::relation_v2::plan(
+        &state.db,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &form,
+        None,
+        &relation_input,
+        &with_defaults,
+    )
+    .await??;
     let calculated = calculate_values(&state, &form, None, with_defaults).await?;
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let ctx = write_context(
@@ -292,15 +301,7 @@ pub async fn preview_form_record_recalculation(
     )
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?;
-    crate::forms::relation_v2::plan(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
-        &form,
-        None,
-        &relation_input,
-        &output.values,
-    )
-    .await?;
+    relation_plan.validate_final(&output.values)?;
     let mut calculated = calculated;
     crate::forms::relation_v2::strip(&form.schema, &mut calculated);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;

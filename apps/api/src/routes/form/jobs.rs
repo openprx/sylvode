@@ -42,6 +42,7 @@ pub async fn export_form_records(
         &form,
         &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
         &mut response,
+        is_bot || role_is_form_admin(&role),
     )
     .await?;
     Ok(ApiResponse::success(response))
@@ -104,6 +105,7 @@ pub async fn get_form_export_job(
             &form,
             &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
             &mut result,
+            is_bot || role_is_form_admin(&role),
         )
         .await?;
         job.result = Some(json!(result));
@@ -2371,6 +2373,15 @@ async fn preview_import_row(
         row_values,
     )
     .await?;
+    let relation_plan = crate::forms::relation_v2::plan(
+        &state.db,
+        &crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+        form,
+        None,
+        &row.values,
+        &values_with_formula,
+    )
+    .await??;
     let calculated = calculate_values(state, form, None, values_with_formula).await?;
     let denied_read_fields = denied_read_field_keys(state, form.id, role).await?;
     let ctx = write_context(
@@ -2390,15 +2401,7 @@ async fn preview_import_row(
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?
     .values;
-    crate::forms::relation_v2::plan(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
-        form,
-        None,
-        &row.values,
-        &calculated,
-    )
-    .await?;
+    relation_plan.validate_final(&calculated)?;
     run_field_validator_hooks(
         state,
         form.workspace_id,

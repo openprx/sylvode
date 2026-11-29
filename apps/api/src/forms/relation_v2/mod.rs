@@ -138,23 +138,35 @@ pub async fn check_reverse_keys(
     ), fields AS (
         SELECT key AS form_key, proposed, d FROM forms CROSS JOIN LATERAL jsonb_array_elements(schema->'fields') d
     ), names AS (
-        SELECT form_key, lower(btrim(d->>'key')) AS name, proposed, false AS is_reverse FROM fields
+        SELECT form_key, d->>'key' AS name, proposed, false AS is_reverse FROM fields
         UNION ALL
         SELECT d#>>'{relation,form_key}', d#>>'{relation,reverse,key}', proposed, true FROM fields
         WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
           AND d#>>'{relation,reverse,key}' IS NOT NULL
-    ) SELECT 1 FROM names GROUP BY form_key,name
-      HAVING count(*)>1 AND bool_or(is_reverse) AND bool_or(proposed) LIMIT 1";
-    if tx
-        .query_one(Statement::from_sql_and_values(
+    ) SELECT form_key,name,proposed,is_reverse FROM names
+      WHERE form_key IN (SELECT form_key FROM names WHERE is_reverse) AND name IS NOT NULL";
+    let rows = tx
+        .query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
             sql,
             [project.into(), form.into(), key.into(), schema.clone().into()],
         ))
-        .await?
-        .is_some()
-    {
-        return Err(Refusal::Configuration.error());
+        .await?;
+    // Stored schemas retain the original spelling. Site projection uses the parser's key.
+    let mut names = std::collections::BTreeMap::new();
+    for row in rows {
+        let target: String = row.try_get("", "form_key")?;
+        let raw: String = row.try_get("", "name")?;
+        let name = super::schema::normalize_key(&raw).map_err(ApiError::BadRequest)?;
+        let proposed: bool = row.try_get("", "proposed")?;
+        let reverse: bool = row.try_get("", "is_reverse")?;
+        let (seen, had_proposed, had_reverse) = names.entry((target, name)).or_insert((false, false, false));
+        if *seen && (proposed || *had_proposed) && (reverse || *had_reverse) {
+            return Err(Refusal::Configuration.error());
+        }
+        *seen = true;
+        *had_proposed |= proposed;
+        *had_reverse |= reverse;
     }
     Ok(())
 }

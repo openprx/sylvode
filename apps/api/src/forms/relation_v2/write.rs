@@ -26,27 +26,16 @@ pub async fn write<'a>(
 ) -> Result<(crate::forms::values::NormalizedValues, Vec<&'a str>), ApiError> {
     use crate::forms::{
         validation::{validate_create, validate_update},
-        values::{NormalizedValues, normalize_record_values_with_existing},
+        values::NormalizedValues,
     };
     use crate::routes::form::{apply_autonumber_values, calculate_values_with_existing};
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
     let record = ctx.record_id.ok_or(ApiError::Internal)?;
-    check_reverse_input(tx, form, input).await?;
-    let (changes, final_checks) = if fields(&form.schema).next().is_some() {
-        let mut schema = form.schema.clone();
-        if let Some(defs) = schema.get_mut("fields").and_then(Value::as_array_mut) {
-            defs.retain(|f| f.get("formula").is_none() && f["type"] != "autonumber");
-        }
-        let normalized = normalize_record_values_with_existing(&schema, scalars.clone(), prior)
-            .map_err(crate::forms::rules::FieldErrors::into_api_error)?;
-        let (ops, checks) = plan_operations(tx, reader, form, prior.map(|_| record), input, &normalized).await?;
-        (sync(tx, form, record, ops, actor).await?, checks)
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let plan = plan(tx, reader, form, prior.map(|values| (record, values)), input, &scalars).await??;
+    let changes = sync(tx, form, record, &plan.ops, actor).await?;
     let calculated = calculate_values_with_existing(tx, form, prior.map(|_| record), prior, scalars).await?;
     let values = apply_autonumber_values(tx, form, prior, calculated).await?;
-    let out = if let Some(previous) = prior {
+    let mut out = if let Some(previous) = prior {
         validate_update(&form.schema, ctx, values, previous, checked).await?
     } else {
         NormalizedValues {
@@ -54,7 +43,7 @@ pub async fn write<'a>(
             unmet_required_fields: Vec::new(),
         }
     };
-    validate_final(&final_checks, &out.values)?;
+    out.unmet_required_fields.extend(plan.validate_final(&out.values)?);
     Ok((out, changes))
 }
 
@@ -63,11 +52,11 @@ async fn sync<'a>(
     tx: &DatabaseTransaction,
     form: &FormResponse,
     record: Uuid,
-    ops: Vec<(&'a str, &'a str, Delta)>,
+    ops: &[(&'a str, &'a str, Delta)],
     actor: Option<Uuid>,
 ) -> Result<Vec<&'a str>, ApiError> {
     let mut changed = Vec::new();
-    for (name, field_id, delta) in ops {
+    for &(name, field_id, ref delta) in ops {
         let removed = tx
             .execute(Statement::from_sql_and_values(
                 DbBackend::Postgres,
@@ -128,17 +117,40 @@ async fn check_reverse_input(db: &impl ConnectionTrait, form: &FormResponse, inp
 }
 
 /// Preview and commit use the same normalized conditions, target authorization and resulting cardinality.
-pub async fn plan(
+pub async fn plan<'a>(
     db: &impl ConnectionTrait,
     reader: &Reader<'_>,
-    form: &FormResponse,
-    record: Option<Uuid>,
+    form: &'a FormResponse,
+    prior: Option<(Uuid, &Value)>,
     input: &Value,
-    normalized: &Value,
-) -> Result<(), ApiError> {
+    scalars: &Value,
+) -> Result<Result<RelationPlan<'a>, crate::forms::rules::FieldErrors>, ApiError> {
     check_reverse_input(db, form, input).await?;
-    let (_, checks) = plan_operations(db, reader, form, record, input, normalized).await?;
-    validate_final(&checks, normalized)
+    if fields(&form.schema).next().is_none() {
+        return Ok(Ok(RelationPlan::default()));
+    }
+    let mut schema = form.schema.clone();
+    if let Some(defs) = schema.get_mut("fields").and_then(Value::as_array_mut) {
+        defs.retain(|f| f.get("formula").is_none() && f["type"] != "autonumber");
+    }
+    let normalized = crate::forms::values::normalize_record_values_with_existing(
+        &schema,
+        scalars.clone(),
+        prior.map(|(_, values)| values),
+    );
+    match normalized {
+        Ok(values) => plan_operations(db, reader, form, prior.map(|(id, _)| id), input, &values)
+            .await
+            .map(Ok),
+        Err(errors) => Ok(Err(errors)),
+    }
+}
+
+#[derive(Default)]
+pub struct RelationPlan<'a> {
+    ops: Vec<(&'a str, &'a str, Delta)>,
+    checks: Vec<FinalCheck>,
+    updating: bool,
 }
 
 struct FinalCheck {
@@ -147,18 +159,25 @@ struct FinalCheck {
     empty: bool,
 }
 
-fn validate_final(checks: &[FinalCheck], normalized: &Value) -> Result<(), ApiError> {
-    let scalar = normalized.as_object().ok_or(ApiError::Internal)?;
-    for check in checks {
-        let hidden = field_hidden_by_condition(&check.field, scalar, None);
-        if check.submitted && (hidden || field_read_only_by_condition(&check.field, scalar, None)) {
-            return Err(Refusal::NotWritable.error());
+impl RelationPlan<'_> {
+    /// Return the visible required gaps the update left untouched.
+    pub fn validate_final(&self, normalized: &Value) -> Result<Vec<String>, ApiError> {
+        let mut gaps = Vec::new();
+        let scalar = normalized.as_object().ok_or(ApiError::Internal)?;
+        for check in &self.checks {
+            let hidden = field_hidden_by_condition(&check.field, scalar, None);
+            if check.submitted && (hidden || field_read_only_by_condition(&check.field, scalar, None)) {
+                return Err(Refusal::NotWritable.error());
+            }
+            if !hidden && check.field.required && check.empty {
+                if !self.updating || check.submitted {
+                    return Err(Refusal::Cardinality.error());
+                }
+                gaps.push(check.field.key.clone());
+            }
         }
-        if !hidden && check.field.required && check.empty {
-            return Err(Refusal::Cardinality.error());
-        }
+        Ok(gaps)
     }
-    Ok(())
 }
 
 async fn plan_operations<'a>(
@@ -168,7 +187,7 @@ async fn plan_operations<'a>(
     record: Option<Uuid>,
     input: &Value,
     normalized: &Value,
-) -> Result<(Vec<(&'a str, &'a str, Delta)>, Vec<FinalCheck>), ApiError> {
+) -> Result<RelationPlan<'a>, ApiError> {
     let mut ops = Vec::new();
     let mut checks = Vec::new();
     for field in fields(&form.schema) {
@@ -230,7 +249,11 @@ async fn plan_operations<'a>(
         });
         ops.push((name, field_id, delta));
     }
-    Ok((ops, checks))
+    Ok(RelationPlan {
+        ops,
+        checks,
+        updating: record.is_some(),
+    })
 }
 
 pub async fn emit(
