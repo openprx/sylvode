@@ -81,7 +81,12 @@ pub async fn invoke_action(
     }
     let mut canonical = json!([action, body.input, body.context]);
     canonical.sort_all_objects();
-    let digest_key = log::digest_key(state.cfg.jwt_secret.expose()).ok_or_else(ApiError::internal)?;
+    let digest_key = if key.is_some() {
+        receipts::verification_key(&state.db).await?
+    } else {
+        // A keyless journal has no replay lookup.
+        log::digest_key(state.cfg.jwt_secret.expose()).ok_or_else(ApiError::internal)?
+    };
     let digest = log::digest(Some(&digest_key), canonical.to_string().as_bytes());
     if let Some(key) = key
         && let Some(reply) = receipts::lookup(&state.db, installation_id, user_id, key, digest.as_bytes()).await?

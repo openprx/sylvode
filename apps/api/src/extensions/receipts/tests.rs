@@ -13,9 +13,10 @@ use axum::{
     response::IntoResponse,
     routing::{post, put},
 };
-use platform::app::AppState;
+use platform::{app::AppState, auth::JwtManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::extensions::{dispatch::TEST_ROUTER, install::invoke::invoke_action};
@@ -41,7 +42,7 @@ impl Fixture {
 
     async fn with_op(db: &DatabaseConnection, op: &str) -> Self {
         let tenant = seed_tenant(db, "PA").await;
-        let state = state_for(db.clone());
+        let state = state_for(receipt_pool(db).await);
         let installation = seed_package(db, &tenant, op).await;
         let router = Router::new()
             .route(
@@ -151,6 +152,19 @@ impl Fixture {
                 .is_some_and(|id| Uuid::parse_str(id).is_ok())
         );
     }
+}
+
+/// Provision each test API instance through its own database connection options.
+async fn receipt_pool(db: &DatabaseConnection) -> DatabaseConnection {
+    let options = db.get_postgres_connection_pool().connect_options();
+    let options = options
+        .as_ref()
+        .clone()
+        .options([("sv.receipt_hmac_key", "19".repeat(32))]);
+    let pool = sea_orm::sqlx::PgPool::connect_with(options)
+        .await
+        .expect("receipt pool");
+    sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool)
 }
 
 async fn seed_package(db: &DatabaseConnection, tenant: &Tenant, op: &str) -> Uuid {
@@ -315,6 +329,80 @@ async fn r4_key_replays_the_complete_success_response() {
     let echo = fixture.invoke("echo", Some("json"), special.clone()).await;
     assert_eq!(echo.1["data"]["output"], special);
     assert_eq!(fixture.invoke("echo", Some("json"), special).await, echo);
+    scratch.drop_self().await;
+}
+
+/// Send a bearer token through the same JWT and live-session checks as the public route.
+async fn authenticated_call(fixture: &Fixture, state: &AppState, token: &str, title: &str) -> (StatusCode, Value) {
+    use axum::{body::Body, http::Request};
+
+    let route = "/api/v1/installations/{installation_id}/actions/{action}";
+    let app = Router::new()
+        .route(route, post(invoke_action))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::middleware::auth::jwt_auth_middleware,
+        ))
+        .with_state(state.clone());
+    let body = json!({
+        "input": fixture.input(title),
+        "context": {"project_id": fixture.tenant.project_id},
+        "idempotency_key": "rotation",
+    });
+    let request = Request::post(format!("/api/v1/installations/{}/actions/call", fixture.installation))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("valid request");
+    let response = TEST_ROUTER
+        .scope(fixture.router.clone(), app.oneshot(request))
+        .await
+        .expect("response");
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 2 << 20).await.expect("body");
+    (status, serde_json::from_slice(&bytes).expect("envelope"))
+}
+
+#[tokio::test]
+async fn reauthenticated_member_replays_a_committed_write_after_jwt_rotation() {
+    let scratch = scratch_or_skip!("receipt_rotation");
+    let fixture = Fixture::new(&scratch.db).await;
+    let access_token = |state: &AppState| {
+        let claims = claims_for(fixture.tenant.member_id);
+        JwtManager::new(state.cfg.jwt_secret.expose(), 900, 3600)
+            .issue_access_token(&claims.sub, &claims.email)
+            .expect("member access token")
+    };
+    let original_token = access_token(&fixture.state);
+    let first = authenticated_call(&fixture, &fixture.state, &original_token, "once").await;
+    assert_eq!(first.0, StatusCode::OK, "{first:?}");
+    let receipt = &first.1["data"]["receipt"];
+    assert_eq!(receipt["status"], "ok", "{first:?}");
+    fixture.check_effect(receipt);
+    let id = receipt["id"].as_str().expect("receipt ID");
+
+    exec(
+        &scratch.db,
+        "UPDATE extension_action_receipts SET created_at=now()-interval '29 days' WHERE id=$1",
+        vec![Uuid::parse_str(id).expect("receipt UUID").into()],
+    )
+    .await;
+    crate::extensions::host::log::purge_old(&fixture.state)
+        .await
+        .expect("retention sweep");
+    let mut rotated = state_for(receipt_pool(&scratch.db).await);
+    rotated.cfg.jwt_secret = platform::config::Secret::new("rotated-test-signing-secret");
+    let stale = authenticated_call(&fixture, &rotated, &original_token, "once").await;
+    assert_eq!(stale.1["code"], 401, "{stale:?}");
+    let new_token = access_token(&rotated);
+    let replay = authenticated_call(&fixture, &rotated, &new_token, "once").await;
+    assert_eq!(replay.1["data"]["receipt"]["id"], id, "{replay:?}");
+    assert_eq!(replay, first);
+    let changed = authenticated_call(&fixture, &rotated, &new_token, "different").await;
+    assert_eq!(changed.0, StatusCode::UNPROCESSABLE_ENTITY, "{changed:?}");
+    assert_eq!(changed.1["error_code"], "idempotency_key_reused");
+    assert_eq!(fixture.guest_runs().await, 1);
+    assert_eq!(fixture.issues().await, 1);
     scratch.drop_self().await;
 }
 

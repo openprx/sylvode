@@ -1,4 +1,9 @@
 //! Durable action ownership, write-ahead journal and the exact response returned on replay.
+//!
+//! For keyed actions, provision a dedicated random 32-byte HMAC key in the API service
+//! secret store. Supply it to its database sessions via `PGOPTIONS=-c sv.receipt_hmac_key=<64 hex digits>`.
+//! Keep the same key on every API instance and when restoring receipts from a backup.
+//! JWT keys can rotate independently. Keep the receipt key for the lifetime of all its rows.
 
 use axum::{
     Json,
@@ -60,6 +65,26 @@ pub(super) struct Request<'a> {
     pub action: &'a str,
     pub key: Option<&'a str>,
     pub digest: &'a [u8],
+}
+
+/// Refuse a keyed claim before guest admission if the database session lacks a valid verifier key.
+pub(super) async fn verification_key(db: &DatabaseConnection) -> Result<ring::hmac::Key, ApiError> {
+    let setting = db
+        .query_one(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT current_setting('sv.receipt_hmac_key', true) AS key",
+        ))
+        .await?
+        .ok_or_else(ApiError::internal)?
+        .try_get::<Option<String>>("", "key")?;
+    let mut key = [0_u8; 32];
+    if setting.is_none_or(|text| hex::decode_to_slice(text, &mut key).is_err()) {
+        tracing::error!(
+            "keyed plugin actions require a 32-byte hex sv.receipt_hmac_key on the API database connection"
+        );
+        return Err(ApiError::internal());
+    }
+    Ok(ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &key))
 }
 
 fn refusal(http: StatusCode, code: &'static str, message: &str, details: Option<Value>) -> Reply {
