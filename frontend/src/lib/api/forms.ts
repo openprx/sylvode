@@ -358,6 +358,8 @@ export interface CreateFormExportJobRequest {
 	scope?: 'view' | 'all_accessible';
 	include_archived?: boolean;
 	limit?: number;
+	record_ids?: string[];
+	locale?: string;
 }
 
 export interface FormAttachmentPackageJob {
@@ -852,6 +854,8 @@ export const formsApi = {
 			scope?: 'view' | 'all_accessible';
 			include_archived?: boolean;
 			limit?: number;
+			record_ids?: string[];
+			locale?: string;
 		}
 	): Promise<ApiResult<FormRecordsExport>> {
 		const query = new URLSearchParams();
@@ -862,8 +866,12 @@ export const formsApi = {
 			query.append('include_archived', String(params.include_archived));
 		}
 		if (params?.limit !== undefined) query.append('limit', String(params.limit));
+		if (params?.locale) query.append('locale', params.locale);
 		if (params?.columns && params.columns.length > 0) {
 			query.append('columns', params.columns.join(','));
+		}
+		if (params?.record_ids && params.record_ids.length > 0) {
+			query.append('record_ids', params.record_ids.join(','));
 		}
 		const endpoint = query.size
 			? `/api/v1/forms/${formId}/records/export?${query.toString()}`

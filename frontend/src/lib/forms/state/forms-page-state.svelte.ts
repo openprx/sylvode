@@ -38,7 +38,7 @@ import type { FieldDisplayContext } from '#lib/forms/field-display.js';
 import { fieldRevealAllowed, isSecretField, type SecretRevealRole } from '#lib/forms/secret.js';
 import * as arrangement from '#lib/forms/view-arrangement.js';
 import { requireRouteParam } from '#lib/utils/route-params.js';
-import { recordPageSize } from '#lib/forms/page-constants.js';
+
 import { authStore } from '#lib/stores/auth.js';
 import { blankFieldDraft, parseFields } from '#lib/forms/designer-schema.js';
 import { detailPageWidgetEntriesFromLayout } from '#lib/forms/detail-layout-drafts.js';
@@ -444,6 +444,12 @@ export class FormsPageState {
 
 	// owner: loaders
 	recordPage = $state(1);
+	/** Rows requested per page. One of 20, 50, 100, 200; remembered per form. */
+	listPageSize = $state(20);
+	/** Record ids checked across pages. Cleared when the view or the form changes. */
+	selectedRecordIds = $state<string[]>([]);
+	/** The export is every record matching the current view, not the checked ids. */
+	selectAllMatching = $state(false);
 
 	// owner: designer
 	designerFieldDrafts = $state<FieldDraft[]>([]);
@@ -738,7 +744,7 @@ export class FormsPageState {
 	);
 
 	readonly cardGroups = $derived.by(() =>
-		this.cardGroupField ? groupRecordsByField(this.viewRecords, this.cardGroupField) : []
+		this.cardGroupField ? groupRecordsByField(this.paginatedViewRecords, this.cardGroupField) : []
 	);
 
 	readonly cardEditableSelectFields = $derived(
@@ -751,8 +757,31 @@ export class FormsPageState {
 
 	readonly viewRecords = $derived.by(() => this.fp.viewRecords.applyViewRecordConfig(this.records));
 
+	/** Table and card/gallery lists page. Other views keep the single fetched window. */
+	readonly listLikeView = $derived(
+		this.selectedViewType === 'grid' || this.selectedViewType === 'card'
+	);
+
+	/**
+	 * The server returns one page. Client filters, a focused subset, and a response larger than
+	 * the page (a caller that ignored `per_page`) are sliced in the browser instead.
+	 */
+	readonly listPagingActive = $derived(
+		this.listLikeView && !this.recordQuery.clientFilter && this.focusedRecordIds.length === 0
+	);
+
+	readonly clientSlicesList = $derived(
+		!this.listPagingActive || this.records.length > this.listPageSize
+	);
+
+	readonly pagingTotal = $derived(
+		this.clientSlicesList
+			? this.viewRecords.length
+			: Math.max(this.serverRecordTotal, this.viewRecords.length)
+	);
+
 	readonly recordPageCount = $derived(
-		Math.max(1, Math.ceil(this.viewRecords.length / recordPageSize))
+		Math.max(1, Math.ceil(this.pagingTotal / Math.max(this.listPageSize, 1)))
 	);
 
 	readonly normalizedRecordPage = $derived(
@@ -760,9 +789,9 @@ export class FormsPageState {
 	);
 
 	readonly paginatedViewRecords = $derived.by(() => {
-		const start = (this.normalizedRecordPage - 1) * recordPageSize;
-
-		return this.viewRecords.slice(start, start + recordPageSize);
+		if (!this.clientSlicesList) return this.viewRecords;
+		const start = (this.normalizedRecordPage - 1) * this.listPageSize;
+		return this.viewRecords.slice(start, start + this.listPageSize);
 	});
 
 	readonly kanbanGroupField = $derived.by(() => this.fp.viewKanban.viewGroupField());

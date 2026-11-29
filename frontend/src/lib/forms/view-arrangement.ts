@@ -28,6 +28,11 @@ export const ARRANGEMENT_CAP = 200;
 export const DEFAULT_PER_PAGE = 100;
 /** The server maximum for `per_page` (`list_form_records` clamps to 200). */
 export const CLIENT_FILTER_PER_PAGE = 200;
+/** Page sizes the record list offers. The default matches the historical client page. */
+export const LIST_PAGE_SIZES = [20, 50, 100, 200] as const;
+export const DEFAULT_LIST_PAGE_SIZE = 20;
+/** Explicit `record_ids` on the export. A larger selection uses the view query. */
+export const MAX_EXPORT_RECORD_IDS = 1000;
 
 function stableStringify(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
@@ -131,6 +136,45 @@ export function serverQueryFor(
 
 const ARRANGEMENT_PREFIX = 'sv-forms-arrangement:v1:';
 const ARRANGEMENT_INDEX_PREFIX = 'sv-forms-arrangement-index:v1:';
+const PAGE_SIZE_PREFIX = 'sv-forms-page-size:v1:';
+
+export function parseListPageSize(value: unknown): number | null {
+	const parsed =
+		typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+	return (LIST_PAGE_SIZES as readonly number[]).includes(parsed) ? parsed : null;
+}
+
+function pageSizeKey(userId: string, formId: string): string {
+	return `${PAGE_SIZE_PREFIX}${userId}:${formId}`;
+}
+
+/** The page size this user last chose for this form, or null when nothing valid is stored. */
+export function readListPageSize(
+	userId: string,
+	formId: string,
+	store: KeyValueStore | null = browserStore()
+): number | null {
+	if (!store || !userId || !formId) return null;
+	try {
+		return parseListPageSize(JSON.parse(store.getItem(pageSizeKey(userId, formId)) ?? 'null'));
+	} catch {
+		return null;
+	}
+}
+
+export function writeListPageSize(
+	userId: string,
+	formId: string,
+	size: number,
+	store: KeyValueStore | null = browserStore()
+): void {
+	if (!store || !userId || !formId || !parseListPageSize(size)) return;
+	try {
+		store.setItem(pageSizeKey(userId, formId), JSON.stringify(size));
+	} catch {
+		/* The choice lasts until reload. */
+	}
+}
 
 function arrangementKey(userId: string, formId: string, viewId: string): string {
 	return `${ARRANGEMENT_PREFIX}${userId}:${formId}:${viewId}`;

@@ -21,18 +21,9 @@
 	import { tick } from 'svelte';
 	import { recordFieldValue } from '#lib/forms/secret.js';
 	import { t } from 'svelte-i18n';
-	import {
-		ArrowDown,
-		ArrowUp,
-		ArrowUpDown,
-		ChevronLeft,
-		ChevronRight,
-		Pencil,
-		Trash2
-	} from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Trash2 } from '@lucide/svelte';
 	import type { FormField, FormRecord } from '#lib/api/forms.js';
 	import type { FieldDisplayContext } from '#lib/forms/field-display.js';
-	import Button from '#lib/ui/button/Button.svelte';
 	import FieldValue from './FieldValue.svelte';
 
 	interface Props {
@@ -60,6 +51,9 @@
 		onsort: (sort: { field: string; direction: 'asc' | 'desc' } | null) => void;
 		ongotopage: (page: number) => void;
 		onannounce: (message: string) => void;
+		selectedIds: string[];
+		onToggleSelected: (id: string) => void;
+		onTogglePageSelected: () => void;
 	}
 
 	let {
@@ -85,7 +79,10 @@
 		ondelete,
 		onsort,
 		ongotopage,
-		onannounce
+		onannounce,
+		selectedIds,
+		onToggleSelected,
+		onTogglePageSelected
 	}: Props = $props();
 
 	let tbody = $state<HTMLElement | null>(null);
@@ -203,6 +200,17 @@
 
 	const headerButton =
 		'inline-flex min-h-6 items-center gap-1 rounded-control text-start font-medium hover:text-fg';
+
+	const pageIds = $derived(records.map((record) => record.id));
+	const allPageSelected = $derived(
+		pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id))
+	);
+	const somePageSelected = $derived(pageIds.some((id) => selectedIds.includes(id)));
+	let pageBox = $state<HTMLInputElement | null>(null);
+
+	$effect(() => {
+		if (pageBox) pageBox.indeterminate = somePageSelected && !allPageSelected;
+	});
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- title links are full record page paths built by the caller -->
@@ -220,9 +228,24 @@
 
 <div class="overflow-x-auto" data-view-renderer="grid">
 	<p id="record-table-hint" class="sr-only">{$t('forms.recordPanel.tableHint')}</p>
-	<table class="min-w-full divide-y divide-line text-support" aria-describedby="record-table-hint">
+	<table
+		class="min-w-full divide-y divide-line text-support"
+		aria-describedby="record-table-hint"
+		data-record-count={total}
+	>
 		<thead class="bg-nav">
 			<tr>
+				<th class="w-10 px-3 py-3" scope="col">
+					<input
+						bind:this={pageBox}
+						type="checkbox"
+						class="h-4 w-4 accent-primary"
+						checked={allPageSelected}
+						aria-label={$t('forms.selectPage')}
+						data-record-select-page
+						onchange={onTogglePageSelected}
+					/>
+				</th>
 				<th
 					class="w-56 px-4 py-3 text-start font-medium text-fg-muted"
 					aria-sort={ariaSort('title')}
@@ -278,6 +301,16 @@
 					data-record-row={record.id}
 					onclick={(event) => onRowClick(event, record)}
 				>
+					<td class="px-3 py-3" data-row-ignore>
+						<input
+							type="checkbox"
+							class="h-4 w-4 accent-primary"
+							checked={selectedIds.includes(record.id)}
+							aria-label={$t('forms.selectRecord', { values: { title: record.title } })}
+							data-record-select={record.id}
+							onchange={() => onToggleSelected(record.id)}
+						/>
+					</td>
 					<td class="relative px-4 py-3"
 						><WatchControl
 							ws={record.workspace_id}
@@ -353,34 +386,3 @@
 		</tbody>
 	</table>
 </div>
-
-{#if pageCount > 1}
-	<div
-		class="flex flex-col gap-2 border-t border-line px-4 py-3 text-support sm:flex-row sm:items-center sm:justify-between"
-		data-record-pagination
-	>
-		<span class="text-fg-muted">
-			{$t('forms.recordPageLabel', { values: { page, total: pageCount, count: total } })}
-		</span>
-		<div class="flex items-center gap-2">
-			<Button
-				size="sm"
-				variant="secondary"
-				disabled={page <= 1}
-				onclick={() => ongotopage(page - 1)}
-			>
-				<ChevronLeft class="me-2 h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
-				{$t('forms.previousPage')}
-			</Button>
-			<Button
-				size="sm"
-				variant="secondary"
-				disabled={page >= pageCount}
-				onclick={() => ongotopage(page + 1)}
-			>
-				{$t('forms.nextPage')}
-				<ChevronRight class="ms-2 h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
-			</Button>
-		</div>
-	</div>
-{/if}

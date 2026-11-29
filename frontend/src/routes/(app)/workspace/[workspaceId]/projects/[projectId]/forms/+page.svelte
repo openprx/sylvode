@@ -103,10 +103,34 @@
 	});
 
 	$effect(() => {
-		const key = JSON.stringify([s.selectedFormId, s.recordQuery]);
+		const key = JSON.stringify([s.selectedFormId, s.recordQuery, s.listPagingActive]);
 		clearTimeout(s.recordQueryTimer);
 		if (!untrack(() => s.loadedRecordQuery) || key === untrack(() => s.loadedRecordQuery)) return;
-		s.recordQueryTimer = setTimeout(() => void loadRecords(), 300);
+		untrack(() => {
+			s.recordPage = 1;
+			s.selectedRecordIds = [];
+			s.selectAllMatching = false;
+		});
+		s.recordQueryTimer = setTimeout(() => {
+			void fp.loaders.syncListUrl('replace').then(() => loadRecords());
+		}, 300);
+	});
+
+	// Back and Forward restore ?page= and ?per_page=. Writes from the pager already match.
+	$effect(() => {
+		const rawPage = page.url.searchParams.get('page');
+		const rawSize = page.url.searchParams.get('per_page');
+		if (!s.formsSessionReady || s.formsSessionActivating || !s.selectedFormId) return;
+		const parsed = rawPage == null || rawPage === '' ? 1 : Number(rawPage);
+		const nextPage = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+		const nextSize = arrangement.parseListPageSize(rawSize);
+		untrack(() => {
+			const size = nextSize ?? s.listPageSize;
+			if (nextPage === s.recordPage && size === s.listPageSize) return;
+			s.recordPage = nextPage;
+			s.listPageSize = size;
+			void loadRecords();
+		});
 	});
 
 	afterNavigate(() => {

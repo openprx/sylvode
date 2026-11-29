@@ -5,7 +5,8 @@ import { toast } from '#lib/stores/toast.js';
 import type { AttachmentBundleEntry, AttachmentBundleExport } from '#lib/forms/page-types.js';
 import { attachmentContentType, attachmentFileName } from '#lib/forms/attachment-files.js';
 import { fieldLabel, fieldType } from '#lib/forms/field-options.js';
-import { translate } from '#lib/forms/i18n.js';
+import { currentLocale, translate } from '#lib/forms/i18n.js';
+import { MAX_EXPORT_RECORD_IDS } from '#lib/forms/view-arrangement.js';
 import { isSecretField } from '#lib/forms/secret.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 import { attachmentManifestUrls, createStoredZipBlob, safeZipSegment } from '#lib/forms/zip.js';
@@ -46,6 +47,95 @@ export class ExportController extends FormsController {
 		anchor.remove();
 		URL.revokeObjectURL(url);
 		toast.success(translate('forms.recordsExported'));
+	};
+
+	/** Ids to name on the export, or the view query when the selection is the whole match. */
+	selectionExportIds = (): string[] | 'view' => {
+		if (this.s.selectAllMatching) {
+			if (
+				this.s.recordQuery.clientFilter &&
+				this.s.viewRecords.length > 0 &&
+				this.s.viewRecords.length <= MAX_EXPORT_RECORD_IDS
+			) {
+				return this.s.viewRecords.map((record) => record.id);
+			}
+			if (
+				this.s.serverRecordTotal <= this.s.records.length &&
+				this.s.viewRecords.length > 0 &&
+				this.s.viewRecords.length <= MAX_EXPORT_RECORD_IDS
+			) {
+				return this.s.viewRecords.map((record) => record.id);
+			}
+			return 'view';
+		}
+		if (this.s.selectedRecordIds.length > MAX_EXPORT_RECORD_IDS) return 'view';
+		return this.s.selectedRecordIds;
+	};
+
+	exportSelection = async () => {
+		if (!this.s.selectedForm) return;
+		const ids = this.selectionExportIds();
+		if (ids !== 'view' && ids.length === 0) return;
+
+		this.s.exportingRecords = true;
+		const locale = currentLocale() || 'en';
+		const params = {
+			view_id: this.s.savedView?.id,
+			columns: this.s.savedView ? undefined : this.exportColumnKeys(),
+			format: 'csv' as const,
+			locale,
+			record_ids: ids === 'view' ? undefined : ids
+		};
+		const queryTooLong =
+			params.record_ids !== undefined && params.record_ids.join(',').length > 6000;
+		const response = queryTooLong
+			? await this.exportSelectionJob(params)
+			: await formsApi.exportRecords(this.s.selectedForm.id, params);
+		this.s.exportingRecords = false;
+
+		if (response.code !== 0 || !response.data?.csv) {
+			toast.error(describeResult(response, translate('forms.exportFailed')));
+			return;
+		}
+		this.downloadCsv(response.data.csv, response.data.file_name);
+		toast.success(translate('forms.recordsExported'));
+	};
+
+	/** Selections whose id list does not fit on a query string use the existing export job. */
+	private exportSelectionJob = async (params: {
+		view_id?: string;
+		columns?: string[];
+		format: 'csv';
+		locale: string;
+		record_ids?: string[];
+	}) => {
+		if (!this.s.selectedForm) return { code: 1, message: '', data: null };
+		const created = await formsApi.createExportJob(this.s.selectedForm.id, params);
+		if (created.code !== 0 || !created.data) return { ...created, data: null };
+		for (let attempt = 0; attempt < 20; attempt += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const job = await formsApi.getExportJob(created.data.id);
+			if (job.code !== 0 || !job.data) return { ...job, data: null };
+			if (job.data.status === 'failed') {
+				return { code: 1, message: job.data.error ?? '', data: null };
+			}
+			if (job.data.status === 'completed' && job.data.result) {
+				return { code: 0, message: '', data: job.data.result };
+			}
+		}
+		return { code: 1, message: '', data: null };
+	};
+
+	private downloadCsv = (csv: string, fileName: string) => {
+		const blob = csvDownloadBlob(csv);
+		const url = URL.createObjectURL(blob);
+		const anchor = document.createElement('a');
+		anchor.href = url;
+		anchor.download = fileName;
+		document.body.appendChild(anchor);
+		anchor.click();
+		anchor.remove();
+		URL.revokeObjectURL(url);
 	};
 
 	exportCurrentViewJson = async () => {

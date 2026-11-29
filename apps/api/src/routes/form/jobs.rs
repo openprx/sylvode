@@ -11,18 +11,20 @@ use super::{
     ReaderContext, RecordIdRow, RecordQueryConfig, RecordReadPolicy, RecordResponse, Response, RulePolicy,
     SaveImportMappingTemplateRequest, State, Statement, Timestamp, TransactionTrait, Uuid, Value, ViewResponse, Writer,
     ZipEntry, add_form_job_worker_context, append_record_filter_expression_sql, append_record_scope_sql,
-    apply_defaults, attachment_package_artifact_key, attachment_package_job_result_string, build_records_csv,
+    apply_defaults, attachment_package_artifact_key, attachment_package_job_result_string, build_records_csv_localized,
     build_stored_zip, calculate_values, caller, create_export_job_input, create_import_job_input,
     create_record_for_form, denied_read_field_keys, ensure_field_write_policy_allows, ensure_json_object,
-    ensure_read_only_untouched, ensure_view_readable, export_columns_from_config, export_display_value,
-    export_records_format, export_records_include_archived, export_records_limit, export_records_query_from_job,
-    export_records_scope, field_outlet, field_type, find_attachment_package_job, find_export_job, find_form,
-    find_import_job, find_import_mapping_template, find_import_mapping_template_with_conn, find_schema_field,
-    find_view, form_job_requester, form_job_worker_context, header, import_rows_from_file_text, insert_form_event,
-    json, json_string_array, normalize_import_mapping_template_request, normalize_optional_idempotency_key,
-    parse_fields, present_records, record_filter_expression_from_config, record_sort_sql, render_title,
-    require_form_action, role_is_form_admin, run_field_validator_hooks, run_formula_hooks, sanitize_file_stem,
-    sanitize_zip_file_name, server_owned_upload_file_name, signature_objects, validate_create_report, write_context,
+    ensure_read_only_untouched, ensure_view_readable, export_columns_for_reader, export_columns_from_config,
+    export_field_text, export_id_sql, export_ids_in_scope, export_locale, export_record_ids, export_records_format,
+    export_records_include_archived, export_records_limit, export_records_query_from_job, export_records_scope,
+    export_rows_for_reader, export_title_header, field_outlet, field_type, find_attachment_package_job,
+    find_export_job, find_form, find_import_job, find_import_mapping_template, find_import_mapping_template_with_conn,
+    find_schema_field, find_view, form_job_requester, form_job_worker_context, header, import_rows_from_file_text,
+    insert_form_event, json, json_string_array, normalize_import_mapping_template_request,
+    normalize_optional_idempotency_key, parse_fields, present_records, record_filter_expression_from_config,
+    record_sort_sql, render_title, require_form_action, role_is_form_admin, run_field_validator_hooks,
+    run_formula_hooks, sanitize_file_stem, sanitize_zip_file_name, server_owned_upload_file_name, signature_objects,
+    validate_create_report, write_context,
 };
 use crate::middleware::write_credential::WriteCredential;
 
@@ -224,6 +226,18 @@ async fn export_records_for_form(
         &mut values,
         &mut next_idx,
     )?;
+    // Ids the caller cannot read never match: the scope clause above stays, and this only
+    // intersects it. A missing id is omitted, not reported.
+    let requested_ids = export_record_ids(query.record_ids.as_deref())?;
+    if let Some(ids) = requested_ids.clone()
+        && let Some(predicate) = export_id_sql(Some(ids.as_slice()), next_idx)
+    {
+        where_parts.push(predicate);
+        if !ids.is_empty() {
+            values.push(ids.into());
+            next_idx += 1;
+        }
+    }
     let (sort_join, order_by, sort_value) = record_sort_sql(view_query.sort.as_deref(), &fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
         joins.push(join);
@@ -261,6 +275,7 @@ async fn export_records_for_form(
     .all(&state.db)
     .await?;
 
+    let locale = export_locale(query.locale.as_deref());
     let rows = records
         .iter()
         .map(|record| {
@@ -269,7 +284,7 @@ async fn export_records_for_form(
             for field in &selected_fields {
                 let display = readable_values
                     .get(&field.key)
-                    .map(export_display_value)
+                    .map(|value| export_field_text(&field.field_type, value, locale))
                     .unwrap_or_default();
                 values.insert(field.key.clone(), display);
             }
@@ -280,8 +295,12 @@ async fn export_records_for_form(
             }
         })
         .collect::<Vec<_>>();
+    let in_scope = rows.iter().map(|row| row.record_id).collect::<Vec<_>>();
+    let allowed = export_ids_in_scope(requested_ids.as_deref(), &in_scope);
+    let columns = export_columns_for_reader(columns, &denied_read_fields);
+    let rows = export_rows_for_reader(rows, &allowed, &columns);
     let format = export_records_format(query.format.as_deref())?;
-    let csv = (format == "csv").then(|| build_records_csv(&columns, &rows));
+    let csv = (format == "csv").then(|| build_records_csv_localized(&columns, &rows, export_title_header(locale)));
     let extension = if format == "json" { "json" } else { "csv" };
     let row_count = rows.len();
 

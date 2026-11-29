@@ -4,6 +4,7 @@ import { page } from '$app/state';
 import { type FormAggregate, formsApi } from '#lib/api/forms.js';
 import { membersApi } from '#lib/api/members.js';
 import { projectsApi } from '#lib/api/projects.js';
+import * as arrangement from '#lib/forms/view-arrangement.js';
 import * as precedence from '#lib/forms/view-precedence.js';
 import { toast } from '#lib/stores/toast.js';
 import { defaultPermissionActions } from '#lib/forms/permission-drafts.js';
@@ -105,6 +106,49 @@ export class LoadersController extends FormsController {
 		this.s.editingRecordId = null;
 		this.s.recordEditorOpen = false;
 		this.s.recordPage = 1;
+		this.s.listPageSize = arrangement.DEFAULT_LIST_PAGE_SIZE;
+		this.s.selectedRecordIds = [];
+		this.s.selectAllMatching = false;
+	};
+
+	/** Page and page size from the URL, then this user's remembered size for the form. */
+	applyListWindow = () => {
+		const params = page.url.searchParams;
+		const fromUrl = arrangement.parseListPageSize(params.get('per_page'));
+		const stored = arrangement.readListPageSize(this.s.currentUserId, this.s.selectedFormId);
+		this.s.listPageSize = fromUrl ?? stored ?? arrangement.DEFAULT_LIST_PAGE_SIZE;
+		const raw = params.get('page');
+		const parsed = raw == null || raw === '' ? 1 : Number(raw);
+		this.s.recordPage = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+	};
+
+	syncListUrl = async (history: 'push' | 'replace') => {
+		const url = new URL(page.url.href);
+		if (this.s.recordPage > 1) url.searchParams.set('page', String(this.s.recordPage));
+		else url.searchParams.delete('page');
+		if (this.s.listPageSize !== arrangement.DEFAULT_LIST_PAGE_SIZE) {
+			url.searchParams.set('per_page', String(this.s.listPageSize));
+		} else {
+			url.searchParams.delete('per_page');
+		}
+		const next = `${url.pathname}${url.search}${url.hash}`;
+		const current = `${page.url.pathname}${page.url.search}${page.url.hash}`;
+		if (next === current) return;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- rebuilds the current same-app URL
+		await goto(next, {
+			replaceState: history === 'replace',
+			reset: false
+		});
+	};
+
+	setListPageSize = async (size: number) => {
+		const parsed = arrangement.parseListPageSize(size);
+		if (!parsed || parsed === this.s.listPageSize) return;
+		this.s.listPageSize = parsed;
+		this.s.recordPage = 1;
+		arrangement.writeListPageSize(this.s.currentUserId, this.s.selectedFormId, parsed);
+		await this.syncListUrl('push');
+		await this.loadRecords();
 	};
 
 	syncFormUrl = async (formId: string) => {
@@ -115,6 +159,8 @@ export class LoadersController extends FormsController {
 		url.searchParams.delete('record');
 		url.searchParams.delete('record_id');
 		url.searchParams.delete('view');
+		url.searchParams.delete('page');
+		url.searchParams.delete('per_page');
 
 		const next = `${url.pathname}${url.search}${url.hash}`;
 		const current = `${page.url.pathname}${page.url.search}${page.url.hash}`;
@@ -135,7 +181,9 @@ export class LoadersController extends FormsController {
 		this.s.panelRecordId = null;
 		this.s.editingRecordId = null;
 		this.s.recordEditorOpen = false;
-		this.s.recordPage = 1;
+		this.s.selectedRecordIds = [];
+		this.s.selectAllMatching = false;
+		this.applyListWindow();
 
 		// Record ids belong to the form they were focused from; keeping them
 		// across a form switch filters every view down to zero rows.
@@ -163,7 +211,9 @@ export class LoadersController extends FormsController {
 
 		await this.fp.permissions.loadFormPermissions();
 		await this.loadFormViews();
-		return await this.loadRecords();
+		const loaded = await this.loadRecords();
+		await this.syncListUrl('replace');
+		return loaded;
 	};
 
 	loadFormViews = async () => {
@@ -197,17 +247,24 @@ export class LoadersController extends FormsController {
 		this.fp.views.applyView(resolved.viewId);
 	};
 
-	loadRecords = async () => {
+	loadRecords = async (options: { clampPage?: boolean } = {}): Promise<boolean> => {
 		if (!this.s.selectedFormId) return false;
 
 		this.s.recordsLoading = true;
 		const query = this.s.recordQuery;
-		this.s.loadedRecordQuery = JSON.stringify([this.s.selectedFormId, query]);
+		const paging = this.s.listPagingActive;
+		const pageNumber = paging ? Math.max(1, this.s.recordPage) : 1;
+		const perPage = paging ? this.s.listPageSize : query.per_page;
+		this.s.loadedRecordQuery = JSON.stringify([
+			this.s.selectedFormId,
+			query,
+			this.s.listPagingActive
+		]);
 
 		const [response, previewResponse] = await Promise.all([
 			formsApi.listRecords(this.s.selectedFormId, {
-				page: 1,
-				per_page: query.per_page,
+				page: pageNumber,
+				per_page: perPage,
 				view_id: query.view_id,
 				sort: query.sort
 			}),
@@ -218,6 +275,12 @@ export class LoadersController extends FormsController {
 			toast.error(describeResult(response));
 			this.s.records = [];
 		} else {
+			const totalPages = response.data?.total_pages ?? 0;
+			if (options.clampPage !== false && paging && totalPages > 0 && pageNumber > totalPages) {
+				this.s.recordPage = totalPages;
+				this.s.recordsLoading = false;
+				return this.loadRecords({ clampPage: false });
+			}
 			this.s.records = response.data?.items ?? [];
 			this.s.serverRecordTotal = response.data?.total ?? this.s.records.length;
 

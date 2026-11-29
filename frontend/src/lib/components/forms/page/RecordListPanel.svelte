@@ -14,6 +14,7 @@
 	import CalendarView from '#lib/components/forms/views/CalendarView.svelte';
 	import CardView from '#lib/components/forms/views/CardView.svelte';
 	import TimelineView from '#lib/components/forms/views/TimelineView.svelte';
+	import RecordListPager from '#lib/components/forms/page/RecordListPager.svelte';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
 	const fp = getFormsPageContext();
@@ -23,7 +24,11 @@
 		handleRestoreLastDeletedRecord,
 		dismissLastDeletedRecord,
 		clearFocusedRecord,
-		openRecordEditDrawer
+		openRecordEditDrawer,
+		clearRecordSelection,
+		toggleRecordSelected,
+		togglePageSelected,
+		selectAllMatchingRecords
 	} = fp.records;
 	const {
 		goToRecordPage,
@@ -48,6 +53,19 @@
 		setDraftFilters
 	} = fp.views;
 	const { defaultViewColumns, startNewViewDraft } = fp.viewDraft;
+	const { setListPageSize } = fp.loaders;
+	const { exportSelection } = fp.exporter;
+
+	const listLike = $derived(s.selectedViewType === 'grid' || s.selectedViewType === 'card');
+	const pageIds = $derived(s.paginatedViewRecords.map((record) => record.id));
+	const pageFullySelected = $derived(
+		s.selectAllMatching ||
+			(pageIds.length > 0 && pageIds.every((id) => s.selectedRecordIds.includes(id)))
+	);
+	const selectionCount = $derived(s.selectAllMatching ? s.pagingTotal : s.selectedRecordIds.length);
+	const selectedIds = $derived(
+		s.selectAllMatching ? s.paginatedViewRecords.map((record) => record.id) : s.selectedRecordIds
+	);
 </script>
 
 <section
@@ -177,6 +195,46 @@
 		</div>
 	{/if}
 
+	{#if listLike && selectionCount > 0}
+		<div
+			class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2 text-support"
+			data-record-selection
+		>
+			<span data-record-selection-count>
+				{$t('forms.selectedCount', { values: { count: selectionCount } })}
+			</span>
+			<div class="flex flex-wrap items-center gap-2">
+				{#if pageFullySelected && !s.selectAllMatching && s.pagingTotal > pageIds.length}
+					<button
+						type="button"
+						class="rounded-control px-2 py-1 text-meta font-medium text-fg hover:bg-raised"
+						onclick={selectAllMatchingRecords}
+						data-record-select-all
+					>
+						{$t('forms.selectAllMatching', { values: { count: s.pagingTotal } })}
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="inline-flex h-8 items-center rounded-control border border-input px-2.5 text-meta font-medium text-fg hover:bg-raised disabled:text-fg-muted"
+					disabled={s.exportingRecords}
+					onclick={() => void exportSelection()}
+					data-record-export-csv
+				>
+					{$t('forms.exportCsv')}
+				</button>
+				<button
+					type="button"
+					class="rounded-control px-2 py-1 text-meta font-medium text-fg-muted hover:bg-raised"
+					onclick={clearRecordSelection}
+					data-record-selection-clear
+				>
+					{$t('forms.clearSelection')}
+				</button>
+			</div>
+		</div>
+	{/if}
+
 	{#if s.records.length === 0}
 		<div class="p-8 text-center text-support text-fg-muted">
 			<FileText class="mx-auto mb-3 h-8 w-8 text-fg-muted" aria-hidden="true" />
@@ -221,8 +279,11 @@
 					sortField: sort?.field ?? '',
 					sortDirection: sort?.direction ?? 'asc'
 				})}
-			ongotopage={goToRecordPage}
+			ongotopage={(page) => void goToRecordPage(page)}
 			onannounce={announce}
+			{selectedIds}
+			onToggleSelected={toggleRecordSelected}
+			onTogglePageSelected={togglePageSelected}
 		/>
 	{:else if s.selectedViewType === 'gantt'}
 		<GanttView />
@@ -238,5 +299,16 @@
 		<CardView />
 	{:else}
 		<TimelineView />
+	{/if}
+	{#if listLike}
+		<RecordListPager
+			page={s.normalizedRecordPage}
+			pageCount={s.recordPageCount}
+			pageSize={s.listPageSize}
+			total={s.pagingTotal}
+			loading={s.recordsLoading}
+			onpage={(page) => void goToRecordPage(page)}
+			onpagesize={(size) => void setListPageSize(size)}
+		/>
 	{/if}
 </section>

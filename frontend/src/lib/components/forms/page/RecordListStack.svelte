@@ -71,7 +71,13 @@
 			})}
 			detailsLoading={s.panelDetailsLoading}
 			position={s.panelPosition >= 0
-				? { index: s.panelPosition + 1, total: s.viewRecords.length }
+				? {
+						index:
+							(s.listPagingActive ? (s.normalizedRecordPage - 1) * s.listPageSize : 0) +
+							s.panelPosition +
+							1,
+						total: s.pagingTotal
+					}
 				: null}
 			fullPageHref={recordHref(s.panelRecordId)}
 			{recordHref}
