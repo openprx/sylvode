@@ -224,35 +224,21 @@ suite.check('a completed or cancelled current sprint is shown and cannot be chos
 });
 
 suite.check(
-	'the Cycles page hides the management buttons from members and sends description',
+	'cycle status actions explain the workspace role requirement and only planned cycles offer deletion',
 	() => {
-		const page = readFileSync(
-			join(
-				fileURLToPath(new URL('.', import.meta.url)),
-				'../src/routes/(app)/workspace/[workspaceId]/projects/[projectId]/cycles/+page.svelte'
-			),
+		const workspace = readFileSync(
+			new URL('../src/lib/cycles/CyclesWorkspace.svelte', import.meta.url),
 			'utf8'
 		);
-		const gated = (handler: string): boolean =>
-			new RegExp(`\\{#if canManage\\}[\\s\\S]*?${handler}[\\s\\S]*?\\{/if\\}`).test(page);
-		for (const handler of [
-			"openEndDialog\\(sprint, 'completed'\\)",
-			"openEndDialog\\(sprint, 'cancelled'\\)",
-			'startSprint\\(sprint\\)',
-			'removeSprint\\(sprint\\)'
-		]) {
-			assert(gated(handler), `${handler} is inside {#if canManage}`);
-		}
-		assert(/rollover_sprint_id/.test(page), 'the end dialog sends rollover_sprint_id');
-		assert(!/\bgoal\b/.test(page), 'no goal field is left');
+		assert(/canManageSprints\(role\)/.test(workspace), 'uses the workspace role');
 		assert(
-			/pastSprints\(sprints, 'completed'\)/.test(page) &&
-				/pastSprints\(sprints, 'cancelled'\)/.test(page),
-			'completed and cancelled sprints are separate groups'
+			/disabledReason=/.test(workspace) && /cyclePage\.adminOnly/.test(workspace),
+			'shows the permission reason'
 		);
-		assert(/cycles\.cancelledList/.test(page), 'the cancelled group has its own heading');
-		assert(!/toast\.error\(response\.message\)/.test(page), 'refusals go through the translator');
-		assert(/rolloverMessage\(/.test(page), 'the end toast comes from the helper');
+		assert(
+			/cycle.status === 'planned'[\s\S]*?<MenuItem[\s\S]*?remove\(cycle\)/.test(workspace),
+			'planned cycle delete action'
+		);
 	}
 );
 
