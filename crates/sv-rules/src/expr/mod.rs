@@ -45,6 +45,8 @@ use crate::regex_subset::compile_pattern;
 pub enum Env {
     /// `rules.validate[].cel`: `value`, `record`, `now`, `user`; result `bool` (true = pass).
     FieldRule,
+    /// Server-derived values and owner predicates.
+    Computed,
     /// `default.cel`: `now`, `user`; result of the field's CEL type.
     Default,
     /// Layout `when` and `{"cel": ..}` props: `params`, `data`, `slot`, `viewer`; `bool` or string.
@@ -57,6 +59,7 @@ impl Env {
     pub const fn variables(self) -> &'static [&'static str] {
         match self {
             Self::FieldRule => &["value", "record", "now", "user"],
+            Self::Computed => &["record", "now"],
             Self::Default => &["now", "user"],
             Self::LayoutWhen => &["params", "data", "slot", "viewer"],
         }
@@ -67,6 +70,7 @@ impl Env {
     pub const fn name(self) -> &'static str {
         match self {
             Self::FieldRule => "field_rule",
+            Self::Computed => "computed",
             Self::Default => "default",
             Self::LayoutWhen => "layout_when",
         }
@@ -77,6 +81,7 @@ impl Env {
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "field_rule" => Some(Self::FieldRule),
+            "computed" => Some(Self::Computed),
             "default" => Some(Self::Default),
             "layout_when" => Some(Self::LayoutWhen),
             _ => None,
@@ -204,7 +209,39 @@ fn collect_patterns(e: &IdedExpr, out: &mut Vec<(String, Regex)>) -> Result<(), 
     Ok(())
 }
 
+fn record_keys(node: &IdedExpr, keys: &mut std::collections::BTreeSet<String>) -> bool {
+    use cel::common::ast::EntryExpr;
+    match &node.expr {
+        Expr::Ident(name) => name != "record",
+        Expr::Select(s) if matches!(&s.operand.expr,Expr::Ident(name) if name=="record") => {
+            keys.insert(s.field.clone());
+            true
+        }
+        Expr::Select(s) => record_keys(&s.operand, keys),
+        Expr::Call(c) => {
+            c.target.as_ref().is_none_or(|t| record_keys(t, keys)) && c.args.iter().all(|a| record_keys(a, keys))
+        }
+        Expr::List(l) => l.elements.iter().all(|e| record_keys(e, keys)),
+        Expr::Map(m) => m.entries.iter().all(
+            |e| matches!(&e.expr,EntryExpr::MapEntry(me) if record_keys(&me.key,keys) && record_keys(&me.value,keys)),
+        ),
+        Expr::Comprehension(c) => [&c.iter_range, &c.accu_init, &c.loop_cond, &c.loop_step, &c.result]
+            .into_iter()
+            .all(|e| record_keys(e, keys)),
+        Expr::Literal(_) => true,
+        Expr::Struct(_) | Expr::Unspecified => false,
+    }
+}
+
 impl Program {
+    /// Static top-level record keys read by this expression. A whole-record
+    /// access (including a dynamic subscript) needs the full record.
+    #[must_use]
+    pub fn record_keys(&self) -> Option<std::collections::BTreeSet<String>> {
+        let mut keys = std::collections::BTreeSet::new();
+        record_keys(self.compiled.expression(), &mut keys).then_some(keys)
+    }
+
     /// The environment the program was compiled for.
     #[must_use]
     pub const fn env(&self) -> Env {
@@ -245,6 +282,11 @@ impl Program {
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| self.compiled.execute(&ctx)));
         match result {
             Ok(Ok(value)) => Ok(value),
+            Ok(Err(cel::ExecutionError::FunctionError { message, .. })) if message == "decimal_overflow" => {
+                Err(RuleEvalError {
+                    code: "decimal_overflow",
+                })
+            }
             Ok(Err(_)) | Err(_) => Err(RuleEvalError::error()),
         }
     }
