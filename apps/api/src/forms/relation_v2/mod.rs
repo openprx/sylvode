@@ -1,9 +1,13 @@
 //! Field-owned relation links and their caller-scoped presentation.
 mod claim;
+mod computed;
+pub use computed::apply as compute_values;
 mod derived;
 mod lookup;
 mod members;
+pub mod owner;
 mod rollup;
+pub mod unique;
 #[cfg(test)]
 pub use claim::Claims;
 pub use claim::discover as plan_claims;
@@ -88,6 +92,8 @@ pub fn validated_rollup(field: &Value) -> bool {
 
 pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::DefError> {
     derived::check_field(field)?;
+    computed::check_field(field)?;
+    owner::check_field(field, schema)?;
     if field["type"] == "lookup" {
         let cfg = &field["lookup"];
         if cfg["via"]
@@ -153,7 +159,7 @@ fn output_fields(schema: &Value) -> impl Iterator<Item = &Value> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|f| f["type"] == "lookup" || is_rollup(&f["formula"]))
+        .filter(|f| matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner")) || is_rollup(&f["formula"]))
 }
 
 pub fn check_output_input(schema: &Value, input: &Value) -> Result<(), ApiError> {

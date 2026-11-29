@@ -26,6 +26,8 @@ export type FormFieldType =
 	| 'image'
 	| 'relation'
 	| 'child_table'
+	| 'owner'
+	| 'computed'
 	| 'lookup'
 	| 'formula'
 	| 'ai_summary'

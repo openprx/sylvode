@@ -466,7 +466,9 @@ pub async fn append_record_scope_sql(
     next_idx: &mut usize,
 ) -> Result<(), ApiError> {
     if form_record_scope(state, form_id, role).await? == "owned" {
-        where_parts.push(format!("form_records.created_by = ${next_idx}"));
+        where_parts.push(format!(
+            "form_records.owner_principal = jsonb_build_object('kind','user','id',${next_idx}::uuid)"
+        ));
         values.push(actor_id.into());
         *next_idx += 1;
     }
@@ -488,7 +490,7 @@ pub fn role_record_scope_predicate_sql(
 ) -> Result<String, ApiError> {
     validate_sql_identifier(record_alias)?;
     Ok(format!(
-        "({record_alias}.created_by = ${actor_idx} OR NOT EXISTS (\
+        "({record_alias}.owner_principal = jsonb_build_object('kind','user','id',${actor_idx}::uuid) OR NOT EXISTS (\
              SELECT 1 FROM form_permissions scope_policy \
              WHERE scope_policy.form_id = {record_alias}.form_id \
                AND scope_policy.subject_type = 'role' \
@@ -764,7 +766,7 @@ mod tests {
     fn builds_row_level_scope_predicate_from_bound_parameters() {
         let predicate = role_record_scope_predicate_sql("child", 3, 4).expect("alias is a valid identifier");
 
-        assert!(predicate.contains("child.created_by = $3"));
+        assert!(predicate.contains("child.owner_principal = jsonb_build_object('kind','user','id',$3::uuid)"));
         assert!(predicate.contains("scope_policy.form_id = child.form_id"));
         assert!(predicate.contains("scope_policy.subject_id = $4"));
         assert!(predicate.contains("record_scope"));

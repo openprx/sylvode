@@ -1,4 +1,20 @@
 {
+	"forms": {
+		"fieldTypes": {
+			"secret": "密文",
+			"owner": "所有者"
+		},
+		"modes": {
+			"secretAudit": "密文访问日志"
+		},
+		"modeContext": {
+			"secretAudit": "查看 {name} 中谁设置、显示或被拒绝访问了密文。"
+		},
+		"ownerInherit": "从关联字段继承",
+		"ownerCan": "所有者权限（JSON）",
+		"uniqueConstraints": "唯一约束（JSON）",
+		"uniqueArray": "唯一约束必须是 JSON 数组。"
+	},
 	"lowcode": {
 		"forms": {
 			"errors": {
@@ -238,17 +254,6 @@
 				},
 				"importNotMappable": "密文字段不能导入。"
 			}
-		}
-	},
-	"forms": {
-		"fieldTypes": {
-			"secret": "密文"
-		},
-		"modes": {
-			"secretAudit": "密文访问日志"
-		},
-		"modeContext": {
-			"secretAudit": "查看 {name} 中谁设置、显示或被拒绝访问了密文。"
 		}
 	}
 }

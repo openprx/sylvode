@@ -88,7 +88,10 @@ pub(super) fn matches(
         );
     }
     program
-        .eval_bool(&sv_rules::Vars::new().with("record", Value::Object(record)))
+        .eval_bool(&sv_rules::Vars::new().with("record", Value::Object(record)).with(
+            "now",
+            serde_json::json!(crate::forms::rules::WriteContext::now_seconds()),
+        ))
         .map_err(|_| Refusal::Configuration.error())
 }
 
@@ -167,6 +170,9 @@ pub async fn refresh_archive_change(
     restoring: bool,
     actor: Option<Uuid>,
 ) -> Result<String, ApiError> {
+    if restoring {
+        super::unique::enforce(tx, form, record.id, &record.values).await?;
+    }
     let declarations = super::ReverseDeclarations::default();
     let changed_title = if restoring {
         refresh_one(tx, form, record.id, &record.values, actor, &declarations).await?

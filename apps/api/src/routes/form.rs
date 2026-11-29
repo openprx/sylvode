@@ -2181,7 +2181,7 @@ const OWNED_RECORD_EVENT_SQL: &str = r"
         SELECT 1
           FROM form_records owned_record
          WHERE owned_record.form_id = $FORM_ID
-           AND owned_record.created_by = $ACTOR_ID
+           AND owned_record.owner_principal = jsonb_build_object('kind','user','id',$ACTOR_ID::uuid)
            AND owned_record.id::text = metadata->>'record_id'
      ))
 ";

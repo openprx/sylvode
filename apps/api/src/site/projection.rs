@@ -152,7 +152,14 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
         };
         let formula = raw.and_then(|raw| raw.get("formula")).and_then(Value::as_object);
         let derived = field_plan.derived || formula.is_some();
-        let inputs = if field.field_type == "lookup" || raw.is_some_and(crate::forms::relation_v2::validated_rollup) {
+        let inputs = if field.field_type == "computed" {
+            raw.and_then(|f| f.pointer("/computed/cel"))
+                .and_then(Value::as_str)
+                .and_then(|s| sv_rules::compile(s, sv_rules::Env::Computed).ok())
+                .and_then(|p| p.record_keys())
+        } else if matches!(field.field_type.as_str(), "lookup" | "owner")
+            || raw.is_some_and(crate::forms::relation_v2::validated_rollup)
+        {
             Some(BTreeSet::new())
         } else if derived {
             derived_inputs(&field.field_type, formula)

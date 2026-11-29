@@ -286,6 +286,9 @@ pub(super) async fn apply(
             }
         }
         let patch = Value::Object(patch);
+        if matches!(reader, Reader::SiteVisitor { .. }) {
+            super::owner::require_action(tx, reader, &source, &row, "update").await?;
+        }
         if let Some(role) = reader.role() {
             authorize_write(
                 tx,
@@ -294,7 +297,7 @@ pub(super) async fn apply(
                 role,
                 ctx.caller.is_bot,
                 "record.update",
-                row.created_by,
+                super::owner::user(&source.schema, &row.values),
             )
             .await?;
             ensure_field_write_policy_allows_with_conn(tx, source.id, role, &patch).await?;

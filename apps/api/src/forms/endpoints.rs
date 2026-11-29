@@ -101,7 +101,14 @@ pub async fn validate_form_record(
         if record.form_id != form.id {
             return Err(ApiError::NotFound("record not found".to_string()));
         }
-        ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+        ensure_record_scope_allows_created_by(
+            &state,
+            form.id,
+            &role,
+            actor_id,
+            crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+        )
+        .await?;
         Some(record.values)
     } else {
         None

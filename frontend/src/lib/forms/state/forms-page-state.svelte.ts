@@ -452,6 +452,7 @@ export class FormsPageState {
 	selectAllMatching = $state(false);
 
 	// owner: designer
+	designerUniqueText = $state('[]');
 	designerFieldDrafts = $state<FieldDraft[]>([]);
 	designerFieldUsage = $state<FormFieldUsage[]>([]);
 	designerFieldDependencies = $state<FormFieldDependency[]>([]);

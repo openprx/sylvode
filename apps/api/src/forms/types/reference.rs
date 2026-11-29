@@ -140,7 +140,7 @@ macro_rules! opaque_type {
                 rule(outlet)
             }
             fn server_written(&self) -> bool {
-                matches!($name, "formula" | "lookup")
+                matches!($name, "formula" | "lookup" | "computed" | "owner")
             }
             fn import_cell(&self, trimmed: &str) -> Value {
                 serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(trimmed.to_string()))
@@ -197,6 +197,14 @@ const fn lookup_outlet(outlet: Outlet) -> OutletRule {
     }
 }
 
+opaque_type!(
+    Owner, "owner", StorageKind::Json, lookup_outlet,
+    files: false, conversion_target: false, portable: false, {}
+);
+opaque_type!(
+    Computed, "computed", StorageKind::Json, lookup_outlet,
+    files: false, conversion_target: false, portable: false, {}
+);
 opaque_type!(
     Lookup, "lookup", StorageKind::Json, lookup_outlet,
     files: false, conversion_target: false, portable: false, {}

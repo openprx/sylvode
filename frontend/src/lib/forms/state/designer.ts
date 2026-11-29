@@ -81,6 +81,11 @@ export class DesignerController extends FormsController {
 
 		if (this.s.designerSyncedFormId === form.id) return;
 
+		this.s.designerUniqueText = JSON.stringify(
+			parseSchema(form.schema).extra.unique ?? [],
+			null,
+			2
+		);
 		this.s.designerFieldDrafts = fieldDraftsFromSchema(form.schema);
 		this.s.designerSchemaIssues = {};
 		this.s.designerSyncedFormId = form.id;
@@ -407,8 +412,10 @@ export class DesignerController extends FormsController {
 		if (!form || this.s.designerSyncedFormId !== form.id) return false;
 
 		return (
+			this.s.designerUniqueText !==
+				JSON.stringify(parseSchema(form.schema).extra.unique ?? [], null, 2) ||
 			JSON.stringify(this.s.designerFieldDrafts) !==
-			JSON.stringify(fieldDraftsFromSchema(form.schema))
+				JSON.stringify(fieldDraftsFromSchema(form.schema))
 		);
 	};
 
@@ -459,7 +466,7 @@ export class DesignerController extends FormsController {
 			schema = this.buildSchemaFromDrafts(
 				this.s.designerFieldDrafts,
 				false,
-				parseSchema(this.s.selectedForm.schema).extra
+				this.designerSchemaExtra(this.s.selectedForm)
 			);
 		} catch (error) {
 			return { failure: error instanceof Error ? error.message : translate('forms.invalidSchema') };
@@ -484,6 +491,15 @@ export class DesignerController extends FormsController {
 		};
 	};
 
+	private designerSchemaExtra(form: UniversalForm): Record<string, unknown> {
+		const extra = parseSchema(form.schema).extra;
+		const unique: unknown = JSON.parse(this.s.designerUniqueText);
+		if (!Array.isArray(unique)) throw new Error(translate('forms.uniqueArray'));
+		if (unique.length) extra.unique = unique;
+		else delete extra.unique;
+		return extra;
+	}
+
 	saveDesignerSchema = async () => {
 		if (!this.s.selectedForm) return;
 
@@ -493,7 +509,7 @@ export class DesignerController extends FormsController {
 			schema = this.buildSchemaFromDrafts(
 				this.s.designerFieldDrafts,
 				false,
-				parseSchema(this.s.selectedForm.schema).extra
+				this.designerSchemaExtra(this.s.selectedForm)
 			);
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : translate('forms.invalidSchema'));

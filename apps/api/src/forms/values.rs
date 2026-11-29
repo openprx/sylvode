@@ -135,6 +135,12 @@ pub fn normalize_record_values_report(
         // exists — see the `child_table` section of this function's doc comment.
         let required_checked_here =
             field.required && field.field_type != "autonumber" && field.field_type != "child_table";
+        if field.field_type == "computed"
+            && let Some(value @ Value::String(_)) = raw
+        {
+            normalized.insert(field.key.clone(), value.clone());
+            continue;
+        }
         if is_missing(raw) {
             let caller_addressed_field = input.contains_key(&field.key);
             if caller_addressed_field {

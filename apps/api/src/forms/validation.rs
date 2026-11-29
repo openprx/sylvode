@@ -64,7 +64,7 @@ pub fn writer_for_source(source: &Value, default: Writer) -> Writer {
 
 /// Keys of a record `source` that only the public site's own handlers may set (contract C3
 /// section 6.1): the visitor scope and the site writer are derived from them.
-const SITE_ORIGIN_KEYS: [&str; 3] = ["site_id", "site_visitor_id", "operator_id"];
+const SITE_ORIGIN_KEYS: [&str; 3] = ["site_id", "visitor_actor", "operator_id"];
 
 /// The members of the origin a plugin call stamps (`extensions::provenance_source`); a client may
 /// not send them either, or a person could make a write look like a plugin acting for someone else.
@@ -230,7 +230,7 @@ mod site_origin_tests {
         assert!(ensure_no_site_origin(&json!("text")).is_ok());
         for source in [
             json!({"kind": "site"}),
-            json!({"type": "user", "site_visitor_id": "v"}),
+            json!({"type": "user", "visitor_actor": "v"}),
             json!({"site_id": "s"}),
             json!({"operator_id": "o"}),
             json!({"type": "plugin", "installation": "i", "generation": 1, "actor": "a"}),

@@ -81,6 +81,10 @@ export type FieldDraft = {
 	conditionalHiddenWhenText: string;
 	conditionalReadOnlyWhenText: string;
 	readOnly: boolean;
+	ownerCanText?: string;
+	ownerInherit?: string;
+	computedCel?: string;
+	computedResult?: string;
 	formulaOp: string;
 	formulaArgsText: string;
 	formulaScale: string;

@@ -184,7 +184,13 @@ export class RecordsController extends FormsController {
 		const values: Record<string, unknown> = {};
 
 		for (const field of formFields) {
-			if (field.type === 'lookup' || field.formula?.op?.startsWith('rollup_')) continue;
+			if (
+				field.type === 'owner' ||
+				field.type === 'computed' ||
+				field.type === 'lookup' ||
+				field.formula?.op?.startsWith('rollup_')
+			)
+				continue;
 			if (fieldHiddenByCondition(field, draft)) continue;
 
 			const value = recordValueFromDraftValue(field, draft[field.key], {
@@ -464,7 +470,13 @@ export class RecordsController extends FormsController {
 		const values: Record<string, unknown> = {};
 
 		for (const field of formFields) {
-			if (field.type === 'lookup' || field.formula?.op?.startsWith('rollup_')) continue;
+			if (
+				field.type === 'owner' ||
+				field.type === 'computed' ||
+				field.type === 'lookup' ||
+				field.formula?.op?.startsWith('rollup_')
+			)
+				continue;
 			if (fieldHiddenByCondition(field, draft)) continue;
 
 			const value = recordValueFromDraftValue(field, draft[field.key], {

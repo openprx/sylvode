@@ -707,6 +707,11 @@ const RENDERERS = {
 	amount: (f, v, c) => amountDisplay(f, v, c),
 	rating: (f, v) => ratingDisplay(f, v),
 	progress: (_f, v, c) => progressDisplay(v, c),
+	owner: (_f, v) =>
+		isRecord(v) && typeof v.id === 'string'
+			? textDisplay(v.id, { multiline: false, clampLines: 1, mono: true })
+			: EMPTY,
+	computed: (f, v, c) => (typeof v === 'boolean' ? booleanDisplay(v) : formulaDisplay(f, v, c)),
 	lookup: (f, v, c) => formulaDisplay(f, v, c),
 	formula: (f, v, c) => formulaDisplay(f, v, c),
 	date: (_f, v, c) => dateDisplay(v, c),

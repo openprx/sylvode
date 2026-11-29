@@ -98,8 +98,8 @@ const FROM: &str = "FROM form_records r JOIN project_forms f ON f.id=r.form_id
     LEFT JOIN form_permissions p ON p.form_id=f.id AND p.subject_type='role' AND p.subject_id=$4
     WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($3::uuid[] IS NULL OR f.id=ANY($3)) AND f.archived_at IS NULL
     AND p.policy#>'{actions,form.view}' IS DISTINCT FROM 'false'::jsonb
-    AND (coalesce(p.policy->>'record_scope','all') NOT IN ('own','owned','created_by_me') OR r.created_by=$5)
-    AND (NOT $6 OR (r.source->>'kind'='site' AND r.source->>'site_id'=$7::uuid::text AND r.source->>'site_visitor_id'=$8::jsonb->>'visitor'))
+    AND (coalesce(p.policy->>'record_scope','all') NOT IN ('own','owned','created_by_me') OR r.owner_principal=jsonb_build_object('kind','user','id',$5::uuid))
+    AND (NOT $6 OR (r.owner_principal=jsonb_build_object('kind','site_visitor','id',$8::jsonb->'visitor') AND jsonb_path_exists(f.schema,'$.fields[*] ? (@.type == \"owner\" && @.owner_can.read == true)')))
     AND ($7::uuid IS NULL OR (($8::jsonb->'bindings') ? f.id::text AND NOT EXISTS (
         SELECT FROM jsonb_each($8::jsonb->'bindings'->f.id::text) pinned WHERE NOT EXISTS (
             SELECT FROM site_bindings b JOIN sites s ON s.id=b.site_id WHERE s.id=$7 AND s.project_id=f.project_id
@@ -264,10 +264,10 @@ impl ReadScope {
     ) -> Result<Vec<Uuid>, ApiError> {
         let owner = match reader {
             Reader::SiteVisitor { visitor: Some(_), .. } => {
-                "r.source->>'kind'='site' AND r.source->>'site_id'=$7::uuid::text AND r.source->>'site_visitor_id'=($8::jsonb->>'visitor')"
+                "r.owner_principal=jsonb_build_object('kind','site_visitor','id',$8::jsonb->'visitor') AND jsonb_path_exists(f.schema,'$.fields[*] ? (@.type == \"owner\" && @.owner_can.read == true)')"
             }
             Reader::ConsoleUser { .. } | Reader::SiteOperator { .. } | Reader::Plugin { .. } | Reader::Bot { .. } => {
-                "r.created_by=$5"
+                "r.owner_principal=jsonb_build_object('kind','user','id',$5::uuid)"
             }
             _ => return Ok(Vec::new()),
         };

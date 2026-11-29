@@ -160,11 +160,6 @@ impl Caller {
             )
         })
     }
-
-    /// The operator, or `401 operator_required`.
-    pub(crate) fn require_operator(&self) -> Result<&Operator, SiteError> {
-        self.operator.as_ref().ok_or_else(operator_required)
-    }
 }
 
 pub fn operator_required() -> SiteError {

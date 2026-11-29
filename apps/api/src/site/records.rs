@@ -92,7 +92,7 @@ enum Scope {
     /// Records the visitor submitted at this site; no visitor yet means no records.
     Visitor(Option<Uuid>),
     /// Every record, or only the operator's own under an "owned" record scope.
-    Operator { only_created_by: Option<Uuid> },
+    Operator { only_owner: Option<Uuid> },
 }
 
 /// The operator's own read limits on the form: `form.view`, then the fields their policy excludes.
@@ -177,7 +177,7 @@ pub async fn read_access(
         Some(operator) => {
             let owned = form_record_scope(state, binding.form.id, &operator.workspace_role).await? == "owned";
             Scope::Operator {
-                only_created_by: owned.then_some(operator.user_id),
+                only_owner: owned.then_some(operator.user_id),
             }
         }
         None => Scope::Visitor(caller.visitor_id),
@@ -222,23 +222,25 @@ impl Sql {
 }
 
 /// `form_id`, not archived, inside the caller's scope.
-fn scoped_where(sql: &mut Sql, binding: &Binding, site_id: Uuid, scope: &Scope) -> String {
+fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope) -> String {
     let form = sql.bind(binding.form.id);
     let mut clause = format!("form_id = {form} AND archived_at IS NULL");
     match scope {
         Scope::Visitor(None) => clause.push_str(" AND FALSE"),
         Scope::Visitor(Some(visitor)) => {
-            let site = sql.bind(site_id.to_string());
-            let visitor = sql.bind(visitor.to_string());
-            let _ = write!(
-                clause,
-                " AND source->>'kind' = 'site' AND source->>'site_id' = {site} AND source->>'site_visitor_id' = {visitor}"
-            );
+            let allowed = crate::forms::relation_v2::owner::definition(&binding.form.schema)
+                .is_some_and(|f| f.pointer("/owner_can/read") == Some(&Value::Bool(true)));
+            if allowed {
+                let owner = sql.bind(json!({"kind":"site_visitor","id":visitor}));
+                let _ = write!(clause, " AND owner_principal = {owner}");
+            } else {
+                clause.push_str(" AND FALSE");
+            }
         }
-        Scope::Operator { only_created_by } => {
-            if let Some(user) = only_created_by {
-                let user = sql.bind(*user);
-                let _ = write!(clause, " AND created_by = {user}");
+        Scope::Operator { only_owner } => {
+            if let Some(user) = only_owner {
+                let user = sql.bind(json!({"kind":"user","id":user}));
+                let _ = write!(clause, " AND owner_principal = {user}");
             }
         }
     }
@@ -693,7 +695,17 @@ impl BindingWrite<'_> {
     ) -> Result<Vec<String>, crate::error::ApiError> {
         use crate::error::ApiError;
         let forbidden = || ApiError::forbidden("site binding does not permit this write");
-        let op = self.caller.operator.as_ref().ok_or_else(forbidden)?;
+        let Some(op) = self.caller.operator.as_ref() else {
+            self.check_submit_fields(submitted)?;
+            let read = self.binding.projection.read(Audience::Visitor).ok_or_else(forbidden)?;
+            return Ok(effective_read(
+                read,
+                &self.binding.fields,
+                &self.binding.form.title_template,
+                &BTreeSet::new(),
+            )
+            .fields);
+        };
         let read = self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;
         if self.binding.projection.operator.update.is_none()
             || !crate::forms::permissions::form_action_allowed_with_conn(

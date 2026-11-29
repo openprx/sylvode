@@ -194,7 +194,14 @@ pub async fn reveal_secret(
             "secret values are only available to a console user",
         ));
     }
-    ensure_record_scope_allows_created_by(&state, form.id, &role, user_id, record.created_by).await?;
+    ensure_record_scope_allows_created_by(
+        &state,
+        form.id,
+        &role,
+        user_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     // Step 2: transport.
     transport::ensure_secure_for_reveal()?;
     let tx = state.db.begin().await?;

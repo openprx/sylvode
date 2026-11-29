@@ -7,7 +7,7 @@ import type { FormField } from '#lib/api/forms.js';
 
 /** Whether the field may be changed by no caller (only defaults and server computations). */
 export function fieldReadOnly(field: FormField): boolean {
-	return field.read_only === true;
+	return field.read_only === true || field.type === 'owner' || field.type === 'computed';
 }
 
 /** The field's fixed `default.value`, or `undefined` (also for a CEL default). */

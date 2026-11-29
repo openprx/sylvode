@@ -256,3 +256,57 @@ async fn b1b_filtered_rollup_refuses_501_members() {
 
 #[path = "record_link_commerce_fix1_tests.rs"]
 mod fix1;
+
+#[tokio::test]
+async fn b2_computed_shipping_fee_and_decimal_overflow_rollback() {
+    let db = scratch_or_skip!("b2_computed");
+    let state = state_for(&db);
+    let user = create_user(&state, "shipping").await;
+    let tenant = create_tenant(&state, "shipping", user, "owner").await;
+    let schema = json!({"version":"sv.form.schema.v2","fields":[
+        {"field_id":"fld_subtotal","key":"subtotal","type":"number"},
+        {"field_id":"fld_shipping_fee","key":"shipping_fee","type":"computed","computed":{
+            "cel":"decimal_cmp(record.subtotal,'199.00') >= 0 ? '0.00' : '12.00'","result":"decimal"}},
+        {"field_id":"fld_total","key":"total","type":"computed","computed":{
+            "cel":"decimal_add(record.subtotal,'1')","result":"decimal"}}
+    ]});
+    crate::forms::schema::ensure_valid_schema(&schema, None).expect("valid shipping schema");
+    let id = create_form(&state, tenant, "shipping", schema).await;
+    let form = find_form(&state, id).await.expect("form");
+    let record = create(&state, &form, user, json!({"subtotal":"198.99"}))
+        .await
+        .expect("below threshold");
+    assert_eq!(record.values["shipping_fee"], "12.00");
+    edit(&state, user, record.id, json!({"subtotal":"199.00"}))
+        .await
+        .expect("at threshold");
+    let previous = find_record(&state, record.id).await.expect("updated");
+    assert_eq!(previous.values["shipping_fee"], "0.00");
+    let err = edit(
+        &state,
+        user,
+        record.id,
+        json!({"subtotal":"79228162514264337593543950335"}),
+    )
+    .await;
+    assert!(
+        matches!(
+            err,
+            Err(ApiError::Coded {
+                code: "decimal_overflow",
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    assert!(
+        edit(&state, user, record.id, json!({"shipping_fee":"99"}))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        find_record(&state, record.id).await.expect("stored").values,
+        previous.values
+    );
+    db.drop_self().await;
+}

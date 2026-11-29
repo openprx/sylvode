@@ -48,6 +48,7 @@ pub async fn write(
     let plan = plan(tx, reader, form, prior.map(|values| (record, values)), input, &scalars).await??;
     let mut parents = super::parent_ids(tx, &[record]).await?;
     let links = plan.sync(tx, form, record, actor).await?;
+    super::owner::assign(tx, reader, form, record, prior, &mut scalars).await?;
     let mut pending = Vec::new();
     let claimed = super::claim::apply(tx, reader, &claims, ctx, record, &mut pending)
         .boxed()
@@ -91,6 +92,9 @@ pub async fn write(
             unmet_required_fields: Vec::new(),
         }
     };
+    if prior.is_some() {
+        super::unique::enforce(tx, form, record, &out.values).await?;
+    }
     let changes = Changes {
         declarations: claims.declarations,
         parents,
@@ -230,7 +234,11 @@ pub async fn plan<'a>(
     }
     let mut schema = form.schema.clone();
     if let Some(defs) = schema.get_mut("fields").and_then(Value::as_array_mut) {
-        defs.retain(|f| f.get("formula").is_none() && f["type"] != "autonumber" && f["type"] != "lookup");
+        defs.retain(|f| {
+            f.get("formula").is_none()
+                && f["type"] != "autonumber"
+                && !matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner"))
+        });
     }
     let normalized = crate::forms::values::normalize_record_values_with_existing(
         &schema,
@@ -375,6 +383,7 @@ pub(super) async fn store_derived(
     values: &Value,
     actor: Option<Uuid>,
 ) -> Result<String, ApiError> {
+    super::unique::enforce(tx, form, id, values).await?;
     let title = render_title(&form.title_template, id, values);
     tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "UPDATE form_records SET values=$2,title=$3,updated_by=$4,updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
@@ -408,6 +417,26 @@ pub async fn emit(
 
 /// Retire field-owned links when their field or target changes.
 pub async fn retire(tx: &DatabaseTransaction, old: &FormResponse, new: &Value) -> Result<(), ApiError> {
+    if super::owner::definition(&old.schema).map(|f| (&f["key"], &f["field_id"]))
+        != super::owner::definition(new).map(|f| (&f["key"], &f["field_id"]))
+        && tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM form_records WHERE form_id=$1 AND (owner_principal IS NOT NULL OR values ? $2) LIMIT 1",
+                [
+                    old.id.into(),
+                    super::owner::definition(new).and_then(|f| f["key"].as_str()).into(),
+                ],
+            ))
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::conflict_coded(
+            "owner_in_use",
+            "stored records use this owner field",
+            None,
+        ));
+    }
     let fresh_snapshots = super::lookup::definitions(new).filter(|field| {
         field.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot")
             && !super::lookup::definitions(&old.schema).any(|prior| {
@@ -447,6 +476,9 @@ pub async fn retire(tx: &DatabaseTransaction, old: &FormResponse, new: &Value) -
         tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
             "DELETE FROM form_record_links l USING form_records r WHERE r.form_id=$1 AND l.source_record_id=r.id AND l.field_id=$2",
             [old.id.into(),key(f,"field_id")?.into()])).await?;
+    }
+    if old.schema.get("unique") != new.get("unique") || old.schema.get("fields") != new.get("fields") {
+        super::unique::check_existing(tx, old.id, new).await?;
     }
     Ok(())
 }

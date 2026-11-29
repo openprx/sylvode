@@ -27,6 +27,8 @@ export const fieldTypeOptions: FormFieldType[] = [
 	'child_table',
 	'attachment',
 	'image',
+	'owner',
+	'computed',
 	'formula',
 	'ai_summary',
 	'secret'
