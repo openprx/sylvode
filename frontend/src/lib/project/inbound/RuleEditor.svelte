@@ -67,7 +67,7 @@
 		bots: readonly BotOption[];
 		/** Human members: the recipients to choose from. */
 		people: readonly PersonOption[];
-		labels: readonly { id: string; name: string }[];
+		labels: readonly { id: string; name: string; color?: string }[];
 		currentUserId: string | null;
 		/** The bots of the project's enabled connections; empty when there are none. */
 		connectedBotIds: ReadonlySet<string>;
@@ -400,7 +400,7 @@
 		<MultiSelect
 			label={$t('inbound.rules.labels')}
 			value={draft.labelIds}
-			options={labels.map((l) => ({ value: l.id, label: l.name }))}
+			options={labels.map((l) => ({ value: l.id, label: l.name, swatch: l.color }))}
 			searchable
 			error={show(errors.labels, 'labels', 'labelIds')}
 			onchange={(value) => {
