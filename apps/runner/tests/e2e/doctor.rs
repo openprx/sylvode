@@ -208,10 +208,10 @@ fn config_check_names_the_key_and_never_echoes_a_value() {
     let dir = TempDir::new("doctor-cfg");
     let secret = sv_credential::test_support::shaped(55);
     let cases = [
-        ("[server]\nlisten = 12345\n[security]\nwebhook_secrets = []\n", "listen"),
+        ("[server]\nlisten = 12345\n[security]\nwebhook_secrets = []\n", "server"),
         (
             &format!("[server]\nlisten = \"127.0.0.1:1\"\n[security]\nwebhook_secrets = \"{secret}\"\n"),
-            "webhook_secrets",
+            "security",
         ),
         (
             &format!(

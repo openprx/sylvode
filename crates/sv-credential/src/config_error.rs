@@ -79,10 +79,10 @@ fn reason(message: &str, path: Option<&Path>) -> String {
     });
     match (path, missing) {
         (Some(parent), Some(field)) => format!("{summary} `{parent}.{field}`"),
-        (Some(_), None) => match section {
-            Some(section) => format!("{summary} in `{section}`"),
-            None => summary.to_owned(),
-        },
+        (Some(_), None) if value_error => {
+            section.map_or_else(|| summary.to_owned(), |section| format!("{summary} in `{section}`"))
+        }
+        (Some(field), None) => format!("{summary} `{field}`"),
         (None, Some(field)) => format!("{summary} `{field}`"),
         (None, None) if value_error => "invalid configuration value or TOML syntax".to_owned(),
         (None, None) => summary.to_owned(),
