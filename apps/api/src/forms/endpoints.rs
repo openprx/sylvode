@@ -169,7 +169,16 @@ pub async fn validate_form_record(
                     .await?
             };
             if let Ok(output) = &outcome {
-                plan.validate_final(&output.values)?;
+                // Create assigns autonumbers before its final relation check; mirror their presence.
+                let mut finals = output.values.clone();
+                if let Some(map) = finals.as_object_mut() {
+                    for key in crate::routes::form::autonumber_keys(&schema) {
+                        if map.get(&key).is_none_or(Value::is_null) {
+                            map.insert(key, Value::String("#".to_string()));
+                        }
+                    }
+                }
+                plan.validate_final(&finals)?;
             }
             outcome
         }

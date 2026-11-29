@@ -3,9 +3,21 @@ DO $migration$
 DECLARE
     dropped_links bigint;
     dropped_values bigint;
+    cleared_values bigint;
 BEGIN
-    LOCK TABLE project_forms, form_records, form_record_links, form_record_field_index
+    LOCK TABLE project_forms, form_schema_versions, form_records, form_record_links, form_record_field_index
         IN SHARE ROW EXCLUSIVE MODE;
+    -- Stored field keys take the schema parser's canonical spelling, so later key matches are exact.
+    CREATE FUNCTION pg_temp.canonical_field_keys(fields jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $canon$
+        SELECT coalesce(jsonb_agg(CASE WHEN k ~ '^[a-z][a-z0-9_]*$' THEN jsonb_set(d, '{key}', to_jsonb(k)) ELSE d END
+            ORDER BY o), '[]'::jsonb)
+        FROM jsonb_array_elements(fields) WITH ORDINALITY AS x(d, o), lower(btrim(d->>'key', E' \t\n\r\f\v')) AS k
+    $canon$;
+    UPDATE project_forms SET schema=jsonb_set(schema, '{fields}', pg_temp.canonical_field_keys(schema->'fields'))
+        WHERE jsonb_typeof(schema->'fields')='array';
+    UPDATE form_schema_versions SET schema=jsonb_set(schema, '{fields}', pg_temp.canonical_field_keys(schema->'fields'))
+        WHERE jsonb_typeof(schema->'fields')='array';
+    DROP FUNCTION pg_temp.canonical_field_keys(jsonb);
     ALTER TABLE form_record_links ADD COLUMN field_id text;
 
     CREATE TEMP TABLE relation_fields ON COMMIT DROP AS
@@ -30,7 +42,8 @@ BEGIN
     FROM relation_fields f JOIN form_records r USING (workspace_id, project_id, form_id)
     JOIN form_record_links l ON l.source_record_id = r.id AND l.relation_type = 'relation'
         AND l.workspace_id = f.workspace_id AND l.project_id = f.project_id
-        AND (l.metadata->>'relation_field' = f.key OR l.relation_key = f.key);
+        AND (lower(btrim(l.metadata->>'relation_field', E' \t\n\r\f\v')) = f.key
+             OR lower(btrim(l.relation_key, E' \t\n\r\f\v')) = f.key);
 
     CREATE TEMP TABLE relation_members ON COMMIT DROP AS
     WITH resolved AS (
@@ -84,46 +97,18 @@ BEGIN
         CASE jsonb_typeof(v.schema->'fields') WHEN 'array' THEN v.schema->'fields' ELSE '[]'::jsonb END) d
     WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
         AND d->>'key' IS NOT NULL;
-    -- A values-less update could stamp a later version on unchanged JSON. Check
-    -- the stored representation as well as the schema on both sides of a key reuse.
-    CREATE FUNCTION form_reused_key_matches(schema_doc jsonb, field_key text, cell jsonb)
-    RETURNS boolean LANGUAGE sql IMMUTABLE AS $matches$
-        SELECT EXISTS (
-            SELECT FROM jsonb_path_query(schema_doc, '$.fields[*]') d
-            WHERE d->>'key'=field_key AND CASE
-                WHEN d#>>'{relation,relation_type}'='parent_child' THEN true
-                WHEN d->>'type'='relation' THEN false
-                WHEN cell IS NULL THEN false
-                WHEN jsonb_path_exists(cell, '$[*] ? (exists(@.record_id) || exists(@.form_key))') THEN false
-                WHEN d->>'type' IN ('integer','progress','rating') THEN
-                    cell->>'type'=d->>'type' AND jsonb_typeof(cell->'value')='number'
-                WHEN d->>'type' IN ('number','amount') THEN
-                    cell->>'type'=CASE d->>'type' WHEN 'number' THEN 'decimal' ELSE 'amount' END
-                    AND jsonb_typeof(cell->'decimal')='string'
-                WHEN d->>'type'='boolean' THEN jsonb_typeof(cell)='boolean'
-                WHEN d->>'type'='multi_select' THEN jsonb_typeof(cell)='array'
-                    AND NOT jsonb_path_exists(cell, '$[*] ? (@.type() != "string")')
-                WHEN d->>'type'='member' THEN jsonb_typeof(cell->'user_id')='string'
-                WHEN d->>'type'='location' THEN jsonb_typeof(cell)='string' OR
-                    (jsonb_typeof(cell->'lat')='number' AND jsonb_typeof(cell->'lng')='number')
-                WHEN d->>'type' IN ('image','attachment','child_table') THEN
-                    NOT jsonb_path_exists(cell, '$[*] ? (exists(@.id))')
-                ELSE jsonb_typeof(cell)='string'
-            END
-        )
-    $matches$;
+    -- Relation values never stay in record JSON. A key that ever held a relation and is not a
+    -- relation now is cleared outright, including a value written after the key was reused.
     CREATE TEMP TABLE retired_record_keys ON COMMIT DROP AS
-    SELECT r.id, h.key
-    FROM form_records r JOIN project_forms f ON f.id=r.form_id
-    JOIN (SELECT DISTINCT form_id,key FROM relation_history) h ON h.form_id=r.form_id
-    LEFT JOIN form_schema_versions v ON v.form_id=r.form_id AND v.version=r.schema_version
-    WHERE NOT form_reused_key_matches(
-        CASE WHEN f.schema_version=r.schema_version THEN f.schema ELSE v.schema END, h.key, r.values->h.key)
-        OR NOT form_reused_key_matches(f.schema,h.key,r.values->h.key);
+    SELECT r.id, h.key FROM form_records r
+    JOIN (SELECT DISTINCT form_id,key FROM relation_history) h ON h.form_id=r.form_id WHERE r.values ? h.key;
+    SELECT count(*) INTO cleared_values FROM retired_record_keys;
+    RAISE NOTICE 'relation conversion cleared % values at keys that are no longer relations', cleared_values;
     UPDATE form_records r SET values=r.values - removed.keys, title=r.id::text FROM (
         SELECT id,array_agg(key) AS keys FROM retired_record_keys GROUP BY id
-    ) removed WHERE r.id=removed.id AND r.values ?| removed.keys;
-    DELETE FROM form_record_field_index i USING retired_record_keys k WHERE i.record_id=k.id AND i.field_key=k.key;
+    ) removed WHERE r.id=removed.id;
+    DELETE FROM form_record_field_index i USING (SELECT DISTINCT form_id,key FROM relation_history) h
+        WHERE i.form_id=h.form_id AND i.field_key=h.key;
     CREATE TEMP TABLE relation_title_forms ON COMMIT DROP AS
     SELECT DISTINCT f.id FROM project_forms f JOIN relation_history h ON h.form_id=f.id
     WHERE strpos(f.title_template,'{' || h.key || '}')>0 AND NOT EXISTS (

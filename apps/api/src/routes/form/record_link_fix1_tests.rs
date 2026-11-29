@@ -279,7 +279,7 @@ async fn schema_writes_reserve_forward_and_reverse_names_on_the_target() {
 }
 
 #[tokio::test]
-async fn migration_and_export_readback_use_the_records_written_schema() {
+async fn migration_clears_every_value_at_a_canonical_reused_relation_key() {
     use crate::forms::record_export::ExportRecordsResponse;
     let Some(scratch) = scratch_before("relation_key_reused", Some("0159")).await else {
         return;
@@ -287,9 +287,12 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
     let state = state_for(&scratch);
     let user = create_user(&state, "designer").await;
     let tenant = create_tenant(&state, "history", user, "admin").await;
+    // Both declarations use non-canonical spellings; values are stored under the parser's `customer`.
     let current_schema =
-        json!({"version":"sv.form.schema.v2","fields":[{"key":"customer","field_id":"fld_text","type":"text"}]});
+        json!({"version":"sv.form.schema.v2","fields":[{"key":" Customer","field_id":"fld_text","type":"text"}]});
     let id = create_form(&state, tenant, "orders", current_schema).await;
+    let mut old_relation = relation();
+    old_relation["key"] = json!("Customer");
     state
         .db
         .execute(Statement::from_sql_and_values(
@@ -304,24 +307,25 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "INSERT INTO form_schema_versions(form_id,version,schema) VALUES($1,1,$2)",
-            [id.into(), json!({"fields":[relation()]}).into()],
+            [id.into(), json!({"fields":[old_relation]}).into()],
         ))
         .await
         .expect("written schema");
-    let old = create_record(&state, tenant, id, user).await;
-    let restamped = create_record(&state, tenant, id, user).await;
-    let current = create_record(&state, tenant, id, user).await;
-    let legacy = json!({"customer":{"record_id":Uuid::new_v4(),"title":"retired customer"}});
-    for (record, version, values) in [
-        (old, 1, legacy.clone()),
-        (restamped, 2, legacy.clone()),
-        (current, 2, json!({"customer":"current scalar"})),
-    ] {
+    let target = Uuid::new_v4();
+    let rows = [
+        (1, json!({"customer":{"record_id":target,"title":"retired customer"}})),
+        (2, json!({"customer":{"record_id":target,"title":"retired customer"}})),
+        (2, json!({"customer":target.to_string()})),
+        (2, json!({"customer":"current scalar"})),
+    ];
+    let mut records = Vec::new();
+    for (version, values) in rows {
+        let record = create_record(&state, tenant, id, user).await;
         state
             .db
             .execute(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "UPDATE form_records SET schema_version=$2,values=$3,title=CASE WHEN jsonb_typeof($3::jsonb->'customer')='object' THEN 'retired customer' ELSE 'current scalar' END WHERE id=$1",
+                "UPDATE form_records SET schema_version=$2,values=$3,title='retired customer' WHERE id=$1",
                 [record.into(), version.into(), values.into()],
             ))
             .await
@@ -329,38 +333,35 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
         state.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
             "INSERT INTO form_record_field_index(record_id,form_id,project_id,field_key,value_text) VALUES($1,$2,$3,'customer',$4)",
             [record.into(),id.into(),tenant.1.into(),"indexed".into()])).await.expect("written index");
+        records.push(record);
     }
     state
         .db
         .execute_unprepared(include_str!("../../../../../migrations/0159_relation_links.sql"))
         .await
         .expect("convert 0159");
-    for (record, expected) in [(old, None), (restamped, None), (current, Some("current scalar"))] {
+    for &record in &records {
         let row=state.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
-            "SELECT values->>'customer' AS cell,title,EXISTS(SELECT FROM form_record_field_index i WHERE i.record_id=r.id) AS indexed FROM form_records r WHERE id=$1",
+            "SELECT values ? 'customer' AS cell,title,EXISTS(SELECT FROM form_record_field_index i WHERE i.record_id=r.id) AS indexed FROM form_records r WHERE id=$1",
             [record.into()])).await.expect("read").expect("record");
-        assert_eq!(
-            row.try_get::<Option<String>>("", "cell").expect("cell").as_deref(),
-            expected
-        );
-        assert_eq!(row.try_get::<bool>("", "indexed").expect("index"), expected.is_some());
-        assert_eq!(
-            row.try_get::<String>("", "title").expect("title"),
-            expected.map_or_else(|| record.to_string(), str::to_owned)
-        );
+        assert!(!row.try_get::<bool>("", "cell").expect("cell"));
+        assert!(!row.try_get::<bool>("", "indexed").expect("index"));
+        assert_eq!(row.try_get::<String>("", "title").expect("title"), record.to_string());
     }
     let form = crate::routes::form::find_form(&state, id).await.expect("form");
+    assert_eq!(form.schema["fields"][0]["key"], "customer");
     assert_eq!(form.title_template, "{customer}");
-    // Exercise readback independently of storage cleanup for both version stamps.
-    state
+    let history = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "UPDATE form_records SET values=$2,title='retired customer' WHERE id=ANY($1)",
-            [vec![old, restamped].into(), legacy.into()],
+            "SELECT schema#>>'{fields,0,key}' AS key FROM form_schema_versions WHERE form_id=$1 AND version=1",
+            [id.into()],
         ))
         .await
-        .expect("old snapshot");
+        .expect("history")
+        .expect("version");
+    assert_eq!(history.try_get::<String>("", "key").expect("key"), "customer");
     let scope = relation_v2::relation_read_scope(&state.db, &Reader::System, &form, &form.key)
         .await
         .expect("reader")
@@ -370,17 +371,17 @@ async fn migration_and_export_readback_use_the_records_written_schema() {
             .count(&state.db, "r.values ? 'customer'", vec![])
             .await
             .expect("searchable values"),
-        1
+        0
     );
     // A stored job still has its original rendered title and CSV, even in a title-only export.
     for columns in [json!([]), json!([{"key":"customer","label":"Customer"}])] {
         let mut result: ExportRecordsResponse=serde_json::from_value(json!({
             "form_id":id,"file_name":"orders.csv","format":"csv","columns":columns,
             "export_policy":{"scope":"all","view_id":null,"include_archived":false,"row_limit":1,"row_count":1,"truncated":false},
-            "rows":[{"record_id":restamped,"title":"retired customer","values": if columns.as_array().is_some_and(Vec::is_empty) {json!({})} else {json!({"customer":"retired customer"})}}],
+            "rows":[{"record_id":records[1],"title":"retired customer","values": if columns.as_array().is_some_and(Vec::is_empty) {json!({})} else {json!({"customer":"retired customer"})}}],
             "csv":"retired customer"
         })).expect("stored export");
-        crate::routes::form::job_relations::export(&state, &form, &Reader::System, &mut result, false)
+        crate::routes::form::job_relations::export(&state, &form, &Reader::System, &mut result, false, true)
             .await
             .expect("readback");
         assert!(

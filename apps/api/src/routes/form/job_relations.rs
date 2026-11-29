@@ -110,6 +110,7 @@ pub(super) async fn export(
     reader: &relation_v2::Reader<'_>,
     result: &mut ExportRecordsResponse,
     can_include_archived: bool,
+    stored: bool,
 ) -> Result<(), ApiError> {
     let historical = historical_relation_keys(&state.db, form).await?;
     let keys: Vec<_> = result
@@ -135,10 +136,12 @@ pub(super) async fn export(
     )
     .await?;
     for row in &mut result.rows {
-        row.title = live
-            .get(&row.record_id)
-            .map(|(title, _)| title.clone())
-            .unwrap_or_default();
+        // A fresh title comes from cleaned storage; only a stored job snapshot is blanked when unreadable.
+        if let Some((title, _)) = live.get(&row.record_id) {
+            row.title.clone_from(title);
+        } else if stored {
+            row.title.clear();
+        }
         for &key in &keys {
             let value = live
                 .get(&row.record_id)

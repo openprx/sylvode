@@ -238,6 +238,78 @@ async fn fresh_archived_export_keeps_source_title_and_only_projects_active_membe
             assert_eq!(csv.contains(&title), target_active);
         }
     }
+    // An archived source form keeps the authorized stored title as well.
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE project_forms SET archived_at=now() WHERE id=$1",
+            [form.into()],
+        ))
+        .await
+        .expect("archive form");
+    let query = serde_json::from_value(json!({"format":"csv","include_archived":true,"columns":"status"}))
+        .expect("export query");
+    let response = export_form_records(
+        State(state.clone()),
+        Extension(claims_for(user)),
+        None,
+        Path(form),
+        Query(query),
+    )
+    .await
+    .expect("export archived form");
+    let result = data(response).await;
+    assert_eq!(result["rows"][0]["title"], "Archived order");
+    assert!(result["csv"].as_str().expect("CSV").contains("Archived order"));
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn preview_and_create_refuse_a_member_hidden_once_the_autonumber_is_assigned() {
+    let scratch = scratch_or_skip!("autonumber_visibility");
+    let state = state_for(&scratch);
+    let user = create_user(&state, "writer").await;
+    let tenant = create_tenant(&state, "autonumber", user, "owner").await;
+    let target = create_form(&state, tenant, "customers", order_schema()).await;
+    let member = create_record(&state, tenant, target, user).await;
+    let mut field = customer();
+    field["conditional"] = json!({"hidden_when":{"field":"no","operator":"not_empty"}});
+    let form = create_form(
+        &state,
+        tenant,
+        "orders",
+        json!({"fields":[{"field_id":"fld_order_no","key":"no","type":"autonumber"},field]}),
+    )
+    .await;
+    let values = json!({"customer":member});
+    let checked = preview(&state, user, form, None, values.clone()).await;
+    assert!(
+        matches!(
+            checked,
+            Err(ApiError::Coded {
+                code: "relation_not_writable",
+                ..
+            })
+        ),
+        "{checked:?}"
+    );
+    let response = session(user)
+        .scope(Box::pin(create_form_record(
+            State(state.clone()),
+            Extension(claims_for(user)),
+            None,
+            Path(form),
+            Json(serde_json::from_value(json!({"values":values})).expect("create request")),
+        )))
+        .await;
+    assert!(matches!(
+        response,
+        Err(ApiError::Coded {
+            code: "relation_not_writable",
+            ..
+        })
+    ));
     scratch.drop_self().await;
 }
 

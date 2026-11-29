@@ -43,6 +43,7 @@ pub async fn export_form_records(
         &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
         &mut response,
         is_bot || role_is_form_admin(&role),
+        false,
     )
     .await?;
     Ok(ApiResponse::success(response))
@@ -106,6 +107,7 @@ pub async fn get_form_export_job(
             &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
             &mut result,
             is_bot || role_is_form_admin(&role),
+            true,
         )
         .await?;
         job.result = Some(json!(result));

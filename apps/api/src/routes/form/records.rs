@@ -1910,6 +1910,10 @@ struct AutonumberSchemaField {
     width: usize,
 }
 
+pub fn autonumber_keys(schema: &Value) -> Vec<String> {
+    autonumber_schema_fields(schema).into_iter().map(|f| f.key).collect()
+}
+
 fn autonumber_schema_fields(schema: &Value) -> Vec<AutonumberSchemaField> {
     schema
         .get("fields")

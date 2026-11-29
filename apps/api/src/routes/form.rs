@@ -114,8 +114,8 @@ pub use records::{
     restore_form_record, update_child_record, update_form_record, verify_form_record_signature_audit,
 };
 pub(crate) use records::{
-    apply_autonumber_values, calculate_values, calculate_values_with_existing, update_record_for_plugin,
-    update_record_for_site,
+    apply_autonumber_values, autonumber_keys, calculate_values, calculate_values_with_existing,
+    update_record_for_plugin, update_record_for_site,
 };
 mod job_relations;
 mod jobs;
