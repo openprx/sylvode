@@ -356,24 +356,30 @@ pub async fn delete_workspace(
         return Err(ApiError::Forbidden("only owners can delete workspaces".to_string()));
     }
 
-    let tx = state.db.begin().await?;
-    crate::flow::scope_mounts::fence_destination_delete(&tx, workspace_id, None).await?;
-    let current = tx
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Delete)
+        .await?
+        .actor(user_id, &claims)
+        .await?;
+    let owner = locks
+        .tx()
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
+            "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='owner'",
             vec![workspace_id.into(), user_id.into()],
         ))
         .await?;
-    if current.is_none_or(|row| row.try_get::<String>("", "role").ok().as_deref() != Some("owner")) {
+    if owner.is_none() {
         return Err(ApiError::Forbidden("only owners can delete workspaces".to_string()));
     }
+    let locks = locks.workspace_projects().await?;
+    let tx = locks.tx();
+    crate::flow::scope_mounts::fence_destination_delete(&locks.fence()?, None).await?;
     // The package rows cascade with the workspace; the blobs they used are read first.
-    let blob_digests = crate::packages::store::workspace_blob_digests(&tx, workspace_id).await?;
-    crate::services::teardown::delete_workspace_content(&tx, workspace_id)
+    let blob_digests = crate::packages::store::workspace_blob_digests(tx, workspace_id).await?;
+    crate::services::teardown::delete_workspace_content(&locks)
         .await
         .map_err(|err| crate::services::teardown::refuse_blocked(err, "workspace"))?;
-    tx.commit().await?;
+    locks.commit().await?;
     remove_orphan_package_blobs(&state, workspace_id, &blob_digests).await;
 
     Ok(ApiResponse::ok())

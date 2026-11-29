@@ -33,7 +33,9 @@ use crate::{
             notify_state_change, record_label_change,
         },
         work_item_service::{NewWorkItem, insert_work_item},
-        workflow_service::{allowed_state_values, default_project_state, resolve_effective_workflow_for_project},
+        workflow_service::{
+            allowed_state_values, default_project_state, resolve_effective_workflow_for_project_with_conn,
+        },
     },
     webhook_trigger::{
         TriggerContext, WebhookEvent, issue_snapshot, trigger_webhooks, trigger_webhooks_after_ai_tasks,
@@ -112,8 +114,8 @@ pub struct ListIssuesQuery {
 }
 
 /// Validate state field against project's effective workflow
-async fn validate_project_state(state: &AppState, project_id: Uuid, state_key: &str) -> Result<(), ApiError> {
-    let workflow = resolve_effective_workflow_for_project(state, project_id).await?;
+async fn validate_project_state(db: &impl ConnectionTrait, project_id: Uuid, state_key: &str) -> Result<(), ApiError> {
+    let workflow = resolve_effective_workflow_for_project_with_conn(db, project_id).await?;
     if workflow.states.iter().any(|s| s.key == state_key) {
         return Ok(());
     }
@@ -328,7 +330,7 @@ pub async fn create_issue(
 
     // Validate state by effective workflow (project > workspace > system)
     let issue_state = if let Some(requested) = req.state {
-        validate_project_state(&state, project_id, &requested).await?;
+        validate_project_state(&state.db, project_id, &requested).await?;
         requested
     } else {
         default_project_state(&state, project_id).await?
@@ -527,7 +529,7 @@ pub async fn list_issues(
     let mut param_idx = 2;
 
     if let Some(state_filter) = query.state {
-        validate_project_state(&state, project_id, &state_filter).await?;
+        validate_project_state(&state.db, project_id, &state_filter).await?;
         where_clauses.push(format!("state = ${param_idx}"));
         values.push(state_filter.into());
         param_idx += 1;
@@ -757,10 +759,11 @@ pub async fn update_issue(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(issue_id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<UpdateIssueRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
+    let bot = bot.as_deref();
 
     let UpdateIssueRequest {
         title: requested_title,
@@ -792,6 +795,58 @@ pub async fn update_issue(
         due_at: Option<platform::timestamp::Timestamp>,
     }
 
+    // An ordinary user route carries only the item id. Discover its workspace, then
+    // verify ownership again under the guard before locking or reading item contents.
+    let (locks, role) = crate::locks::WriterTarget::Issue(issue_id)
+        .begin(&state, &claims, bot)
+        .await?;
+    let workspace = locks.workspace();
+    let project = locks
+        .tx()
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT p.id FROM work_items wi JOIN projects p ON p.id=wi.project_id WHERE wi.id=$1 AND p.workspace_id=$2",
+            [issue_id.into(), workspace.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::not_found("issue not found"))?
+        .try_get("", "id")?;
+    if let Some(app) = crate::oauth::delegated::current()
+        && !app.projects.contains(project)
+    {
+        return Err(ApiError::forbidden("outside the connected application project scope"));
+    }
+    use crate::middleware::scoped_bot::{Level, Secondary, ensure_bot_level};
+    ensure_bot_level(
+        locks.tx(),
+        bot.map(|ctx| ctx.bot_id),
+        Secondary::Project(project),
+        Level::Write,
+    )
+    .await?;
+    let locks = locks.milestone(requested_milestone.flatten(), false).await?;
+    let tool = headers.contains_key("x-sylvode-mcp-tool")
+        || bot.is_some_and(|ctx| {
+            matches!(
+                ctx.surface,
+                crate::middleware::bot_auth::EventSurface::McpHttp
+                    | crate::middleware::bot_auth::EventSurface::McpSse
+                    | crate::middleware::bot_auth::EventSurface::McpStdio
+                    | crate::middleware::bot_auth::EventSurface::CliToolsCall
+            )
+        });
+    let locks = if tool {
+        locks
+            .projects(&[project], crate::locks::ProjMode::Share)
+            .await?
+            .tool_policy(project)
+            .await?
+            .item(project, issue_id)
+            .await?
+    } else {
+        locks.item(project, issue_id).await?
+    };
+    let tx = locks.tx();
     let current_issue = CurrentIssue::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
@@ -802,20 +857,20 @@ pub async fn update_issue(
         ",
         vec![issue_id.into()],
     ))
-    .one(&state.db)
+    .one(tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("issue not found".to_string()))?;
 
-    let access = require_workspace_access(&state, &extensions, current_issue.workspace_id).await?;
+    let access = (user_id, role, bot.is_some());
 
     // A connected application may not assign a work item to an agent (nothing is written yet).
     if let Some(Some(assignee_id)) = requested_assignee {
-        crate::oauth::delegated::refuse_agent_dispatch(&state.db, &[assignee_id]).await?;
+        crate::oauth::delegated::refuse_agent_dispatch(tx, &[assignee_id]).await?;
     }
 
     // Validate state and priority if provided
     if let Some(ref state_val) = requested_state {
-        validate_project_state(&state, current_issue.project_id, state_val).await?;
+        validate_project_state(tx, current_issue.project_id, state_val).await?;
     }
 
     if let Some(ref priority) = requested_priority {
@@ -824,8 +879,7 @@ pub async fn update_issue(
 
     // Verify assignee is workspace member if provided
     if let Some(Some(assignee_id)) = requested_assignee {
-        let member_exists = state
-            .db
+        let member_exists = tx
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
@@ -840,7 +894,7 @@ pub async fn update_issue(
 
     // Verify the sprint belongs to this issue's project (and therefore this workspace)
     if let Some(Some(sprint_id)) = requested_sprint {
-        ensure_sprint_in_project(&state.db, sprint_id, current_issue.project_id).await?;
+        ensure_sprint_in_project(tx, sprint_id, current_issue.project_id).await?;
     }
 
     let requested_due_at = requested_due_at
@@ -922,21 +976,27 @@ pub async fn update_issue(
 
     let query = format!("UPDATE work_items SET {} WHERE id = ${}", updates.join(", "), param_idx);
 
-    let tx = state.db.begin().await?;
-
     // Keeping the milestone the item already has is not an assignment: a closed milestone does
     // not block the other edits of its items.
     if let Some(Some(milestone_id)) = requested_milestone
         && Some(milestone_id) != current_issue.milestone_id
+        && tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM milestones WHERE id=$1 AND workspace_id=$2 AND status='open'",
+                [milestone_id.into(), workspace.into()],
+            ))
+            .await?
+            .is_none()
     {
-        ensure_open_milestone(&tx, milestone_id, current_issue.workspace_id).await?;
+        return Err(ApiError::BadRequest(super::milestone::NOT_ASSIGNABLE.into()));
     }
 
     tx.execute(Statement::from_sql_and_values(DbBackend::Postgres, &query, values))
         .await?;
 
     // Read the row back inside the transaction, so the answer is exactly what was written.
-    let mut updated = load_issue(&tx, issue_id).await?.ok_or(ApiError::Internal)?.issue;
+    let mut updated = load_issue(tx, issue_id).await?.ok_or(ApiError::Internal)?.issue;
 
     let assignee_changed = requested_assignee.is_some_and(|new_assignee| new_assignee != current_issue.assignee_id);
     let state_changed = requested_state
@@ -1116,14 +1176,14 @@ pub async fn update_issue(
         workspace_id: current_issue.workspace_id,
     };
     for change in &changes {
-        insert_activity(&tx, &issue_ref, user_id, change.action, &change.detail, now).await?;
+        insert_activity(tx, &issue_ref, user_id, change.action, &change.detail, now).await?;
     }
 
     if let Some(Some(new_assignee)) = requested_assignee
         && assignee_changed
     {
         notify_assignment(
-            &tx,
+            tx,
             NotifyAssignment {
                 workspace_id: current_issue.workspace_id,
                 project_id: current_issue.project_id,
@@ -1155,7 +1215,7 @@ pub async fn update_issue(
                 new: &updated.state,
                 ..base
             };
-            notify_state_change(&tx, change).await?;
+            notify_state_change(tx, change).await?;
         }
         if updated.priority != current_issue.priority {
             let change = NotifyChange {
@@ -1163,11 +1223,11 @@ pub async fn update_issue(
                 new: &updated.priority,
                 ..base
             };
-            notify_priority_change(&tx, change).await?;
+            notify_priority_change(tx, change).await?;
         }
     }
 
-    tx.commit().await?;
+    locks.commit().await?;
 
     let to_single_or_empty = |value: Option<Uuid>| value.map(|id| vec![id.to_string()]).unwrap_or_default();
 
@@ -1796,7 +1856,7 @@ mod bot_task_dispatch_tests {
             email: format!("{user}@tenant.test"),
             token_type: TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         }
     }
@@ -1920,6 +1980,7 @@ mod bot_task_dispatch_tests {
             Extension(claims(actor)),
             None,
             Path(issue),
+            axum::http::HeaderMap::new(),
             Json(req),
         )
         .await

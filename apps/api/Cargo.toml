@@ -54,6 +54,10 @@ unicode-normalization.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+# Tokenize Rust literals and match SQL locks in the source-order regression.
+proc-macro2 = "1"
+regex = "1"
+syn = "2"
 sv-credential = { path = "../../crates/sv-credential", features = ["test-support"] }
 # `tower::ServiceExt::oneshot` — lets the route tests drive a real `axum::Router` with a real
 # `http::Request`, so the transport→domain seam (path routing, the `Json` extractor's own

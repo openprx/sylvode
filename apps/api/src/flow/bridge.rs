@@ -558,6 +558,7 @@ async fn lock_and_reauthorize_source(
     struct SettingsRow {
         bridge_enabled: bool,
     }
+    crate::locks::flow_order_guard(tx, source.workspace_id).await?;
     let settings = SettingsRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT bridge_enabled FROM flow_workspace_settings \

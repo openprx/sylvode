@@ -124,27 +124,38 @@ pub(super) async fn revoke_key(db: &impl ConnectionTrait, row: &KeyRow) -> Resul
 /// Makes the set of active `sv` keys equal to `public_key` (or empty): every other `sv` key is
 /// revoked together with its packages' installability, and the configured key is inserted or
 /// re-activated.
-pub(super) async fn sync_builtin_key(db: &impl ConnectionTrait, key: Option<(&str, &[u8])>) -> Result<(), ApiError> {
+pub(super) async fn sync_builtin_key(
+    pool: &sea_orm::DatabaseConnection,
+    key: Option<(&str, &[u8])>,
+) -> Result<(), ApiError> {
+    // A first-time approval in another workspace can commit while we wait for its
+    // publisher key. Retry from W in that case, never acquire its fence late.
+    for _ in 0..3 {
+        if sync_builtin_once(pool, key).await? {
+            return Ok(());
+        }
+    }
+    Err(ApiError::Conflict(
+        "builtin installations changed during key synchronization".into(),
+    ))
+}
+
+async fn sync_builtin_once(pool: &sea_orm::DatabaseConnection, key: Option<(&str, &[u8])>) -> Result<bool, ApiError> {
+    let fences = crate::locks::WorkspaceFences::for_builtin(pool, key.map(|(id, _)| id)).await?;
+    let db = fences.tx();
     let keep = key.map(|(id, _)| id.to_owned());
     db.execute(stmt(
-        "UPDATE packages SET installable = false WHERE publisher_key_id IN \
-         (SELECT id FROM publisher_keys WHERE publisher = 'sv' AND workspace_id IS NULL AND key_id IS DISTINCT FROM $1)",
+        "UPDATE publisher_keys SET status = 'revoked', revoked_at = COALESCE(revoked_at, now())
+             WHERE publisher = 'sv' AND workspace_id IS NULL AND status = 'active' AND key_id IS DISTINCT FROM $1",
         vec![keep.clone().into()],
     ))
     .await?;
-    let revoked = db
-        .query_all(stmt(
-            "UPDATE publisher_keys SET status = 'revoked', revoked_at = COALESCE(revoked_at, now()) \
-             WHERE publisher = 'sv' AND workspace_id IS NULL AND status = 'active' AND key_id IS DISTINCT FROM $1 \
-             RETURNING id",
-            vec![keep.into()],
-        ))
-        .await?;
-    // Installations that run a package signed by a key that is no longer configured stop (C3-7).
-    for row in revoked {
-        let id: Uuid = row.try_get("", "id")?;
-        crate::extensions::install::store::disable_for_revoked_key(db, id).await?;
-    }
+    db.execute(stmt(
+        "UPDATE packages SET installable = false WHERE publisher_key_id IN \
+         (SELECT id FROM publisher_keys WHERE publisher = 'sv' AND workspace_id IS NULL AND key_id IS DISTINCT FROM $1)",
+        vec![keep.into()],
+    ))
+    .await?;
     if let Some((key_id, public)) = key {
         db.execute(stmt(
             "INSERT INTO publisher_keys (workspace_id, publisher, key_id, public_key) VALUES (NULL, 'sv', $1, $2) \
@@ -159,7 +170,27 @@ pub(super) async fn sync_builtin_key(db: &impl ConnectionTrait, key: Option<(&st
         ))
         .await?;
     }
-    Ok(())
+    // Key revocation now excludes later approval. Every active generation seen in
+    // this fresh snapshot must belong to a workspace locked in the initial batch.
+    let affected = db
+        .query_all(stmt(
+            "SELECT DISTINCT i.workspace_id, k.id FROM installations i
+        JOIN installation_generations g ON g.installation_id=i.id AND g.generation=i.active_generation
+        JOIN packages p ON p.id=g.package_row_id JOIN publisher_keys k ON k.id=p.publisher_key_id
+        WHERE i.status='active' AND k.workspace_id IS NULL AND k.publisher='sv' AND k.status='revoked'
+        ORDER BY i.workspace_id,k.id",
+            vec![],
+        ))
+        .await?;
+    for row in affected {
+        let workspace = row.try_get("", "workspace_id")?;
+        let Some(fence) = fences.get(workspace) else {
+            return Ok(false);
+        };
+        crate::extensions::install::store::disable_for_revoked_key(&fence, row.try_get("", "id")?).await?;
+    }
+    fences.commit().await?;
+    Ok(true)
 }
 
 /// Takes a shared row lock on an active key, so a concurrent revocation waits for this

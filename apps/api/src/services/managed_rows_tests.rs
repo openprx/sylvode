@@ -43,7 +43,10 @@ async fn world(db: &DatabaseConnection, tag: &str) -> World {
         vec![tenant.workspace_id.into(), tenant.member_id.into()],
     )
     .await;
-    let tx = db.begin().await.expect("begin");
+    let locks = crate::locks::begin(db, tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("begin");
+    let fence = locks.fence().expect("fence");
     let make_bot = |name: &'static str| NewBot {
         workspace_id: tenant.workspace_id,
         created_by: tenant.member_id,
@@ -52,8 +55,10 @@ async fn world(db: &DatabaseConnection, tag: &str) -> World {
         transport_surface: "mcp_stdio".to_string(),
         expires_at: None,
     };
-    let managed = bots::create(&tx, make_bot("managed bot")).await.expect("managed bot");
-    let free = bots::create(&tx, make_bot("free bot")).await.expect("free bot");
+    let managed = bots::create(&fence, make_bot("managed bot"))
+        .await
+        .expect("managed bot");
+    let free = bots::create(&fence, make_bot("free bot")).await.expect("free bot");
     let make_webhook = |bot: Option<Uuid>, name: &str| NewWebhook {
         workspace_id: tenant.workspace_id,
         actor_id: tenant.member_id,
@@ -64,14 +69,18 @@ async fn world(db: &DatabaseConnection, tag: &str) -> World {
         active: true,
         bot_user_id: bot,
     };
-    let managed_hook = webhooks::create(&tx, make_webhook(Some(managed.id), "managed"), ManagedPolicy::Allow)
-        .await
-        .expect("managed webhook");
-    let free_hook = webhooks::create(&tx, make_webhook(None, "free"), ManagedPolicy::Refuse)
+    let managed_hook = webhooks::create(
+        locks.tx(),
+        make_webhook(Some(managed.id), "managed"),
+        ManagedPolicy::Allow,
+    )
+    .await
+    .expect("managed webhook");
+    let free_hook = webhooks::create(locks.tx(), make_webhook(None, "free"), ManagedPolicy::Refuse)
         .await
         .expect("free webhook");
     exec(
-        &tx,
+        locks.tx(),
         "INSERT INTO bot_runners (bot_id, workspace_id, webhook_id, runner_url, created_by) \
          VALUES ($1, $2, $3, 'https://runner.example.net', $4)",
         vec![
@@ -83,13 +92,13 @@ async fn world(db: &DatabaseConnection, tag: &str) -> World {
     )
     .await;
     exec(
-        &tx,
+        locks.tx(),
         "INSERT INTO project_bot_connections (project_id, bot_id, working_directory, created_by) \
          VALUES ($1, $2, '/work/a', $3)",
         vec![tenant.project_id.into(), managed.id.into(), tenant.member_id.into()],
     )
     .await;
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     World {
         tenant,
         bot: managed.id,
@@ -250,7 +259,7 @@ async fn managed_rows_refuse_every_edit_and_stay_unchanged() {
     assert_managed_refusal(&rotated.map(|_| ()), "rotating the secret of a managed webhook");
     let deleted = webhook::delete_webhook(State(state.clone()), Extension(claims.clone()), Path((ws, w.webhook))).await;
     assert_managed_refusal(&deleted.map(|_| ()), "deleting a managed webhook");
-    let removed = member::remove_member(State(state.clone()), Extension(claims.clone()), Path((ws, w.bot))).await;
+    let removed = member::remove_member(State(state.clone()), Extension(claims.clone()), None, Path((ws, w.bot))).await;
     assert_managed_refusal(&removed.map(|_| ()), "removing the seat of a managed bot");
 
     assert_eq!(
@@ -451,12 +460,14 @@ async fn the_connection_policy_passes_and_no_event_carries_a_secret() {
     let w = world(db, "ev").await;
     let ws = w.tenant.workspace_id;
 
-    let tx = db.begin().await.expect("begin");
-    let rotated = webhooks::rotate_secret(&tx, ws, w.webhook, w.tenant.member_id, ManagedPolicy::Allow)
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("begin");
+    let rotated = webhooks::rotate_secret(locks.tx(), ws, w.webhook, w.tenant.member_id, ManagedPolicy::Allow)
         .await
         .expect("the connection may rotate its webhook");
     let renamed = webhooks::update(
-        &tx,
+        locks.tx(),
         ws,
         w.webhook,
         w.tenant.member_id,
@@ -466,9 +477,11 @@ async fn the_connection_policy_passes_and_no_event_carries_a_secret() {
     .await
     .expect("the connection may move its webhook");
     assert_eq!(renamed.url, "https://moved.example.net/webhook");
-    let token = bots::rotate_token(&tx, w.bot).await.expect("rotate the token");
+    let token = bots::rotate_token(&locks.fence().expect("fence"), w.bot)
+        .await
+        .expect("rotate the token");
     assert_ne!(token.token_prefix.len(), 0);
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
 
     let marked = count(
         db,
@@ -519,6 +532,7 @@ async fn a_managed_bot_cannot_be_given_an_admin_seat() {
     let promoted = member::update_member_role(
         State(state.clone()),
         Extension(claims_for(w.tenant.member_id)),
+        None,
         Path((ws, w.bot)),
         Json(member::UpdateMemberRoleRequest {
             role: "admin".to_string(),
@@ -545,6 +559,7 @@ async fn a_managed_bot_cannot_be_given_an_admin_seat() {
     member::update_member_role(
         State(state),
         Extension(claims_for(w.tenant.member_id)),
+        None,
         Path((ws, w.free_bot)),
         Json(member::UpdateMemberRoleRequest {
             role: "admin".to_string(),

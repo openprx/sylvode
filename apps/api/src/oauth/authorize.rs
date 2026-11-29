@@ -1196,9 +1196,8 @@ async fn allow(
     // removing the member or switching connected applications off updates its row first and
     // sweeps the workspace's grants after, so it either waits for this consent and then revokes
     // the grant created here, or commits first and this consent finds it refused.
-    // The workspace row comes first among these three: removing a member advances the
-    // workspace's authorization epoch (a `FOR UPDATE` on this row) before it locks the member
-    // row, and the grant insert below needs a key share of it.
+    // Consent pins workspace existence before membership. The workspace fence is compatible
+    // with this key share; the member and settings locks below order the decision with revocation.
     IdRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT id FROM workspaces WHERE id = $1 FOR KEY SHARE",
@@ -1252,7 +1251,7 @@ async fn allow(
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        vec![format!("oauth_grants:{}:{}", session.user_id, client.client_id).into()],
+        vec![super::grants::consent_key(session.user_id, &client.client_id).into()],
     ))
     .await?;
     sweep_unredeemed(tx, session.user_id, &client.client_id).await?;

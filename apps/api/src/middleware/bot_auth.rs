@@ -530,6 +530,15 @@ fn required_bot_permission(method: &axum::http::Method, matched_path: Option<&st
     }
 }
 
+tokio::task_local! {
+    /// Credential fingerprint available while handling this authenticated bot request.
+    static PRESENTED_BOT_HASH: String;
+}
+
+pub(crate) fn presented_bot_hash() -> Option<String> {
+    PRESENTED_BOT_HASH.try_with(Clone::clone).ok()
+}
+
 /// Middleware: authenticate as bot (svb_ token) or fall through to JWT.
 ///
 /// Injects `JwtClaims` for both paths to keep existing handlers compatible.
@@ -545,6 +554,7 @@ pub async fn bot_or_user_auth_middleware(
     }
     let started = Instant::now();
     let mut operation_context = None;
+    let mut presented_bot_hash = None;
     let header_token = extract_bearer_token(req.headers());
     let token_source = if header_token.is_some() {
         TokenSource::Header
@@ -702,6 +712,7 @@ pub async fn bot_or_user_auth_middleware(
             fingerprint: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(token_hash.as_bytes())),
             transport: bot.transport_surface,
         };
+        presented_bot_hash = Some(token_hash);
         req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
         req.extensions_mut().insert(JwtClaims {
@@ -733,7 +744,12 @@ pub async fn bot_or_user_auth_middleware(
         req.extensions_mut().insert(claims);
     }
 
-    let response = credential.scope(next.run(req)).await;
+    let handler = credential.scope(next.run(req));
+    let response = if let Some(hash) = presented_bot_hash {
+        PRESENTED_BOT_HASH.scope(hash, handler).await
+    } else {
+        handler.await
+    };
     if let Some(context) = operation_context {
         let meta = response.extensions().get::<OperationResponseMeta>().copied();
         let (business_code, error_message) = meta.map_or_else(

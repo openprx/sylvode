@@ -195,27 +195,28 @@ pub async fn approver_is_admin(
 /// [`LoadError::Unavailable`] for a database failure.
 pub async fn disable_for_lost_approver(
     db: &sea_orm::DatabaseConnection,
-    workspace_id: Uuid,
+    workspace: Uuid,
     installation_id: Uuid,
+    generation: i32,
     approver: Uuid,
 ) -> Result<(), LoadError> {
-    use sea_orm::TransactionTrait;
-    let tx = db.begin().await.map_err(|_| LoadError::Unavailable)?;
-    super::store::fence_workspace(&tx, workspace_id)
+    let locks = crate::locks::begin(db, workspace, crate::locks::WsMode::Fence)
         .await
         .map_err(|_| LoadError::Unavailable)?;
-    if approver_is_admin(&tx, workspace_id, approver).await? {
+    let tx = locks.tx();
+    if approver_is_admin(tx, workspace, approver).await? {
         return Ok(());
     }
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE installations SET status = 'disabled', disabled_reason = 'approver_lost', updated_at = now() \
-         WHERE id = $1 AND status = 'active' AND EXISTS (SELECT FROM installation_generations g WHERE g.installation_id=$1 AND g.generation=installations.active_generation AND g.reviewed_by=$2)",
-        vec![installation_id.into(), approver.into()],
+         WHERE id = $1 AND workspace_id=$2 AND active_generation=$3 AND status = 'active' AND EXISTS (SELECT 1 FROM installation_generations g WHERE g.installation_id=$1 AND g.generation=$3 AND g.reviewed_by=$4)",
+        vec![installation_id.into(),workspace.into(),generation.into(),approver.into()],
     ))
     .await
     .map_err(|_| LoadError::Unavailable)?;
-    tx.commit().await.map_err(|_| LoadError::Unavailable)
+    locks.commit().await.map_err(|_| LoadError::Unavailable)?;
+    Ok(())
 }
 
 #[cfg(test)]

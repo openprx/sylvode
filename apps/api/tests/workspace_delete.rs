@@ -110,7 +110,7 @@ fn claims(user: Uuid) -> axum::Extension<JwtClaims> {
         email: format!("{user}@example.test"),
         token_type: TokenType::Access,
         iat: 0,
-        exp: 0,
+        exp: 4_102_444_800,
         sv: 0,
     })
 }
@@ -276,8 +276,11 @@ async fn page(state: &AppState, fixture: (Uuid, Uuid), project: Option<Uuid>, ti
         CreateObjectInput {
             origin: CommandOrigin::first_request_from(EventSurface::Rest),
             workspace_id: fixture.0,
-            actor_id: fixture.1,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: fixture.1,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".to_string(),
             project_id: project,
             parent_object_id: None,
@@ -716,7 +719,7 @@ async fn deleting_a_project_with_flow_pages_forms_and_issues_removes_only_that_p
     assert!(page_in_project(doomed.project).await > 0);
 
     let (status, body) =
-        envelope(delete_project(State(state.clone()), claims(doomed.owner), Path(doomed.project)).await).await;
+        envelope(delete_project(State(state.clone()), claims(doomed.owner), None, Path(doomed.project)).await).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["code"], 0, "the delete must succeed: {body}");
 

@@ -68,7 +68,7 @@ use parking_lot::Mutex;
 use platform::app::AppState;
 use platform::config::OAuthConfig;
 use platform::timestamp::Timestamp;
-use sea_orm::{DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -78,7 +78,7 @@ use self::envelope::{Candidacy, EventKind, FeedRow, GrantView, ProjectInfo, Type
 use super::audit::{self, AuditEvent, AuditRecord, DetailValue};
 use super::delegated::{Grantee, reachable_projects};
 use super::error::{OAuthBearerError, OAuthError};
-use super::grants::{Actor, GRANT_CHANGED_CHANNEL, RevokeReason, revoke_grant};
+use super::grants::{GRANT_CHANGED_CHANNEL, RevokeReason};
 use super::metadata::api_resource_metadata_url;
 use super::rate::{self, RateBucket, RateError, RateKey};
 use super::scopes::{ProjectScope, Scope, ScopeSet};
@@ -457,6 +457,7 @@ struct LiveState {
     reason = "the fields are the columns of the lookup row"
 )]
 struct LiveRow {
+    workspace_id: Uuid,
     grant_status: String,
     revoke_reason: Option<String>,
     grant_live: bool,
@@ -473,11 +474,11 @@ struct LiveRow {
 }
 
 const LIVE_SQL: &str = "\
-SELECT g.status AS grant_status, g.revoke_reason, (g.expires_at > now()) AS grant_live, g.project_mode, \
+SELECT g.workspace_id, g.status AS grant_status, g.revoke_reason, (g.expires_at > clock_timestamp()) AS grant_live, g.project_mode, \
        g.user_session_version AS grant_session_version, \
        (t.revoked_at IS NOT NULL) AS token_revoked, \
-       (EXTRACT(EPOCH FROM (t.expires_at - now())) * 1000)::bigint AS token_remaining_ms, \
-       (c.status = 'active') AS client_active, u.is_active AS user_active, \
+       (EXTRACT(EPOCH FROM (t.expires_at - clock_timestamp())) * 1000)::bigint AS token_remaining_ms, \
+       (c.status = 'active') AS client_active, (u.is_active AND u.entity_type='human') AS user_active, \
        u.session_version AS user_session_version, \
        (m.user_id IS NOT NULL) AS is_member, \
        COALESCE(s.allow_connected_apps, true) AS allows_apps, \
@@ -513,13 +514,8 @@ const fn state_revocation(row: &LiveRow) -> Option<RevokeReason> {
 
 /// Ends the grant behind a stream whose live state failed, as token validation does, so the grant
 /// shows as revoked and a reconnect is refused at once. Failure is logged and changes nothing.
-async fn revoke_for_state(db: &DatabaseConnection, grant_id: Uuid, reason: RevokeReason) {
-    let result = async {
-        let tx = db.begin().await?;
-        revoke_grant(&tx, grant_id, reason, Actor::System).await?;
-        tx.commit().await
-    }
-    .await;
+async fn revoke_for_state(db: &DatabaseConnection, workspace: Uuid, grant_id: Uuid, reason: RevokeReason) {
+    let result = super::token::revoke_if_invalid(db, workspace, grant_id).await;
     if let Err(error) = result {
         tracing::warn!(
             grant_id = %grant_id,
@@ -550,7 +546,7 @@ async fn load_live(db: &DatabaseConnection, token_id: Uuid, grant_id: Uuid) -> R
         return Err(LiveFailure::End(EndReason::Revoked(reason)));
     }
     if let Some(reason) = state_revocation(&row) {
-        revoke_for_state(db, grant_id, reason).await;
+        revoke_for_state(db, row.workspace_id, grant_id, reason).await;
         return Err(LiveFailure::End(EndReason::Revoked(reason.as_str().to_owned())));
     }
     if row.token_revoked {

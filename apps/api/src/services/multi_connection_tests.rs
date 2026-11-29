@@ -5,7 +5,6 @@
 #![cfg(test)]
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::too_many_lines)]
 
-use sea_orm::TransactionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -285,11 +284,16 @@ async fn deleting_a_project_releases_every_connection_of_it() {
     let beta = expect_connect(&w, project, headless("Beta", "claude", "/srv/dev/work/beta"))
         .await
         .connection;
-    let tx = db.begin().await.expect("begin");
-    crate::services::teardown::delete_project_content(&tx, project)
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence")
+        .project_teardown(project)
+        .await
+        .expect("begin");
+    crate::services::teardown::delete_project_content(&locks)
         .await
         .expect("the project content goes");
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     for bot in [alpha.bot.id, beta.bot.id] {
         assert_eq!(
             n(db, "SELECT 1 FROM bot_runners WHERE bot_id = $1", vec![bot.into()]).await,

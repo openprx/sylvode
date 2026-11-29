@@ -11,12 +11,12 @@
 //! A template never writes form permissions, project agent policy or roles (contract C3 §5.3).
 
 use platform::app::AppState;
-use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::approve::{ApproveRequest, approve_in, refresh_rules};
-use super::store;
+use super::{store, validate};
 use crate::error::ApiError;
 use crate::packages::open;
 
@@ -81,6 +81,7 @@ pub struct Prepared {
     stored: open::StoredPackage,
     opened: open::Opened,
     bind_map: Value,
+    package_problems: Vec<validate::Problem>,
 }
 
 impl Prepared {
@@ -123,10 +124,12 @@ pub async fn prepare(state: &AppState, workspace_id: Uuid, package_key: &str) ->
     }
     // Every bind creates its form: a template is installed into a project that has nothing to bind to.
     let bind_map = create_all(manifest.binds.keys().cloned());
+    let package_problems = validate::check_package(&opened).await;
     Ok(Prepared {
         stored,
         opened,
         bind_map,
+        package_problems,
     })
 }
 
@@ -139,14 +142,15 @@ pub async fn prepare(state: &AppState, workspace_id: Uuid, package_key: &str) ->
 /// `install_invalid`, `installation_exists`, `form_key_taken`, `layout_key_taken`, `slot_occupied`,
 /// `page_route_taken` from the installation flow; a database failure.
 pub async fn install_prepared_in(
-    state: &AppState,
-    tx: &DatabaseTransaction,
+    fence: &crate::locks::AuthorityFence<'_>,
     admin: Uuid,
-    workspace_id: Uuid,
     project_id: Uuid,
     prepared: &Prepared,
 ) -> Result<Installed, ApiError> {
+    let tx = fence.tx();
+    let workspace_id = fence.workspace();
     let manifest = &prepared.opened.package.manifest;
+    super::approve::lock_key(tx, &prepared.stored).await?;
     let installation =
         store::insert_installation(tx, workspace_id, Some(project_id), &manifest.id, "user", admin).await?;
     store::insert_generation(
@@ -162,15 +166,17 @@ pub async fn install_prepared_in(
     )
     .await?;
     approve_in(
-        state,
-        tx,
+        fence,
         admin,
-        installation.id,
+        &installation,
         &ApproveRequest {
             generation: 1,
             grants: Vec::new(),
             confirm: Vec::new(),
         },
+        &prepared.stored,
+        &prepared.opened,
+        &prepared.package_problems,
     )
     .await?;
 
@@ -204,14 +210,19 @@ pub async fn install_prepared_in(
 pub async fn install_prepared(
     state: &AppState,
     admin: Uuid,
+    claims: &platform::auth::JwtClaims,
     workspace_id: Uuid,
     project_id: Uuid,
     prepared: Prepared,
 ) -> Result<Installed, ApiError> {
     let outcome = async {
-        let tx = state.db.begin().await?;
-        let installed = install_prepared_in(state, &tx, admin, workspace_id, project_id, &prepared).await?;
-        tx.commit().await?;
+        let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+            .await?
+            .manager(admin, claims)
+            .await?;
+
+        let installed = install_prepared_in(&locks.fence()?, admin, project_id, &prepared).await?;
+        locks.commit().await?;
         Ok(installed)
     }
     .await;
@@ -441,12 +452,13 @@ pub async fn preview_create(
 pub async fn install_builtin(
     state: &AppState,
     admin: Uuid,
+    claims: &platform::auth::JwtClaims,
     workspace_id: Uuid,
     project_id: Uuid,
     package_key: &str,
 ) -> Result<Installed, ApiError> {
     let prepared = prepare(state, workspace_id, package_key).await?;
-    install_prepared(state, admin, workspace_id, project_id, prepared).await
+    install_prepared(state, admin, claims, workspace_id, project_id, prepared).await
 }
 
 #[cfg(test)]

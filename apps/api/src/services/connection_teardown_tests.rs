@@ -35,11 +35,16 @@ async fn deleting_a_workspace_with_connections_leaves_no_connection_rows() {
     let db = &scratch.db;
     let (w, bot, _p1, _p2) = connected(db, "w1").await;
     let ws = w.tenant.workspace_id;
-    let tx = db.begin().await.expect("begin");
-    crate::services::teardown::delete_workspace_content(&tx, ws)
+    let locks = crate::locks::begin(db, ws, crate::locks::WsMode::Delete)
+        .await
+        .expect("begin")
+        .workspace_projects()
+        .await
+        .expect("project locks");
+    crate::services::teardown::delete_workspace_content(&locks)
         .await
         .expect("the workspace deletes");
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     for table in ["bot_runners", "webhooks", "workspace_bots", "workspace_members"] {
         assert_eq!(rows(db, table, "workspace_id", ws).await, 0, "{table}");
     }
@@ -54,18 +59,25 @@ async fn deleting_projects_one_by_one_releases_the_bot_with_the_last() {
     let db = &scratch.db;
     let (w, bot, p1, p2) = connected(db, "p1").await;
     for (project, last) in [(p1, false), (p2, true)] {
-        let tx = db.begin().await.expect("begin");
-        crate::services::teardown::delete_project_content(&tx, project)
+        let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("workspace fence")
+            .project_teardown(project)
+            .await
+            .expect("begin");
+        crate::services::teardown::delete_project_content(&locks)
             .await
             .expect("project content goes");
-        tx.execute(sea_orm::Statement::from_sql_and_values(
-            sea_orm::DbBackend::Postgres,
-            "DELETE FROM projects WHERE id = $1",
-            vec![project.into()],
-        ))
-        .await
-        .expect("the project row deletes");
-        tx.commit().await.expect("commit");
+        locks
+            .tx()
+            .execute(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "DELETE FROM projects WHERE id = $1",
+                vec![project.into()],
+            ))
+            .await
+            .expect("the project row deletes");
+        locks.commit().await.expect("commit");
         assert_eq!(rows(db, "project_bot_connections", "project_id", project).await, 0);
         assert_eq!(
             rows(db, "bot_runners", "bot_id", bot).await,
@@ -133,9 +145,14 @@ async fn a_bot_user_with_connections_is_disabled_by_the_admin_route_and_never_ha
 async fn releasing_a_project_locks_the_project_row_before_the_connection_rows() {
     let scratch = scratch_or_skip!("teardown_lock");
     let db = &scratch.db;
-    let (_w, _bot, p1, _p2) = connected(db, "l1").await;
-    let tx = db.begin().await.expect("begin");
-    crate::services::bot_connections::release_for_project(&tx, p1)
+    let (w, _bot, p1, _p2) = connected(db, "l1").await;
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence")
+        .project_teardown(p1)
+        .await
+        .expect("begin");
+    crate::services::bot_connections::release_for_project(&locks)
         .await
         .expect("release");
     // Another writer cannot take the project row while the release is open.
@@ -149,7 +166,7 @@ async fn releasing_a_project_locks_the_project_row_before_the_connection_rows() 
         .await;
     assert!(attempt.is_err(), "the project row is locked by the release");
     drop(other);
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     scratch.drop_self().await;
 }
 
@@ -165,10 +182,16 @@ async fn connecting_while_the_project_is_deleted_does_not_deadlock() {
         let bot = first.connection.bot.id;
         let connect_task = connect(&w, p2, existing_bot(bot));
         let delete_task = async {
-            let tx = db.begin().await.expect("begin");
-            let released = crate::services::teardown::delete_project_content(&tx, p2).await;
+            let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+                .await
+                .expect("workspace fence")
+                .project_teardown(p2)
+                .await
+                .expect("begin");
+            let released = crate::services::teardown::delete_project_content(&locks).await;
             let deleted = match released {
-                Ok(_) => tx
+                Ok(_) => locks
+                    .tx()
                     .execute(sea_orm::Statement::from_sql_and_values(
                         sea_orm::DbBackend::Postgres,
                         "DELETE FROM projects WHERE id = $1",
@@ -179,7 +202,7 @@ async fn connecting_while_the_project_is_deleted_does_not_deadlock() {
                 Err(err) => return Err(format!("{err:?}")),
             };
             deleted.map_err(|err| err.to_string())?;
-            tx.commit().await.map_err(|err| err.to_string())
+            locks.commit().await.map_err(|err| err.to_string())
         };
         let (connected, deleted) = tokio::join!(connect_task, delete_task);
         // Either order is fine; a database deadlock is not.
@@ -192,4 +215,76 @@ async fn connecting_while_the_project_is_deleted_does_not_deadlock() {
         }
     }
     scratch.drop_self().await;
+}
+
+/// Exercise both schedules with two transactions. The holder observes the database's
+/// wait edge before committing, so a scheduler that runs the futures serially cannot pass.
+#[tokio::test]
+async fn workspace_fence_and_guard_writer_serialize_in_both_orders() {
+    use crate::locks::{WsMode, advance_epoch, begin};
+    use crate::routes::context::tenant_fixture::{seed_tenant, seed_work_item};
+    use sea_orm::{DbBackend, Statement};
+
+    let scratch = scratch_or_skip!("workspace_lock_order");
+    let db = &scratch.db;
+    let tenant = seed_tenant(db, "fg").await;
+    let item = seed_work_item(db, &tenant, "Guarded edit").await;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        for (first, second) in [(WsMode::Guard, WsMode::Fence), (WsMode::Fence, WsMode::Guard)] {
+            let holder = begin(db, tenant.workspace_id, first).await?;
+            let finish = |locks: crate::locks::Locks<crate::locks::W>, mode| async move {
+                if mode == WsMode::Guard {
+                    let actor = locks
+                        .actor(
+                            tenant.member_id,
+                            &crate::routes::context::tenant_fixture::claims_for(tenant.member_id),
+                        )
+                        .await?;
+                    let data = actor.item(tenant.project_id, item).await?;
+                    data.tx()
+                        .execute(Statement::from_sql_and_values(
+                            DbBackend::Postgres,
+                            "UPDATE work_items SET updated_at=clock_timestamp() WHERE id=$1",
+                            [item.into()],
+                        ))
+                        .await?;
+                    data.commit().await
+                } else {
+                    advance_epoch(&locks.fence()?).await?;
+                    locks
+                        .tx()
+                        .execute(Statement::from_sql_and_values(
+                            DbBackend::Postgres,
+                            "UPDATE workspace_members SET role='admin' WHERE workspace_id=$1 AND user_id=$2",
+                            [tenant.workspace_id.into(), tenant.member_id.into()],
+                        ))
+                        .await?;
+                    locks.commit().await
+                }
+            };
+            let release = async {
+                wait_for_blocked_transaction(holder.tx()).await?;
+                finish(holder, first).await
+            };
+            let wait = async { finish(begin(db, tenant.workspace_id, second).await?, second).await };
+            tokio::try_join!(release, wait)?;
+        }
+        Ok::<(), crate::error::ApiError>(())
+    })
+    .await;
+    scratch.drop_self().await;
+    result
+        .expect("both orders must complete within five seconds")
+        .expect("both transactions must commit without a deadlock");
+}
+
+async fn wait_for_blocked_transaction(tx: &sea_orm::DatabaseTransaction) -> Result<(), crate::error::ApiError> {
+    let wait_edge = sea_orm::Statement::from_string(
+        sea_orm::DbBackend::Postgres,
+        "SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) LIMIT 1",
+    );
+    while tx.query_one(wait_edge.clone()).await?.is_none() {
+        tokio::task::yield_now().await;
+    }
+    Ok(())
 }

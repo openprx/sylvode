@@ -322,9 +322,15 @@ async fn fresh_principal(env: &CallEnv) -> Result<Arc<Principal>, CallError> {
             .await
             .map_err(unavailable)?
     {
-        live::disable_for_lost_approver(db, loaded.view.workspace_id, env.installation_id, approver)
-            .await
-            .map_err(unavailable)?;
+        live::disable_for_lost_approver(
+            db,
+            loaded.view.workspace_id,
+            env.installation_id,
+            env.generation,
+            approver,
+        )
+        .await
+        .map_err(unavailable)?;
         return Err(CallError::Ended(RefusalCode::InstallationApproverLost));
     }
     Ok(Arc::new(match &*env.principal {

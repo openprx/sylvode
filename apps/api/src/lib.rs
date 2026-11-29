@@ -9,6 +9,7 @@ pub mod flow;
 pub mod forms;
 pub mod inbound;
 pub mod layouts;
+pub mod locks;
 pub mod middleware;
 pub mod nav;
 pub mod oauth;

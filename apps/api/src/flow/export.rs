@@ -784,6 +784,7 @@ fn enforce_scope_principal(request: &CreateExportRequest, _workspace_id: Uuid) -
 }
 
 async fn lock_authorization_epoch<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Result<(), ApiError> {
+    crate::locks::flow_order_guard(conn, workspace_id).await?;
     let row = conn
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -1575,8 +1576,11 @@ mod tests {
             &state,
             CreateObjectInput {
                 workspace_id: tenant.workspace_id,
-                actor_id: tenant.member_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: tenant.member_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: "page".to_string(),
                 project_id: None,
                 parent_object_id: Some(navigator),

@@ -8,7 +8,7 @@ use axum::{
     response::IntoResponse,
 };
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -141,7 +141,7 @@ async fn prepare(
         return Err(refuse(RefusalCode::InstallationPackageRevoked));
     }
     let opened = open::open(&state.db, workspace_id, &stored).await?;
-    let check = validate::check(state, workspace_id, project_id, &opened, bind_map).await?;
+    let check = validate::check(&state.db, workspace_id, project_id, &opened, bind_map).await?;
     Ok(Prepared { stored, opened, check })
 }
 
@@ -221,6 +221,18 @@ async fn installation_json(db: &impl ConnectionTrait, row: &InstallationRow) -> 
     }))
 }
 
+async fn request_writer(
+    locks: crate::locks::Locks<crate::locks::W>,
+    claims: &JwtClaims,
+    bot: Option<&BotAuthContext>,
+) -> Result<crate::locks::Locks<crate::locks::A>, ApiError> {
+    let (locks, role) = locks.writer(claims, bot, crate::locks::WriterScope::Workspace).await?;
+    if bot.is_none() && !matches!(role.as_str(), "owner" | "admin") {
+        return Err(refuse(RefusalCode::InstallationAdminOnly));
+    }
+    Ok(locks)
+}
+
 async fn reload_rules(state: &AppState) {
     if let Err(error) = rules::refresh(&state.db).await {
         tracing::warn!(target: "sv::extensions", %error, "the plugin rule registry was not refreshed");
@@ -236,7 +248,7 @@ pub async fn request_installation(
     Path(workspace_id): Path<Uuid>,
     Json(body): Json<RequestBody>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let requester = access::requester(&state, &claims, bot, workspace_id).await?;
+    let requester = access::requester(&state, &claims, bot.clone(), workspace_id).await?;
     rate::requests().hit(workspace_id, Instant::now())?;
     let project_id = scope_of(&body.scope)?;
     if let Some(project) = project_id {
@@ -262,10 +274,13 @@ pub async fn request_installation(
     )?;
     ensure_digest(&body.preview_digest, &current)?;
     let Requester { kind, id } = requester;
-    let tx = state.db.begin().await?;
-    let installation = store::insert_installation(&tx, workspace_id, project_id, &manifest.id, kind, id).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
+    let locks = request_writer(locks, &claims, bot.as_deref()).await?;
+    let tx = locks.tx();
+
+    let installation = store::insert_installation(tx, workspace_id, project_id, &manifest.id, kind, id).await?;
     store::insert_generation(
-        &tx,
+        tx,
         installation.id,
         1,
         prepared.stored.id,
@@ -276,7 +291,7 @@ pub async fn request_installation(
         &current,
     )
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     tracing::info!(target: "sv::extensions", installation = %installation.id, %workspace_id, "installation requested");
     Ok(ApiResponse::success(installation_json(&state.db, &installation).await?))
 }
@@ -293,7 +308,7 @@ pub async fn upgrade_installation(
     let probe = store::load_installation(&state.db, installation_id)
         .await?
         .ok_or_else(not_found)?;
-    let requester = access::requester(&state, &claims, bot, probe.workspace_id).await?;
+    let requester = access::requester(&state, &claims, bot.clone(), probe.workspace_id).await?;
     rate::requests().hit(probe.workspace_id, Instant::now())?;
     let prepared = prepare(
         &state,
@@ -330,23 +345,24 @@ pub async fn upgrade_installation(
     )?;
     ensure_digest(&body.preview_digest, &current)?;
     let Requester { kind, id } = requester;
-    let tx = state.db.begin().await?;
-    let installation = store::lock_installation(&tx, installation_id)
-        .await?
-        .ok_or_else(not_found)?;
+    let locks = crate::locks::begin(&state.db, probe.workspace_id, crate::locks::WsMode::Fence).await?;
+    let locks = request_writer(locks, &claims, bot.as_deref()).await?;
+    let (locks, installation) = locks.installation(installation_id).await?;
+    let installation = installation.ok_or_else(not_found)?;
+    let tx = locks.tx();
     if installation.status == "revoked" {
         return Err(refuse(RefusalCode::InstallationRevoked));
     }
-    let generations = store::generations_of(&tx, installation_id).await?;
+    let generations = store::generations_of(tx, installation_id).await?;
     if generations
         .iter()
         .any(|generation| generation.package_digest == prepared.stored.digest && generation.status != "rejected")
     {
         return Err(refuse(RefusalCode::InstallationExists));
     }
-    let next = store::next_generation(&tx, installation_id).await?;
+    let next = store::next_generation(tx, installation_id).await?;
     store::insert_generation(
-        &tx,
+        tx,
         installation_id,
         next,
         prepared.stored.id,
@@ -357,7 +373,7 @@ pub async fn upgrade_installation(
         &current,
     )
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(installation_json(&state.db, &installation).await?))
 }
 
@@ -458,7 +474,7 @@ pub async fn review_installation(
         .await?
         .ok_or_else(|| ApiError::not_found("package not found"))?;
     let opened = open::open(&state.db, row.workspace_id, &stored).await?;
-    let check = validate::check(&state, row.workspace_id, row.project_id, &opened, &subject.bind_map).await?;
+    let check = validate::check(&state.db, row.workspace_id, row.project_id, &opened, &subject.bind_map).await?;
     let existing = existing_of(&state.db, row.workspace_id, row.project_id, &row.package_key).await?;
     let installation = installation_json(&state.db, &row).await?;
     let digest = preview_digest(
@@ -502,7 +518,7 @@ pub async fn approve_installation(
         grants: body.grants,
         confirm: body.confirm,
     };
-    approve(&state, admin, installation_id, &request, &body.preview_digest).await?;
+    approve(&state, admin, &claims, installation_id, &request, &body.preview_digest).await?;
     let row = store::load_installation(&state.db, installation_id)
         .await?
         .ok_or_else(not_found)?;
@@ -517,20 +533,23 @@ pub async fn reject_generation(
     Path(installation_id): Path<Uuid>,
     Json(body): Json<GenerationBody>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let (_, admin) = access::installation_for_admin(&state, &claims, installation_id).await?;
-    let tx = state.db.begin().await?;
-    let row = store::lock_installation(&tx, installation_id)
+    let (probe, admin) = access::installation_for_admin(&state, &claims, installation_id).await?;
+    let locks = crate::locks::begin(&state.db, probe.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .ok_or_else(not_found)?;
+        .manager(admin, &claims)
+        .await?;
+    let (locks, row) = locks.installation(installation_id).await?;
+    let row = row.ok_or_else(not_found)?;
+    let tx = locks.tx();
     if row.status == "revoked" {
         return Err(refuse(RefusalCode::InstallationRevoked));
     }
-    let generation = store::generation(&tx, installation_id, body.generation)
+    let generation = store::generation(tx, installation_id, body.generation)
         .await?
         .filter(|generation| generation.status == "pending")
         .ok_or_else(|| refuse(RefusalCode::InstallationGenerationStale))?;
-    store::review_generation(&tx, generation.id, "rejected", admin).await?;
-    tx.commit().await?;
+    store::review_generation(tx, generation.id, "rejected", admin).await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(installation_json(&state.db, &row).await?))
 }
 
@@ -576,18 +595,21 @@ async fn change_status(
     installation_id: Uuid,
     change: Change,
 ) -> Result<Value, ApiError> {
-    let (installation, admin) = access::installation_for_admin(state, claims, installation_id).await?;
-    let tx = state.db.begin().await?;
-    store::fence_workspace(&tx, installation.workspace_id).await?;
-    // Lock order (see `store::lock_installation`): the publisher key before the installation.
+    let (probe, admin) = access::installation_for_admin(state, claims, installation_id).await?;
+    let locks = crate::locks::begin(&state.db, probe.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .manager(admin, claims)
+        .await?;
+    let tx = locks.tx();
+    // Lock order (within the workspace fence): the publisher key before the installation.
     let locked_key = if matches!(change, Change::Enable) {
-        lock_key_of_active_generation(&tx, installation_id).await?
+        lock_key_of_active_generation(tx, installation_id).await?
     } else {
         None
     };
-    let row = store::lock_installation(&tx, installation_id)
-        .await?
-        .ok_or_else(not_found)?;
+    let (locks, row) = locks.installation(installation_id).await?;
+    let row = row.ok_or_else(not_found)?;
+    let tx = locks.tx();
     if row.status == "revoked" {
         return Err(refuse(RefusalCode::InstallationRevoked));
     }
@@ -603,7 +625,7 @@ async fn change_status(
             ))
             .await?;
         }
-        Change::Enable => enable(&tx, &row, locked_key).await?,
+        Change::Enable => enable(tx, &row, locked_key).await?,
         Change::Revoke => {
             tx.execute(Statement::from_sql_and_values(
                 DbBackend::Postgres,
@@ -612,10 +634,10 @@ async fn change_status(
                 vec![installation_id.into(), admin.into()],
             ))
             .await?;
-            artefacts::delete_all(&tx, installation_id).await?;
+            artefacts::delete_all(tx, installation_id).await?;
         }
     }
-    tx.commit().await?;
+    locks.commit().await?;
     reload_rules(state).await;
     let after = store::load_installation(&state.db, installation_id)
         .await?

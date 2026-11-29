@@ -1,6 +1,6 @@
 use crate::error::ApiError;
 use platform::app::AppState;
-use sea_orm::{DbBackend, FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -61,6 +61,13 @@ pub async fn resolve_effective_workflow_for_project(
     state: &AppState,
     project_id: Uuid,
 ) -> Result<EffectiveWorkflow, ApiError> {
+    resolve_effective_workflow_for_project_with_conn(&state.db, project_id).await
+}
+
+pub(crate) async fn resolve_effective_workflow_for_project_with_conn(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+) -> Result<EffectiveWorkflow, ApiError> {
     let row = WorkflowRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
@@ -96,11 +103,11 @@ pub async fn resolve_effective_workflow_for_project(
         ",
         vec![project_id.into()],
     ))
-    .one(&state.db)
+    .one(db)
     .await?
     .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
 
-    let states = load_workflow_states(state, row.workflow_id).await?;
+    let states = load_workflow_states(db, row.workflow_id).await?;
 
     Ok(EffectiveWorkflow {
         workflow_id: row.workflow_id,
@@ -132,7 +139,7 @@ pub fn allowed_state_values(workflow: &EffectiveWorkflow) -> String {
         .join(", ")
 }
 
-async fn load_workflow_states(state: &AppState, workflow_id: Uuid) -> Result<Vec<WorkflowStateDef>, ApiError> {
+async fn load_workflow_states(db: &impl ConnectionTrait, workflow_id: Uuid) -> Result<Vec<WorkflowStateDef>, ApiError> {
     let rows = WorkflowStateRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
@@ -143,7 +150,7 @@ async fn load_workflow_states(state: &AppState, workflow_id: Uuid) -> Result<Vec
         ",
         vec![workflow_id.into()],
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
 
     Ok(rows

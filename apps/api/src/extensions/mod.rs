@@ -38,6 +38,7 @@ pub mod rules;
 /// authentication middleware around the handler, and read through [`current`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PluginCall {
+    pub approver: Option<Uuid>,
     pub installation_id: Uuid,
     pub generation: i32,
     /// `user` in the MVP.
@@ -63,6 +64,7 @@ pub fn current() -> Option<PluginCall> {
 /// in a body or query and filtered lists are held to it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PluginCover {
+    capability: String,
     workspace_id: Uuid,
     /// The project of a project installation; `None` for a workspace installation.
     pinned: Option<Uuid>,
@@ -75,6 +77,7 @@ impl PluginCover {
     #[must_use]
     pub fn new(installation: &InstallationView, capability: &str) -> Self {
         Self {
+            capability: capability.to_owned(),
             workspace_id: installation.workspace_id,
             pinned: installation.project_id,
             grants: installation
@@ -84,6 +87,14 @@ impl PluginCover {
                 .map(|grant| (grant.project, grant.form))
                 .collect(),
         }
+    }
+
+    pub(crate) fn still_granted(&self, installation: &InstallationView) -> bool {
+        let fresh = Self::new(installation, &self.capability);
+        fresh.workspace_id == self.workspace_id
+            && fresh.pinned == self.pinned
+            && !self.grants.is_empty()
+            && self.grants.iter().all(|grant| fresh.grants.contains(grant))
     }
 
     /// The workspace of the installation: the only workspace a plugin call may work in.
@@ -198,8 +209,12 @@ pub struct InternalCall {
 
 impl InternalCall {
     #[must_use]
-    pub const fn marker(&self) -> PluginCall {
+    pub fn marker(&self) -> PluginCall {
         PluginCall {
+            approver: match self.principal.as_ref() {
+                Principal::Installation { approver_user_id, .. } => Some(*approver_user_id),
+                _ => None,
+            },
             installation_id: self.installation_id,
             generation: self.generation,
             actor_kind: "user",
@@ -353,6 +368,7 @@ mod tests {
             json!({"type": "bot", "actor_id": actor})
         );
         let call = PluginCall {
+            approver: None,
             installation_id: Uuid::from_u128(1),
             generation: 3,
             actor_kind: "user",

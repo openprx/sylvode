@@ -141,6 +141,7 @@ type Mutation = fn(&mut LiveRow);
 
 fn live_row() -> LiveRow {
     LiveRow {
+        workspace_id: Uuid::nil(),
         grant_status: "active".to_owned(),
         revoke_reason: None,
         grant_live: true,

@@ -212,6 +212,7 @@ enum Prepared {
 }
 
 struct Ready {
+    package_row_id: Uuid,
     installation: InstallationView,
     approver: Option<Uuid>,
     /// Compiled during the prepare and held here, so that the apply never compiles (and never
@@ -284,6 +285,33 @@ impl PreparedRules {
             .await)
     }
 
+    /// Compare the prepared components to the providers selected under the native writer's guard.
+    pub(crate) async fn revalidate(conn: &impl ConnectionTrait) -> Result<(), crate::error::ApiError> {
+        let prepared = PREPARED
+            .try_with(Clone::clone)
+            .map_err(|_| crate::error::ApiError::Internal)?;
+        for ((package, _), entry) in prepared.entries.iter() {
+            let Prepared::Ready(ready) = entry else { continue };
+            let stale = || crate::catalogue::Refusal::new(RefusalCode::InstallationGenerationStale, None);
+            let provider = find_installation(conn, prepared.workspace_id, prepared.project_id, package).await?;
+            if !provider.is_some_and(|(id, status)| id == ready.installation.installation_id && status == "active") {
+                return Err(stale().into());
+            }
+            let live = live::load(conn, ready.installation.installation_id)
+                .await
+                .map_err(|err| match err {
+                    LoadError::Unavailable => crate::error::ApiError::Internal,
+                    LoadError::Refused(code) => crate::catalogue::Refusal::new(code, None).into(),
+                })?;
+            if (&live.view, live.approver, live.package_row_id)
+                != (&ready.installation, ready.approver, ready.package_row_id)
+            {
+                return Err(stale().into());
+            }
+        }
+        Ok(())
+    }
+
     /// Runs `future` with these rules available to `InstalledRule::apply`.
     pub async fn scope<F: std::future::Future>(self, future: F) -> F::Output {
         PREPARED.scope(self, future).await
@@ -327,6 +355,7 @@ async fn load_one(state: &AppState, workspace_id: Uuid, project_id: Uuid, packag
         return Prepared::Refused(RefusalCode::PluginInvalidComponent);
     };
     Prepared::Ready(Box::new(Ready {
+        package_row_id: loaded.package_row_id,
         installation: loaded.view,
         approver: loaded.approver,
         component,

@@ -40,27 +40,6 @@ pub async fn load_installation(db: &impl ConnectionTrait, id: Uuid) -> Result<Op
     .await?)
 }
 
-/// Takes the row lock that serialises approve, disable, enable, revoke and upgrade of one installation.
-///
-/// Global lock order (one order for every writer, so two of them can never wait for each other):
-///
-/// 1. the `publisher_keys` row: `FOR SHARE` by approve and enable (`approve::lock_key`), the
-///    `UPDATE` of a revocation (`packages::keys`);
-/// 2. the `installations` row: this lock, and the `UPDATE` of `disable_for_revoked_key` that a
-///    revocation runs after step 1.
-///
-/// A writer that needs both takes the key first; the package delete takes key (`FOR SHARE`, no
-/// status filter), then installations in id order, then the package row. Writers that take only the
-/// installation row (disable, revoke, reject, upgrade) cannot take part in a cycle.
-pub async fn lock_installation(db: &impl ConnectionTrait, id: Uuid) -> Result<Option<InstallationRow>, ApiError> {
-    Ok(InstallationRow::find_by_statement(stmt(
-        format!("SELECT {INSTALLATION_COLUMNS} FROM installations WHERE id = $1 FOR UPDATE"),
-        vec![id.into()],
-    ))
-    .one(db)
-    .await?)
-}
-
 pub async fn list_installations(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
@@ -291,11 +270,12 @@ pub async fn current_digest(db: &impl ConnectionTrait, capability: &str) -> Resu
 }
 
 pub async fn replace_grants(
-    db: &impl ConnectionTrait,
+    fence: &crate::locks::AuthorityFence<'_>,
     generation_id: Uuid,
     grants: &[(String, Value, String)],
     granted_by: Uuid,
 ) -> Result<(), ApiError> {
+    let db = fence.tx();
     db.execute(stmt(
         "DELETE FROM installation_grants WHERE generation_id = $1",
         vec![generation_id.into()],
@@ -348,7 +328,10 @@ pub async fn set_approved_digest(db: &impl ConnectionTrait, generation_id: Uuid,
 ///
 /// # Errors
 /// A database failure.
-pub async fn disable_for_revoked_key(db: &impl ConnectionTrait, key_row_id: Uuid) -> Result<Vec<Uuid>, ApiError> {
+pub async fn disable_for_revoked_key(
+    fence: &crate::locks::AuthorityFence<'_>,
+    key_row_id: Uuid,
+) -> Result<Vec<Uuid>, ApiError> {
     #[derive(FromQueryResult)]
     struct Id {
         id: Uuid,
@@ -357,11 +340,11 @@ pub async fn disable_for_revoked_key(db: &impl ConnectionTrait, key_row_id: Uuid
         "UPDATE installations i SET status = 'disabled', disabled_reason = 'key_revoked', updated_at = now() \
          FROM installation_generations g JOIN packages p ON p.id = g.package_row_id \
          WHERE g.installation_id = i.id AND g.generation = i.active_generation AND i.status = 'active' \
-           AND p.publisher_key_id = $1 \
+           AND p.publisher_key_id = $1 AND i.workspace_id=$2 AND EXISTS (SELECT 1 FROM publisher_keys k WHERE k.id=$1 AND k.status='revoked') \
          RETURNING i.id",
-        vec![key_row_id.into()],
+        vec![key_row_id.into(), fence.workspace().into()],
     ))
-    .all(db)
+    .all(fence.tx())
     .await?
     .into_iter()
     .map(|row| row.id)
@@ -387,7 +370,7 @@ pub struct IndexRevokedStop {
 /// # Errors
 /// A database failure.
 pub async fn disable_for_index_revoked(
-    db: &impl ConnectionTrait,
+    fence: &crate::locks::AuthorityFence<'_>,
     source_id: &str,
     digests: &[String],
 ) -> Result<Vec<IndexRevokedStop>, ApiError> {
@@ -395,22 +378,14 @@ pub async fn disable_for_index_revoked(
         "UPDATE installations i SET status = 'disabled', disabled_reason = 'index_revoked', updated_at = now() \
          FROM installation_generations g JOIN packages p ON p.id = g.package_row_id \
          WHERE g.installation_id = i.id AND g.generation = i.active_generation AND i.status = 'active' \
-           AND p.origin ->> 'source' = $1 AND p.digest = ANY($2) AND p.workspace_id IS NOT NULL \
+           AND p.origin ->> 'source' = $1 AND p.digest = ANY($2) AND p.workspace_id=$3 AND i.workspace_id=$3 \
          RETURNING i.id, i.workspace_id, p.digest, p.package_key, p.version",
-        vec![source_id.to_owned().into(), digests.to_vec().into()],
+        vec![
+            source_id.to_owned().into(),
+            digests.to_vec().into(),
+            fence.workspace().into(),
+        ],
     ))
-    .all(db)
+    .all(fence.tx())
     .await?)
-}
-
-/// Serialize changes to an installation's decision inputs with authority-dependent workspace writers.
-pub(crate) async fn fence_workspace(tx: &impl ConnectionTrait, workspace: Uuid) -> Result<(), ApiError> {
-    tx.query_one(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE",
-        [workspace.into()],
-    ))
-    .await?
-    .ok_or_else(|| ApiError::not_found("workspace not found"))?;
-    Ok(())
 }

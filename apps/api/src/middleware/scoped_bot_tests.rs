@@ -141,9 +141,12 @@ pub(super) async fn cast(db: &DatabaseConnection, tag: &str) -> Cast {
     set_enabled(&w, off, second.connection.version, false)
         .await
         .expect("disable");
-    let tx = sea_orm::TransactionTrait::begin(db).await.expect("begin");
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("begin");
+    let fence = locks.fence().expect("fence");
     let plain = bots::create(
-        &tx,
+        &fence,
         NewBot {
             workspace_id: w.tenant.workspace_id,
             created_by: w.owner,
@@ -155,7 +158,7 @@ pub(super) async fn cast(db: &DatabaseConnection, tag: &str) -> Cast {
     )
     .await
     .expect("plain bot");
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     Cast {
         w,
         token,

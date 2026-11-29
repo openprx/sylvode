@@ -1955,7 +1955,7 @@ mod flow_database_tests {
             email: format!("{user_id}@flow.test"),
             token_type: TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         })
     }
@@ -3671,6 +3671,7 @@ mod flow_database_tests {
             remove_member(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path((workspace_id, owner_id)),
             )
             .await,
@@ -3689,6 +3690,7 @@ mod flow_database_tests {
             add_member(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path(workspace_id),
                 Json(AddMemberRequest {
                     user_id: target_id,
@@ -3740,6 +3742,7 @@ mod flow_database_tests {
             update_member_role(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path((workspace_id, target_id)),
                 Json(UpdateMemberRoleRequest {
                     role: "admin".to_string(),
@@ -3760,6 +3763,7 @@ mod flow_database_tests {
             remove_member(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path((workspace_id, target_id)),
             )
             .await,
@@ -4190,6 +4194,7 @@ mod flow_database_tests {
             update_member_role(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path((workspace_id, member_id)),
                 Json(UpdateMemberRoleRequest {
                     role: "admin".to_string(),
@@ -4211,6 +4216,7 @@ mod flow_database_tests {
             update_member_role(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path((workspace_id, member_id)),
                 Json(UpdateMemberRoleRequest {
                     role: "member".to_string(),
@@ -4438,6 +4444,7 @@ mod flow_database_tests {
             add_member(
                 State(state.clone()),
                 claims_for(owner_id),
+                None,
                 Path(workspace_id),
                 Json(AddMemberRequest {
                     user_id: target_id,

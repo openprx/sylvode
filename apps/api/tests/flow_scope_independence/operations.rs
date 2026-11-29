@@ -140,8 +140,7 @@ async fn legacy_raw_typed_packages_refuse_and_explicit_scope_kind_selection_reco
     let state = test_state(db.clone());
     let create_input = |kind: &str| command::CreateObjectInput {
         workspace_id: workspace,
-        actor_id: owner,
-        actor_is_bot: false,
+        credential: api::locks::WriteCredential::Session { user: owner, version: 0, expires_at: i64::MAX },
         object_type: kind.into(),
         project_id: None,
         parent_object_id: None,
@@ -903,8 +902,7 @@ async fn workspace_page_converts_into_another_workspace_forms_when_the_switch_is
         &state,
         api::flow::command::CreateObjectInput {
             workspace_id: source_workspace,
-            actor_id: owner,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session { user: owner, version: 0, expires_at: i64::MAX },
             object_type: "page".into(),
             project_id: None,
             parent_object_id: None,
@@ -1576,6 +1574,7 @@ async fn real_mount_permission_changes_and_revocation_fence_existing_readers() {
     api::routes::member::remove_member(
         axum::extract::State(test_state(db.clone())),
         test_claims(target_admin),
+        None,
         axum::extract::Path((workspace, member)),
     )
     .await
@@ -1957,6 +1956,7 @@ async fn a_membership_row_never_decides_a_bots_role_and_an_owner_cannot_edit_it(
     let promoted = api::routes::member::update_member_role(
         axum::extract::State(test_state(db.clone())),
         test_claims(world.owner),
+        None,
         axum::extract::Path((world.workspace, bot)),
         axum::Json(api::routes::member::UpdateMemberRoleRequest {
             role: "admin".to_string(),
