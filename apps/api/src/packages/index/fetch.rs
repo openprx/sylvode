@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use reqwest::header::{ACCEPT, ETAG, IF_NONE_MATCH, USER_AGENT};
 
-use crate::outbound::{OutboundTarget, delivery_client, resolve_outbound_target};
+use crate::outbound::{OutboundTarget, ResolveError, ResolveErrorKind, delivery_client, resolve_outbound_target};
 
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -52,13 +52,14 @@ pub(super) enum Answer {
     },
 }
 
-/// A resolve failure as a fetch error. A timed-out lookup is retried; any other refusal is not.
-pub(super) fn refusal(error: &str) -> FetchError {
-    if error.contains("timed out") {
-        FetchError::Timeout
-    } else {
-        tracing::warn!(%error, "plugin index target refused");
-        FetchError::UrlRefused
+/// Maps a target resolution failure to the error recorded for an index fetch.
+pub(super) fn refusal(error: &ResolveError) -> FetchError {
+    match error.kind {
+        ResolveErrorKind::Timeout => FetchError::Timeout,
+        ResolveErrorKind::Refused => {
+            tracing::warn!(%error, "plugin index target refused");
+            FetchError::UrlRefused
+        }
     }
 }
 

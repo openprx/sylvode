@@ -986,6 +986,7 @@ async fn deliver_webhook(
     let target = match resolve_outbound_target(&webhook.url).await {
         Ok(target) => target,
         Err(err) => {
+            let err = err.to_string();
             tracing::warn!(webhook_id = %webhook.id, error = %err, "webhook target refused, delivery not attempted");
             let record = DeliveryRecord {
                 webhook_id: webhook.id,

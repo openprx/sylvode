@@ -93,7 +93,7 @@ pub(super) async fn validate_delivery_target(raw: &str) -> Result<OutboundTarget
             .map(|url| OutboundTarget { url, pin: None })
             .map_err(|error| error.to_string());
     }
-    resolve_outbound_target(raw).await
+    resolve_outbound_target(raw).await.map_err(|error| error.to_string())
 }
 
 pub(super) async fn attempt_delivery(

@@ -188,6 +188,7 @@ pub async fn validate_outbound_url_with(
     resolve_outbound_target_with(raw, allowlist, allow_private)
         .await
         .map(|target| target.url)
+        .map_err(|error| error.to_string())
 }
 
 /// A validated outbound URL, with the addresses its check saw for a resolved host name.
@@ -205,8 +206,32 @@ pub struct OutboundTarget {
     pub pin: Option<(String, Vec<std::net::SocketAddr>)>,
 }
 
+/// The category used to classify an outbound target resolution failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolveErrorKind {
+    Timeout,
+    Refused,
+}
+
+/// A target resolution failure with a diagnostic for delivery logs.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct ResolveError {
+    pub kind: ResolveErrorKind,
+    message: String,
+}
+
+impl ResolveError {
+    const fn refused(message: String) -> Self {
+        Self {
+            kind: ResolveErrorKind::Refused,
+            message,
+        }
+    }
+}
+
 /// [`validate_outbound_url`], returning the checked addresses as well.
-pub async fn resolve_outbound_target(raw: &str) -> Result<OutboundTarget, String> {
+pub async fn resolve_outbound_target(raw: &str) -> Result<OutboundTarget, ResolveError> {
     resolve_outbound_target_with(raw, &outbound_allowlist(), outbound_private_targets_allowed()).await
 }
 
@@ -215,8 +240,8 @@ pub async fn resolve_outbound_target_with(
     raw: &str,
     allowlist: &str,
     allow_private: bool,
-) -> Result<OutboundTarget, String> {
-    let url = parse_outbound_url_with(raw, allowlist, allow_private)?;
+) -> Result<OutboundTarget, ResolveError> {
+    let url = parse_outbound_url_with(raw, allowlist, allow_private).map_err(ResolveError::refused)?;
     let host = url.host_str().unwrap_or_default().to_string();
     let port = url.port_or_known_default();
     // A literal address is already the address the client connects to. It is not looked up.
@@ -229,21 +254,22 @@ pub async fn resolve_outbound_target_with(
     let exempt = allow_private || host_is_allowlisted(&host, port, allowlist);
     let addresses = lookup_host_bounded(host.as_str(), port.unwrap_or(443))
         .await
-        .map_err(|error| {
-            let why = if error.kind() == std::io::ErrorKind::TimedOut {
-                "timed out".to_string()
-            } else {
-                error.to_string()
-            };
-            format!("endpoint host {host} could not be resolved: {why}")
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::TimedOut => ResolveError {
+                kind: ResolveErrorKind::Timeout,
+                message: format!("endpoint host {host} could not be resolved: timed out"),
+            },
+            _ => ResolveError::refused(format!("endpoint host {host} could not be resolved: {error}")),
         })?;
     let addresses = if exempt {
         if addresses.is_empty() {
-            return Err(format!("endpoint host {host} could not be resolved"));
+            return Err(ResolveError::refused(format!(
+                "endpoint host {host} could not be resolved"
+            )));
         }
         addresses
     } else {
-        checked_addresses(&host, addresses)?
+        checked_addresses(&host, addresses).map_err(ResolveError::refused)?
     };
     Ok(OutboundTarget {
         url,
