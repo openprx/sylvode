@@ -102,6 +102,7 @@
 		}, 300);
 	});
 
+	let selectionViewKey: string | undefined;
 	$effect(() => {
 		const key = arrangement.listLoadKey({
 			formId: s.selectedFormId,
@@ -111,13 +112,13 @@
 			draftConfig: s.draftViewConfig,
 			focusedIds: s.focusedRecordIds
 		});
+		if (key !== selectionViewKey) {
+			selectionViewKey = key;
+			untrack(fp.records.clearRecordSelection);
+		}
 		clearTimeout(s.recordQueryTimer);
 		if (!untrack(() => s.loadedRecordQuery) || key === untrack(() => s.loadedRecordQuery)) return;
-		untrack(() => {
-			s.recordPage = 1;
-			s.selectedRecordIds = [];
-			s.selectAllMatching = false;
-		});
+		s.recordPage = 1;
 		s.recordQueryTimer = setTimeout(() => {
 			void fp.loaders.syncListUrl('replace').then(() => loadRecords());
 		}, 300);

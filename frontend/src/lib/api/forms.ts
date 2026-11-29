@@ -871,7 +871,7 @@ export const formsApi = {
 		if (params?.limit !== undefined) query.append('limit', String(params.limit));
 		if (params?.locale) query.append('locale', params.locale);
 		if (params?.filter !== undefined) query.append('filter', params.filter);
-		if (params?.columns && params.columns.length > 0) {
+		if (params?.columns !== undefined) {
 			query.append('columns', params.columns.join(','));
 		}
 		// An empty array is an explicit empty selection. Only a missing property is the whole view.

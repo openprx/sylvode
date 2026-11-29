@@ -98,20 +98,15 @@ export class ExportController extends FormsController {
 		this.s.exportingRecords = true;
 		const locale = currentLocale() || 'en';
 		const query = this.s.recordQuery;
-		const savedId = query.clientFilter ? undefined : this.s.savedView?.id;
+		const filter = query.clientFilter ? null : query.filter;
 		const matchingCount = this.s.selectAllMatching ? this.s.pagingTotal : (recordIds?.length ?? 0);
 		const params = {
-			view_id: savedId,
-			columns: savedId ? undefined : this.exportColumnKeys(),
+			view_id: this.s.savedView?.id,
+			columns: query.clientFilter || !this.s.savedView ? this.exportColumnKeys() : undefined,
 			format: 'csv' as const,
 			locale,
 			record_ids: recordIds,
-			filter:
-				query.filter === undefined
-					? undefined
-					: query.filter === null
-						? 'null'
-						: JSON.stringify(query.filter),
+			filter: JSON.stringify(filter),
 			limit:
 				recordIds === undefined && matchingCount > SYNC_EXPORT_ROW_LIMIT
 					? Math.min(matchingCount, MAX_EXPORT_ROW_LIMIT)

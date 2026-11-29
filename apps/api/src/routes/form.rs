@@ -1370,22 +1370,21 @@ pub async fn list_form_records(
 
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     let read_guard = read_policy.query_guard();
-    let view_query = record_query_config_from_view(&state, form_id, query.view_id, actor_id).await?;
-    let sort = query.sort.as_deref().or(view_query.sort.as_deref());
-    let single_filter = query_filter_expression(
-        query.filter_field.as_deref(),
-        query.filter_op.clone(),
-        query.filter_value.clone(),
-    );
-    let query_filter_expression = match working_filter(query.filter.as_deref())? {
-        WorkingFilter::Saved => single_filter.or(view_query.filter_expression),
-        WorkingFilter::Cleared => None,
-        WorkingFilter::Replace(expression) => Some(expression),
+    let working = match working_filter(query.filter.as_deref())? {
+        WorkingFilter::Saved => query_filter_expression(
+            query.filter_field.as_deref(),
+            query.filter_op.clone(),
+            query.filter_value.clone(),
+        )
+        .map_or(WorkingFilter::Saved, WorkingFilter::Replace),
+        working => working,
     };
+    let view_query = record_query_config_from_view(&state, form_id, query.view_id, actor_id, working).await?;
+    let sort = query.sort.as_deref().or(view_query.sort.as_deref());
     append_record_filter_expression_sql(
         &fields,
         read_guard,
-        query_filter_expression.as_ref(),
+        view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,

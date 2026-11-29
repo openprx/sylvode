@@ -72,6 +72,31 @@ pub struct ExportRecordsPolicyResponse {
     pub truncated: bool,
 }
 
+/// Serde uses the default only for an omitted property. A JSON null is an explicit selection.
+#[derive(Debug, Default, Deserialize, Serialize, Clone)]
+#[serde(untagged)]
+pub enum JobRecordIds {
+    #[default]
+    #[serde(skip)]
+    Absent,
+    Null,
+    Selected(Vec<Uuid>),
+}
+
+impl JobRecordIds {
+    const fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+
+    fn normalized(self) -> Result<Option<Vec<Uuid>>, ApiError> {
+        match self {
+            Self::Absent => Ok(None),
+            Self::Null => Ok(Some(Vec::new())),
+            Self::Selected(ids) => normalize_export_record_ids(ids).map(Some),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct CreateExportJobRequest {
     pub view_id: Option<Uuid>,
@@ -82,8 +107,8 @@ pub struct CreateExportJobRequest {
     pub limit: Option<i64>,
     /// Explicit records. Absent means the view query. An empty list is zero rows, not the view.
     /// At most [`MAX_EXPORT_RECORD_IDS`] distinct ids; a longer list is refused at admission.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub record_ids: Option<Vec<Uuid>>,
+    #[serde(default, skip_serializing_if = "JobRecordIds::is_absent")]
+    pub record_ids: JobRecordIds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
     /// Working filter JSON. Absent keeps the saved view's filter. `null` clears it.
@@ -360,9 +385,10 @@ pub fn create_export_job_input(req: &CreateExportJobRequest) -> Result<Value, Ap
     }
     crate::forms::record_query::working_filter(req.filter.as_deref())?;
     let mut stored = req.clone();
-    if let Some(ids) = stored.record_ids.take() {
-        stored.record_ids = Some(normalize_export_record_ids(ids)?);
-    }
+    stored.record_ids = stored
+        .record_ids
+        .normalized()?
+        .map_or(JobRecordIds::Absent, JobRecordIds::Selected);
     serde_json::to_value(&stored).map_err(|_| ApiError::Internal)
 }
 
@@ -378,16 +404,13 @@ pub fn export_records_query_from_job(req: CreateExportJobRequest) -> Result<Expo
             .collect::<Vec<_>>()
             .join(",")
     });
-    let record_ids = match req.record_ids {
-        Some(ids) => {
-            let ids = normalize_export_record_ids(ids)?;
-            Some(ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
-        }
-        None => None,
-    };
+    let record_ids = req
+        .record_ids
+        .normalized()?
+        .map(|ids| ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(","));
     Ok(ExportRecordsQuery {
         view_id: req.view_id,
-        columns: columns.filter(|value| !value.is_empty()),
+        columns,
         format: Some(format),
         scope: Some(scope),
         include_archived: req.include_archived,
@@ -758,7 +781,7 @@ mod tests {
                 scope: Some("view".to_string()),
                 include_archived: None,
                 limit: Some(1000),
-                record_ids: None,
+                record_ids: super::JobRecordIds::Absent,
                 locale: None,
                 filter: None,
             })
@@ -772,7 +795,7 @@ mod tests {
                 scope: None,
                 include_archived: None,
                 limit: None,
-                record_ids: None,
+                record_ids: super::JobRecordIds::Absent,
                 locale: None,
                 filter: None,
             })
@@ -786,7 +809,7 @@ mod tests {
                 scope: None,
                 include_archived: None,
                 limit: None,
-                record_ids: None,
+                record_ids: super::JobRecordIds::Absent,
                 locale: None,
                 filter: None,
             })
@@ -800,7 +823,7 @@ mod tests {
                 scope: Some("everything".to_string()),
                 include_archived: None,
                 limit: None,
-                record_ids: None,
+                record_ids: super::JobRecordIds::Absent,
                 locale: None,
                 filter: None,
             })
@@ -814,7 +837,7 @@ mod tests {
             scope: Some("all_accessible".to_string()),
             include_archived: Some(false),
             limit: Some(250),
-            record_ids: None,
+            record_ids: super::JobRecordIds::Absent,
             locale: Some("zh".to_string()),
             filter: None,
         })
@@ -834,7 +857,7 @@ mod tests {
             scope: None,
             include_archived: None,
             limit: None,
-            record_ids: Some(Vec::new()),
+            record_ids: super::JobRecordIds::Selected(Vec::new()),
             locale: None,
             filter: None,
         })
@@ -853,7 +876,7 @@ mod tests {
             scope: None,
             include_archived: None,
             limit: None,
-            record_ids: Some(vec![id, id]),
+            record_ids: super::JobRecordIds::Selected(vec![id, id]),
             locale: None,
             filter: None,
         })

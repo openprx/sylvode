@@ -178,19 +178,15 @@ async fn export_records_for_form(
         .into_iter()
         .filter(|key| !denied_read_fields.contains(key))
         .collect::<Vec<_>>();
-    let mut view_query = if export_scope == "view" {
-        record_query_config_from_view(state, form.id, query.view_id, actor_id).await?
-    } else {
-        if let Some(view_id) = query.view_id {
-            find_readable_view(state, form.id, view_id, actor_id).await?;
-        }
-        RecordQueryConfig::default()
-    };
-    match working_filter(query.filter.as_deref())? {
-        WorkingFilter::Saved => {}
-        WorkingFilter::Cleared => view_query.filter_expression = None,
-        WorkingFilter::Replace(expression) => view_query.filter_expression = Some(expression),
-    }
+    let filter_view = if export_scope == "view" { query.view_id } else { None };
+    let view_query = record_query_config_from_view(
+        state,
+        form.id,
+        filter_view,
+        actor_id,
+        working_filter(query.filter.as_deref())?,
+    )
+    .await?;
     let selected_fields = selected_keys
         .iter()
         .map(|key| find_schema_field(&fields, key))
@@ -1370,15 +1366,27 @@ pub(super) async fn record_query_config_from_view(
     form_id: Uuid,
     view_id: Option<Uuid>,
     actor_id: Uuid,
+    working: WorkingFilter,
 ) -> Result<RecordQueryConfig, ApiError> {
-    let Some(view_id) = view_id else {
-        return Ok(RecordQueryConfig::default());
+    let view = match view_id {
+        Some(id) => Some(find_readable_view(state, form_id, id, actor_id).await?),
+        None => None,
     };
-    let view = find_readable_view(state, form_id, view_id, actor_id).await?;
-
+    let filter_expression = match working {
+        WorkingFilter::Saved => view
+            .as_ref()
+            .map(|view| record_filter_expression_from_config(&view.config))
+            .transpose()?
+            .flatten(),
+        WorkingFilter::Cleared => None,
+        WorkingFilter::Replace(expression) => Some(expression),
+    };
     let mut config = RecordQueryConfig {
-        filter_expression: record_filter_expression_from_config(&view.config),
+        filter_expression,
         sort: None,
+    };
+    let Some(view) = view else {
+        return Ok(config);
     };
     if let Some(sort) = view.config.get("sort").and_then(Value::as_object)
         && let Some(field) = sort.get("field").and_then(Value::as_str).map(str::trim)
@@ -1402,7 +1410,7 @@ async fn visible_form_record_ids_for_export(
     role: &str,
     view_id: Option<Uuid>,
 ) -> Result<Vec<Uuid>, ApiError> {
-    let view_query = record_query_config_from_view(state, form.id, view_id, actor_id).await?;
+    let view_query = record_query_config_from_view(state, form.id, view_id, actor_id, WorkingFilter::Saved).await?;
     let mut values: Vec<sea_orm::Value> = vec![form.id.into()];
     let mut joins = Vec::new();
     let mut where_parts = vec![
