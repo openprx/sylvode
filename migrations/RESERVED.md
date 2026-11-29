@@ -45,3 +45,4 @@ until the owning batch adds the real migration.
 | 0169 | sprint items (added: `0169_sprint_items.sql`; sprint membership history and parallel active cycles) |
 | 0170 | plugin action receipts (added: `0170_extension_action_receipts.sql`; durable key claims, write-ahead effect journal and replay) |
 | 0171 | reserved: plugin event subscriptions (plugin-events card E1) |
+| 0172 | upload slots (SV-41, single-use project file uploads) |
