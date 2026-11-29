@@ -1,9 +1,12 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { randomUuid } from '#lib/utils/uuid.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { locale, t } from 'svelte-i18n';
+	import EventRules from '#lib/notifications/plugin-events/EventRules.svelte';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
 	import { readPluginUpload } from '#lib/plugins/upload.js';
 	import PluginPlacementFields from '#lib/components/plugins/PluginPlacementFields.svelte';
@@ -277,6 +280,10 @@
 {#snippet grantText(option: GrantOptionV3)}
 	{#if option.kind === 'display'}
 		{$t('plugins.layoutV3.grant.display')}
+	{:else if option.kind === 'events'}{$t('pluginEvents.grantEvents', {
+			values: { id: option.grant.slice(7) }
+		})}
+	{:else if option.kind === 'notify'}{$t('pluginEvents.grantNotify')}
 	{:else if option.kind === 'read' && option.read}
 		{$t('plugins.layoutV3.grant.read', {
 			values: { fields: option.read.fields.join(', '), form: option.read.form_key }
@@ -346,10 +353,13 @@
 					<ul class="list-disc pl-5">
 						{#each candidate.manifest.contributions as contribution (contribution.id)}
 							<li>
-								{contribution.label} · {$t(slotLabelKey(contribution.slot))} ·
-								{contribution.route
-									? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
-									: $t('plugins.layoutV3.form', { values: { form: contribution.form_key } })}
+								{contribution.label} · {$t(
+									slotLabelKey(contribution.slot)
+								)}{#if contribution.slot !== 'workspace.background'}
+									·
+									{contribution.route
+										? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
+										: $t('plugins.layoutV3.form', { values: { form: contribution.form_key } })}{/if}
 							</li>
 						{/each}
 					</ul>
@@ -405,12 +415,15 @@
 								<ul class="list-disc pl-5 text-support">
 									{#each item.manifest.contributions as contribution (contribution.id)}
 										<li>
-											{contribution.label} · {$t(slotLabelKey(contribution.slot))} ·
-											{contribution.route
-												? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
-												: $t('plugins.layoutV3.form', {
-														values: { form: contribution.form_key }
-													})}
+											{contribution.label} · {$t(
+												slotLabelKey(contribution.slot)
+											)}{#if contribution.slot !== 'workspace.background'}
+												·
+												{contribution.route
+													? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
+													: $t('plugins.layoutV3.form', {
+															values: { form: contribution.form_key }
+														})}{/if}
 										</li>
 									{/each}
 								</ul>
@@ -487,6 +500,14 @@
 									>
 								</div>
 							{/if}
+						{/if}
+						{#if active && item.manifest.events?.length}
+							{#key projectId + item.id + binding.generation}<EventRules
+									{projectId}
+									manifest={item.manifest}
+									generation={binding.generation}
+									onsaved={() => load(workspaceId, projectId, scope)}
+								/>{/key}
 						{/if}
 						{#if selected?.id === item.id}
 							<fieldset class="space-y-2 rounded-card border border-line p-3">

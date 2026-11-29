@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { t } from 'svelte-i18n';
@@ -16,6 +18,7 @@
 		suspendGraceMs,
 		type FrameLifecycle
 	} from '#lib/plugins/frame-lifecycle.js';
+	import { validSlotContext } from '#lib/plugins/layout-v3.js';
 	import { createHostDispatcher, type HostOutcome } from '#lib/plugins/host-methods.js';
 
 	let {
@@ -29,6 +32,7 @@
 		maxHeight,
 		onClose,
 		onRetired,
+		onBackgroundReady,
 		onConfirmApply
 	}: {
 		html: string;
@@ -50,6 +54,7 @@
 		 * suspended reason, so the caller never shows an empty host.
 		 */
 		onRetired?: () => void;
+		onBackgroundReady?: (send: (name: 'record_event' | 'reset', data: unknown) => void) => void;
 		onConfirmApply?: () => Promise<boolean>;
 	} = $props();
 
@@ -126,7 +131,7 @@
 				protocol: bridgeProtocolV2,
 				type: 'event',
 				name: 'suspended',
-				data: null
+				data: context.contribution.kind === 'background' ? {} : null
 			});
 		else lifecycle?.close();
 		port = undefined;
@@ -151,6 +156,10 @@
 	onMount(() => {
 		let active = true;
 		void (async () => {
+			if (!validSlotContext(currentContext())) {
+				finish(reasons.load);
+				return;
+			}
 			let verified = false;
 			try {
 				verified = await verifyPanelHtml({ html: opened.html, web_sha256: opened.webSha256 });
@@ -233,6 +242,11 @@
 	function markReady() {
 		clearTimeout(loadTimer);
 		stage = 'ready';
+		if (context.contribution.slot === 'workspace.background')
+			onBackgroundReady?.((name, data) => {
+				if (!finished && stage === 'ready')
+					port?.postMessage({ protocol: 2, type: 'event', name, data });
+			});
 		// A context change that arrived during the handshake is delivered once the plugin is ready.
 		const latest = currentContext();
 		const snapshot = JSON.stringify(latest);

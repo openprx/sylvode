@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import type { PluginContributionV3, PluginPlacement } from '#lib/api/plugin-packages.js';
@@ -41,12 +43,14 @@
 						{contribution.label}
 						<span class="block text-meta text-fg-muted"
 							>{$t(slotLabelKey(contribution.slot))}{#if 'kind' in contribution}
-								· {$t(`plugins.layoutV3.kind.${contribution.kind}`)}
-								· {contribution.route
-									? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
-									: $t('plugins.layoutV3.form', {
-											values: { form: contribution.form_key }
-										})}{/if}</span
+								{#if contribution.kind !== 'background'}· {$t(
+										`plugins.layoutV3.kind.${contribution.kind}`
+									)}
+									· {contribution.route
+										? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
+										: $t('plugins.layoutV3.form', {
+												values: { form: contribution.form_key }
+											})}{/if}{/if}</span
 						>
 					</span>
 				</label>

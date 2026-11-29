@@ -93,6 +93,7 @@ const kinds: Record<PluginSlotV3, PluginContributionV3['kind']> = {
 	'form.record.detail': 'panel',
 	'form.record.actions': 'action',
 	'form.list.toolbar': 'action',
+	'workspace.background': 'background',
 	'project.view': 'view'
 };
 const encoder = new TextEncoder();
@@ -167,7 +168,10 @@ export function validateManifestV3(manifest: PluginManifestV3): ManifestV3Issue 
 		ids.add(item.id);
 		if (kinds[item.slot] !== item.kind || !label(item.label) || !key(item.view, 64)) return bad;
 		let target: string;
-		if (item.slot === 'project.view') {
+		if (item.slot === 'workspace.background') {
+			if (item.route !== null || item.form_key !== null || manifest.profile !== 'ui') return bad;
+			target = item.slot;
+		} else if (item.slot === 'project.view') {
 			if (item.form_key !== null || !key(item.route, 32) || routes.has(item.route)) return bad;
 			routes.add(item.route);
 			if (++views > 2) return bad;
