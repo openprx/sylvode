@@ -13,7 +13,7 @@
 1. `sylvode_task_get`. The comment that mentions you is in `source.comment.body`.
 2. `sylvode_task_ack` with one line, for example "Answer the question about X".
 3. Read what you need, for example `sylvode_read` `work_items.get` or `comments.list`.
-4. `sylvode_task_complete` with `outcome: "done"` and the answer as `summary`. Sylvode posts it as a reply.
+4. `sylvode_task_complete` with `outcome: "done"` and the answer as `summary`. To notify the person who asked, pass their user id from requester in `mentions`. Sylvode posts the summary as the reply. A typed @name notifies nobody.
 
 ## Vote on a proposal
 

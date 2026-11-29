@@ -4,10 +4,12 @@
 //! so the end and its reply commit together or not at all. It returns the webhooks to send after
 //! the commit.
 //!
-//! Agent text is untrusted, and a reply must never start another task. Routing therefore never
-//! calls `create_ai_task`, inserts comments without extracting mentions (no notification and no
-//! mention task, whatever the text says), and a state change never assigns. Retryable failures
-//! re-queue the same task with an `UPDATE`.
+//! Agent text is untrusted. A typed `@name` in a reply is plain text: it notifies nobody and
+//! starts no task. Explicit mention ids are different. They are checked against the people who
+//! may see the item and then follow the comment notification path (`ai_task_reply_mentions`).
+//! The comment and its inbox rows commit with the task ending. Dispatch runs after that commit
+//! and still chains off the task that ended. A state change never assigns. A requeued failure
+//! posts no comment; the last attempt posts one even when the failure was marked retryable.
 
 use platform::app::AppState;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
@@ -19,6 +21,7 @@ use crate::{
     error::ApiError,
     routes::proposal::find_proposal,
     services::{
+        ai_task_reply_mentions::MentionDispatch,
         ai_task_service::AiTaskRow,
         ai_task_view::SourceKind,
         comments::insert_comment,
@@ -74,6 +77,8 @@ pub struct CompletionInput {
     pub artifacts: Vec<Artifact>,
     pub vote: Option<String>,
     pub vote_reason: Option<String>,
+    /// Explicit user ids. Names typed in `summary` are not mentions.
+    pub mentions: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,13 +102,38 @@ pub struct ReplyReport {
 pub struct RoutedReply {
     pub report: ReplyReport,
     pub triggers: Vec<TriggerContext>,
+    /// Bots that already have a task for the reply comment. Their comment webhook is delivered
+    /// without `bot_context`, so the webhook does not start a second task. Filled by
+    /// [`dispatch_and_send`] after the ending commits.
+    pub task_bots: Vec<Uuid>,
+    /// Mention dispatch to run after the comment and the inbox rows commit.
+    pub pending_mentions: Option<MentionDispatch>,
+}
+
+/// Dispatches mentioned bots, then sends the webhooks of a committed reply.
+///
+/// A dispatch error leaves the comment, the inbox rows and the task ending committed, and sends
+/// no webhook. That is the same outcome as creating a comment.
+///
+/// # Errors
+/// A database failure while dispatching.
+pub async fn dispatch_and_send(state: &AppState, routed: &mut RoutedReply) -> Result<(), ApiError> {
+    if let Some(pending) = routed.pending_mentions.take() {
+        routed.task_bots = super::ai_task_reply_mentions::dispatch_mentions(&state.db, &pending).await?;
+    }
+    send_reply_triggers(state, &routed.triggers, &routed.task_bots);
+    Ok(())
 }
 
 /// Sends the webhooks of a committed reply. The task's bot is the actor, so its own webhook gets
-/// no bot context for its own action.
-pub fn send_reply_triggers(state: &AppState, triggers: Vec<TriggerContext>) {
+/// no bot context for its own action. `task_bots` applies only to the comment webhook.
+fn send_reply_triggers(state: &AppState, triggers: &[TriggerContext], task_bots: &[Uuid]) {
     for trigger in triggers {
-        trigger_webhooks_after_ai_tasks(state.clone(), trigger, Vec::new());
+        let bots = match trigger.event {
+            WebhookEvent::CommentCreated => task_bots.to_vec(),
+            _ => Vec::new(),
+        };
+        trigger_webhooks_after_ai_tasks(state.clone(), trigger.clone(), bots);
     }
 }
 
@@ -170,7 +200,7 @@ fn mention_prefix(task: &AiTaskRow) -> String {
     format!("Re: comment {comment_id}\n\n")
 }
 
-const fn comment_trigger(issue: &IssueRef, bot_id: Uuid, comment_id: Uuid) -> TriggerContext {
+const fn comment_trigger(issue: &IssueRef, bot_id: Uuid, comment_id: Uuid, mentions: Vec<Uuid>) -> TriggerContext {
     TriggerContext {
         event: WebhookEvent::CommentCreated,
         workspace_id: issue.workspace_id,
@@ -181,9 +211,68 @@ const fn comment_trigger(issue: &IssueRef, bot_id: Uuid, comment_id: Uuid) -> Tr
         label_id: None,
         sprint_id: None,
         changes: None,
-        mentions: Vec::new(),
+        mentions,
         extra_data: None,
     }
+}
+
+/// The refusal when a caller names people on a task that writes no comment.
+const NO_REPLY_COMMENT: &str = "this task posts no reply comment";
+
+/// Stores `body` on `issue` with `explicit` mentions and, when anyone else was named, notifies
+/// them and queues their tasks.
+///
+/// Explicit mentions need the sender to read the item now, then the sender's current comment
+/// permission on the project. Either refusal is 403 and the task stays active. Ending the task
+/// with no mentions checks neither: complete and fail stay open to the task's bot.
+async fn write_reply_comment<C: ConnectionTrait>(
+    txn: &C,
+    issue: &IssueRef,
+    bot_id: Uuid,
+    body: &str,
+    explicit: &[Uuid],
+    cause_task: Uuid,
+    routed: &mut RoutedReply,
+) -> Result<(), ApiError> {
+    let explicit = super::ai_task_reply_mentions::bounded_distinct(explicit)?;
+    if !explicit.is_empty() {
+        let readable = crate::services::mentions::can_read_item_now(
+            txn,
+            bot_id,
+            crate::services::mentions::ReadableItem::Project {
+                workspace_id: issue.workspace_id,
+                project_id: issue.project_id,
+            },
+        )
+        .await?;
+        if !readable {
+            return Err(ApiError::Forbidden(crate::middleware::scoped_bot::REFUSAL.to_string()));
+        }
+        crate::middleware::scoped_bot::ensure_bot_level(
+            txn,
+            Some(bot_id),
+            crate::middleware::scoped_bot::Secondary::Project(issue.project_id),
+            crate::middleware::scoped_bot::Level::Comment,
+        )
+        .await?;
+    }
+    let resolved =
+        super::ai_task_reply_mentions::resolve_explicit(txn, issue.workspace_id, issue.project_id, &explicit).await?;
+    let comment = insert_comment(txn, issue.id, bot_id, body, &resolved).await?;
+    let (told, pending) = super::ai_task_reply_mentions::notify_resolved(
+        txn,
+        issue,
+        bot_id,
+        comment.id,
+        body,
+        &resolved,
+        Some(cause_task),
+    )
+    .await?;
+    routed.report.comment_id = Some(comment.id);
+    routed.triggers.push(comment_trigger(issue, bot_id, comment.id, told));
+    routed.pending_mentions = pending;
+    Ok(())
 }
 
 /// The state an `auto` or `state:<key>` setting names for an issue now in `current`, or why none.
@@ -241,8 +330,17 @@ pub async fn route_completion<C: ConnectionTrait>(
     let bot_id = task.ai_participant_id;
     let mut routed = RoutedReply::default();
     match kind {
-        SourceKind::Manual => {}
-        SourceKind::ProposalVote => route_vote(state, txn, task, input, &mut routed).await?,
+        SourceKind::Manual => {
+            if !input.mentions.is_empty() {
+                return Err(ApiError::BadRequest(NO_REPLY_COMMENT.to_string()));
+            }
+        }
+        SourceKind::ProposalVote => {
+            if !input.mentions.is_empty() {
+                return Err(ApiError::BadRequest(NO_REPLY_COMMENT.to_string()));
+            }
+            route_vote(state, txn, task, input, &mut routed).await?;
+        }
         SourceKind::IssueAssignment | SourceKind::CommentMention | SourceKind::ReviewRequest => {
             let issue = find_issue(txn, issue_id_for(task, kind), task.project_id)
                 .await?
@@ -253,9 +351,7 @@ pub async fn route_completion<C: ConnectionTrait>(
                 mention_prefix(task)
             };
             let body = format!("{prefix}{}", compose_body(&input.summary, &input.artifacts));
-            let comment = insert_comment(txn, issue.id, bot_id, &body, &[]).await?;
-            routed.report.comment_id = Some(comment.id);
-            routed.triggers.push(comment_trigger(&issue, bot_id, comment.id));
+            write_reply_comment(txn, &issue, bot_id, &body, &input.mentions, task.id, &mut routed).await?;
 
             if kind == SourceKind::IssueAssignment && input.outcome == Outcome::Done {
                 let settings = execution_settings::load(txn, task.project_id, task.ai_participant_id).await?;
@@ -369,6 +465,7 @@ pub async fn route_failure<C: ConnectionTrait>(
     task: &AiTaskRow,
     lead: &str,
     reason: &str,
+    mentions: &[Uuid],
 ) -> Result<RoutedReply, ApiError> {
     let kind = SourceKind::of(task);
     let bot_id = task.ai_participant_id;
@@ -377,10 +474,16 @@ pub async fn route_failure<C: ConnectionTrait>(
         kind,
         SourceKind::IssueAssignment | SourceKind::CommentMention | SourceKind::ReviewRequest
     ) {
+        if !mentions.is_empty() {
+            return Err(ApiError::BadRequest(NO_REPLY_COMMENT.to_string()));
+        }
         return Ok(routed);
     }
     let Some(issue) = find_issue(txn, issue_id_for(task, kind), task.project_id).await? else {
         routed.report.warnings.push("issue not found".to_string());
+        if !mentions.is_empty() {
+            routed.report.warnings.push("mentions were not posted".to_string());
+        }
         return Ok(routed);
     };
     let prefix = if kind == SourceKind::IssueAssignment {
@@ -388,16 +491,8 @@ pub async fn route_failure<C: ConnectionTrait>(
     } else {
         mention_prefix(task)
     };
-    let comment = insert_comment(
-        txn,
-        issue.id,
-        bot_id,
-        &format!("{prefix}{lead}: {}", reason.trim()),
-        &[],
-    )
-    .await?;
-    routed.report.comment_id = Some(comment.id);
-    routed.triggers.push(comment_trigger(&issue, bot_id, comment.id));
+    let body = format!("{prefix}{lead}: {}", reason.trim());
+    write_reply_comment(txn, &issue, bot_id, &body, mentions, task.id, &mut routed).await?;
 
     if kind == SourceKind::IssueAssignment
         && let Some(label_id) = execution_settings::load(txn, task.project_id, task.ai_participant_id)
@@ -446,10 +541,9 @@ pub async fn announce_start_refusal(state: &AppState, task: &AiTaskRow, reason: 
         return Ok(());
     }
     let txn = state.db.begin().await?;
-    let routed = route_failure(&txn, task, "Could not start", reason).await?;
+    let mut routed = route_failure(&txn, task, "Could not start", reason, &[]).await?;
     txn.commit().await?;
-    send_reply_triggers(state, routed.triggers);
-    Ok(())
+    dispatch_and_send(state, &mut routed).await
 }
 
 #[cfg(test)]

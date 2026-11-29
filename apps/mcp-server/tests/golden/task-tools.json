@@ -3,7 +3,7 @@
     "annotations": {
       "readOnlyHint": true
     },
-    "description": "Read a Sylvode task: source issue, comment or proposal, project, execution settings, status. Call it first.",
+    "description": "Read a Sylvode task: source issue, comment or proposal, project, execution settings, status, and requester (the user id and display name of the person who asked) when the source is a comment or a work item, that account still exists, and this bot can still read the source. Otherwise requester is null. A vote or a manual task has no requester. Call it first.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -97,7 +97,7 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "Finish the task. Read `reply_policy` in the task: Sylvode posts the reply where the task came from (`comment`, `comment+state:...`, `vote`); do not post it yourself.",
+    "description": "Finish the task. Read `reply_policy` in the task: Sylvode posts the reply where the task came from (`comment`, `comment+state:...`, `vote`); do not post it yourself. When the reply is a comment, the summary is that comment. To notify someone, pass their user id in `mentions` (for example the task's `requester.user_id`). A vote or `none` posts no comment and refuses mentions. Typed @names are not mentions. A mention of yourself is stored and not delivered. Read the comment's `mentions` back to confirm who was stored.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -137,6 +137,14 @@
         "attempt": {
           "minimum": 1,
           "type": "integer"
+        },
+        "mentions": {
+          "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is not requeued. The last attempt posts the comment if the reply comment is posted, even when retryable is true. Typed @names are not mentions.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
         },
         "outcome": {
           "enum": [
@@ -186,13 +194,21 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "End the task as failed with the reason. Use when you cannot do it; Sylvode reports it where the task came from.",
+    "description": "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply where the task came from; do not post it yourself. Mentions are delivered only when the failure posts a comment. A requeued failure posts no comment, so mentions on it are not delivered. The last attempt posts the comment and delivers its mentions if the reply comment is posted, even when retryable is true. To notify someone, pass their user id in `mentions` (for example the task's `requester.user_id`). Typed @names are not mentions. A mention of yourself is stored and not delivered. Read the comment's `mentions` back to confirm who was stored.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "attempt": {
           "minimum": 1,
           "type": "integer"
+        },
+        "mentions": {
+          "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is not requeued. The last attempt posts the comment if the reply comment is posted, even when retryable is true. Typed @names are not mentions.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
         },
         "reason": {
           "maxLength": 2000,
