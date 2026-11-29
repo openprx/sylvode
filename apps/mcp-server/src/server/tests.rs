@@ -2398,22 +2398,16 @@ mod resource_errors {
     }
 
     #[tokio::test]
-    async fn a_forbidden_answer_is_a_refusal_with_a_reason() -> TestResult {
-        let server = api_answering(403, "this bot may not do this in this project").await?;
-        for era in [modern_era(), Era::Legacy] {
-            let (code, message, data) = error_of(
-                &read(
-                    &server,
-                    "sylvode://projects/22222222-2222-4222-8222-222222222222/type",
-                    &era,
-                )
-                .await?,
-            )?;
-            assert_eq!((code, message.as_str()), (-32602, "Resource access refused"));
-            assert_eq!(
-                data,
-                json!({"uri": "sylvode://projects/22222222-2222-4222-8222-222222222222/type", "reason": "forbidden"})
-            );
+    async fn mcp1_hidden_and_missing_resources_have_the_same_error() -> TestResult {
+        let hidden = api_answering(403, "this bot may not do this in this project").await?;
+        let missing = api_answering(404, "no such issue").await?;
+        let uri = "sylvode://issues/NOPE-999999";
+        for (era, code) in [(modern_era(), -32602), (Era::Legacy, -32002)] {
+            let expected = (code, "Resource not found".to_owned(), json!({"uri": uri}));
+            for server in [&hidden, &missing] {
+                let answer = tokio::time::timeout(std::time::Duration::from_secs(2), read(server, uri, &era)).await??;
+                assert_eq!(error_of(&answer)?, expected);
+            }
         }
         Ok(())
     }
@@ -2566,7 +2560,7 @@ mod resource_errors {
         );
         assert_eq!(
             class("Failed to resolve: API error 403 from /p: no"),
-            ResourceError::Refused("forbidden")
+            ResourceError::NotFound
         );
         assert_eq!(
             class("Tool 'forms.get' is disabled by project agent policy for project p"),

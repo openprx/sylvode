@@ -16,14 +16,14 @@
 //! decided again as the caller, and a stream that holds one the caller may no longer read is ended
 //! with its final result; the client listens again and gets the smaller acknowledgment.
 
-use super::CallerKey;
 use super::decide::{RECHECK_BUDGET, RECHECK_PERMITS, decide, until};
 use super::limiter::{Attempt, Client, RefusalLimiter};
 use super::uris::{KeyKind, SubKey, Subscribable, Verdict, parse_subscribable};
+use super::{CallerKey, OpenError};
 use crate::client::{FIRST_OPEN_TIMEOUT, HintEvent, HintOpenError, HintStream, RECONNECT_OPEN_TIMEOUT, SylvodeClient};
 use crate::server::McpServer;
 use parking_lot::Mutex;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
@@ -34,8 +34,6 @@ pub const REFUSAL_CACHE: Duration = Duration::from_secs(10);
 /// Most credentials the refusal cache remembers at once. A full cache stops remembering; it never
 /// grows, so made-up tokens cannot make it a memory leak.
 const REFUSAL_CACHE_CAPACITY: usize = 10_000;
-/// No byte from the upstream for this long (the API sends a keep-alive every 15 s) is a drop.
-const UPSTREAM_IDLE: Duration = Duration::from_secs(45);
 const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
@@ -81,24 +79,41 @@ pub(super) enum Take {
 
 /// The state one downstream stream shares with its hub: one flag per kind of notification and the
 /// end marker. Setting a flag never blocks and its size does not depend on the number of hints.
-#[derive(Default)]
 pub(super) struct StreamShared {
     state: Mutex<SharedState>,
     wake: Notify,
 }
 
-/// Keep one pending change while permission checks run, rather than a list of object ids.
-#[derive(Default, PartialEq, Eq)]
-enum SubscriptionSetup {
-    #[default]
-    Deciding,
-    Changed,
-    Configured,
+impl Default for StreamShared {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(SharedState {
+                setup: Some(SetupHints::default()),
+                ..SharedState::default()
+            }),
+            wake: Notify::new(),
+        }
+    }
+}
+
+/// Hints received while the URI-to-object mapping is still being authorized.
+#[derive(Default)]
+struct SetupHints {
+    keys: HashSet<SubKey>,
+    kinds: HashSet<KeyKind>,
+    all: bool,
+    overflowed: bool,
+}
+
+impl SetupHints {
+    fn includes(&self, key: &SubKey) -> bool {
+        self.all || self.keys.contains(key) || key.kind().is_some_and(|kind| self.kinds.contains(&kind))
+    }
 }
 
 #[derive(Default)]
 struct SharedState {
-    setup: SubscriptionSetup,
+    setup: Option<SetupHints>,
     /// Whether the stream asked for, and was granted, tool list changes.
     wants_tools: bool,
     tools_pending: bool,
@@ -107,30 +122,49 @@ struct SharedState {
     uris: Vec<Arc<str>>,
     /// Indexes into `uris` by the key a hint is matched on.
     by_key: HashMap<SubKey, Vec<usize>>,
-    /// Indexes of the URIs with a change to report, so a URI is announced once however many hints
-    /// came.
-    pending: BTreeSet<usize>,
+    /// Each dirty URI appears once, in the order its first pending hint arrived.
+    pending: VecDeque<usize>,
     /// URI delivery waits until a check covers the latest access-change generation.
     access_generation: u64,
     authorized_generation: u64,
 }
 
+impl SharedState {
+    fn mark_pending(&mut self, indexes: impl IntoIterator<Item = usize>) {
+        for index in indexes {
+            if !self.pending.contains(&index) {
+                self.pending.push_back(index);
+            }
+        }
+    }
+}
+
 impl StreamShared {
     /// Declares what the stream receives: tool list changes, and the acknowledged URIs with their
     /// keys (in acknowledgment order).
-    pub(super) fn configure(&self, wants_tools: bool, subscriptions: &[(Arc<str>, SubKey)]) {
+    fn configure(
+        &self,
+        wants_tools: bool,
+        subscriptions: &mut Vec<(Arc<str>, SubKey)>,
+        reserve: impl FnOnce(usize) -> usize,
+    ) {
         let mut state = self.state.lock();
+        let setup = state.setup.take().unwrap_or_default();
+        if state.ended || state.access_generation != state.authorized_generation || setup.overflowed {
+            subscriptions.clear();
+        } else {
+            subscriptions.truncate(reserve(subscriptions.len()));
+        }
         state.wants_tools = wants_tools;
         state.uris = subscriptions.iter().map(|(uri, _)| Arc::clone(uri)).collect();
         state.by_key.clear();
         for (index, (_, key)) in subscriptions.iter().enumerate() {
             state.by_key.entry(*key).or_default().push(index);
+            if setup.includes(key) {
+                state.pending.push_back(index);
+            }
         }
         state.tools_pending &= wants_tools;
-        if state.setup == SubscriptionSetup::Changed {
-            state.pending.extend(0..subscriptions.len());
-        }
-        state.setup = SubscriptionSetup::Configured;
         let pending = state.tools_pending || !state.pending.is_empty();
         drop(state);
         if pending {
@@ -141,15 +175,21 @@ impl StreamShared {
     /// Marks the URIs with `key`.
     fn mark_key(&self, key: &SubKey) {
         let mut state = self.state.lock();
-        if state.setup != SubscriptionSetup::Configured {
-            state.setup = SubscriptionSetup::Changed;
+        if let Some(setup) = &mut state.setup {
+            if setup.keys.len() < super::MAX_URIS_PER_REQUEST || setup.keys.contains(key) {
+                setup.keys.insert(*key);
+            } else {
+                // A larger burst cannot be retained accurately during setup. Resynchronize
+                // by omitting undecided URIs from the ack.
+                setup.overflowed = true;
+            }
             return;
         }
         let marked = state.by_key.get(key).cloned().unwrap_or_default();
         if marked.is_empty() {
             return;
         }
-        state.pending.extend(marked);
+        state.mark_pending(marked);
         drop(state);
         self.wake.notify_one();
     }
@@ -157,8 +197,8 @@ impl StreamShared {
     /// Marks every URI whose key is of `kind`.
     fn mark_kind(&self, kind: KeyKind) {
         let mut state = self.state.lock();
-        if state.setup != SubscriptionSetup::Configured {
-            state.setup = SubscriptionSetup::Changed;
+        if let Some(setup) = &mut state.setup {
+            setup.kinds.insert(kind);
             return;
         }
         let marked: Vec<usize> = state
@@ -170,7 +210,7 @@ impl StreamShared {
         if marked.is_empty() {
             return;
         }
-        state.pending.extend(marked);
+        state.mark_pending(marked);
         drop(state);
         self.wake.notify_one();
     }
@@ -179,23 +219,20 @@ impl StreamShared {
     fn mark_everything(&self) {
         let mut state = self.state.lock();
         let all = 0..state.uris.len();
-        state.pending.extend(all);
-        if state.setup != SubscriptionSetup::Configured {
-            state.setup = SubscriptionSetup::Changed;
+        state.mark_pending(all);
+        if let Some(setup) = &mut state.setup {
+            setup.all = true;
         }
-        state.tools_pending = state.setup != SubscriptionSetup::Configured || state.wants_tools;
+        state.tools_pending = state.setup.is_some() || state.wants_tools;
         drop(state);
         self.wake.notify_one();
     }
 
     fn invalidate_access(&self) {
         let mut state = self.state.lock();
-        state.tools_pending |= state.setup != SubscriptionSetup::Configured || state.wants_tools;
-        if state.setup != SubscriptionSetup::Configured {
-            // An earlier grant may already be stale. End setup rather than publish it while a
-            // replacement check is pending; the handle still yields its acknowledgment first.
-            state.ended = true;
-        } else if !state.uris.is_empty() {
+        state.tools_pending |= state.setup.is_some() || state.wants_tools;
+        // A tool-only registration can receive the hint even during setup.
+        if state.setup.is_some() || !state.uris.is_empty() {
             state.access_generation = state.access_generation.wrapping_add(1);
         }
         drop(state);
@@ -232,7 +269,7 @@ impl StreamShared {
             Take::Tools
         } else if state.access_generation != state.authorized_generation {
             Take::Nothing
-        } else if let Some(index) = state.pending.pop_first() {
+        } else if let Some(index) = state.pending.pop_front() {
             state
                 .uris
                 .get(index)
@@ -260,6 +297,14 @@ struct Recheck {
     again: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpstreamState {
+    Ready,
+    Reconnecting,
+    Busy,
+    Revoked,
+}
+
 /// The streams of one credential and the upstream that feeds them.
 pub(super) struct Hub {
     key: CallerKey,
@@ -269,8 +314,7 @@ pub(super) struct Hub {
     /// Decides subscriptions as the hub's credential.
     authority: Arc<McpServer>,
     recheck: Mutex<Recheck>,
-    /// `hello` was received and the upstream has not subsequently dropped.
-    upstream_ready: watch::Sender<bool>,
+    upstream: watch::Sender<UpstreamState>,
 }
 
 impl Hub {
@@ -279,7 +323,7 @@ impl Hub {
             key,
             authority,
             recheck: Mutex::new(Recheck::default()),
-            upstream_ready: watch::channel(true).0,
+            upstream: watch::channel(UpstreamState::Ready).0,
             inner: Mutex::new(HubInner {
                 streams: HashMap::new(),
                 next_id: 0,
@@ -340,8 +384,8 @@ impl Hub {
     /// Decides every acknowledged URI of the hub again; see [`recheck_once`]. One re-check runs at a
     /// time; a request that comes while one runs makes it run once more.
     fn request_recheck(self: &Arc<Self>) {
-        // Serialize with registration. Every already-published stream is closed during setup or
-        // suspended before any asynchronous check can begin. No lock crosses the API checks.
+        // Invalidate in-flight URI decisions and suspend established grants before
+        // starting the asynchronous checks.
         for shared in self.inner.lock().streams.values() {
             shared.invalidate_access();
         }
@@ -400,22 +444,31 @@ pub(super) struct Registration {
 impl Registration {
     /// A reused hub may be reconnecting. Do not acknowledge new subscriptions in that gap;
     /// the same absolute setup deadline covers waiting for its next `hello`.
-    pub(super) async fn wait_ready(&self, deadline: tokio::time::Instant) -> Result<(), ()> {
-        let mut ready = self.hub.upstream_ready.subscribe();
-        until(deadline, async {
+    pub(super) async fn wait_ready(&self, deadline: tokio::time::Instant) -> Result<(), OpenError> {
+        let mut upstream = self.hub.upstream.subscribe();
+        let state = until(deadline, async {
             tokio::select! {
                 biased;
-                () = self.hub.stop.cancelled() => Err(()),
-                result = ready.wait_for(|live| *live) => result.map(|_| ()).map_err(|_| ()),
+                state = upstream.wait_for(|state| *state != UpstreamState::Reconnecting) => state.ok().map(|state| *state),
+                () = self.hub.stop.cancelled() => None,
             }
-        })
-        .await?
+        }).await.map_err(|()| OpenError::Unavailable)?;
+        match state {
+            Some(UpstreamState::Ready) => Ok(()),
+            Some(UpstreamState::Busy) => Err(OpenError::Busy),
+            Some(UpstreamState::Revoked) => Err(OpenError::Unauthorized),
+            _ => Err(OpenError::Unavailable),
+        }
     }
 
-    /// Declares what the stream receives (see [`StreamShared::configure`]). An access change during
-    /// setup has already ended the shared state, so retained hints cannot escape stale grants.
-    pub(super) fn configure(&self, wants_tools: bool, subscriptions: &[(Arc<str>, SubKey)]) {
-        self.shared.configure(wants_tools, subscriptions);
+    /// Declares what the stream receives after its URI decisions complete.
+    pub(super) fn configure(
+        &self,
+        wants_tools: bool,
+        subscriptions: &mut Vec<(Arc<str>, SubKey)>,
+        reserve: impl FnOnce(usize) -> usize,
+    ) {
+        self.shared.configure(wants_tools, subscriptions, reserve);
     }
 }
 
@@ -482,6 +535,9 @@ impl Hubs {
     /// A revoked credential: every stream of its hub ends at once and the key is refused for
     /// [`REFUSAL_CACHE`].
     fn revoke(&self, hub: &Arc<Hub>, refusal: Refusal) {
+        if matches!(refusal, Refusal::Unauthorized) {
+            hub.upstream.send_replace(UpstreamState::Revoked);
+        }
         hub.end_all();
         self.remove(hub);
         self.refuse(hub.key, refusal);
@@ -675,6 +731,9 @@ async fn recheck_once(hub: &Arc<Hub>) {
         .collect();
     let mut ended = 0_usize;
     for (shared, generation, uris) in &streams {
+        if uris.is_empty() {
+            continue;
+        }
         let refused = uris.iter().any(|uri| denied.contains(uri));
         shared.finish_recheck(*generation, refused);
         if refused {
@@ -705,10 +764,10 @@ async fn read_upstream(hub: &Arc<Hub>, stream: &mut HintStream, shutdown: &Cance
             biased;
             () = hub.stop.cancelled() => return Pass::Stop,
             () = shutdown.cancelled() => return Pass::Stop,
-            next = tokio::time::timeout(UPSTREAM_IDLE, stream.next_event()) => next,
+            next = stream.next_event() => next,
         };
         match next {
-            Ok(Ok(Some(event))) => match event {
+            Ok(Some(event)) => match event {
                 // A change of project access can change what `tools/list` shows, so it is a
                 // tool-list hint too. Pushing more than needed only costs a re-list.
                 HintEvent::Tools | HintEvent::AccessChanged => {
@@ -721,7 +780,7 @@ async fn read_upstream(hub: &Arc<Hub>, stream: &mut HintStream, shutdown: &Cance
                 HintEvent::Lagged | HintEvent::Shutdown => return Pass::Dropped,
                 HintEvent::Draft | HintEvent::Unknown => {}
             },
-            Ok(Ok(None) | Err(_)) | Err(_) => return Pass::Dropped,
+            Ok(None) | Err(_) => return Pass::Dropped,
         }
     }
 }
@@ -746,9 +805,10 @@ async fn run_hub(
                 return;
             }
             Pass::Dropped => {
-                hub.upstream_ready.send_replace(false);
+                hub.upstream.send_replace(UpstreamState::Reconnecting);
             }
         }
+        drop(stream);
         // A stream that lived a while earns a fresh start; one that drops at once backs off.
         failures = if opened.elapsed() >= BACKOFF_MAX {
             0
@@ -768,7 +828,7 @@ async fn run_hub(
                     opened = Instant::now();
                     // Hints committed while the upstream was away are lost: maybe changed.
                     hub.broadcast_everything();
-                    hub.upstream_ready.send_replace(true);
+                    hub.upstream.send_replace(UpstreamState::Ready);
                     break;
                 }
                 Err(HintOpenError::Unauthorized) => {
@@ -781,7 +841,13 @@ async fn run_hub(
                     hubs.revoke(&hub, Refusal::NotABot);
                     return;
                 }
-                Err(HintOpenError::TooMany | HintOpenError::Unavailable) => {
+                Err(error @ (HintOpenError::TooMany | HintOpenError::Unavailable)) => {
+                    let state = if error == HintOpenError::TooMany {
+                        UpstreamState::Busy
+                    } else {
+                        UpstreamState::Reconnecting
+                    };
+                    hub.upstream.send_replace(state);
                     failures = failures.saturating_add(1);
                 }
             }
@@ -909,7 +975,7 @@ mod tests {
             let live_key = [9; 32];
             let hub = Hub::new(live_key, Arc::clone(&server));
             let _anchor = hub.register(hubs).ok_or("anchor registration failed")?;
-            hub.upstream_ready.send_replace(true);
+            hub.upstream.send_replace(UpstreamState::Ready);
             hubs.state.lock().hubs.insert(live_key, hub);
             assert!(
                 registry
@@ -978,7 +1044,7 @@ mod tests {
             let hub = Hub::new(key, Arc::clone(&server));
             let _anchor = hub.register(hubs).ok_or("anchor registration failed")?;
             hubs.state.lock().hubs.insert(key, Arc::clone(&hub));
-            hub.upstream_ready.send_replace(false);
+            hub.upstream.send_replace(UpstreamState::Reconnecting);
             let auth = || ListenAuth::Token {
                 key,
                 client: client.clone(),
@@ -1007,7 +1073,7 @@ mod tests {
             // The reconnect catches up *before* publishing readiness. Resource setup must retain
             // that hint, echo the exact URI in the first frame, and deliver it after the ack.
             hub.broadcast_everything();
-            hub.upstream_ready.send_replace(true);
+            hub.upstream.send_replace(UpstreamState::Ready);
             let mut stream = open.await.map_err(|error| format!("open failed: {error:?}"))?;
             let _probe = probe.await.map_err(|error| format!("probe failed: {error:?}"))?;
             let ack = stream.next_message().await.ok_or("missing ack")?;

@@ -410,7 +410,7 @@ impl ProjectFilter {
 ///
 /// # Errors
 /// A database failure.
-pub async fn readable_projects(db: &DatabaseConnection, bot_id: Uuid) -> Result<ProjectFilter, ApiError> {
+pub async fn readable_projects(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<ProjectFilter, ApiError> {
     #[derive(FromQueryResult)]
     struct AccessRow {
         runner: bool,

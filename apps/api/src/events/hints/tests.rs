@@ -182,11 +182,11 @@ fn a_draft_hint_needs_the_workspace_and_a_readable_project() {
 }
 
 #[test]
-fn a_tools_hint_is_global_or_for_a_readable_project_of_the_workspace() {
+fn a_tools_frame_requires_a_readable_project_of_the_workspace() {
     let (bot, workspace, project) = (id(), id(), id());
     let tools = |project, workspace| Hint::Tools { project, workspace };
     let sent = |hint| !frames_for(hint, bot, workspace, |p| p == project).is_empty();
-    assert!(sent(tools(None, None)), "the global hint reaches every bot");
+    assert!(!sent(tools(None, None)), "an unscoped hint cannot authorize delivery");
     assert!(sent(tools(Some(project), Some(workspace))));
     assert!(
         !sent(tools(Some(id()), Some(workspace))),
@@ -198,7 +198,7 @@ fn a_tools_hint_is_global_or_for_a_readable_project_of_the_workspace() {
     );
     assert!(!sent(tools(None, Some(id()))));
     let frames = text(&frames_for(tools(None, None), bot, workspace, |_| false));
-    assert_eq!(frames, vec!["event: tools\ndata: {}\n\n".to_string()]);
+    assert!(frames.is_empty());
 }
 
 #[test]
@@ -363,10 +363,12 @@ fn stream_loop(tuning: HintTuning, broadcast_capacity: usize) -> Loop {
         shutdown: hub.shutdown.subscribe(),
         tx,
         readable: Readable {
+            type_versions: Vec::new(),
             filter: ProjectFilter::All,
             fetched: Instant::now(),
         },
         announced: ProjectFilter::All,
+        announced_type_versions: Vec::new(),
         expiry: None,
         db_failing_since: None,
         full_since: None,
@@ -884,7 +886,10 @@ async fn task_hints_are_counted_per_bot_and_tool_hints_are_not() {
     // Another bot's task and any number of tool hints are not held back by the noisy bot.
     hub.dispatch(super::HINT_CHANNEL, &task_hint(ws, quiet));
     for _ in 0..(super::BURST * 3) {
-        hub.dispatch(super::HINT_CHANNEL, "{\"k\":\"tools\"}");
+        hub.dispatch_hint(Hint::Tools {
+            project: Some(quiet),
+            workspace: Some(ws),
+        });
     }
     assert_eq!(drain(&mut rx).len(), super::BURST + 1 + super::BURST * 3);
     tokio::time::sleep(hub.tuning.tick + Duration::from_millis(100)).await;
@@ -1043,6 +1048,7 @@ async fn an_overflow_decides_on_a_set_refreshed_when_stale_and_a_failed_lookup_e
     let (a, b) = (id(), id());
     let stale = Instant::now() - stream.tuning.readable_ttl * 4;
     stream.readable = Readable {
+        type_versions: Vec::new(),
         filter: ProjectFilter::All,
         fetched: stale,
     };
@@ -1051,11 +1057,12 @@ async fn an_overflow_decides_on_a_set_refreshed_when_stale_and_a_failed_lookup_e
         project: a,
     });
     // No cached lookup and no database: the stale set is not used, the stream ends with Db.
-    assert!(matches!(stream.on_signal(Ok(overflow)).await, Err(End::Db)));
+    assert!(matches!(stream.on_signal(Ok(overflow.clone())).await, Err(End::Db)));
     // A fresh shared lookup (the bot can now read only B): the stale All is replaced before the
     // decision, so the overflow of A does not end this stream. Without the refresh it would.
     *l.hub.shared_for(l.bot).readable.lock().await = Some(CachedReadable {
         readable: Readable {
+            type_versions: Vec::new(),
             filter: ProjectFilter::Only(vec![b]),
             fetched: Instant::now(),
         },
