@@ -22,7 +22,7 @@
 //! `401`; an answer that cannot be obtained or understood is a `503`; neither ever serves the
 //! request with broader access, with the configured workspace, or as another identity.
 //!
-//! Secrets: the token and the forwarding credential are [`Secret`]s. They are read from the
+//! Bot tokens use [`BotToken`]. Other credentials use [`Secret`]. They are read from the
 //! `Authorization` header (the token) and the configuration file (the credential) only, are never
 //! formatted into a log line, an error or a tool result, and are never written anywhere.
 
@@ -473,7 +473,7 @@ impl TokenContextSource for HttpTokenContextSource {
 /// [`inbound_auth`] and taken back out by the handler, which cannot be written without it.
 #[derive(Clone)]
 pub enum Caller {
-    /// An `svb_` bot token or a user token. Forwarded to the API verbatim; the API authenticates it.
+    /// A workspace bot credential, checked for shape and authenticated by the API.
     Bot(BotToken),
     User(Secret),
     /// A delegated token the API vouched for.
@@ -597,15 +597,14 @@ static NO_TOKEN_LOG: http_modern::LogRate = http_modern::LogRate::new();
 /// the only routes outside it.
 ///
 /// * No token: `401`; with OAuth on, the challenge carries `resource_metadata` and `scope`.
-/// * A token that does not start with `sva_`: forwarded verbatim, exactly as before.
+/// * A malformed bot credential: `401`. Canonical bot and user credentials are forwarded to the API.
 /// * A `sva_` token: never forwarded as it came. Without delegated access, `401`. On any path but
 ///   `POST /mcp/rpc`, `403`. Otherwise the API is asked what the token allows: `401` when it does
 ///   not vouch for it, `503` when no answer can be had.
 pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Request, next: Next) -> Response {
     let settings = auth.settings().map(AsRef::as_ref);
-    let caller = match caller_token(request.headers()) {
-        Ok(caller) => caller,
-        Err(_) => return invalid_token_response(settings),
+    let Ok(caller) = caller_token(request.headers()) else {
+        return invalid_token_response(settings);
     };
     let Some(caller) = caller else {
         // The rejection names no header value, on either the too-long or the absent branch.
@@ -856,7 +855,7 @@ async fn respond(server: McpServer, era: &Era, request: JsonRpcRequest) -> Respo
 mod tests {
     use super::*;
 
-    const TOKEN: &str = "svb_caller_bot_token_example";
+    const TOKEN: &str = sv_credential::test_support::shaped(14);
     const DELEGATED: &str = "sva_0000000000000000000000000000000000000000000000000000000000000000";
     const WORKSPACE: Uuid = Uuid::from_u128(0x1111_1111_1111_4111_8111_1111_1111_1111);
     const PROJECT_ONE: Uuid = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2222);
@@ -877,7 +876,7 @@ mod tests {
     #[test]
     fn bearer_parsing_accepts_only_a_well_formed_bearer_header() {
         assert_eq!(bearer_token("Bearer abc"), Some("abc"));
-        assert_eq!(bearer_token("bearer  abc  "), Some("abc"));
+        assert_eq!(bearer_token("bearer  abc  "), Some(" abc  "));
         assert_eq!(bearer_token("BEARER abc"), Some("abc"));
         assert_eq!(bearer_token("Basic abc"), None);
         assert_eq!(bearer_token("Bearer "), None);
@@ -896,14 +895,18 @@ mod tests {
     #[test]
     fn the_callers_token_is_taken_verbatim_from_the_authorization_header() -> Result<(), Box<dyn std::error::Error>> {
         let extracted = caller_token(&headers(&[(header::AUTHORIZATION, &format!("Bearer {TOKEN}"))])?);
-        assert_eq!(extracted.as_ref().map(Secret::expose), Some(TOKEN));
+        assert!(matches!(extracted?, Some(Caller::Bot(ref bot)) if *bot == BotToken::parse(TOKEN)?));
         Ok(())
     }
 
     /// Every way of not presenting a token has to come out the same: no identity.
     #[test]
     fn a_request_without_a_usable_bearer_token_yields_no_identity() -> Result<(), Box<dyn std::error::Error>> {
-        let too_long = "svb_".to_string() + &"x".repeat(MAX_CALLER_TOKEN_LEN);
+        let too_long = sv_credential::BOT_TOKEN_PREFIX.to_owned() + &"x".repeat(MAX_CALLER_TOKEN_LEN);
+        for invalid in [too_long, format!(" {TOKEN}"), TOKEN.to_uppercase(), format!("{TOKEN} ")] {
+            let map = headers(&[(header::AUTHORIZATION, &format!("Bearer {invalid}"))])?;
+            assert!(matches!(caller_token(&map), Err(BotTokenError::Malformed)));
+        }
         for map in [
             headers(&[])?,
             headers(&[(header::AUTHORIZATION, "")])?,
@@ -912,10 +915,13 @@ mod tests {
             headers(&[(header::AUTHORIZATION, &format!("Basic {TOKEN}"))])?,
             headers(&[(header::AUTHORIZATION, TOKEN)])?,
             headers(&[(header::PROXY_AUTHORIZATION, &format!("Bearer {TOKEN}"))])?,
-            headers(&[(header::AUTHORIZATION, &format!("Bearer {too_long}"))])?,
+            headers(&[(
+                header::AUTHORIZATION,
+                &format!("Bearer {}", "x".repeat(MAX_CALLER_TOKEN_LEN + 1)),
+            )])?,
         ] {
             assert!(
-                caller_token(&map).is_none(),
+                caller_token(&map)?.is_none(),
                 "a request with {map:?} was given an identity"
             );
         }
@@ -927,7 +933,7 @@ mod tests {
     fn a_token_at_the_length_limit_is_still_accepted() -> Result<(), Box<dyn std::error::Error>> {
         let at_limit = "x".repeat(MAX_CALLER_TOKEN_LEN);
         let extracted = caller_token(&headers(&[(header::AUTHORIZATION, &format!("Bearer {at_limit}"))])?);
-        assert_eq!(extracted.as_ref().map(Secret::expose), Some(at_limit.as_str()));
+        assert!(matches!(extracted?, Some(Caller::User(ref u)) if u.expose() == at_limit));
         Ok(())
     }
 
@@ -937,7 +943,7 @@ mod tests {
             (header::COOKIE, &format!("access_token={DELEGATED}")),
             (header::PROXY_AUTHORIZATION, &format!("Bearer {DELEGATED}")),
         ])?;
-        assert!(caller_token(&map).is_none());
+        assert!(caller_token(&map)?.is_none());
         Ok(())
     }
 

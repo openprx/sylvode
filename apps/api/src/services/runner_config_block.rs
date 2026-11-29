@@ -213,18 +213,24 @@ mod tests {
 
     const BOT: &str = "00000000-0000-0000-0000-000000000000";
     const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-    const GOLDEN_TOKEN: &str = "svb_golden_fixture_token";
+    const RAW_TOKEN: &str = sv_credential::test_support::shaped(0xab);
     const GOLDEN_SECRET: &str = "golden-fixture-signing-secret";
 
-    fn token() -> String {
-        format!("svb_{}", "ab".repeat(32))
+    fn token() -> sv_credential::BotToken {
+        sv_credential::BotToken::parse(RAW_TOKEN).expect("fixture bot token")
     }
 
     fn secret() -> String {
         "S3cretS3cretS3cretS3cretS3cretS3cretS3cretS3cretS3cretS3cretS3cr".to_string()
     }
 
-    fn input<'a>(token: &'a str, secret: &'a str, name: &'a str, url: &'a str, cli: &'a str) -> BlockInput<'a> {
+    fn input<'a>(
+        token: &'a sv_credential::BotToken,
+        secret: &'a str,
+        name: &'a str,
+        url: &'a str,
+        cli: &'a str,
+    ) -> BlockInput<'a> {
         BlockInput {
             bot_name: name,
             bot_id: Uuid::parse_str(BOT).expect("uuid"),
@@ -235,7 +241,7 @@ mod tests {
             working_directory: "/srv/dev/work/svwl",
             cli,
             token,
-            token_prefix: "svb_abab",
+            token_prefix: token.display_prefix(),
             secret,
             issuer: Some("https://sylvode.example.net"),
             origin: None,
@@ -250,11 +256,8 @@ mod tests {
     /// `UPDATE_RUNNER_BLOCK_GOLDEN=1` to rewrite it after an intended change.
     #[test]
     fn the_block_text_matches_the_golden_file() {
-        // Fixed placeholders that are plainly not credentials: a committed `svb_` followed by 20 or
-        // more letters and digits is refused by `scripts/test-no-instance-literals.sh`, and the
-        // runner's loader accepts these as usable (they carry none of its placeholder markers).
         let block = build(&input(
-            GOLDEN_TOKEN,
+            &token(),
             GOLDEN_SECRET,
             "Build bot",
             "https://runner.example.net:9090",
@@ -262,11 +265,12 @@ mod tests {
         ));
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/runner-config-block.toml");
         if std::env::var_os("UPDATE_RUNNER_BLOCK_GOLDEN").is_some() {
-            std::fs::write(path, &block.text).expect("the golden file is written");
+            std::fs::write(path, block.text.replace(RAW_TOKEN, "@BOT_TOKEN@")).expect("the golden file is written");
         }
         let golden = std::fs::read_to_string(path).expect("the golden file exists");
         assert_eq!(
-            block.text, golden,
+            block.text,
+            golden.replace("@BOT_TOKEN@", RAW_TOKEN),
             "the block text changed: the runner's loader reads this text"
         );
         assert_eq!(block.format, "sylvode-runner-toml-1");
@@ -293,7 +297,7 @@ mod tests {
         assert_eq!(bots.len(), 1);
         assert_eq!(bots[0]["bot_id"].as_str(), Some(BOT));
         assert_eq!(bots[0]["workspace_id"].as_str(), Some(WORKSPACE));
-        assert_eq!(bots[0]["token"].as_str(), Some(token.as_str()));
+        assert_eq!(bots[0]["token"].as_str(), Some(RAW_TOKEN));
         assert_eq!(bots[0]["surface"].as_str(), Some("mcp_stdio"));
         assert_eq!(
             bots[0]["webhook_secret"].as_str(),
@@ -391,7 +395,7 @@ mod tests {
         let (token, secret) = (token(), secret());
         let block = build(&input(&token, &secret, "Build bot", "http://127.0.0.1:9090", "claude"));
         let printed = format!("{block:?}");
-        assert!(!printed.contains(&token) && !printed.contains(&secret));
+        assert!(!printed.contains(RAW_TOKEN) && !printed.contains(&secret));
     }
 
     /// For strings full of characters that end or confuse a TOML string, comment or table (quotes,

@@ -718,10 +718,11 @@ mod tests {
     const BOT: &str = "00000000-0000-4000-8000-000000000001";
 
     fn config(agents: &str) -> Config {
+        let token = sv_credential::test_support::shaped(1);
         Config::from_toml(&format!(
             "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
              [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\n\
-             [[ai_task_callback.bots]]\nbot_id = \"{BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_hshshshshshshsh\"\nsurface = \"mcp_stdio\"\n\
+             [[ai_task_callback.bots]]\nbot_id = \"{BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{token}\"\nsurface = \"mcp_stdio\"\n\
              [runner]\nallowed_roots = [\"/x\"]\n{agents}"
         ))
         .expect("config")
@@ -740,7 +741,7 @@ mod tests {
             (BOT, "mcp_stdio")
         );
         assert_eq!(found[0].api_url, "http://127.0.0.1:2");
-        assert!(!format!("{:?}", found[0]).contains("svb_"));
+        assert!(!format!("{:?}", found[0]).contains(sv_credential::BOT_TOKEN_PREFIX));
         let none = config(
             "[[agents]]\nid = \"c\"\nname = \"c\"\nagent_type = \"custom\"\n[agents.custom]\ncommand = \"echo\"\n",
         );

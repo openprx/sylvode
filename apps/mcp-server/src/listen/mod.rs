@@ -637,30 +637,36 @@ fn final_result(id: &Value) -> Value {
 mod tests {
     use super::*;
     use crate::client::{ClientConfig, TRANSPORT_LABEL_HTTP};
-    use platform::config::Secret;
 
     /// A client that never reaches an API: a stream that needs one fails as unavailable.
     fn dead_client() -> SylvodeClient {
         SylvodeClient::new(ClientConfig {
             base_url: "http://127.0.0.1:1".to_string(),
-            credential: Some(Secret::new("svb_unit")),
+            credential: Some(
+                crate::client::OutboundCredential::classify(sv_credential::test_support::shaped(10))
+                    .expect("fixture credential"),
+            ),
             workspace_id: None,
             transport_label: TRANSPORT_LABEL_HTTP,
         })
         .expect("a client builds")
     }
 
+    fn key_of(raw: &str) -> CallerKey {
+        caller_key(&crate::client::OutboundCredential::classify(raw).expect("fixture credential"))
+    }
+
     fn token(name: &str) -> ListenAuth {
         let client = dead_client();
         ListenAuth::Token {
-            key: caller_key(name),
+            key: key_of(name),
             server: Arc::new(McpServer::new(client.clone(), platform::config::McpToolMode::Full)),
             client,
         }
     }
 
     fn delegated(name: &str) -> ListenAuth {
-        ListenAuth::Delegated { key: caller_key(name) }
+        ListenAuth::Delegated { key: key_of(name) }
     }
 
     fn registry(max_streams: usize, per_key_limit: usize) -> ListenRegistry {
@@ -771,7 +777,9 @@ mod tests {
     async fn a_token_that_asks_for_tools_and_cannot_reach_the_api_is_unavailable_and_holds_nothing() {
         let registry = registry(10, 10);
         let params = json!({"notifications": {"toolsListChanged": true}});
-        let opened = registry.open(token("svb_a"), &json!(1), Some(&params)).await;
+        let opened = registry
+            .open(token(sv_credential::test_support::shaped(11)), &json!(1), Some(&params))
+            .await;
         assert!(matches!(opened, Err(OpenError::Unavailable)));
         assert_eq!(registry.open_streams(), 0);
         assert_eq!(registry.hub_count(), 0);
@@ -780,7 +788,10 @@ mod tests {
     #[tokio::test]
     async fn a_token_that_asks_for_nothing_never_asks_the_api() {
         let registry = registry(10, 10);
-        let Ok(mut handle) = registry.open(token("svb_a"), &json!(1), None).await else {
+        let Ok(mut handle) = registry
+            .open(token(sv_credential::test_support::shaped(11)), &json!(1), None)
+            .await
+        else {
             panic!("must open");
         };
         let _ack = handle.next_message().await;
@@ -831,10 +842,10 @@ mod tests {
 
     #[test]
     fn the_key_is_a_digest_not_the_token() {
-        let key = caller_key("svb_secret_token");
-        assert_ne!(&key[..], b"svb_secret_token");
-        assert_eq!(key, caller_key("svb_secret_token"));
-        assert_ne!(key, caller_key("svb_other_token"));
+        let key = key_of(sv_credential::test_support::shaped(12));
+        assert_ne!(&key[..], sv_credential::test_support::shaped(12).as_bytes());
+        assert_eq!(key, key_of(sv_credential::test_support::shaped(12)));
+        assert_ne!(key, key_of(sv_credential::test_support::shaped(13)));
     }
 
     #[test]

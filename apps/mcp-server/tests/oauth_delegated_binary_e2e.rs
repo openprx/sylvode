@@ -32,7 +32,7 @@ const GRANT_WORKSPACE: &str = "77777777-7777-4777-8777-777777777777";
 /// The workspace the stand-in API reports for `BOT_TOKEN` on `GET /api/v1/auth/me`.
 const BOT_WORKSPACE: &str = "55555555-5555-4555-8555-555555555555";
 const FORWARD_SECRET: &str = "forward-secret-for-tests-0123456789abcdef";
-const BOT_TOKEN: &str = "svb_caller_binary_e2e_token";
+const BOT_TOKEN: &str = sv_credential::test_support::shaped(42);
 
 fn token(digit: char) -> String {
     format!("sva_{}", digit.to_string().repeat(64))

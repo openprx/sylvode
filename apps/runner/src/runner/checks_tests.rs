@@ -27,7 +27,7 @@ use crate::config::Config;
 const BOT: &str = "00000000-0000-4000-8000-000000000001";
 const TASK: &str = "11111111-1111-4111-8111-111111111111";
 const PROJECT: &str = "22222222-2222-4222-8222-222222222222";
-const TOKEN: &str = concat!("svb", "_", "abababababababababababababababababababababababab");
+const TOKEN: &str = sv_credential::test_support::shaped(52);
 
 struct Dir(PathBuf);
 
@@ -183,7 +183,12 @@ impl Fixture {
             Some(&std::env::temp_dir().join("sylvode-checks-home")),
         )
         .map(|r| r.roots);
-        let client = SvClient::new(reqwest::Client::new(), &format!("http://{addr}"), TOKEN, "mcp_stdio");
+        let client = SvClient::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
+            "mcp_stdio",
+        );
         check_delivery(
             Context {
                 config,
@@ -205,7 +210,7 @@ fn bot() -> BotCreds {
         bot_id: BOT.to_string(),
         api_url: "http://127.0.0.1:1".to_string(),
         workspace_id: "11111111-1111-4111-8111-111111111111".to_string(),
-        token: TOKEN.to_string(),
+        token: sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
     }
 }
 
@@ -299,7 +304,12 @@ async fn invalid_roots_refuse_the_runner_agents() {
     let (addr, _server) = serve(m.clone()).await;
     let config = fx.config(addr);
     let roots = Err("runner.allowed_roots entry `/`: must not be `/`".to_string());
-    let client = SvClient::new(reqwest::Client::new(), &format!("http://{addr}"), TOKEN, "mcp_stdio");
+    let client = SvClient::new(
+        reqwest::Client::new(),
+        &format!("http://{addr}"),
+        &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
+        "mcp_stdio",
+    );
     let verdict = check_delivery(
         Context {
             config: &config,
@@ -606,7 +616,9 @@ async fn no_refusal_text_holds_the_token() {
     }
     assert_eq!(texts.len(), 3);
     assert!(
-        texts.iter().all(|t| !t.contains("svb_") && !t.contains(TOKEN)),
+        texts
+            .iter()
+            .all(|t| !t.contains(sv_credential::BOT_TOKEN_PREFIX) && !t.contains(TOKEN)),
         "{texts:?}"
     );
 }
@@ -941,7 +953,12 @@ async fn a_derived_session_of_another_bot_is_refused_for_good() {
     .map(|r| r.roots);
     let payload = delivery();
     let run = async |state: Option<&StateDir>| {
-        let client = SvClient::new(reqwest::Client::new(), &format!("http://{addr}"), TOKEN, "mcp_stdio");
+        let client = SvClient::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
+            "mcp_stdio",
+        );
         check_delivery(
             Context {
                 config: &config,
@@ -991,7 +1008,12 @@ async fn a_record_of_another_bot_without_its_session_is_no_conflict() {
         Some(&std::env::temp_dir().join("sylvode-checks-home")),
     )
     .map(|r| r.roots);
-    let client = SvClient::new(reqwest::Client::new(), &format!("http://{addr}"), TOKEN, "mcp_stdio");
+    let client = SvClient::new(
+        reqwest::Client::new(),
+        &format!("http://{addr}"),
+        &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
+        "mcp_stdio",
+    );
     let verdict = check_delivery(
         Context {
             config: &config,

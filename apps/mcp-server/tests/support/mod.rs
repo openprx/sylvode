@@ -137,7 +137,7 @@ pub async fn held_change_hints(headers: HeaderMap) -> Response {
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .is_some_and(|token| token.starts_with("svb_"));
+        .is_some_and(|token| sv_credential::BotToken::parse(token).is_ok());
     if !bot {
         return Json(json!({"code": 401, "message": "unauthorized"})).into_response();
     }

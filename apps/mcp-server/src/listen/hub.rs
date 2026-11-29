@@ -833,7 +833,10 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let client = SylvodeClient::new(ClientConfig {
             base_url: format!("http://{}", listener.local_addr()?),
-            credential: Some(platform::config::Secret::new("svb_invalid")),
+            credential: Some(
+                crate::client::OutboundCredential::classify(sv_credential::test_support::shaped(9))
+                    .expect("fixture credential"),
+            ),
             workspace_id: None,
             transport_label: TRANSPORT_LABEL_HTTP,
         })?;
@@ -959,7 +962,10 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let client = SylvodeClient::new(ClientConfig {
             base_url: format!("http://{}", listener.local_addr()?),
-            credential: Some(platform::config::Secret::new("svb_unit")),
+            credential: Some(
+                crate::client::OutboundCredential::classify(sv_credential::test_support::shaped(10))
+                    .expect("fixture credential"),
+            ),
             workspace_id: None,
             transport_label: TRANSPORT_LABEL_HTTP,
         })?;
@@ -1059,7 +1065,10 @@ mod tests {
         use crate::client::{ClientConfig, TRANSPORT_LABEL_HTTP};
         let client = SylvodeClient::new(ClientConfig {
             base_url: "http://127.0.0.1:1".to_string(),
-            credential: Some(platform::config::Secret::new("svb_unit")),
+            credential: Some(
+                crate::client::OutboundCredential::classify(sv_credential::test_support::shaped(10))
+                    .expect("fixture credential"),
+            ),
             workspace_id: None,
             transport_label: TRANSPORT_LABEL_HTTP,
         })

@@ -182,10 +182,7 @@ impl OutboundCredential {
     }
 
     pub fn classify(raw: &str) -> Result<Self, BotTokenError> {
-        Ok(match BotToken::classify(raw)? {
-            Some(bot) => Self::bot(bot),
-            None => Self(Inner::User(Secret::new(raw))),
-        })
+        Ok(BotToken::classify(raw)?.map_or_else(|| Self(Inner::User(Secret::new(raw))), Self::bot))
     }
 
     pub fn cache_key(&self) -> [u8; 32] {
@@ -2104,14 +2101,16 @@ fn detect_mime_type_from_filename(filename: &str) -> &'static str {
 pub mod test_api {
     use super::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_STDIO};
     use axum::Router;
-    use platform::config::Secret;
     use std::error::Error;
 
     /// A client pointed at a throwaway API, with the settings every in-crate test shares.
     pub fn client(base_url: String) -> Result<SylvodeClient, String> {
         SylvodeClient::new(ClientConfig {
             base_url,
-            credential: Some(Secret::new("svb_test_token")),
+            credential: Some(
+                crate::client::OutboundCredential::classify(sv_credential::test_support::shaped(8))
+                    .expect("fixture credential"),
+            ),
             workspace_id: Some("workspace-1".to_string()),
             transport_label: TRANSPORT_LABEL_STDIO,
         })
@@ -2316,7 +2315,7 @@ mod tests {
         assert_eq!(data.get("surface"), Some(&json!(["cli"])));
         assert_eq!(
             data.get("authorization").and_then(Value::as_str),
-            Some("Bearer svb_test_token")
+            Some(format!("Bearer {}", sv_credential::test_support::shaped(8)).as_str())
         );
         Ok(())
     }

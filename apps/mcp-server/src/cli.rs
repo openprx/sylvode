@@ -1471,8 +1471,8 @@ mod tests {
     fn accepts_concrete_cli_overrides() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(checked_api_url(" http://api:8080 ")?, "http://api:8080");
         assert_eq!(
-            checked_bot_token("svb_forms_mcp_test_token")?.expose(),
-            "svb_forms_mcp_test_token"
+            checked_bot_token(sv_credential::test_support::shaped(7))?,
+            sv_credential::BotToken::parse(sv_credential::test_support::shaped(7))?
         );
         assert_eq!(
             checked_workspace_id("550e8400-e29b-41d4-a716-446655440000")?.to_string(),
@@ -1501,7 +1501,13 @@ mod tests {
 
     #[test]
     fn rejects_placeholder_token_and_nil_workspace_on_the_command_line() {
-        assert!(checked_bot_token("svb_replace_with_workspace_bot_token").is_err());
+        assert!(
+            checked_bot_token(&format!(
+                "{}replace_with_workspace_bot_token",
+                sv_credential::BOT_TOKEN_PREFIX
+            ))
+            .is_err()
+        );
         assert!(checked_bot_token("some_other_prefix_token").is_err());
         assert!(checked_bot_token("").is_err());
         assert!(checked_workspace_id("00000000-0000-0000-0000-000000000000").is_err());

@@ -66,7 +66,7 @@ pub(super) async fn scoped_bot(
         )
         .await;
     }
-    (bot.token, bot.id)
+    (bot.issued_token().to_owned(), bot.id)
 }
 
 /// A request and the level it needs.

@@ -43,8 +43,7 @@ fn the_install_kind_follows_the_mode_and_the_agents() {
     assert_eq!(install_kind(Some(&plain), Mode::Headless), InstallKind::RunnerHeadless);
     assert_eq!(install_kind(Some(&plain), Mode::Auto), InstallKind::RunnerForwardOnly);
     // `auto` with runner agents may be asked for tmux sessions: the channel is chosen in Sylvode.
-    let block = crate::config::Config::from_toml(include_str!("../../api/tests/fixtures/runner-config-block.toml"))
-        .expect("block");
+    let block = crate::config::Config::from_toml(crate::config::golden_block()).expect("block");
     assert_eq!(install_kind(Some(&block), Mode::Auto), InstallKind::RunnerTmux);
     assert_eq!(install_kind(None, Mode::Auto), InstallKind::RunnerForwardOnly);
 }
@@ -139,7 +138,7 @@ fn codex_trust_is_read_from_the_trust_level_of_the_project() {
 /// row; nothing changes without it, and an existing hint is kept.
 #[test]
 fn an_acknowledged_plain_http_server_address_is_a_warning() {
-    let block = include_str!("../../api/tests/fixtures/runner-config-block.toml");
+    let block = crate::config::golden_block();
     let plain = crate::config::Config::from_toml(block).expect("block");
     let insecure = crate::config::Config::from_toml(&block.replace(
         "api_url = \"https://sylvode.example.net\"",
@@ -180,7 +179,7 @@ fn every_session_entry_gets_a_bot_row_beside_the_project_row() {
     let cfg = crate::config::Config::from_toml(&format!(
         "{}\n[[runner.tmux.sessions]]\nbot = \"{bot}\"\ncli = \"claude\"\nnames = [\"sv\"]\n\
          [[runner.tmux.sessions]]\nbot = \"{bot}\"\ncli = \"codex\"\nnames = [\"lead-two\"]\n",
-        include_str!("../../api/tests/fixtures/runner-config-block.toml")
+        crate::config::golden_block()
     ))
     .expect("block with entries");
     let components: Vec<String> = super::doctor::session_rows(&cfg, "SVWL")
@@ -196,8 +195,7 @@ fn every_session_entry_gets_a_bot_row_beside_the_project_row() {
         ]
     );
     // Without an entry only the project's row is there.
-    let plain = crate::config::Config::from_toml(include_str!("../../api/tests/fixtures/runner-config-block.toml"))
-        .expect("block");
+    let plain = crate::config::Config::from_toml(crate::config::golden_block()).expect("block");
     let rows = super::doctor::session_rows(&plain, "SVWL");
     assert_eq!(rows.len(), 1);
 }

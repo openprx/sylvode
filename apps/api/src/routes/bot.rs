@@ -168,8 +168,8 @@ pub async fn create_bot(
     Ok(ApiResponse::success(CreateBotResponse {
         id: created.id,
         workspace_id,
+        token: created.issued_token().to_owned(),
         name: created.name,
-        token: crate::services::bots::issued_token(&created.token).to_owned(),
         token_prefix: created.token_prefix,
         permissions: created.permissions,
         transport_surface: created.transport_surface,

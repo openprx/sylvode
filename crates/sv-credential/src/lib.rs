@@ -127,29 +127,33 @@ pub fn redacted_toml_error(source: &str, error: &toml::de::Error) -> String {
         .and_then(|s| s.split_once('`').map(|(key, _)| key))
         .or_else(|| source_line.split_once('=').map(|(lhs, _)| lhs.trim()));
     // Only a bare field identifier may be shown. Quoted keys can contain arbitrary source text.
-    if let Some(key) = key.filter(|key| {
+    key.filter(|key| {
         !key.is_empty()
             && key.len() <= 48
             && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
             && !key.contains(BOT_TOKEN_PREFIX)
-    }) {
-        format!("{reason} `{key}` at line {line}, column {col}")
-    } else {
-        format!("{reason} at line {line}, column {col}")
-    }
+    })
+    .map_or_else(
+        || format!("{reason} at line {line}, column {col}"),
+        |key| format!("{reason} `{key}` at line {line}, column {col}"),
+    )
 }
 
 #[cfg(feature = "test-support")]
 pub mod test_support {
     // Static strings can also be used by const fixtures and HTTP mock routing tables.
-    const SIZE: usize = 68;
-    static TOKENS: [[u8; SIZE]; 256] = {
+    const SIZE: usize = super::BOT_TOKEN_PREFIX.len() + super::BOT_TOKEN_HEX_LEN;
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "constant fixture table; all bounds are checked at compile time"
+    )]
+    const TOKENS: &[[u8; SIZE]; 256] = &{
         let mut tokens = [[0; SIZE]; 256];
         let digits = b"0123456789abcdef";
         let mut seed = 0;
         while seed < tokens.len() {
             let mut token = [0; SIZE];
-            let (prefix, hex) = token.split_at_mut(4);
+            let (prefix, hex) = token.split_at_mut(super::BOT_TOKEN_PREFIX.len());
             prefix.copy_from_slice(super::BOT_TOKEN_PREFIX.as_bytes());
             let mut i = 0;
             while i < hex.len() {

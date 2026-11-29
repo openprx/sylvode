@@ -46,9 +46,9 @@ type TestResult = Result<(), Box<dyn Error>>;
 const GOLDEN_BLOCK: &str = include_str!("../../api/tests/fixtures/runner-config-block.toml");
 const GOLDEN_BOT: &str = "00000000-0000-0000-0000-000000000000";
 const GOLDEN_WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-const GOLDEN_TOKEN: &str = "svb_golden_fixture_token";
+
 const GOLDEN_API_URL: &str = "api_url = \"https://sylvode.example.net\"";
-const TOKEN: &str = concat!("svb", "_", "runnerlaunche2etokenabcdef0123456789");
+const TOKEN: &str = sv_credential::test_support::shaped(43);
 const TASK: &str = "22222222-2222-4222-8222-222222222222";
 const SERVER: &str = env!("CARGO_BIN_EXE_mcp-server");
 
@@ -184,7 +184,7 @@ struct Launch {
 fn runner_config(api_url: &str, extra: &str) -> Result<Config, Box<dyn Error>> {
     let text = GOLDEN_BLOCK
         .replace(GOLDEN_API_URL, &format!("api_url = \"{api_url}\""))
-        .replace(&format!("token = \"{GOLDEN_TOKEN}\""), &format!("token = \"{TOKEN}\""));
+        .replace("@BOT_TOKEN@", TOKEN);
     assert!(text.contains(TOKEN) && text.contains(api_url), "the block was adapted");
     Ok(Config::from_toml(&format!("{text}\n{extra}"))?)
 }
@@ -386,7 +386,8 @@ async fn chain(cli: &'static str, extra_config: &str, allow_write: bool, full: b
         .chain(launch.registrations.iter().map(|r| &r.args))
     {
         assert!(
-            argv.iter().all(|word| !word.contains(TOKEN) && !word.contains("svb_")),
+            argv.iter()
+                .all(|word| !word.contains(TOKEN) && !word.contains(sv_credential::BOT_TOKEN_PREFIX)),
             "a token is on a command line: {argv:?}"
         );
     }

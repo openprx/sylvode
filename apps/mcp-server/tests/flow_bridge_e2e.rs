@@ -11,7 +11,6 @@ use mcp_server::{
         convert_commit, convert_preview, convert_retry, convert_status, reference_flow_object, unreference_flow_object,
     },
 };
-use platform::config::Secret;
 use serde_json::{Value, json};
 use std::{error::Error, sync::Arc};
 
@@ -50,7 +49,10 @@ async fn all_six_bridge_tools_call_the_frozen_rest_contract() -> Result<(), Box<
     });
     let client = SylvodeClient::new(ClientConfig {
         base_url: format!("http://{address}"),
-        credential: Some(Secret::new("svb_flow_bridge_e2e")),
+        credential: Some(
+            mcp_server::client::OutboundCredential::classify(sv_credential::test_support::shaped(22))
+                .expect("fixture credential"),
+        ),
         workspace_id: Some(SOURCE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;

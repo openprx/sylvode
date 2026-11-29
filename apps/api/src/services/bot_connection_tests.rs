@@ -1780,7 +1780,10 @@ async fn no_secret_reaches_a_log_an_event_or_an_error() {
             "a business event carries a secret"
         );
     }
-    assert!(!logs.contains("svb_"), "no token-shaped text in any log line: {logs}");
+    assert!(
+        !logs.contains(sv_credential::BOT_TOKEN_PREFIX),
+        "no token-shaped text in any log line: {logs}"
+    );
     // Events carry the token prefix and nothing longer.
     assert_eq!(
         n(

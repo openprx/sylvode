@@ -1007,7 +1007,7 @@ mod collab_database_tests {
         let addr = spawn_server(state.clone()).await;
 
         let bot_id = Uuid::new_v4();
-        let token_raw = format!("svb_{}", Uuid::new_v4().simple());
+        let token_raw = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest, Sha256};
             let mut hasher = Sha256::new();

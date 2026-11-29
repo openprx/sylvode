@@ -208,6 +208,13 @@ pub struct CreatedBot {
     pub epoch_advanced: bool,
 }
 
+impl CreatedBot {
+    /// Plaintext for the one-time create response.
+    pub fn issued_token(&self) -> &str {
+        issued_token(&self.token)
+    }
+}
+
 impl std::fmt::Debug for CreatedBot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CreatedBot")

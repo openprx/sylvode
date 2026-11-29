@@ -248,7 +248,7 @@ fn print_report(report: &sylvode_prereq::Report, json: bool) -> anyhow::Result<(
 ///   identity, which is why [`cli::build_client`] is handed `None` here.
 ///
 /// Both paths then do the same thing with the token they hold: forward it to the API
-/// verbatim and let the API authenticate it. Neither one parses or validates its contents.
+/// verbatim and let the API authenticate it after the local shape check.
 ///
 /// Every transport stops on SIGTERM or SIGINT with exit code 0 once the requests in flight are
 /// answered, or after [`SHUTDOWN_DRAIN_BOUND`] at the latest (see [`Shutdown`]).
@@ -1043,7 +1043,6 @@ mod sse_delivery_tests {
     };
     use mcp_server::client::{ClientConfig, SylvodeClient};
     use mcp_server::protocol::JsonRpcRequest;
-    use platform::config::Secret;
     use serde_json::json;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -1053,7 +1052,7 @@ mod sse_delivery_tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    const CALLER_TOKEN: &str = "svb_caller_bot_token_example";
+    const CALLER_TOKEN: &str = sv_credential::test_support::shaped(14);
     const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 
     /// A counting stand-in for the Sylvode API.
@@ -1215,7 +1214,9 @@ mod sse_delivery_tests {
         );
         let accepted = handle_sse_message(
             State(state),
-            Extension(Caller::Legacy(Secret::new(CALLER_TOKEN))),
+            Extension(Caller::Bot(
+                sv_credential::BotToken::parse(CALLER_TOKEN).expect("fixture bot token"),
+            )),
             Query(MessagesQuery {
                 session_id: "full".to_string(),
             }),
@@ -1263,7 +1264,9 @@ mod sse_delivery_tests {
         ] {
             let accepted = handle_sse_message(
                 State(state.clone()),
-                Extension(Caller::Legacy(Secret::new(CALLER_TOKEN))),
+                Extension(Caller::Bot(
+                    sv_credential::BotToken::parse(CALLER_TOKEN).expect("fixture bot token"),
+                )),
                 Query(MessagesQuery {
                     session_id: id.to_string(),
                 }),
@@ -1336,7 +1339,9 @@ mod sse_delivery_tests {
         };
         let refusal = handle_sse_message(
             State(state),
-            Extension(Caller::Legacy(Secret::new(CALLER_TOKEN))),
+            Extension(Caller::Bot(
+                sv_credential::BotToken::parse(CALLER_TOKEN).expect("fixture bot token"),
+            )),
             Query(MessagesQuery {
                 session_id: session_id.clone(),
             }),

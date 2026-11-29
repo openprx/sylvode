@@ -24,7 +24,7 @@ type BoxError = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), BoxError>;
 
 const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-const TOKEN: &str = "svb_shared_commands_bot_token";
+const TOKEN: &str = sv_credential::test_support::shaped(49);
 const PROJECT: &str = "22222222-2222-4222-8222-222222222222";
 const WORK_ITEM: &str = "33333333-3333-4333-8333-333333333333";
 /// Any request whose path, query or body names this id is answered with an API error envelope.

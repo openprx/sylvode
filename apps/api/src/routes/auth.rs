@@ -966,9 +966,9 @@ mod tests {
     }
 
     #[test]
-    fn bearer_token_trims_trailing_space() {
+    fn bearer_token_preserves_presented_whitespace() {
         let headers = make_headers(header::AUTHORIZATION, "Bearer   mytoken  ");
-        assert_eq!(extract_bearer_token(&headers), Some("mytoken".to_string()));
+        assert_eq!(extract_bearer_token(&headers), Some("  mytoken  ".to_string()));
     }
 
     #[test]

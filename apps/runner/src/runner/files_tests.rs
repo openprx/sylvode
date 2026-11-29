@@ -9,10 +9,7 @@ use super::launch::LaunchFiles;
 use super::tmux::{NameSource, Slot};
 
 const BOT: &str = "00000000-0000-4000-8000-000000000001";
-// Built so no token-shaped literal sits in the source.
-fn token() -> String {
-    format!("svb_{}", "k7".repeat(16))
-}
+const RAW_TOKEN: &str = sv_credential::test_support::shaped(7);
 
 struct Dir(PathBuf);
 
@@ -38,7 +35,7 @@ fn mode(path: &Path) -> u32 {
     fs::symlink_metadata(path).expect("meta").permissions().mode() & 0o7777
 }
 
-fn bot(token: &str) -> BotFiles<'_> {
+fn bot(token: &sv_credential::BotToken) -> BotFiles<'_> {
     BotFiles {
         bot_id: BOT,
         api_url: "https://sylvode.example.net",
@@ -80,7 +77,7 @@ fn the_state_directory_is_created_private_and_a_wider_one_is_refused() {
 fn bot_files_have_the_final_mode_hold_the_token_once_and_the_json_none() {
     let base = Dir::new();
     let state = StateDir::open(&base.state()).expect("open");
-    let t = token();
+    let t = sv_credential::BotToken::parse(RAW_TOKEN).expect("fixture bot token");
     let written = state
         .write_bot_files(&bot(&t), Path::new("/opt/x/mcp-server"))
         .expect("write");
@@ -91,10 +88,10 @@ fn bot_files_have_the_final_mode_hold_the_token_once_and_the_json_none() {
     assert_eq!(mode(&toml_path), 0o600);
     assert_eq!(mode(&json_path), 0o600);
     let toml_text = fs::read_to_string(&toml_path).expect("toml");
-    assert!(toml_text.contains(&t));
+    assert!(toml_text.contains(RAW_TOKEN));
     let parsed: toml::Table = toml::from_str(&toml_text).expect("valid toml");
     let mcp = parsed["mcp"].as_table().expect("[mcp]");
-    assert_eq!(mcp["bot_token"].as_str(), Some(t.as_str()));
+    assert_eq!(mcp["bot_token"].as_str(), Some(RAW_TOKEN));
     assert_eq!(
         mcp["workspace_id"].as_str(),
         Some("11111111-1111-4111-8111-111111111111")
@@ -104,7 +101,10 @@ fn bot_files_have_the_final_mode_hold_the_token_once_and_the_json_none() {
     assert_eq!(mcp["api_url"].as_str(), Some("https://sylvode.example.net"));
     // The claude file names the server and the TOML, and holds no token.
     let json_text = fs::read_to_string(&json_path).expect("json");
-    assert!(!json_text.contains("svb_") && !json_text.contains(&t), "{json_text}");
+    assert!(
+        !json_text.contains(sv_credential::BOT_TOKEN_PREFIX) && !json_text.contains(RAW_TOKEN),
+        "{json_text}"
+    );
     let json: serde_json::Value = serde_json::from_str(&json_text).expect("json");
     assert_eq!(json["mcpServers"]["sylvode"]["command"], "/opt/x/mcp-server");
     assert_eq!(
@@ -118,7 +118,7 @@ fn bot_files_have_the_final_mode_hold_the_token_once_and_the_json_none() {
 fn files_are_rewritten_only_when_they_differ_and_never_through_a_link() {
     let base = Dir::new();
     let state = StateDir::open(&base.state()).expect("open");
-    let t = token();
+    let t = sv_credential::BotToken::parse(RAW_TOKEN).expect("fixture bot token");
     state
         .write_bot_files(&bot(&t), Path::new("/opt/x/mcp-server"))
         .expect("write");
@@ -189,14 +189,17 @@ fn files_are_rewritten_only_when_they_differ_and_never_through_a_link() {
 fn a_token_or_bot_id_of_the_wrong_shape_is_refused_without_echoing_it() {
     let base = Dir::new();
     let state = StateDir::open(&base.state()).expect("open");
-    for token in ["", "plain", "svb_a b", "svb_a\nb"] {
-        let error = state
-            .write_bot_files(&bot(token), Path::new("/x"))
-            .expect_err("refused");
-        assert!(!error.contains("plain") && !error.contains("svb_a"), "{error}");
+    for raw in [
+        String::new(),
+        "plain".into(),
+        format!("{}a b", sv_credential::BOT_TOKEN_PREFIX),
+        format!("{}a\nb", sv_credential::BOT_TOKEN_PREFIX),
+    ] {
+        let error = sv_credential::BotToken::parse(&raw).expect_err("refused").to_string();
+        assert!(raw.is_empty() || !error.contains(&raw), "{error}");
     }
     for id in ["", "../../etc", "not-a-uuid", "0000000000000000000000000000000x"] {
-        let t = token();
+        let t = sv_credential::BotToken::parse(RAW_TOKEN).expect("fixture bot token");
         let refused = BotFiles { bot_id: id, ..bot(&t) };
         assert!(state.write_bot_files(&refused, Path::new("/x")).is_err(), "{id:?}");
     }
@@ -205,9 +208,12 @@ fn a_token_or_bot_id_of_the_wrong_shape_is_refused_without_echoing_it() {
 
 #[test]
 fn debug_output_hides_the_token() {
-    let t = token();
+    let t = sv_credential::BotToken::parse(RAW_TOKEN).expect("fixture bot token");
     let shown = format!("{:?}", bot(&t));
-    assert!(!shown.contains(&t) && !shown.contains("svb_"), "{shown}");
+    assert!(
+        !shown.contains(RAW_TOKEN) && !shown.contains(sv_credential::BOT_TOKEN_PREFIX),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -248,7 +254,7 @@ fn session_settings_hold_the_four_hooks_and_are_private() {
         );
     }
     // The hook words never carry task content: only fixed words, the key and the paths.
-    assert!(!value.to_string().contains("svb_"));
+    assert!(!value.to_string().contains(sv_credential::BOT_TOKEN_PREFIX));
 }
 
 #[test]

@@ -19,6 +19,7 @@ lettre = { workspace = true, features = ["builder"] }
 parking_lot.workspace = true
 
 [dev-dependencies]
+sv-credential = { path = "../sv-credential", features = ["test-support"] }
 serde_json.workspace = true
 
 [lints]

@@ -235,7 +235,7 @@ enum Caller {
 }
 
 /// A syntactically valid bot credential; the refusing database cannot look it up.
-const BOT_TOKEN: &str = concat!("svb_", "0123456789abcdef0123456789abcdef");
+const BOT_TOKEN: &str = sv_credential::test_support::shaped(1);
 
 /// Calls `path` with every method and every kind of caller, and checks each answer of a
 /// method the route accepts.
@@ -613,7 +613,7 @@ async fn bot_credential_database_failures_are_typed_on_flow_routes_and_unchanged
     run_migrations(&db).await.expect("migrations apply");
     let state = state_for(db.clone());
     let (workspace_id, owner_id) = seed_flow_workspace(&db).await;
-    let token = format!("svb_{}", Uuid::new_v4().simple());
+    let token = sv_credential::test_support::shaped(1).to_owned();
     // The bot as `bots::create` makes it: a bot user, its seat and its token row.
     let bot_id = Uuid::new_v4();
     exec(

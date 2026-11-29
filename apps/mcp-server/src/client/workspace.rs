@@ -108,6 +108,12 @@ mod tests {
     use serde_json::json;
     use std::time::Duration;
 
+    fn key(raw: &str) -> [u8; 32] {
+        crate::client::OutboundCredential::classify(raw)
+            .expect("fixture credential")
+            .cache_key()
+    }
+
     const WORKSPACE: &str = "3a9f5c42-81de-4e07-b6a1-5c2e90d47f38";
 
     #[test]
@@ -130,11 +136,11 @@ mod tests {
     #[tokio::test]
     async fn an_entry_expires_after_the_lifetime() {
         let cache = WorkspaceCache::new(Duration::from_millis(40), 8);
-        cache.put("token-a", WORKSPACE.to_string()).await;
-        assert_eq!(cache.get("token-a").await.as_deref(), Some(WORKSPACE));
-        assert_eq!(cache.get("token-b").await, None);
+        cache.put(key("token-a"), WORKSPACE.to_string()).await;
+        assert_eq!(cache.get(key("token-a")).await.as_deref(), Some(WORKSPACE));
+        assert_eq!(cache.get(key("token-b")).await, None);
         tokio::time::sleep(Duration::from_millis(80)).await;
-        assert_eq!(cache.get("token-a").await, None);
+        assert_eq!(cache.get(key("token-a")).await, None);
         assert_eq!(cache.len().await, 0, "an expired entry is dropped when it is found");
     }
 
@@ -142,26 +148,28 @@ mod tests {
     async fn the_cache_never_grows_past_its_capacity_and_drops_the_oldest() {
         let cache = WorkspaceCache::new(Duration::from_mins(1), 3);
         for index in 0..5 {
-            cache.put(&format!("token-{index}"), format!("workspace-{index}")).await;
+            cache
+                .put(key(&format!("token-{index}")), format!("workspace-{index}"))
+                .await;
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
         assert_eq!(cache.len().await, 3);
-        assert_eq!(cache.get("token-0").await, None);
-        assert_eq!(cache.get("token-1").await, None);
-        assert_eq!(cache.get("token-4").await.as_deref(), Some("workspace-4"));
+        assert_eq!(cache.get(key("token-0")).await, None);
+        assert_eq!(cache.get(key("token-1")).await, None);
+        assert_eq!(cache.get(key("token-4")).await.as_deref(), Some("workspace-4"));
         // Storing a token that is already there replaces it and evicts nobody.
-        cache.put("token-4", "workspace-new".to_string()).await;
+        cache.put(key("token-4"), "workspace-new".to_string()).await;
         assert_eq!(cache.len().await, 3);
-        assert_eq!(cache.get("token-2").await.as_deref(), Some("workspace-2"));
+        assert_eq!(cache.get(key("token-2")).await.as_deref(), Some("workspace-2"));
     }
 
     #[tokio::test]
     async fn a_full_cache_prefers_to_drop_expired_entries() {
         let cache = WorkspaceCache::new(Duration::from_millis(30), 2);
-        cache.put("old-a", "a".to_string()).await;
-        cache.put("old-b", "b".to_string()).await;
+        cache.put(key("old-a"), "a".to_string()).await;
+        cache.put(key("old-b"), "b".to_string()).await;
         tokio::time::sleep(Duration::from_millis(60)).await;
-        cache.put("fresh", "c".to_string()).await;
+        cache.put(key("fresh"), "c".to_string()).await;
         assert_eq!(cache.len().await, 1);
     }
 }

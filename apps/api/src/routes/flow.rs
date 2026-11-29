@@ -6481,7 +6481,7 @@ mod flow_database_tests {
         let (workspace_id, _owner_id) = seed_workspace(&state, true).await;
 
         let bot_id = Uuid::new_v4();
-        let raw_token = format!("svb_{}", Uuid::new_v4().simple());
+        let raw_token = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest as _, Sha256};
             let mut hasher = Sha256::new();
@@ -6616,7 +6616,7 @@ mod flow_database_tests {
 
         // A real bot token, hashed exactly the way the middleware hashes it.
         let bot_id = Uuid::new_v4();
-        let raw_token = format!("svb_{}", Uuid::new_v4().simple());
+        let raw_token = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest as _, Sha256};
             let mut hasher = Sha256::new();
@@ -6757,7 +6757,7 @@ mod flow_database_tests {
         let state = state_for(scratch.db.clone());
         let (workspace_id, _owner_id) = seed_workspace(&state, true).await;
 
-        let raw_token = format!("svb_{}", Uuid::new_v4().simple());
+        let raw_token = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest as _, Sha256};
             let mut hasher = Sha256::new();
