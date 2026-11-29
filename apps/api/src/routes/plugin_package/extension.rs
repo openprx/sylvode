@@ -1198,7 +1198,7 @@ pub async fn invoke(
     .await?
     .ok_or_else(contribution_unavailable)?;
     let execution = Execution {
-        session_version: claims.sv,
+        claims,
         workspace_id: context.form.workspace_id,
         project_id: context.form.project_id,
         key,
@@ -1208,7 +1208,6 @@ pub async fn invoke(
         role: context.role.clone(),
         form_id: context.form.id,
         record_id,
-        created_by: context.record.created_by,
         record_updated_at: context.record.updated_at,
         schema_version: context.form.schema_version,
         capability: request.capability,
@@ -1245,7 +1244,7 @@ pub async fn reset_configuration(
     }
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .actor(actor_id, claims.sv)
+        .actor(actor_id, &claims)
         .await?
         .projects(&[project_id], crate::locks::ProjMode::Update)
         .await?

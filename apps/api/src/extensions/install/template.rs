@@ -139,7 +139,6 @@ pub async fn prepare(state: &AppState, workspace_id: Uuid, package_key: &str) ->
 /// `install_invalid`, `installation_exists`, `form_key_taken`, `layout_key_taken`, `slot_occupied`,
 /// `page_route_taken` from the installation flow; a database failure.
 pub async fn install_prepared_in(
-    state: &AppState,
     fence: &crate::locks::AuthorityFence<'_>,
     admin: Uuid,
     project_id: Uuid,
@@ -164,7 +163,6 @@ pub async fn install_prepared_in(
     )
     .await?;
     approve_in(
-        state,
         fence,
         admin,
         &installation,
@@ -173,6 +171,8 @@ pub async fn install_prepared_in(
             grants: Vec::new(),
             confirm: Vec::new(),
         },
+        &prepared.stored,
+        &prepared.opened,
     )
     .await?;
 
@@ -206,7 +206,7 @@ pub async fn install_prepared_in(
 pub async fn install_prepared(
     state: &AppState,
     admin: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     workspace_id: Uuid,
     project_id: Uuid,
     prepared: Prepared,
@@ -214,10 +214,10 @@ pub async fn install_prepared(
     let outcome = async {
         let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
             .await?
-            .manager(admin, session_version)
+            .manager(admin, claims)
             .await?;
 
-        let installed = install_prepared_in(state, &locks.fence()?, admin, project_id, &prepared).await?;
+        let installed = install_prepared_in(&locks.fence()?, admin, project_id, &prepared).await?;
         locks.commit().await?;
         Ok(installed)
     }
@@ -448,13 +448,13 @@ pub async fn preview_create(
 pub async fn install_builtin(
     state: &AppState,
     admin: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     workspace_id: Uuid,
     project_id: Uuid,
     package_key: &str,
 ) -> Result<Installed, ApiError> {
     let prepared = prepare(state, workspace_id, package_key).await?;
-    install_prepared(state, admin, session_version, workspace_id, project_id, prepared).await
+    install_prepared(state, admin, claims, workspace_id, project_id, prepared).await
 }
 
 #[cfg(test)]

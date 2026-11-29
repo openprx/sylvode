@@ -3966,6 +3966,7 @@ async fn update_record_for_form_internal(
         let Some(locks) = plugin.begin(&state.db).await? else {
             return Ok((record, Vec::new()));
         };
+        crate::extensions::rules::PreparedRules::revalidate(locks.tx()).await?;
         locks.into_transaction()
     } else {
         state.db.begin().await?
@@ -8447,7 +8448,7 @@ mod record_link_database_tests {
             email: format!("{user_id}@example.test"),
             token_type: TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         }
     }

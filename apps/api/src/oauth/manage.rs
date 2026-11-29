@@ -164,7 +164,7 @@ fn success(data: &Value) -> Response {
 /// session that predates a password change, or an account that is not a person (401).
 #[derive(Clone, Debug)]
 pub struct Session {
-    version: i64,
+    claims: platform::auth::JwtClaims,
     pub user_id: Uuid,
     /// `users.role`, normalised: the instance-level role, not a workspace role.
     instance_role: String,
@@ -281,7 +281,7 @@ impl FromRequestParts<AppState> for Session {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         Ok(Self {
             user_id,
-            version: claims.sv,
+            claims,
             instance_role: account.role.trim().to_lowercase(),
             ip: rate::client_address(&parts.headers, peer),
             user_agent: user_agent(&parts.headers),
@@ -619,7 +619,7 @@ async fn session_fence(
             _ => ManageError::internal(),
         })?;
     let locks = locks
-        .actor(session.user_id, session.version)
+        .human(session.user_id, &session.claims)
         .await
         .map_err(|err| match err {
             ApiError::Unauthorized(_) => ManageError::unauthorized(),

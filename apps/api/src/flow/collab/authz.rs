@@ -945,15 +945,15 @@ pub async fn scope_inheritance_chain<C: ConnectionTrait>(
 /// caller's commit.
 ///
 /// `ADR-0012` §3.1 point 2: an authorization change takes the exclusive lock on the same row a
-/// content write takes `FOR SHARE` on, "两者因此不可能交叉成功". Taking it as the *first* statement
-/// of an authorization transaction is also what fixes the lock rank — every later row this
-/// transaction touches (`flow_object_grants`, `flow_objects`) is acquired after the epoch row,
-/// matching the order [`fence_epoch_for_share`]'s callers use.
+/// content write takes `FOR SHARE` on, "两者因此不可能交叉成功". The workspace guard precedes the
+/// epoch. Later object and grant locks follow the epoch, in the order shared with
+/// [`fence_epoch_for_share`].
 ///
 /// # Errors
 /// `NotFound` if the workspace has no `flow_workspace_settings` row. Propagates a database read
 /// failure otherwise.
 pub async fn lock_epoch_for_update<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Result<i64, ApiError> {
+    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
     #[derive(FromQueryResult)]
     struct Row {
         authz_epoch: i64,
@@ -999,6 +999,7 @@ pub async fn read_epoch<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Res
 /// # Errors
 /// `NotFound` if the workspace has no Flow settings. Propagates database failures otherwise.
 pub async fn lock_epoch_for_share<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Result<i64, ApiError> {
+    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
     #[derive(FromQueryResult)]
     struct Row {
         authz_epoch: i64,
@@ -1038,6 +1039,7 @@ pub async fn fence_epoch_for_share<C: ConnectionTrait>(
     workspace_id: Uuid,
     checked_epoch: i64,
 ) -> Result<(), ApiError> {
+    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
     #[derive(FromQueryResult)]
     struct Row {
         authz_epoch: i64,

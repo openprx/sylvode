@@ -863,7 +863,7 @@ async fn check_version(
 struct ValidConnect {
     bot: BotChoice,
     runner_url: String,
-    settings: ValidSettings,
+    settings: ExecutionSettingsInput,
     governance: Governance,
 }
 
@@ -872,11 +872,7 @@ enum BotChoice {
     Existing { id: Uuid },
 }
 
-async fn validate_connect(
-    state: &AppState,
-    project: &ProjectRef,
-    req: &ConnectRequest,
-) -> Result<ValidConnect, ApiError> {
+async fn validate_connect(req: &ConnectRequest) -> Result<ValidConnect, ApiError> {
     let bot = match (&req.bot.name, req.bot.id) {
         (Some(name), None) => BotChoice::New {
             name: validate_bot_name(name)?,
@@ -895,12 +891,11 @@ async fn validate_connect(
         on_fail_label_id: req.on_fail_label_id,
         approval_gate: "none".to_string(),
     };
-    let settings = execution_settings::validate(state, project, &input).await?;
     let governance = validate_governance(&Governance::defaults(), &req.governance.clone().unwrap_or_default())?;
     Ok(ValidConnect {
         bot,
         runner_url,
-        settings,
+        settings: input,
         governance,
     })
 }
@@ -914,18 +909,18 @@ pub async fn connect(
     state: &AppState,
     project: &ProjectRef,
     actor: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     req: ConnectRequest,
     origin: Option<&str>,
 ) -> Result<Connected, ApiError> {
-    let valid = validate_connect(state, project, &req).await?;
+    let valid = validate_connect(&req).await?;
     let runner_ids = match &valid.bot {
         BotChoice::New { .. } => Vec::new(),
         BotChoice::Existing { id } => vec![*id],
     };
     let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(actor, session_version)
+        .manager(actor, claims)
         .await?
         .runners(&runner_ids)
         .await?
@@ -933,6 +928,7 @@ pub async fn connect(
         .await?;
     let tx = locks.tx();
 
+    let settings = execution_settings::validate(tx, project, &valid.settings).await?;
     let mut fresh: Option<(String, String, String, Timestamp)> = None;
     let (runner, bot_name, new_bot) = match valid.bot {
         BotChoice::New { name } => {
@@ -1048,7 +1044,6 @@ pub async fn connect(
         ],
     )
     .await?;
-    let settings = &valid.settings;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO project_bot_connections \
@@ -1157,7 +1152,7 @@ pub async fn update(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     req: UpdateRequest,
 ) -> Result<Outcome<ConnectionView>, ApiError> {
     if req.is_empty() {
@@ -1169,7 +1164,7 @@ pub async fn update(
     };
     let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(actor, session_version)
+        .manager(actor, claims)
         .await?
         .runners(&[bot_id])
         .await?;
@@ -1201,7 +1196,7 @@ pub async fn update(
     if let Some(label) = req.on_fail_label_id {
         input.on_fail_label_id = label;
     }
-    let valid = execution_settings::validate(state, project, &input).await?;
+    let valid = execution_settings::validate(tx, project, &input).await?;
     let governance = match &req.governance {
         Some(change) => validate_governance(&before, change)?,
         None => before.clone(),
@@ -1303,13 +1298,13 @@ pub async fn set_enabled(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     expected_version: i32,
     enabled: bool,
 ) -> Result<Outcome<ConnectionView>, ApiError> {
     let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(actor, session_version)
+        .manager(actor, claims)
         .await?
         .runners(&[bot_id])
         .await?;
@@ -1391,13 +1386,13 @@ pub async fn rotate(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     expected_version: i32,
     origin: Option<&str>,
 ) -> Result<Outcome<Rotated>, ApiError> {
     let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(actor, session_version)
+        .manager(actor, claims)
         .await?
         .runners(&[bot_id])
         .await?;
@@ -1584,12 +1579,12 @@ pub async fn remove(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     expected_version: i32,
 ) -> Result<Outcome<Removed>, ApiError> {
     let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(actor, session_version)
+        .manager(actor, claims)
         .await?
         .runners(&[bot_id])
         .await?;
@@ -1612,32 +1607,9 @@ struct BotId {
     bot_id: Uuid,
 }
 
-/// Fence the workspace, lock all participating runners, then take the final project deletion lock.
-pub async fn lock_project_teardown(
-    locks: crate::locks::Locks<impl crate::locks::Before<crate::locks::S>>,
-    project: Uuid,
-) -> Result<crate::locks::Locks<crate::locks::P>, ApiError> {
-    locks.fence()?;
-    let bots = BotId::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT bot_id FROM project_bot_connections WHERE project_id=$1",
-        [project.into()],
-    ))
-    .all(locks.tx())
-    .await?;
-    let ids: Vec<_> = bots.into_iter().map(|row| row.bot_id).collect();
-    locks
-        .runners(&ids)
-        .await?
-        .projects(&[project], crate::locks::ProjMode::Update)
-        .await
-}
-
 /// Release connected bots, returning the last advanced epoch for post-commit settlement.
-pub async fn release_for_project(
-    locks: &crate::locks::Locks<crate::locks::P>,
-    project_id: Uuid,
-) -> Result<Option<(Uuid, i64)>, ApiError> {
+pub async fn release_for_project(locks: &crate::locks::ProjectTeardown) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let project_id = locks.project();
     let tx = locks.tx();
     let bots = BotId::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,

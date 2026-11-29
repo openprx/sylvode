@@ -273,14 +273,14 @@ enum KeyState {
 
 /// What the workspace holds for the entry's key, and what the caller may do about it.
 async fn check_key(
-    state: &AppState,
-    caller: &Caller,
+    conn: &impl sea_orm::ConnectionTrait,
+    owner: bool,
     workspace_id: Uuid,
     body: &ImportRequest,
     entry: &VersionEntry,
     publisher_name: Option<&sv_index::I18nText>,
 ) -> Result<KeyState, ApiError> {
-    match store::workspace_key(&state.db, workspace_id, &entry.key_id).await? {
+    match store::workspace_key(conn, workspace_id, &entry.key_id).await? {
         Some(row) if row.publisher != entry.publisher => Err(coded(
             409,
             "index_key_conflict",
@@ -289,7 +289,7 @@ async fn check_key(
         Some(row) if row.status != "active" => Err(key_revoked()),
         Some(_) => Ok(KeyState::Pinned),
         None => {
-            let pinned = store::active_key_ids(&state.db, workspace_id, &entry.publisher).await?;
+            let pinned = store::active_key_ids(conn, workspace_id, &entry.publisher).await?;
             let details = json!({
                 "publisher": entry.publisher,
                 "publisher_name": publisher_name,
@@ -309,7 +309,7 @@ async fn check_key(
                 Some(named) if named != entry.key_id => {
                     Err(request_invalid("trust_key_id is not the signing key of this version"))
                 }
-                Some(_) if !caller.is_owner() => Err(ApiError::Coded {
+                Some(_) if !owner => Err(ApiError::Coded {
                     status: 403,
                     code: "publisher_trust_owner_only",
                     message: "only the workspace owner can trust a new publisher key".to_string(),
@@ -369,9 +369,9 @@ async fn perform(
         return Ok(PackageSummary::from(&row));
     }
 
-    let key_state = check_key(
-        state,
-        caller,
+    check_key(
+        &state.db,
+        caller.is_owner(),
         workspace_id,
         body,
         entry,
@@ -403,20 +403,11 @@ async fn perform(
     // Pin the key, verify with it and store, in one transaction: a package that does not verify
     // or does not match the index leaves no trusted key behind.
     let locks = crate::locks::begin_index_import(&state.db, &source.id, workspace_id).await?;
-    let (locks, role) = locks.writer(claims, None, crate::locks::WriterScope::Workspace).await?;
-    if !matches!(role.as_str(), "owner" | "admin") {
-        return Err(ApiError::forbidden(
-            "only workspace owners and admins can manage packages",
-        ));
-    }
-    if matches!(key_state, KeyState::PinNow) && role != "owner" {
-        return Err(coded(
-            403,
-            "publisher_trust_owner_only",
-            "only the workspace owner can trust a new publisher key",
-        ));
-    }
+    let locks = locks.manager(caller.user_id, claims).await?;
     let tx = locks.tx();
+    if store::hidden_sources(tx, workspace_id).await?.contains(&source.id) {
+        return Err(super::handlers::source_not_found());
+    }
     let current = cache::load(tx, source).await?.ok_or_else(plugin_not_found)?;
     let listed = current
         .plugins
@@ -437,6 +428,15 @@ async fn perform(
     if version != entry || listed.kind != plugin.kind || current_key != public_key {
         return Err(not_importable("index_changed"));
     }
+    let key_state = check_key(
+        tx,
+        store::is_owner(tx, workspace_id, caller.user_id).await?,
+        workspace_id,
+        body,
+        version,
+        current.publishers.get(&version.publisher).map(|p| &p.name),
+    )
+    .await?;
     let mut pinned_now = false;
     if matches!(key_state, KeyState::PinNow) {
         pinned_now = store::pin_key(

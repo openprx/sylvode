@@ -279,8 +279,11 @@ async fn create_page(state: &AppState, workspace_id: Uuid, actor_id: Uuid, title
         CreateObjectInput {
             origin: CommandOrigin::first_request_from(EventSurface::Rest),
             workspace_id,
-            actor_id,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: actor_id,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".to_string(),
             project_id: None,
             parent_object_id: None,

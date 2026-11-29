@@ -353,7 +353,7 @@ pub async fn attach(
     let workspace = crate::locks::project_workspace(&state.db, project).await?;
     let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
         .await?
-        .actor(actor, claims.sv)
+        .actor(actor, &claims)
         .await?
         .projects(&[project], crate::locks::ProjMode::Update)
         .await?;
@@ -429,7 +429,7 @@ pub async fn decide(
     let (workspace, actor) = admin(&state, &claims, project).await?;
     let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
         .await?
-        .actor(actor, claims.sv)
+        .actor(actor, &claims)
         .await?
         .projects(&[project], crate::locks::ProjMode::Update)
         .await?;
@@ -480,7 +480,7 @@ pub async fn revoke(
     let workspace = crate::locks::project_workspace(&state.db, project).await?;
     let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
         .await?
-        .actor(actor, claims.sv)
+        .actor(actor, &claims)
         .await?
         .projects(&[project], crate::locks::ProjMode::Update)
         .await?;

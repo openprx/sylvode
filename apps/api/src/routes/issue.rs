@@ -1856,7 +1856,7 @@ mod bot_task_dispatch_tests {
             email: format!("{user}@tenant.test"),
             token_type: TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         }
     }

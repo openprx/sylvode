@@ -1,7 +1,14 @@
 //! Ordered database locks for transactions that share workspace authority.
+//!
+//! The Flow epoch is the first row at S, after W and the optional account pin at A.
+//! A Flow transaction that later inserts workspace/project FKs pins W before its epoch.
+//! Runner management and teardown reserve the epoch for update before child or project locks.
 mod batch;
+mod redemption;
+pub(crate) use redemption::Redemption;
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};
+pub use writer::WriteCredential;
 pub(crate) use writer::{WriterScope, WriterTarget};
 
 use std::marker::PhantomData;
@@ -76,6 +83,17 @@ fn sql(query: impl Into<String>, values: Vec<Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Postgres, query, values)
 }
 
+/// Flow transactions that own their transaction and need the workspace FK through commit.
+pub(crate) async fn flow_workspace_guard(conn: &impl ConnectionTrait, workspace: Uuid) -> Result<(), ApiError> {
+    conn.query_one(sql(
+        "SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+        vec![workspace.into()],
+    ))
+    .await?
+    .ok_or_else(|| ApiError::not_found("workspace not found"))?;
+    Ok(())
+}
+
 pub async fn begin(db: &DatabaseConnection, workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
     lock_workspace(db.begin().await?, workspace, mode).await
 }
@@ -144,9 +162,43 @@ impl<L> Locks<L> {
 }
 
 impl Locks<W> {
-    pub async fn actor(self, actor: Uuid, session_version: i64) -> Result<Locks<A>, ApiError> {
+    pub async fn actor(self, actor: Uuid, claims: &platform::auth::JwtClaims) -> Result<Locks<A>, ApiError> {
+        self.claimed_actor(actor, claims, false).await
+    }
+
+    pub(crate) async fn human(self, actor: Uuid, claims: &platform::auth::JwtClaims) -> Result<Locks<A>, ApiError> {
+        self.claimed_actor(actor, claims, true).await
+    }
+
+    async fn claimed_actor(
+        self,
+        actor: Uuid,
+        claims: &platform::auth::JwtClaims,
+        human: bool,
+    ) -> Result<Locks<A>, ApiError> {
+        let WriteCredential::Session {
+            user,
+            version,
+            expires_at,
+        } = WriteCredential::from_auth(claims, None)?
+        else {
+            return Err(ApiError::Internal);
+        };
+        if user != actor {
+            return Err(ApiError::Unauthorized("invalid access token".into()));
+        }
+        self.session_actor(actor, version, expires_at, human).await
+    }
+
+    async fn session_actor(
+        self,
+        actor: Uuid,
+        session_version: i64,
+        expires_at: i64,
+        human_only: bool,
+    ) -> Result<Locks<A>, ApiError> {
         let plugin = crate::extensions::current().is_some();
-        let human_required = plugin || crate::oauth::delegated::current().is_some();
+        let human_required = human_only || plugin || crate::oauth::delegated::current().is_some();
         let refused = || {
             if plugin {
                 ApiError::Forbidden("forbidden".into())
@@ -161,13 +213,24 @@ impl Locks<W> {
             ))
             .await?
             .ok_or_else(refused)?;
+        // A wait on the global account row can itself outlast a presented JWT.
+        // Internal plugin calls have a pinned session version and no JWT lifetime.
+        if !plugin || expires_at != 0 {
+            self.tx
+                .query_one(sql(
+                    "SELECT 1 WHERE $1::bigint > extract(epoch FROM clock_timestamp())",
+                    vec![expires_at.into()],
+                ))
+                .await?
+                .ok_or_else(refused)?;
+        }
         Ok(self.next())
     }
 }
 
 impl Locks<W> {
-    pub(crate) async fn manager(self, actor: Uuid, version: i64) -> Result<Locks<A>, ApiError> {
-        let locks = self.actor(actor, version).await?;
+    pub(crate) async fn manager(self, actor: Uuid, claims: &platform::auth::JwtClaims) -> Result<Locks<A>, ApiError> {
+        let locks = self.human(actor, claims).await?;
         locks
             .tx
             .query_one(sql(
@@ -197,7 +260,19 @@ impl<L: Before<S>> Locks<L> {
         Ok((self.next(), row))
     }
 
+    async fn reserve_epoch(&self) -> Result<(), ApiError> {
+        self.fence()?;
+        self.tx
+            .query_one(sql(
+                "SELECT workspace_id FROM flow_workspace_settings WHERE workspace_id=$1 FOR UPDATE",
+                vec![self.workspace.into()],
+            ))
+            .await?;
+        Ok(())
+    }
+
     pub async fn runners(self, ids: &[Uuid]) -> Result<Locks<S>, ApiError> {
+        self.reserve_epoch().await?;
         if !ids.is_empty() {
             self.tx
                 .query_all(sql(
@@ -258,10 +333,11 @@ impl<L: Before<P>> Locks<L> {
 impl<L: Before<S>> Locks<L> {
     /// Delete holds the workspace exclusively. Prelock the child objects in S order,
     /// before projects or any cascades that touch these same rows.
-    pub async fn workspace_projects(self) -> Result<Locks<P>, ApiError> {
+    pub async fn workspace_projects(self) -> Result<Locks<WorkspaceTeardown>, ApiError> {
         if self.mode != WsMode::Delete {
             return Err(order_error());
         }
+        self.reserve_epoch().await?;
         for query in [
             "SELECT id FROM installations WHERE workspace_id=$1 ORDER BY id FOR UPDATE",
             "SELECT bot_id FROM bot_runners WHERE workspace_id=$1 ORDER BY bot_id FOR UPDATE",
@@ -279,12 +355,46 @@ impl<L: Before<S>> Locks<L> {
     }
 }
 
-impl Locks<P> {
-    pub(crate) fn deleting_workspace(&self) -> Result<Uuid, ApiError> {
-        if self.mode != WsMode::Delete {
-            return Err(order_error());
-        }
-        Ok(self.workspace)
+/// Only `workspace_projects` constructs this level, after Delete and all ordered S/P rows.
+pub struct WorkspaceTeardown;
+
+/// The project id and the transaction that holds its runners and project UPDATE lock.
+pub struct ProjectTeardown {
+    locks: Locks<P>,
+    project: Uuid,
+}
+
+impl ProjectTeardown {
+    pub const fn project(&self) -> Uuid {
+        self.project
+    }
+    pub const fn tx(&self) -> &DatabaseTransaction {
+        self.locks.tx()
+    }
+    pub fn fence(&self) -> Result<AuthorityFence<'_>, ApiError> {
+        self.locks.fence()
+    }
+    pub async fn commit(self) -> Result<(), ApiError> {
+        self.locks.commit().await
+    }
+}
+
+impl<L: Before<S>> Locks<L> {
+    pub async fn project_teardown(self, project: Uuid) -> Result<ProjectTeardown, ApiError> {
+        self.fence()?;
+        let rows = self
+            .tx
+            .query_all(sql(
+                "SELECT bot_id FROM project_bot_connections WHERE project_id=$1",
+                vec![project.into()],
+            ))
+            .await?;
+        let ids = rows
+            .iter()
+            .map(|row| row.try_get("", "bot_id"))
+            .collect::<Result<Vec<Uuid>, _>>()?;
+        let locks = self.runners(&ids).await?.projects(&[project], ProjMode::Update).await?;
+        Ok(ProjectTeardown { locks, project })
     }
 }
 

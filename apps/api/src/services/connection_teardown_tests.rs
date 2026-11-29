@@ -59,15 +59,13 @@ async fn deleting_projects_one_by_one_releases_the_bot_with_the_last() {
     let db = &scratch.db;
     let (w, bot, p1, p2) = connected(db, "p1").await;
     for (project, last) in [(p1, false), (p2, true)] {
-        let locks = crate::services::bot_connections::lock_project_teardown(
-            crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
-                .await
-                .expect("workspace fence"),
-            project,
-        )
-        .await
-        .expect("begin");
-        crate::services::teardown::delete_project_content(&locks, project)
+        let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("workspace fence")
+            .project_teardown(project)
+            .await
+            .expect("begin");
+        crate::services::teardown::delete_project_content(&locks)
             .await
             .expect("project content goes");
         locks
@@ -148,15 +146,13 @@ async fn releasing_a_project_locks_the_project_row_before_the_connection_rows() 
     let scratch = scratch_or_skip!("teardown_lock");
     let db = &scratch.db;
     let (w, _bot, p1, _p2) = connected(db, "l1").await;
-    let locks = crate::services::bot_connections::lock_project_teardown(
-        crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
-            .await
-            .expect("workspace fence"),
-        p1,
-    )
-    .await
-    .expect("begin");
-    crate::services::bot_connections::release_for_project(&locks, p1)
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence")
+        .project_teardown(p1)
+        .await
+        .expect("begin");
+    crate::services::bot_connections::release_for_project(&locks)
         .await
         .expect("release");
     // Another writer cannot take the project row while the release is open.
@@ -186,15 +182,13 @@ async fn connecting_while_the_project_is_deleted_does_not_deadlock() {
         let bot = first.connection.bot.id;
         let connect_task = connect(&w, p2, existing_bot(bot));
         let delete_task = async {
-            let locks = crate::services::bot_connections::lock_project_teardown(
-                crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
-                    .await
-                    .expect("workspace fence"),
-                p2,
-            )
-            .await
-            .expect("begin");
-            let released = crate::services::teardown::delete_project_content(&locks, p2).await;
+            let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+                .await
+                .expect("workspace fence")
+                .project_teardown(p2)
+                .await
+                .expect("begin");
+            let released = crate::services::teardown::delete_project_content(&locks).await;
             let deleted = match released {
                 Ok(_) => locks
                     .tx()
@@ -240,7 +234,12 @@ async fn workspace_fence_and_guard_writer_serialize_in_both_orders() {
             let holder = begin(db, tenant.workspace_id, first).await?;
             let finish = |locks: crate::locks::Locks<crate::locks::W>, mode| async move {
                 if mode == WsMode::Guard {
-                    let actor = locks.actor(tenant.member_id, 0).await?;
+                    let actor = locks
+                        .actor(
+                            tenant.member_id,
+                            &crate::routes::context::tenant_fixture::claims_for(tenant.member_id),
+                        )
+                        .await?;
                     let data = actor.item(tenant.project_id, item).await?;
                     data.tx()
                         .execute(Statement::from_sql_and_values(

@@ -95,15 +95,13 @@ async fn removing_the_last_connection_and_deleting_the_last_project_advance_the_
     let p2 = second_project(db, &w, "EE2").await;
     expect_connect(&w, p2, new_bot("Second epoch bot")).await;
     let before = epoch(db, &w).await;
-    let locks = crate::services::bot_connections::lock_project_teardown(
-        crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
-            .await
-            .expect("workspace fence"),
-        p2,
-    )
-    .await
-    .expect("begin");
-    let released = crate::services::teardown::delete_project_content(&locks, p2)
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence")
+        .project_teardown(p2)
+        .await
+        .expect("begin");
+    let released = crate::services::teardown::delete_project_content(&locks)
         .await
         .expect("teardown");
     locks.commit().await.expect("commit");

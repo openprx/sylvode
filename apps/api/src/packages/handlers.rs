@@ -616,7 +616,7 @@ pub async fn revoke_publisher_key(
     caller.require_owner()?;
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .actor(caller.user_id, claims.sv)
+        .actor(caller.user_id, &claims)
         .await?;
     let tx = locks.tx();
     if tx

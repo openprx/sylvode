@@ -316,7 +316,7 @@ async fn finish<T>(
             Ok(value)
         }
         Err(failure) if failure.revoke.is_some() => {
-            // The grant row is already held (it is locked first), so ending the grant here is in
+            // The grant row is already held under the workspace fence, so ending the grant here is in
             // the lock order; the revocation and the audit row commit together.
             if let Some((grant_id, reason)) = failure.revoke {
                 let ended = async {
@@ -492,16 +492,14 @@ impl GrantState {
     }
 }
 
-/// Locks the grant row (`FOR NO KEY UPDATE`) and reads its live state. This is the first lock a
-/// redemption takes (lock order: grant, then the code or refresh token row): a revocation that
-/// committed before the lock was granted is seen as `revoked`, and one that starts later waits
-/// for this transaction and then revokes whatever it issued.
+/// Redemption holds W:Fence, the user and client, the grant, then the code or refresh row.
+/// Live decisions use the database wall clock after all of those waits.
 async fn load_grant_state(tx: &DatabaseTransaction, grant_id: Uuid) -> Result<Option<GrantState>, DbErr> {
     GrantState::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT g.id AS grant_id, g.user_id, g.workspace_id, g.scopes AS grant_scopes, \
                 g.resources AS grant_resources, g.status AS grant_status, \
-                (g.expires_at > now()) AS grant_live, g.expires_at AS grant_expires_at, \
+                (g.expires_at > clock_timestamp()) AS grant_live, g.expires_at AS grant_expires_at, \
                 g.user_session_version AS grant_session_version, \
                 (cl.status = 'active') AS client_active, \
                 (u.is_active AND u.entity_type = 'human') AS user_active, \
@@ -513,12 +511,28 @@ async fn load_grant_state(tx: &DatabaseTransaction, grant_id: Uuid) -> Result<Op
          JOIN users u ON u.id = g.user_id \
          LEFT JOIN workspace_members m ON m.workspace_id = g.workspace_id AND m.user_id = g.user_id \
          LEFT JOIN workspace_delegation_settings s ON s.workspace_id = g.workspace_id \
-         WHERE g.id = $1 \
-         FOR NO KEY UPDATE OF g",
+         WHERE g.id = $1",
         vec![grant_id.into()],
     ))
     .one(tx)
     .await
+}
+
+/// A failed bearer or stream lookup is only a hint. Recheck the grant after
+/// acquiring the workspace, global account/client and grant locks before revoking it.
+pub(super) async fn revoke_if_invalid(
+    db: &DatabaseConnection,
+    workspace: Uuid,
+    grant_id: Uuid,
+) -> Result<(), crate::error::ApiError> {
+    let locks = crate::locks::begin(db, workspace, crate::locks::WsMode::Fence).await?;
+    locks.lock_grant_state(grant_id).await?;
+    if let Some(grant) = load_grant_state(locks.tx(), grant_id).await?
+        && let Some((Some(reason), _)) = grant.failure()
+    {
+        revoke_grant(locks.tx(), grant_id, reason, Actor::System).await?;
+    }
+    locks.commit().await
 }
 
 /// Applies a live-state failure: revokes the grant when it is still active (committing that) and
@@ -805,13 +819,21 @@ async fn redemption(ctx: &Ctx<'_>, hash: &str, kind: TokenKind) -> Result<GrantR
 }
 
 impl GrantRef {
-    async fn fenced(&self, db: &DatabaseConnection) -> Result<DatabaseTransaction, OAuthError> {
+    async fn fenced(
+        &self,
+        db: &DatabaseConnection,
+        artifact: crate::locks::Redemption<'_>,
+    ) -> Result<DatabaseTransaction, OAuthError> {
         let locks = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Fence)
             .await
             .map_err(|error| match error {
                 error if error.kind() == crate::error::ApiErrorKind::NotFound => invalid_grant(),
                 _ => OAuthError::server_error(),
             })?;
+        locks
+            .lock_redemption(self.grant_id, artifact)
+            .await
+            .map_err(|err| db_error(&err))?;
         Ok(locks.into_transaction())
     }
 }
@@ -828,9 +850,9 @@ async fn redeem_code(
     let row = CodeRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT client_id AS code_client_id, redirect_uri, code_challenge, resources AS code_resources, \
-                (expires_at > now()) AS code_live, (consumed_at IS NOT NULL) AS code_consumed \
-         FROM oauth_authorization_codes WHERE code_hash = $1 FOR UPDATE",
-        vec![params.code_hash.into()],
+                (expires_at > clock_timestamp()) AS code_live, (consumed_at IS NOT NULL) AS code_consumed \
+         FROM oauth_authorization_codes WHERE code_hash = $1 AND grant_id=$2",
+        vec![params.code_hash.into(), grant_id.into()],
     ))
     .one(tx)
     .await?
@@ -936,9 +958,9 @@ async fn redeem_refresh(
     let row = RefreshRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT id AS token_id, client_id AS token_client_id, (consumed_at IS NOT NULL) AS token_consumed, \
-                (revoked_at IS NOT NULL) AS token_revoked, (expires_at > now()) AS token_live \
-         FROM oauth_tokens WHERE token_hash = $1 AND kind = 'refresh' FOR UPDATE",
-        vec![params.token_hash.into()],
+                (revoked_at IS NOT NULL) AS token_revoked, (expires_at > clock_timestamp()) AS token_live \
+         FROM oauth_tokens WHERE token_hash = $1 AND grant_id=$2 AND kind = 'refresh'",
+        vec![params.token_hash.into(), grant_id.into()],
     ))
     .one(tx)
     .await?
@@ -1111,7 +1133,9 @@ async fn authorization_code_grant(
         resource,
     };
     let target = redemption(ctx, params.code_hash, TokenKind::AuthorizationCode).await?;
-    let tx = target.fenced(ctx.db).await?;
+    let tx = target
+        .fenced(ctx.db, crate::locks::Redemption::Code(params.code_hash))
+        .await?;
     let result = redeem_code(&tx, target.grant_id, ctx, &params).await;
     let issued = finish(tx, &state.db, result).await?;
     Ok(issued_response(&issued))
@@ -1151,7 +1175,9 @@ async fn refresh_token_grant(
     } else {
         Ok(())
     };
-    let tx = target.fenced(ctx.db).await?;
+    let tx = target
+        .fenced(ctx.db, crate::locks::Redemption::Refresh(params.token_hash))
+        .await?;
     let result = redeem_refresh(&tx, target.grant_id, ctx, &params, rate).await;
     let issued = finish(tx, &state.db, result).await?;
     Ok(issued_response(&issued))

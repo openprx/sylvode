@@ -141,7 +141,7 @@ async fn prepare(
         return Err(refuse(RefusalCode::InstallationPackageRevoked));
     }
     let opened = open::open(&state.db, workspace_id, &stored).await?;
-    let check = validate::check(state, workspace_id, project_id, &opened, bind_map).await?;
+    let check = validate::check(&state.db, workspace_id, project_id, &opened, bind_map).await?;
     Ok(Prepared { stored, opened, check })
 }
 
@@ -474,7 +474,7 @@ pub async fn review_installation(
         .await?
         .ok_or_else(|| ApiError::not_found("package not found"))?;
     let opened = open::open(&state.db, row.workspace_id, &stored).await?;
-    let check = validate::check(&state, row.workspace_id, row.project_id, &opened, &subject.bind_map).await?;
+    let check = validate::check(&state.db, row.workspace_id, row.project_id, &opened, &subject.bind_map).await?;
     let existing = existing_of(&state.db, row.workspace_id, row.project_id, &row.package_key).await?;
     let installation = installation_json(&state.db, &row).await?;
     let digest = preview_digest(
@@ -518,15 +518,7 @@ pub async fn approve_installation(
         grants: body.grants,
         confirm: body.confirm,
     };
-    approve(
-        &state,
-        admin,
-        claims.sv,
-        installation_id,
-        &request,
-        &body.preview_digest,
-    )
-    .await?;
+    approve(&state, admin, &claims, installation_id, &request, &body.preview_digest).await?;
     let row = store::load_installation(&state.db, installation_id)
         .await?
         .ok_or_else(not_found)?;
@@ -544,7 +536,7 @@ pub async fn reject_generation(
     let (probe, admin) = access::installation_for_admin(&state, &claims, installation_id).await?;
     let locks = crate::locks::begin(&state.db, probe.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(admin, claims.sv)
+        .manager(admin, &claims)
         .await?;
     let (locks, row) = locks.installation(installation_id).await?;
     let row = row.ok_or_else(not_found)?;
@@ -606,7 +598,7 @@ async fn change_status(
     let (probe, admin) = access::installation_for_admin(state, claims, installation_id).await?;
     let locks = crate::locks::begin(&state.db, probe.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(admin, claims.sv)
+        .manager(admin, claims)
         .await?;
     let tx = locks.tx();
     // Lock order (within the workspace fence): the publisher key before the installation.

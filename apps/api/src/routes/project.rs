@@ -180,12 +180,14 @@ pub async fn create_project(
         },
     )
     .await?;
-    let (locks, role) = locks
-        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
-        .await?;
-    if chosen.is_some() && !matches!(role.as_str(), "owner" | "admin") {
-        return Err(Refusal::new(RefusalCode::InstallationAdminOnly, None).into());
-    }
+    let locks = if chosen.is_some() {
+        locks.manager(user_id, &claims).await?
+    } else {
+        locks
+            .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+            .await?
+            .0
+    };
     let tx = locks.tx();
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -241,7 +243,7 @@ pub async fn create_project(
         let locale = preferred_locale(&headers);
         let outcome = async {
             template::apply_project_block(tx, prepared, workspace_id, project_id, &req.name, &req.key, &locale).await?;
-            template::install_prepared_in(&state, &locks.fence()?, user_id, project_id, prepared).await
+            template::install_prepared_in(&locks.fence()?, user_id, project_id, prepared).await
         }
         .await;
         if let Err(error) = outcome {
@@ -346,7 +348,7 @@ pub async fn install_project_template(
     let installed = template::install_builtin(
         &state,
         admin,
-        claims.sv,
+        &claims,
         project.workspace_id,
         project_id,
         req.package_key.trim(),
@@ -876,13 +878,11 @@ pub async fn update_project(
 }
 
 /// Removes the project's blocking content, then the project itself, inside the caller's transaction.
-async fn delete_project_row(
-    locks: &crate::locks::Locks<crate::locks::P>,
-    project_id: Uuid,
-) -> Result<Option<(Uuid, i64)>, ApiError> {
+async fn delete_project_row(locks: &crate::locks::ProjectTeardown) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let project_id = locks.project();
     let tx = locks.tx();
     let layout_scopes = crate::services::teardown::project_layout_scopes(tx, project_id).await?;
-    let released = crate::services::teardown::delete_project_content(locks, project_id).await?;
+    let released = crate::services::teardown::delete_project_content(locks).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "DELETE FROM projects WHERE id = $1",
@@ -931,7 +931,7 @@ pub async fn delete_project(
     if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("only owners and admins can delete projects"));
     }
-    let locks = crate::services::bot_connections::lock_project_teardown(locks, project_id).await?;
+    let locks = locks.project_teardown(project_id).await?;
     let tx = locks.tx();
     crate::flow::scope_mounts::fence_destination_delete(&locks.fence()?, Some(project_id)).await?;
     insert_business_event(
@@ -964,7 +964,7 @@ pub async fn delete_project(
         },
     )
     .await?;
-    let released = delete_project_row(&locks, project_id)
+    let released = delete_project_row(&locks)
         .await
         .map_err(|err| crate::services::teardown::refuse_blocked(err, "project"))?;
     locks.commit().await?;

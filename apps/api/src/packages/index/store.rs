@@ -222,6 +222,16 @@ pub(super) async fn list_events(
     Ok((rows, total))
 }
 
+pub(super) async fn is_owner(db: &impl ConnectionTrait, workspace: Uuid, actor: Uuid) -> Result<bool, ApiError> {
+    Ok(db
+        .query_one(stmt(
+            "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='owner'",
+            vec![workspace.into(), actor.into()],
+        ))
+        .await?
+        .is_some())
+}
+
 /// Hides or shows a configured source for the workspace.
 pub(super) async fn set_hidden(
     db: &impl ConnectionTrait,

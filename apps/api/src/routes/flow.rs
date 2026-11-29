@@ -1955,7 +1955,7 @@ mod flow_database_tests {
             email: format!("{user_id}@flow.test"),
             token_type: TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         })
     }

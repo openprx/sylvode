@@ -19,7 +19,7 @@ use crate::error::ApiError;
 use crate::extensions::host::{World, verify_component};
 use crate::forms::rules::{SchemaScope, check_schema};
 use crate::packages::open::Opened;
-use platform::app::AppState;
+use sea_orm::ConnectionTrait;
 
 /// One thing wrong with a package for this scope.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -115,7 +115,7 @@ fn world_of(name: &str) -> Option<World> {
 /// # Errors
 /// A database failure; every other finding is a [`Problem`] in the result.
 pub async fn check(
-    state: &AppState,
+    conn: &impl ConnectionTrait,
     workspace_id: Uuid,
     project_id: Option<Uuid>,
     opened: &Opened,
@@ -123,7 +123,7 @@ pub async fn check(
 ) -> Result<Check, ApiError> {
     let manifest = &opened.package.manifest;
     let mut out = Check::default();
-    check_binds(state, workspace_id, project_id, opened, bind_map, &mut out).await?;
+    check_binds(conn, workspace_id, project_id, opened, bind_map, &mut out).await?;
     check_components(opened, &mut out).await;
     check_requests(manifest, &mut out);
     check_layout_slots(opened, &mut out);
@@ -144,7 +144,7 @@ struct FormRow {
 }
 
 async fn check_binds(
-    state: &AppState,
+    conn: &impl ConnectionTrait,
     workspace_id: Uuid,
     project_id: Option<Uuid>,
     opened: &Opened,
@@ -220,7 +220,7 @@ async fn check_binds(
                 "SELECT project_id, schema FROM project_forms WHERE id = $1 AND workspace_id = $2",
                 vec![id.into(), workspace_id.into()],
             ))
-            .one(&state.db)
+            .one(conn)
             .await?;
             match row {
                 Some(row) if project_id.is_none_or(|project| project == row.project_id) => {

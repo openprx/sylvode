@@ -284,15 +284,13 @@ async fn deleting_a_project_releases_every_connection_of_it() {
     let beta = expect_connect(&w, project, headless("Beta", "claude", "/srv/dev/work/beta"))
         .await
         .connection;
-    let locks = crate::services::bot_connections::lock_project_teardown(
-        crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
-            .await
-            .expect("workspace fence"),
-        project,
-    )
-    .await
-    .expect("begin");
-    crate::services::teardown::delete_project_content(&locks, project)
+    let locks = crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence")
+        .project_teardown(project)
+        .await
+        .expect("begin");
+    crate::services::teardown::delete_project_content(&locks)
         .await
         .expect("the project content goes");
     locks.commit().await.expect("commit");

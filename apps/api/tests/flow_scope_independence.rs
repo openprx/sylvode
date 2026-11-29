@@ -241,7 +241,7 @@ fn test_claims(user: Uuid) -> axum::Extension<platform::auth::JwtClaims> {
         email: format!("{user}@example.test"),
         token_type: platform::auth::TokenType::Access,
         iat: 0,
-        exp: 0,
+        exp: 4_102_444_800,
         sv: 0,
     })
 }
@@ -426,8 +426,11 @@ async fn legacy_restricted_parent_creation_is_fenced_and_leaves_no_residue() {
         &state,
         api::flow::command::CreateObjectInput {
             workspace_id: workspace,
-            actor_id: member,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: member,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".into(),
             project_id: None,
             parent_object_id: Some(parent),
@@ -2465,8 +2468,11 @@ async fn new_legacy_page_is_editor_ready_while_existing_conversion_cutover_is_of
         &state,
         api::flow::command::CreateObjectInput {
             workspace_id: workspace,
-            actor_id: owner,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: owner,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".into(),
             project_id: None,
             parent_object_id: None,
@@ -2534,8 +2540,11 @@ async fn workspace_page_upgrades_to_the_rich_editor_with_workspace_editor_initia
         &state,
         api::flow::command::CreateObjectInput {
             workspace_id: workspace,
-            actor_id: owner,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: owner,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".into(),
             project_id: None,
             parent_object_id: None,
@@ -2757,8 +2766,11 @@ async fn legacy_raw_typed_packages_refuse_and_explicit_scope_kind_selection_reco
     let state = test_state(db.clone());
     let create_input = |kind: &str| command::CreateObjectInput {
         workspace_id: workspace,
-        actor_id: owner,
-        actor_is_bot: false,
+        credential: api::locks::WriteCredential::Session {
+            user: owner,
+            version: 0,
+            expires_at: i64::MAX,
+        },
         object_type: kind.into(),
         project_id: None,
         parent_object_id: None,
@@ -3506,8 +3518,11 @@ async fn workspace_page_converts_into_another_workspace_forms_when_the_switch_is
         &state,
         api::flow::command::CreateObjectInput {
             workspace_id: source_workspace,
-            actor_id: owner,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: owner,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".into(),
             project_id: None,
             parent_object_id: None,

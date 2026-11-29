@@ -184,10 +184,10 @@ async fn form_in_scope(
 }
 
 /// What an approval needs before it writes: the stored package, its verified bytes and the checks.
-struct Prepared {
+struct Prepared<'a> {
     workspace_id: Uuid,
-    stored: open::StoredPackage,
-    opened: open::Opened,
+    stored: &'a open::StoredPackage,
+    opened: &'a open::Opened,
     checked: Check,
     /// The review digest of the generation as it is now.
     digest: String,
@@ -195,32 +195,24 @@ struct Prepared {
     active_generation: Option<i32>,
 }
 
-/// Loads and checks what `request.generation` of the installation brings; `conn` is the database or
-/// the transaction that holds the installation.
-async fn prepare(
-    state: &AppState,
+/// Validate mutable review inputs on the held connection. Package bytes are immutable
+/// by digest and were verified before opening the transaction.
+async fn prepare<'a>(
     conn: &impl ConnectionTrait,
-    installation_id: Uuid,
+    installation: &InstallationRow,
     request: &ApproveRequest,
-) -> Result<Prepared, ApiError> {
-    let tx_probe = store::load_installation(conn, installation_id)
+    stored: &'a open::StoredPackage,
+    opened: &'a open::Opened,
+) -> Result<Prepared<'a>, ApiError> {
+    let generation = store::generation(conn, installation.id, request.generation)
         .await?
-        .ok_or_else(|| ApiError::not_found("installation not found"))?;
-    let generation = store::generation(conn, installation_id, request.generation)
-        .await?
+        .filter(|generation| generation.package_row_id == stored.id)
         .ok_or_else(|| refuse(RefusalCode::InstallationGenerationStale))?;
-    let stored = open::find_by_row(conn, tx_probe.workspace_id, generation.package_row_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("package not found"))?;
-    if !stored.installable || stored.key_status != "active" {
-        return Err(refuse(RefusalCode::InstallationPackageRevoked));
-    }
-    let opened = open::open(&state.db, tx_probe.workspace_id, &stored).await?;
     let checked: Check = validate::check(
-        state,
-        tx_probe.workspace_id,
-        tx_probe.project_id,
-        &opened,
+        conn,
+        installation.workspace_id,
+        installation.project_id,
+        opened,
         &generation.bind_map,
     )
     .await?;
@@ -230,26 +222,32 @@ async fn prepare(
     let manifest = &opened.package.manifest;
     // A schema that names a rule of this package passes its save check while the forms are created.
     rules::stage(
-        tx_probe.workspace_id,
-        tx_probe.project_id,
+        installation.workspace_id,
+        installation.project_id,
         &manifest.id,
         &manifest.rules,
     );
-    let existing = review::existing_of(conn, tx_probe.workspace_id, tx_probe.project_id, &tx_probe.package_key).await?;
+    let existing = review::existing_of(
+        conn,
+        installation.workspace_id,
+        installation.project_id,
+        &installation.package_key,
+    )
+    .await?;
     let digest = review::preview_digest(
-        &opened,
+        opened,
         &checked,
-        &stored,
+        stored,
         &review::DigestScope {
-            workspace_id: tx_probe.workspace_id,
-            kind: &tx_probe.scope_kind,
-            project_id: tx_probe.project_id,
+            workspace_id: installation.workspace_id,
+            kind: &installation.scope_kind,
+            project_id: installation.project_id,
         },
         generation.generation,
         &existing.view,
     )?;
     Ok(Prepared {
-        workspace_id: tx_probe.workspace_id,
+        workspace_id: installation.workspace_id,
         stored,
         opened,
         checked,
@@ -275,21 +273,35 @@ pub async fn refresh_rules(state: &AppState) {
 pub async fn approve(
     state: &AppState,
     admin: Uuid,
-    session_version: i64,
+    claims: &platform::auth::JwtClaims,
     installation_id: Uuid,
     request: &ApproveRequest,
     preview_digest: &str,
 ) -> Result<(), ApiError> {
     let outcome = async {
-        let prepared = prepare(state, &state.db, installation_id, request).await?;
-        let locks = crate::locks::begin(&state.db, prepared.workspace_id, crate::locks::WsMode::Fence)
+        let workspace = store::load_installation(&state.db, installation_id)
             .await?
-            .manager(admin, session_version)
+            .ok_or_else(|| ApiError::not_found("installation not found"))?
+            .workspace_id;
+        let generation = store::generation(&state.db, installation_id, request.generation)
+            .await?
+            .ok_or_else(|| refuse(RefusalCode::InstallationGenerationStale))?;
+        let stored = open::find_by_row(&state.db, workspace, generation.package_row_id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("package not found"))?;
+        if !stored.installable || stored.key_status != "active" {
+            return Err(refuse(RefusalCode::InstallationPackageRevoked));
+        }
+        let opened = open::open(&state.db, workspace, &stored).await?;
+        let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
+            .await?
+            .manager(admin, claims)
             .await?;
 
-        lock_key(locks.tx(), &prepared.stored).await?;
+        lock_key(locks.tx(), &stored).await?;
         let (locks, installation) = locks.installation(installation_id).await?;
         let installation = installation.ok_or_else(|| ApiError::not_found("installation not found"))?;
+        let prepared = prepare(locks.tx(), &installation, request, &stored, &opened).await?;
         write(
             &locks.fence()?,
             admin,
@@ -316,13 +328,14 @@ pub async fn approve(
 /// # Errors
 /// As [`approve`].
 pub(super) async fn approve_in(
-    state: &AppState,
     fence: &crate::locks::AuthorityFence<'_>,
     admin: Uuid,
     installation: &InstallationRow,
     request: &ApproveRequest,
+    stored: &open::StoredPackage,
+    opened: &open::Opened,
 ) -> Result<(), ApiError> {
-    let prepared = prepare(state, fence.tx(), installation.id, request).await?;
+    let prepared = prepare(fence.tx(), installation, request, stored, opened).await?;
     write(fence, admin, installation, request, &prepared, None).await
 }
 
@@ -372,7 +385,7 @@ async fn write(
     admin: Uuid,
     installation: &InstallationRow,
     request: &ApproveRequest,
-    prepared: &Prepared,
+    prepared: &Prepared<'_>,
     approved_digest: Option<&str>,
 ) -> Result<(), ApiError> {
     let tx = fence.tx();

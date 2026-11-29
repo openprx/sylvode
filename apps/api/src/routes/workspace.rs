@@ -358,7 +358,7 @@ pub async fn delete_workspace(
 
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Delete)
         .await?
-        .actor(user_id, claims.sv)
+        .actor(user_id, &claims)
         .await?;
     let owner = locks
         .tx()

@@ -3,13 +3,14 @@
 //! adding an exception alongside new SQL cannot enlarge that budget.
 use std::{fs, io, path::Path, sync::LazyLock};
 
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
+mod composed;
+use composed::scan_tokens;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
 const ALLOWLIST: &str = include_str!("allowlist.txt");
 const RETIRED: &str = include_str!("retired.txt");
-const FROZEN_DIGEST: &str = "7669f019c6f00c83e9de34d04f2fc21af02e2f04f40c567f24e21c4683a78bdc";
+const FROZEN_DIGEST: &str = "75aea0c7103d910186f7844698df924f6335cd5ae70b6fba3bcdc59b1a03ecf0";
 
 #[allow(clippy::expect_used)]
 static LOCK: LazyLock<Regex> = LazyLock::new(|| {
@@ -66,46 +67,8 @@ fn literal_sites(sql: &str, file: &str, function: &str, sites: &mut Vec<String>)
             .collect::<Vec<_>>()
             .join(" ")
             .to_ascii_uppercase();
-        let statement = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-        let digest = hex::encode(Sha256::digest(statement.as_bytes()));
+        let digest = hex::encode(Sha256::digest(sql.as_bytes()));
         sites.push(format!("{file}\t{function}\t{kind}\t{digest}"));
-    }
-}
-
-// Rust's lexer discards ordinary comments and preserves raw strings and macro arguments.
-// Walk groups so literals inside format!/statement macros retain their enclosing function.
-fn scan_tokens(stream: TokenStream, file: &str, function: &str, sites: &mut Vec<String>) {
-    let mut tokens = stream.into_iter().peekable();
-    let mut declaration = None;
-    while let Some(token) = tokens.next() {
-        match token {
-            TokenTree::Punct(p) if p.as_char() == '#' => {
-                if matches!(tokens.peek(), Some(TokenTree::Punct(bang)) if bang.as_char() == '!') {
-                    tokens.next();
-                }
-                if matches!(tokens.peek(), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Bracket) {
-                    tokens.next();
-                }
-            }
-            TokenTree::Ident(id) if id == "fn" => {
-                if let Some(TokenTree::Ident(name)) = tokens.peek() {
-                    declaration = Some(name.to_string());
-                }
-            }
-            TokenTree::Punct(p) if p.as_char() == ';' => declaration = None,
-            TokenTree::Group(group) => {
-                let body = (group.delimiter() == Delimiter::Brace)
-                    .then(|| declaration.take())
-                    .flatten();
-                scan_tokens(group.stream(), file, body.as_deref().unwrap_or(function), sites);
-            }
-            TokenTree::Literal(literal) => {
-                if let Ok(string) = syn::parse_str::<syn::LitStr>(&literal.to_string()) {
-                    literal_sites(&string.value(), file, function, sites);
-                }
-            }
-            _ => {}
-        }
     }
 }
 
@@ -157,12 +120,48 @@ fn scan_ignores_comments_and_matches_multiline_sql() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn composed_sql_pins_the_table_filter_and_split_lock_clause() -> io::Result<()> {
+    let source = r#"
+        macro_rules! statement { ($filter:literal) => {
+            concat!("SELECT id FROM ", "projects WHERE ", $filter, " F", "OR ", "UP", "DATE")
+        }; }
+        fn example() {
+            statement!("active");
+            ["SELECT id FROM projects", "WHERE active", "FOR", "UPDATE"].join(" ");
+            ["SELECT id FROM projects WHERE active F", "OR UP", "DATE"].concat();
+            let _ = format!("{} {} {mode}", concat!("SELECT ", "id FROM projects"), "WHERE active", mode=concat!("FOR ", "UPDATE"));
+        }
+    "#;
+    let scan = |source: &str| -> io::Result<Vec<String>> {
+        let mut sites = Vec::new();
+        scan_tokens(
+            source.parse().map_err(|e| io::Error::other(format!("{e}")))?,
+            "file",
+            "",
+            &mut sites,
+        );
+        Ok(sites)
+    };
+    let expected = scan(r#"fn example(){ "SELECT id FROM projects WHERE active FOR UPDATE"; }"#)?;
+    assert_eq!(expected.len(), 1);
+    assert_eq!(scan(source)?, vec![expected; 4].concat());
+    assert_ne!(scan(&source.replace("projects", "accounts"))?, scan(source)?);
+    assert_ne!(scan(&source.replace("active", "enabled"))?, scan(source)?);
+    Ok(())
+}
+
 /// CI supplies the immutable PR base or previous branch tip. Keep exceptions retired across
 /// subsequent changes, even when the old statement is restored at exactly the same location.
 fn check_previous_allowlist(base: &str) -> io::Result<()> {
     use std::process::Command;
     const PATH: &str = "apps/api/src/locks/allowlist.txt";
-    const LEGACY_ALLOWLIST: &str = "5aa261614223366d4f8483ba373179b00dc349d4db3f4258c686582a0c029e5f";
+    // Exact historical lists from the two earlier scanners. The frozen union is the
+    // composed-statement scan of ee9c908b, a multiset subset of each prior tree.
+    const HISTORICAL: [&str; 2] = [
+        "5aa261614223366d4f8483ba373179b00dc349d4db3f4258c686582a0c029e5f",
+        "f01da9272948e728906599753d887653d6281cb72bebcc9b5cfe6082f5951204",
+    ];
     // The all-zero before SHA is GitHub's marker for the first push of a branch.
     if base.is_empty() || base.bytes().all(|c| c == b'0') {
         return Ok(());
@@ -182,7 +181,7 @@ fn check_previous_allowlist(base: &str) -> io::Result<()> {
         return Ok(());
     }
     let old = git(&["show", &format!("{base}:{PATH}")])?;
-    if hex::encode(Sha256::digest(&old)) == LEGACY_ALLOWLIST {
+    if HISTORICAL.contains(&hex::encode(Sha256::digest(&old)).as_str()) {
         return Ok(());
     }
     let previous = std::str::from_utf8(&old).map_err(io::Error::other)?;

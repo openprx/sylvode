@@ -364,7 +364,7 @@ pub async fn install(
     let package = validate_install(request).await?;
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .actor(actor_id, claims.sv)
+        .actor(actor_id, &claims)
         .await?
         .projects(&[project_id], crate::locks::ProjMode::Update)
         .await?;
@@ -574,17 +574,17 @@ pub async fn bind(
 ) -> Result<impl IntoResponse, ApiError> {
     let (workspace_id, actor_id) = admin(&state, &claims, project_id).await?;
     let actor = BindActor {
+        claims,
         workspace_id,
         actor_id,
-        session_version: claims.sv,
     };
     let response = bind_key(&state.db, actor, project_id, &key, request, extensions_enabled()).await?;
     Ok(ApiResponse::success(response))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct BindActor {
-    session_version: i64,
+    claims: platform::auth::JwtClaims,
     workspace_id: Uuid,
     actor_id: Uuid,
 }
@@ -601,7 +601,7 @@ async fn bind_key(
     let BindActor {
         workspace_id,
         actor_id,
-        session_version,
+        claims,
     } = actor;
     validate_key(key)?;
     if request.request_id.is_nil() {
@@ -646,7 +646,7 @@ async fn bind_key(
     }
     let locks = crate::locks::begin(db, workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .actor(actor_id, session_version)
+        .actor(actor_id, &claims)
         .await?
         .projects(&[project_id], crate::locks::ProjMode::Update)
         .await
@@ -951,7 +951,7 @@ pub async fn list_invocations(
 }
 
 pub(crate) struct Execution {
-    session_version: i64,
+    claims: platform::auth::JwtClaims,
     workspace_id: Uuid,
     project_id: Uuid,
     key: String,
@@ -961,7 +961,6 @@ pub(crate) struct Execution {
     role: String,
     form_id: Uuid,
     record_id: Uuid,
-    created_by: Option<Uuid>,
     record_updated_at: Timestamp,
     schema_version: i32,
     capability: String,
@@ -1009,19 +1008,10 @@ impl Execution {
     }
 
     async fn transaction(&self, db: &DatabaseConnection) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
-        let locks = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Guard)
+        let (locks, role) = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Guard)
             .await?
-            .actor(self.actor_id, self.session_version)
+            .writer(&self.claims, None, crate::locks::WriterScope::Project)
             .await?;
-        let role = locks
-            .tx()
-            .query_one(statement(
-                "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
-                vec![self.workspace_id.into(), self.actor_id.into()],
-            ))
-            .await?
-            .ok_or_else(|| ApiError::forbidden("workspace permission changed"))?
-            .try_get::<String>("", "role")?;
         if role != self.role {
             return Err(ApiError::forbidden("workspace permission changed"));
         }
@@ -1064,8 +1054,29 @@ impl Execution {
         if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));
         }
-        ensure_record_scope_allows_created_by_with_conn(tx, self.form_id, &self.role, self.actor_id, self.created_by)
-            .await?;
+        let record = tx
+            .query_one(statement(
+                "SELECT r.created_by FROM form_records r JOIN project_forms f ON f.id=r.form_id
+             WHERE r.id=$1 AND f.id=$2 AND f.project_id=$3 AND f.workspace_id=$4 AND f.key=$5
+               AND f.archived_at IS NULL AND r.archived_at IS NULL",
+                vec![
+                    self.record_id.into(),
+                    self.form_id.into(),
+                    self.project_id.into(),
+                    self.workspace_id.into(),
+                    self.contribution.form_key.clone().into(),
+                ],
+            ))
+            .await?
+            .ok_or_else(|| ApiError::not_found("active Form record not found"))?;
+        ensure_record_scope_allows_created_by_with_conn(
+            tx,
+            self.form_id,
+            &role,
+            self.actor_id,
+            record.try_get("", "created_by")?,
+        )
+        .await?;
         for field in ["quantity", "unit_price"] {
             ensure_field_read_policy_allows_with_conn(tx, self.form_id, &self.role, field).await?;
         }

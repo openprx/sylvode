@@ -44,7 +44,7 @@
 //! | 5 | `workspace_members` row | consent (`FOR SHARE`); member removal (the delete) |
 //! | 6 | `workspace_delegation_settings` row | consent (`FOR SHARE`, the default row is inserted if absent); the workspace switch (the upsert) |
 //! | 7 | advisory lock per user and client | consent (one decision at a time per user and client) |
-//! | 8 | `oauth_grants` rows, by `id`, `FOR NO KEY UPDATE` | every revocation; the token endpoint (its one grant, first) |
+//! | 8 | `oauth_grants` rows, by `id`, `FOR NO KEY UPDATE` | every revocation; the token endpoint (after the workspace fence and global pins) |
 //! | 9 | unredeemed `oauth_authorization_codes`, by `code_hash`, `FOR UPDATE` | every revocation; the token endpoint (the code it redeems) |
 //! | 10 | `oauth_tokens` not revoked and not expired for over a day, by `id`, `FOR UPDATE` | every revocation; the token endpoint (the refresh token it rotates) |
 //!
