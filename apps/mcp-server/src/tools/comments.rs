@@ -1,4 +1,4 @@
-use crate::client::SylvodeClient;
+use crate::client::{CommentListQuery, SylvodeClient};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::json;
@@ -7,7 +7,7 @@ pub fn list_comments_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "comments.list".to_string(),
-        description: "List the comments of a work item, newest first, one page at a time (20 by default; `total_pages` in the answer tells how many pages there are). `author` and `mentions` of each comment are person objects \
+        description: "List comments of a work item, newest first by default (20 per page, at most 100). For a complete read, start with `order=asc` and pass each `next_cursor` as `cursor` on the next request. The last page has no `next_cursor`. `author` and `mentions` of each comment are person objects \
 {id, name|null, is_bot, state}; show the name, never the id (state removed with name null is a removed user)."
             .to_string(),
         input_schema: json!({
@@ -21,7 +21,22 @@ pub fn list_comments_tool() -> ToolDefinition {
                 "page": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Page number, from 1 (default 1)"
+                    "description": "Page number, from 1. Cannot be combined with cursor, after or created_after."
+                },
+                "order": {
+                    "type": "string", "enum": ["asc", "desc"],
+                    "description": "Read oldest first (asc) or newest first (desc). A cursor carries its order."
+                },
+                "created_after": {
+                    "type": "string", "format": "date-time",
+                    "description": "Exclusive RFC 3339 timestamp in the chosen order (older for desc)."
+                },
+                "after": {
+                    "type": "string", "format": "uuid",
+                    "description": "Start strictly after this comment of the same work item in the chosen order."
+                },
+                "cursor": {
+                    "type": "string", "description": "Continue from next_cursor returned by the previous request."
                 },
                 "per_page": {
                     "type": "integer",
@@ -38,8 +53,8 @@ pub fn list_comments_tool() -> ToolDefinition {
 #[derive(Debug, Deserialize)]
 struct ListCommentsInput {
     work_item_id: String,
-    page: Option<u32>,
-    per_page: Option<u32>,
+    #[serde(flatten)]
+    query: CommentListQuery,
 }
 
 pub async fn list_comments(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
@@ -48,10 +63,7 @@ pub async fn list_comments(client: &SylvodeClient, args: serde_json::Value) -> C
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
     };
 
-    match client
-        .list_comments(&input.work_item_id, input.page, input.per_page)
-        .await
-    {
+    match client.list_comments(&input.work_item_id, &input.query).await {
         Ok(comments) => {
             let json = serde_json::to_string_pretty(&comments).unwrap_or_default();
             CallToolResult::success(json)
@@ -268,5 +280,29 @@ mod tests {
         assert_eq!(paged["data"]["query"], "page=2&per_page=50");
         let plain = text(&list_comments(&client, json!({ "work_item_id": UUID })).await);
         assert_eq!(plain["data"]["query"], "");
+    }
+
+    #[tokio::test]
+    async fn list_forwards_incremental_query_parameters() {
+        use axum::extract::Query;
+        use std::collections::BTreeMap;
+
+        let router = Router::new().route(
+            "/api/v1/issues/{id}/comments",
+            get(|Query(params): Query<BTreeMap<String, String>>| async move {
+                Json(json!({"code": 0, "message": "ok", "data": params}))
+            }),
+        );
+        let client = test_api::client(test_api::spawn(router).await.expect("api")).expect("client");
+        let query = json!({
+            "order": "asc", "created_after": "2026-11-29T12:00:00+04:00", "after": UUID, "cursor": "opaque+/=&",
+        });
+        let mut args = query.clone();
+        args["work_item_id"] = json!(UUID);
+        args["per_page"] = json!(37);
+        let answer = text(&list_comments(&client, args).await);
+        let mut expected = query;
+        expected["per_page"] = json!("37");
+        assert_eq!(answer["data"], expected);
     }
 }
