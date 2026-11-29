@@ -3,10 +3,11 @@
 //!
 //! Several API processes may run. A refresh of one source runs inside a transaction that holds
 //! `pg_try_advisory_xact_lock` for the source, so only one process fetches it at a time; a process
-//! that does not get the lock skips the source. The host name is resolved before that transaction,
-//! so a slow lookup cannot hold the lock or a pooled connection. The transaction stays open during
-//! the HTTP fetch (at most 15 s) and ends with the cache write and the revocation sync, so a crash
-//! leaves the previous state.
+//! that does not get the lock skips the source. Every host name, including an allow-listed one and
+//! one accepted because private targets are on, is resolved before that transaction, so a slow
+//! lookup cannot hold the lock or a pooled connection. A literal address is not looked up. The
+//! transaction stays open during the HTTP fetch (at most 15 s) and ends with the cache write and
+//! the revocation sync, so a crash leaves the previous state.
 
 use std::time::Duration;
 
