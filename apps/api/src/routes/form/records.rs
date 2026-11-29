@@ -831,21 +831,25 @@ async fn update_record_for_form_internal(
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
     signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    let locked_operator = match binding {
+        UpdateBinding::Site(site) => site.lock(tx).await?,
+        _ => None,
+    };
+    let write = async {
+        let (event, visible) = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
+        let parents = if event.is_some() {
+            recalculate_parents(tx, record_id, actor_id, is_bot, input.parents).await?
+        } else {
+            Vec::new()
+        };
+        let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
+        if let (UpdateBinding::Site(site), Some(keys)) = (input.binding, visible) {
+            updated.values = site.project_updated_values(&updated, &keys);
+        }
+        Ok::<_, ApiError>((updated, event, parents))
+    };
     let result = owner
-        .scope(async {
-            let (event, visible) =
-                write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
-            let parents = if event.is_some() {
-                recalculate_parents(tx, record_id, actor_id, is_bot, input.parents).await?
-            } else {
-                Vec::new()
-            };
-            let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
-            if let (UpdateBinding::Site(site), Some(keys)) = (input.binding, visible) {
-                updated.values = site.project_updated_values(&updated, &keys);
-            }
-            Ok::<_, ApiError>((updated, event, parents))
-        })
+        .scope(crate::site::scope_writer(locked_operator.as_ref(), Box::pin(write)))
         .await;
     let (updated, event, parents) = owner.finish(result).await?;
     let Some(event_payload) = event else {
@@ -905,9 +909,6 @@ async fn write_record_update(
     } else {
         true
     };
-    if let UpdateBinding::Site(site) = input.binding {
-        site.lock(tx).await?;
-    }
     lock_family(tx, form, record_id, &input.parents).await?;
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
     let visible = match input.binding {

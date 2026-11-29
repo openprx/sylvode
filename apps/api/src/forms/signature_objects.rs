@@ -293,12 +293,18 @@ pub async fn writer_role(
         return Ok(bot_role_from_permissions(&permissions));
     }
     ensure_bot_level(db, None, Secondary::Form(form.id), Level::Write).await?;
-    let (version, expires) = match &credential {
+    let (version, expires, site_deadline) = match &credential {
         WriteCredential::Session {
             subject,
             version,
             expires,
-        } if subject == &actor.to_string() => (Some(*version), *expires),
+        } if subject == &actor.to_string() => (Some(*version), *expires, None),
+        WriteCredential::SiteSession {
+            user_id,
+            version,
+            expires_at,
+            idle_expires_at,
+        } if *user_id == actor => (Some(*version), None, Some((*expires_at).min(*idle_expires_at))),
         WriteCredential::Plugin {
             actor: invoker,
             version,
@@ -324,9 +330,9 @@ pub async fn writer_role(
             {
                 return Err(denied());
             }
-            (Some(*version), None)
+            (Some(*version), None, None)
         }
-        WriteCredential::Delegated { .. } => (None, None),
+        WriteCredential::Delegated { .. } => (None, None, None),
         _ => return Err(denied()),
     };
     let row = db
@@ -335,8 +341,15 @@ pub async fn writer_role(
             "SELECT m.role FROM workspace_members m JOIN users u ON u.id=m.user_id
          WHERE workspace_id=$1 AND user_id=$2 AND u.is_active
            AND ($3::bigint IS NULL OR u.session_version=$3)
-           AND ($4::bigint IS NULL OR to_timestamp($4::double precision)>statement_timestamp())",
-            [form.workspace_id.into(), actor.into(), version.into(), expires.into()],
+           AND ($4::bigint IS NULL OR to_timestamp($4::double precision)>statement_timestamp())
+           AND ($5::timestamptz IS NULL OR $5 > clock_timestamp())",
+            [
+                form.workspace_id.into(),
+                actor.into(),
+                version.into(),
+                expires.into(),
+                site_deadline.into(),
+            ],
         ))
         .await?
         .ok_or_else(denied)?;

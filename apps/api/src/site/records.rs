@@ -486,7 +486,10 @@ pub struct BindingWrite<'a> {
 }
 
 impl BindingWrite<'_> {
-    pub(crate) async fn lock(&self, tx: &sea_orm::DatabaseTransaction) -> Result<(), crate::error::ApiError> {
+    pub(crate) async fn lock(
+        &self,
+        tx: &sea_orm::DatabaseTransaction,
+    ) -> Result<Option<Operator>, crate::error::ApiError> {
         use crate::error::ApiError;
         use sea_orm::ConnectionTrait;
         let changed = || ApiError::forbidden("site binding or write access changed");
@@ -516,17 +519,18 @@ impl BindingWrite<'_> {
         .ok_or_else(changed)?;
         if let Some(operator) = &self.caller.operator {
             let hash = self.session_hash.as_deref().ok_or_else(changed)?;
-            let live = store::live_session(tx, site.id, site.workspace_id, hash, super::session::OPERATOR_IDLE_SECS)
+            let live = super::session::live_operator(tx, site, hash)
                 .await?
                 .ok_or_else(changed)?;
             if live.user_id != operator.user_id
-                || live.role != operator.role.as_db()
+                || live.role != operator.role
                 || live.workspace_role != operator.workspace_role
             {
                 return Err(changed());
             }
+            return Ok(Some(live));
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn project_updated_values(

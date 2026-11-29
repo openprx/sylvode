@@ -950,7 +950,8 @@ pub async fn insert_visitor(db: &impl ConnectionTrait, site_id: Uuid, token_hash
 /// An operator session with the facts its per-request re-check needs.
 #[derive(Debug, Clone, FromQueryResult)]
 pub struct SessionRow {
-    pub(crate) expires_at_epoch: i64,
+    pub(crate) expires_at: Timestamp,
+    pub(crate) idle_expires_at: Timestamp,
     pub(crate) session_version: i64,
     pub(crate) user_id: Uuid,
     pub(crate) display_name: String,
@@ -970,15 +971,24 @@ pub async fn live_session(
     idle_secs: i64,
 ) -> Result<Option<SessionRow>, ApiError> {
     let row = SessionRow::find_by_statement(statement(
-        "SELECT s.user_id, s.session_version, extract(epoch FROM s.expires_at)::bigint AS expires_at_epoch, \
-                u.name AS display_name, r.role, m.role AS workspace_role \
-         FROM site_sessions s \
-         JOIN users u ON u.id = s.user_id \
-         JOIN site_roles r ON r.site_id = s.site_id AND r.user_id = s.user_id \
-         JOIN workspace_members m ON m.workspace_id = $2 AND m.user_id = s.user_id \
-         WHERE s.token_hash = $3 AND s.site_id = $1 \
-           AND s.expires_at > clock_timestamp() AND s.last_seen > clock_timestamp() - make_interval(secs => $4) \
-           AND u.is_active AND u.session_version = s.session_version FOR UPDATE OF s FOR SHARE OF r",
+        "WITH locked AS MATERIALIZED (
+            SELECT s.token_hash, s.user_id, s.session_version, s.expires_at, s.last_seen,
+                   u.name AS display_name, r.role, m.role AS workspace_role
+            FROM site_sessions s
+            JOIN users u ON u.id = s.user_id
+            JOIN site_roles r ON r.site_id = s.site_id AND r.user_id = s.user_id
+            JOIN workspace_members m ON m.workspace_id = $2 AND m.user_id = s.user_id
+            WHERE s.token_hash = $3 AND s.site_id = $1 AND u.is_active AND u.session_version = s.session_version
+            FOR UPDATE OF s FOR SHARE OF r
+         ), checked AS MATERIALIZED (
+            SELECT locked.*, clock_timestamp() AS checked_at FROM locked
+         )
+         UPDATE site_sessions s SET last_seen = c.checked_at FROM checked c
+         WHERE s.token_hash = c.token_hash AND c.expires_at > c.checked_at
+           AND c.last_seen + make_interval(secs => $4) > c.checked_at
+         RETURNING c.user_id, c.session_version, c.expires_at,
+                   s.last_seen + make_interval(secs => $4) AS idle_expires_at,
+                   c.display_name, c.role, c.workspace_role",
         vec![
             site_id.into(),
             workspace_id.into(),
@@ -988,13 +998,7 @@ pub async fn live_session(
     ))
     .one(db)
     .await?;
-    if row.is_some() {
-        db.execute(statement(
-            "UPDATE site_sessions SET last_seen = clock_timestamp() WHERE token_hash = $1",
-            vec![token_hash.to_vec().into()],
-        ))
-        .await?;
-    } else {
+    if row.is_none() {
         delete_session(db, token_hash).await?;
     }
     Ok(row)

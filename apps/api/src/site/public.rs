@@ -392,7 +392,7 @@ pub async fn submit_record(
                 caller.operator.as_ref().map(|op| op.user_id),
             )
             .await?;
-            guard.lock(tx).await?;
+            let locked_operator = guard.lock(tx).await?;
             crate::routes::form::lock_autonumbers(tx, &[&binding.form]).await?;
             let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
             if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
@@ -446,19 +446,22 @@ pub async fn submit_record(
                 };
             }
             let creation = rules
-                .scope(caller.scope_writer(Box::pin(create_record_as(
-                    &state,
-                    tx,
-                    &binding.form,
-                    actor,
-                    NativeRecordCreateRequest {
-                        staged,
-                        values,
-                        title: None,
-                        source,
-                        idempotency_key: None,
-                    },
-                ))))
+                .scope(session::scope_writer(
+                    locked_operator.as_ref(),
+                    Box::pin(create_record_as(
+                        &state,
+                        tx,
+                        &binding.form,
+                        actor,
+                        NativeRecordCreateRequest {
+                            staged,
+                            values,
+                            title: None,
+                            source,
+                            idempotency_key: None,
+                        },
+                    )),
+                ))
                 .await
                 .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
             let mut visible = records::project_values(&binding, &allowed, &creation.values, None);
@@ -521,8 +524,9 @@ pub async fn update_record(
             "you may not update these records",
         ));
     }
-    let updated = caller
-        .scope_writer(Box::pin(crate::routes::form::update_record_for_site(
+    let updated = session::scope_writer(
+        caller.operator.as_ref(),
+        Box::pin(crate::routes::form::update_record_for_site(
             &state,
             &binding.form,
             &records::BindingWrite {
@@ -546,9 +550,10 @@ pub async fn update_record(
                 expected_updated_at: Some(body.expected_updated_at),
                 expected_schema_version: None,
             },
-        )))
-        .await
-        .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
+        )),
+    )
+    .await
+    .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
     Ok(ok(
         StatusCode::OK,
         json!({

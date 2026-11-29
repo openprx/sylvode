@@ -1,7 +1,7 @@
 //! Credential evidence carried from authentication to the record transaction and queued imports.
 use std::future::Future;
 
-use platform::auth::JwtClaims;
+use platform::{auth::JwtClaims, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -13,6 +13,13 @@ pub enum WriteCredential {
         subject: String,
         version: i64,
         expires: Option<i64>,
+    },
+    #[serde(skip)]
+    SiteSession {
+        user_id: Uuid,
+        version: i64,
+        expires_at: Timestamp,
+        idle_expires_at: Timestamp,
     },
     Plugin {
         actor: Uuid,

@@ -7,7 +7,7 @@
 use axum::http::{HeaderMap, StatusCode};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use platform::app::AppState;
+use platform::{app::AppState, timestamp::Timestamp};
 use rand::RngCore;
 use sea_orm::ConnectionTrait;
 use sha2::{Digest, Sha256};
@@ -77,7 +77,8 @@ pub fn clear_operator_cookie(slug: &str) -> String {
 /// The operator of a live session.
 #[derive(Debug, Clone)]
 pub struct Operator {
-    expires_at_epoch: i64,
+    expires_at: Timestamp,
+    idle_expires_at: Timestamp,
     session_version: i64,
     pub(crate) user_id: Uuid,
     pub(crate) display_name: String,
@@ -160,20 +161,6 @@ impl Caller {
         })
     }
 
-    pub(crate) async fn scope_writer<F: std::future::Future>(&self, future: F) -> F::Output {
-        if let Some(op) = &self.operator {
-            crate::middleware::write_credential::WriteCredential::Session {
-                subject: op.user_id.to_string(),
-                version: op.session_version,
-                expires: Some(op.expires_at_epoch),
-            }
-            .scope(future)
-            .await
-        } else {
-            future.await
-        }
-    }
-
     /// The operator, or `401 operator_required`.
     pub(crate) fn require_operator(&self) -> Result<&Operator, SiteError> {
         self.operator.as_ref().ok_or_else(operator_required)
@@ -188,7 +175,26 @@ pub fn operator_required() -> SiteError {
     )
 }
 
-async fn live_operator(db: &impl ConnectionTrait, site: &SiteRow, hash: &[u8]) -> Result<Option<Operator>, SiteError> {
+pub async fn scope_writer<F: std::future::Future>(operator: Option<&Operator>, future: F) -> F::Output {
+    if let Some(op) = operator {
+        crate::middleware::write_credential::WriteCredential::SiteSession {
+            user_id: op.user_id,
+            version: op.session_version,
+            expires_at: op.expires_at,
+            idle_expires_at: op.idle_expires_at,
+        }
+        .scope(future)
+        .await
+    } else {
+        future.await
+    }
+}
+
+pub(super) async fn live_operator(
+    db: &impl ConnectionTrait,
+    site: &SiteRow,
+    hash: &[u8],
+) -> Result<Option<Operator>, crate::error::ApiError> {
     let Some(row) = store::live_session(db, site.id, site.workspace_id, hash, OPERATOR_IDLE_SECS).await? else {
         return Ok(None);
     };
@@ -196,7 +202,8 @@ async fn live_operator(db: &impl ConnectionTrait, site: &SiteRow, hash: &[u8]) -
         return Ok(None);
     };
     Ok(Some(Operator {
-        expires_at_epoch: row.expires_at_epoch,
+        expires_at: row.expires_at,
+        idle_expires_at: row.idle_expires_at,
         session_version: row.session_version,
         user_id: row.user_id,
         display_name: row.display_name,
