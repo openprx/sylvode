@@ -77,9 +77,30 @@ pub async fn load_task_with_protocol<C: ConnectionTrait>(
     db: &C,
     task_id: Uuid,
 ) -> Result<AiTaskWithProtocol, ApiError> {
+    load_task_with_protocol_sql(db, task_id, false).await
+}
+
+/// Loads one task and locks its row until the caller's transaction ends, or answers 404.
+///
+/// Complete and fail take this lock while the task is still active, before they write the reply.
+/// Two endings then queue on this row instead of inserting two comments and deadlocking on the
+/// issue those comments reference.
+pub async fn load_task_with_protocol_for_update<C: ConnectionTrait>(
+    db: &C,
+    task_id: Uuid,
+) -> Result<AiTaskWithProtocol, ApiError> {
+    load_task_with_protocol_sql(db, task_id, true).await
+}
+
+async fn load_task_with_protocol_sql<C: ConnectionTrait>(
+    db: &C,
+    task_id: Uuid,
+    lock: bool,
+) -> Result<AiTaskWithProtocol, ApiError> {
+    let lock = if lock { " FOR UPDATE" } else { "" };
     AiTaskWithProtocol::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        format!("SELECT {TASK_WITH_PROTOCOL_COLUMNS} FROM ai_tasks WHERE id = $1"),
+        format!("SELECT {TASK_WITH_PROTOCOL_COLUMNS} FROM ai_tasks WHERE id = $1{lock}"),
         vec![task_id.into()],
     ))
     .one(db)

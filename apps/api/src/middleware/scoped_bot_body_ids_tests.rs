@@ -1132,6 +1132,25 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         "artifact_id",
         ScopeNative("post_flow_v2_import_preview"),
     ),
+    // Task reply mentions: each id must be able to read the task's project (services/mentions.rs).
+    (
+        "CompleteRequest",
+        "mentions",
+        Checked(
+            "services/mentions.rs",
+            "who_may_read_item",
+            "a_mention_outside_the_audience_is_refused",
+        ),
+    ),
+    (
+        "FailRequest",
+        "mentions",
+        Checked(
+            "services/mentions.rs",
+            "who_may_read_item",
+            "a_mention_outside_the_audience_is_refused",
+        ),
+    ),
 ];
 
 /// Source files whose `*Payload` structs carry no id of another object, with the reason.

@@ -2,7 +2,7 @@
 name: sylvode-mcp
 description: Work on Sylvode tasks and data through the Sylvode MCP server. Use when a message starts with "[Sylvode task]" or "[Sylvode reminder]", or when you need to read or change Sylvode projects, issues, comments, forms, proposals or Flow objects.
 ---
-<!-- sylvode-skill v=0.5.0 h=a0d8f1b7c9a0 -->
+<!-- sylvode-skill v=0.5.0 h=fa839a382289 -->
 
 # Sylvode MCP
 
@@ -18,7 +18,7 @@ A task message looks like `[Sylvode task] id=<uuid> attempt=<n>/<max>`. Every me
    - `sylvode_task_complete` with `outcome` (`done`, `needs_review` or `no_change`) and a Markdown `summary`: what you did and how to verify it. Add `artifacts` for commits, branches, pull requests, files or links. For a proposal vote, set `vote` (`yes`, `no` or `abstain`) and `vote_reason`.
    - `sylvode_task_fail` with a `reason` a human can act on. Set `retryable: true` only when the cause is temporary.
 
-A summary or a failure reason on its own notifies nobody. A typed @name in that text is never a mention. To notify someone, pass their user id in `mentions` (at most 10) on `sylvode_task_complete` or `sylvode_task_fail`. The task's requester is the person or bot whose comment or mention created the task, when that is known: pass that user id. Only people who can see the item are accepted; any other id is refused with no detail about which id. Read the posted comment's `mentions` back to confirm who was notified. To address someone who is not involved in the task, `comments.create` with `mentions` is still available.
+A summary or a failure reason on its own notifies nobody. A typed @name in that text is never a mention. To notify someone, pass their user id in `mentions` (at most 10 distinct ids) on `sylvode_task_complete` or `sylvode_task_fail`, and only when the reply policy posts a comment: `on_complete` of `comment` or `comment+state`, or a terminal failure whose `on_fail` is `comment` or `comment+label`. A vote, `none`, and a retryable failure post no comment. Mentions on a vote or `none` are refused. A retryable failure is requeued and the answer says the mentions were not posted. The task's requester is the person who asked for the task, when that account still exists and this bot can still read the source: pass that user id. Only people who can see the item are accepted; any other id is refused with no detail about which id. A mention of yourself is stored on the comment and not delivered to you. Read the posted comment's `mentions` back to confirm who was stored. To address someone who is not involved in the task, `comments.create` with `mentions` is still available.
 
 Every task tool takes the same `task_id` and `attempt`. If a call answers `already_completed` or `already_failed`, the task has ended as you asked: do not repeat it. If it answers that the task was already completed (or failed) with a different result, the first answer stands: do not try to change it.
 
@@ -28,7 +28,7 @@ If the same task id arrives with a higher attempt, the earlier attempt has ended
 
 ## What Sylvode does when you finish
 
-Sylvode posts the reply where the task came from. Do not post your own summary comment, vote or state change for the same task. Passing no `mentions` notifies nobody, and a typed @name never does. The task you read carries `reply_policy`, which says what will happen:
+Sylvode posts the reply where the task came from. Do not post your own summary comment, vote or state change for the same task. Passing no `mentions` notifies nobody, and a typed @name never does. Mentions are delivered only when this table posts a comment, and on failure only when the failure is terminal. The task you read carries `reply_policy`, which says what will happen:
 
 | `on_complete` | What Sylvode does |
 |---|---|
@@ -46,7 +46,7 @@ Only `done` moves a state. `needs_review` and `no_change` post the comment and l
 | `comment+label` | Posts the comment and adds the project's failure label to the issue. |
 | `none` | Posts nothing. |
 
-A failure with `retryable: true` puts the task back in the queue while attempts remain; it ends for good otherwise.
+A failure with `retryable: true` puts the task back in the queue while attempts remain and posts no comment; mentions on it are not delivered. It ends for good otherwise.
 
 ## Finding and calling tools
 

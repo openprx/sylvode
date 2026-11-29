@@ -1328,7 +1328,7 @@ pub static CATALOG: &[ToolMeta] = &[
         name: "sylvode_task_get",
         category: "tasks",
         access: Access::Read,
-        summary: "Read a task assigned to the bot, including its requester when known",
+        summary: "Read a task, including requester when this bot can still read the source",
         keywords: &["task", "assignment", "work order", "job"],
     },
     ToolMeta {
@@ -1349,14 +1349,14 @@ pub static CATALOG: &[ToolMeta] = &[
         name: "sylvode_task_complete",
         category: "tasks",
         access: Access::Write,
-        summary: "Finish a task and let Sylvode post the reply, notifying mention ids",
+        summary: "Finish a task and post the reply; mentions apply only when that reply is a comment",
         keywords: &["done", "finish task", "submit result", "vote"],
     },
     ToolMeta {
         name: "sylvode_task_fail",
         category: "tasks",
         access: Access::Write,
-        summary: "End a task as failed and notify mention ids with the reason",
+        summary: "End a failed task; mentions apply only on a terminal reply comment",
         keywords: &["give up", "cannot do", "error", "abort task"],
     },
 ];

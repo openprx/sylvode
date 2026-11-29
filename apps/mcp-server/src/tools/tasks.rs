@@ -47,8 +47,7 @@ fn attempt_property() -> Value {
 fn mentions_property() -> Value {
     json!({
         "type": "array",
-        "maxItems": MAX_REPLY_MENTIONS,
-        "description": "User ids to notify. Typed @names in the text are not mentions. At most 10, for example the task's requester.user_id.",
+        "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is terminal. Typed @names are not mentions.",
         "items": { "type": "string", "format": "uuid" }
     })
 }
@@ -58,8 +57,9 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: TASK_GET.to_string(),
             description: "Read a Sylvode task: source issue, comment or proposal, project, execution settings, \
-                          status, and requester (user id and display name) when the person or bot who created the \
-                          task is known. Call it first."
+                          status, and requester (the user id and display name of the person who asked) when that \
+                          account still exists and this bot can still read the source. Otherwise requester is null. \
+                          Call it first."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -107,9 +107,11 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: TASK_COMPLETE.to_string(),
             description: "Finish the task. Read `reply_policy` in the task: Sylvode posts the reply where the task \
-                          came from (`comment`, `comment+state:...`, `vote`); do not post it yourself. The summary is \
-                          posted as the reply; to notify someone, pass their user id in `mentions` (for example the \
-                          task's `requester.user_id`). Typed @names are not mentions."
+                          came from (`comment`, `comment+state:...`, `vote`); do not post it yourself. When the reply \
+                          is a comment, the summary is that comment. To notify someone, pass their user id in \
+                          `mentions` (for example the task's `requester.user_id`). A vote or `none` posts no comment \
+                          and refuses mentions. Typed @names are not mentions. A mention of yourself is stored and \
+                          not delivered. Read the comment's `mentions` back to confirm who was stored."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -150,8 +152,12 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: TASK_FAIL.to_string(),
             description: "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply \
-                          where the task came from; do not post it yourself. To notify someone, pass their user id in \
-                          `mentions` (for example the task's `requester.user_id`). Typed @names are not mentions."
+                          where the task came from; do not post it yourself. Mentions are delivered only when the \
+                          failure is terminal and the reply is a comment. A retryable failure posts no comment, so \
+                          mentions on it are not delivered. To notify someone then, pass their user id in `mentions` \
+                          (for example the task's `requester.user_id`). Typed @names are not mentions. A mention of \
+                          yourself is stored and not delivered. Read the comment's `mentions` back to confirm who \
+                          was stored."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -229,11 +235,6 @@ fn mention_ids(object: &Map<String, Value>) -> Result<Vec<String>, String> {
     match object.get("mentions") {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => {
-            if items.len() > MAX_REPLY_MENTIONS {
-                return Err(format!(
-                    "Invalid input: mentions must have at most {MAX_REPLY_MENTIONS} user ids"
-                ));
-            }
             let mut ids = Vec::with_capacity(items.len());
             for item in items {
                 let text = item
@@ -245,6 +246,11 @@ fn mention_ids(object: &Map<String, Value>) -> Result<Vec<String>, String> {
                 if !ids.contains(&canonical) {
                     ids.push(canonical);
                 }
+            }
+            if ids.len() > MAX_REPLY_MENTIONS {
+                return Err(format!(
+                    "Invalid input: mentions must have at most {MAX_REPLY_MENTIONS} distinct user ids"
+                ));
             }
             Ok(ids)
         }

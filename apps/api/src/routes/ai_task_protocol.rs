@@ -31,8 +31,8 @@ use crate::{
         ai_task_service::{
             AiTaskRow, AttemptEnd, LeaseLimits, ProgressKind, TASK_PROTOCOL, acknowledge_task, cas_end_attempt,
             complete_active_attempt, insert_ai_task_business_event, insert_ai_task_event, is_active_status,
-            list_active_tasks_of_bot, load_task_with_protocol, not_active_for_attempt, notify_ai_task_completed,
-            notify_ai_task_failed, report_progress,
+            list_active_tasks_of_bot, load_task_with_protocol, load_task_with_protocol_for_update,
+            not_active_for_attempt, notify_ai_task_completed, notify_ai_task_failed, report_progress,
         },
         ai_task_view::build_task_view,
         bot_connection_status::{self, MAX_REPORT_BYTES, RUNNER_REPORT_INTERVAL_SECS},
@@ -469,7 +469,9 @@ pub async fn complete_task_with_reply(
         "vote_reason": input.vote_reason,
     });
     let txn = state.db.begin().await?;
-    let current = load_task_with_protocol(&txn, task_id).await?.task;
+    // Lock the task before the reply writes a comment. A second ending waits here, then sees the
+    // first result and does not insert another comment.
+    let current = load_task_with_protocol_for_update(&txn, task_id).await?.task;
     // Route while the attempt is still active, so a mention of a bot chains off this task.
     // A replay returns here and does not rewrite the reply.
     completed_replay(&current, attempt, &result)?;
@@ -534,18 +536,20 @@ pub async fn fail_task_with_reply(
     let bot_id = entry.task.ai_participant_id;
 
     let txn = state.db.begin().await?;
-    let current = load_task_with_protocol(&txn, task_id).await?.task;
+    let current = load_task_with_protocol_for_update(&txn, task_id).await?.task;
     failed_replay(&current, attempt, reason)?;
+    // The cap applies even when this failure will be retried and will post no comment.
+    let mentions = crate::services::ai_task_reply_mentions::bounded_distinct(&request.mentions)?;
     // A retry posts no comment, so mentions on it are not stored. The answer says so.
     let will_retry = request.retryable && current.attempts < current.max_attempts;
     let routed = if will_retry {
         let mut routed = RoutedReply::default();
-        if !request.mentions.is_empty() {
+        if !mentions.is_empty() {
             routed.report.warnings.push("mentions were not posted".to_string());
         }
         routed
     } else {
-        route_failure(&txn, &current, "Could not complete", reason, &request.mentions).await?
+        route_failure(&txn, &current, "Could not complete", reason, &mentions).await?
     };
     let Some(ended) = cas_end_attempt(&txn, task_id, attempt, end, reason).await? else {
         let current = load_task_with_protocol(&txn, task_id).await?.task;
@@ -1454,6 +1458,14 @@ mod tests {
         let other = seed_tenant(db, "mb").await;
         let outsider = seed_member(db, &other, "member").await;
         let unknown = Uuid::new_v4();
+        // Same workspace, but project-scoped with no grant: a member who cannot read the item.
+        let limited = seed_bot_user(db, &w.tenant).await;
+        exec(
+            db,
+            "UPDATE workspace_bots SET project_scope = 'projects', default_project_level = 'none' WHERE id = $1",
+            vec![limited.into()],
+        )
+        .await;
         let issue = seed_work_item(db, &w.tenant, "Mention me").await;
         let task = seed_task_for(
             db,
@@ -1467,14 +1479,17 @@ mod tests {
         )
         .await;
 
+        let mentions = vec![limited];
         let unknown_answer = complete_mentioning(db, &w, task, vec![unknown]).await;
         let outsider_answer = complete_mentioning(db, &w, task, vec![outsider]).await;
-        let mixed_answer = complete_mentioning(db, &w, task, vec![w.member, outsider]).await;
-        for answer in [&unknown_answer, &outsider_answer, &mixed_answer] {
+        let limited_answer = complete_mentioning(db, &w, task, mentions).await;
+        let mixed_answer = complete_mentioning(db, &w, task, vec![w.member, outsider, limited]).await;
+        for answer in [&unknown_answer, &outsider_answer, &limited_answer, &mixed_answer] {
             let message = bad_request(answer);
             assert_eq!(message, MENTION_REFUSED, "{message}");
             assert!(!message.contains(&unknown.to_string()), "{message}");
             assert!(!message.contains(&outsider.to_string()), "{message}");
+            assert!(!message.contains(&limited.to_string()), "{message}");
             assert!(!message.contains(&w.member.to_string()), "{message}");
         }
 

@@ -1,11 +1,12 @@
 //! Explicit mentions on a task reply.
 //!
 //! A reply does not parse `@name` out of the summary or the failure reason. The caller passes user
-//! ids. Those ids are accepted only when they are members of the work item's workspace, the same
-//! audience `comments.create` uses. An id that is unknown or outside that audience is one refusal,
-//! with no hint which id failed or whether the account exists. Delivery (inbox notification, and a
-//! task for a mentioned bot) follows the comment path, including the chain rules, because the reply
-//! is written while the ending task is still active.
+//! ids. Those ids are accepted only when they may read the work item: a member of its workspace,
+//! and a bot only with project read. That is the audience `comments.create` stores and notifies.
+//! An id that is unknown, outside the workspace, or a bot that cannot read the project is one
+//! refusal, with no hint which id failed or why. Delivery (inbox notification, and a task for a
+//! mentioned bot) follows the comment path, including the chain rules, because the reply is
+//! written while the ending task is still active.
 
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
@@ -39,37 +40,39 @@ pub struct MentionDelivery {
     pub task_bots: Vec<Uuid>,
 }
 
-/// `ids` with duplicates removed, in first-seen order.
+/// `ids` with duplicates removed, in first-seen order. The cap counts distinct ids.
 ///
 /// # Errors
-/// More than [`MAX_REPLY_MENTIONS`] ids were sent. The message does not repeat any id.
+/// More than [`MAX_REPLY_MENTIONS`] distinct ids were sent. The message does not repeat any id.
 pub fn bounded_distinct(ids: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
-    if ids.len() > MAX_REPLY_MENTIONS {
-        return Err(ApiError::BadRequest(MENTION_CAP.to_string()));
-    }
-    let mut distinct = Vec::with_capacity(ids.len());
+    let mut distinct = Vec::with_capacity(ids.len().min(MAX_REPLY_MENTIONS));
     for id in ids {
-        if !distinct.contains(id) {
-            distinct.push(*id);
+        if distinct.contains(id) {
+            continue;
         }
+        if distinct.len() == MAX_REPLY_MENTIONS {
+            return Err(ApiError::BadRequest(MENTION_CAP.to_string()));
+        }
+        distinct.push(*id);
     }
     Ok(distinct)
 }
 
-/// The members of `workspace_id` named by `explicit`, in that order.
+/// The people `explicit` names who may read `project_id`, in that order.
 ///
 /// # Errors
-/// Any id is not a member of the workspace. Unknown ids and ids from elsewhere get the same
-/// [`MENTION_REFUSED`], so the answer is not a member or existence oracle.
+/// Any id may not read the item. An unknown id, an id from another workspace and a bot without
+/// project read all get [`MENTION_REFUSED`], so the answer is not an oracle.
 pub async fn resolve_explicit<C: ConnectionTrait>(
     db: &C,
     workspace_id: Uuid,
+    project_id: Uuid,
     explicit: &[Uuid],
 ) -> Result<Vec<Mention>, ApiError> {
     if explicit.is_empty() {
         return Ok(Vec::new());
     }
-    let members = mentions::workspace_members(db, workspace_id).await?;
+    let members = mentions::who_may_read_item(db, workspace_id, project_id, explicit).await?;
     let mut resolved = Vec::with_capacity(explicit.len());
     for id in explicit {
         let Some(member) = members.iter().find(|member| member.id == *id) else {
@@ -86,10 +89,10 @@ pub async fn resolve_explicit<C: ConnectionTrait>(
 /// Notifies the people `resolved` names, and queues a task for each mentioned bot that may read
 /// the project. The author is not told and is not given a task.
 ///
-/// A runner bot this project has not enabled, and a bot that cannot read the project, is mentioned
-/// like any member and starts nothing. A chain refusal starts nothing either, and that bot is still
-/// listed in [`MentionDelivery::task_bots`] so the comment webhook does not start the task instead.
-/// Same rules as creating a comment.
+/// A bot that cannot read the project is not in `resolved`: the caller refused or dropped it before
+/// this runs. A chain refusal starts nothing, and that bot is still listed in
+/// [`MentionDelivery::task_bots`] so the comment webhook does not start the task instead. Same
+/// rules as creating a comment. A mention of the author is stored by the caller and omitted here.
 ///
 /// # Errors
 /// A database failure, or a delegated caller naming a bot.

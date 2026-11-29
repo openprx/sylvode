@@ -113,7 +113,7 @@ async fn create_mention_notifications<C: ConnectionTrait>(
     comment_id: Uuid,
 ) -> Result<(), ApiError> {
     let link = format!("/workspace/{workspace_id}/projects/{project_id}/issues/{issue_id}");
-    // The ids come from `mentions::resolve`, which keeps workspace members only.
+    // The ids are workspace members who may read this item (`mentions::only_readable`).
     for mention_user_id in mention_user_ids {
         notifications::create(
             db,
@@ -228,11 +228,17 @@ pub async fn create_comment(
 
     let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
 
-    let resolved = mentions::resolve_in_workspace(
+    let resolved = mentions::only_readable(
         &state.db,
         issue_context.workspace_id,
-        &content,
-        &req.mentions.unwrap_or_default(),
+        issue_context.project_id,
+        mentions::resolve_in_workspace(
+            &state.db,
+            issue_context.workspace_id,
+            &content,
+            &req.mentions.unwrap_or_default(),
+        )
+        .await?,
     )
     .await?;
     let mention_user_ids = people_to_tell(&resolved, user_id);
@@ -612,11 +618,17 @@ pub async fn update_comment(
 
     let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
 
-    let resolved = mentions::resolve_in_workspace(
+    let resolved = mentions::only_readable(
         &state.db,
         comment.workspace_id,
-        &content,
-        &req.mentions.unwrap_or_default(),
+        comment.project_id,
+        mentions::resolve_in_workspace(
+            &state.db,
+            comment.workspace_id,
+            &content,
+            &req.mentions.unwrap_or_default(),
+        )
+        .await?,
     )
     .await?;
     // An edit tells only the people it adds; the others were told when they were first mentioned.

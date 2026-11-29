@@ -12,7 +12,9 @@ use uuid::Uuid;
 use crate::{
     error::ApiError,
     services::{
-        ai_task_service::{AiTaskProtocolRow, AiTaskRow, is_active_status, trigger_kind_for_task},
+        ai_task_service::{
+            AiTaskProtocolRow, AiTaskRow, bot_cannot_read_project, is_active_status, trigger_kind_for_task,
+        },
         execution_settings::{self, ExecutionSettings},
     },
 };
@@ -225,13 +227,33 @@ async fn named_user<C: ConnectionTrait>(
     )
 }
 
-/// The person or bot whose comment, mention or other action created the task, when that account
-/// still exists. A comment task prefers the comment's author. Anything else uses the actor of
-/// `ai_task.created`. Absent when neither is known.
+/// The person who asked for the task, when this bot can still read the project and that account
+/// still exists. The actor of `ai_task.created` is that person (a review of someone else's
+/// comment was asked for by the actor, not by the comment's author). A comment or review task
+/// with no such actor uses the comment's author. Null when the bot cannot read the project, or
+/// neither account is known.
 async fn requester_view<C: ConnectionTrait>(db: &C, task: &AiTaskRow, project: &ProjectRow) -> Result<Value, ApiError> {
+    if bot_cannot_read_project(db, project.id, task.ai_participant_id).await? {
+        return Ok(Value::Null);
+    }
     let kind = SourceKind::of(task);
-    let from_comment = if matches!(kind, SourceKind::CommentMention | SourceKind::ReviewRequest) {
-        match task.reference_id {
+    let from_event = named_user(
+        db,
+        "SELECT u.id, COALESCE(u.name, '') AS name \
+         FROM business_events e \
+         INNER JOIN users u ON u.id = e.actor_id \
+         WHERE e.event_type = 'ai_task.created' \
+           AND e.aggregate_type = 'ai_task' \
+           AND e.aggregate_id = $1 \
+           AND e.workspace_id = $2 \
+         ORDER BY e.created_at ASC \
+         LIMIT 1",
+        vec![task.id.to_string().into(), project.workspace_id.into()],
+    )
+    .await?;
+    let row = match from_event {
+        Some(row) => Some(row),
+        None if matches!(kind, SourceKind::CommentMention | SourceKind::ReviewRequest) => match task.reference_id {
             Some(comment_id) => {
                 named_user(
                     db,
@@ -245,28 +267,8 @@ async fn requester_view<C: ConnectionTrait>(db: &C, task: &AiTaskRow, project: &
                 .await?
             }
             None => None,
-        }
-    } else {
-        None
-    };
-    let row = match from_comment {
-        Some(row) => Some(row),
-        None => {
-            named_user(
-                db,
-                "SELECT u.id, COALESCE(u.name, '') AS name \
-                 FROM business_events e \
-                 INNER JOIN users u ON u.id = e.actor_id \
-                 WHERE e.event_type = 'ai_task.created' \
-                   AND e.aggregate_type = 'ai_task' \
-                   AND e.aggregate_id = $1 \
-                   AND e.workspace_id = $2 \
-                 ORDER BY e.created_at ASC \
-                 LIMIT 1",
-                vec![task.id.to_string().into(), project.workspace_id.into()],
-            )
-            .await?
-        }
+        },
+        None => None,
     };
     Ok(row.map_or(Value::Null, |row| {
         json!({

@@ -202,6 +202,9 @@ const NO_REPLY_COMMENT: &str = "this task posts no reply comment";
 
 /// Stores `body` on `issue` with `explicit` mentions and, when anyone else was named, notifies
 /// them and queues their tasks.
+///
+/// Explicit mentions need the sender's current comment permission on the project. Ending the task
+/// with no mentions does not: complete and fail stay open to the task's bot.
 async fn write_reply_comment<C: ConnectionTrait>(
     txn: &C,
     issue: &IssueRef,
@@ -211,7 +214,17 @@ async fn write_reply_comment<C: ConnectionTrait>(
     routed: &mut RoutedReply,
 ) -> Result<(), ApiError> {
     let explicit = super::ai_task_reply_mentions::bounded_distinct(explicit)?;
-    let resolved = super::ai_task_reply_mentions::resolve_explicit(txn, issue.workspace_id, &explicit).await?;
+    if !explicit.is_empty() {
+        crate::middleware::scoped_bot::ensure_bot_level(
+            txn,
+            Some(bot_id),
+            crate::middleware::scoped_bot::Secondary::Project(issue.project_id),
+            crate::middleware::scoped_bot::Level::Comment,
+        )
+        .await?;
+    }
+    let resolved =
+        super::ai_task_reply_mentions::resolve_explicit(txn, issue.workspace_id, issue.project_id, &explicit).await?;
     let comment = insert_comment(txn, issue.id, bot_id, body, &resolved).await?;
     let delivery = super::ai_task_reply_mentions::deliver(txn, issue, bot_id, comment.id, body, &resolved).await?;
     routed.report.comment_id = Some(comment.id);

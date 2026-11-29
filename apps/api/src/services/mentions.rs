@@ -19,7 +19,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{
+    error::ApiError,
+    middleware::scoped_bot::{self, Level, Secondary},
+};
 
 /// Most mentions one comment can store (also enforced by the `mentions` column).
 pub const MENTION_CAP: usize = 20;
@@ -212,6 +215,81 @@ pub async fn workspace_members<C: ConnectionTrait>(db: &C, workspace_id: Uuid) -
             id: row.id,
             name: row.name,
         })
+        .collect())
+}
+
+#[derive(FromQueryResult)]
+struct AudienceRow {
+    id: Uuid,
+    name: String,
+    entity_type: String,
+}
+
+/// Members of `workspace_id` among `ids` who may read `project_id`, in the order of `ids`.
+///
+/// A person who is a member may. A bot may only when `ensure_bot_level` grants read on the project,
+/// the same test as opening the item. An id that is not a member, and a bot that
+/// cannot read the project, are omitted. Callers that must not say which id failed compare this
+/// with the request.
+///
+/// # Errors
+/// A database failure.
+pub async fn who_may_read_item(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<Member>, ApiError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = AudienceRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT u.id, COALESCE(u.name, '') AS name, u.entity_type \
+         FROM workspace_members wm \
+         JOIN users u ON u.id = wm.user_id \
+         WHERE wm.workspace_id = $1 AND u.id = ANY($2)",
+        vec![workspace_id.into(), ids.to_vec().into()],
+    ))
+    .all(db)
+    .await?;
+    let mut allowed = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(row) = rows.iter().find(|row| row.id == *id) else {
+            continue;
+        };
+        if row.entity_type == "bot" {
+            match scoped_bot::ensure_bot_level(db, Some(row.id), Secondary::Project(project_id), Level::Read).await {
+                Ok(()) => {}
+                Err(ApiError::Forbidden(_)) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        allowed.push(Member {
+            id: row.id,
+            name: row.name.clone(),
+        });
+    }
+    Ok(allowed)
+}
+
+/// `resolved` without people who may not read `project_id`. The order of the rest is kept.
+///
+/// # Errors
+/// A database failure.
+pub async fn only_readable<C: ConnectionTrait>(
+    db: &C,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    resolved: Vec<Mention>,
+) -> Result<Vec<Mention>, ApiError> {
+    if resolved.is_empty() {
+        return Ok(resolved);
+    }
+    let allowed = who_may_read_item(db, workspace_id, project_id, &ids(&resolved)).await?;
+    Ok(resolved
+        .into_iter()
+        .filter(|mention| allowed.iter().any(|member| member.id == mention.id))
         .collect())
 }
 
