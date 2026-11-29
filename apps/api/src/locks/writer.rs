@@ -7,8 +7,8 @@ use super::{A, Locks, W, sql};
 use crate::{
     error::ApiError,
     middleware::bot_auth::{
-        BotAuthContext, BotPermission, bot_permissions_allow, bot_role_from_permissions, effective_bot_permissions,
-        presented_bot_hash,
+        BotAuthContext, BotPermission, EXPIRED_BOT_TOKEN, bot_permissions_allow, bot_role_from_permissions,
+        effective_bot_permissions, presented_bot_hash,
     },
 };
 
@@ -96,7 +96,7 @@ impl Locks<W> {
             token_hash,
         } = credential
         {
-            let denied = || ApiError::Forbidden("bot credential no longer authorizes this write".into());
+            let denied = || ApiError::forbidden("bot credential no longer authorizes this write");
             self.tx
                 .query_one(sql(
                     "SELECT id FROM users WHERE id=$1 AND entity_type='bot' AND is_active FOR SHARE",
@@ -107,12 +107,13 @@ impl Locks<W> {
             let row = self
                 .tx
                 .query_one(sql(
-                    "SELECT b.permissions, b.project_scope, b.default_project_level, m.role,
+                    "SELECT b.expires_at IS NOT NULL AND b.expires_at<=clock_timestamp() AS expired,
+                        b.permissions, b.project_scope, b.default_project_level, m.role,
                         EXISTS (SELECT 1 FROM bot_runners WHERE bot_id=b.id) AS runner
                  FROM workspace_bots b
-                 JOIN workspace_members m ON m.user_id=b.id AND m.workspace_id=b.workspace_id
+                 LEFT JOIN workspace_members m ON m.user_id=b.id AND m.workspace_id=b.workspace_id
                  WHERE b.id=$1 AND b.workspace_id=$2 AND b.token_hash=$3 AND b.transport_surface=$4
-                   AND b.is_active AND (b.expires_at IS NULL OR b.expires_at>clock_timestamp())",
+                   AND b.is_active",
                     vec![
                         bot.bot_id.into(),
                         ws.into(),
@@ -122,6 +123,10 @@ impl Locks<W> {
                 ))
                 .await?
                 .ok_or_else(denied)?;
+            if row.try_get("", "expired")? {
+                return Err(ApiError::unauthenticated(EXPIRED_BOT_TOKEN));
+            }
+            let role = row.try_get::<Option<String>>("", "role")?.ok_or_else(denied)?;
             let runner = row.try_get("", "runner")?;
             let project_scope: String = row.try_get("", "project_scope")?;
             if !matches!(
@@ -131,9 +136,7 @@ impl Locks<W> {
             {
                 return Err(denied());
             }
-            if scope == WriterScope::WorkspaceAdminSeat
-                && !matches!(row.try_get::<String>("", "role")?.as_str(), "owner" | "admin")
-            {
+            if scope == WriterScope::WorkspaceAdminSeat && !matches!(role.as_str(), "owner" | "admin") {
                 return Err(denied());
             }
             let permissions = effective_bot_permissions(
@@ -229,35 +232,15 @@ impl Locks<W> {
                 .ok_or_else(invalid)?;
             return Ok((locks, "member".into()));
         }
-        if let Some(call) = crate::extensions::current() {
-            let denied = || ApiError::Forbidden("installation permission changed".into());
-            let cover = crate::extensions::current_cover().ok_or_else(denied)?;
-            let live = crate::extensions::install::live::load(locks.tx(), call.installation_id)
-                .await
-                .map_err(|err| match err {
-                    crate::extensions::install::live::LoadError::Unavailable => ApiError::Internal,
-                    crate::extensions::install::live::LoadError::Refused(_) => denied(),
-                })?;
-            if let Some(approver) = call.approver
-                && (live.approver != Some(approver)
-                    || !crate::extensions::install::live::approver_is_admin(locks.tx(), ws, approver)
-                        .await
-                        .map_err(|_| ApiError::Internal)?)
-            {
-                return Err(denied());
-            }
-            if live.view.workspace_id != ws
-                || live.view.generation != call.generation
-                || !cover.still_granted(&live.view)
-            {
-                return Err(denied());
-            }
-        }
+        crate::extensions::recheck_call(locks.tx(), ws).await?;
         Ok((locks, role))
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum WriterTarget {
+    Project(Uuid),
+    Sprint(Uuid),
     Issue(Uuid),
     Milestone(Uuid),
 }
@@ -280,6 +263,12 @@ impl WriterTarget {
             // the guarded query later checks the target still belongs to this workspace.
             crate::routes::auth::load_live_user_session(state, claims).await?;
             let (query, id, missing) = match self {
+                Self::Project(id) => ("SELECT workspace_id FROM projects WHERE id=$1", id, "project not found"),
+                Self::Sprint(id) => (
+                    "SELECT p.workspace_id FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1",
+                    id,
+                    "sprint not found",
+                ),
                 Self::Issue(id) => (
                     "SELECT p.workspace_id FROM work_items wi JOIN projects p ON p.id=wi.project_id WHERE wi.id=$1",
                     id,
@@ -300,7 +289,7 @@ impl WriterTarget {
         };
         let locks = super::begin(&state.db, workspace, super::WsMode::Guard).await?;
         let scope = match self {
-            Self::Issue(_) => WriterScope::Project,
+            Self::Issue(_) | Self::Sprint(_) | Self::Project(_) => WriterScope::Project,
             Self::Milestone(_) => WriterScope::Workspace,
         };
         locks.writer(claims, bot, scope).await

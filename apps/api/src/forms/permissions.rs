@@ -363,6 +363,17 @@ pub async fn ensure_field_write_policy_allows_with_conn<C: ConnectionTrait>(
     };
     for field_key in value_object.keys() {
         if !permission_policy_field_allows(&row.policy, field_key, "write") {
+            let row = db
+                .query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT schema FROM project_forms WHERE id=$1",
+                    [form_id.into()],
+                ))
+                .await?
+                .ok_or(ApiError::Internal)?;
+            if super::relation_v2::fields(&row.try_get("", "schema")?).any(|f| f["key"] == field_key.as_str()) {
+                return Err(super::relation_v2::Refusal::NotWritable.error());
+            }
             return Err(ApiError::Forbidden(format!(
                 "form field write permission denied: {field_key}"
             )));

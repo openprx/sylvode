@@ -19,6 +19,7 @@ use axum::{
     http::{Request, header},
 };
 use platform::app::AppState;
+use sea_orm::TransactionTrait;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -26,14 +27,28 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::InternalCall;
-use super::host::limits::CALL_BODY_MAX;
+use super::host::limits::{ACTION_WRITE_BUDGET, Admission, CALL_BODY_MAX, WRITE_ADMIT_MIN};
 use super::install::live::{self, LoadError};
+use super::receipts::{self, Effect, EffectState};
 use super::resource::{canonical_uuid, primary_param, resolve_resource};
 use crate::catalogue::{
     Entry, Exposure, Method, Principal, Refusal, RefusalCode, Risk, allowed_pre, allowed_target, by_op,
 };
 
 static ROUTER: OnceLock<Router> = OnceLock::new();
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TEST_ROUTER: Router;
+}
+
+fn router() -> Result<Router, CallError> {
+    #[cfg(test)]
+    if let Ok(router) = TEST_ROUTER.try_with(Clone::clone) {
+        return Ok(router);
+    }
+    ROUTER.get().cloned().ok_or(CallError::Unavailable)
+}
 
 /// Keeps the router host calls are sent through. Called once by `main`, right after the router is
 /// built; before that every host call answers [`CallError::Unavailable`].
@@ -91,7 +106,10 @@ pub struct Live {
 /// What a host call needs to know about the invocation it belongs to.
 #[derive(Clone)]
 pub struct CallEnv {
+    // A detached task owns a clone of this environment through journal settlement.
+    pub(super) _admission: Arc<Admission>,
     pub state: AppState,
+    pub receipt_id: Option<Uuid>,
     /// A plugin principal, with the grants of this invocation when it began.
     pub principal: Arc<Principal>,
     /// When set, every call loads the installation, its grants, the invoking user's session and (for
@@ -136,12 +154,22 @@ const STRIPPED_BODY_KEYS: [&str; 3] = ["source", "metadata", "idempotency_key"];
 ///   set a value, change it and set it again, so only a token makes two updates one.
 const IDEMPOTENT_OPS: [(&str, bool); 2] = [("forms.records.create", true), ("forms.records.update", false)];
 
-/// The risk of the operation `op` if it is one plugins may call, else `None`.
+/// Export creation uses the read grant but inserts a durable job. Account for that
+/// effect as a write without changing the catalogue or its authorization checks.
+fn dispatch_risk(entry: &Entry) -> Risk {
+    if entry.op == "forms.exports.export/jobs" {
+        Risk::Write
+    } else {
+        entry.risk
+    }
+}
+
+/// The dispatch risk of the operation `op` if it is one plugins may call, else `None`.
 #[must_use]
 pub fn plugin_risk(op: &str) -> Option<Risk> {
     by_op(op)
         .filter(|entry| entry.exposure.contains(Exposure::PLUGIN))
-        .map(|entry| entry.risk)
+        .map(dispatch_risk)
 }
 
 /// One audited host call: a write or destructive operation, as the audit table of migration 0151
@@ -171,10 +199,10 @@ struct Trace {
 }
 
 impl Trace {
-    fn finish(self, call_index: u32, started: Instant, result: &Result<Value, CallError>) -> Option<CallAudit> {
+    fn finish(mut self, call_index: u32, started: Instant, result: &Result<Value, CallError>) -> Option<CallAudit> {
         let entry = self
             .entry
-            .filter(|entry| matches!(entry.risk, Risk::Write | Risk::Destructive))?;
+            .filter(|entry| matches!(dispatch_risk(entry), Risk::Write | Risk::Destructive))?;
         let (outcome, error_code) = match result {
             Ok(_) => ("ok", None),
             Err(error) => (
@@ -189,18 +217,59 @@ impl Trace {
                 Some(error.code().to_string()),
             ),
         };
+        // The older call audit stores canonical UUID parameters only. Action receipts also
+        // carry the catalogue's text and integer identifiers.
+        self.target_ids
+            .retain(|_, id| id.as_str().and_then(canonical_uuid).is_some());
         Some(CallAudit {
             call_index,
             capability: entry.capability(),
             op: entry.op,
             method: entry.method.as_str(),
-            risk: entry.risk.as_str(),
+            risk: dispatch_risk(entry).as_str(),
             target_ids: Value::Object(self.target_ids),
             project_id: self.project_id,
             outcome,
             error_code,
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         })
+    }
+}
+
+type WriteTask = tokio::task::JoinHandle<Result<Value, CallError>>;
+
+/// Writes are serial from the guest's perspective. A dropped join handle detaches the write.
+pub(super) struct CallTime {
+    pub deadline: Instant,
+    write_left: Duration,
+    pending: Option<(Instant, WriteTask)>,
+    pub ceiling_call: Option<u32>,
+}
+
+impl CallTime {
+    pub const fn new(deadline: Instant) -> Self {
+        Self {
+            deadline,
+            write_left: ACTION_WRITE_BUDGET,
+            pending: None,
+            ceiling_call: None,
+        }
+    }
+
+    fn admit_write(&self) -> Result<(), CallError> {
+        if self.deadline.saturating_duration_since(Instant::now()) < WRITE_ADMIT_MIN {
+            return Err(CallError::Ended(RefusalCode::PluginDeadlineExceeded));
+        }
+        if self.write_left.is_zero() {
+            return Err(CallError::Unavailable);
+        }
+        Ok(())
+    }
+
+    pub async fn drain(&mut self) {
+        if let Some((until, mut task)) = self.pending.take() {
+            let _ = tokio::time::timeout_at(until.into(), &mut task).await;
+        }
     }
 }
 
@@ -219,10 +288,10 @@ pub struct Called {
 /// unresolvable target is refused like one outside the workspace ([`allowed_target`]).
 ///
 /// The failure is a [`CallError`]; see its variants.
-pub async fn call(env: &CallEnv, call_index: u32, op: &str, request: &str, timeout: Duration) -> Called {
+pub(super) async fn call(env: &CallEnv, call_index: u32, op: &str, request: &str, time: &mut CallTime) -> Called {
     let started = Instant::now();
     let mut trace = Trace::default();
-    let result = run(env, call_index, op, request, timeout, &mut trace).await;
+    let result = run(env, call_index, op, request, time, &mut trace).await;
     Called {
         audit: trace.finish(call_index, started, &result),
         result,
@@ -234,9 +303,173 @@ async fn run(
     call_index: u32,
     op: &str,
     request: &str,
-    timeout: Duration,
+    time: &mut CallTime,
     trace: &mut Trace,
 ) -> Result<Value, CallError> {
+    let deadline_error = || CallError::Ended(RefusalCode::PluginDeadlineExceeded);
+    let (entry, http) = tokio::time::timeout_at(time.deadline.into(), prepare(env, call_index, op, request, trace))
+        .await
+        .map_err(|_| deadline_error())??;
+    let router = router()?;
+    if !matches!(dispatch_risk(entry), Risk::Write | Risk::Destructive) {
+        let mut task = AbortOnDrop(tokio::spawn(router.oneshot(http)));
+        let response = tokio::time::timeout_at(time.deadline.into(), &mut task.0)
+            .await
+            .map_err(|_| CallError::Unavailable)?
+            .map_err(|_| CallError::Unavailable)?
+            .map_err(|_| CallError::Unavailable)?;
+        let bytes = tokio::time::timeout_at(
+            time.deadline.into(),
+            to_bytes(response.into_body(), CALL_BODY_MAX + 4096),
+        )
+        .await
+        .map_err(|_| CallError::Unavailable)?
+        .map_err(|_| CallError::Limit("payload_too_large".to_string()))?;
+        return map_envelope(&bytes);
+    }
+
+    time.admit_write()?;
+    let mut effect = Effect {
+        call_index,
+        op: entry.op.to_owned(),
+        target_ids: trace.target_ids.clone(),
+        created_id: None,
+        state: EffectState::Dispatched,
+    };
+    let journal = if let Some(id) = env.receipt_id {
+        // The update stays uncommitted while it waits for the receipt lock. Cancelling
+        // this future rolls it back, so an abandoned query cannot append a phantom effect.
+        let admit_by = time.deadline.checked_sub(WRITE_ADMIT_MIN).ok_or_else(deadline_error)?;
+        let (tx, slot) = tokio::time::timeout_at(admit_by.into(), async {
+            let tx = env.state.db.begin().await.map_err(|_| CallError::Unavailable)?;
+            let slot = receipts::append(&tx, id, &effect)
+                .await
+                .map_err(|_| CallError::Unavailable)?;
+            Ok::<_, CallError>((tx, slot))
+        })
+        .await
+        .map_err(|_| deadline_error())??;
+        time.admit_write()?;
+        tx.commit().await.map_err(|_| CallError::Unavailable)?;
+        // Admission includes the journal round trip. No handler can see this request yet.
+        if let Err(error) = time.admit_write() {
+            receipts::withdraw(&env.state.db, id, slot)
+                .await
+                .map_err(|_| CallError::Unavailable)?;
+            return Err(error);
+        }
+        Some((id, slot))
+    } else if env.live.is_some() {
+        return Err(CallError::Unavailable);
+    } else {
+        None
+    };
+
+    let start = Instant::now();
+    let until = start.checked_add(time.write_left).ok_or(CallError::Unavailable)?;
+    let env = env.clone();
+    let task = tokio::spawn(async move {
+        // Recheck after journaling. The router applies these live grants to the resolved target,
+        // including secondary IDs, even if the task was scheduled after a revoke or disable.
+        let (state, result) = write_response(&env, router, http, until).await;
+        if let Some((id, slot)) = journal {
+            effect.state = if Instant::now() >= until {
+                EffectState::Unknown
+            } else {
+                state
+            };
+            if let Ok(data) = &result {
+                effect.created_id = created_id(data);
+            }
+            receipts::settle(&env.state.db, id, slot, &effect)
+                .await
+                .map_err(|_| CallError::Unavailable)?;
+        }
+        result
+    });
+    time.pending = Some((until, task));
+    let (_, task) = time.pending.as_mut().ok_or(CallError::Unavailable)?;
+    time.ceiling_call = Some(call_index);
+    let joined = tokio::time::timeout_at(until.into(), task).await;
+    let waited = start.elapsed().min(time.write_left);
+    time.write_left = time.write_left.saturating_sub(waited);
+    time.deadline = time.deadline.checked_add(waited).ok_or(CallError::Unavailable)?;
+    if let Ok(result) = joined {
+        time.pending = None;
+        if Instant::now() < until {
+            time.ceiling_call = None;
+            return result.map_err(|_| CallError::Unavailable)?;
+        }
+    }
+    time.write_left = Duration::ZERO;
+    Err(CallError::Unavailable)
+}
+
+/// Handlers use UUIDs, prefixed text IDs and integer row IDs. Only a scalar ID
+/// from the handler's data may enter the journal.
+fn created_id(data: &Value) -> Option<Value> {
+    data.get("id")
+        .filter(|id| id.as_str().is_some_and(plain_value) || id.is_i64() || id.is_u64())
+        .cloned()
+}
+
+async fn write_response(
+    env: &CallEnv,
+    router: Router,
+    mut request: Request<Body>,
+    until: Instant,
+) -> (EffectState, Result<Value, CallError>) {
+    let principal = match tokio::time::timeout_at(until.into(), fresh_principal(env)).await {
+        Ok(Ok(principal)) => principal,
+        Ok(Err(error)) => return (EffectState::Rejected, Err(error)),
+        Err(_) => return (EffectState::Unknown, Err(CallError::Unavailable)),
+    };
+    let Some(call) = request.extensions_mut().get_mut::<InternalCall>() else {
+        return (EffectState::Rejected, Err(CallError::Unavailable));
+    };
+    call.principal = principal;
+    if Instant::now() >= until {
+        return (EffectState::Unknown, Err(CallError::Unavailable));
+    }
+    let Ok(response) = router.oneshot(request).await;
+    let status = response.status();
+    let meta = response
+        .extensions()
+        .get::<crate::response::OperationResponseMeta>()
+        .map(|m| i64::from(m.business_code));
+    let bytes = to_bytes(response.into_body(), CALL_BODY_MAX + 4096).await;
+    let envelope = bytes
+        .as_ref()
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
+    let code = meta.or_else(|| envelope.as_ref()?.get("code")?.as_i64());
+    // Coded handler errors often travel in HTTP 200 envelopes.
+    let state = if status.is_server_error() {
+        EffectState::Unknown
+    } else if status.is_client_error() || code.is_some_and(|n| (400..500).contains(&n)) {
+        EffectState::Rejected
+    } else if status.is_success() && code.is_none_or(|c| c == 0) {
+        EffectState::Ok
+    } else {
+        EffectState::Unknown
+    };
+    let result = if status.is_server_error() {
+        Err(CallError::Unavailable)
+    } else if let Some(envelope) = envelope {
+        decode_envelope(&envelope)
+    } else {
+        Err(CallError::Unavailable)
+    };
+    (state, result)
+}
+
+async fn prepare(
+    env: &CallEnv,
+    call_index: u32,
+    op: &str,
+    request: &str,
+    trace: &mut Trace,
+) -> Result<(&'static Entry, Request<Body>), CallError> {
     let entry = by_op(op)
         .filter(|entry| entry.exposure.contains(Exposure::PLUGIN))
         .ok_or_else(|| CallError::Denied("capability_not_exposed".to_string()))?;
@@ -251,7 +484,9 @@ async fn run(
     let params = path_params(entry, &request.path)?;
     trace.target_ids = params
         .iter()
-        .filter(|(_, value)| canonical_uuid(value).is_some())
+        .filter(|(name, value)| {
+            canonical_uuid(value).is_some() || name == "id" || name.ends_with("_id") || name == "identifier"
+        })
         .map(|(name, value)| (name.clone(), Value::String(value.clone())))
         .collect();
     let query = query_string(&request.query)?;
@@ -281,18 +516,7 @@ async fn run(
         request_id: env.request_id,
     };
     let http = build_request(internal, call_index, entry, &request, &params)?;
-    let router = ROUTER.get().ok_or(CallError::Unavailable)?;
-    // The router runs on its own task: the host function is polled on the guest's fiber stack, which
-    // is small, and the axum stack, the database driver and the handlers must not run on it.
-    // Dropping this future (timeout, client gone, shutdown) aborts the spawned call as well.
-    let mut task = AbortOnDrop(tokio::spawn(router.clone().oneshot(http)));
-    let Ok(Ok(Ok(response))) = tokio::time::timeout(timeout, &mut task.0).await else {
-        return Err(CallError::Unavailable);
-    };
-    let bytes = to_bytes(response.into_body(), CALL_BODY_MAX + 4096)
-        .await
-        .map_err(|_| CallError::Limit("payload_too_large".to_string()))?;
-    map_envelope(&bytes)
+    Ok((entry, http))
 }
 
 /// The principal for one call. A live call reads the installation, its grants and the invoking
@@ -511,6 +735,10 @@ fn build_request(
 /// The envelope of a handler's answer as a result; the handler's `message` is dropped.
 fn map_envelope(bytes: &[u8]) -> Result<Value, CallError> {
     let envelope: Value = serde_json::from_slice(bytes).map_err(|_| CallError::Unavailable)?;
+    decode_envelope(&envelope)
+}
+
+fn decode_envelope(envelope: &Value) -> Result<Value, CallError> {
     let code = envelope
         .get("code")
         .and_then(Value::as_i64)
@@ -557,6 +785,24 @@ mod tests {
     use super::{CallError, CallRequest, InternalCall, build_request, map_envelope, path_params, template_names};
     use crate::catalogue::{InstallationView, Invoker, Principal, by_op};
     use crate::entities::workspace_member::WorkspaceRole;
+
+    #[test]
+    fn created_ids_keep_the_handlers_wire_type_and_exclude_documents() {
+        for id in [
+            json!(19),
+            json!("PROP-7"),
+            json!("0b1d2f3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"),
+        ] {
+            assert_eq!(super::created_id(&json!({"id": id})), Some(id));
+        }
+        for body in [
+            json!({"id": {"title": "private"}}),
+            json!({"title": "private"}),
+            json!({"id": "free text"}),
+        ] {
+            assert_eq!(super::created_id(&body), None);
+        }
+    }
 
     fn given(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs

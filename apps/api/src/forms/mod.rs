@@ -16,6 +16,7 @@ pub mod record_comments;
 pub mod record_export;
 pub mod record_import;
 pub mod record_query;
+pub(crate) mod relation_v2;
 pub mod relations;
 pub mod rules;
 pub mod schema;

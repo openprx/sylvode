@@ -1,7 +1,7 @@
 //! Binding projections (contract C3 section 6.2): what a visitor and an operator may read, filter,
 //! sort, submit and update on the bound form.
 //!
-//! A projection is checked against the form schema when it is saved ([`Projection::parse`]) and
+//! A projection is checked against the form schema when it is saved ([`Projection::parse_fields`]) and
 //! again on every read ([`effective_read`], [`effective_write`]): a field is used only while its
 //! key exists with a `Value` site outlet (C2 section 4.1), a derived field only while every input
 //! is listed for the same audience, and the title only while every title-template input is.
@@ -141,7 +141,14 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
         let raw = raw_fields
             .iter()
             .find(|raw| raw.get("key").and_then(Value::as_str) == Some(field.key.as_str()));
-        let outlet = |o: Outlet| field_plan.ty.outlet(o) == OutletRule::Value;
+        let outlet = |o: Outlet| {
+            if field.field_type == "relation" && matches!(o, Outlet::Filter | Outlet::SiteRead | Outlet::SiteSubmit) {
+                return raw
+                    .and_then(|r| r.get("relation"))
+                    .is_some_and(|r| r["cardinality"] != "many" && r["relation_type"] != "parent_child");
+            }
+            field_plan.ty.outlet(o) == OutletRule::Value
+        };
         let formula = raw.and_then(|raw| raw.get("formula")).and_then(Value::as_object);
         let derived = field_plan.derived || formula.is_some();
         let inputs = if derived {
@@ -239,21 +246,55 @@ fn derived_inputs(field_type: &str, formula: Option<&Map<String, Value>>) -> Opt
     }
 }
 
+pub(super) fn bound_fields(schema: &Value, reverse: &[(String, Value)]) -> Result<Vec<SiteField>, ApiError> {
+    let mut fields = site_fields(schema)?;
+    for (_, field) in reverse {
+        let Some(decl) = field.pointer("/relation/reverse") else {
+            continue;
+        };
+        let Some(key) = decl["key"].as_str() else { continue };
+        if fields.iter().any(|f| f.key == key) {
+            return Err(crate::forms::relation_v2::Refusal::Configuration.error());
+        }
+        fields.push(SiteField {
+            key: key.to_owned(),
+            label: decl["label"].as_str().unwrap_or(key).to_owned(),
+            field_type: "reverse".into(),
+            required: false,
+            options: Vec::new(),
+            site_read: true,
+            site_submit: false,
+            filter: false,
+            sort: false,
+            inputs: Some(BTreeSet::new()),
+            masked: false,
+            mask_rule: None,
+            rules_client: Vec::new(),
+            description: None,
+        });
+    }
+    Ok(fields)
+}
+
 impl Projection {
     /// Parses and checks a projection against the bound form's schema (save time).
     ///
     /// # Errors
     /// Every problem found, refused as `projection_invalid`.
-    pub(crate) fn parse(raw: &Value, schema: &Value) -> Result<Self, ApiError> {
+    #[cfg(test)]
+    fn parse(raw: &Value, schema: &Value) -> Result<Self, ApiError> {
+        Self::parse_fields(raw, &site_fields(schema)?)
+    }
+
+    pub(super) fn parse_fields(raw: &Value, fields: &[SiteField]) -> Result<Self, ApiError> {
         let projection: Self =
             serde_json::from_value(raw.clone()).map_err(|_| invalid(&[issue("", "shape_invalid")]))?;
-        let fields = site_fields(schema)?;
         let mut issues = Vec::new();
         if let Some(read) = &projection.visitor.read {
-            check_read(read, &fields, "/visitor/read", &["own", "none"], &mut issues);
+            check_read(read, fields, "/visitor/read", &["own", "none"], &mut issues);
         }
         if let Some(submit) = &projection.visitor.submit {
-            check_write(&submit.fields, &fields, "/visitor/submit/fields", &mut issues);
+            check_write(&submit.fields, fields, "/visitor/submit/fields", &mut issues);
             if !(1..=1000).contains(&submit.max_per_hour) {
                 issues.push(issue("/visitor/submit/max_per_hour", "limit_invalid"));
             }
@@ -262,10 +303,10 @@ impl Projection {
             }
         }
         if let Some(read) = &projection.operator.read {
-            check_read(read, &fields, "/operator/read", &["all", "none"], &mut issues);
+            check_read(read, fields, "/operator/read", &["all", "none"], &mut issues);
         }
         if let Some(update) = &projection.operator.update {
-            check_write(&update.fields, &fields, "/operator/update/fields", &mut issues);
+            check_write(&update.fields, fields, "/operator/update/fields", &mut issues);
         }
         if issues.is_empty() {
             Ok(projection)

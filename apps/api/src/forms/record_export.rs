@@ -33,7 +33,7 @@ pub struct ExportRecordsQuery {
     pub filter: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ExportColumnResponse {
     pub key: String,
     pub label: String,
@@ -43,14 +43,14 @@ pub struct ExportColumnResponse {
     pub numeric: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ExportRecordRowResponse {
     pub record_id: Uuid,
     pub title: String,
     pub values: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ExportRecordsResponse {
     pub form_id: Uuid,
     pub format: String,
@@ -62,7 +62,7 @@ pub struct ExportRecordsResponse {
     pub csv: Option<String>,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ExportRecordsPolicyResponse {
     pub scope: String,
     pub view_id: Option<Uuid>,

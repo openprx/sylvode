@@ -13,7 +13,7 @@
 		recordFieldReadOnlyByCondition
 	} from '#lib/forms/field-conditions.js';
 	import { childRelationKeyForField } from '#lib/forms/record-draft-values.js';
-	import { displayValue } from '#lib/forms/record-format.js';
+	import { displayValue, isRecord } from '#lib/forms/record-format.js';
 	import { Pencil, Trash2 } from '@lucide/svelte';
 	import OptionValueBadges from '#lib/components/forms/OptionValueBadges.svelte';
 	import { t } from 'svelte-i18n';
@@ -31,6 +31,27 @@
 		deleteChildRecord,
 		parentChildRelationFields
 	} = fp.recordDetail;
+	const reverseFields = $derived(
+		Object.entries(s.selectedRecord?.values ?? {}).flatMap(([key, value]) => {
+			if (
+				s.fields.some((f) => f.key === key) ||
+				!isRecord(value) ||
+				value.type !== 'reverse' ||
+				!Array.isArray(value.items)
+			)
+				return [];
+			return [
+				{
+					key,
+					label: typeof value.label === 'string' ? value.label : key,
+					display: value.display,
+					nextOffset:
+						typeof value.next_reverse_offset === 'number' ? value.next_reverse_offset : null,
+					items: value.items.filter(isRecord)
+				}
+			];
+		})
+	);
 </script>
 
 {#if s.selectedRecord}
@@ -369,5 +390,45 @@
 				</div>
 			</section>
 		{/if}
+		{#each reverseFields as reverse (reverse.key)}
+			<section class="px-4 py-4">
+				<h3 class="text-label font-medium text-fg">{reverse.label}</h3>
+				{#if reverse.display === 'table'}
+					<table class="w-full text-left text-support">
+						<tbody>
+							{#each reverse.items as item (item.id)}<tr
+									><th scope="row">{item.title || item.id}</th>
+									{#each Object.entries(isRecord(item.values) ? item.values : {}) as [key, value] (key)}<td
+											>{key}: {displayValue(value)}</td
+										>{/each}
+								</tr>{/each}
+						</tbody>
+					</table>
+				{:else}
+					<ol
+						class:border-l={reverse.display === 'timeline'}
+						class="space-y-2 border-line pl-3 text-support"
+					>
+						{#each reverse.items as item (item.id)}<li>
+								{item.title || item.id}
+								{#if reverse.display === 'timeline' && isRecord(item.values)}
+									{#each Object.entries(item.values) as [key, value] (key)}<div>
+											{displayValue(value)}
+										</div>{/each}
+								{/if}
+							</li>{/each}
+					</ol>
+				{/if}
+				{#if reverse.nextOffset !== null}
+					{@const offset = reverse.nextOffset}
+					<button
+						type="button"
+						class="mt-2 text-support underline"
+						onclick={() => fp.recordPanel.loadMoreReverse(reverse.key, offset)}
+						>{$t('common.loadMore')}</button
+					>
+				{/if}
+			</section>
+		{/each}
 	</div>
 {/if}

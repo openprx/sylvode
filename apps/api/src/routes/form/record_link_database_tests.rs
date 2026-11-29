@@ -42,6 +42,10 @@ impl Scratch {
 /// name order, which is the order the runner uses. Returns `None` when the environment does not
 /// offer a server, so the suite stays runnable without one.
 pub(super) async fn scratch(label: &str) -> Option<Scratch> {
+    scratch_before(label, None).await
+}
+
+async fn scratch_before(label: &str, stop: Option<&str>) -> Option<Scratch> {
     let admin_url = std::env::var(TEST_DATABASE_URL_ENV).ok()?;
     let admin = Database::connect(&admin_url)
         .await
@@ -64,7 +68,7 @@ pub(super) async fn scratch(label: &str) -> Option<Scratch> {
         .await
         .unwrap_or_else(|err| panic!("could not connect to scratch database {name}: {err}"));
 
-    migrate(&db).await;
+    migrate(&db, stop).await;
 
     Some(Scratch {
         db,
@@ -76,7 +80,7 @@ pub(super) async fn scratch(label: &str) -> Option<Scratch> {
 
 /// Applies `migrations/*.sql` in name order. The files are read from disk rather than copied
 /// here so a new migration cannot leave this schema behind.
-async fn migrate(db: &DatabaseConnection) {
+async fn migrate(db: &DatabaseConnection, stop: Option<&str>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations");
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .expect("migrations directory is readable")
@@ -88,6 +92,13 @@ async fn migrate(db: &DatabaseConnection) {
     assert!(!files.is_empty(), "no migration file was found in {dir}");
 
     for path in files {
+        if stop.is_some_and(|stop| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| name >= stop)
+        }) {
+            break;
+        }
         let sql = std::fs::read_to_string(&path).expect("a migration file is readable");
         db.execute_unprepared(&sql)
             .await
@@ -642,3 +653,107 @@ async fn an_undeclared_link_key_leaves_child_aggregates_untouched() {
 
     scratch.drop_self().await;
 }
+
+/// Each operand goes through the production target query on this pinned form.
+#[tokio::test]
+async fn relation_uniform_refusal_for_missing_foreign_and_owned_targets() {
+    let scratch = scratch_or_skip!("relation_scope");
+    let state = state_for(&scratch);
+    let user = create_user(&state, "reader").await;
+    let peer = create_user(&state, "peer").await;
+    let tenant = create_tenant(&state, "source", user, "member").await;
+    let other = create_tenant(&state, "other", peer, "member").await;
+    let target = create_form(&state, tenant, "customers", order_schema()).await;
+    let foreign_form = create_form(&state, other, "customers", order_schema()).await;
+    let forbidden = create_record(&state, tenant, target, peer).await;
+    let foreign = create_record(&state, other, foreign_form, peer).await;
+    let visible = create_record(&state, tenant, target, user).await;
+    set_member_policy(&state, tenant, target, json!({"record_scope":"owned"})).await;
+    let form = super::find_form(&state, target).await.expect("form");
+    let field = json!({"type":"relation","relation":{"form_key":"customers"}});
+    let reader = crate::forms::relation_v2::Reader::console("member", user, false).expect("reader");
+    for id in [Uuid::new_v4(), foreign, forbidden, visible] {
+        let result = crate::forms::relation_v2::verify_filter(&state.db, &reader, &form, &field, &id.to_string()).await;
+        if id == visible {
+            assert_eq!(result.expect("readable"), id);
+        } else {
+            assert!(matches!(
+                result,
+                Err(ApiError::Coded {
+                    code: "relation_not_readable",
+                    status: 422,
+                    details: None,
+                    ..
+                })
+            ));
+        }
+    }
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn relation_projection_intersects_user_and_installation_form_grant() {
+    use crate::forms::relation_v2::{Reader, present};
+    let scratch = scratch_or_skip!("relation_grant");
+    let state = state_for(&scratch);
+    let user = create_user(&state, "invoker").await;
+    let tenant = create_tenant(&state, "plugin", user, "admin").await;
+    let form=create_form(&state,tenant,"orders",json!({"fields":[{"key":"customer","type":"relation","field_id":"fld_customer","relation":{"form_key":"customers"}}]})).await;
+    let target = create_form(&state, tenant, "customers", order_schema()).await;
+    let order = create_record(&state, tenant, form, user).await;
+    let customer = create_record(&state, tenant, target, user).await;
+    state.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,"INSERT INTO form_record_links(workspace_id,project_id,source_record_id,field_id,relation_key,target_id,relation_type,target_type) VALUES($1,$2,$3,'fld_customer','customer',$4,'relation','form_record')",[tenant.0.into(),tenant.1.into(),order.into(),customer.to_string().into()])).await.expect("link");
+    let source = super::find_form(&state, form).await.expect("form");
+    let grant = crate::catalogue::Grant {
+        capability: "read".into(),
+        project: Some(tenant.1),
+        form: Some(form),
+        plugin_ops_digest: String::new(),
+    };
+    let view = crate::catalogue::InstallationView {
+        installation_id: Uuid::new_v4(),
+        generation: 1,
+        workspace_id: tenant.0,
+        project_id: Some(tenant.1),
+        requested: ["read".into()].into(),
+        grants: vec![grant],
+    };
+    let plugin = Reader::Plugin {
+        role: "admin",
+        user,
+        installation: crate::extensions::PluginCover::new(&view, "read"),
+    };
+    let mut values = json!({});
+    present(
+        &state.db,
+        &Reader::console("admin", user, false).expect("reader"),
+        &source,
+        order,
+        &mut values,
+        &std::collections::BTreeSet::default(),
+        &[],
+    )
+    .await
+    .expect("user projection");
+    assert_eq!(values["customer"]["id"], json!(customer));
+    present(
+        &state.db,
+        &plugin,
+        &source,
+        order,
+        &mut values,
+        &std::collections::BTreeSet::default(),
+        &[],
+    )
+    .await
+    .expect("plugin projection");
+    assert_eq!(values["customer"], Value::Null);
+    fix1::assert_filter_counts(&state, &source, customer, &plugin, user).await;
+    scratch.drop_self().await;
+}
+
+#[path = "record_link_fix1_tests.rs"]
+mod fix1;
+
+#[path = "record_link_fix2_tests.rs"]
+mod fix2;

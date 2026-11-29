@@ -38,6 +38,7 @@ struct ProjectInfo {
 
 #[derive(Debug, Serialize)]
 struct IssueExport {
+    sprints: serde_json::Value,
     identifier: String,
     title: String,
     description: String,
@@ -76,6 +77,7 @@ struct ProjectRow {
 
 #[derive(Debug, FromQueryResult)]
 struct IssueRow {
+    sprints: serde_json::Value,
     sequence_number: i32,
     title: String,
     description: String,
@@ -100,8 +102,9 @@ fn csv_field(value: &str) -> String {
 }
 
 fn csv_of(export: &ProjectExport) -> String {
-    let mut csv = String::from("Identifier,Title,State,Priority,Due,Description,Created At,Updated At\n");
+    let mut csv = String::from("Identifier,Title,State,Priority,Due,Description,Created At,Updated At,Sprints\n");
     for issue in &export.issues {
+        let sprints = issue.sprints.to_string();
         let fields = [
             issue.identifier.as_str(),
             issue.title.as_str(),
@@ -111,6 +114,7 @@ fn csv_of(export: &ProjectExport) -> String {
             issue.description.as_str(),
             issue.created_at.as_str(),
             issue.updated_at.as_str(),
+            sprints.as_str(),
         ];
         let line = fields
             .iter()
@@ -157,8 +161,8 @@ pub async fn export_project(
     let issues = IssueRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT sequence_number, title, description, state, priority, due_at, created_at, updated_at
-            FROM work_items
+            SELECT COALESCE((SELECT sprints FROM work_item_sprint_history WHERE work_item_id=wi.id),'[]') AS sprints, sequence_number, title, description, state, priority, due_at, created_at, updated_at
+            FROM work_items wi
             WHERE project_id = $1
             ORDER BY sequence_number
         ",
@@ -195,6 +199,7 @@ pub async fn export_project(
         issues: issues
             .into_iter()
             .map(|issue| IssueExport {
+                sprints: issue.sprints,
                 identifier: identifier(&key, issue.sequence_number),
                 title: issue.title,
                 description: issue.description,

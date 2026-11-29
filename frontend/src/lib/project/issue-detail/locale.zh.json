@@ -1,0 +1,41 @@
+{
+	"issueCycles": {
+		"label": "迭代",
+		"add": "添加到迭代",
+		"new": "新建迭代…",
+		"createJoin": "创建并加入",
+		"open": "打开迭代",
+		"remove": "移出迭代",
+		"complete": "完成…",
+		"cancel": "取消…",
+		"search": "搜索迭代",
+		"noMatches": "没有匹配的迭代",
+		"history": "迭代历史",
+		"emptyHistory": "暂无迭代历史",
+		"count": "经历 {count} 轮",
+		"daysLeft": {
+			"other": "剩 {count} 天"
+		},
+		"carriedTo": "顺延至 {name}",
+		"outcome": {
+			"completed": "完成于本轮",
+			"carried_over": "已顺延",
+			"removed": "移出",
+			"cancelled": "迭代已取消",
+			"unknown": "结果未知"
+		},
+		"counts": "已完成 {completed} 项 · 未完成 {remaining} 项",
+		"moveSummary": "将有 {count} 个未完成的工作项移至{target}。",
+		"itemDone": "{item} 将记录为完成于本轮。",
+		"itemMoves": "{item} 将移至{target}。",
+		"activity": {
+			"sprint_added": "加入迭代「{name}」",
+			"sprint_removed": "退出迭代「{name}」",
+			"sprint_carried": "从「{name}」顺延至「{target}」"
+		},
+		"itemCancelled": "本轮迭代将在 {item} 的历史中标记为已取消。",
+		"writeFailed": "更新迭代成员关系失败。",
+		"backlogSummary": "共有 {count} 个未完成的工作项将退出本轮迭代，不作顺延。",
+		"itemLeaves": "{item} 将退出本轮迭代，保留其他迭代归属。"
+	}
+}

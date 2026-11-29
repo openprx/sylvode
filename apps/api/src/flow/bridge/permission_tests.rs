@@ -232,3 +232,57 @@ async fn an_explicit_admin_row_is_honoured() {
     assert!(owner.allows("record.delete"));
     api.finish().await;
 }
+
+#[tokio::test]
+async fn reference_writer_pins_workspace_before_checking_flow_settings() {
+    use sea_orm::TransactionTrait;
+    let Some(api) = Fixture::new("reference_order").await else {
+        return;
+    };
+    exec(
+        &api.db,
+        "UPDATE flow_workspace_settings SET bridge_enabled=false WHERE workspace_id=$1",
+        vec![api.ws.into()],
+    )
+    .await;
+    let source = super::repository::ObjectViewRow {
+        id: Uuid::new_v4(),
+        workspace_id: api.ws,
+        project_id: Some(api.project),
+        parent_id: None,
+        object_type: "page".into(),
+        lifecycle_status: "active".into(),
+        governance_metadata: json!({}),
+        appearance: json!({}),
+        created_at: platform::timestamp::Timestamp::now(),
+        updated_at: platform::timestamp::Timestamp::now(),
+        archived_at: None,
+        document_id: Uuid::new_v4(),
+        document_seq: 0,
+        document_frontier: Vec::new(),
+        projection_title: String::new(),
+        projection_state: json!({}),
+        projection_document_seq: 0,
+    };
+    let tx = api.db.begin().await.expect("writer transaction");
+    let result =
+        super::lock_and_reauthorize_reference(&tx, &source, &mut actor(&api, "owner"), "form", Uuid::nil()).await;
+    assert!(matches!(result, Err(error) if error.to_string() == "forms bridge is disabled"));
+    let fence = Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+        [api.ws.into()],
+    );
+    let error = api
+        .db
+        .query_one(fence.clone())
+        .await
+        .expect_err("writer already holds the workspace guard");
+    assert_eq!(
+        crate::error::ApiError::from(error).database_sqlstate(),
+        Some("55P03".to_owned())
+    );
+    tx.rollback().await.expect("release writer guard");
+    assert!(api.db.query_one(fence).await.expect("fence after release").is_some());
+    api.finish().await;
+}

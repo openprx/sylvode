@@ -125,7 +125,7 @@ async fn populated(api: &Api) -> Uuid {
     let doing = api
         .create_item(
             "Build it",
-            json!({"state": "in_progress", "priority": "high", "assignee_id": api.bob, "sprint_id": sprint, "due_at": "2030-03-04T00:00:00Z"}),
+            json!({"state": "in_progress", "priority": "high", "assignee_id": api.bob, "sprints":[sprint], "due_at": "2030-03-04T00:00:00Z"}),
         )
         .await;
     let done = api
@@ -177,9 +177,9 @@ async fn export_json_round_trips_into_another_project() {
     assert_eq!(document["project"]["key"], json!("QLB"));
     assert_eq!(document["issues"].as_array().map(Vec::len), Some(3));
     assert_eq!(document["comments"].as_array().map(Vec::len), Some(4));
-    // Assignees, labels and sprints are not part of the document.
+    // The export includes cycle history; project-local ids are not reassigned on import.
     let text = document.to_string();
-    for absent in ["assignee", "sprint", "labels", "tag"] {
+    for absent in ["assignee", "labels", "tag"] {
         assert!(!text.contains(absent), "{absent} is in the document");
     }
 
@@ -212,7 +212,7 @@ async fn export_json_round_trips_into_another_project() {
         }
         // What the document does not carry starts empty.
         assert!(to["assignee_id"].is_null(), "{to}");
-        assert!(to["sprint_id"].is_null(), "{to}");
+        assert_eq!(to["sprints"], json!([]));
         assert_eq!(to["labels"], json!([]), "{to}");
         assert_eq!(to["created_by"], json!(api.alice));
     }
@@ -283,7 +283,7 @@ async fn export_csv_escapes_quotes_in_every_field() {
     let mut lines = content.lines();
     assert_eq!(
         lines.next(),
-        Some("Identifier,Title,State,Priority,Due,Description,Created At,Updated At")
+        Some("Identifier,Title,State,Priority,Due,Description,Created At,Updated At,Sprints")
     );
     // The title has quotes, the description a newline and a comma: every field is quoted and a
     // quote inside is doubled, so the row still has eight fields.

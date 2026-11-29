@@ -1282,7 +1282,7 @@ pub async fn import(
     key: &str,
 ) -> Result<Value, ApiError> {
     enabled(db).await?;
-    let (_, proof) = page(db, anchor, actor, PermissionLevel::Edit).await?;
+    let (prepared, proof) = page(db, anchor, actor, PermissionLevel::Edit).await?;
     if key.trim().is_empty() || key.len() > 128 {
         return Err(ApiError::invalid_update("operation key must contain 1..128 bytes"));
     }
@@ -1294,7 +1294,14 @@ pub async fn import(
     let body = json!({"operation":"portable_graph_import","parent_object_id":anchor,"package_sha256":expected});
     let tx = db.begin().await?;
     enabled(&tx).await?;
+    if let Some(workspace) = prepared.workspace_id {
+        crate::locks::flow_order_guard(&tx, workspace).await?;
+    }
     scope::fence_many(&tx, &[proof]).await?;
+    let form_destination = destination_forms(&tx, &prepared, actor, !graph.forms.is_empty()).await?;
+    if let Some((_, project)) = form_destination {
+        crate::locks::lock_relation_project(&tx, project).await?;
+    }
     tx.query_one(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT id FROM flow_objects WHERE id=$1 FOR UPDATE",
@@ -1302,9 +1309,11 @@ pub async fn import(
     ))
     .await?;
     let (destination, _) = page(&tx, anchor, actor, PermissionLevel::Edit).await?;
+    if destination.scope_id != prepared.scope_id || destination.project_id != prepared.project_id {
+        return Err(ApiError::policy_rejected("destination changed during import"));
+    }
     super::page_transfers::require_transfer_write(&tx, &destination).await?;
     authz::ensure_scope_parent_can_adopt_child(&tx, destination.scope_id, anchor).await?;
-    let form_destination = destination_forms(&tx, &destination, actor, !graph.forms.is_empty()).await?;
     if let Some(prior) = super::scope_commands::lock_and_replay(&tx, destination.scope_id, actor, key, &body).await? {
         tx.commit().await?;
         return Ok(prior);

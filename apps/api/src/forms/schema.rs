@@ -105,6 +105,10 @@ pub fn ensure_schema_field_ids(schema: Value) -> Result<Value, String> {
             .map_or_else(new_field_id, str::to_string);
         validate_field_id(&field_id).map_err(|error| error.detail)?;
         field_object.insert("field_id".to_string(), Value::String(field_id));
+        // Store the parser's spelling so raw schema keys match value, index and link keys.
+        if let Some(Ok(key)) = field_object.get("key").and_then(Value::as_str).map(normalize_key) {
+            field_object.insert("key".to_string(), Value::String(key));
+        }
         next_fields.push(Value::Object(field_object));
     }
 
@@ -356,10 +360,11 @@ mod tests {
         let schema = ensure_schema_field_ids(json!({
             "version": "sv.form.schema.v2",
             "fields": [
-                {"key": "amount", "type": "amount"}
+                {"key": " Amount", "type": "amount"}
             ]
         }))
         .unwrap();
+        assert_eq!(schema["fields"][0]["key"], "amount");
         let field_id = schema["fields"][0]["field_id"].as_str().unwrap();
         assert!(field_id.starts_with("fld_"));
         assert!(validate_schema(&schema).is_ok());

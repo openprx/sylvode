@@ -646,7 +646,6 @@ async fn open_alert<C: ConnectionTrait>(
             assignee_id: bot,
             due_at: None,
             created_by: acting,
-            sprint_id: None,
             now,
         },
     )

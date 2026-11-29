@@ -86,7 +86,7 @@ suite.check('defaultDraftValueForField converts a configured default value', () 
 	);
 	assertEqual(
 		m.defaultDraftValueForField(
-			field('a', 'relation', { default: { value: { record_id: 'r1', title: 'T' } } })
+			field('a', 'relation', { default: { value: { id: 'r1', title: 'T' } } })
 		),
 		'r1',
 		'relation'

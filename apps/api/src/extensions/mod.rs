@@ -31,6 +31,7 @@ use crate::middleware::scoped_bot::ProjectFilter;
 pub mod dispatch;
 pub mod host;
 pub mod install;
+mod receipts;
 pub mod resource;
 pub mod rules;
 
@@ -107,11 +108,20 @@ impl PluginCover {
     /// form's child, is covered. Same rule as the host's check of the primary target.
     #[must_use]
     pub fn allows(&self, workspace_id: Uuid, project_id: Uuid, form_id: Option<Uuid>) -> bool {
-        workspace_id == self.workspace_id
-            && self.pinned.is_none_or(|pinned| pinned == project_id)
-            && self.grants.iter().any(|(project, form)| {
-                project.is_none_or(|project| project == project_id) && form.is_none_or(|form| form_id == Some(form))
-            })
+        self.form_selectors(workspace_id, project_id)
+            .any(|form| form.is_none() || form == form_id)
+    }
+
+    fn form_selectors(&self, workspace: Uuid, project: Uuid) -> impl Iterator<Item = Option<Uuid>> + '_ {
+        let in_project = workspace == self.workspace_id && self.pinned.is_none_or(|id| id == project);
+        self.grants.iter().filter_map(move |(selected, form)| {
+            (in_project && selected.is_none_or(|id| id == project)).then_some(*form)
+        })
+    }
+
+    /// A wildcard selector covers all forms. Otherwise only the listed form IDs are in scope.
+    pub(crate) fn forms_in_project(&self, workspace: Uuid, project: Uuid) -> Option<std::collections::BTreeSet<Uuid>> {
+        self.form_selectors(workspace, project).collect()
     }
 
     /// The projects a list may show: a form-selector grant adds none (fails closed).
@@ -221,6 +231,32 @@ impl InternalCall {
             actor_id: self.actor,
         }
     }
+}
+
+/// Revalidate the active grant and approver in the transaction serving the call.
+pub(crate) async fn recheck_call(db: &impl ConnectionTrait, ws: Uuid) -> Result<(), ApiError> {
+    if let Some(call) = crate::extensions::current() {
+        let denied = || ApiError::forbidden("installation permission changed");
+        let cover = crate::extensions::current_cover().ok_or_else(denied)?;
+        let live = crate::extensions::install::live::load(db, call.installation_id)
+            .await
+            .map_err(|err| match err {
+                crate::extensions::install::live::LoadError::Unavailable => ApiError::internal(),
+                crate::extensions::install::live::LoadError::Refused(_) => denied(),
+            })?;
+        if let Some(approver) = call.approver
+            && (live.approver != Some(approver)
+                || !crate::extensions::install::live::approver_is_admin(db, ws, approver)
+                    .await
+                    .map_err(|_| ApiError::internal())?)
+        {
+            return Err(denied());
+        }
+        if live.view.workspace_id != ws || live.view.generation != call.generation || !cover.still_granted(&live.view) {
+            return Err(denied());
+        }
+    }
+    Ok(())
 }
 
 /// The claims of an internal call: the invoking user, live.

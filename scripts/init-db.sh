@@ -27,7 +27,7 @@ MIGRATION_DIR="$(dirname "$0")/../migrations"
 for migration in $(ls "$MIGRATION_DIR"/*.sql | sort); do
   filename=$(basename "$migration")
   echo "📋 Executing migration: $filename"
-  psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -f "$migration"
+  psql -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -f "$migration"
   echo "✅ $filename completed"
   echo ""
 done

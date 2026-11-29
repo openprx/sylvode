@@ -271,6 +271,7 @@ pub async fn get_record(
     State(state): State<AppState>,
     Extension(site): Extension<SiteRow>,
     headers: HeaderMap,
+    Query(page): Query<crate::forms::relation_v2::ReversePage>,
     Path((_slug, key, id)): Path<(String, String, Uuid)>,
 ) -> Result<Response, SiteError> {
     let caller = caller(&state, site, &headers, "site.records.read").await?;
@@ -278,7 +279,7 @@ pub async fn get_record(
     let access = records::read_access(&state, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    let record = records::get(&state, &caller, &binding, &access, id).await?;
+    let record = records::get(&state, &caller, &binding, &access, id, page.reverse_offset).await?;
     Ok(ok(StatusCode::OK, record))
 }
 
@@ -393,7 +394,7 @@ pub async fn submit_record(
             )
             .await?;
             let locked_operator = guard.lock(tx).await?;
-            crate::routes::form::lock_autonumbers(tx, &[&binding.form]).await?;
+            crate::locks::lock_relation_forms(tx, &[binding.form.id]).await?;
             let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
             if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
                 return Err(SiteError::not_found());
@@ -445,6 +446,7 @@ pub async fn submit_record(
                     audit_id: visitor_id,
                 };
             }
+            let visitor = (actor.audit_kind == "site_visitor").then_some(actor.audit_id);
             let creation = rules
                 .scope(session::scope_writer(
                     locked_operator.as_ref(),
@@ -464,7 +466,9 @@ pub async fn submit_record(
                 ))
                 .await
                 .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-            let mut visible = records::project_values(&binding, &allowed, &creation.values, None);
+            let mut visible = guard
+                .project_write_values(tx, creation.record_id, creation.values.clone(), &allowed, visitor, None)
+                .await?;
             if let Some(operator) = &caller.operator {
                 let policy = crate::forms::reader_context::ReaderContext::new(&operator.workspace_role)
                     .policy(tx, (&locked).into())

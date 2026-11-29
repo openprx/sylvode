@@ -114,6 +114,7 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
         .route(
             "/api/v1/installations/{installation_id}/actions/{action}",
             post(invoke::invoke_action)
+                .route_layer(axum::Extension(invoke::ReceiptKey::default()))
                 .layer(DefaultBodyLimit::max(invoke::BODY_LIMIT))
                 .route_layer(axum_middleware::from_fn_with_state(
                     auth_state.clone(),

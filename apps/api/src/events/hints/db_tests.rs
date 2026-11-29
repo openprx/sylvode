@@ -849,8 +849,8 @@ async fn an_unscoped_bot_gets_task_inbox_issue_and_tools_hints_with_ids_only() {
     exec(
         rig.db(),
         "UPDATE project_types SET enabled_capabilities = enabled_capabilities \
-         WHERE key = (SELECT key FROM project_types LIMIT 1)",
-        vec![],
+         WHERE key = (SELECT COALESCE(type_key, 'code_project') FROM projects WHERE id = $1)",
+        vec![rig.p1().into()],
     )
     .await;
     assert_eq!(sse.event("tools", PATIENCE).await, json!({}));
@@ -918,8 +918,8 @@ async fn a_bot_never_receives_hints_for_projects_it_cannot_read_or_tasks_of_othe
     exec(
         rig.db(),
         "UPDATE project_types SET enabled_capabilities = enabled_capabilities \
-         WHERE key = (SELECT key FROM project_types LIMIT 1)",
-        vec![],
+         WHERE key = (SELECT COALESCE(type_key, 'code_project') FROM projects WHERE id = $1)",
+        vec![rig.p1().into()],
     )
     .await;
     assert_eq!(sse.event("tools", PATIENCE).await, json!({}));

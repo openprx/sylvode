@@ -34,7 +34,7 @@ until the owning batch adds the real migration.
 | 0156 | installation_preview_digest (added: `0156_installation_preview_digest.sql`; M17: `installation_generations.request_digest` and `approved_digest`, the install preview digest that binds a request and an approval to what was shown) |
 | 0157 | form_secret_hard_delete_audit (added: `0157_form_secret_hard_delete_audit.sql`; M18 follow-up F5: audit `cleared` per stored secret on record/form hard deletes, including project/workspace cascades) |
 | 0158 | rename_stored_identifiers (added: `0158_rename_stored_identifiers.sql`; Sylvode plugin manifest ids and v3 CHECKs; retire old form protocols and disable/unbind/archive stored plugins for the renamed WASM ABI) |
-| 0159 | reserved: commerce card B1 (relation v2 reverse-read index) |
+| 0159 | relation field membership and create receipts (added: `0159_relation_links.sql`) |
 | 0160 | reserved: commerce card B2 (owner field, unique) |
 | 0161 | reserved: commerce card B3 (transitions, counters) |
 | 0162 | reserved: commerce card B4 (payment intents) |
@@ -42,6 +42,6 @@ until the owning batch adds the real migration.
 | 0164 | form_signature_objects (added: `0164_form_signature_objects.sql`; signature ownership, retention and storage cleanup) |
 | 0168 | package index refresh claims (added: `0168_package_index_refresh_claims.sql`; per-source fetch lease and completion time) |
 | 0166 | personal Watching navigation (`0166_nav_watch_items.sql`) |
-| 0169 | reserved: cy1 sprint items (parallel sprints, `0169_sprint_items.sql`) |
-| 0170 | reserved: pa1 plugin action receipts |
-| 0171 | added: plugin event subscriptions and invalidation |
+| 0169 | sprint items (added: `0169_sprint_items.sql`; sprint membership history and parallel active cycles) |
+| 0170 | plugin action receipts (added: `0170_extension_action_receipts.sql`; durable key claims, write-ahead effect journal and replay) |
+| 0171 | plugin event subscriptions (added: `0171_plugin_event_rules.sql`; plugin event subscriptions and invalidation) |

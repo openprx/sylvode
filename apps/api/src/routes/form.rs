@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::str::FromStr;
-use std::sync::Arc;
 use time::Duration;
 use uuid::Uuid;
 
@@ -94,7 +93,7 @@ use crate::{
         },
         signature_objects::{self, Staged, sync_attachments},
         types::{FieldType, Outlet, OutletRule, QueryKind, field_outlet, field_type},
-        validation::{caller, validate_create_report, validate_recalculated, validate_update, write_context},
+        validation::{caller, validate_create_report, validate_recalculated, write_context},
     },
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
     plugins::hooks::{
@@ -106,21 +105,23 @@ use crate::{
 };
 use rust_decimal::Decimal;
 
+mod relations;
+pub use relations::{create_record_link, list_record_links, list_relation_targets};
 mod records;
 use records::create_record_for_form;
-pub(crate) use records::lock_autonumbers;
 pub use records::{
     aggregate_form_records, archive_child_record, create_child_record, create_form_record, create_form_record_comment,
-    create_record_link, delete_form_record, get_form_record, list_form_events, list_form_record_comments,
-    list_form_record_events, list_record_children, list_record_links, list_relation_targets,
-    preview_form_record_recalculation, recalculate_form_record, restore_child_record, restore_form_record,
-    update_child_record, update_form_record, verify_form_record_signature_audit,
+    delete_form_record, get_form_record, list_form_events, list_form_record_comments, list_form_record_events,
+    list_record_children, preview_form_record_recalculation, recalculate_form_record, restore_child_record,
+    restore_form_record, update_child_record, update_form_record, verify_form_record_signature_audit,
 };
 pub(crate) use records::{
-    apply_autonumber_values, calculate_values, calculate_values_with_existing, update_record_for_plugin,
-    update_record_for_site,
+    apply_autonumber_values, autonumber_keys, calculate_values, calculate_values_with_existing,
+    update_record_for_plugin, update_record_for_site,
 };
+mod job_relations;
 mod jobs;
+use jobs::record_query_config_from_view;
 pub use jobs::{
     MAX_WORKER_CONCURRENCY, create_form_attachment_package_job, create_form_export_job, create_form_import_job,
     delete_form_import_mapping_template, download_form_attachment_package_job, export_form_attachment_package,
@@ -129,7 +130,6 @@ pub use jobs::{
     list_form_import_jobs, list_form_import_mapping_templates, preview_import_form_records,
     preview_import_form_records_from_file, process_pending_form_jobs_from_worker, save_form_import_mapping_template,
 };
-use jobs::{ensure_link_target_scope, record_query_config_from_view};
 mod attachments;
 pub use attachments::{
     archive_form_attachment, create_form_attachment, create_form_attachment_signed_url,
@@ -732,6 +732,10 @@ pub async fn duplicate_form(
     });
     let tx = state.db.begin().await?;
 
+    crate::forms::signature_objects::guard_writer(&tx, source_form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    crate::locks::lock_relation_project(&tx, source_form.project_id).await?;
+    crate::forms::relation_v2::check_reverse_keys(&tx, source_form.project_id, new_form_id, &key, &source_form.schema)
+        .await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
@@ -868,12 +872,6 @@ pub async fn update_form(
         version_bump = true;
         new_schema = Some(schema);
     }
-    if new_title.is_some() || new_schema.is_some() {
-        ensure_title_template(
-            new_title.as_deref().unwrap_or(&form.title_template),
-            new_schema.as_ref().unwrap_or(&form.schema),
-        )?;
-    }
     if let Some(detail_layout) = req.detail_layout {
         changed_fields.push("detail_layout");
         version_bump = true;
@@ -886,6 +884,15 @@ pub async fn update_form(
         return Ok(ApiResponse::success(form).into_response());
     }
     let tx = state.db.begin().await?;
+    crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    crate::locks::lock_relation_forms(&tx, &[form.id]).await?;
+    let form = find_form_with_conn(&tx, form_id).await?;
+    if new_title.is_some() || new_schema.is_some() {
+        ensure_title_template(
+            new_title.as_deref().unwrap_or(&form.title_template),
+            new_schema.as_ref().unwrap_or(&form.schema),
+        )?;
+    }
     // LEAD BOT-SCHEMA: a bot's schema or title template save that changes what visitors of a
     // published site get needs a person: a schema save is stored as a draft, a title template
     // change (no draft kind holds it) is refused. An uncomparable result counts as a change.
@@ -905,7 +912,6 @@ pub async fn update_form(
             true
         });
         if gated {
-            drop(tx);
             let Some(schema) = &new_schema else {
                 return Err(ApiError::conflict_coded(
                     "public_site_text_requires_human",
@@ -920,6 +926,8 @@ pub async fn update_form(
                     None,
                 ));
             }
+            crate::forms::relation_v2::check_reverse_keys(&tx, form.project_id, form.id, &form.key, schema).await?;
+            drop(tx);
             let bot_id = bot.as_ref().map(|bot| bot.0.bot_id).ok_or(ApiError::Internal)?;
             let draft_id = crate::drafts::handlers::create_form_schema_draft(
                 &state,
@@ -1019,6 +1027,8 @@ pub async fn delete_form(
     let (actor_id, _, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.design").await?;
     let tx = state.db.begin().await?;
+    crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    crate::locks::lock_relation_forms(&tx, &[form.id]).await?;
     // LEAD BOT-SCHEMA: a bot does not archive a form a published site serves.
     if crate::extensions::automated(is_bot) && crate::site::form_on_published_site(&tx, form_id).await? {
         return Err(ApiError::conflict_coded(
@@ -1057,6 +1067,10 @@ pub async fn restore_form(
     let (actor_id, _, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.design").await?;
     let tx = state.db.begin().await?;
+    crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    crate::locks::lock_relation_forms(&tx, &[form.id]).await?;
+    let form = find_form_with_conn(&tx, form_id).await?;
+    crate::forms::relation_v2::check_reverse_keys(&tx, form.project_id, form.id, &form.key, &form.schema).await?;
     // LEAD BOT-SCHEMA: restoring puts the form back on its published sites; a person does that.
     if crate::extensions::automated(is_bot) && crate::site::form_on_published_site(&tx, form_id).await? {
         return Err(ApiError::conflict_coded(
@@ -1342,7 +1356,7 @@ pub async fn list_form_records(
     Query(query): Query<ListRecordsQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let form = find_form(&state, form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query.per_page.unwrap_or(50).clamp(1, 200);
@@ -1382,13 +1396,19 @@ pub async fn list_form_records(
     let view_query = record_query_config_from_view(&state, form_id, query.view_id, actor_id, working).await?;
     let sort = query.sort.as_deref().or(view_query.sort.as_deref());
     append_record_filter_expression_sql(
+        crate::forms::record_query::relation_filter_authorizer(
+            &state.db,
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &form,
+        ),
         &fields,
         read_guard,
         view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
-    )?;
+    )
+    .await?;
     let requested_ids = export_record_ids(query.record_ids.as_deref())?;
     if let Some(ids) = requested_ids
         && let Some(predicate) = export_id_sql(Some(ids.as_slice()), next_idx)
@@ -1444,7 +1464,13 @@ pub async fn list_form_records(
     ))
     .all(&state.db)
     .await?;
-    let items = present_records(&state, items, &read_policy).await?;
+    let items = present_records(
+        crate::forms::relation_v2::Reader::console(&role, actor_id, bot.is_some())?,
+        &state,
+        items,
+        &read_policy,
+    )
+    .await?;
 
     Ok(ApiResponse::success(PaginatedData {
         items,
@@ -1572,25 +1598,20 @@ pub async fn update_form_permissions(
         ));
     }
 
-    let tx = state.db.begin().await?;
-    // ADR-0019 BR-6: bridge preview/commit and reference creation acquire the same per-form
-    // transaction lock before reading policy. A policy shrink therefore linearizes before their
-    // recheck or waits until their transaction has committed; it cannot slip between check/write.
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
-        vec![form.id.to_string().into()],
-    ))
-    .await?;
-    // The grant checks run against the schema as it is now: the form row is locked (before the
-    // policy rows, as in a schema save) so a concurrent schema save cannot change it meanwhile.
-    let form = find_form_for_update(&tx, form.id).await?;
+    let locks = crate::locks::begin(&state.db, form.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .relations(form.project_id)
+        .await?
+        .forms(&[form.id], true, true)
+        .await?;
+    let tx = locks.tx();
+    let form = find_form_with_conn(tx, form.id).await?;
     let mut updated_subjects = Vec::new();
     for policy in req.policies {
         let subject_type = normalize_permission_subject_type(&policy.subject_type)?;
         let subject_id = normalize_permission_subject_id(&policy.subject_id)?;
         let policy = validate_permission_policy(policy.policy)?;
-        let previous = crate::forms::permissions::stored_policy(&tx, form.id, &subject_id).await?;
+        let previous = crate::forms::permissions::stored_policy(tx, form.id, &subject_id).await?;
         crate::forms::permissions::ensure_reveal_grants(
             &form.schema,
             &policy,
@@ -1620,7 +1641,7 @@ pub async fn update_form_permissions(
         updated_subjects.push(format!("{subject_type}:{subject_id}"));
     }
     insert_form_event(
-        &tx,
+        tx,
         &form,
         None,
         "form.permissions.updated",
@@ -1629,7 +1650,7 @@ pub async fn update_form_permissions(
         json!({ "form_id": form.id, "updated_subjects": updated_subjects }),
     )
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
 
     let policies = list_form_permission_policies(&state, form.id).await?;
     let mut response = form_permissions_response(form.id, role, is_bot, policies);
@@ -1678,24 +1699,53 @@ fn ensure_form_permission_manager(role: &str) -> Result<(), ApiError> {
 /// denied fields leave `source`, and relation snapshots of restricted target forms lose their title.
 /// [`filter_record_response_values`] and the secret markers the reader may see.
 async fn present_record(
+    reader: crate::forms::relation_v2::Reader<'_>,
     state: &AppState,
     record: RecordResponse,
     policy: &RecordReadPolicy,
 ) -> Result<RecordResponse, ApiError> {
-    let mut records = present_records(state, vec![record], policy).await?;
+    let mut records = present_records(reader, state, vec![record], policy).await?;
     records.pop().ok_or(ApiError::Internal)
 }
 
 /// [`present_record`] for records of one form, with one batched marker query.
 async fn present_records(
+    reader: crate::forms::relation_v2::Reader<'_>,
     state: &AppState,
     records: Vec<RecordResponse>,
     policy: &RecordReadPolicy,
+) -> Result<Vec<RecordResponse>, ApiError> {
+    present_records_page(reader, state, records, policy, 0).await
+}
+
+async fn present_records_page(
+    reader: crate::forms::relation_v2::Reader<'_>,
+    state: &AppState,
+    records: Vec<RecordResponse>,
+    policy: &RecordReadPolicy,
+    reverse_offset: u32,
 ) -> Result<Vec<RecordResponse>, ApiError> {
     let mut records = records
         .into_iter()
         .map(|record| filter_record_response_values(record, policy))
         .collect::<Vec<_>>();
+    if let Some(first) = records.first() {
+        let form = find_form(state, first.form_id).await?;
+        let declarations = crate::forms::relation_v2::reverses(&state.db, &form).await?;
+        for record in &mut records {
+            crate::forms::relation_v2::present_page(
+                &state.db,
+                &reader,
+                &form,
+                record.id,
+                &mut record.values,
+                policy.denied_read_fields(),
+                &declarations,
+                reverse_offset,
+            )
+            .await?;
+        }
+    }
     if policy.secret_fields().is_empty() {
         return Ok(records);
     }
@@ -1953,7 +2003,7 @@ async fn find_export_job(state: &AppState, job_id: Uuid) -> Result<FormExportJob
     FormExportJobResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT id, workspace_id, project_id, form_id, status, input, result, error,
+            SELECT id, workspace_id, project_id, form_id, status, input - 'relation_reader' AS input, result, error,
                    created_by, started_at, completed_at, created_at, updated_at
             FROM form_export_jobs
             WHERE id = $1
@@ -1972,7 +2022,7 @@ async fn find_attachment_package_job(
     FormAttachmentPackageJobResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT id, workspace_id, project_id, form_id, status, input, result, error,
+            SELECT id, workspace_id, project_id, form_id, status, input - 'relation_reader' AS input, result, error,
                    created_by, started_at, completed_at, created_at, updated_at
             FROM form_attachment_package_jobs
             WHERE id = $1
@@ -2139,6 +2189,8 @@ fn push_event_scope_filters(
 }
 
 async fn list_business_events(
+    form: &FormResponse,
+    reader: &crate::forms::relation_v2::Reader<'_>,
     state: &AppState,
     scope: EventScope,
     query: ListEventsQuery,
@@ -2188,11 +2240,21 @@ async fn list_business_events(
         BusinessEventResponse::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, &sql, values))
             .all(&state.db)
             .await?;
-    let items = items
-        .into_iter()
-        .map(|event| filter_event_response_values(event, read_policy))
-        .collect();
-
+    let keys = crate::forms::event_redaction::historical_relation_keys(&state.db, form).await?;
+    let mut visible = Vec::with_capacity(items.len());
+    for mut event in items {
+        crate::forms::event_redaction::filter_relation_history(
+            &state.db,
+            form,
+            reader,
+            &keys,
+            &event.event_type,
+            &mut event.payload,
+        )
+        .await?;
+        visible.push(filter_event_response_values(event, read_policy));
+    }
+    let items = visible;
     Ok(ApiResponse::success(PaginatedData {
         items,
         total,

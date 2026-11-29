@@ -84,6 +84,13 @@ export interface FormField {
 		field?: string;
 	};
 	relation?: {
+		cardinality?: 'one' | 'many';
+		reverse?: {
+			key: string;
+			label?: string;
+			display: 'list' | 'table' | 'timeline';
+			sort?: string | { field: string; direction?: 'asc' | 'desc' };
+		};
 		target_type?: string;
 		form_key?: string;
 		relation_key?: string;
@@ -1057,8 +1064,9 @@ export const formsApi = {
 		);
 	},
 
-	getRecord(recordId: string): Promise<ApiResult<FormRecordDetail>> {
-		return apiClient.get<FormRecordDetail>(`/api/v1/form-records/${recordId}`);
+	getRecord(recordId: string, reverseOffset = 0): Promise<ApiResult<FormRecordDetail>> {
+		const query = reverseOffset ? `?reverse_offset=${reverseOffset}` : '';
+		return apiClient.get<FormRecordDetail>(`/api/v1/form-records/${recordId}${query}`);
 	},
 
 	updateRecord(

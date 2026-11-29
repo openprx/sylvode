@@ -5,6 +5,7 @@
 //! Runner management and teardown reserve the epoch for update before child or project locks.
 mod batch;
 mod redemption;
+mod sprints;
 pub(crate) use redemption::Redemption;
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};
@@ -446,12 +447,7 @@ impl<L: Before<C>> Locks<L> {
 
 impl<L: Before<R>> Locks<L> {
     pub async fn relations(self, project: Uuid) -> Result<Locks<R>, ApiError> {
-        self.tx
-            .execute(sql(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                vec![format!("form-relations:{project}").into()],
-            ))
-            .await?;
+        lock_relation_project(&self.tx, project).await?;
         Ok(self.next())
     }
 }
@@ -484,23 +480,49 @@ pub(crate) async fn lock_record_rows(tx: &DatabaseTransaction, ids: &[Uuid]) -> 
     Ok(())
 }
 
+pub(crate) async fn lock_relation_project(tx: &DatabaseTransaction, project: Uuid) -> Result<(), ApiError> {
+    tx.execute(sql(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        vec![format!("form-relations:{project}").into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Forms and Flow callers that already own the transaction acquire every R fence before entering F.
+pub(crate) async fn lock_relation_forms(tx: &DatabaseTransaction, ids: &[Uuid]) -> Result<(), ApiError> {
+    let projects = tx
+        .query_all(sql(
+            "SELECT DISTINCT project_id FROM project_forms WHERE id=ANY($1) ORDER BY project_id",
+            vec![ids.to_vec().into()],
+        ))
+        .await?;
+    for row in projects {
+        lock_relation_project(tx, row.try_get("", "project_id")?).await?;
+    }
+    lock_forms(tx, ids, true, true).await
+}
+
+async fn lock_forms(tx: &DatabaseTransaction, ids: &[Uuid], autonumber: bool, exclusive: bool) -> Result<(), ApiError> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    for id in &ids {
+        lock_form_policy(tx, *id).await?;
+        if autonumber {
+            tx.execute(sql(
+                "SELECT pg_advisory_xact_lock(hashtext($1::text))",
+                vec![format!("forms.autonumber:{id}").into()],
+            ))
+            .await?;
+        }
+    }
+    lock_form_rows(tx, &ids, exclusive).await
+}
+
 impl<L: Before<F>> Locks<L> {
     pub async fn forms(self, ids: &[Uuid], autonumber: bool, exclusive: bool) -> Result<Locks<F>, ApiError> {
-        let mut ids = ids.to_vec();
-        ids.sort_unstable();
-        ids.dedup();
-        for id in &ids {
-            lock_form_policy(&self.tx, *id).await?;
-            if autonumber {
-                self.tx
-                    .execute(sql(
-                        "SELECT pg_advisory_xact_lock(hashtext($1::text))",
-                        vec![format!("forms.autonumber:{id}").into()],
-                    ))
-                    .await?;
-            }
-        }
-        lock_form_rows(&self.tx, &ids, exclusive).await?;
+        lock_forms(&self.tx, ids, autonumber, exclusive).await?;
         Ok(self.next())
     }
 }

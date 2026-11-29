@@ -23,6 +23,12 @@ const META: &str = "io.modelcontextprotocol/protocolVersion";
 async fn spawn_api() -> Result<String, Box<dyn Error>> {
     let router = Router::new()
         .route("/api/v1/bot/change-hints", get(support::held_change_hints))
+        .route("/api/v1/issues/by-identifier/{identifier}", get(|axum::extract::Path(identifier): axum::extract::Path<String>| async move {
+            if identifier == "SLOW-1" {
+                tokio::time::sleep(Duration::from_secs(6)).await;
+            }
+            Json(json!({"code": 0, "data": {"id": uuid::Uuid::from_u128(1), "project_id": uuid::Uuid::from_u128(2)}}))
+        }))
         .fallback(get(|| async {
             Json(json!({"code": 0, "message": "ok", "data": {"items": [], "total": 0}}))
         }));
@@ -394,6 +400,33 @@ async fn a_legacy_listen_request_is_method_not_found() -> TestResult {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.json::<Value>().await?["error"]["code"], -32601);
     Ok(())
+}
+
+#[tokio::test]
+async fn mcp1_slow_uri_keeps_confirmed_subscriptions_and_caps_return_429() -> TestResult {
+    let server = Server::start("max_listen_streams = 1\n").await?;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let uri = "sylvode://issues/FAST-1";
+        let body = modern_body(
+            1,
+            "subscriptions/listen",
+            json!({"notifications": {
+                "resourceSubscriptions": [uri, "sylvode://issues/SLOW-1"]
+            }}),
+        );
+        let mut stream = server.modern(TOKEN, &body, &[]).await?;
+        assert_eq!(stream.headers()[reqwest::header::CONTENT_TYPE], "text/event-stream");
+        let ack = next_event(&mut stream, &mut String::new())
+            .await?
+            .ok_or("missing ack")?;
+        assert_eq!(ack["params"]["notifications"]["resourceSubscriptions"], json!([uri]));
+        let refused = server.modern(TOKEN, &listen_body(2), &[]).await?;
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[reqwest::header::RETRY_AFTER], "30");
+        assert_eq!(refused.json::<Value>().await?["error"]["code"], -32000);
+        Ok(())
+    })
+    .await?
 }
 
 #[tokio::test]

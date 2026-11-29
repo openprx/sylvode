@@ -37,13 +37,22 @@ async fn every_change_of_a_work_item_writes_its_activity() {
                 "priority": "high",
                 "state": "in_progress",
                 "assignee_id": api.bob,
-                "sprint_id": sprint,
                 "due_at": "2030-01-01T00:00:00Z",
             }),
         )
         .await;
     assert_eq!(edit.code(), Some(0), "{}", edit.body);
 
+    assert_eq!(
+        api.post(
+            &format!("/api/v1/work-items/{issue}/sprints"),
+            api.alice,
+            json!({"sprint_id":sprint})
+        )
+        .await
+        .code(),
+        Some(0)
+    );
     let label_uri = format!("/api/v1/issues/{issue}/labels/{label}");
     assert_eq!(api.post(&label_uri, api.alice, json!({})).await.code(), Some(0));
     // Attaching again changes nothing and writes nothing.
@@ -96,7 +105,7 @@ async fn every_change_of_a_work_item_writes_its_activity() {
         "priority_changed",
         "status_changed",
         "assigned",
-        "sprint_changed",
+        "sprint_added",
         "due_date_changed",
         "label_added",
         "label_removed",

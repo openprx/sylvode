@@ -234,10 +234,7 @@ async fn write_conversion(
     let origin = &run.origin;
     let started_event = run.started_event;
     let (schema, permission) = if let Some(form_id) = preview.target_form_id {
-        crate::locks::lock_form_policy(tx, form_id).await?;
-        let form = crate::routes::form::find_form_with_conn(tx, form_id).await?;
-        crate::routes::form::lock_autonumbers(tx, &[&form]).await?;
-        crate::routes::form::find_form_with_lock(tx, form_id, " FOR SHARE").await?;
+        crate::locks::lock_relation_forms(tx, &[form_id]).await?;
         let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?
             .ok_or_else(|| ApiError::policy_rejected("target form changed before commit"))?;

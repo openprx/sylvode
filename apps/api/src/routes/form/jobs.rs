@@ -38,7 +38,17 @@ pub async fn export_form_records(
     let form = find_form(&state, form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
-    let response = export_records_for_form(&state, &form, actor_id, &role, is_bot, &query).await?;
+    let mut response = export_records_for_form(&state, &form, actor_id, &role, is_bot, &query).await?;
+    super::job_relations::export(
+        &state,
+        &form,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &mut response,
+        is_bot || role_is_form_admin(&role),
+        false,
+        export_locale(query.locale.as_deref()),
+    )
+    .await?;
     Ok(ApiResponse::success(response))
 }
 
@@ -57,7 +67,7 @@ pub async fn list_form_export_jobs(
         DbBackend::Postgres,
         format!(
             r"
-            SELECT id, workspace_id, project_id, form_id, status, input, result, error,
+            SELECT id, workspace_id, project_id, form_id, status, input - 'relation_reader' AS input, result, error,
                    created_by, started_at, completed_at, created_at, updated_at
             FROM form_export_jobs
             WHERE form_id = $1{owner_filter}
@@ -85,11 +95,27 @@ pub async fn get_form_export_job(
     bot: Option<Extension<BotAuthContext>>,
     Path(job_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let job = find_export_job(&state, job_id).await?;
+    let mut job = find_export_job(&state, job_id).await?;
     let form = find_form(&state, job.form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
     ensure_can_read_job_result(form_job_requester(&job.input, job.created_by), actor_id, &role)?;
+    if job.status == "completed"
+        && let Some(raw) = job.result.take()
+    {
+        let mut result = serde_json::from_value(raw).map_err(|_| ApiError::Internal)?;
+        super::job_relations::export(
+            &state,
+            &form,
+            &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &mut result,
+            is_bot || role_is_form_admin(&role),
+            true,
+            export_locale(job.input.get("locale").and_then(Value::as_str)),
+        )
+        .await?;
+        job.result = Some(json!(result));
+    }
     Ok(ApiResponse::success(job))
 }
 
@@ -103,7 +129,8 @@ pub async fn create_form_export_job(
     let form = find_form(&state, form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
-    let input = add_form_job_worker_context(create_export_job_input(&req)?, actor_id, &role, is_bot)?;
+    let mut input = add_form_job_worker_context(create_export_job_input(&req)?, actor_id, &role, is_bot)?;
+    capture_plugin_reader(&mut input)?;
     let query = export_records_query_from_job(req)?;
     // A secret column named explicitly is refused before the job row exists.
     let fields = parse_fields(&form.schema).map_err(ApiError::BadRequest)?;
@@ -130,6 +157,43 @@ fn spawn_form_export_job(
     });
 }
 
+// Read jobs run in a new task and may be reclaimed after restart. Carry the authorized
+// installation scope in server-owned job input, hidden from all API responses.
+fn capture_plugin_reader(input: &mut Value) -> Result<(), ApiError> {
+    if crate::extensions::current().is_some() {
+        let credential = WriteCredential::current()?;
+        if !matches!(credential, WriteCredential::Plugin { .. }) {
+            return Err(ApiError::forbidden("missing plugin scope"));
+        }
+        input
+            .as_object_mut()
+            .ok_or(ApiError::Internal)?
+            .insert("relation_reader".into(), json!(credential));
+    }
+    Ok(())
+}
+
+async fn with_job_reader<T>(
+    state: &AppState,
+    sql: &str,
+    id: Uuid,
+    future: impl std::future::Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    let row = state
+        .db
+        .query_one(Statement::from_sql_and_values(DbBackend::Postgres, sql, [id.into()]))
+        .await?
+        .ok_or(ApiError::Internal)?;
+    let Some(raw) = row.try_get::<Option<Value>>("", "reader")? else {
+        return future.await;
+    };
+    let credential: WriteCredential = serde_json::from_value(raw).map_err(|_| ApiError::Internal)?;
+    if !matches!(credential, WriteCredential::Plugin { .. }) {
+        return Err(ApiError::Internal);
+    }
+    credential.scope(future).await
+}
+
 async fn run_form_export_job(
     state: AppState,
     form: FormResponse,
@@ -142,7 +206,14 @@ async fn run_form_export_job(
     if !claim_export_job_running(&state, job_id).await? {
         return Ok(());
     }
-    let export_result = match export_records_for_form(&state, &form, actor_id, &role, is_bot, &query).await {
+    let export_result = match with_job_reader(
+        &state,
+        "SELECT input->'relation_reader' AS reader FROM form_export_jobs WHERE id=$1",
+        job_id,
+        export_records_for_form(&state, &form, actor_id, &role, is_bot, &query),
+    )
+    .await
+    {
         Ok(result) => serde_json::to_value(result).map_err(|_| ApiError::Internal),
         Err(error) => Err(error),
     };
@@ -220,13 +291,19 @@ async fn export_records_for_form(
     let read_policy = ReaderContext::new(role).policy(&state.db, form.into()).await?;
     let read_guard = read_policy.query_guard();
     append_record_filter_expression_sql(
+        crate::forms::record_query::relation_filter_authorizer(
+            &state.db,
+            crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+            form,
+        ),
         &fields,
         read_guard,
         view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
-    )?;
+    )
+    .await?;
     // Ids the caller cannot read never match: the scope clause above stays, and this only
     // intersects it. A missing id is omitted, not reported.
     let requested_ids = export_record_ids(query.record_ids.as_deref())?;
@@ -382,7 +459,7 @@ pub async fn list_form_attachment_package_jobs(
         DbBackend::Postgres,
         format!(
             r"
-            SELECT id, workspace_id, project_id, form_id, status, input, result, error,
+            SELECT id, workspace_id, project_id, form_id, status, input - 'relation_reader' AS input, result, error,
                    created_by, started_at, completed_at, created_at, updated_at
             FROM form_attachment_package_jobs
             WHERE form_id = $1{owner_filter}
@@ -478,12 +555,13 @@ pub async fn create_form_attachment_package_job(
     let form = find_form(&state, form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
-    let input = add_form_job_worker_context(
+    let mut input = add_form_job_worker_context(
         serde_json::to_value(&req).map_err(|_| ApiError::Internal)?,
         actor_id,
         &role,
         is_bot,
     )?;
+    capture_plugin_reader(&mut input)?;
     let query = ExportAttachmentPackageQuery { view_id: req.view_id };
     let job_id = insert_attachment_package_job(&state, &form, actor_id, is_bot, input).await?;
     let job = find_attachment_package_job(&state, job_id).await?;
@@ -517,7 +595,14 @@ async fn run_form_attachment_package_job(
     if !claim_attachment_package_job_running(&state, job_id).await? {
         return Ok(());
     }
-    let package_result = match build_attachment_package_for_form(&state, &form, actor_id, &role, query.view_id).await {
+    let package_result = match with_job_reader(
+        &state,
+        "SELECT input->'relation_reader' AS reader FROM form_attachment_package_jobs WHERE id=$1",
+        job_id,
+        build_attachment_package_for_form(&state, &form, actor_id, &role, query.view_id),
+    )
+    .await
+    {
         Ok(package) => write_attachment_package_artifact(job_id, package).await,
         Err(error) => Err(error),
     };
@@ -818,9 +903,11 @@ pub async fn list_form_import_jobs(
     ))
     .all(&state.db)
     .await?;
+    let historical = crate::forms::event_redaction::historical_relation_keys(&state.db, &form).await?;
     let jobs = jobs
         .into_iter()
         .map(|mut job| {
+            super::job_relations::remove_keys(job.input.get_mut("rows"), "values", &historical);
             job.result = summarize_job_result(job.result);
             job
         })
@@ -834,11 +921,19 @@ pub async fn get_form_import_job(
     bot: Option<Extension<BotAuthContext>>,
     Path(job_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let job = find_import_job(&state, job_id).await?;
+    let mut job = find_import_job(&state, job_id).await?;
     let form = find_form(&state, job.form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.create").await?;
     ensure_can_read_job_result(form_job_requester(&job.input, job.created_by), actor_id, &role)?;
+    super::job_relations::import_result(
+        &state,
+        &form,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &mut job.input,
+        job.result.as_mut(),
+    )
+    .await?;
     Ok(ApiResponse::success(job))
 }
 
@@ -925,7 +1020,22 @@ async fn run_form_import_job(
         ))
         .await
         {
-            Ok(result) => serde_json::to_value(result).map_err(|_| ApiError::Internal),
+            Ok(mut result) => {
+                for record in &mut result.records {
+                    crate::forms::relation_v2::strip(&form.schema, &mut record.values);
+                    if let Some(values) = record.values.as_object_mut() {
+                        values.retain(|key, _| {
+                            form.schema
+                                .get("fields")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .any(|f| f["key"] == key.as_str())
+                        });
+                    }
+                }
+                serde_json::to_value(result).map_err(|_| ApiError::Internal)
+            }
             Err(error) => Err(error),
         },
         Err(error) => Err(error),
@@ -953,7 +1063,7 @@ pub async fn process_pending_form_jobs_from_worker(state: AppState, concurrency:
     let mut processed = 0;
     processed += Box::pin(process_pending_form_import_jobs_from_worker(&state, limit)).await?;
     processed += process_pending_form_export_jobs_from_worker(&state, limit).await?;
-    processed += process_pending_form_attachment_package_jobs_from_worker(&state, limit).await?;
+    processed += Box::pin(process_pending_form_attachment_package_jobs_from_worker(&state, limit)).await?;
     processed += cleanup_expired_attachment_package_artifacts_from_worker(&state, limit).await?;
     processed += signature_objects::run_tick(&state.db).await?;
     Ok(processed)
@@ -1274,7 +1384,13 @@ async fn import_form_record_rows(
         created.push(record);
     }
     let read_policy = ReaderContext::new(role).policy(&state.db, form.into()).await?;
-    let created = present_records(state, created, &read_policy).await?;
+    let created = present_records(
+        crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+        state,
+        created,
+        &read_policy,
+    )
+    .await?;
 
     Ok(ImportRecordsResponse {
         form_id: form.id,
@@ -1430,13 +1546,19 @@ async fn visible_form_record_ids_for_export(
     .await?;
     let read_guard = read_policy.query_guard();
     append_record_filter_expression_sql(
+        crate::forms::record_query::relation_filter_authorizer(
+            &state.db,
+            crate::forms::relation_v2::Reader::console(role, actor_id, false)?,
+            form,
+        ),
         fields,
         read_guard,
         view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
-    )?;
+    )
+    .await?;
     let (sort_join, order_by, sort_value) = record_sort_sql(view_query.sort.as_deref(), fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
         joins.push(join);
@@ -2273,6 +2395,8 @@ async fn preview_import_row(
         ensure_json_object(source, "source")?;
     }
     let (row_values, defaulted) = apply_defaults(&form.schema, row.values.clone(), &caller(actor_id, role, is_bot))?;
+    let mut row_values = row_values;
+    crate::forms::relation_v2::strip(&form.schema, &mut row_values);
     let values_with_formula = run_formula_hooks(
         state,
         form.workspace_id,
@@ -2283,6 +2407,15 @@ async fn preview_import_row(
         row_values,
     )
     .await?;
+    let relation_plan = crate::forms::relation_v2::plan(
+        &state.db,
+        &crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+        form,
+        None,
+        &row.values,
+        &values_with_formula,
+    )
+    .await??;
     let calculated = calculate_values(state, form, None, values_with_formula).await?;
     let denied_read_fields = denied_read_field_keys(state, form.id, role).await?;
     let ctx = write_context(
@@ -2302,6 +2435,7 @@ async fn preview_import_row(
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?
     .values;
+    relation_plan.validate_final(&calculated)?;
     run_field_validator_hooks(
         state,
         form.workspace_id,

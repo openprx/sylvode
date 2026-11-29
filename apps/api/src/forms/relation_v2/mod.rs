@@ -1,0 +1,172 @@
+//! Field-owned relation links and their caller-scoped presentation.
+mod members;
+mod projection;
+mod scope;
+mod write;
+
+pub use projection::{ReversePage, present, present_page, reverses};
+pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
+pub use write::{emit, plan, retire, write};
+
+use crate::error::ApiError;
+use serde_json::Value;
+
+pub fn fields(schema: &Value) -> impl Iterator<Item = &Value> {
+    schema["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| is_relation(f))
+}
+
+pub fn is_relation(f: &Value) -> bool {
+    f["type"] == "relation" && f.pointer("/relation/relation_type").and_then(Value::as_str) != Some("parent_child")
+}
+
+pub enum Refusal {
+    Cardinality,
+    Configuration,
+    NotFilterable,
+    NotReadable,
+    NotWritable,
+    TitleTemplate,
+    DecimalOverflow,
+    DecimalDivideByZero,
+}
+
+impl Refusal {
+    pub fn error(self) -> ApiError {
+        let code = match self {
+            Self::Cardinality => "relation_cardinality",
+            Self::Configuration => "relation_configuration",
+            Self::NotFilterable => "relation_not_filterable",
+            Self::NotReadable => "relation_not_readable",
+            Self::NotWritable => "relation_not_writable",
+            Self::TitleTemplate => "title_template_relation",
+            Self::DecimalOverflow => "decimal_overflow",
+            Self::DecimalDivideByZero => "decimal_divide_by_zero",
+        };
+        ApiError::Coded {
+            status: i32::from(axum::http::StatusCode::UNPROCESSABLE_ENTITY.as_u16()),
+            code,
+            message: code.replace('_', " "),
+            details: None,
+        }
+    }
+}
+
+fn key<'a>(obj: &'a Value, name: &str) -> Result<&'a str, ApiError> {
+    obj[name]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Refusal::Configuration.error())
+}
+
+pub fn check_field(field: &Value) -> Result<(), super::types::DefError> {
+    if !is_relation(field) {
+        return Ok(());
+    }
+    let valid = |v: &Value| {
+        v.as_str()
+            .is_some_and(|s| super::schema::normalize_key(s).is_ok_and(|k| k == s))
+    };
+    let rel = &field["relation"];
+    let bad = |path| super::types::DefError::invalid(path, "invalid relation configuration");
+    if !valid(&rel["form_key"])
+        || rel.get("relation_type").is_some()
+        || rel.get("claim").is_some()
+        || rel.get("cardinality").is_some_and(|v| v != "one" && v != "many")
+        || field.get("default").is_some()
+        || field.get("formula").is_some()
+        || ["normalize", "transform"].iter().any(|k| {
+            field
+                .get("rules")
+                .and_then(|r| r.get(*k))
+                .and_then(Value::as_array)
+                .is_some_and(|s| !s.is_empty())
+        })
+    {
+        return Err(bad("/relation"));
+    }
+    if let Some(reverse) = rel.get("reverse") {
+        if !valid(&reverse["key"])
+            || !matches!(reverse["display"].as_str(), Some("list" | "table" | "timeline"))
+            || reverse.get("claim").is_some()
+        {
+            return Err(bad("/relation/reverse"));
+        }
+        if let Some(sort) = reverse.get("sort") {
+            sort_order(sort).ok_or_else(|| bad("/relation/reverse/sort"))?;
+        }
+    }
+    Ok(())
+}
+
+fn sort_order(value: &Value) -> Option<(&str, bool)> {
+    let (field, dir) = if let Some(s) = value.as_str() {
+        s.split_once(':').unwrap_or((s, "asc"))
+    } else {
+        (value["field"].as_str()?, value["direction"].as_str().unwrap_or("asc"))
+    };
+    (super::schema::normalize_key(field).is_ok() && matches!(dir, "asc" | "desc")).then_some((field, dir == "desc"))
+}
+
+/// Projection and formula plugins receive only scalar values.
+pub fn strip(schema: &Value, values: &mut Value) {
+    if let Some(m) = values.as_object_mut() {
+        for f in fields(schema) {
+            if let Some(key) = f["key"].as_str() {
+                m.remove(key);
+            }
+        }
+    }
+}
+
+/// Check the proposed form in place of its previous schema while holding the project relation fence.
+pub async fn check_reverse_keys(
+    tx: &sea_orm::DatabaseTransaction,
+    project: uuid::Uuid,
+    form: uuid::Uuid,
+    key: &str,
+    schema: &Value,
+) -> Result<(), ApiError> {
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    let sql = "WITH forms AS (
+        SELECT key, schema, false AS proposed FROM project_forms
+        WHERE project_id=$1 AND archived_at IS NULL AND id<>$2
+        UNION ALL SELECT $3::text,$4::jsonb,true
+    ), fields AS (
+        SELECT key AS form_key, proposed, d FROM forms CROSS JOIN LATERAL jsonb_array_elements(schema->'fields') d
+    ), names AS (
+        SELECT form_key, d->>'key' AS name, proposed, false AS is_reverse FROM fields
+        UNION ALL
+        SELECT d#>>'{relation,form_key}', d#>>'{relation,reverse,key}', proposed, true FROM fields
+        WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
+          AND d#>>'{relation,reverse,key}' IS NOT NULL
+    ) SELECT form_key,name,proposed,is_reverse FROM names
+      WHERE form_key IN (SELECT form_key FROM names WHERE is_reverse) AND name IS NOT NULL";
+    let rows = tx
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            sql,
+            [project.into(), form.into(), key.into(), schema.clone().into()],
+        ))
+        .await?;
+    // Stored schemas retain the original spelling. Site projection uses the parser's key.
+    let mut names = std::collections::BTreeMap::new();
+    for row in rows {
+        let target: String = row.try_get("", "form_key")?;
+        let raw: String = row.try_get("", "name")?;
+        let name = super::schema::normalize_key(&raw).map_err(ApiError::BadRequest)?;
+        let proposed: bool = row.try_get("", "proposed")?;
+        let reverse: bool = row.try_get("", "is_reverse")?;
+        let (seen, had_proposed, had_reverse) = names.entry((target, name)).or_insert((false, false, false));
+        if *seen && (proposed || *had_proposed) && (reverse || *had_reverse) {
+            return Err(Refusal::Configuration.error());
+        }
+        *seen = true;
+        *had_proposed |= proposed;
+        *had_reverse |= reverse;
+    }
+    Ok(())
+}

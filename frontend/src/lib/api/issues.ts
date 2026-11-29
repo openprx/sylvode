@@ -1,4 +1,5 @@
 import { apiClient, type ApiResult, type PaginatedData } from './client';
+import type { CycleMembership } from '#lib/cycles/issue-membership.js';
 import type { PageLink } from './page-links';
 import { get } from 'svelte/store';
 import { t } from 'svelte-i18n';
@@ -15,6 +16,7 @@ export interface Issue {
 	priority: IssuePriority;
 	assignee_id?: string;
 	sprint_id?: string;
+	sprints: CycleMembership[];
 	/** The workspace milestone the item belongs to; `null` when it is in none. */
 	milestone_id?: string | null;
 	/** The member who created the item; `null` when that account is gone. */

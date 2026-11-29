@@ -31,12 +31,11 @@ use crate::{
         signature_media::{
             annotate_signature_audit_entries, append_signature_audit_source, without_client_signature_media,
         },
-        validation::{caller, validate_create, write_context, writer_for_source},
+        validation::{caller, write_context, writer_for_source},
     },
     plugins::hooks::{prepare_formula_hooks, run_event_handler_hooks, run_field_validator_hooks_with_conn},
     routes::form::{
-        FormResponse, RecordResponse, apply_autonumber_values, calculate_values_with_existing, ensure_json_object,
-        find_form_with_conn, find_idempotent_record, find_record, find_record_with_lock,
+        FormResponse, RecordResponse, ensure_json_object, find_form_with_conn, find_record,
         insert_form_event_with_idempotency, insert_schema_version, render_title,
     },
 };
@@ -111,6 +110,8 @@ pub async fn create_form_in_transaction(
     let detail_layout = ensure_json_object(req.detail_layout, "detail_layout")?;
     let form_id = req.form_id.unwrap_or_else(Uuid::new_v4);
     let source = ensure_json_object(req.source, "source")?;
+    crate::locks::lock_relation_project(tx, req.project_id).await?;
+    super::relation_v2::check_reverse_keys(tx, req.project_id, form_id, &key, &schema).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO project_forms \
@@ -174,9 +175,16 @@ pub(crate) async fn prepare_record_create(
     key: Option<&str>,
 ) -> Result<PreparedCreate, ApiError> {
     let record_id = Uuid::new_v4();
-    if find_idempotent_record(&state.db, form, key, "form.record.created")
-        .await?
-        .is_some()
+    if let Some(key) = key
+        && state
+            .db
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM business_events WHERE workspace_id=$1 AND idempotency_key=$2",
+                [form.workspace_id.into(), key.into()],
+            ))
+            .await?
+            .is_some()
     {
         return Ok(PreparedCreate {
             signatures: super::signature_objects::Staged::empty(record_id),
@@ -187,6 +195,7 @@ pub(crate) async fn prepare_record_create(
     let mut secrets = lift(&form.schema, &mut submitted)?;
     secrets.gate(writer, false)?;
     ensure_read_only_untouched(&form.schema, &submitted, None, &BTreeSet::new())?;
+    super::relation_v2::strip(&form.schema, &mut submitted);
     let (values, defaulted) = apply_defaults(&form.schema, submitted, caller)?;
     let errors = secrets.check(&form.schema, &values, None)?;
     if !errors.is_empty() {
@@ -302,10 +311,53 @@ pub async fn create_record_as(
     let created_by = actor.created_by;
     // `signature_media` is server-owned: a client's copy is dropped, the server adds its own below.
     let source = without_client_signature_media(ensure_json_object(req.source, "source")?);
-    if let Some(record) =
-        find_idempotent_record(tx, form, req.idempotency_key.as_deref(), "form.record.created").await?
+    let reader = if let Some(binding) = actor.binding {
+        if actor.policy_role.is_none() {
+            super::relation_v2::Reader::SiteVisitor {
+                site: binding.caller.site.id,
+                visitor: Some(actor.audit_id),
+            }
+        } else {
+            super::relation_v2::Reader::SiteOperator {
+                site: binding.caller.site.id,
+                role: actor.hook_role,
+                user: actor.audit_id,
+            }
+        }
+    } else {
+        super::relation_v2::Reader::console(actor.hook_role, actor.audit_id, actor.caller.is_bot)?
+    };
+    let principal_kind = crate::extensions::current().map_or_else(
+        || actor.audit_kind.to_owned(),
+        |plugin| format!("plugin:{}", plugin.installation_id),
+    );
+    let receipt_sql = "SELECT r.record_id FROM business_events e
+        LEFT JOIN form_create_receipts r ON r.event_id=e.id AND r.principal_kind=$3 AND r.principal_id=$4
+        WHERE e.workspace_id=$1 AND e.idempotency_key=$2";
+    if let Some(key) = req.idempotency_key.as_deref()
+        && let Some(receipt) = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                receipt_sql,
+                [
+                    form.workspace_id.into(),
+                    key.into(),
+                    principal_kind.as_str().into(),
+                    actor.audit_id.into(),
+                ],
+            ))
+            .await?
     {
-        let record = find_record_with_lock(tx, record.id, " FOR SHARE").await?;
+        let denied = || ApiError::Conflict("idempotency key unavailable".into());
+        let id = receipt.try_get::<Option<Uuid>>("", "record_id")?.ok_or_else(denied)?;
+        let scope = super::relation_v2::relation_read_scope(tx, &reader, form, &form.key)
+            .await?
+            .ok_or_else(denied)?;
+        let record = scope
+            .records(tx, "r.id=$9", vec![id.into()], "")
+            .await?
+            .pop()
+            .ok_or_else(denied)?;
         if let Some(role) = actor.policy_role {
             super::signature_objects::authorize_write(
                 tx,
@@ -376,14 +428,23 @@ pub async fn create_record_as(
     secret_writes.gate(writer, false)?;
     formula.recheck(tx, form, actor.hook_role).await?;
     let values_with_formula = formula.values;
-    let calculated = calculate_values_with_existing(tx, form, None, None, values_with_formula).await?;
-    let with_autonumber = apply_autonumber_values(tx, form, None, calculated).await?;
     let denied_read_fields = match actor.policy_role {
         Some(role) => denied_read_field_keys_with_conn(tx, form.id, role).await?,
         None => BTreeSet::new(),
     };
     let ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);
-    let mut normalized = validate_create(&form.schema, &ctx, with_autonumber, &defaulted).await?;
+    let (normalized, changed) = super::relation_v2::write(
+        tx,
+        &reader,
+        form,
+        &ctx,
+        None,
+        &req.values,
+        values_with_formula,
+        &defaulted,
+    )
+    .await?;
+    let mut normalized = normalized.values;
     let signature_audit_entries = annotate_signature_audit_entries(
         req.staged.signatures.attach(tx, form, &mut normalized, None).await?,
         actor.audit_kind,
@@ -445,10 +506,29 @@ pub async fn create_record_as(
         created_by,
         source,
         event_payload.clone(),
-        req.idempotency_key,
+        req.idempotency_key.clone(),
     )
     .await?;
+    if let Some(key) = req.idempotency_key {
+        let sql = "INSERT INTO form_create_receipts(event_id,record_id,principal_kind,principal_id)
+            SELECT id,$3,$4,$5 FROM business_events WHERE workspace_id=$1 AND idempotency_key=$2 AND aggregate_id=$3::uuid::text";
+        let args = [
+            form.workspace_id.into(),
+            key.into(),
+            record_id.into(),
+            principal_kind.into(),
+            actor.audit_id.into(),
+        ];
+        let n = tx
+            .execute(Statement::from_sql_and_values(DbBackend::Postgres, sql, args))
+            .await?
+            .rows_affected();
+        if n != 1 {
+            return Err(ApiError::Internal);
+        }
+    }
 
+    super::relation_v2::emit(tx, form, record_id, created_by, &changed).await?;
     Ok(NativeRecordCreation {
         record_id,
         values: normalized,

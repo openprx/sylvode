@@ -1,31 +1,29 @@
 use super::{
-    AggregateQuery, ApiError, ApiResponse, AppState, Arc, BTreeSet, BotAuthContext, CarriedError, ChildDecimalRow,
+    AggregateQuery, ApiError, ApiResponse, AppState, BTreeSet, BotAuthContext, CarriedError, ChildDecimalRow,
     ChildRecordMutationResponse, ChildRecordRelationQuery, ChildRecordResponse, ChildRecordRow, ConnectionTrait,
-    CreateChildRecordRequest, CreateLinkRequest, CreateRecordCommentRequest, CreateRecordRequest, DatabaseTransaction,
-    DbBackend, Decimal, EventScope, Extension, FormAggregateResponse, FormField, FormResponse, FromQueryResult,
-    FromStr, HashMap, IdempotencyQuery, InsertRecordCommentInput, IntoResponse, Json, JwtClaims, LinkResponse,
-    ListChildrenQuery, ListEventsQuery, ListRecordCommentsQuery, Outlet, OutletRule, PaginatedData, ParentRecordRow,
-    Path, Query, QueryKind, ReaderContext, RecalculatePreviewRequest, RecalculatePreviewResponse,
-    RecalculatedRecordResponse, RecordDetailResponse, RecordReadPolicy, RecordResponse, RelationTargetResponse,
-    RelationTargetsQuery, RuleCaller, RulePolicy, Staged, State, Statement, TransactionTrait, UpdateChildRecordRequest,
+    CreateChildRecordRequest, CreateRecordCommentRequest, CreateRecordRequest, DatabaseTransaction, DbBackend, Decimal,
+    EventScope, Extension, FormAggregateResponse, FormField, FormResponse, FromQueryResult, FromStr, HashMap,
+    IdempotencyQuery, InsertRecordCommentInput, IntoResponse, Json, JwtClaims, ListChildrenQuery, ListEventsQuery,
+    ListRecordCommentsQuery, Outlet, OutletRule, PaginatedData, ParentRecordRow, Path, Query, QueryKind, ReaderContext,
+    RecalculatePreviewRequest, RecalculatePreviewResponse, RecalculatedRecordResponse, RecordDetailResponse,
+    RecordResponse, RuleCaller, RulePolicy, Staged, State, Statement, TransactionTrait, UpdateChildRecordRequest,
     UpdateRecordRequest, Uuid, Value, Writer, annotate_signature_audit_entries, append_signature_audit_source,
     apply_defaults, caller, carried_summary, changed_field_keys, count_query, count_record_comments,
     denied_read_field_keys, denied_read_field_keys_with_conn, ensure_field_read_policy_allows,
     ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn, ensure_json_object,
-    ensure_link_target_scope, ensure_read_only_untouched, ensure_record_scope_allows_created_by,
-    evaluate_calculated_values, field_type, filter_values_for_read_policy, find_form, find_idempotent_record,
-    find_link, find_parent_child_link, find_record, find_record_comment, form_record_scope, insert_form_event,
-    insert_form_event_with_changes, insert_form_event_with_idempotency, insert_record_comment, json,
-    list_business_events, list_record_comments, lock_form_record, merge_values_for_calculation, normalize_aggregate,
-    normalize_key, normalize_optional_child_form_key, normalize_optional_idempotency_key,
-    normalize_optional_relation_key, normalize_permission_subject_id, normalize_relation_type, normalize_target_type,
-    overlay_calculated_values, parse_fields, present_record, record_comment_page, refresh_record_projection,
-    relation_target_config, render_title, require_form_action, required_record_comment_body, role_is_form_admin,
+    ensure_read_only_untouched, ensure_record_scope_allows_created_by, evaluate_calculated_values, field_type,
+    filter_values_for_read_policy, find_form, find_idempotent_record, find_link, find_parent_child_link, find_record,
+    find_record_comment, form_record_scope, insert_form_event, insert_form_event_with_changes,
+    insert_form_event_with_idempotency, insert_record_comment, json, list_business_events, list_record_comments,
+    lock_form_record, merge_values_for_calculation, normalize_aggregate, normalize_key,
+    normalize_optional_child_form_key, normalize_optional_idempotency_key, normalize_optional_relation_key,
+    normalize_permission_subject_id, overlay_calculated_values, parse_fields, present_record, record_comment_page,
+    refresh_record_projection, render_title, require_form_action, required_record_comment_body, role_is_form_admin,
     role_record_scope_predicate_sql, run_event_handler_hooks, run_field_validator_hooks_with_conn,
     signature_audit_source_for_reader, signature_lifecycle_summary, signature_objects,
-    signature_workflow_verification_summary, sync_attachments, title_display_value, total_pages,
-    validate_create_report, validate_optional_parent_child_relation, validate_parent_child_relation,
-    validate_recalculated, validate_update, verify_signature_audit_source, with_stored_signature_media, write_context,
+    signature_workflow_verification_summary, sync_attachments, total_pages, validate_create_report,
+    validate_parent_child_relation, validate_recalculated, verify_signature_audit_source, with_stored_signature_media,
+    write_context,
 };
 
 pub async fn aggregate_form_records(
@@ -123,7 +121,13 @@ pub async fn create_form_record(
     let record = Box::pin(create_record_for_form(&state, &form, actor_id, &role, is_bot, req)).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(
-        present_record(&state, record, &read_policy).await?,
+        present_record(
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &state,
+            record,
+            &read_policy,
+        )
+        .await?,
     ))
 }
 
@@ -261,8 +265,18 @@ pub async fn preview_form_record_recalculation(
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.create").await?;
     ensure_field_write_policy_allows(&state, form.id, &role, &req.values).await?;
+    let relation_input = req.values.clone();
     ensure_read_only_untouched(&form.schema, &req.values, None, &BTreeSet::new())?;
     let (with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &caller(actor_id, &role, is_bot))?;
+    let relation_plan = crate::forms::relation_v2::plan(
+        &state.db,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &form,
+        None,
+        &relation_input,
+        &with_defaults,
+    )
+    .await??;
     let calculated = calculate_values(&state, &form, None, with_defaults).await?;
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let ctx = write_context(
@@ -287,6 +301,9 @@ pub async fn preview_form_record_recalculation(
     )
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?;
+    relation_plan.validate_final(&output.values)?;
+    let mut calculated = calculated;
+    crate::forms::relation_v2::strip(&form.schema, &mut calculated);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(RecalculatePreviewResponse {
         form_id,
@@ -302,10 +319,11 @@ pub async fn get_form_record(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(record_id): Path<Uuid>,
+    Query(page): Query<crate::forms::relation_v2::ReversePage>,
 ) -> Result<impl IntoResponse, ApiError> {
     let record = find_record(&state, record_id).await?;
     let form = find_form(&state, record.form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
     ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
@@ -322,7 +340,16 @@ pub async fn get_form_record(
         crate::flow::bridge::record_flow_lineage(&state, &extensions, record.workspace_id, record.id).await?
     };
     Ok(ApiResponse::success(RecordDetailResponse {
-        record: present_record(&state, record, &read_policy).await?,
+        record: super::present_records_page(
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &state,
+            vec![record],
+            &read_policy,
+            page.reverse_offset,
+        )
+        .await?
+        .pop()
+        .ok_or(ApiError::Internal)?,
         flow_lineage,
     }))
 }
@@ -483,7 +510,13 @@ pub async fn recalculate_form_record(
     let record = find_record(&state, record_id).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(RecalculatedRecordResponse {
-        record: present_record(&state, record, &read_policy).await?,
+        record: present_record(
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &state,
+            record,
+            &read_policy,
+        )
+        .await?,
         carried,
     }))
 }
@@ -516,6 +549,8 @@ pub async fn list_form_events(
     };
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     list_business_events(
+        &form,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, bot.is_some())?,
         &state,
         EventScope::Form {
             project_id: form.project_id,
@@ -542,6 +577,8 @@ pub async fn list_form_record_events(
     ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     list_business_events(
+        &form,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, bot.is_some())?,
         &state,
         EventScope::Record {
             project_id: record.project_id,
@@ -644,7 +681,13 @@ pub async fn update_form_record(
     .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(
-        present_record(&state, record, &read_policy).await?,
+        present_record(
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &state,
+            record,
+            &read_policy,
+        )
+        .await?,
     ))
 }
 
@@ -792,6 +835,7 @@ async fn update_record_for_form_internal(
         )?;
         let denied = denied_read_field_keys(state, form.id, role).await?;
         ensure_read_only_untouched(&form.schema, &values, Some(&record.values), &denied)?;
+        crate::forms::relation_v2::strip(&form.schema, &mut values);
         Some(
             crate::plugins::hooks::prepare_formula_hooks(
                 state,
@@ -859,7 +903,16 @@ async fn update_record_for_form_internal(
         };
         let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
         if let (UpdateBinding::Site(site), Some(keys)) = (input.binding, visible) {
-            updated.values = site.project_updated_values(&updated, &keys);
+            updated.values = site
+                .project_write_values(
+                    tx,
+                    updated.id,
+                    updated.values,
+                    &keys,
+                    None,
+                    Some((updated.created_at, updated.updated_at)),
+                )
+                .await?;
         }
         Ok::<_, ApiError>((updated, event, parents))
     };
@@ -959,6 +1012,7 @@ async fn write_record_update(
 
     let mut signature_audit_entries = Vec::new();
     let mut secret_writes = crate::forms::secrets::lift::SecretWrites::default();
+    let mut relation_changes = Vec::new();
     let values = match req.values.clone() {
         Some(mut values) => {
             // Secret values leave `values` here; nothing below sees them.
@@ -985,10 +1039,6 @@ async fn write_record_update(
                 .ok_or(ApiError::VersionConflict("record_version_conflict"))?;
             formula.recheck(tx, form, role).await?;
             let values_with_formula = formula.values.clone();
-            let calculated =
-                calculate_values_with_existing(tx, form, Some(record_id), Some(&record.values), values_with_formula)
-                    .await?;
-            let with_autonumber = apply_autonumber_values(tx, form, Some(&record.values), calculated).await?;
             let ctx = write_context(
                 form,
                 Some(record_id),
@@ -996,8 +1046,26 @@ async fn write_record_update(
                 crate::forms::validation::writer_for_source(source, Writer::Update),
                 denied_read_fields,
             );
-            let normalized =
-                validate_update(&form.schema, &ctx, with_autonumber, &record.values, &submitted_denied).await?;
+            let reader = match input.binding {
+                UpdateBinding::Site(s) => crate::forms::relation_v2::Reader::SiteOperator {
+                    site: s.caller.site.id,
+                    role,
+                    user: actor_id,
+                },
+                _ => crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+            };
+            let (normalized, changes) = crate::forms::relation_v2::write(
+                tx,
+                &reader,
+                form,
+                &ctx,
+                Some(&record.values),
+                &values,
+                values_with_formula,
+                &submitted_denied,
+            )
+            .await?;
+            relation_changes = changes;
             let secret_errors = secret_writes.check(&form.schema, &normalized.values, Some(&record.values))?;
             if !secret_errors.is_empty() {
                 return Err(secret_errors.into_api_error());
@@ -1103,6 +1171,7 @@ async fn write_record_update(
         Some(changed_field_keys(&previous_values, &values)),
     )
     .await?;
+    crate::forms::relation_v2::emit(tx, form, record_id, updated_by, &relation_changes).await?;
     let table_change_payload = order_table_change_payload(&form.key, record_id, &previous_values, &values);
     if let Some(payload) = table_change_payload {
         insert_form_event(
@@ -1195,7 +1264,13 @@ pub async fn restore_form_record(
     .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(
-        present_record(&state, restored, &read_policy).await?,
+        present_record(
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &state,
+            restored,
+            &read_policy,
+        )
+        .await?,
     ))
 }
 
@@ -1259,260 +1334,6 @@ async fn set_record_archived(
         .await;
     owner.finish(result).await?;
     find_record(state, record.id).await
-}
-
-pub async fn create_record_link(
-    State(state): State<AppState>,
-    Extension(claims): Extension<JwtClaims>,
-    bot: Option<Extension<BotAuthContext>>,
-    Path(record_id): Path<Uuid>,
-    Json(req): Json<CreateLinkRequest>,
-) -> Result<impl IntoResponse, ApiError> {
-    let record = find_record(&state, record_id).await?;
-    let form = find_form(&state, record.form_id).await?;
-    let (actor_id, role, is_bot) =
-        require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
-    let target_type = normalize_target_type(&req.target_type)?;
-    let relation_type = normalize_relation_type(&req.relation_type)?;
-    let relation_key = normalize_key(&req.relation_key).map_err(ApiError::BadRequest)?;
-    let metadata = ensure_json_object(req.metadata.unwrap_or_else(|| json!({})), "metadata")?;
-    let mut child_target = None;
-    let target_id = if target_type == "form_record" {
-        let target_record_id = Uuid::parse_str(req.target_id.trim())
-            .map_err(|_| ApiError::BadRequest("target_id must be a form record id".to_string()))?;
-        let target_record = find_record(&state, target_record_id).await?;
-        ensure_link_target_scope(
-            record.workspace_id,
-            record.project_id,
-            target_record.workspace_id,
-            target_record.project_id,
-        )?;
-        let target_form = find_form(&state, target_record.form_id).await?;
-        let (_, target_role, _) =
-            require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &target_form, "form.view").await?;
-        ensure_record_scope_allows_created_by(&state, target_form.id, &target_role, actor_id, target_record.created_by)
-            .await?;
-        if relation_type == "parent_child" {
-            validate_optional_parent_child_relation(&form.schema, &target_form.key, &relation_key)?;
-            child_target = Some((target_form, target_record.id, target_role));
-        }
-        target_record_id.to_string()
-    } else {
-        req.target_id
-    };
-    let link_id = Uuid::new_v4();
-    let created_by = if is_bot { None } else { Some(actor_id) };
-    let parent = if relation_type == "parent_child" && target_type == "form_record" {
-        Some(prepare_parent(&state, record_id, actor_id, is_bot).await?)
-    } else {
-        None
-    };
-    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
-    let tx = owner.connection()?;
-    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    if let (Some(parent), Some((child_form, child, child_role))) = (&parent, child_target) {
-        lock_family(tx, &child_form, child, std::slice::from_ref(parent)).await?;
-        let locked = lock_form_record(tx, &child_form, child, false).await?;
-        signature_objects::authorize_write(
-            tx,
-            &child_form,
-            actor_id,
-            &child_role,
-            is_bot,
-            "form.view",
-            locked.created_by,
-        )
-        .await?;
-        validate_optional_parent_child_relation(&parent.form.schema, &child_form.key, &relation_key)?;
-    }
-
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-                INSERT INTO form_record_links (
-                    id, workspace_id, project_id, source_record_id, target_type,
-                    target_id, relation_key, relation_type, metadata, created_by, created_at
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
-            ",
-        vec![
-            link_id.into(),
-            record.workspace_id.into(),
-            record.project_id.into(),
-            record_id.into(),
-            target_type.clone().into(),
-            target_id.into(),
-            relation_key.into(),
-            relation_type.clone().into(),
-            metadata.into(),
-            created_by.into(),
-        ],
-    ))
-    .await?;
-
-    insert_form_event(
-        tx,
-        &form,
-        Some(record_id),
-        "form.record.linked",
-        created_by,
-        json!({ "type": if is_bot { "bot" } else { "user" }, "actor_id": actor_id }),
-        json!({ "link_id": link_id }),
-    )
-    .await?;
-    if let Some(parent) = parent {
-        owner.scope(recalculate_parent(tx, parent, actor_id, is_bot)).await?;
-    }
-    owner.finish(Ok::<_, ApiError>(())).await?;
-    let link = find_link(&state, link_id).await?;
-    Ok(ApiResponse::success(link))
-}
-
-pub async fn list_record_links(
-    State(state): State<AppState>,
-    Extension(claims): Extension<JwtClaims>,
-    bot: Option<Extension<BotAuthContext>>,
-    Path(record_id): Path<Uuid>,
-) -> Result<impl IntoResponse, ApiError> {
-    let record = find_record(&state, record_id).await?;
-    let form = find_form(&state, record.form_id).await?;
-    let (actor_id, role, _) =
-        require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
-    let links = LinkResponse::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            SELECT id, workspace_id, project_id, source_record_id, target_type,
-                   target_id, relation_key, relation_type, metadata, created_by, created_at
-            FROM form_record_links
-            WHERE source_record_id = $1
-            ORDER BY created_at DESC
-        ",
-        vec![record_id.into()],
-    ))
-    .all(&state.db)
-    .await?;
-    Ok(ApiResponse::success(links))
-}
-
-pub async fn list_relation_targets(
-    State(state): State<AppState>,
-    Extension(claims): Extension<JwtClaims>,
-    bot: Option<Extension<BotAuthContext>>,
-    Path(form_id): Path<Uuid>,
-    Query(query): Query<RelationTargetsQuery>,
-) -> Result<impl IntoResponse, ApiError> {
-    let form = find_form(&state, form_id).await?;
-    require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-
-    let target_config = relation_target_config(&form.schema, query.field_key.as_deref(), query.form_key.as_deref())?;
-    let target_form_key = target_config.form_key;
-    let display_field = target_config.display_field;
-    let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(20).clamp(1, 100);
-    let offset = (page - 1) * per_page;
-
-    let target_form = FormResponse::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            SELECT id, workspace_id, project_id, key, name, description, icon, color,
-                   title_template, schema, detail_layout, schema_version, created_by, archived_at, created_at, updated_at
-            FROM project_forms
-            WHERE workspace_id = $1 AND project_id = $2 AND key = $3 AND archived_at IS NULL
-        ",
-        vec![form.workspace_id.into(), form.project_id.into(), target_form_key.clone().into()],
-    ))
-    .one(&state.db)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("relation target form not found".to_string()))?;
-    let (target_actor_id, target_role, _) =
-        require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &target_form, "form.view").await?;
-    let target_read_policy = ReaderContext::new(&target_role)
-        .policy(&state.db, (&target_form).into())
-        .await?;
-
-    let mut where_parts = vec!["form_id = $1".to_string(), "archived_at IS NULL".to_string()];
-    let mut values: Vec<sea_orm::Value> = vec![target_form.id.into()];
-    if form_record_scope(&state, target_form.id, &target_role).await? == "owned" {
-        values.push(target_actor_id.into());
-        where_parts.push(format!("created_by = ${}", values.len()));
-    }
-    if let Some(q) = query
-        .q
-        .as_ref()
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-    {
-        values.push(format!("%{q}%").into());
-        let idx = values.len();
-        if target_read_policy.is_unrestricted() {
-            where_parts.push(format!("(title ILIKE ${idx} OR values::text ILIKE ${idx})"));
-        } else {
-            // Searching the raw value document, or the stored title rendered from every field,
-            // would let an actor probe excluded fields (denied values, restricted relation
-            // snapshots): match the values of the other fields only.
-            let excluded_fields = target_read_policy.excluded_fields();
-            let mut excluded = Vec::with_capacity(excluded_fields.len());
-            for field_key in excluded_fields {
-                values.push(field_key.clone().into());
-                excluded.push(format!("${}", values.len()));
-            }
-            where_parts.push(format!(
-                "EXISTS (SELECT 1 FROM jsonb_each_text(values) readable WHERE readable.key NOT IN ({}) AND readable.value ILIKE ${idx})",
-                excluded.join(", ")
-            ));
-        }
-    }
-
-    let total_sql = format!(
-        "SELECT COUNT(*)::bigint AS count FROM form_records WHERE {}",
-        where_parts.join(" AND ")
-    );
-    let total = count_query(&state.db, &total_sql, values.clone()).await?;
-    values.push(target_form.key.clone().into());
-    let form_key_idx = values.len();
-    values.push(target_form.name.clone().into());
-    let form_name_idx = values.len();
-    values.push(per_page.into());
-    let limit_idx = values.len();
-    values.push(offset.into());
-    let offset_idx = values.len();
-    let sql = format!(
-        r"
-            SELECT id AS record_id, form_id, ${form_key_idx} AS form_key, ${form_name_idx} AS form_name, title,
-                   title AS display, values, updated_at
-            FROM form_records
-            WHERE {}
-            ORDER BY updated_at DESC
-            LIMIT ${limit_idx} OFFSET ${offset_idx}
-        ",
-        where_parts.join(" AND ")
-    );
-
-    let mut items =
-        RelationTargetResponse::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
-            .all(&state.db)
-            .await?;
-    for item in &mut items {
-        item.title = target_read_policy.title(item.record_id, std::mem::take(&mut item.title), &item.values);
-        item.values = target_read_policy.values(std::mem::take(&mut item.values));
-        item.display.clone_from(&item.title);
-        if let Some(display_field) = display_field.as_ref()
-            && !target_read_policy.excluded_fields().contains(display_field)
-            && let Some(display) = item.values.get(display_field).map(title_display_value)
-        {
-            item.display = display;
-        }
-    }
-
-    Ok(ApiResponse::success(PaginatedData {
-        items,
-        total,
-        page,
-        per_page,
-        total_pages: total_pages(total, per_page),
-    }))
 }
 
 pub async fn list_record_children(
@@ -1594,22 +1415,9 @@ pub async fn list_record_children(
     let rows = ChildRecordRow::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
         .all(&state.db)
         .await?;
-    let mut items = Vec::with_capacity(rows.len());
-    // One form check and one read policy per child form per request.
-    let mut child_policies: HashMap<Uuid, Arc<RecordReadPolicy>> = HashMap::new();
+    let mut links = Vec::with_capacity(rows.len());
+    let mut by_form: HashMap<Uuid, Vec<RecordResponse>> = HashMap::new();
     for row in rows {
-        let read_policy = if let Some(policy) = child_policies.get(&row.form_id) {
-            Arc::clone(policy)
-        } else {
-            let child_form = find_form(&state, row.form_id).await?;
-            let (_, child_role, _) =
-                require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &child_form, "form.view").await?;
-            let policy = ReaderContext::new(&child_role)
-                .policy(&state.db, (&child_form).into())
-                .await?;
-            child_policies.insert(row.form_id, Arc::clone(&policy));
-            policy
-        };
         let record = RecordResponse {
             id: row.record_id,
             workspace_id: row.workspace_id,
@@ -1626,13 +1434,36 @@ pub async fn list_record_children(
             updated_at: row.updated_at,
             secrets: crate::forms::secrets::markers::RecordSecrets::default(),
         };
-        items.push(ChildRecordResponse {
-            link_id: row.link_id,
-            relation_key: row.relation_key,
-            relation_type: row.relation_type,
-            record: present_record(&state, record, &read_policy).await?,
-        });
+        links.push((row.link_id, row.relation_key, row.relation_type, row.record_id));
+        by_form.entry(row.form_id).or_default().push(record);
     }
+    let mut visible: HashMap<Uuid, Vec<RecordResponse>> = HashMap::new();
+    for (id, records) in by_form {
+        let child_form = find_form(&state, id).await?;
+        let (_, child_role, is_bot) =
+            require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &child_form, "form.view").await?;
+        let policy = ReaderContext::new(&child_role)
+            .policy(&state.db, (&child_form).into())
+            .await?;
+        let reader = crate::forms::relation_v2::Reader::console(&child_role, actor_id, is_bot)?;
+        for record in super::present_records(reader, &state, records, &policy).await? {
+            visible.entry(record.id).or_default().push(record);
+        }
+    }
+    let items = links
+        .into_iter()
+        .map(|(link_id, relation_key, relation_type, record_id)| {
+            Ok(ChildRecordResponse {
+                link_id,
+                relation_key,
+                relation_type,
+                record: visible
+                    .get_mut(&record_id)
+                    .and_then(Vec::pop)
+                    .ok_or(ApiError::Internal)?,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
 
     Ok(ApiResponse::success(PaginatedData {
         items,
@@ -1710,7 +1541,13 @@ pub async fn create_child_record(
     let carried = parents_carried_for_reader(&state, parents, &child_role).await?;
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: present_record(&state, child_record, &read_policy).await?,
+        record: present_record(
+            crate::forms::relation_v2::Reader::console(&child_role, actor_id, is_bot)?,
+            &state,
+            child_record,
+            &read_policy,
+        )
+        .await?,
         carried,
     }))
 }
@@ -1777,7 +1614,13 @@ pub async fn update_child_record(
     let carried = parents_carried_for_reader(&state, parents, &child_role).await?;
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: present_record(&state, updated, &read_policy).await?,
+        record: present_record(
+            crate::forms::relation_v2::Reader::console(&child_role, actor_id, is_bot)?,
+            &state,
+            updated,
+            &read_policy,
+        )
+        .await?,
         carried,
     }))
 }
@@ -1839,7 +1682,13 @@ pub async fn archive_child_record(
 
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: present_record(&state, archived, &read_policy).await?,
+        record: present_record(
+            crate::forms::relation_v2::Reader::console(&child_role, actor_id, is_bot)?,
+            &state,
+            archived,
+            &read_policy,
+        )
+        .await?,
         carried: Vec::new(),
     }))
 }
@@ -1901,7 +1750,13 @@ pub async fn restore_child_record(
 
     Ok(ApiResponse::success(ChildRecordMutationResponse {
         link,
-        record: present_record(&state, restored, &read_policy).await?,
+        record: present_record(
+            crate::forms::relation_v2::Reader::console(&child_role, actor_id, is_bot)?,
+            &state,
+            restored,
+            &read_policy,
+        )
+        .await?,
         carried: Vec::new(),
     }))
 }
@@ -2020,27 +1875,13 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
     values: Value,
 ) -> Result<Value, ApiError> {
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
-    let calculated = evaluate_calculated_values(&form.schema, seeded.clone()).map_err(ApiError::BadRequest)?;
+    let calculated = evaluate_calculated_values(&form.schema, seeded.clone()).map_err(|e| match e.as_str() {
+        "decimal overflow" => crate::forms::relation_v2::Refusal::DecimalOverflow.error(),
+        "formula divide by zero" => crate::forms::relation_v2::Refusal::DecimalDivideByZero.error(),
+        _ => ApiError::BadRequest(e),
+    })?;
     let calculated = apply_child_aggregates(db, form, record_id, calculated).await?;
     overlay_calculated_values(values, &seeded, &calculated).map_err(ApiError::BadRequest)
-}
-
-pub async fn lock_autonumbers(tx: &DatabaseTransaction, forms: &[&FormResponse]) -> Result<(), ApiError> {
-    let ids: Vec<_> = forms
-        .iter()
-        .filter(|form| !autonumber_schema_fields(&form.schema).is_empty())
-        .map(|form| form.id)
-        .collect();
-    if !ids.is_empty() {
-        tx.query_all(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT pg_advisory_xact_lock(hashtext('forms.autonumber:' || id::text)) FROM
-             (SELECT DISTINCT id FROM unnest($1::uuid[]) AS f(id) ORDER BY id) ordered",
-            [ids.into()],
-        ))
-        .await?;
-    }
-    Ok(())
 }
 
 pub async fn apply_autonumber_values(
@@ -2080,6 +1921,10 @@ struct AutonumberSchemaField {
     key: String,
     prefix: String,
     width: usize,
+}
+
+pub fn autonumber_keys(schema: &Value) -> Vec<String> {
+    autonumber_schema_fields(schema).into_iter().map(|f| f.key).collect()
 }
 
 fn autonumber_schema_fields(schema: &Value) -> Vec<AutonumberSchemaField> {
@@ -2444,7 +2289,7 @@ async fn parent_ids(db: &impl ConnectionTrait, child: Uuid) -> Result<Vec<Uuid>,
     .collect())
 }
 
-struct PreparedParent {
+pub(super) struct PreparedParent {
     form: FormResponse,
     staged: Staged,
     rules: crate::extensions::rules::PreparedRules,
@@ -2466,19 +2311,19 @@ async fn prepare_parents(
 
 // Acquire all form locks before record locks and use a common order for overlapping families.
 // Binding callers have already locked the project and binding.
-async fn lock_family(
+pub(super) async fn lock_family(
     tx: &DatabaseTransaction,
     form: &FormResponse,
     child: Uuid,
     parents: &[PreparedParent],
 ) -> Result<(), ApiError> {
-    let forms: Vec<_> = std::iter::once(form).chain(parents.iter().map(|p| &p.form)).collect();
-    lock_autonumbers(tx, &forms).await?;
-    let forms: Vec<_> = forms.into_iter().map(|form| form.id).collect();
-    let records: Vec<_> = std::iter::once(child)
+    let forms = std::iter::once(form.id)
+        .chain(parents.iter().map(|p| p.form.id))
+        .collect::<Vec<_>>();
+    let records = std::iter::once(child)
         .chain(parents.iter().map(|p| p.staged.record_id))
-        .collect();
-    crate::locks::lock_form_rows(tx, &forms, false).await?;
+        .collect::<Vec<_>>();
+    crate::locks::lock_relation_forms(tx, &forms).await?;
     crate::locks::lock_record_rows(tx, &records).await
 }
 
@@ -2503,7 +2348,7 @@ async fn recalculate_parents(
     Ok(results)
 }
 
-async fn prepare_parent(
+pub(super) async fn prepare_parent(
     state: &AppState,
     record_id: Uuid,
     actor_id: Uuid,
@@ -2543,7 +2388,7 @@ async fn prepare_parent(
     })
 }
 
-async fn recalculate_parent(
+pub(super) async fn recalculate_parent(
     tx: &DatabaseTransaction,
     parent: PreparedParent,
     actor_id: Uuid,

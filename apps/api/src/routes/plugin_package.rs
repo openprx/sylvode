@@ -1067,7 +1067,7 @@ impl Execution {
         {
             return Err(contribution_unavailable());
         }
-        let locks = locks.forms(forms, self.capability == APPLY, false).await?;
+        let locks = locks.relations(self.project_id).await?.forms(forms, true, true).await?;
         let tx = locks.tx();
         if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));

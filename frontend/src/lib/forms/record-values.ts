@@ -175,12 +175,22 @@ const multiSelectCodec: FieldCodec = {
 	emptyDraft: (field) => (hasOptions(field) ? [] : '')
 };
 
+function relationId(value: unknown): string {
+	return isPlainObject(value) ? trimmedText(value.id) : trimmedText(value);
+}
+
 const relationCodec: FieldCodec = {
-	toDraft: (_field, value) => {
+	toDraft: (field, value) => {
+		if (field.relation?.cardinality === 'many')
+			return Array.isArray(value) ? value.map(relationId).filter(Boolean) : [];
+		if (field.relation?.relation_type !== 'parent_child') return relationId(value);
 		if (isPlainObject(value)) return typeof value.record_id === 'string' ? value.record_id : '';
 		return scalarToDraft(value);
 	},
 	toValue: (field, draft, context) => {
+		if (field.relation?.cardinality === 'many')
+			return Array.isArray(draft) ? draft.map(relationId).filter(Boolean) : [];
+		if (field.relation?.relation_type !== 'parent_child') return relationId(draft) || undefined;
 		const recordId = isPlainObject(draft) ? trimmedText(draft.record_id) : trimmedText(draft);
 		if (!recordId) return undefined;
 		const target = context.relationTarget?.(field, recordId);
@@ -190,7 +200,7 @@ const relationCodec: FieldCodec = {
 			form_key: target?.form_key ?? field.relation?.form_key
 		};
 	},
-	emptyDraft: () => ''
+	emptyDraft: (field) => (field.relation?.cardinality === 'many' ? [] : '')
 };
 
 const memberCodec: FieldCodec = {

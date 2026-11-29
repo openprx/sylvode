@@ -110,7 +110,14 @@ pub fn normalize_record_values_report(
     let mut unmet_required_fields = Vec::new();
     let mut errors = FieldErrors::default();
 
+    let relation_keys: BTreeSet<_> = super::relation_v2::fields(schema)
+        .filter_map(|f| f["key"].as_str())
+        .collect();
     for field in &fields {
+        if relation_keys.contains(field.key.as_str()) {
+            normalized.remove(&field.key);
+            continue;
+        }
         // A side-stored field (`secret`) never travels in `values`: the write path lifted it out
         // before this ran and checks its requiredness itself.
         if super::types::is_side_stored(&field.field_type) {

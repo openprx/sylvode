@@ -157,7 +157,10 @@ impl ReaderContext {
         let fields = parse_fields(form.schema).map_err(ApiError::BadRequest)?;
         let start_edges = fields
             .iter()
-            .filter(|field| field.field_type == "relation")
+            .filter(|field| {
+                field.field_type == "relation"
+                    && !super::relation_v2::fields(form.schema).any(|f| f["key"] == field.key)
+            })
             .map(|field| (field.key.clone(), relation_edge(form.schema, &field.key)))
             .collect::<Vec<_>>();
 

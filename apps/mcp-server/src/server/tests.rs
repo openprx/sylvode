@@ -2398,23 +2398,53 @@ mod resource_errors {
     }
 
     #[tokio::test]
-    async fn a_forbidden_answer_is_a_refusal_with_a_reason() -> TestResult {
-        let server = api_answering(403, "this bot may not do this in this project").await?;
-        for era in [modern_era(), Era::Legacy] {
-            let (code, message, data) = error_of(
-                &read(
-                    &server,
-                    "sylvode://projects/22222222-2222-4222-8222-222222222222/type",
-                    &era,
-                )
-                .await?,
-            )?;
-            assert_eq!((code, message.as_str()), (-32602, "Resource access refused"));
+    async fn mcp1_hidden_and_missing_resources_have_the_same_error() -> TestResult {
+        let hidden = api_answering(403, "this bot may not do this in this project").await?;
+        let missing = api_answering(404, "no such issue").await?;
+        let uri = "sylvode://issues/NOPE-999999";
+        for (era, code) in [(modern_era(), -32602), (Era::Legacy, -32002)] {
+            let expected = (code, "Resource not found".to_owned(), json!({"uri": uri}));
+            for server in [&hidden, &missing] {
+                let answer = tokio::time::timeout(std::time::Duration::from_secs(2), read(server, uri, &era)).await??;
+                assert_eq!(error_of(&answer)?, expected);
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn mcp1_hidden_form_after_owner_lookup_matches_missing_form() -> TestResult {
+        let checks = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&checks);
+        let router = Router::new()
+            .route(
+                &format!("/api/v1/forms/{FORM}"),
+                get(|| async { Json(json!({"code": 0, "data": {"id": FORM, "project_id": PROJECT}})) }),
+            )
+            .route(
+                &format!("/api/v1/projects/{PROJECT}/agent-policy"),
+                get(move || {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async {
+                        Json(
+                            json!({"code": 0, "data": {"mcp": {"tool_registry": {"enabled_tools": ["projects.get"]}}}}),
+                        )
+                    }
+                }),
+            );
+        let hidden = server(crate::client::test_api::spawn(router).await?)?;
+        let missing = api_answering(404, "no such form").await?;
+        let uri = format!("sylvode://forms/{FORM}");
+        for (era, code) in [(modern_era(), -32602), (Era::Legacy, -32002)] {
+            let hidden = tokio::time::timeout(std::time::Duration::from_secs(2), read(&hidden, &uri, &era)).await??;
+            let missing = tokio::time::timeout(std::time::Duration::from_secs(2), read(&missing, &uri, &era)).await??;
+            assert_eq!(hidden, missing);
             assert_eq!(
-                data,
-                json!({"uri": "sylvode://projects/22222222-2222-4222-8222-222222222222/type", "reason": "forbidden"})
+                error_of(&hidden)?,
+                (code, "Resource not found".into(), json!({"uri": uri}))
             );
         }
+        assert_eq!(checks.load(Ordering::SeqCst), 2);
         Ok(())
     }
 
@@ -2566,7 +2596,7 @@ mod resource_errors {
         );
         assert_eq!(
             class("Failed to resolve: API error 403 from /p: no"),
-            ResourceError::Refused("forbidden")
+            ResourceError::NotFound
         );
         assert_eq!(
             class("Tool 'forms.get' is disabled by project agent policy for project p"),
@@ -2578,7 +2608,7 @@ mod resource_errors {
         ));
         assert!(matches!(
             class("Failed to load project agent policy for tools/call: API error 401 from /p: x"),
-            ResourceError::Backend(_)
+            ResourceError::Rejected(_)
         ));
         assert!(matches!(
             class("Failed to load project agent policy for tools/call: Request failed: refused"),

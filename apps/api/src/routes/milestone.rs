@@ -265,7 +265,7 @@ async fn load_milestone(db: &impl ConnectionTrait, milestone_id: Uuid) -> Result
 ///
 /// # Errors
 /// `400` for a milestone that cannot be assigned; a database failure.
-pub async fn ensure_open_milestone(
+pub(crate) async fn ensure_locked_milestone_open(
     db: &impl ConnectionTrait,
     milestone_id: Uuid,
     workspace_id: Uuid,
@@ -273,7 +273,7 @@ pub async fn ensure_open_milestone(
     let found = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 FROM milestones WHERE id = $1 AND workspace_id = $2 AND status = 'open' FOR SHARE",
+            "SELECT 1 FROM milestones WHERE id = $1 AND workspace_id = $2 AND status = 'open'",
             vec![milestone_id.into(), workspace_id.into()],
         ))
         .await?;
