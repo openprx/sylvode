@@ -115,6 +115,13 @@ class WatchList {
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- reference counts are private bookkeeping
 const lists = new Map<string, { list: WatchList; refs: number }>();
 const viewer = fromStore(derived(authStore, (state) => state.user?.id));
+export function refreshWatchedTarget(ws: string, target: WatchTarget) {
+	const list = lists.get(`${viewer.current}:${ws}`)?.list;
+	if (list && (!list.ready || list.entries.some((entry) => sameWatch(entry, target)))) {
+		void list.refresh();
+	}
+}
+
 export function useWatchList(scope: () => string) {
 	let list = $state<WatchList>();
 	$effect(() => {

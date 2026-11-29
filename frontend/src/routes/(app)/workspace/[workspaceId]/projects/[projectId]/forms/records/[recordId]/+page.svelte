@@ -1,8 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { latestWatchActivity } from '#lib/nav/watching.svelte.js';
-	import WatchControl from '#lib/nav/WatchControl.svelte';
+	import RecordWatchHeader from '#lib/nav/RecordWatchHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
@@ -494,19 +493,19 @@
 				record_id: recordResponse.data.id,
 				per_page: 100
 			}),
-			formsApi.listEvents(formResponse.data.id)
+			formsApi.listRecordEvents(recordResponse.data.id, 50)
 		]);
 
 		if (permissionResponse.code === 0 && permissionResponse.data)
 			permissions = permissionResponse.data;
 		if (linkResponse.code === 0 && linkResponse.data) links = linkResponse.data;
 		if (childResponse.code === 0 && childResponse.data) children = childResponse.data.items;
-		if (commentResponse.code === 0 && commentResponse.data) comments = commentResponse.data.items;
+		comments = commentResponse.data?.items ?? [];
 		if (attachmentResponse.code === 0 && attachmentResponse.data) {
 			attachments = attachmentResponse.data.items;
 			await loadAttachmentSignedUrls(attachments);
 		}
-		if (eventResponse.code === 0 && eventResponse.data) events = eventResponse.data.items;
+		events = eventResponse.data?.items ?? [];
 
 		const childFormIds = [...new Set(children.map((child) => child.record.form_id))].filter(
 			(formId) => formId !== formResponse.data?.id
@@ -635,17 +634,12 @@
 						<p class="mt-1 font-mono text-meta text-fg-muted">{record.id}</p>
 					</div>
 					<div class="grid gap-2 text-right text-meta text-fg-muted">
-						<WatchControl
-							ws={record.workspace_id}
-							kind="record"
-							id={record.id}
-							title={record.title}
-							seenUntil={latestWatchActivity([
-								record.updated_at,
-								...displayedComments.map((comment) => comment.updated_at),
-								...displayedEvents.map((event) => event.created_at)
-							])}
-							header
+						<RecordWatchHeader
+							{record}
+							formKey={form.key}
+							{comments}
+							events={recordEvents}
+							{formatDate}
 						/>
 						{#if detailHeaderBadgeField}
 							<div

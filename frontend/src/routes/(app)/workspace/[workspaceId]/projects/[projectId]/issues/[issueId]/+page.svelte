@@ -1,7 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { latestWatchActivity } from '#lib/nav/watching.svelte.js';
+	import { latestWatchActivity, refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
 	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
@@ -425,6 +425,7 @@
 			dueValue = timestampToDueDate(response.data.due_at);
 		}
 
+		refreshWatchedTarget(workspaceId, { kind: 'work_item', id: issue.id });
 		void reloadActivities();
 		return true;
 	}
