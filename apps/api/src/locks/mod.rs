@@ -469,6 +469,24 @@ impl<L: Before<R>> Locks<L> {
     }
 }
 
+/// Pin the site grants used for generated checkout patches at C, before the relation fence.
+pub(crate) async fn lock_claim_bindings(
+    tx: &DatabaseTransaction,
+    site: Uuid,
+    order_key: &str,
+) -> Result<Vec<crate::site::store::BindingRow>, ApiError> {
+    use sea_orm::FromQueryResult;
+    Ok(crate::site::store::BindingRow::find_by_statement(sql(
+        "SELECT b.* FROM site_bindings b JOIN project_forms f ON f.id=b.form_id
+         WHERE b.site_id=$1 AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d
+            WHERE d#>>'{relation,form_key}'=$2 AND d#>'{relation,claim}' IS NOT NULL)
+         ORDER BY b.binding_key FOR SHARE OF b",
+        vec![site.into(), order_key.into()],
+    ))
+    .all(tx)
+    .await?)
+}
+
 pub(crate) async fn lock_form_policy(tx: &DatabaseTransaction, id: Uuid) -> Result<(), ApiError> {
     tx.execute(sql(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",

@@ -14,11 +14,19 @@ const MEMBERS: &str = "FROM form_record_links l JOIN form_records r ON r.id=l.so
     JOIN project_forms f ON f.id=r.form_id AND f.workspace_id=r.workspace_id AND f.project_id=r.project_id
     WHERE l.project_id=$1 AND l.target_id=$2 AND l.field_id=$3 AND f.key=$4 AND r.archived_at IS NULL AND f.archived_at IS NULL";
 
+pub(super) fn numeric_operand(def: &Value) -> bool {
+    def.get("type")
+        .and_then(Value::as_str)
+        .and_then(field_type)
+        .is_some_and(|t| t.numeric() || t.name() == "formula")
+}
+
 pub async fn apply(
     db: &impl ConnectionTrait,
     form: &FormResponse,
     record: Option<Uuid>,
     values: &mut Value,
+    reverse: &super::ReverseDeclarations,
 ) -> Result<(), ApiError> {
     let formulas = form
         .schema
@@ -31,15 +39,40 @@ pub async fn apply(
     if formulas.is_empty() {
         return Ok(());
     }
-    let declarations = super::reverses(db, form).await?;
+    let declarations = reverse.for_form(db, form).await?;
     for f in formulas {
         let formula = &f["formula"];
         let (source, rel) = declarations
             .iter()
             .find(|(_, r)| r.pointer("/relation/reverse/key") == formula.get("reverse"))
             .ok_or_else(|| Refusal::Configuration.error())?;
+        let scope = super::relation_read_scope(db, &super::Reader::System, form, source)
+            .await?
+            .ok_or_else(|| Refusal::Configuration.error())?;
+        if key(formula, "op")? != "rollup_count" {
+            let operand = key(formula, "field")?;
+            let def = scope
+                .form
+                .schema
+                .get("fields")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|f| f.get("key").and_then(Value::as_str) == Some(operand))
+                .ok_or_else(|| Refusal::Configuration.error())?;
+            let defs;
+            let def = if def.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot") {
+                defs = super::lookup_definitions(db, &scope.form).await?;
+                defs.get(operand).ok_or_else(|| Refusal::Configuration.error())?
+            } else {
+                def
+            };
+            if !numeric_operand(def) {
+                return Err(Refusal::Configuration.error());
+            }
+        }
         let result = if let Some(id) = record {
-            aggregate(db, form, id, source, rel, formula).await?
+            aggregate(db, form, id, &scope, rel, formula).await?
         } else {
             Decimal::ZERO
         };
@@ -60,15 +93,16 @@ async fn aggregate(
     db: &impl ConnectionTrait,
     form: &FormResponse,
     id: Uuid,
-    source: &str,
+    scope: &super::scope::ReadScope,
     relation: &Value,
     formula: &Value,
 ) -> Result<Decimal, ApiError> {
+    let source = &scope.form;
     let mut args = vec![
         form.project_id.into(),
         id.to_string().into(),
         key(relation, "field_id")?.into(),
-        source.into(),
+        source.key.as_str().into(),
     ];
     let op = key(formula, "op")?;
     if let Some(condition) = formula.get("where") {
@@ -80,9 +114,6 @@ async fn aggregate(
         if rows.len() > 500 {
             return Err(Refusal::WorkLimit.error());
         }
-        let scope = super::relation_read_scope(db, &super::Reader::System, form, source)
-            .await?
-            .ok_or_else(|| Refusal::Configuration.error())?;
         let mut acc: Option<Decimal> = None;
         for row in rows {
             let values: Value = row.try_get("", "values")?;
@@ -91,7 +122,7 @@ async fn aggregate(
                 super::present(
                     db,
                     &super::Reader::System,
-                    &scope.form,
+                    source,
                     row.try_get("", "id")?,
                     &mut visible,
                     &scope.denied,
@@ -99,7 +130,7 @@ async fn aggregate(
                 )
                 .await?;
             }
-            if !derived::matches(&program, &scope.form.schema, &visible, None)? {
+            if !derived::matches(&program, &source.schema, &visible, None)? {
                 continue;
             }
             let previous = acc.unwrap_or_default();

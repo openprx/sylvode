@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Bounded checkout regressions through the credential-scoped native writers.
 use std::collections::BTreeSet;
 
@@ -252,3 +253,6 @@ async fn b1b_filtered_rollup_refuses_501_members() {
     assert_eq!(find_record(&s, order).await.unwrap().values["total"], "500");
     db.drop_self().await;
 }
+
+#[path = "record_link_commerce_fix1_tests.rs"]
+mod fix1;

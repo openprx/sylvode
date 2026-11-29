@@ -51,13 +51,21 @@ impl Binding {
             return Err(SiteError::not_found());
         }
         let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
-        let fields = super::projection::bound_fields(&state.db, &form, &reverse).await?;
+        let projection = Projection::stored(&row.projection);
+        let audience = if caller.operator.is_some() {
+            Audience::Operator
+        } else {
+            Audience::Visitor
+        };
+        let fields =
+            super::projection::reader_fields(&state.db, &form, &reverse, &reader(caller), projection.read(audience))
+                .await?;
         Ok(Self {
-            reverse,
-            projection: Projection::stored(&row.projection),
             row,
+            projection,
             form,
             fields,
+            reverse,
         })
     }
 

@@ -2,10 +2,11 @@ use super::{Reader, Refusal, fields, key, members::Delta, relation_read_scope};
 use crate::{
     error::ApiError,
     forms::{
+        projections::refresh_record_projection,
         schema::{FormField, parse_field_at},
         values::{field_hidden_by_condition, field_read_only_by_condition},
     },
-    routes::form::{FormResponse, insert_form_event_with_idempotency},
+    routes::form::{FormResponse, insert_form_event_with_idempotency, render_title},
 };
 use futures_util::FutureExt;
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
@@ -34,7 +35,7 @@ pub async fn write(
         validation::{validate_create, validate_update},
         values::NormalizedValues,
     };
-    use crate::routes::form::{apply_autonumber_values, calculate_values_with_existing};
+    use crate::routes::form::{apply_autonumber_values, calculate_with_declarations};
     crate::middleware::write_credential::WriteCredential::presented_for_write()?;
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
     let record = ctx.record_id.ok_or(ApiError::Internal)?;
@@ -47,27 +48,54 @@ pub async fn write(
     let plan = plan(tx, reader, form, prior.map(|values| (record, values)), input, &scalars).await??;
     let mut parents = super::parent_ids(tx, &[record]).await?;
     let links = plan.sync(tx, form, record, actor).await?;
-    let claimed = super::claim::apply(tx, reader, claims, ctx, record).boxed().await?;
-    super::lookup::snapshots(tx, form, record, &links.inserted, prior, &mut scalars).await?;
+    let mut pending = Vec::new();
+    let claimed = super::claim::apply(tx, reader, &claims, ctx, record, &mut pending)
+        .boxed()
+        .await?;
+    if !links.inserted.is_empty() {
+        super::lookup::snapshots(tx, form, record, &links.inserted, prior, &mut scalars, None)
+            .boxed()
+            .await?;
+    }
     let affected = std::iter::once(record)
         .chain(claimed.keys().copied())
         .collect::<Vec<_>>();
     parents.extend(super::parent_ids(tx, &affected).await?);
     parents.remove(&record);
-    let changes = Changes {
-        parents,
-        claimed,
-        changed: links.changed,
+    let staged = if pending.is_empty() {
+        None
+    } else {
+        Some(
+            super::claim::finish_order_snapshots(tx, form, ctx, scalars.clone(), pending, &claims.declarations)
+                .boxed()
+                .await?,
+        )
     };
-    let calculated = calculate_values_with_existing(tx, form, Some(record), prior, scalars).await?;
-    let values = apply_autonumber_values(tx, form, prior, calculated).await?;
+    let calculated = calculate_with_declarations(tx, form, Some(record), prior, scalars, &claims.declarations).await?;
+    let values = apply_autonumber_values(
+        tx,
+        form,
+        prior.or_else(|| staged.as_ref().map(|s| &s.values)),
+        calculated,
+    )
+    .await?;
     let mut out = if let Some(previous) = prior {
         validate_update(&form.schema, ctx, values, previous, checked).await?
     } else {
+        let values = validate_create(&form.schema, ctx, values, checked).await?;
+        if let Some(staged) = staged {
+            staged.check(&values)?;
+        }
         NormalizedValues {
-            values: validate_create(&form.schema, ctx, values, checked).await?,
+            values,
             unmet_required_fields: Vec::new(),
         }
+    };
+    let changes = Changes {
+        declarations: claims.declarations,
+        parents,
+        claimed,
+        changed: links.changed,
     };
     out.unmet_required_fields.extend(plan.validate_final(&out.values)?);
     Ok((out, changes))
@@ -75,6 +103,7 @@ pub async fn write(
 
 #[derive(Default, Debug)]
 pub struct Changes {
+    declarations: super::ReverseDeclarations,
     changed: Vec<String>,
     parents: BTreeSet<Uuid>,
     claimed: BTreeMap<Uuid, (FormResponse, Vec<String>)>,
@@ -90,7 +119,7 @@ impl Changes {
         id: Uuid,
         actor: Option<Uuid>,
     ) -> Result<(), ApiError> {
-        super::refresh_parents(tx, &self.parents, actor).await?;
+        super::derived::refresh_with_declarations(tx, &self.parents, actor, &self.declarations).await?;
         for (member, (source, fields)) in self.claimed {
             emit(tx, &source, member, actor, &fields).await?;
         }
@@ -219,6 +248,11 @@ pub async fn plan<'a>(
 #[derive(Default)]
 pub struct RelationPlan<'a> {
     ops: Vec<(&'a str, &'a str, Delta)>,
+    pub(super) final_checks: FinalChecks,
+}
+
+#[derive(Default)]
+pub(super) struct FinalChecks {
     checks: Vec<FinalCheck>,
     updating: bool,
 }
@@ -230,6 +264,12 @@ struct FinalCheck {
 }
 
 impl RelationPlan<'_> {
+    pub fn validate_final(&self, normalized: &Value) -> Result<Vec<String>, ApiError> {
+        self.final_checks.validate_final(normalized)
+    }
+}
+
+impl FinalChecks {
     /// Return the visible required gaps the update left untouched.
     pub fn validate_final(&self, normalized: &Value) -> Result<Vec<String>, ApiError> {
         let mut gaps = Vec::new();
@@ -321,9 +361,26 @@ async fn plan_operations<'a>(
     }
     Ok(RelationPlan {
         ops,
-        checks,
-        updating: record.is_some(),
+        final_checks: FinalChecks {
+            checks,
+            updating: record.is_some(),
+        },
     })
+}
+
+pub(super) async fn store_derived(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    id: Uuid,
+    values: &Value,
+    actor: Option<Uuid>,
+) -> Result<String, ApiError> {
+    let title = render_title(&form.title_template, id, values);
+    tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+        "UPDATE form_records SET values=$2,title=$3,updated_by=$4,updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
+        [id.into(),values.clone().into(),title.as_str().into(),actor.into()])).await?;
+    refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await?;
+    Ok(title)
 }
 
 pub async fn emit(

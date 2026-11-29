@@ -1,8 +1,8 @@
 use super::{Refusal, key};
 use crate::{
     error::ApiError,
-    forms::{projections::refresh_record_projection, types::DefError},
-    routes::form::{FormResponse, calculate_values_with_existing, find_form_with_conn, render_title},
+    forms::types::DefError,
+    routes::form::{FormResponse, calculate_with_declarations, find_form_with_conn},
 };
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use serde_json::Value;
@@ -81,7 +81,7 @@ pub(super) fn matches(
         if readable.is_some_and(|keys| !keys.contains(k)) {
             continue;
         }
-        let v = &values[k];
+        let v = values.get(k).unwrap_or(&Value::Null);
         record.insert(
             k.to_owned(),
             v.get("decimal").or_else(|| v.get("value")).unwrap_or(v).clone(),
@@ -115,24 +115,76 @@ pub async fn parent_ids(db: &impl ConnectionTrait, children: &[Uuid]) -> Result<
     .collect()
 }
 
-pub(super) async fn store(
+async fn normalize_recalculation(
+    form: &FormResponse,
+    id: Uuid,
+    calculated: Value,
+    old: &Value,
+) -> Result<Value, ApiError> {
+    use crate::forms::{
+        rules::external::{RuleCaller, Writer},
+        validation::{validate_recalculated, write_context},
+    };
+    let ctx = write_context(
+        form,
+        Some(id),
+        RuleCaller::system(),
+        Writer::Recalculate,
+        BTreeSet::new(),
+    );
+    Ok(validate_recalculated(&form.schema, &ctx, calculated, old).await?.values)
+}
+
+async fn refresh_one(
     tx: &DatabaseTransaction,
     form: &FormResponse,
     id: Uuid,
-    values: &Value,
+    old: &Value,
     actor: Option<Uuid>,
-) -> Result<(), ApiError> {
-    tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-        "UPDATE form_records SET values=$2,title=$3,updated_by=$4,updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
-        [id.into(),values.clone().into(),render_title(&form.title_template,id,values).into(),actor.into()])).await?;
-    refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await?;
-    Ok(())
+    declarations: &super::ReverseDeclarations,
+) -> Result<Option<String>, ApiError> {
+    let calculated = calculate_with_declarations(tx, form, Some(id), None, old.clone(), declarations).await?;
+    let values = normalize_recalculation(form, id, calculated, old).await?;
+    if &values == old {
+        return Ok(None);
+    }
+    super::write::store_derived(tx, form, id, &values, actor)
+        .await
+        .map(Some)
+}
+
+/// A newly active child contributes to its parents even if its own values stay equal.
+pub async fn refresh_archive_change(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    record: &crate::routes::form::RecordResponse,
+    restoring: bool,
+    actor: Option<Uuid>,
+) -> Result<String, ApiError> {
+    let declarations = super::ReverseDeclarations::default();
+    let changed_title = if restoring {
+        refresh_one(tx, form, record.id, &record.values, actor, &declarations).await?
+    } else {
+        None
+    };
+    let parents = parent_ids(tx, &[record.id]).await?;
+    refresh_with_declarations(tx, &parents, actor, &declarations).await?;
+    Ok(changed_title.unwrap_or_else(|| record.title.clone()))
 }
 
 pub async fn refresh_parents(
     tx: &DatabaseTransaction,
     parents: &BTreeSet<Uuid>,
     actor: Option<Uuid>,
+) -> Result<(), ApiError> {
+    refresh_with_declarations(tx, parents, actor, &super::ReverseDeclarations::default()).await
+}
+
+pub(super) async fn refresh_with_declarations(
+    tx: &DatabaseTransaction,
+    parents: &BTreeSet<Uuid>,
+    actor: Option<Uuid>,
+    declarations: &super::ReverseDeclarations,
 ) -> Result<(), ApiError> {
     let mut pending = parents.clone();
     for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
@@ -153,9 +205,7 @@ pub async fn refresh_parents(
             };
             let form = find_form_with_conn(tx, row.try_get("", "form_id")?).await?;
             let old: Value = row.try_get("", "values")?;
-            let values = calculate_values_with_existing(tx, &form, Some(id), None, old.clone()).await?;
-            if values != old {
-                store(tx, &form, id, &values, actor).await?;
+            if refresh_one(tx, &form, id, &old, actor, declarations).await?.is_some() {
                 changed.push(id);
             }
         }

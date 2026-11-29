@@ -7,14 +7,16 @@ mod rollup;
 #[cfg(test)]
 pub use claim::Claims;
 pub use claim::discover as plan_claims;
+pub use derived::refresh_archive_change;
 pub use derived::{is_rollup, parent_ids, refresh_parents, write_rows};
 pub use lookup::lookup_definitions;
+pub use lookup::reader_definitions;
 pub use rollup::apply as rollup_values;
 mod projection;
 mod scope;
 mod write;
 
-pub use projection::{ReversePage, present, present_page, reverses};
+pub use projection::{ReverseDeclarations, ReversePage, present, present_page, reverses};
 pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
 pub use write::{Changes, WriteMode, write};
 pub use write::{plan, retire};
@@ -73,10 +75,15 @@ impl Refusal {
 }
 
 fn key<'a>(obj: &'a Value, name: &str) -> Result<&'a str, ApiError> {
-    obj[name]
-        .as_str()
+    obj.get(name)
+        .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| Refusal::Configuration.error())
+}
+
+/// Only the four supported, schema-valid aggregate operations own their published result.
+pub fn validated_rollup(field: &Value) -> bool {
+    field.get("formula").is_some_and(is_rollup) && derived::check_field(field).is_ok()
 }
 
 pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::DefError> {
@@ -199,20 +206,23 @@ pub async fn check_reverse_keys(
     schema: &Value,
 ) -> Result<(), ApiError> {
     use sea_orm::{ConnectionTrait, DbBackend, Statement};
-    let sql = "WITH forms AS (
+    let project_fields = "WITH forms AS (
         SELECT key, schema, false AS proposed FROM project_forms
         WHERE project_id=$1 AND archived_at IS NULL AND id<>$2
         UNION ALL SELECT $3::text,$4::jsonb,true
     ), fields AS (
         SELECT key AS form_key, proposed, d FROM forms CROSS JOIN LATERAL jsonb_array_elements(schema->'fields') d
-    ), names AS (
+    )";
+    let sql = format!(
+        "{project_fields}, names AS (
         SELECT form_key, d->>'key' AS name, proposed, false AS is_reverse FROM fields
         UNION ALL
-        SELECT d#>>'{relation,form_key}', d#>>'{relation,reverse,key}', proposed, true FROM fields
-        WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
-          AND d#>>'{relation,reverse,key}' IS NOT NULL
+        SELECT d#>>'{{relation,form_key}}', d#>>'{{relation,reverse,key}}', proposed, true FROM fields
+        WHERE d->>'type'='relation' AND d#>>'{{relation,relation_type}}' IS DISTINCT FROM 'parent_child'
+          AND d#>>'{{relation,reverse,key}}' IS NOT NULL
     ) SELECT form_key,name,proposed,is_reverse FROM names
-      WHERE form_key IN (SELECT form_key FROM names WHERE is_reverse) AND name IS NOT NULL";
+      WHERE form_key IN (SELECT form_key FROM names WHERE is_reverse) AND name IS NOT NULL"
+    );
     let rows = tx
         .query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -235,6 +245,30 @@ pub async fn check_reverse_keys(
         *seen = true;
         *had_proposed |= proposed;
         *had_reverse |= reverse;
+    }
+    // Validate both ends on a schema edit. A form may be declared before its reverse.
+    let operands = format!("{project_fields}
+        SELECT operand.d AS operand FROM fields agg JOIN fields rel
+          ON rel.d#>>'{{relation,form_key}}'=agg.form_key AND rel.d#>>'{{relation,reverse,key}}'=agg.d#>>'{{formula,reverse}}'
+          AND rel.d->>'type'='relation' AND rel.d#>>'{{relation,relation_type}}' IS DISTINCT FROM 'parent_child'
+        LEFT JOIN fields operand ON operand.form_key=rel.form_key AND operand.d->>'key'=agg.d#>>'{{formula,field}}'
+        WHERE (agg.proposed OR rel.proposed) AND agg.d#>>'{{formula,op}}' IN ('rollup_sum','rollup_min','rollup_max')");
+    for row in tx
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            operands,
+            [project.into(), form.into(), key.into(), schema.clone().into()],
+        ))
+        .await?
+    {
+        let operand: Option<Value> = row.try_get("", "operand")?;
+        if !operand.as_ref().is_some_and(|def| {
+            rollup::numeric_operand(def)
+                || (def.get("type").and_then(Value::as_str) == Some("lookup")
+                    && def.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot"))
+        }) {
+            return Err(Refusal::Configuration.error());
+        }
     }
     Ok(())
 }

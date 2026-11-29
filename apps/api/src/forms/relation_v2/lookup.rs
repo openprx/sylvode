@@ -49,14 +49,49 @@ pub(super) async fn value(
     field: &Value,
     denied: &BTreeSet<String>,
 ) -> Result<Value, ApiError> {
+    Ok(resolve(db, reader, source, Some(record), field, denied)
+        .await?
+        .unwrap_or(Value::Null))
+}
+
+/// Without a row, follow the same allowed fields to resolve publishable schema metadata.
+async fn resolve(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    source: &FormResponse,
+    record: Option<Uuid>,
+    field: &Value,
+    denied: &BTreeSet<String>,
+) -> Result<Option<Value>, ApiError> {
+    match follow(db, reader, source, record, field, denied, None).await? {
+        Some(Found::Value(v)) => Ok(Some(v)),
+        None => Ok(None),
+        Some(Found::OrderField(_)) => Err(ApiError::Internal),
+    }
+}
+
+enum Found {
+    Value(Value),
+    OrderField(String),
+}
+
+async fn follow(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    source: &FormResponse,
+    record: Option<Uuid>,
+    field: &Value,
+    denied: &BTreeSet<String>,
+    pending_order: Option<Uuid>,
+) -> Result<Option<Found>, ApiError> {
     let mut form = source.clone();
-    let mut id = record;
+    let mut record = record;
     let mut cfg = field["lookup"].clone();
     let mut seen = BTreeSet::new();
     loop {
         let via = key(&cfg, "via")?;
         if seen.is_empty() && denied.contains(via) {
-            return Ok(Value::Null);
+            return Ok(None);
         }
         if !seen.insert((form.id, via.to_owned(), key(&cfg, "field")?.to_owned()))
             || seen.len() > crate::forms::reader_context::MAX_EXPLORED_FORMS
@@ -65,11 +100,11 @@ pub(super) async fn value(
         }
         let rel = single(&form.schema, via)?;
         let Some(scope) = relation_read_scope(db, reader, &form, key(&rel["relation"], "form_key")?).await? else {
-            return Ok(Value::Null);
+            return Ok(None);
         };
         let target = key(&cfg, "field")?;
         if !scope.readable.contains(target) {
-            return Ok(Value::Null);
+            return Ok(None);
         }
         let Some(def) = scope
             .form
@@ -80,31 +115,41 @@ pub(super) async fn value(
             .flatten()
             .find(|f| f["key"] == target)
         else {
-            return Ok(Value::Null);
+            return Ok(None);
         };
         if def.get("mask").is_some() && !matches!(reader, Reader::System) {
-            return Ok(Value::Null);
+            return Ok(None);
         }
-        let linked = "EXISTS (SELECT FROM form_record_links l
-            WHERE l.source_record_id=$9 AND l.field_id=$10 AND l.target_id=r.id::text)";
-        let rows = scope
-            .records(db, linked, vec![id.into(), key(rel, "field_id")?.into()], "LIMIT 1")
-            .await?;
-        let Some(row) = rows.first() else {
-            return Ok(Value::Null);
-        };
-        if super::is_relation(def) {
-            return super::projection::forward_value(db, reader, &scope.form, row.id, def).await;
-        }
-        if def["type"] != "lookup" || def.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot") {
-            return Ok(row.values.get(target).cloned().unwrap_or(Value::Null));
+        if let Some(id) = record {
+            let linked = "EXISTS (SELECT FROM form_record_links l
+                WHERE l.source_record_id=$9 AND l.field_id=$10 AND l.target_id=r.id::text)";
+            let rows = scope
+                .records(db, linked, vec![id.into(), key(rel, "field_id")?.into()], "LIMIT 1")
+                .await?;
+            let Some(row) = rows.first() else { return Ok(None) };
+            if super::is_relation(def) {
+                return super::projection::forward_value(db, reader, &scope.form, row.id, def)
+                    .await
+                    .map(|v| Some(Found::Value(v)));
+            }
+            if def.get("type").and_then(Value::as_str) != Some("lookup")
+                || def.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot")
+            {
+                return Ok(if Some(row.id) == pending_order {
+                    Some(Found::OrderField(target.to_owned()))
+                } else {
+                    row.values.get(target).cloned().map(Found::Value)
+                });
+            }
+            record = Some(row.id);
+        } else if def.get("type").and_then(Value::as_str) != Some("lookup") {
+            return Ok(Some(Found::Value(def.clone())));
         }
         cfg = def["lookup"].clone();
         if !scope.readable.contains(key(&cfg, "via")?) {
-            return Ok(Value::Null);
+            return Ok(None);
         }
         form = scope.form;
-        id = row.id;
     }
 }
 
@@ -137,6 +182,22 @@ fn snapshot_scalar(def: &Value, captured: Value) -> Result<Value, ApiError> {
     Ok(captured)
 }
 
+pub(super) struct OrderCapture {
+    pub(super) source: String,
+    destination: String,
+    definition: Value,
+}
+
+impl OrderCapture {
+    pub(super) fn fill(&self, order: &Value, line: &mut Value) -> Result<(), ApiError> {
+        let value = order.get(&self.source).cloned().unwrap_or(Value::Null);
+        line.as_object_mut()
+            .ok_or(ApiError::Internal)?
+            .insert(self.destination.clone(), snapshot_scalar(&self.definition, value)?);
+        Ok(())
+    }
+}
+
 pub(super) async fn snapshots(
     db: &impl ConnectionTrait,
     form: &FormResponse,
@@ -144,7 +205,9 @@ pub(super) async fn snapshots(
     inserted: &BTreeSet<String>,
     prior: Option<&Value>,
     values: &mut Value,
-) -> Result<(), ApiError> {
+    pending_order: Option<Uuid>,
+) -> Result<Vec<OrderCapture>, ApiError> {
+    let mut pending = Vec::new();
     for field in definitions(&form.schema) {
         let cfg = &field["lookup"];
         let name = key(field, "key")?;
@@ -160,14 +223,66 @@ pub(super) async fn snapshots(
             .get(name)
             .filter(|def| scalar(def))
             .ok_or_else(|| Refusal::Configuration.error())?;
-        let captured = value(db, &Reader::System, form, record, field, &BTreeSet::new()).await?;
+        let captured = match follow(
+            db,
+            &Reader::System,
+            form,
+            Some(record),
+            field,
+            &BTreeSet::new(),
+            pending_order,
+        )
+        .await?
+        {
+            Some(Found::OrderField(source)) => {
+                pending.push(OrderCapture {
+                    source,
+                    destination: name.to_owned(),
+                    definition: def.clone(),
+                });
+                continue;
+            }
+            Some(Found::Value(v)) => v,
+            None => Value::Null,
+        };
         let captured = snapshot_scalar(def, captured)?;
         values
             .as_object_mut()
             .ok_or(ApiError::Internal)?
             .insert(name.to_owned(), captured);
     }
-    Ok(())
+    Ok(pending)
+}
+
+/// Snapshot metadata belongs to the stored source field. Live metadata follows the reader.
+pub async fn reader_definitions(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    form: &FormResponse,
+    denied: &BTreeSet<String>,
+) -> Result<BTreeMap<String, Value>, ApiError> {
+    let mut result = BTreeMap::new();
+    let mut snapshots =
+        if definitions(&form.schema).any(|f| f.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot")) {
+            lookup_definitions(db, form).await?
+        } else {
+            BTreeMap::new()
+        };
+    for field in definitions(&form.schema) {
+        let name = key(field, "key")?;
+        if denied.contains(name) {
+            continue;
+        }
+        let definition = if field.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot") {
+            snapshots.remove(name)
+        } else {
+            resolve(db, reader, form, None, field, denied).await?
+        };
+        if let Some(definition) = definition {
+            result.insert(name.to_owned(), definition);
+        }
+    }
+    Ok(result)
 }
 
 pub async fn lookup_definitions<C: ConnectionTrait>(

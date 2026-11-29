@@ -192,16 +192,8 @@ async fn create_record_for_form_in_slots(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    signature_objects::authorize_write(
-        &state.db,
-        form,
-        actor_id,
-        role,
-        is_bot,
-        "record.create",
-        (!is_bot).then_some(actor_id),
-    )
-    .await?;
+    signature_objects::authorize_write(&state.db, form, actor_id, role, is_bot, "record.create", Some(actor_id))
+        .await?;
     ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
     let staged = crate::forms::native_create::prepare_record_create(
         state,
@@ -1359,6 +1351,14 @@ async fn set_record_archived(
         "UPDATE form_records SET archived_at = CASE WHEN $2 THEN COALESCE(archived_at, now()) END, updated_at=now() WHERE id=$1",
         [record.id.into(), archive.into()],
     )).await?;
+    let title = Box::pin(crate::forms::relation_v2::refresh_archive_change(
+        tx,
+        form,
+        &record,
+        !archive && record.archived_at.is_some(),
+        (!is_bot).then_some(actor_id),
+    ))
+    .await?;
     insert_form_event_with_idempotency(
         tx,
         form,
@@ -1366,16 +1366,9 @@ async fn set_record_archived(
         event,
         (!is_bot).then_some(actor_id),
         json!({ "type": if is_bot { "bot" } else { "user" } }),
-        json!({ "record_id": record.id, "title": record.title }),
+        json!({ "record_id": record.id, "title": title }),
         idempotency_key,
     )
-    .await?;
-    let rollups = crate::forms::relation_v2::parent_ids(tx, &[record.id]).await?;
-    Box::pin(crate::forms::relation_v2::refresh_parents(
-        tx,
-        &rollups,
-        (!is_bot).then_some(actor_id),
-    ))
     .await?;
     let result = owner
         .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
@@ -1922,10 +1915,33 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
     existing_values: Option<&Value>,
     values: Value,
 ) -> Result<Value, ApiError> {
+    calculate_with_declarations(
+        db,
+        form,
+        record_id,
+        existing_values,
+        values,
+        &crate::forms::relation_v2::ReverseDeclarations::default(),
+    )
+    .await
+}
+
+pub async fn calculate_with_declarations<C: ConnectionTrait>(
+    db: &C,
+    form: &FormResponse,
+    record_id: Option<Uuid>,
+    existing_values: Option<&Value>,
+    values: Value,
+    declarations: &crate::forms::relation_v2::ReverseDeclarations,
+) -> Result<Value, ApiError> {
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
     let mut input = seeded.clone();
     Box::pin(crate::forms::relation_v2::rollup_values(
-        db, form, record_id, &mut input,
+        db,
+        form,
+        record_id,
+        &mut input,
+        declarations,
     ))
     .await?;
     let calculated = evaluate_calculated_values(&form.schema, input).map_err(|e| match e.as_str() {

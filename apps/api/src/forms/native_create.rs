@@ -248,6 +248,7 @@ pub struct NativeRecordCreation {
 /// Who a record create runs for.
 pub struct CreateActor<'a> {
     pub(crate) binding: Option<&'a crate::site::BindingWrite<'a>>,
+    pub(crate) claim_bindings: &'a [crate::site::store::BindingRow],
     /// The rule caller: CEL `user` and the principal plugin rules are told about.
     pub caller: RuleCaller,
     /// The workspace role whose form field policy applies (stage 1, read-denied keys); `None` when
@@ -256,7 +257,7 @@ pub struct CreateActor<'a> {
     pub policy_role: Option<&'a str>,
     /// The role legacy plugin hooks run under.
     pub hook_role: &'a str,
-    /// `form_records.created_by`; `None` for a bot or a site visitor.
+    /// `form_records.created_by`; `None` for a site visitor.
     pub created_by: Option<Uuid>,
     /// The actor kind and id recorded in signature audit entries.
     pub audit_kind: &'static str,
@@ -276,9 +277,10 @@ pub async fn create_record_in_transaction(
     let actor = CreateActor {
         caller: caller(actor_id, role, is_bot),
         binding: None,
+        claim_bindings: &[],
         policy_role: Some(role),
         hook_role: role,
-        created_by: (!is_bot).then_some(actor_id),
+        created_by: Some(actor_id),
         audit_kind: if is_bot { "bot" } else { "user" },
         audit_id: actor_id,
     };
@@ -396,7 +398,7 @@ pub async fn create_record_as(
         });
     }
 
-    let claims = super::relation_v2::plan_claims(tx, &reader, form, record_id).await?;
+    let claims = super::relation_v2::plan_claims(tx, &reader, form, record_id, actor.claim_bindings).await?;
     let mut records = claims.record_ids();
     records.extend(req.inline_parent);
     let records = super::relation_v2::write_rows(tx, form, &reader, records, Some(&req.values)).await?;

@@ -130,17 +130,18 @@ pub struct SiteField {
 /// The fields of a form schema in schema order, with their site facts.
 pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
     let plan = write_plan(schema).map_err(|_| ApiError::internal())?;
-    let raw_fields: Vec<&Map<String, Value>> = schema
+    let raw_fields: Vec<&Value> = schema
         .get("fields")
         .and_then(Value::as_array)
-        .map(|fields| fields.iter().filter_map(Value::as_object).collect())
+        .map(|fields| fields.iter().collect())
         .unwrap_or_default();
     let mut out = Vec::with_capacity(plan.fields.len());
     for field_plan in &plan.fields {
         let field = &field_plan.field;
         let raw = raw_fields
             .iter()
-            .find(|raw| raw.get("key").and_then(Value::as_str) == Some(field.key.as_str()));
+            .find(|raw| raw.get("key").and_then(Value::as_str) == Some(field.key.as_str()))
+            .copied();
         let outlet = |o: Outlet| {
             if field.field_type == "relation" && matches!(o, Outlet::Filter | Outlet::SiteRead | Outlet::SiteSubmit) {
                 return raw
@@ -151,7 +152,7 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
         };
         let formula = raw.and_then(|raw| raw.get("formula")).and_then(Value::as_object);
         let derived = field_plan.derived || formula.is_some();
-        let inputs = if field.field_type == "lookup" || formula.is_some_and(|f| f.get("reverse").is_some()) {
+        let inputs = if field.field_type == "lookup" || raw.is_some_and(crate::forms::relation_v2::validated_rollup) {
             Some(BTreeSet::new())
         } else if derived {
             derived_inputs(&field.field_type, formula)
@@ -218,7 +219,7 @@ fn derived_inputs(field_type: &str, formula: Option<&Map<String, Value>>) -> Opt
         if formula
             .get("op")
             .and_then(Value::as_str)
-            .is_none_or(|op| op.starts_with("child_"))
+            .is_none_or(|op| op.starts_with("child_") || op.starts_with("rollup_"))
         {
             return None;
         }
@@ -271,6 +272,14 @@ pub async fn typed_site_fields(
 ) -> Result<Vec<SiteField>, ApiError> {
     let mut fields = site_fields(&form.schema)?;
     let defs = crate::forms::relation_v2::lookup_definitions(db, form).await?;
+    apply_lookup_types(&mut fields, &defs)?;
+    Ok(fields)
+}
+
+fn apply_lookup_types(
+    fields: &mut [SiteField],
+    defs: &std::collections::BTreeMap<String, Value>,
+) -> Result<(), ApiError> {
     for field in fields.iter_mut().filter(|f| f.field_type == "lookup") {
         if let Some(def) = defs.get(&field.key) {
             let target = crate::forms::schema::parse_field_at(def).map_err(|e| ApiError::BadRequest(e.detail))?;
@@ -286,7 +295,7 @@ pub async fn typed_site_fields(
                 .collect();
         }
     }
-    Ok(fields)
+    Ok(())
 }
 
 pub(super) async fn bound_fields(
@@ -294,7 +303,33 @@ pub(super) async fn bound_fields(
     form: &crate::routes::form::FormResponse,
     reverse: &[(String, Value)],
 ) -> Result<Vec<SiteField>, ApiError> {
-    let mut fields = typed_site_fields(db, form).await?;
+    with_reverses(typed_site_fields(db, form).await?, reverse)
+}
+
+pub(super) async fn reader_fields(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &crate::routes::form::FormResponse,
+    reverse: &[(String, Value)],
+    reader: &crate::forms::relation_v2::Reader<'_>,
+    read: Option<&ReadProjection>,
+) -> Result<Vec<SiteField>, ApiError> {
+    let mut fields = site_fields(&form.schema)?;
+    if fields.iter().any(|f| f.field_type == "lookup") {
+        let mut denied: BTreeSet<_> = fields
+            .iter()
+            .filter(|f| read.is_none_or(|r| !r.fields.contains(&f.key)) || f.masked)
+            .map(|f| f.key.clone())
+            .collect();
+        if let Some(scope) = crate::forms::relation_v2::relation_read_scope(db, reader, form, &form.key).await? {
+            denied.extend(scope.denied);
+            let definitions = crate::forms::relation_v2::reader_definitions(db, reader, form, &denied).await?;
+            apply_lookup_types(&mut fields, &definitions)?;
+        }
+    }
+    with_reverses(fields, reverse)
+}
+
+fn with_reverses(mut fields: Vec<SiteField>, reverse: &[(String, Value)]) -> Result<Vec<SiteField>, ApiError> {
     for (_, field) in reverse {
         let Some(decl) = field.pointer("/relation/reverse") else {
             continue;
