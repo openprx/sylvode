@@ -33,7 +33,7 @@ use crate::{
         },
         validation::{caller, validate_create, write_context, writer_for_source},
     },
-    plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks_with_conn, run_formula_hooks_with_conn},
+    plugins::hooks::{prepare_formula_hooks, run_event_handler_hooks, run_field_validator_hooks_with_conn},
     routes::form::{
         FormResponse, RecordResponse, apply_autonumber_values, calculate_values_with_existing, ensure_json_object,
         find_form_with_conn, find_idempotent_record, find_record, find_record_with_lock,
@@ -149,6 +149,18 @@ pub async fn create_form_in_transaction(
     Ok(form)
 }
 
+pub(crate) struct PreparedCreate {
+    pub(crate) signatures: super::signature_objects::Staged,
+    values: Option<CreateValues>,
+}
+
+struct CreateValues {
+    caller: RuleCaller,
+    formula: crate::plugins::hooks::PreparedFormula,
+    secrets: crate::forms::secrets::lift::SecretWrites,
+    defaulted: BTreeSet<String>,
+}
+
 /// Check for a committed create before evaluating defaults or touching the object store.
 /// Phase C repeats the receipt lookup and authorization on the locked connection.
 pub(crate) async fn prepare_record_create(
@@ -156,23 +168,56 @@ pub(crate) async fn prepare_record_create(
     form: &FormResponse,
     actor: Option<Uuid>,
     caller: &RuleCaller,
+    hook_role: &str,
+    writer: Writer,
     submitted: &Value,
     key: Option<&str>,
-) -> Result<super::signature_objects::Staged, ApiError> {
+) -> Result<PreparedCreate, ApiError> {
     let record_id = Uuid::new_v4();
     if find_idempotent_record(&state.db, form, key, "form.record.created")
         .await?
         .is_some()
     {
-        return Ok(super::signature_objects::Staged::empty(record_id));
+        return Ok(PreparedCreate {
+            signatures: super::signature_objects::Staged::empty(record_id),
+            values: None,
+        });
     }
-    let (values, _) = apply_defaults(&form.schema, submitted.clone(), caller)?;
-    super::signature_objects::prepare(&state.db, form, record_id, actor, &values, None).await
+    let mut submitted = submitted.clone();
+    let mut secrets = lift(&form.schema, &mut submitted)?;
+    secrets.gate(writer, false)?;
+    ensure_read_only_untouched(&form.schema, &submitted, None, &BTreeSet::new())?;
+    let (values, defaulted) = apply_defaults(&form.schema, submitted, caller)?;
+    let errors = secrets.check(&form.schema, &values, None)?;
+    if !errors.is_empty() {
+        return Err(errors.into_api_error());
+    }
+    let formula = prepare_formula_hooks(
+        state,
+        form.workspace_id,
+        form.project_id,
+        form.id,
+        &form.key,
+        hook_role,
+        values,
+    )
+    .await?;
+    let signatures =
+        super::signature_objects::prepare(&state.db, form, record_id, actor, &formula.values, None).await?;
+    Ok(PreparedCreate {
+        signatures,
+        values: Some(CreateValues {
+            caller: caller.clone(),
+            formula,
+            defaulted,
+            secrets,
+        }),
+    })
 }
 
 /// The id of the new record is always generated here: no caller supplies one, so a create can't collide with an existing record.
 pub struct NativeRecordCreateRequest {
-    pub(crate) staged: super::signature_objects::Staged,
+    pub(crate) staged: PreparedCreate,
     pub values: Value,
     pub title: Option<String>,
     pub source: Value,
@@ -253,7 +298,7 @@ pub async fn create_record_as(
     }
 
     let writer = writer_for_source(&req.source, Writer::Create);
-    let record_id = req.staged.record_id;
+    let record_id = req.staged.signatures.record_id;
     let created_by = actor.created_by;
     // `signature_media` is server-owned: a client's copy is dropped, the server adds its own below.
     let source = without_client_signature_media(ensure_json_object(req.source, "source")?);
@@ -316,27 +361,21 @@ pub async fn create_record_as(
         .await?;
         ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
     }
-    // Secret values leave `values` here; nothing below sees them.
-    let mut submitted = req.values;
-    let mut secret_writes = lift(&form.schema, &mut submitted)?;
-    secret_writes.gate(writer, false)?;
-    ensure_read_only_untouched(&form.schema, &submitted, None, &BTreeSet::new())?;
-    let (with_defaults, defaulted) = apply_defaults(&form.schema, submitted, &actor.caller)?;
-    let secret_errors = secret_writes.check(&form.schema, &with_defaults, None)?;
-    if !secret_errors.is_empty() {
-        return Err(secret_errors.into_api_error());
+    let CreateValues {
+        caller: prepared_caller,
+        formula,
+        defaulted,
+        secrets: secret_writes,
+    } = req
+        .staged
+        .values
+        .ok_or(ApiError::VersionConflict("record_version_conflict"))?;
+    if prepared_caller != actor.caller {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    let values_with_formula = run_formula_hooks_with_conn(
-        tx,
-        state,
-        form.workspace_id,
-        form.project_id,
-        form.id,
-        &form.key,
-        actor.hook_role,
-        with_defaults,
-    )
-    .await?;
+    secret_writes.gate(writer, false)?;
+    formula.recheck(tx, form, actor.hook_role).await?;
+    let values_with_formula = formula.values;
     let calculated = calculate_values_with_existing(tx, form, None, None, values_with_formula).await?;
     let with_autonumber = apply_autonumber_values(tx, form, None, calculated).await?;
     let denied_read_fields = match actor.policy_role {
@@ -346,7 +385,7 @@ pub async fn create_record_as(
     let ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);
     let mut normalized = validate_create(&form.schema, &ctx, with_autonumber, &defaulted).await?;
     let signature_audit_entries = annotate_signature_audit_entries(
-        req.staged.attach(tx, form, &mut normalized, None).await?,
+        req.staged.signatures.attach(tx, form, &mut normalized, None).await?,
         actor.audit_kind,
         actor.audit_id,
         "record.create",

@@ -22,7 +22,7 @@ use super::{
     overlay_calculated_values, parse_fields, present_record, record_comment_page, refresh_record_projection,
     relation_target_config, render_title, require_form_action, required_record_comment_body, role_is_form_admin,
     role_record_scope_predicate_sql, run_event_handler_hooks, run_field_validator_hooks_with_conn,
-    run_formula_hooks_with_conn, signature_audit_source_for_reader, signature_lifecycle_summary, signature_objects,
+    signature_audit_source_for_reader, signature_lifecycle_summary, signature_objects,
     signature_workflow_verification_summary, sync_attachments, title_display_value, total_pages,
     validate_create_report, validate_optional_parent_child_relation, validate_parent_child_relation,
     validate_recalculated, validate_update, verify_signature_audit_source, with_stored_signature_media, write_context,
@@ -203,6 +203,8 @@ async fn create_record_for_form_in_slots(
         form,
         Some(actor_id),
         &caller(actor_id, role, is_bot),
+        role,
+        crate::forms::validation::writer_for_source(&source, Writer::Create),
         &req.values,
         idempotency_key.as_deref(),
     )
@@ -216,7 +218,7 @@ async fn create_record_for_form_in_slots(
                 .as_ref()
                 .map(|link| std::slice::from_ref(&link.parent))
                 .unwrap_or_default();
-            lock_family(conn, form, staged.record_id, family).await?;
+            lock_family(conn, form, staged.signatures.record_id, family).await?;
             if let Some(link) = &parent {
                 validate_parent_child_relation(&link.parent.form.schema, &form.key, &link.relation)?;
             }
@@ -781,16 +783,35 @@ async fn update_record_for_form_internal(
     {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
+    let formula = if let Some(mut values) = req.values.clone().filter(|_| !replay) {
+        let secrets = crate::forms::secrets::lift::lift(&form.schema, &mut values)?;
+        secrets.gate(
+            crate::forms::validation::writer_for_source(&source, Writer::Update),
+            matches!(binding, UpdateBinding::Plugin(_)),
+        )?;
+        let denied = denied_read_field_keys(state, form.id, role).await?;
+        ensure_read_only_untouched(&form.schema, &values, Some(&record.values), &denied)?;
+        Some(
+            crate::plugins::hooks::prepare_formula_hooks(
+                state,
+                form.workspace_id,
+                form.project_id,
+                form.id,
+                &form.key,
+                role,
+                values,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let staged = signature_objects::prepare(
         &state.db,
         form,
         record_id,
         Some(actor_id),
-        if replay {
-            &Value::Null
-        } else {
-            req.values.as_ref().unwrap_or(&Value::Null)
-        },
+        formula.as_ref().map_or(&Value::Null, |f| &f.values),
         Some(&record.values),
     )
     .await?;
@@ -800,6 +821,7 @@ async fn update_record_for_form_internal(
         prepare_parents(state, record_id, actor_id, is_bot).await?
     };
     let input = RecordUpdateInput {
+        formula,
         req,
         source,
         idempotency_key,
@@ -852,6 +874,7 @@ enum UpdateBinding<'a> {
 }
 
 struct RecordUpdateInput<'a> {
+    formula: Option<crate::plugins::hooks::PreparedFormula>,
     req: UpdateRecordRequest,
     source: Value,
     idempotency_key: Option<String>,
@@ -938,17 +961,12 @@ async fn write_record_update(
                         .collect::<BTreeSet<_>>()
                 })
                 .unwrap_or_default();
-            let values_with_formula = run_formula_hooks_with_conn(
-                tx,
-                state,
-                form.workspace_id,
-                form.project_id,
-                form.id,
-                &form.key,
-                role,
-                values,
-            )
-            .await?;
+            let formula = input
+                .formula
+                .as_ref()
+                .ok_or(ApiError::VersionConflict("record_version_conflict"))?;
+            formula.recheck(tx, form, role).await?;
+            let values_with_formula = formula.values.clone();
             let calculated =
                 calculate_values_with_existing(tx, form, Some(record_id), Some(&record.values), values_with_formula)
                     .await?;

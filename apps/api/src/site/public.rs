@@ -372,6 +372,12 @@ pub async fn submit_record(
         &binding.form,
         actor_id,
         &rule_caller,
+        if caller.operator.is_some() {
+            &operator_role
+        } else {
+            "member"
+        },
+        crate::forms::rules::external::Writer::Site,
         &values,
         None,
     )

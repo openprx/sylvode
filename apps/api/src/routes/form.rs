@@ -97,7 +97,6 @@ use crate::{
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
     plugins::hooks::{
         run_event_handler_hooks, run_field_validator_hooks, run_field_validator_hooks_with_conn, run_formula_hooks,
-        run_formula_hooks_with_conn,
     },
     response::{ApiResponse, PaginatedData},
     routes::upload::{UploadObjectOwner, resolve_upload_object_owner, upload_object_key_from_path},

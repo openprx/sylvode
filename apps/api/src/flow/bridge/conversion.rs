@@ -88,7 +88,7 @@ async fn prepare_signatures(
     state: &AppState,
     run: &ConversionRun,
     actor: &BridgeActor,
-) -> Result<Option<crate::forms::signature_objects::Staged>, ApiError> {
+) -> Result<Option<crate::forms::native_create::PreparedCreate>, ApiError> {
     let Some(id) = run.preview.target_form_id else {
         return Ok(None);
     };
@@ -116,6 +116,8 @@ async fn prepare_signatures(
         &form,
         Some(actor.id),
         &crate::forms::validation::caller(actor.id, &actor.role, actor.is_bot),
+        &actor.role,
+        crate::forms::rules::external::Writer::FlowConversion,
         &values,
         Some(&format!("forms-conversion-target:{}", run.idempotency_key)),
     )
@@ -179,7 +181,7 @@ async fn finish_conversion(
     source_title: String,
     actor: BridgeActor,
     run: &ConversionRun,
-    staged: Option<crate::forms::signature_objects::Staged>,
+    staged: Option<crate::forms::native_create::PreparedCreate>,
 ) -> Result<ConversionJobResponse, ApiError> {
     let audit_tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, tx);
     let result = audit_tx
@@ -211,7 +213,7 @@ async fn write_conversion(
     source_title: String,
     actor: BridgeActor,
     run: &ConversionRun,
-    staged: Option<crate::forms::signature_objects::Staged>,
+    staged: Option<crate::forms::native_create::PreparedCreate>,
 ) -> Result<
     Option<(
         crate::routes::form::FormResponse,
