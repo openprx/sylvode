@@ -11,3 +11,4 @@ pub mod prefs;
 mod refs;
 pub mod resolve;
 mod store;
+mod watch_view;

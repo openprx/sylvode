@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -1172,6 +1175,13 @@
 					<span class="font-medium text-fg">{formatIssueCode(issue)}</span>
 				</div>
 				<div class="flex flex-wrap gap-2">
+					<WatchControl
+						ws={workspaceId}
+						kind="work_item"
+						id={issue.id}
+						title={issue.title}
+						header
+					/>
 					<Button variant="text" size="sm" onclick={toggleIssueEditMode}>
 						{editingIssue ? $t('issue.cancelEdit') : $t('common.edit')}
 					</Button>

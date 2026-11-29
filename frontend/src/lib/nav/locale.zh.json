@@ -120,6 +120,21 @@
 			"empty": "这里没有可自定义的内容。",
 			"expand": "展开",
 			"collapse": "折叠"
+		},
+		"watch": {
+			"group": "关注",
+			"add": "关注",
+			"stop": "取消关注",
+			"actions": "{title}的操作",
+			"unavailable": "无法访问此条目",
+			"updated": "上次打开后有更新",
+			"drop": "将条目拖到这里即可关注。",
+			"out": "拖到此区域外即可取消关注。",
+			"retry": "重新加载关注列表",
+			"limit": "最多可关注 50 个条目。",
+			"failed": "未能更新关注列表。",
+			"active": "有效",
+			"archived": "已归档"
 		}
 	}
 }

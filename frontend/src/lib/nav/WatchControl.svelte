@@ -1,0 +1,80 @@
+<svelte:options runes />
+
+<script lang="ts">
+	import { t } from 'svelte-i18n';
+	import { untrack } from 'svelte';
+	import { GripVertical, Eye, EyeOff, Ellipsis } from '@lucide/svelte';
+	import Popover from '#lib/ui/popover/Popover.svelte';
+	import {
+		useWatchList,
+		sameWatch,
+		startWatchDrag,
+		watchDrag,
+		type WatchTarget
+	} from './watching.svelte';
+	let {
+		ws,
+		kind,
+		id,
+		title,
+		header = false,
+		entry = false
+	}: WatchTarget & { ws: string; title: string; header?: boolean; entry?: boolean } = $props();
+	const list = useWatchList(() => ws);
+	const watched = $derived(list()?.entries.some((e) => sameWatch(e, { kind, id })) ?? false);
+	const action = $derived($t(watched || entry ? 'nav.watch.stop' : 'nav.watch.add'));
+	let anchor = $state<HTMLButtonElement | null>(null);
+	let open = $state(false);
+	function toggle() {
+		open = false;
+		const current = list();
+		if (!current) return;
+		if (watched || entry) void current.remove({ kind, id });
+		else void current.add({ kind, id });
+	}
+	$effect(() => {
+		const current = list();
+		if (header && current) {
+			const target = { kind, id };
+			untrack(() => void current.opened(target));
+		}
+	});
+</script>
+
+<button
+	type="button"
+	bind:this={anchor}
+	class="inline-flex min-h-8 shrink-0 cursor-grab items-center gap-1 rounded-control px-1.5 text-support text-fg-muted hover:bg-surface hover:text-fg active:cursor-grabbing"
+	draggable={!entry}
+	ondragstart={(e) => startWatchDrag(e, ws, { kind, id }, title)}
+	ondragend={() => (watchDrag.item = null)}
+	aria-label={header ? action : $t('nav.watch.actions', { values: { title } })}
+	aria-expanded={header ? undefined : open}
+	aria-pressed={header ? watched : undefined}
+	aria-haspopup={header ? undefined : 'dialog'}
+	title={header ? action : $t('nav.watch.actions', { values: { title } })}
+	onclick={(e) => {
+		e.stopPropagation();
+		if (header) toggle();
+		else open = !open;
+	}}
+>
+	{#if entry}<Ellipsis size={16} />{:else}<GripVertical size={14} />{/if}
+	{#if header}{action}{/if}
+</button>
+<Popover
+	{open}
+	{anchor}
+	onclose={() => (open = false)}
+	label={$t('nav.watch.actions', { values: { title } })}
+	width={200}
+	padding="menu"
+>
+	<button
+		type="button"
+		class="flex w-full items-center gap-2 rounded-control p-2 text-left text-label hover:bg-surface"
+		onclick={toggle}
+	>
+		{#if watched || entry}<EyeOff size={16} />{:else}<Eye size={16} />{/if}{action}
+	</button>
+</Popover>

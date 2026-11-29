@@ -39,3 +39,4 @@ until the owning batch adds the real migration.
 | 0161 | reserved: commerce card B3 (transitions, counters) |
 | 0162 | reserved: commerce card B4 (payment intents) |
 | 0163 | audit_report_generated_by (added: `0163_audit_report_generated_by.sql`; `decision_audit_reports.generated_by` varchar(30) → text so a user UUID fits) |
+| 0166 | personal Watching navigation (`0166_nav_watch_items.sql`) |

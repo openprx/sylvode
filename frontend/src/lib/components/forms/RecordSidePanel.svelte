@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+	import WatchControl from '#lib/nav/WatchControl.svelte';
 	/**
 	 * Read-only record details beside the record list.
 	 *
@@ -824,6 +825,13 @@
 			{#key record.id}
 				<div class="record-content">
 					<header class="sticky top-0 z-10 space-y-1.5 bg-raised px-4 pt-4 pb-3">
+						<WatchControl
+							ws={record.workspace_id}
+							kind="record"
+							id={record.id}
+							title={record.title}
+							header
+						/>
 						<h2
 							id={headingId}
 							tabindex="-1"

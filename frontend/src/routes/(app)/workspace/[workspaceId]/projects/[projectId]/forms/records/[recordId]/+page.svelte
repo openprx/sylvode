@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
@@ -621,6 +624,13 @@
 						<p class="mt-1 font-mono text-meta text-fg-muted">{record.id}</p>
 					</div>
 					<div class="grid gap-2 text-right text-meta text-fg-muted">
+						<WatchControl
+							ws={record.workspace_id}
+							kind="record"
+							id={record.id}
+							title={record.title}
+							header
+						/>
 						{#if detailHeaderBadgeField}
 							<div
 								class="flex justify-end"
