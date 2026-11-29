@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts" module>
 	export interface GridBadge {
 		/** Data attribute name without the `data-` prefix, kept for tests and tooling. */
@@ -9,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import WatchControl from '#lib/nav/WatchControl.svelte';
 	/**
 	 * The record table. A row opens the record side panel: a click anywhere on the row except its
 	 * own controls, or Enter on the title link. The title is a real link to the full record page,
@@ -275,7 +278,13 @@
 					data-record-row={record.id}
 					onclick={(event) => onRowClick(event, record)}
 				>
-					<td class="relative px-4 py-3">
+					<td class="relative px-4 py-3"
+						><WatchControl
+							ws={record.workspace_id}
+							kind="record"
+							id={record.id}
+							title={record.title}
+						/>
 						{#if selected}
 							<span class="absolute inset-y-0 start-0 w-[3px] bg-primary" aria-hidden="true"></span>
 						{/if}

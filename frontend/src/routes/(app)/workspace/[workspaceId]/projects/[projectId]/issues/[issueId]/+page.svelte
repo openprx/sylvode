@@ -1,4 +1,8 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import { latestWatchActivity, refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
+	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -447,6 +451,7 @@
 			dueValue = timestampToDueDate(response.data.due_at);
 		}
 
+		refreshWatchedTarget(workspaceId, { kind: 'work_item', id: issue.id });
 		void reloadActivities();
 		return true;
 	}
@@ -1198,6 +1203,18 @@
 					<span class="font-medium text-fg">{formatIssueCode(issue)}</span>
 				</div>
 				<div class="flex flex-wrap gap-2">
+					<WatchControl
+						ws={workspaceId}
+						kind="work_item"
+						id={issue.id}
+						title={issue.title}
+						seenUntil={latestWatchActivity([
+							issue.updated_at,
+							...comments.map((comment) => comment.updated_at),
+							...activities.map((activity) => activity.created_at)
+						])}
+						header
+					/>
 					<Button variant="text" size="sm" onclick={toggleIssueEditMode}>
 						{editingIssue ? $t('issue.cancelEdit') : $t('common.edit')}
 					</Button>

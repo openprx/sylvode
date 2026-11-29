@@ -1,4 +1,8 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import WatchingGroup from '#lib/nav/WatchingGroup.svelte';
+	import { PERSONAL_SCOPE } from '../destinations';
 	import { t } from 'svelte-i18n';
 	import { projectOptionsStore as appOptionsStore } from '#lib/stores/project-options.js';
 	import type { ColumnData } from './column-data.svelte';
@@ -58,6 +62,8 @@
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{/if}
 {/if}
+
+{#if scope !== PERSONAL_SCOPE}<WatchingGroup ws={scope} {onfollow} />{/if}
 
 <style>
 	.note {
