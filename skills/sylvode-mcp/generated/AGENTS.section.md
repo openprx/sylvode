@@ -22,7 +22,7 @@ If the same task id arrives with a higher attempt, the earlier attempt has ended
 
 #### Attach a local file to a comment
 
-Call `files.upload` with the item's `project_id`, the filename, and the byte count from `wc -c < file`. Run the returned curl command after replacing `<LOCAL_PATH>` with the shell-quoted path. The PUT token is single-use, expires in 15 minutes, and accepts up to 50 MiB. After the PUT succeeds, pass the returned `file_id` in `comments.create.attachments`. Images preview inline, and other files appear as download links.
+Call `files.upload` with the item's `project_id`, the filename, and the byte count from `wc -c < file`. Run the returned curl command after replacing `<LOCAL_PATH>` with the shell-quoted path. The PUT token is single-use, expires in 15 minutes, and accepts up to 50 MiB. After the PUT succeeds, pass the returned `file_id` in the `attachments` array of `comments.create`. Images preview inline, and other files appear as download links.
 
 ### What Sylvode does when you finish
 
