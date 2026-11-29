@@ -27,7 +27,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::InternalCall;
-use super::host::limits::{ACTION_WRITE_BUDGET, CALL_BODY_MAX, WRITE_ADMIT_MIN};
+use super::host::limits::{ACTION_WRITE_BUDGET, Admission, CALL_BODY_MAX, WRITE_ADMIT_MIN};
 use super::install::live::{self, LoadError};
 use super::receipts::{self, Effect, EffectState};
 use super::resource::{canonical_uuid, primary_param, resolve_resource};
@@ -106,6 +106,8 @@ pub struct Live {
 /// What a host call needs to know about the invocation it belongs to.
 #[derive(Clone)]
 pub struct CallEnv {
+    // A detached task owns a clone of this environment through journal settlement.
+    pub(super) _admission: Arc<Admission>,
     pub state: AppState,
     pub receipt_id: Option<Uuid>,
     /// A plugin principal, with the grants of this invocation when it began.
@@ -152,12 +154,22 @@ const STRIPPED_BODY_KEYS: [&str; 3] = ["source", "metadata", "idempotency_key"];
 ///   set a value, change it and set it again, so only a token makes two updates one.
 const IDEMPOTENT_OPS: [(&str, bool); 2] = [("forms.records.create", true), ("forms.records.update", false)];
 
-/// The risk of the operation `op` if it is one plugins may call, else `None`.
+/// Export creation uses the read grant but inserts a durable job. Account for that
+/// effect as a write without changing the catalogue or its authorization checks.
+fn dispatch_risk(entry: &Entry) -> Risk {
+    if entry.op == "forms.exports.export/jobs" {
+        Risk::Write
+    } else {
+        entry.risk
+    }
+}
+
+/// The dispatch risk of the operation `op` if it is one plugins may call, else `None`.
 #[must_use]
 pub fn plugin_risk(op: &str) -> Option<Risk> {
     by_op(op)
         .filter(|entry| entry.exposure.contains(Exposure::PLUGIN))
-        .map(|entry| entry.risk)
+        .map(dispatch_risk)
 }
 
 /// One audited host call: a write or destructive operation, as the audit table of migration 0151
@@ -190,7 +202,7 @@ impl Trace {
     fn finish(mut self, call_index: u32, started: Instant, result: &Result<Value, CallError>) -> Option<CallAudit> {
         let entry = self
             .entry
-            .filter(|entry| matches!(entry.risk, Risk::Write | Risk::Destructive))?;
+            .filter(|entry| matches!(dispatch_risk(entry), Risk::Write | Risk::Destructive))?;
         let (outcome, error_code) = match result {
             Ok(_) => ("ok", None),
             Err(error) => (
@@ -214,7 +226,7 @@ impl Trace {
             capability: entry.capability(),
             op: entry.op,
             method: entry.method.as_str(),
-            risk: entry.risk.as_str(),
+            risk: dispatch_risk(entry).as_str(),
             target_ids: Value::Object(self.target_ids),
             project_id: self.project_id,
             outcome,
@@ -299,7 +311,7 @@ async fn run(
         .await
         .map_err(|_| deadline_error())??;
     let router = router()?;
-    if !matches!(entry.risk, Risk::Write | Risk::Destructive) {
+    if !matches!(dispatch_risk(entry), Risk::Write | Risk::Destructive) {
         let mut task = AbortOnDrop(tokio::spawn(router.oneshot(http)));
         let response = tokio::time::timeout_at(time.deadline.into(), &mut task.0)
             .await
@@ -354,7 +366,7 @@ async fn run(
     };
 
     let start = Instant::now();
-    let until = start + time.write_left;
+    let until = start.checked_add(time.write_left).ok_or(CallError::Unavailable)?;
     let env = env.clone();
     let task = tokio::spawn(async move {
         // Recheck after journaling. The router applies these live grants to the resolved target,
@@ -380,8 +392,8 @@ async fn run(
     time.ceiling_call = Some(call_index);
     let joined = tokio::time::timeout_at(until.into(), task).await;
     let waited = start.elapsed().min(time.write_left);
-    time.write_left -= waited;
-    time.deadline += waited;
+    time.write_left = time.write_left.saturating_sub(waited);
+    time.deadline = time.deadline.checked_add(waited).ok_or(CallError::Unavailable)?;
     if let Ok(result) = joined {
         time.pending = None;
         if Instant::now() < until {

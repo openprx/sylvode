@@ -1,4 +1,4 @@
-;; Dispatch a real work-item create with the input JSON as its catalogue request.
+;; Dispatch the test operation with the input JSON as its catalogue request.
 ;; "before" waits into the admission margin. "after" spins after a successful write.
 (component
   (import "sv:plugin/types@4.0.0" (instance $types
@@ -19,7 +19,9 @@
       (local.set $address (global.get $next))
       (global.set $next (i32.add (global.get $next) (local.get 3)))
       (local.get $address))
-    (data (i32.const 64) "work_items.items.create"))
+    (data (i32.const 64) "work_items.items.create")
+    (data (i32.const 96) "work_items.items.update")
+    (data (i32.const 128) "forms.exports.export/jobs"))
   (core instance $mem (instantiate $memory))
   (core func $call (canon lower (func $catalogue "call") (memory (core memory $mem "memory")) (realloc (core func $mem "realloc"))))
   (core func $now (canon lower (func $clock "now-ms")))
@@ -38,7 +40,18 @@
               (return (i32.const 0))))
       (if (i32.eq (i32.load8_u (local.get $action)) (i32.const 98))
         (then (call $spin (i64.const 1850))))
-      (call $call (i32.const 64) (i32.const 23) (local.get $input) (local.get $size) (i32.const 0))
+      ;; "refuse" returns its name as the guest error code.
+      (if (i32.eq (i32.load8_u (local.get $action)) (i32.const 114))
+        (then (i32.store (i32.const 0) (i32.const 1))
+              (i32.store (i32.const 4) (local.get $action))
+              (i32.store (i32.const 8) (local.get 1))
+              (return (i32.const 0))))
+      ;; "job" traps immediately after a successful export. "update" returns the updated issue.
+      (if (i32.eq (i32.load8_u (local.get $action)) (i32.const 106))
+        (then (call $call (i32.const 128) (i32.const 25) (local.get $input) (local.get $size) (i32.const 0))
+              unreachable))
+      (call $call (select (i32.const 96) (i32.const 64) (i32.eq (i32.load8_u (local.get $action)) (i32.const 117)))
+                  (i32.const 23) (local.get $input) (local.get $size) (i32.const 0))
       ;; A host error must never masquerade as a successful guest result.
       (if (i32.load8_u (i32.const 0)) (then unreachable))
       (if (i32.eq (i32.load8_u (local.get $action)) (i32.const 97))

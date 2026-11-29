@@ -1189,7 +1189,7 @@ pub async fn update_issue(
     // same action and gives the bot no second task.
     let assignment = match updated.assignee_id.filter(|_| assignee_changed) {
         Some(new_assignee) => {
-            queue_assignment_ai_task(
+            let queued = queue_assignment_ai_task(
                 &state.db,
                 AssignmentTaskInput {
                     project_id: current_issue.project_id,
@@ -1203,7 +1203,17 @@ pub async fn update_issue(
                     idempotency_key: format!("issue_assigned:{issue_id}:{new_assignee}:{}", Uuid::new_v4()),
                 },
             )
-            .await?
+            .await;
+            match queued {
+                Err(error) if crate::extensions::current().is_some() => {
+                    tracing::warn!(%issue_id, %new_assignee, %error, "could not queue assignment for the committed issue update");
+                    // As on creation, delivery must not start a second assignment task.
+                    AssignmentOutcome {
+                        ai_task_bots: vec![new_assignee],
+                    }
+                }
+                other => other?,
+            }
         }
         None => AssignmentOutcome::default(),
     };

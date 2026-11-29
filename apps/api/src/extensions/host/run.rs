@@ -409,6 +409,10 @@ fn map_error(error: &wasmtime::Error) -> HostError {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::significant_drop_tightening,
+    reason = "the store owns the invocation's admission until execution ends; each detached write keeps its share through settlement"
+)]
 async fn execute(
     state: &AppState,
     who: &Who,
@@ -442,11 +446,13 @@ async fn execute(
         Source::Bytes(bytes) => compile_cache().get(engine, bytes).await?,
         Source::Compiled { component, .. } => component.clone(),
     };
-    let _admission = gates().admit(world, who.installation_id)?;
+    let admission = Arc::new(gates().admit(world, who.installation_id)?);
     let plan = plan(grants);
     check_shape(engine, &component, world, plan)?;
 
-    let deadline = Instant::now() + limits.wall;
+    let deadline = Instant::now()
+        .checked_add(limits.wall)
+        .ok_or_else(|| HostError::new(RefusalCode::PluginFailed))?;
     let env = if world == World::Action {
         let view = InstallationView {
             requested: grants.requested.clone(),
@@ -470,6 +476,7 @@ async fn execute(
             },
         };
         Some(Arc::new(CallEnv {
+            _admission: Arc::clone(&admission),
             receipt_id,
             state: state.clone(),
             principal: Arc::new(principal),
@@ -517,7 +524,10 @@ async fn execute(
     } else {
         Duration::ZERO
     };
-    let outer = deadline + extra + Duration::from_millis(250);
+    let outer = deadline
+        .checked_add(extra)
+        .and_then(|end| end.checked_add(Duration::from_millis(250)))
+        .ok_or_else(|| HostError::new(RefusalCode::PluginFailed))?;
     let ran = tokio::time::timeout_at(
         outer.into(),
         run_world(&mut store, &component, world, plan, entry, input),
@@ -702,6 +712,7 @@ mod epoch_tests {
         let error = run_world(&mut store, &component, World::Action, plan, "spin", "{}")
             .await
             .expect_err("the guest never returns");
+        drop(store);
         assert_eq!(error.code, RefusalCode::PluginDeadlineExceeded);
         assert!(
             started.elapsed() < Duration::from_secs(2),

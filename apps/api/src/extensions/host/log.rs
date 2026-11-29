@@ -238,6 +238,9 @@ pub fn spawn_retention(state: AppState) {
                 Ok(deleted) => tracing::info!(target: "sv::extensions", deleted, "old invocation records deleted"),
                 Err(error) => tracing::warn!(target: "sv::extensions", %error, "invocation records were not purged"),
             }
+            if let Err(error) = crate::extensions::receipts::recover_keyless(&state.db).await {
+                tracing::warn!(target: "sv::extensions", %error, "expired keyless receipts were not recovered");
+            }
         }
     });
 }

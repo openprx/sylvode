@@ -1,6 +1,10 @@
 //! Durable action ownership, write-ahead journal and the exact response returned on replay.
 
-use axum::{Json, http::StatusCode};
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -8,7 +12,7 @@ use uuid::Uuid;
 
 use super::host::{Invocation, World, limits::ACTION_WRITE_BUDGET};
 use crate::error::ApiError;
-use crate::response::ApiResponse;
+use crate::response::{ApiResponse, CodedErrorBody};
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,7 +33,19 @@ pub(super) struct Effect {
     pub state: EffectState,
 }
 
-pub(super) type Reply = (StatusCode, Json<Value>);
+pub(super) enum Reply {
+    Success(StatusCode, Value),
+    Refusal(StatusCode, CodedErrorBody),
+}
+
+impl IntoResponse for Reply {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Success(http, body) => (http, Json(body)).into_response(),
+            Self::Refusal(http, body) => (http, body).into_response(),
+        }
+    }
+}
 
 pub(super) enum Claim {
     Owned(Uuid),
@@ -47,15 +63,9 @@ pub(super) struct Request<'a> {
 }
 
 fn refusal(http: StatusCode, code: &'static str, message: &str, details: Option<Value>) -> Reply {
-    (
+    Reply::Refusal(
         http,
-        Json(json!(ApiResponse::<()> {
-            code: i32::from(http.as_u16()),
-            message: message.to_owned(),
-            data: None,
-            error_code: Some(code),
-            details,
-        })),
+        CodedErrorBody::new(i32::from(http.as_u16()), code, message.to_owned(), details),
     )
 }
 
@@ -87,7 +97,14 @@ impl Row {
                 serde_json::from_str(wire).map_err(|_| ApiError::internal())?,
             );
         }
-        Ok((status, Json(body)))
+        if self.status == "ok" {
+            Ok(Reply::Success(status, body))
+        } else {
+            Ok(Reply::Refusal(
+                status,
+                serde_json::from_value(body).map_err(|_| ApiError::internal())?,
+            ))
+        }
     }
 }
 
@@ -95,7 +112,13 @@ const COLUMNS: &str =
     "id, request_digest, status, lease_until < clock_timestamp() AS expired, effects, response_status, response";
 
 fn lease_seconds() -> Result<i32, ApiError> {
-    i32::try_from((World::Action.limits().wall + ACTION_WRITE_BUDGET).as_secs() + 5).map_err(|_| ApiError::internal())
+    World::Action
+        .limits()
+        .wall
+        .checked_add(ACTION_WRITE_BUDGET)
+        .and_then(|budget| budget.as_secs().checked_add(5))
+        .and_then(|seconds| i32::try_from(seconds).ok())
+        .ok_or_else(ApiError::internal)
 }
 
 /// Compilation, log storage and guest execution may together exceed one lease. A live
@@ -120,20 +143,17 @@ pub(super) async fn run_claimed(
                 .await?;
             if renewed.rows_affected() == 0 {
                 // Another request recovered the lease, or completion just committed.
-                let row = Row::find_by_statement(Statement::from_sql_and_values(
-                    DbBackend::Postgres,
-                    format!("SELECT {COLUMNS} FROM extension_action_receipts WHERE id=$1"),
-                    [id.into()],
-                ))
-                .one(db)
-                .await?
-                .ok_or_else(ApiError::internal)?;
-                return row.replay();
+                return current_reply(db, id).await?.ok_or_else(ApiError::internal);
             }
         }
     };
     tokio::select! {
-        reply = async { finish(db, id, run.await).await } => reply,
+        reply = async {
+            match try_finalize(db, id, Some(run.await)).await? {
+                Some(reply) => Ok(reply),
+                None => current_reply(db, id).await?.ok_or_else(ApiError::internal),
+            }
+        } => reply,
         reply = renew => reply,
     }
 }
@@ -181,19 +201,17 @@ pub(super) async fn lookup(
     key: &str,
     digest: &[u8],
 ) -> Result<Option<Reply>, ApiError> {
-    let tx = db.begin().await?;
     let row = Row::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
             "SELECT {COLUMNS} FROM extension_action_receipts
-                 WHERE installation_id=$1 AND actor_id=$2 AND idempotency_key=$3 FOR UPDATE"
+                 WHERE installation_id=$1 AND actor_id=$2 AND idempotency_key=$3"
         ),
         [installation.into(), actor.into(), key.into()],
     ))
-    .one(&tx)
+    .one(db)
     .await?;
     let Some(row) = row else {
-        tx.commit().await?;
         return Ok(None);
     };
     let reply = if row.request_digest != digest {
@@ -206,16 +224,13 @@ pub(super) async fn lookup(
     } else if row.status != "running" {
         row.replay()?
     } else if row.expired {
-        complete(&tx, row, None).await?
+        return match try_finalize(db, row.id, None).await? {
+            Some(reply) => Ok(Some(reply)),
+            None => current_reply(db, row.id).await,
+        };
     } else {
-        refusal(
-            StatusCode::CONFLICT,
-            "plugin_action_in_progress",
-            "the action is still running",
-            Some(json!({"receipt_id": row.id})),
-        )
+        in_progress(row.id)
     };
-    tx.commit().await?;
     Ok(Some(reply))
 }
 
@@ -229,24 +244,79 @@ fn public_effects(journal: Value) -> Result<Vec<Effect>, ApiError> {
     Ok(effects)
 }
 
-/// Lock against journal completion and lease recovery while taking the response snapshot.
-async fn finish(db: &DatabaseConnection, id: Uuid, invocation: Invocation) -> Result<Reply, ApiError> {
-    let tx = db.begin().await?;
+fn in_progress(id: Uuid) -> Reply {
+    refusal(
+        StatusCode::CONFLICT,
+        "plugin_action_in_progress",
+        "the action is still running",
+        Some(json!({"receipt_id": id})),
+    )
+}
+
+/// A concurrent finalizer may have completed, renewed, or lost its row to retention.
+async fn current_reply(db: &DatabaseConnection, id: Uuid) -> Result<Option<Reply>, ApiError> {
     let row = Row::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        format!("SELECT {COLUMNS} FROM extension_action_receipts WHERE id=$1 FOR UPDATE"),
+        format!("SELECT {COLUMNS} FROM extension_action_receipts WHERE id=$1"),
         [id.into()],
     ))
+    .one(db)
+    .await?;
+    row.map(|row| {
+        if row.status == "running" {
+            Ok(in_progress(id))
+        } else {
+            row.replay()
+        }
+    })
+    .transpose()
+}
+
+/// Only the winner can take the final snapshot. Journal updates, lease renewals
+/// and other finalizers serialize on the conditional UPDATE. Both writes commit together.
+async fn try_finalize(
+    db: &DatabaseConnection,
+    id: Uuid,
+    invocation: Option<Invocation>,
+) -> Result<Option<Reply>, ApiError> {
+    let tx = db.begin().await?;
+    let claimed = Row::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        format!(
+            "UPDATE extension_action_receipts SET finished_at=clock_timestamp()
+                 WHERE id=$1 AND status='running' AND ($2 OR lease_until < clock_timestamp())
+                 RETURNING {COLUMNS}"
+        ),
+        [id.into(), invocation.is_some().into()],
+    ))
     .one(&tx)
-    .await?
-    .ok_or_else(ApiError::internal)?;
-    let reply = if row.status == "running" {
-        complete(&tx, row, Some(invocation)).await?
+    .await?;
+    let reply = if let Some(row) = claimed {
+        Some(complete(&tx, row, invocation).await?)
     } else {
-        row.replay()?
+        None
     };
     tx.commit().await?;
     Ok(reply)
+}
+
+/// Keyless calls have no retry lookup to recover their abandoned lease.
+pub(super) async fn recover_keyless(db: &DatabaseConnection) -> Result<(), ApiError> {
+    loop {
+        let batch = db
+            .query_all(Statement::from_string(
+                DbBackend::Postgres,
+                "SELECT id FROM extension_action_receipts WHERE idempotency_key IS NULL
+             AND status='running' AND lease_until < clock_timestamp() ORDER BY created_at LIMIT 64",
+            ))
+            .await?;
+        if batch.is_empty() {
+            return Ok(());
+        }
+        for row in batch {
+            let _reply = try_finalize(db, row.try_get("", "id")?, None).await?;
+        }
+    }
 }
 
 async fn complete(db: &impl ConnectionTrait, row: Row, invocation: Option<Invocation>) -> Result<Reply, ApiError> {
@@ -275,33 +345,30 @@ async fn complete(db: &impl ConnectionTrait, row: Row, invocation: Option<Invoca
     };
     let receipt = json!({"id": row.id, "status": status, "effects": effects});
     let reply = match (status, result) {
-        ("ok", Some(Ok(output))) => (
+        ("ok", Some(Ok(output))) => Reply::Success(
             StatusCode::OK,
-            Json(json!(
+            json!(
                 ApiResponse::success(json!({
                     "ok": true, "output": output, "invocation": invocation_id, "receipt": receipt
                 }))
                 .0
-            )),
+            ),
         ),
         ("failed", Some(Err(error))) => {
-            let mut details = match error.details {
+            let code = error.code;
+            let mut details = match error.into_details() {
                 Some(Value::Object(details)) => details,
                 _ => Map::new(),
             };
-            if let Some(code) = error.guest_code {
-                details.insert("guest_code".into(), json!(code));
-            }
             details.insert("receipt".into(), receipt);
-            (
+            Reply::Refusal(
                 StatusCode::OK,
-                Json(json!(ApiResponse::<()> {
-                    code: error.code.status(),
-                    message: error.code.message().to_owned(),
-                    data: None,
-                    error_code: Some(error.code.as_str()),
-                    details: Some(Value::Object(details)),
-                })),
+                CodedErrorBody::new(
+                    code.status(),
+                    code.as_str(),
+                    code.message().to_owned(),
+                    Some(Value::Object(details)),
+                ),
             )
         }
         ("partial", _) => refusal(
@@ -317,7 +384,10 @@ async fn complete(db: &impl ConnectionTrait, row: Row, invocation: Option<Invoca
             Some(json!({"receipt": receipt})),
         ),
     };
-    let mut stored_body = reply.1.0.clone();
+    let (http, mut stored_body) = match &reply {
+        Reply::Success(http, body) => (*http, body.clone()),
+        Reply::Refusal(http, body) => (*http, serde_json::to_value(body).map_err(|_| ApiError::internal())?),
+    };
     if let Some(data) = stored_body.get_mut("data").and_then(Value::as_object_mut)
         && data.get("output").is_some_and(|value| needs_json_text(value, 120))
         && let Some(output) = data.remove("output")
@@ -326,11 +396,10 @@ async fn complete(db: &impl ConnectionTrait, row: Row, invocation: Option<Invoca
     }
     let sql = "UPDATE extension_action_receipts
                SET invocation_id = $2, status = $3, response_status = $4, response = $5,
-                   finished_at = clock_timestamp(),
                    effects = CASE WHEN $6::int IS NULL THEN effects
                                   ELSE jsonb_set(effects, ARRAY[$6::int::text, 'state'], to_jsonb('unknown'::text)) END
-               WHERE id = $1 AND status = 'running' AND ($2::uuid IS NOT NULL OR lease_until < clock_timestamp())";
-    let response_status = i16::try_from(reply.0.as_u16()).map_err(|_| ApiError::internal())?;
+               WHERE id = $1 AND status = 'running'";
+    let response_status = i16::try_from(http.as_u16()).map_err(|_| ApiError::internal())?;
     let rows = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
