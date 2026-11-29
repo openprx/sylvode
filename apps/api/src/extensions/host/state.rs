@@ -72,7 +72,7 @@ pub struct HostState {
     /// `None` for a `field-rule`, which has no host calls.
     env: Option<Arc<CallEnv>>,
     info: InvocationInfo,
-    deadline: Instant,
+    pub(super) time: dispatch::CallTime,
     max_host_calls: u32,
     pub host_calls: u32,
     /// Destructive catalogue calls attempted; the 21st ends the invocation.
@@ -96,7 +96,7 @@ impl HostState {
             },
             env,
             info,
-            deadline,
+            time: dispatch::CallTime::new(deadline),
             max_host_calls: limits.host_calls,
             host_calls: 0,
             destructive_calls: 0,
@@ -118,7 +118,7 @@ impl HostState {
         if self.host_calls > self.max_host_calls {
             return Err(wasmtime::Error::new(HostError::new(RefusalCode::PluginHostCallLimit)));
         }
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        let remaining = self.time.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(wasmtime::Error::new(HostError::new(
                 RefusalCode::PluginDeadlineExceeded,
@@ -144,7 +144,7 @@ impl HostState {
             _ => {}
         }
         let dispatch::Called { result: outcome, audit } =
-            dispatch::call(env, self.host_calls, op, request, remaining).await;
+            dispatch::call(env, self.host_calls, op, request, &mut self.time).await;
         self.audit.extend(audit);
         // A disabled installation, a lost approver or an ended session stops the invocation: the
         // guest does not get a result it could handle and carry on with.

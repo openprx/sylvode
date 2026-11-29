@@ -388,6 +388,15 @@ pub async fn require_workspace_access_from_auth(
     bot: Option<&BotAuthContext>,
     workspace_id: Uuid,
 ) -> Result<(Uuid, String, bool), ApiError> {
+    workspace_access_on(&state.db, claims, bot, workspace_id).await
+}
+
+pub(crate) async fn workspace_access_on(
+    db: &impl ConnectionTrait,
+    claims: &JwtClaims,
+    bot: Option<&BotAuthContext>,
+    workspace_id: Uuid,
+) -> Result<(Uuid, String, bool), ApiError> {
     // A delegated request works in the grant's workspace only, as a plain `member` whatever the
     // user's stored role is: administration is never reachable through a connected application.
     // The membership row is read again here, so removal takes effect on the next request.
@@ -395,15 +404,13 @@ pub async fn require_workspace_access_from_auth(
         if delegated.workspace_id != workspace_id {
             return Err(ApiError::Forbidden("outside the connected workspace".to_string()));
         }
-        state
-            .db
-            .query_one(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
-                vec![workspace_id.into(), delegated.user_id.into()],
-            ))
-            .await?
-            .ok_or_else(|| ApiError::NotFound("workspace not found or access denied".to_string()))?;
+        db.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+            vec![workspace_id.into(), delegated.user_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::NotFound("workspace not found or access denied".to_string()))?;
         return Ok((delegated.user_id, "member".to_string(), false));
     }
 
@@ -437,7 +444,7 @@ pub async fn require_workspace_access_from_auth(
         "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
         vec![workspace_id.into(), user_id.into()],
     ))
-    .one(&state.db)
+    .one(db)
     .await?
     .ok_or_else(|| ApiError::NotFound("workspace not found or access denied".to_string()))?;
 
@@ -530,9 +537,98 @@ fn required_bot_permission(method: &axum::http::Method, matched_path: Option<&st
     }
 }
 
-/// Middleware: authenticate as bot (svb_ token) or fall through to JWT.
+tokio::task_local! {
+    /// Credential fingerprint available while handling this authenticated bot request.
+    static PRESENTED_BOT_HASH: String;
+}
+
+pub(crate) fn presented_bot_hash() -> Option<String> {
+    PRESENTED_BOT_HASH.try_with(Clone::clone).ok()
+}
+
+/// Presents the hash of a classified `svb_` token for one direct handler call.
 ///
-/// Injects `JwtClaims` for both paths to keep existing handlers compatible.
+/// The auth middleware does this after [`BotToken::classify`]. A database test that already holds
+/// an issued token uses the same check; a missing or malformed token is refused.
+#[cfg(test)]
+pub(crate) async fn scope_issued_bot_token<F: std::future::Future>(
+    raw: &str,
+    future: F,
+) -> Result<F::Output, ApiError> {
+    let Some(token) = BotToken::classify(raw).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))? else {
+        return Err(ApiError::Unauthorized("invalid access token".into()));
+    };
+    Ok(PRESENTED_BOT_HASH.scope(token.lookup_hash_hex(), future).await)
+}
+
+pub(crate) const EXPIRED_BOT_TOKEN: &str = "bot token has expired";
+
+#[derive(Debug, FromQueryResult)]
+struct BotRow {
+    id: Uuid,
+    workspace_id: Uuid,
+    permissions: serde_json::Value,
+    transport_surface: String,
+    /// Both the token and its bot user are enabled.
+    is_active: bool,
+    expired: bool,
+    /// A project bot connection made this bot: its token is limited to the projects it is
+    /// connected to (`scoped_bot`).
+    runner: bool,
+    /// `workspace` (the token's permissions apply to the whole workspace) or `projects`
+    /// (a level per project, `scoped_bot`).
+    project_scope: String,
+    /// The level in every project without a grant, for a project-scoped bot.
+    default_project_level: String,
+}
+
+async fn live_bot(db: &impl ConnectionTrait, token_hash: &str) -> Result<BotRow, ApiError> {
+    let bot = BotRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r"SELECT id, workspace_id, permissions, transport_surface,
+              expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired,
+              project_scope, default_project_level,
+              EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
+              is_active AND COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS is_active
+       FROM workspace_bots
+       WHERE token_hash = $1",
+        vec![token_hash.into()],
+    ))
+    .one(db)
+    .await
+    .map_err(ApiError::internal_database_failure)?
+    .ok_or_else(|| ApiError::Unauthorized("unknown bot token".to_string()))?;
+
+    if !bot.is_active {
+        return Err(ApiError::Unauthorized("bot token is disabled".to_string()));
+    }
+    if bot.expired {
+        return Err(ApiError::Unauthorized(EXPIRED_BOT_TOKEN.into()));
+    }
+
+    Ok(bot)
+}
+
+pub(crate) async fn recheck_bot_read(db: &impl ConnectionTrait, ctx: &BotAuthContext) -> Result<(), ApiError> {
+    let hash = presented_bot_hash().ok_or_else(|| ApiError::unauthenticated("missing bot token"))?;
+    let bot = live_bot(db, &hash).await.map_err(ApiError::into_typed)?;
+    let live_identity = (bot.id, bot.workspace_id, bot.transport_surface.as_str());
+    if live_identity != (ctx.bot_id, ctx.workspace_id, ctx.surface.as_wire()) {
+        return Err(ApiError::unauthenticated("invalid bot token"));
+    }
+    let permissions = effective_bot_permissions(
+        &bot.permissions,
+        bot.runner,
+        &bot.project_scope,
+        &bot.default_project_level,
+    );
+    if !bot_permissions_allow(&permissions, BotPermission::Read) {
+        return Err(ApiError::forbidden("bot token lacks the 'read' permission"));
+    }
+    Ok(())
+}
+
+/// Authenticates the presented credential and injects `JwtClaims` for both paths to keep existing handlers compatible.
 /// For bot tokens, also injects `BotAuthContext`.
 pub async fn bot_or_user_auth_middleware(
     State(state): State<AppState>,
@@ -545,6 +641,7 @@ pub async fn bot_or_user_auth_middleware(
     }
     let started = Instant::now();
     let mut operation_context = None;
+    let mut presented_bot_hash = None;
     let header_token = extract_bearer_token(req.headers());
     let token_source = if header_token.is_some() {
         TokenSource::Header
@@ -562,50 +659,28 @@ pub async fn bot_or_user_auth_middleware(
         // ── Bot Token path ──
         let token_hash = bot_token.lookup_hash_hex();
 
-        #[derive(Debug, FromQueryResult)]
-        struct BotRow {
-            id: Uuid,
-            workspace_id: Uuid,
-            permissions: serde_json::Value,
-            transport_surface: String,
-            is_active: bool,
-            expires_at: Option<platform::timestamp::Timestamp>,
-            /// A project bot connection made this bot: its token is limited to the projects it is
-            /// connected to (`scoped_bot`).
-            runner: bool,
-            /// `workspace` (the token's permissions apply to the whole workspace) or `projects`
-            /// (a level per project, `scoped_bot`).
-            project_scope: String,
-            /// The level in every project without a grant, for a project-scoped bot.
-            default_project_level: String,
-            /// The bot's user is not disabled. An instance administrator who disables the user stops
-            /// the token, whatever the token's own flag says.
-            user_active: bool,
-        }
-
-        let bot = BotRow::find_by_statement(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            r"SELECT id, workspace_id, permissions, transport_surface, is_active, expires_at,
-                      project_scope, default_project_level,
-                      EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
-                      COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS user_active
-               FROM workspace_bots
-               WHERE token_hash = $1",
-            vec![token_hash.clone().into()],
-        ))
-        .one(&state.db)
-        .await
-        .map_err(ApiError::internal_database_failure)?
-        .ok_or_else(|| ApiError::Unauthorized("unknown bot token".to_string()))?;
-
-        if !bot.is_active || !bot.user_active {
-            return Err(ApiError::Unauthorized("bot token is disabled".to_string()));
-        }
-        if let Some(expires_at) = bot.expires_at
-            && expires_at < Timestamp::now()
-        {
-            return Err(ApiError::Unauthorized("bot token has expired".to_string()));
-        }
+        let matched = req
+            .extensions()
+            .get::<axum::extract::MatchedPath>()
+            .map(axum::extract::MatchedPath::as_str);
+        let membership = matched
+            .and_then(|path| crate::catalogue::by_route(req.method().as_str(), path))
+            .is_some_and(|entry| {
+                matches!(
+                    entry.op,
+                    "planning.sprints.update/item_add"
+                        | "planning.sprints.update/item_remove"
+                        | "planning.sprints.update/items"
+                )
+            });
+        let selection_error = |error: ApiError| {
+            if membership {
+                crate::routes::sprint::uniform(error.into_typed())
+            } else {
+                error
+            }
+        };
+        let bot = live_bot(&state.db, &token_hash).await.map_err(selection_error)?;
 
         // Update last_used_at asynchronously (best-effort, don't block request)
         let db = state.db.clone();
@@ -653,15 +728,7 @@ pub async fn bot_or_user_auth_middleware(
             path: req.uri().path().to_string(),
             request_id: context.request_id,
         };
-        if let Err(error) = ensure_bot_permission(
-            &context,
-            required_bot_permission(
-                req.method(),
-                req.extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .map(axum::extract::MatchedPath::as_str),
-            ),
-        ) {
+        if let Err(error) = ensure_bot_permission(&context, required_bot_permission(req.method(), matched)) {
             let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
             let request_id = authenticated_operation.request_id;
             let surface = authenticated_operation.surface;
@@ -677,7 +744,7 @@ pub async fn bot_or_user_auth_middleware(
                     "bot operation log write failed for a refused bot request"
                 );
             }
-            return Err(error);
+            return Err(selection_error(error));
         }
         // A scoped bot reaches only the routes and projects its connections or grants allow.
         let method = req.method().as_str().to_owned();
@@ -693,7 +760,7 @@ pub async fn bot_or_user_auth_middleware(
                 {
                     tracing::error!(error = %audit_error, "bot operation log write failed for a refused bot request");
                 }
-                return Err(error);
+                return Err(selection_error(error));
             }
         }
         operation_context = Some(authenticated_operation);
@@ -702,6 +769,7 @@ pub async fn bot_or_user_auth_middleware(
             fingerprint: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(token_hash.as_bytes())),
             transport: bot.transport_surface,
         };
+        presented_bot_hash = Some(token_hash);
         req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
         req.extensions_mut().insert(JwtClaims {
@@ -733,7 +801,12 @@ pub async fn bot_or_user_auth_middleware(
         req.extensions_mut().insert(claims);
     }
 
-    let response = credential.scope(next.run(req)).await;
+    let handler = credential.scope(next.run(req));
+    let response = if let Some(hash) = presented_bot_hash {
+        PRESENTED_BOT_HASH.scope(hash, handler).await
+    } else {
+        handler.await
+    };
     if let Some(context) = operation_context {
         let meta = response.extensions().get::<OperationResponseMeta>().copied();
         let (business_code, error_message) = meta.map_or_else(

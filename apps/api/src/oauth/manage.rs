@@ -164,6 +164,7 @@ fn success(data: &Value) -> Response {
 /// session that predates a password change, or an account that is not a person (401).
 #[derive(Clone, Debug)]
 pub struct Session {
+    claims: platform::auth::JwtClaims,
     pub user_id: Uuid,
     /// `users.role`, normalised: the instance-level role, not a workspace role.
     instance_role: String,
@@ -280,6 +281,7 @@ impl FromRequestParts<AppState> for Session {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         Ok(Self {
             user_id,
+            claims,
             instance_role: account.role.trim().to_lowercase(),
             ip: rate::client_address(&parts.headers, peer),
             user_agent: user_agent(&parts.headers),
@@ -605,31 +607,54 @@ async fn list_own(State(state): State<AppState>, session: Session, uri: Uri) -> 
     ))
 }
 
+async fn session_fence(
+    db: &DatabaseConnection,
+    session: &Session,
+    workspace_id: Uuid,
+) -> Result<crate::locks::Locks<crate::locks::A>, ManageError> {
+    let locks = crate::locks::begin(db, workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .map_err(|err| match err {
+            err if err.kind() == crate::error::ApiErrorKind::NotFound => ManageError::not_found(),
+            _ => ManageError::internal(),
+        })?;
+    let locks = locks
+        .human(session.user_id, &session.claims)
+        .await
+        .map_err(|err| match err {
+            ApiError::Unauthorized(_) => ManageError::unauthorized(),
+            _ => ManageError::internal(),
+        })?;
+    Ok(locks)
+}
+
 async fn disconnect_own(
     State(state): State<AppState>,
     session: Session,
     Path(grant_id): Path<String>,
 ) -> Result<Response, ManageError> {
     let grant_id = uuid_or_not_found(&grant_id)?;
-    in_tx(&state.db, async |tx| {
-        // Someone else's grant, a revoked one and an unknown id are all the same answer.
-        let found = tx
-            .query_one(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT id FROM oauth_grants WHERE id = $1 AND user_id = $2 AND status = 'active' \
-             AND expires_at > now()",
-                vec![grant_id.into(), session.user_id.into()],
-            ))
-            .await?;
-        if found.is_none() {
-            return Err(ManageError::not_found());
-        }
-        if !revoke_one(tx, grant_id, RevokeReason::UserRevoked, Actor::User(session.user_id)).await? {
-            return Err(ManageError::not_found());
-        }
-        Ok(())
-    })
+    let workspace_id = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT workspace_id FROM oauth_grants WHERE id=$1 AND user_id=$2",
+            vec![grant_id.into(), session.user_id.into()],
+        ))
+        .await?
+        .ok_or_else(ManageError::not_found)?
+        .try_get("", "workspace_id")?;
+    let locks = session_fence(&state.db, &session, workspace_id).await?;
+    disconnect_grant(
+        locks.tx(),
+        workspace_id,
+        grant_id,
+        Some(session.user_id),
+        RevokeReason::UserRevoked,
+        session.user_id,
+    )
     .await?;
+    locks.commit().await.map_err(|_| ManageError::internal())?;
     Ok(success(&json!({"grant_id": grant_id, "revoked": true})))
 }
 
@@ -687,33 +712,41 @@ async fn disconnect_in_workspace(
     let workspace_id = uuid_or_not_found(&workspace_id)?;
     require_workspace_admin(&state.db, &session, workspace_id).await?;
     let grant_id = uuid_or_not_found(&grant_id)?;
-    in_tx(&state.db, async |tx| {
-        // A grant of another workspace is not found here, whoever owns it.
-        let found = tx
-            .query_one(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT id FROM oauth_grants WHERE id = $1 AND workspace_id = $2 AND status = 'active' \
-             AND expires_at > now()",
-                vec![grant_id.into(), workspace_id.into()],
-            ))
-            .await?;
-        if found.is_none() {
-            return Err(ManageError::not_found());
-        }
-        if !revoke_one(
-            tx,
-            grant_id,
-            RevokeReason::WorkspaceAdminRevoked,
-            Actor::User(session.user_id),
-        )
-        .await?
-        {
-            return Err(ManageError::not_found());
-        }
-        Ok(())
-    })
+    let locks = session_fence(&state.db, &session, workspace_id).await?;
+    require_workspace_admin(locks.tx(), &session, workspace_id).await?;
+    disconnect_grant(
+        locks.tx(),
+        workspace_id,
+        grant_id,
+        None,
+        RevokeReason::WorkspaceAdminRevoked,
+        session.user_id,
+    )
     .await?;
+    locks.commit().await.map_err(|_| ManageError::internal())?;
     Ok(success(&json!({"grant_id": grant_id, "revoked": true})))
+}
+
+async fn disconnect_grant(
+    tx: &DatabaseTransaction,
+    workspace: Uuid,
+    grant: Uuid,
+    owner: Option<Uuid>,
+    reason: RevokeReason,
+    actor: Uuid,
+) -> Result<(), ManageError> {
+    let found = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM oauth_grants WHERE id=$1 AND workspace_id=$2 AND ($3::uuid IS NULL OR user_id=$3)
+         AND status='active' AND expires_at>clock_timestamp()",
+            vec![grant.into(), workspace.into(), owner.into()],
+        ))
+        .await?;
+    if found.is_none() || !revoke_one(tx, grant, reason, Actor::User(actor)).await? {
+        return Err(ManageError::not_found());
+    }
+    Ok(())
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -758,7 +791,9 @@ async fn put_settings(
     require_workspace_admin(&state.db, &session, workspace_id).await?;
     let body: SettingsBody = json_body(&headers, &body)?;
     let allow = body.allow_connected_apps;
-    let revoked = in_tx(&state.db, async |tx| {
+    let locks = session_fence(&state.db, &session, workspace_id).await?;
+    let tx = locks.tx();
+    let revoked = {
         // The role is checked again under the transaction, so a demotion that committed
         // after the first check is honoured.
         require_workspace_admin(tx, &session, workspace_id).await?;
@@ -794,9 +829,9 @@ async fn put_settings(
                 ),
         )
         .await?;
-        Ok(revoked.len())
-    })
-    .await?;
+        revoked.len()
+    };
+    locks.commit().await.map_err(|_| ManageError::internal())?;
     Ok(success(
         &json!({"allow_connected_apps": allow, "revoked_grants": revoked}),
     ))

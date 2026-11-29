@@ -111,20 +111,26 @@ pub(super) async fn export(
     result: &mut ExportRecordsResponse,
     can_include_archived: bool,
     stored: bool,
+    locale: &str,
 ) -> Result<(), ApiError> {
     let historical = historical_relation_keys(&state.db, form).await?;
+    if historical.is_empty() {
+        return Ok(());
+    }
+    let fields = super::parse_fields(&form.schema).map_err(ApiError::BadRequest)?;
+    let field_types: HashMap<_, _> = fields.iter().map(|f| (f.key.as_str(), f.field_type.as_str())).collect();
     let keys: Vec<_> = result
         .columns
         .iter()
         .filter(|col| historical.contains(&col.key))
-        .map(|c| c.key.as_str())
+        .map(|col| (col.key.as_str(), field_types.get(col.key.as_str()).copied()))
         .collect();
-    if historical.is_empty() {
-        return Ok(());
-    }
     let ids = result.rows.iter().map(|row| row.record_id).collect();
-    let link_columns = relation_v2::fields(&form.schema)
-        .any(|f| f.get("key").and_then(Value::as_str).is_some_and(|k| keys.contains(&k)));
+    let link_columns = relation_v2::fields(&form.schema).any(|f| {
+        f.get("key")
+            .and_then(Value::as_str)
+            .is_some_and(|k| keys.iter().any(|(key, _)| *key == k))
+    });
     let include_archived = result.export_policy.include_archived && can_include_archived;
     let live = projected(
         state,
@@ -142,25 +148,28 @@ pub(super) async fn export(
         } else if stored {
             row.title.clear();
         }
-        for &key in &keys {
+        for &(key, field_type) in &keys {
             let value = live
                 .get(&row.record_id)
                 .and_then(|(_, v)| v.get(key))
-                .map(super::export_display_value)
+                .zip(field_type)
+                .map(|(value, ty)| super::export_field_text(ty, value, locale))
                 .unwrap_or_default();
             row.values.insert(key.into(), value);
         }
     }
     if result.csv.is_some() {
-        let fields = super::parse_fields(&form.schema).map_err(ApiError::BadRequest)?;
         for column in &mut result.columns {
-            column.numeric = fields
-                .iter()
-                .find(|f| f.key == column.key)
-                .and_then(|f| super::field_type(&f.field_type))
+            column.numeric = field_types
+                .get(column.key.as_str())
+                .and_then(|ty| super::field_type(ty))
                 .is_some_and(crate::forms::types::FieldType::numeric);
         }
-        result.csv = Some(super::build_records_csv(&result.columns, &result.rows));
+        result.csv = Some(super::build_records_csv_localized(
+            &result.columns,
+            &result.rows,
+            super::export_title_header(locale),
+        ));
     }
     Ok(())
 }

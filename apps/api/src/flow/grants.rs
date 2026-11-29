@@ -1450,8 +1450,11 @@ mod database_tests {
                     crate::flow::event_origin::EventSurface::Rest,
                 ),
                 workspace_id: fx.workspace_id,
-                actor_id: fx.owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: fx.owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: object_type.to_string(),
                 project_id: None,
                 parent_object_id: parent,

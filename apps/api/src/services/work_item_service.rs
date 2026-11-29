@@ -19,7 +19,6 @@ pub struct NewWorkItem<'a> {
     pub assignee_id: Option<Uuid>,
     pub due_at: Option<Timestamp>,
     pub created_by: Uuid,
-    pub sprint_id: Option<Uuid>,
     pub now: Timestamp,
 }
 
@@ -29,8 +28,8 @@ pub async fn insert_work_item<C: ConnectionTrait>(db: &C, item: &NewWorkItem<'_>
     db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO work_items (id, project_id, title, description, state, priority, assignee_id, due_at, \
-         created_by, created_at, updated_at, sprint_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+         created_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         vec![
             item.id.into(),
             item.project_id.into(),
@@ -43,7 +42,6 @@ pub async fn insert_work_item<C: ConnectionTrait>(db: &C, item: &NewWorkItem<'_>
             item.created_by.into(),
             item.now.into(),
             item.now.into(),
-            item.sprint_id.into(),
         ],
     ))
     .await?;

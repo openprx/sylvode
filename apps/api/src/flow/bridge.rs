@@ -568,6 +568,7 @@ async fn lock_and_reauthorize_source(
     struct SettingsRow {
         bridge_enabled: bool,
     }
+    crate::locks::flow_order_guard(tx, source.workspace_id).await?;
     let settings = SettingsRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT bridge_enabled FROM flow_workspace_settings \
@@ -623,7 +624,6 @@ async fn lock_and_reauthorize_reference(
     target_type: &str,
     target_id: Uuid,
 ) -> Result<(TargetView, BridgePermissionDecision), ApiError> {
-    crate::locks::flow_order_guard(tx, source.workspace_id).await?;
     lock_and_reauthorize_source(tx, source, actor, None).await?;
 
     let form_id = match target_type {
@@ -649,7 +649,7 @@ async fn lock_and_reauthorize_reference(
             ));
         }
     };
-    crate::forms::locks::for_forms(tx, &[form_id]).await?;
+    crate::locks::lock_relation_forms(tx, &[form_id]).await?;
     let target = target_view(tx, source.workspace_id, target_type, target_id)
         .await?
         .ok_or_else(|| ApiError::not_found("bridge target not found".to_string()))?;
@@ -2310,7 +2310,7 @@ pub async fn list_scope_references(
             forms.push(target.form_id);
         }
     }
-    crate::forms::locks::for_forms(&tx, &forms).await?;
+    crate::locks::lock_relation_forms(&tx, &forms).await?;
     let mut items = Vec::new();
     let mut reader_contexts: BTreeMap<String, crate::forms::reader_context::ReaderContext> = BTreeMap::new();
     for row in rows {
@@ -2455,7 +2455,7 @@ pub async fn create_scope_reference(
         .await?
         .ok_or_else(|| ApiError::not_found("bridge target not found"))?
         .try_get::<String>("", "role")?;
-    crate::forms::locks::for_forms(&tx, &[form]).await?;
+    crate::locks::lock_relation_forms(&tx, &[form]).await?;
     let target = target_view(&tx, destination, &input.target_type, input.target_id)
         .await?
         .ok_or_else(|| ApiError::not_found("bridge target not found"))?;
@@ -2645,7 +2645,7 @@ pub async fn preview_scope_conversion(
         }
         "form_record" => {
             let form = mapping_uuid(&input.mapping, "target_form_id")?;
-            crate::forms::locks::for_forms(&tx, &[form]).await?;
+            crate::locks::lock_relation_forms(&tx, &[form]).await?;
             let target = target_view(&tx, destination, "form", form)
                 .await?
                 .ok_or_else(|| ApiError::not_found("conversion target not found"))?;

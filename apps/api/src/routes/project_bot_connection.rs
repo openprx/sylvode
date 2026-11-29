@@ -211,7 +211,7 @@ pub async fn connect_bot(
     Json(req): Json<ConnectRequest>,
 ) -> Result<Response, ApiError> {
     let (actor, project) = require_manager(&state, &claims, bot.as_ref(), project_id).await?;
-    let connected = bot_connections::connect(&state, &project, actor, req, origin_of(&headers)).await?;
+    let connected = bot_connections::connect(&state, &project, actor, &claims, req, origin_of(&headers)).await?;
     Ok(no_store(ApiResponse::success(BlockAnswer {
         status: status_of(&state, &project.key, &connected.connection).await?,
         connection: &connected.connection,
@@ -228,7 +228,7 @@ pub async fn update_bot_connection(
     Json(req): Json<UpdateRequest>,
 ) -> Result<Response, ApiError> {
     let (actor, project) = require_manager(&state, &claims, bot.as_ref(), project_id).await?;
-    match bot_connections::update(&state, &project, bot_id, actor, req).await? {
+    match bot_connections::update(&state, &project, bot_id, actor, &claims, req).await? {
         Outcome::Done(connection) => {
             Ok(ApiResponse::success(answer(&state, &project.key, &connection).await?).into_response())
         }
@@ -274,7 +274,8 @@ async fn set_enabled(
     enabled: bool,
 ) -> Result<Response, ApiError> {
     let (actor, project) = require_manager(&state, &claims, bot.as_ref(), project_id).await?;
-    match bot_connections::set_enabled(&state, &project, bot_id, actor, body.expected_version, enabled).await? {
+    match bot_connections::set_enabled(&state, &project, bot_id, actor, &claims, body.expected_version, enabled).await?
+    {
         Outcome::Done(connection) => {
             Ok(ApiResponse::success(answer(&state, &project.key, &connection).await?).into_response())
         }
@@ -297,6 +298,7 @@ pub async fn rotate_bot_connection(
         &project,
         bot_id,
         actor,
+        &claims,
         body.expected_version,
         origin_of(&headers),
     )
@@ -325,7 +327,7 @@ pub async fn remove_bot_connection(
     Query(query): Query<RemoveQuery>,
 ) -> Result<Response, ApiError> {
     let (actor, project) = require_manager(&state, &claims, bot.as_ref(), project_id).await?;
-    match bot_connections::remove(&state, &project, bot_id, actor, query.expected_version).await? {
+    match bot_connections::remove(&state, &project, bot_id, actor, &claims, query.expected_version).await? {
         Outcome::Done(removed) => Ok(ApiResponse::success(removed).into_response()),
         Outcome::Conflict { current } => Ok(version_conflict(&current)),
     }

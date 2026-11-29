@@ -831,9 +831,9 @@ pub async fn approve_draft(
     if draft.kind == KIND_FORM_SCHEMA {
         crate::forms::signature_objects::guard_writer(&tx, draft.workspace_id, Some(approver)).await?;
         if let Some(form) = guarded_form(&draft)? {
-            crate::forms::locks::for_forms(&tx, &[form]).await?;
+            crate::locks::lock_relation_forms(&tx, &[form]).await?;
         } else {
-            crate::forms::locks::LockGuard::projects(&tx, &[draft.project()?]).await?;
+            crate::locks::lock_relation_project(&tx, draft.project()?).await?;
         }
     }
     let row = store::load(&tx, id, true).await?.ok_or_else(draft_not_found)?;

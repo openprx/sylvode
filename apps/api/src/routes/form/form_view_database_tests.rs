@@ -327,6 +327,7 @@ async fn leaving_the_workspace_archives_personal_views_only() {
     crate::routes::member::remove_member(
         State(f.state.clone()),
         Extension(claims_for(f.admin)),
+        None,
         Path((f.tenant.0, f.member)),
     )
     .await

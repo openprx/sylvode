@@ -228,8 +228,11 @@ async fn create_page(state: &AppState, workspace_id: Uuid, actor_id: Uuid) -> (U
                 crate::flow::event_origin::EventSurface::Rest,
             ),
             workspace_id,
-            actor_id,
-            actor_is_bot: false,
+            credential: crate::locks::WriteCredential::Session {
+                user: actor_id,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "page".to_string(),
             project_id: None,
             parent_object_id: None,

@@ -15,7 +15,7 @@ use axum::{
     response::IntoResponse,
 };
 use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use time::Date;
@@ -38,7 +38,7 @@ use crate::{
 const DETAIL_ITEM_LIMIT: usize = 500;
 const NAME_MAX_CHARS: usize = 100;
 /// The refusal for a milestone that cannot be assigned: missing, of another workspace or closed.
-const NOT_ASSIGNABLE: &str = "milestone must be an open milestone of this workspace";
+pub(crate) const NOT_ASSIGNABLE: &str = "milestone must be an open milestone of this workspace";
 
 #[derive(Debug, Serialize)]
 pub struct MilestoneResponse {
@@ -247,15 +247,10 @@ impl MilestoneRow {
     }
 }
 
-async fn load_milestone(
-    db: &impl ConnectionTrait,
-    milestone_id: Uuid,
-    lock: bool,
-) -> Result<Option<MilestoneRow>, ApiError> {
-    let lock = if lock { " FOR UPDATE" } else { "" };
+async fn load_milestone(db: &impl ConnectionTrait, milestone_id: Uuid) -> Result<Option<MilestoneRow>, ApiError> {
     Ok(MilestoneRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        format!("SELECT {MILESTONE_COLUMNS} FROM milestones WHERE id = $1{lock}"),
+        format!("SELECT {MILESTONE_COLUMNS} FROM milestones WHERE id = $1"),
         vec![milestone_id.into()],
     ))
     .one(db)
@@ -270,7 +265,7 @@ async fn load_milestone(
 ///
 /// # Errors
 /// `400` for a milestone that cannot be assigned; a database failure.
-pub async fn ensure_open_milestone(
+pub(crate) async fn ensure_locked_milestone_open(
     db: &impl ConnectionTrait,
     milestone_id: Uuid,
     workspace_id: Uuid,
@@ -278,7 +273,7 @@ pub async fn ensure_open_milestone(
     let found = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 FROM milestones WHERE id = $1 AND workspace_id = $2 AND status = 'open' FOR SHARE",
+            "SELECT 1 FROM milestones WHERE id = $1 AND workspace_id = $2 AND status = 'open'",
             vec![milestone_id.into(), workspace_id.into()],
         ))
         .await?;
@@ -490,8 +485,11 @@ pub async fn create_milestone(
     Path(workspace_id): Path<Uuid>,
     Json(req): Json<CreateMilestoneRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let extensions = build_auth_extensions(claims, bot);
-    let (actor_id, role, _) = require_workspace_access(&state, &extensions, workspace_id).await?;
+    let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".into()))?;
+    let (locks, role) = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+        .await?;
     require_manager(&role, "create")?;
 
     let name = clean_name(&req.name)?;
@@ -500,7 +498,7 @@ pub async fn create_milestone(
 
     let milestone_id = Uuid::new_v4();
     let now = Timestamp::now();
-    let tx = state.db.begin().await?;
+    let tx = locks.into_transaction();
     ensure_name_free(&tx, workspace_id, &name, None).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -518,9 +516,7 @@ pub async fn create_milestone(
     ))
     .await
     .map_err(rule_violation)?;
-    let created = load_milestone(&tx, milestone_id, false)
-        .await?
-        .ok_or(ApiError::Internal)?;
+    let created = load_milestone(&tx, milestone_id).await?.ok_or(ApiError::Internal)?;
     tx.commit().await.map_err(rule_violation)?;
 
     trigger_milestone_event(
@@ -541,7 +537,7 @@ pub async fn get_milestone(
     Path(milestone_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let extensions = build_auth_extensions(claims, bot);
-    let row = load_milestone(&state.db, milestone_id, false)
+    let row = load_milestone(&state.db, milestone_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("milestone not found".to_string()))?;
     require_workspace_access(&state, &extensions, row.workspace_id).await?;
@@ -611,7 +607,7 @@ pub async fn update_milestone(
     Path(milestone_id): Path<Uuid>,
     Json(req): Json<UpdateMilestoneRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let extensions = build_auth_extensions(claims, bot);
+    let bot = bot.as_deref();
     let UpdateMilestoneRequest {
         name: requested_name,
         description: requested_description,
@@ -624,10 +620,11 @@ pub async fn update_milestone(
 
     // The row is read first only to find the workspace; the permission is checked before any
     // field is looked at, so a member learns nothing from the validation messages.
-    let located = load_milestone(&state.db, milestone_id, false)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("milestone not found".to_string()))?;
-    let (actor_id, role, _) = require_workspace_access(&state, &extensions, located.workspace_id).await?;
+    let (locks, role) = crate::locks::WriterTarget::Milestone(milestone_id)
+        .begin(&state, &claims, bot)
+        .await?;
+    let workspace = locks.workspace();
+    let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid access token".into()))?;
     require_manager(&role, "edit")?;
 
     if let Some(status) = &requested_status {
@@ -646,12 +643,16 @@ pub async fn update_milestone(
         .transpose()?;
 
     // The row stays locked until the commit, so two changes of one milestone run one after the other.
-    let tx = state.db.begin().await?;
-    let current = load_milestone(&tx, milestone_id, true)
+    let locks = locks.milestone(Some(milestone_id), true).await?;
+    let tx = locks.tx();
+    let current = load_milestone(tx, milestone_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("milestone not found".to_string()))?;
+    if current.workspace_id != workspace {
+        return Err(ApiError::not_found("milestone not found"));
+    }
     if let Some(name) = &requested_name {
-        ensure_name_free(&tx, current.workspace_id, name, Some(milestone_id)).await?;
+        ensure_name_free(tx, current.workspace_id, name, Some(milestone_id)).await?;
     }
 
     let mut changes = Map::<String, Value>::new();
@@ -693,7 +694,7 @@ pub async fn update_milestone(
     }
 
     if changes.is_empty() {
-        tx.commit().await?;
+        locks.commit().await?;
         return Ok(ApiResponse::success(respond(&state, current).await?));
     }
     push("updated_at", Timestamp::now().into());
@@ -706,10 +707,8 @@ pub async fn update_milestone(
     tx.execute(Statement::from_sql_and_values(DbBackend::Postgres, &query, values))
         .await
         .map_err(rule_violation)?;
-    let updated = load_milestone(&tx, milestone_id, false)
-        .await?
-        .ok_or(ApiError::Internal)?;
-    tx.commit().await.map_err(rule_violation)?;
+    let updated = load_milestone(tx, milestone_id).await?.ok_or(ApiError::Internal)?;
+    locks.commit().await?;
 
     trigger_milestone_event(
         &state,
@@ -728,11 +727,12 @@ pub async fn delete_milestone(
     bot: Option<Extension<BotAuthContext>>,
     Path(milestone_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let extensions = build_auth_extensions(claims, bot);
-    let located = load_milestone(&state.db, milestone_id, false)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("milestone not found".to_string()))?;
-    let (actor_id, role, _) = require_workspace_access(&state, &extensions, located.workspace_id).await?;
+    let bot = bot.as_deref();
+    let (locks, role) = crate::locks::WriterTarget::Milestone(milestone_id)
+        .begin(&state, &claims, bot)
+        .await?;
+    let workspace = locks.workspace();
+    let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid access token".into()))?;
     require_manager(&role, "delete")?;
 
     #[derive(Debug, FromQueryResult)]
@@ -743,23 +743,20 @@ pub async fn delete_milestone(
 
     // The milestone row is locked first, so an assignment (which share-locks it) waits for this
     // transaction and then finds it gone.
-    let tx = state.db.begin().await?;
-    let Some(milestone) = load_milestone(&tx, milestone_id, true).await? else {
+    let locks = locks.milestone(Some(milestone_id), true).await?;
+    let tx = locks.tx();
+    let Some(milestone) = load_milestone(tx, milestone_id).await? else {
         return Err(ApiError::NotFound("milestone not found".to_string()));
     };
-    let items = ClearedItem::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            SELECT wi.id, wi.project_id
-            FROM work_items wi
-            WHERE wi.milestone_id = $1
-            ORDER BY wi.project_id, wi.sequence_number
-            FOR UPDATE
-        ",
-        vec![milestone_id.into()],
-    ))
-    .all(&tx)
-    .await?;
+    if milestone.workspace_id != workspace {
+        return Err(ApiError::not_found("milestone not found"));
+    }
+    let (locks, rows) = locks.milestone_items(milestone_id).await?;
+    let tx = locks.tx();
+    let items = rows
+        .iter()
+        .map(|row| ClearedItem::from_query_result(row, ""))
+        .collect::<Result<Vec<_>, _>>()?;
     let now = Timestamp::now();
     if !items.is_empty() {
         let ids: Vec<Uuid> = items.iter().map(|item| item.id).collect();
@@ -777,7 +774,7 @@ pub async fn delete_milestone(
             workspace_id: milestone.workspace_id,
         };
         insert_activity(
-            &tx,
+            tx,
             &issue,
             actor_id,
             "milestone_changed",
@@ -792,7 +789,7 @@ pub async fn delete_milestone(
         vec![milestone_id.into()],
     ))
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
 
     for item in &items {
         trigger_webhooks(

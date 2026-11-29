@@ -27,12 +27,6 @@ pub struct RecordFilterConfig {
 }
 
 #[derive(Debug)]
-struct RecordFilterGroupConfig {
-    logic: RecordFilterLogic,
-    filters: Vec<RecordFilterConfig>,
-}
-
-#[derive(Debug)]
 pub enum RecordFilterExpressionConfig {
     Condition(RecordFilterConfig),
     Group {
@@ -61,157 +55,201 @@ pub fn query_filter_expression(
     })
 }
 
-pub fn record_filter_expression_from_config(config: &Value) -> Option<RecordFilterExpressionConfig> {
-    if let Some(value) = config.get("filter_expression") {
-        let mut leaf_count = 0;
-        if let Some(expression) = record_filter_expression_config_from_json(value, 0, &mut leaf_count) {
-            return Some(expression);
+/// How a list or export applies the working filter relative to a saved view.
+pub enum WorkingFilter {
+    /// No `filter` parameter: the saved view's filter stands.
+    Saved,
+    /// The working view has no filter. The saved view's filter must not apply.
+    Cleared,
+    /// The working filter, which replaces the saved view's filter.
+    Replace(RecordFilterExpressionConfig),
+}
+
+/// `None` and a missing parameter keep the saved view. `null` or an empty string clears it.
+///
+/// Any other value is a filter config (`filter_expression` / `filter_groups`) or a bare expression.
+/// A value this parser cannot apply is refused, so the caller does not silently export a wider set.
+pub fn working_filter(raw: Option<&str>) -> Result<WorkingFilter, ApiError> {
+    let Some(raw) = raw.map(str::trim) else {
+        return Ok(WorkingFilter::Saved);
+    };
+    if raw.is_empty() || raw.eq_ignore_ascii_case("null") {
+        return Ok(WorkingFilter::Cleared);
+    }
+    let value: Value =
+        serde_json::from_str(raw).map_err(|_| ApiError::BadRequest("filter must be JSON".to_string()))?;
+    if value.is_null() {
+        return Ok(WorkingFilter::Cleared);
+    }
+    let expression = if value.get("filter_expression").is_some() || value.get("filter_groups").is_some() {
+        let config = value.as_object().ok_or_else(invalid_filter)?;
+        if !config
+            .keys()
+            .all(|key| matches!(key.as_str(), "filter_expression" | "filter_groups"))
+        {
+            return Err(invalid_filter());
         }
-    }
-    let groups = record_filter_groups_from_config(config);
-    if !groups.is_empty() {
-        return Some(record_filter_expression_from_groups(groups));
-    }
-    None
+        record_filter_expression_from_config(&value)?
+    } else {
+        parse_filter_node(&value, 0, &mut 0)?
+    };
+    Ok(expression.map_or(WorkingFilter::Cleared, WorkingFilter::Replace))
 }
 
-fn record_filter_groups_from_config(config: &Value) -> Vec<RecordFilterGroupConfig> {
-    let groups = config.get("filter_groups").and_then(Value::as_array).map(|groups| {
-        groups
-            .iter()
-            .take(5)
-            .filter_map(Value::as_object)
-            .filter_map(record_filter_group_config_from_json)
-            .collect::<Vec<_>>()
-    });
-    if let Some(groups) = groups.filter(|groups| !groups.is_empty()) {
-        return groups;
-    }
-    Vec::new()
+fn invalid_filter() -> ApiError {
+    ApiError::BadRequest("filter cannot be applied".to_string())
 }
 
-fn record_filter_expression_from_groups(groups: Vec<RecordFilterGroupConfig>) -> RecordFilterExpressionConfig {
-    let mut children = groups
-        .into_iter()
-        .map(|group| RecordFilterExpressionConfig::Group {
-            logic: group.logic,
-            children: group
-                .filters
-                .into_iter()
-                .map(RecordFilterExpressionConfig::Condition)
-                .collect(),
+type FilterObject = serde_json::Map<String, Value>;
+
+/// Saved configs may contain both representations. The expression carries the root logic.
+pub fn record_filter_expression_from_config(config: &Value) -> Result<Option<RecordFilterExpressionConfig>, ApiError> {
+    let groups = config
+        .get("filter_groups")
+        .map(|value| {
+            let groups = value.as_array().ok_or_else(invalid_filter)?;
+            if groups.len() > 5 {
+                return Err(invalid_filter());
+            }
+            let mut children = Vec::new();
+            let mut leaves = 0;
+            for group in groups {
+                let object = group.as_object().ok_or_else(invalid_filter)?;
+                if !object.contains_key("filters") {
+                    return Err(invalid_filter());
+                }
+                if let Some(expression) = parse_filter_node(group, 1, &mut leaves)? {
+                    children.push(expression);
+                }
+            }
+            Ok(filter_group(RecordFilterLogic::All, children))
         })
-        .collect::<Vec<_>>();
-    if children.len() == 1
-        && let Some(single) = children.pop()
+        .transpose()?
+        .flatten();
+    config
+        .get("filter_expression")
+        .map_or_else(|| Ok(groups), |expression| parse_filter_node(expression, 0, &mut 0))
+}
+
+fn filter_group(
+    logic: RecordFilterLogic,
+    children: Vec<RecordFilterExpressionConfig>,
+) -> Option<RecordFilterExpressionConfig> {
+    (!children.is_empty()).then_some(RecordFilterExpressionConfig::Group { logic, children })
+}
+
+fn check_filter_keys(object: &FilterObject, allowed: &[&str]) -> Result<(), ApiError> {
+    if object
+        .keys()
+        .all(|key| matches!(key.as_str(), "enabled" | "disabled") || allowed.contains(&key.as_str()))
     {
-        return single;
-    }
-    RecordFilterExpressionConfig::Group {
-        logic: RecordFilterLogic::All,
-        children,
+        Ok(())
+    } else {
+        Err(invalid_filter())
     }
 }
 
-fn record_filter_expression_config_from_json(
+fn disabled_filter(object: &FilterObject) -> Result<bool, ApiError> {
+    let flag = |key| {
+        object
+            .get(key)
+            .map(|v| v.as_bool().ok_or_else(invalid_filter))
+            .transpose()
+    };
+    Ok(flag("disabled")?.unwrap_or(false) || !flag("enabled")?.unwrap_or(true))
+}
+
+/// Only intentionally disabled nodes yield no predicate. Every active child must parse.
+fn parse_filter_node(
     value: &Value,
     depth: usize,
-    leaf_count: &mut usize,
-) -> Option<RecordFilterExpressionConfig> {
-    if depth > 4 || *leaf_count >= 20 {
-        return None;
+    leaves: &mut usize,
+) -> Result<Option<RecordFilterExpressionConfig>, ApiError> {
+    if depth > 4 {
+        return Err(invalid_filter());
     }
-    let object = value.as_object()?;
-    if record_filter_json_disabled(object) {
-        return None;
+    let object = value.as_object().ok_or_else(invalid_filter)?;
+    if disabled_filter(object)? {
+        return Ok(None);
     }
-    if let Some(filter) = object.get("filter").and_then(Value::as_object) {
-        let filter = record_filter_config_from_json(filter)?;
-        *leaf_count += 1;
-        return Some(RecordFilterExpressionConfig::Condition(filter));
+    if let Some(filter) = object.get("filter") {
+        check_filter_keys(object, &["filter"])?;
+        return parse_filter_condition(filter.as_object().ok_or_else(invalid_filter)?, leaves);
     }
     if object.contains_key("field") {
-        let filter = record_filter_config_from_json(object)?;
-        *leaf_count += 1;
-        return Some(RecordFilterExpressionConfig::Condition(filter));
+        return parse_filter_condition(object, leaves);
     }
-    let children = object
-        .get("children")
-        .or_else(|| object.get("expressions"))
-        .and_then(Value::as_array)?;
-    let children = children
-        .iter()
-        .take(10)
-        .filter_map(|child| record_filter_expression_config_from_json(child, depth + 1, leaf_count))
-        .collect::<Vec<_>>();
-    if children.is_empty() {
-        return None;
-    }
-    Some(RecordFilterExpressionConfig::Group {
-        logic: record_filter_logic_from_value(object.get("logic")),
-        children,
-    })
-}
-
-fn record_filter_group_config_from_json(group: &serde_json::Map<String, Value>) -> Option<RecordFilterGroupConfig> {
-    if record_filter_json_disabled(group) {
-        return None;
-    }
-    let logic = record_filter_logic_from_value(group.get("logic"));
-    let filters = group.get("filters").and_then(Value::as_array)?;
-    let filters = filters
-        .iter()
-        .take(5)
-        .filter_map(Value::as_object)
-        .filter_map(record_filter_config_from_json)
-        .collect::<Vec<_>>();
-    if filters.is_empty() {
-        return None;
-    }
-    Some(RecordFilterGroupConfig { logic, filters })
-}
-
-fn record_filter_json_disabled(filter: &serde_json::Map<String, Value>) -> bool {
-    filter.get("disabled").and_then(Value::as_bool) == Some(true)
-        || filter.get("enabled").and_then(Value::as_bool) == Some(false)
-}
-
-fn record_filter_logic_from_value(value: Option<&Value>) -> RecordFilterLogic {
-    match value.and_then(Value::as_str).unwrap_or("all") {
-        "any" | "or" => RecordFilterLogic::Any,
-        _ => RecordFilterLogic::All,
-    }
-}
-
-fn record_filter_config_from_json(filter: &serde_json::Map<String, Value>) -> Option<RecordFilterConfig> {
-    if record_filter_json_disabled(filter) {
-        return None;
-    }
-    let field = filter.get("field").and_then(Value::as_str).map(str::trim)?;
-    if field.is_empty() {
-        return None;
-    }
-    let op = match filter.get("operator").and_then(Value::as_str).unwrap_or("contains") {
-        "equals" | "eq" => "eq",
-        "not_equals" | "neq" => "neq",
-        "not_empty" => "not_empty",
-        "contains" => "contains",
-        value => value,
+    let key = ["children", "expressions", "filters"]
+        .into_iter()
+        .find(|key| object.contains_key(*key))
+        .ok_or_else(invalid_filter)?;
+    check_filter_keys(object, &["logic", key])?;
+    let logic = match object.get("logic").map(Value::as_str) {
+        None | Some(Some("all" | "and")) => RecordFilterLogic::All,
+        Some(Some("any" | "or")) => RecordFilterLogic::Any,
+        _ => return Err(invalid_filter()),
     };
-    let value = filter
-        .get("value")
+    let nodes = object.get(key).and_then(Value::as_array).ok_or_else(invalid_filter)?;
+    let bound = if key == "filters" { 5 } else { 10 };
+    if nodes.is_empty() || nodes.len() > bound {
+        return Err(invalid_filter());
+    }
+    let mut children = Vec::new();
+    for node in nodes {
+        let child = if key == "filters" {
+            parse_filter_condition(node.as_object().ok_or_else(invalid_filter)?, leaves)?
+        } else {
+            parse_filter_node(node, depth + 1, leaves)?
+        };
+        if let Some(child) = child {
+            children.push(child);
+        }
+    }
+    Ok(filter_group(logic, children))
+}
+
+fn parse_filter_condition(
+    filter: &FilterObject,
+    leaves: &mut usize,
+) -> Result<Option<RecordFilterExpressionConfig>, ApiError> {
+    check_filter_keys(filter, &["field", "operator", "value"])?;
+    if disabled_filter(filter)? {
+        return Ok(None);
+    }
+    *leaves += 1;
+    if *leaves > 20 {
+        return Err(invalid_filter());
+    }
+    let field = filter
+        .get("field")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    if op != "not_empty" && value.is_none() {
-        return None;
-    }
-    Some(RecordFilterConfig {
+        .filter(|field| !field.is_empty())
+        .ok_or_else(invalid_filter)?;
+    let op = match filter.get("operator").map(Value::as_str) {
+        None => "contains".to_string(),
+        Some(Some("equals")) => "eq".to_string(),
+        Some(Some(raw)) => normalize_filter_op(raw)?,
+        Some(None) => return Err(invalid_filter()),
+    };
+    let value = if op == "not_empty" {
+        None
+    } else {
+        Some(
+            filter
+                .get("value")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(invalid_filter)?
+                .to_string(),
+        )
+    };
+    Ok(Some(RecordFilterExpressionConfig::Condition(RecordFilterConfig {
         field: field.to_string(),
-        op: op.to_string(),
+        op,
         value,
-    })
+    })))
 }
 
 pub fn indexed_value_kind(field_type_name: &str) -> Option<QueryKind> {
@@ -349,7 +387,7 @@ fn filter_condition_sql(kind: QueryKind, op: &str, alias: &str, value_idx: usize
     match (kind, op) {
         (QueryKind::Text, "eq") => Ok(format!("{alias}.value_text = ${value_idx}")),
         (QueryKind::Text, "neq") => Ok(format!("{alias}.value_text <> ${value_idx}")),
-        (QueryKind::Text, "contains") => Ok(format!("{alias}.value_text ILIKE '%' || ${value_idx} || '%'")),
+        (QueryKind::Text, "contains") => Ok(format!("strpos(lower({alias}.value_text), lower(${value_idx})) > 0")),
         (QueryKind::Text, "not_empty") => Ok(format!("COALESCE({alias}.value_text, '') <> ''")),
         (QueryKind::Decimal, "eq") => Ok(format!("{alias}.value_decimal = ${value_idx}::numeric")),
         (QueryKind::Decimal, "neq") => Ok(format!("{alias}.value_decimal <> ${value_idx}::numeric")),
@@ -494,7 +532,8 @@ mod tests {
                     {"field": "hidden", "operator": "equals", "value": "ignored", "disabled": true}
                 ]
             }
-        }));
+        }))
+        .unwrap();
         let fields = vec![
             test_field("status", "Status", "text"),
             test_field("quantity", "Quantity", "integer"),
@@ -531,7 +570,10 @@ mod tests {
             json!({"filters": [{"field": "status", "operator": "equals", "value": "open"}]}),
             json!({"filter": {"field": "status", "operator": "equals", "value": "open"}}),
         ] {
-            assert!(record_filter_expression_from_config(&config).is_none(), "{config}");
+            assert!(
+                record_filter_expression_from_config(&config).unwrap().is_none(),
+                "{config}"
+            );
         }
     }
 
@@ -542,7 +584,8 @@ mod tests {
                 "logic": "any",
                 "filters": [{"field": "status", "operator": "equals", "value": "open"}]
             }]
-        }));
+        }))
+        .unwrap();
         let fields = vec![test_field("status", "Status", "text")];
         let mut where_parts = Vec::new();
         let mut values = Vec::new();

@@ -28,6 +28,11 @@ export const ARRANGEMENT_CAP = 200;
 export const DEFAULT_PER_PAGE = 100;
 /** The server maximum for `per_page` (`list_form_records` clamps to 200). */
 export const CLIENT_FILTER_PER_PAGE = 200;
+/** Page sizes the record list offers. The default matches the historical client page. */
+export const LIST_PAGE_SIZES = [20, 50, 100, 200] as const;
+export const DEFAULT_LIST_PAGE_SIZE = 20;
+/** Explicit `record_ids` on the export. A larger selection uses the view query. */
+export const MAX_EXPORT_RECORD_IDS = 1000;
 
 function stableStringify(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
@@ -67,14 +72,6 @@ function filterPart(config: Record<string, unknown> | null | undefined): string 
 	return stableStringify(picked);
 }
 
-function hasFilters(config: Record<string, unknown>): boolean {
-	return FILTER_KEYS.some((key) => {
-		const value = config[key];
-		if (Array.isArray(value)) return value.length > 0;
-		return value !== undefined && value !== null && value !== '';
-	});
-}
-
 export function sortParam(config: Record<string, unknown>): string | undefined {
 	const sort = config.sort;
 	if (!sort || typeof sort !== 'object') return undefined;
@@ -90,6 +87,95 @@ export interface ServerQuery {
 	per_page: number;
 	/** True when the view's filters run only in the browser over the fetched page. */
 	clientFilter: boolean;
+	/**
+	 * Working filter that replaces the saved view's filter.
+	 * Absent when the saved view's filter stands. `null` means the working view cleared it.
+	 */
+	filter?: Record<string, unknown> | null;
+}
+
+const SERVER_FILTER_OPS = new Set([
+	'equals',
+	'eq',
+	'not_equals',
+	'neq',
+	'contains',
+	'not_empty',
+	'gt',
+	'gte',
+	'lt',
+	'lte'
+]);
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function conditionRepresentable(filter: Record<string, unknown>): boolean {
+	if (filter.disabled === true || filter.enabled === false) return true;
+	if (typeof filter.field !== 'string' || !filter.field.trim()) return false;
+	const op = typeof filter.operator === 'string' ? filter.operator : 'contains';
+	if (!SERVER_FILTER_OPS.has(op)) return false;
+	if (op !== 'not_empty' && (typeof filter.value !== 'string' || !filter.value.trim()))
+		return false;
+	return true;
+}
+
+function expressionRepresentable(value: unknown, depth: number, leaves: { n: number }): boolean {
+	if (!isPlain(value) || depth > 4) return false;
+	if (value.disabled === true || value.enabled === false) return true;
+	const nested = isPlain(value.filter) ? value.filter : null;
+	if (nested || typeof value.field === 'string') {
+		leaves.n += 1;
+		return leaves.n <= 20 && conditionRepresentable(nested ?? value);
+	}
+	const children = Array.isArray(value.children)
+		? value.children
+		: Array.isArray(value.expressions)
+			? value.expressions
+			: null;
+	if (!children || children.length === 0 || children.length > 10) return false;
+	return children.every((child) => expressionRepresentable(child, depth + 1, leaves));
+}
+
+function groupsRepresentable(groups: unknown): boolean {
+	if (!Array.isArray(groups) || groups.length === 0 || groups.length > 5) return false;
+	let leaves = 0;
+	for (const group of groups) {
+		if (!isPlain(group)) return false;
+		if (group.disabled === true || group.enabled === false) continue;
+		const filters = group.filters;
+		if (!Array.isArray(filters) || filters.length === 0 || filters.length > 5) return false;
+		for (const filter of filters) {
+			if (!isPlain(filter)) return false;
+			if (filter.disabled === true || filter.enabled === false) continue;
+			leaves += 1;
+			if (leaves > 20 || !conditionRepresentable(filter)) return false;
+		}
+	}
+	return leaves > 0;
+}
+
+/**
+ * The filter payload the server can apply, `null` when the working view has no filter, or
+ * `'client'` when the tree cannot be represented and the list must stay a bounded window.
+ */
+export function serverFilterFor(
+	config: Record<string, unknown>
+): Record<string, unknown> | null | 'client' {
+	const expression = config.filter_expression;
+	const groups = config.filter_groups;
+	const hasExpression = isPlain(expression);
+	const hasGroups = Array.isArray(groups) && groups.length > 0;
+	if (!hasExpression && !hasGroups) return null;
+	if (hasExpression) {
+		if (!expressionRepresentable(expression, 0, { n: 0 })) return 'client';
+		const payload: Record<string, unknown> = { filter_expression: expression };
+		if (hasGroups && groupsRepresentable(groups)) payload.filter_groups = groups;
+		return payload;
+	}
+	if (!groupsRepresentable(groups)) return 'client';
+	return { filter_groups: groups };
 }
 
 /**
@@ -97,8 +183,10 @@ export interface ServerQuery {
  *
  * - Unchanged saved view: `view_id` only, exactly as before.
  * - Saved view whose filters are unchanged: `view_id` plus the working sort (exact server result).
- * - Changed filters, or the built-in table: no `view_id`; the working filters run in the browser
- *   over up to {@link CLIENT_FILTER_PER_PAGE} records.
+ * - Changed filters the server can apply: no `view_id` (that would reapply the saved filter) and
+ *   `filter` set to the working filter, including `null` when the working view cleared it.
+ * - A filter the server cannot apply: no `view_id`; the browser filters the fetched window, and
+ *   an export may name only that bounded set.
  *
  * `sort` is only sent for keys the server can sort (`isServerSortable`); other sorts run in the
  * browser, which the list already does for every view.
@@ -119,18 +207,97 @@ export function serverQueryFor(
 	if (base && filterPart(base.config) === filterPart(draftConfig)) {
 		return { view_id: base.id, sort, per_page: DEFAULT_PER_PAGE, clientFilter: false };
 	}
-	const filtered = hasFilters(draftConfig);
-	return {
-		sort,
-		per_page: filtered ? CLIENT_FILTER_PER_PAGE : DEFAULT_PER_PAGE,
-		clientFilter: filtered
-	};
+	const filter = serverFilterFor(draftConfig);
+	if (filter === 'client') {
+		return { sort, per_page: CLIENT_FILTER_PER_PAGE, clientFilter: true };
+	}
+	const query: ServerQuery = { sort, per_page: DEFAULT_PER_PAGE, clientFilter: false };
+	if (base) query.filter = filter;
+	else if (filter) query.filter = filter;
+	return query;
+}
+
+/** Identity of the working view for selection. Page and page size are not part of it. */
+export function listLoadKey(parts: {
+	formId: string;
+	viewId: string;
+	query: ServerQuery;
+	paging: boolean;
+	draftConfig: Record<string, unknown>;
+	focusedIds: readonly string[];
+}): string {
+	return JSON.stringify([
+		parts.formId,
+		parts.viewId,
+		filterPart(parts.draftConfig),
+		parts.focusedIds,
+		parts.query,
+		parts.paging
+	]);
+}
+
+/** Largest page whose offset `(page - 1) * perPage` fits in a signed 64-bit integer. */
+const MAX_LIST_OFFSET = 9223372036854775807n;
+
+export function maxListPage(perPage: number): number {
+	const size = BigInt(Math.max(1, Math.trunc(perPage) || 1));
+	const max = Number(MAX_LIST_OFFSET / size + 1n);
+	return Math.min(max, Number.MAX_SAFE_INTEGER);
+}
+
+/** A page from the URL: a safe integer, at least 1, and clamped so the offset cannot overflow. */
+export function parseListPage(raw: string | null, perPage: number): number {
+	if (raw == null || raw.trim() === '' || !/^\d+$/.test(raw.trim())) return 1;
+	const cap = maxListPage(perPage);
+	const parsed = BigInt(raw.trim());
+	if (parsed < 1n) return 1;
+	if (parsed > BigInt(cap)) return cap;
+	return Number(parsed);
 }
 
 // Storage.
 
 const ARRANGEMENT_PREFIX = 'sv-forms-arrangement:v1:';
 const ARRANGEMENT_INDEX_PREFIX = 'sv-forms-arrangement-index:v1:';
+const PAGE_SIZE_PREFIX = 'sv-forms-page-size:v1:';
+
+export function parseListPageSize(value: unknown): number | null {
+	const parsed =
+		typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+	return (LIST_PAGE_SIZES as readonly number[]).includes(parsed) ? parsed : null;
+}
+
+function pageSizeKey(userId: string, formId: string): string {
+	return `${PAGE_SIZE_PREFIX}${userId}:${formId}`;
+}
+
+/** The page size this user last chose for this form, or null when nothing valid is stored. */
+export function readListPageSize(
+	userId: string,
+	formId: string,
+	store: KeyValueStore | null = browserStore()
+): number | null {
+	if (!store || !userId || !formId) return null;
+	try {
+		return parseListPageSize(JSON.parse(store.getItem(pageSizeKey(userId, formId)) ?? 'null'));
+	} catch {
+		return null;
+	}
+}
+
+export function writeListPageSize(
+	userId: string,
+	formId: string,
+	size: number,
+	store: KeyValueStore | null = browserStore()
+): void {
+	if (!store || !userId || !formId || !parseListPageSize(size)) return;
+	try {
+		store.setItem(pageSizeKey(userId, formId), JSON.stringify(size));
+	} catch {
+		/* The choice lasts until reload. */
+	}
+}
 
 function arrangementKey(userId: string, formId: string, viewId: string): string {
 	return `${ARRANGEMENT_PREFIX}${userId}:${formId}:${viewId}`;

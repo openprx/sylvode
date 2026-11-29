@@ -24,11 +24,60 @@ import { defaultDraftValueForField, draftValueForField } from '#lib/forms/record
 import { isRecord, selectValue } from '#lib/forms/record-format.js';
 import { errorsByField, validationErrorsOf } from '#lib/forms/field-errors.js';
 import { recordHints, type RuleHint } from '#lib/forms/record-checks.js';
+import { MAX_EXPORT_RECORD_IDS } from '#lib/forms/view-arrangement.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 
 export class RecordsController extends FormsController {
 	private loadedDraft: Record<string, unknown> = {};
 
+	clearRecordSelection = () => {
+		this.s.selectedRecordIds = [];
+		this.s.selectAllMatching = false;
+	};
+
+	toggleRecordSelected = (id: string) => {
+		if (this.s.selectAllMatching) {
+			this.s.selectAllMatching = false;
+			this.s.selectedRecordIds = this.s.paginatedViewRecords
+				.map((record) => record.id)
+				.filter((recordId) => recordId !== id);
+			return;
+		}
+		if (this.s.selectedRecordIds.includes(id)) {
+			this.s.selectedRecordIds = this.s.selectedRecordIds.filter((recordId) => recordId !== id);
+			return;
+		}
+		const next = [...this.s.selectedRecordIds, id];
+		if (next.length > MAX_EXPORT_RECORD_IDS) {
+			this.s.selectAllMatching = true;
+			this.s.selectedRecordIds = [];
+			return;
+		}
+		this.s.selectedRecordIds = next;
+	};
+
+	togglePageSelected = () => {
+		const pageIds = this.s.paginatedViewRecords.map((record) => record.id);
+		const selected = new Set(this.s.selectedRecordIds);
+		const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+		if (this.s.selectAllMatching || allOnPage) {
+			this.s.selectAllMatching = false;
+			this.s.selectedRecordIds = this.s.selectedRecordIds.filter((id) => !pageIds.includes(id));
+			return;
+		}
+		for (const id of pageIds) selected.add(id);
+		if (selected.size > MAX_EXPORT_RECORD_IDS) {
+			this.s.selectAllMatching = true;
+			this.s.selectedRecordIds = [];
+			return;
+		}
+		this.s.selectedRecordIds = [...selected];
+	};
+
+	selectAllMatchingRecords = () => {
+		this.s.selectAllMatching = true;
+		this.s.selectedRecordIds = [];
+	};
 	handleSaveRecord = async () => {
 		if (!this.s.selectedForm) return;
 

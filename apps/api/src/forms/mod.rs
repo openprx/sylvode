@@ -6,7 +6,6 @@ pub(crate) mod deferred_audits;
 pub mod endpoints;
 pub mod event_redaction;
 pub mod job_context;
-pub(crate) mod locks;
 pub mod native_create;
 pub mod native_update;
 pub mod permissions;

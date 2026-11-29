@@ -110,7 +110,7 @@ pub async fn create_form_in_transaction(
     let detail_layout = ensure_json_object(req.detail_layout, "detail_layout")?;
     let form_id = req.form_id.unwrap_or_else(Uuid::new_v4);
     let source = ensure_json_object(req.source, "source")?;
-    super::locks::LockGuard::projects(tx, &[req.project_id]).await?;
+    crate::locks::lock_relation_project(tx, req.project_id).await?;
     super::relation_v2::check_reverse_keys(tx, req.project_id, form_id, &key, &schema).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,

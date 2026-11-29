@@ -173,7 +173,12 @@ planning.sprints.create
 planning.sprints.delete
 planning.sprints.read
 planning.sprints.read/list
+planning.sprints.read/retro
+planning.sprints.read/stats
 planning.sprints.update
+planning.sprints.update/item_add
+planning.sprints.update/item_remove
+planning.sprints.update/items
 projects.check_results.create
 projects.check_results.create/proposal
 projects.check_results.read

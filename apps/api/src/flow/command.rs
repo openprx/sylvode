@@ -20,13 +20,15 @@
 
 use collab_core::{CollabEngine, CollabError, LoroCollabEngine, NodeId, NodeKind, Operation};
 use platform::app::AppState;
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiErrorKind, ServerDrainingReason};
 use crate::events::{BusinessEventInput, FlowDispatchSpec, insert_flow_event};
+use crate::locks::WriterScope;
+use crate::middleware::scoped_bot::{Level, Secondary, ensure_bot_level};
 
 use super::collab::{authz, frame, limits as collab_limits, runtime, write};
 use super::event_origin::CommandOrigin;
@@ -178,20 +180,7 @@ pub const fn actor_user_id(actor_id: Uuid, actor_is_bot: bool) -> Option<Uuid> {
 
 pub struct CreateObjectInput {
     pub workspace_id: Uuid,
-    pub actor_id: Uuid,
-    /// Whether [`Self::actor_id`] is a `workspace_bots` id rather than a `users` id.
-    ///
-    /// Every "who did this" column on the Flow write paths — `flow_objects.created_by`/
-    /// `updated_by`, `flow_workspace_settings.updated_by`, `collab_updates.actor_id`,
-    /// `business_events.actor_id` — is `REFERENCES users(id)`, while
-    /// `middleware::bot_auth::require_workspace_access_from_auth` returns the **bot id** as the
-    /// actor for a bot token. Writing that id into any of those columns is a foreign-key
-    /// violation, which is why this flag has to travel with the actor rather than be inferred: the
-    /// surface cannot tell you (a bot may legitimately present as `rest`), and the id itself
-    /// cannot tell you.
-    ///
-    /// See [`actor_user_id`].
-    pub actor_is_bot: bool,
+    pub credential: crate::locks::WriteCredential,
     pub object_type: String,
     pub project_id: Option<Uuid>,
     pub parent_object_id: Option<Uuid>,
@@ -324,11 +313,10 @@ const PARENT_NOT_FOUND: &str = "parent_object_id not found";
 /// [`AcceptedChange`] a replay of that creation must return — the *canonical* object named by
 /// `business_events.aggregate_id`, never a caller- or attempt-local id.
 ///
-/// Used twice by [`create_object`], on purpose: once as the ordinary pre-transaction replay guard,
-/// and once after the transaction's own `business_events` insert loses the unique-index race. Both
-/// are the same question ("has this key already created an object?") asked at the only two points
-/// where it can be answered, so they must produce the same answer rather than two near-copies that
-/// can drift.
+/// A drifted body is refused before project or parent resolution, so the refusal does not reveal
+/// whether the other id exists. An exact replay is returned only after the authority checks in
+/// [`create_object_inner`]. If a concurrent create wins the event insert, the loser reads the
+/// winner on the same connection before rolling back its own staged rows.
 ///
 /// `Ok(None)` means the key is unused and the caller should go ahead and create.
 ///
@@ -337,12 +325,12 @@ const PARENT_NOT_FOUND: &str = "parent_object_id not found";
 /// field drifts, or if an older event has no complete request identity to compare; `Internal` if
 /// the event names an object that cannot be read back.
 async fn replay_created_object(
-    state: &AppState,
+    conn: &impl ConnectionTrait,
     workspace_id: Uuid,
     idempotency_key: &str,
     requested_body: &CreateObjectIdempotencyBody,
 ) -> Result<Option<AcceptedChange>, ApiError> {
-    let Some(existing) = repository::find_idempotent_event(&state.db, workspace_id, idempotency_key).await? else {
+    let Some(existing) = repository::find_idempotent_event(conn, workspace_id, idempotency_key).await? else {
         return Ok(None);
     };
     if existing.event_type != "flow.object.created" {
@@ -363,7 +351,7 @@ async fn replay_created_object(
         ));
     }
     let object_id = Uuid::parse_str(&existing.aggregate_id).map_err(|_| ApiError::internal())?;
-    let view = repository::fetch_object_view(&state.db, object_id)
+    let view = repository::fetch_object_view(conn, object_id)
         .await?
         .ok_or_else(ApiError::internal)?;
     Ok(Some(accepted_change_from_row(view, existing.id)))
@@ -384,7 +372,7 @@ async fn replay_created_object(
 pub const CHILD_PROJECT_MUST_MATCH_PARENT: &str = "child_project_must_match_parent";
 
 pub async fn create_object(state: &AppState, input: CreateObjectInput) -> Result<AcceptedChange, ApiError> {
-    let mut change = create_object_inner(state, input, None, 1).await?;
+    let mut change = create_object_inner(state, input, None, 1, WriterScope::Flow).await?;
     super::collections::redact_secret_record_change(&state.db, &mut change).await?;
     Ok(change)
 }
@@ -394,7 +382,7 @@ pub async fn create_object_with_collection_schema(
     input: CreateObjectInput,
     initial_collection_schema: Value,
 ) -> Result<AcceptedChange, ApiError> {
-    let mut change = create_object_inner(state, input, Some(initial_collection_schema), 1).await?;
+    let mut change = create_object_inner(state, input, Some(initial_collection_schema), 1, WriterScope::Flow).await?;
     super::collections::redact_secret_record_change(&state.db, &mut change).await?;
     Ok(change)
 }
@@ -404,7 +392,19 @@ pub async fn create_object_with_editor_model(
     input: CreateObjectInput,
     model: u32,
 ) -> Result<AcceptedChange, ApiError> {
-    create_object_inner(state, input, None, model).await
+    create_object_inner(state, input, None, model, WriterScope::Flow).await
+}
+
+pub(crate) async fn create_workspace_object(
+    state: &AppState,
+    input: CreateObjectInput,
+    initial_schema: Option<Value>,
+    model: u32,
+) -> Result<AcceptedChange, ApiError> {
+    let model = if initial_schema.is_some() { 1 } else { model };
+    let mut change = create_object_inner(state, input, initial_schema, model, WriterScope::FlowMember).await?;
+    super::collections::redact_secret_record_change(&state.db, &mut change).await?;
+    Ok(change)
 }
 
 async fn create_object_inner(
@@ -412,6 +412,7 @@ async fn create_object_inner(
     input: CreateObjectInput,
     initial_collection_schema: Option<Value>,
     editor_model: u32,
+    scope: WriterScope,
 ) -> Result<AcceptedChange, ApiError> {
     if !matches!(editor_model, 1 | 4 | 5) || (editor_model >= 4 && input.object_type != "page") {
         return Err(ApiError::invalid_update(
@@ -431,20 +432,75 @@ async fn create_object_inner(
 
     idempotency_body.editor_model = editor_model;
 
-    // Idempotent replay: a caller retrying the exact same `idempotency_key` gets back the
-    // original result instead of a unique-violation `Conflict`
-    // (`business_events_idempotency` is unique on `(workspace_id, idempotency_key)`).
-    if let Some(replay) =
-        replay_created_object(state, input.workspace_id, &input.idempotency_key, &idempotency_body).await?
-    {
-        return Ok(replay);
+    // Build the document outside any lock, matching `v0.4-flow-alpha.md`'s "hydrate/apply
+    // outside the row lock" rule (there is no existing row to lock for a brand-new document
+    // anyway: `contended_existing_document_set` is 0 for this command, see
+    // `domain-model-v1.md` "Command boundaries").
+    let mut engine = LoroCollabEngine::new_empty(rand::random());
+    engine.set_title(&title).map_err(|err| {
+        tracing::error!(error = %err, "collab-core: set_title failed on a brand-new document");
+        ApiError::internal()
+    })?;
+    if input.object_type == "page" {
+        engine.initialize_page_editor().map_err(|e| map_collab_error(&e))?;
+        if editor_model >= 4 {
+            engine
+                .initialize_page_structure_model(editor_model)
+                .map_err(|e| map_collab_error(&e))?;
+        }
     }
+    if let Some(schema) = initial_collection_schema.as_ref() {
+        super::collections::apply_initial_collection_schema(&mut engine, schema)?;
+    }
+    let snapshot = engine.export_snapshot().map_err(|err| {
+        tracing::error!(error = %err, "collab-core: export_snapshot failed on a brand-new document");
+        ApiError::internal()
+    })?;
+    let frontier = engine.frontier();
+    let semantic = engine.semantic_snapshot().map_err(|err| {
+        tracing::error!(error = %err, "collab-core: semantic_snapshot failed on a brand-new document");
+        ApiError::internal()
+    })?;
+    let state_json = projection::state_json(&semantic).map_err(|_| ApiError::internal())?;
+    let plain_text = projection::plain_text(&semantic);
+
+    let object_id = Uuid::new_v4();
+    let document_id = Uuid::new_v4();
+    let frontier_bytes = frontier.as_bytes().to_vec();
+
+    let initial_logical_blocks = super::block_registry::prepare(&semantic)?;
+    let initial_asset_references = super::body_assets::typed_references(&semantic)?;
+    let actor_id = input.credential.actor();
+    let bot_id = input.credential.bot_id();
+    let (locks, role) = crate::locks::begin(&state.db, input.workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .credential(&input.credential, scope)
+        .await?;
+    let tx = locks.into_transaction();
+    authz::lock_epoch_for_share(&tx, input.workspace_id)
+        .await
+        .map_err(|err| {
+            if err.kind() == ApiErrorKind::NotFound {
+                ApiError::feature_disabled("flow is not enabled for this workspace")
+            } else {
+                err
+            }
+        })?;
+    super::policy::require_flow_enabled_on(&tx, input.workspace_id).await?;
+
+    // Drift is refused before any project or parent lookup. Resolving those ids first answers
+    // "not found" and reveals whether the other id exists. An exact replay (`Ok(Some)`) is
+    // discarded here; the authority checks below still run, and the replay further down returns
+    // the canonical object.
+    let _exact_replay =
+        replay_created_object(&tx, input.workspace_id, &input.idempotency_key, &idempotency_body).await?;
 
     if let Some(project_id) = input.project_id {
-        let project_workspace = repository::fetch_project_workspace(&state.db, project_id)
+        let project_workspace = repository::fetch_project_workspace(&tx, project_id)
             .await?
             .ok_or_else(|| ApiError::not_found(PROJECT_NOT_FOUND))?;
         if project_workspace != input.workspace_id {
+            tx.rollback().await?;
             return Err(record_cross_workspace_relation_and_fail_closed(
                 state,
                 input.workspace_id,
@@ -467,24 +523,14 @@ async fn create_object_inner(
     let mut effective_parent_id = input.parent_object_id;
 
     if effective_parent_id.is_none() && input.object_type != "navigator" {
-        effective_parent_id =
-            Some(repository::ensure_navigator_root(&state.db, input.workspace_id, input.project_id).await?);
-    } else if effective_parent_id.is_none()
-        && input.object_type == "navigator"
-        && repository::fetch_navigator_root(&state.db, input.workspace_id, input.project_id)
-            .await?
-            .is_some()
-    {
-        return Err(ApiError::invalid_update(
-            "workspace project scope already has a canonical navigator root",
-        ));
+        effective_parent_id = Some(repository::ensure_navigator_root(&tx, input.workspace_id, input.project_id).await?);
     }
-
     if let Some(parent_id) = effective_parent_id {
-        let parent = repository::fetch_parent_object(&state.db, parent_id)
+        let parent = repository::fetch_parent_object(&tx, parent_id)
             .await?
             .ok_or_else(|| ApiError::not_found(PARENT_NOT_FOUND))?;
         if parent.workspace_id != input.workspace_id {
+            tx.rollback().await?;
             return Err(record_cross_workspace_relation_and_fail_closed(
                 state,
                 input.workspace_id,
@@ -496,7 +542,7 @@ async fn create_object_inner(
             )
             .await);
         }
-        if parent.lifecycle_status == "archived" {
+        if parent.lifecycle_status != "active" {
             return Err(ApiError::invalid_update("parent_object_id is archived".to_string()));
         }
         // `ADR-0013` §2.2 R17: a non-root object sits in its parent's project scope. Until this
@@ -547,95 +593,40 @@ async fn create_object_inner(
             Some(_) => {}
             None => effective_project_id = parent.project_id,
         }
-        // The write-side half of `ADR-0012` §3's depth/cycle rule. The read side already fails
-        // closed on an over-deep, cyclic, or incomplete inheritance chain
-        // (`authz::fetch_chain`), but nothing stopped such a chain from being *created*: the only
-        // schema guard on `parent_id` is `flow_objects_parent_not_self_check` (migration `0054`),
-        // which rejects `parent_id = id` and nothing else. Without this call a child of a parent
-        // already at `tree_depth_max` lands in the table and is then permanently unauthorizable
-        // for every non-admin -- the read side denies it and its whole subtree forever, and v0.4
-        // ships no re-parent command to repair it.
-        authz::ensure_parent_can_adopt_child(&state.db, input.workspace_id, parent_id).await?;
     }
 
-    // Build the document outside any lock, matching `v0.4-flow-alpha.md`'s "hydrate/apply
-    // outside the row lock" rule (there is no existing row to lock for a brand-new document
-    // anyway: `contended_existing_document_set` is 0 for this command, see
-    // `domain-model-v1.md` "Command boundaries").
-    let mut engine = LoroCollabEngine::new_empty(rand::random());
-    engine.set_title(&title).map_err(|err| {
-        tracing::error!(error = %err, "collab-core: set_title failed on a brand-new document");
-        ApiError::internal()
-    })?;
-    if input.object_type == "page" {
-        engine.initialize_page_editor().map_err(|e| map_collab_error(&e))?;
-        if editor_model >= 4 {
-            engine
-                .initialize_page_structure_model(editor_model)
-                .map_err(|e| map_collab_error(&e))?;
+    if let Some(app) = crate::oauth::delegated::current() {
+        use crate::oauth::delegated::{ProjectRef, Target};
+        let target = Target {
+            workspace_id: input.workspace_id,
+            project: effective_project_id.map_or(ProjectRef::Unresolvable, ProjectRef::Project),
+        };
+        if !target.is_reachable_by(app.workspace_id, &app.projects) {
+            return Err(ApiError::forbidden("outside the connected projects"));
         }
     }
-    if let Some(schema) = initial_collection_schema.as_ref() {
-        super::collections::apply_initial_collection_schema(&mut engine, schema)?;
+    if let Some(project) = effective_project_id {
+        ensure_bot_level(&tx, bot_id, Secondary::Project(project), Level::Write).await?;
+    } else if let Some(parent) = effective_parent_id {
+        ensure_bot_level(&tx, bot_id, Secondary::FlowObject(parent), Level::Write).await?;
+    } else if crate::extensions::current_cover().is_some() {
+        // Plugin covers name projects and forms. An unprojected root is outside that cover.
+        return Err(ApiError::forbidden("outside the installation's covered projects"));
+    } else if let Some(bot) = bot_id {
+        let allowed = tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+            "SELECT 1 FROM workspace_bots b WHERE id=$1 AND project_scope='workspace' AND NOT EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id=b.id)",
+            vec![bot.into()])).await?;
+        if allowed.is_none() {
+            return Err(ApiError::forbidden("workspace bot required"));
+        }
     }
-    let snapshot = engine.export_snapshot().map_err(|err| {
-        tracing::error!(error = %err, "collab-core: export_snapshot failed on a brand-new document");
-        ApiError::internal()
-    })?;
-    let frontier = engine.frontier();
-    let semantic = engine.semantic_snapshot().map_err(|err| {
-        tracing::error!(error = %err, "collab-core: semantic_snapshot failed on a brand-new document");
-        ApiError::internal()
-    })?;
-    let state_json = projection::state_json(&semantic).map_err(|_| ApiError::internal())?;
-    let plain_text = projection::plain_text(&semantic);
-
-    let object_id = Uuid::new_v4();
-    let document_id = Uuid::new_v4();
-    let frontier_bytes = frontier.as_bytes().to_vec();
-
-    let initial_logical_blocks = super::block_registry::prepare(&semantic)?;
-    let initial_asset_references = super::body_assets::typed_references(&semantic)?;
-    let tx = state.db.begin().await?;
-
-    // Creation is a write to its parent's canonical hierarchy. The authority lock precedes
-    // both membership and effective ACL reads, and stays held through object/document/event
-    // commit; a revoke cannot commit between this check and creation.
-    let _creation_epoch = authz::lock_epoch_for_share(&tx, input.workspace_id).await?;
-    super::policy::require_flow_enabled_on(&tx, input.workspace_id).await?;
-    let role = if input.actor_is_bot {
-        #[derive(FromQueryResult)]
-        struct BotPermissions {
-            permissions: Value,
-        }
-        let bot = BotPermissions::find_by_statement(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT permissions FROM workspace_bots WHERE id=$1 AND workspace_id=$2 AND is_active=true AND (expires_at IS NULL OR expires_at>now())",
-            vec![input.actor_id.into(), input.workspace_id.into()],
-        )).one(&tx).await?.ok_or_else(|| ApiError::policy_rejected("creation principal is no longer authorized"))?;
-        let permissions: Vec<String> = serde_json::from_value(bot.permissions).map_err(|_| ApiError::internal())?;
-        crate::middleware::bot_auth::bot_role_from_permissions(&permissions)
-    } else {
-        #[derive(FromQueryResult)]
-        struct MemberRole {
-            role: String,
-        }
-        MemberRole::find_by_statement(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
-            vec![input.workspace_id.into(), input.actor_id.into()],
-        ))
-        .one(&tx)
-        .await?
-        .map_or_else(|| "__flow_guest".to_string(), |row| row.role)
-    };
     if let Some(parent_id) = effective_parent_id {
         let level = authz::effective_permission(
             &tx,
             input.workspace_id,
             parent_id,
-            if input.actor_is_bot { "bot" } else { "user" },
-            input.actor_id,
+            if bot_id.is_some() { "bot" } else { "user" },
+            actor_id,
             &role,
         )
         .await?;
@@ -644,17 +635,31 @@ async fn create_object_inner(
                 "parent edit permission is required to create a child",
             ));
         }
-        // Revalidate parent lifecycle and depth after acquiring the authorization fence.
-        let parent = repository::fetch_parent_object(&tx, parent_id)
-            .await?
-            .ok_or_else(|| ApiError::not_found(PARENT_NOT_FOUND))?;
-        if parent.lifecycle_status != "active" {
-            return Err(ApiError::policy_rejected("parent is archived"));
-        }
         authz::ensure_parent_can_adopt_child(&tx, input.workspace_id, parent_id).await?;
     } else if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::policy_rejected(
             "canonical root creation requires managed authority",
+        ));
+    }
+
+    // Exact replay: drift was already refused above, before project and parent resolution.
+    // A caller retrying the same `idempotency_key` and body gets the original result instead
+    // of a unique-violation `Conflict` (`business_events_idempotency` is unique on
+    // `(workspace_id, idempotency_key)`).
+    if let Some(replay) =
+        replay_created_object(&tx, input.workspace_id, &input.idempotency_key, &idempotency_body).await?
+    {
+        return Ok(replay);
+    }
+
+    if effective_parent_id.is_none()
+        && input.object_type == "navigator"
+        && repository::fetch_navigator_root(&tx, input.workspace_id, input.project_id)
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::invalid_update(
+            "workspace project scope already has a canonical navigator root",
         ));
     }
 
@@ -672,7 +677,7 @@ async fn create_object_inner(
             project_id: effective_project_id,
             object_type: input.object_type.clone(),
             parent_id: effective_parent_id,
-            created_by: actor_user_id(input.actor_id, input.actor_is_bot),
+            created_by: actor_user_id(actor_id, bot_id.is_some()),
             governance_metadata: governance_metadata.clone(),
         },
     )
@@ -729,7 +734,7 @@ async fn create_object_inner(
             event_type: "flow.object.created".to_string(),
             aggregate_type: "flow_object".to_string(),
             aggregate_id: object_id.to_string(),
-            actor_id: actor_user_id(input.actor_id, input.actor_is_bot),
+            actor_id: actor_user_id(actor_id, bot_id.is_some()),
             source: input.origin.source_json(),
             payload: json!({
                 "object_id": object_id,
@@ -752,30 +757,12 @@ async fn create_object_inner(
     )
     .await?;
 
-    // Race lost. `insert_flow_event` resolves its `ON CONFLICT ... DO NOTHING` by *reading back*
-    // the winner's row rather than erroring, so `was_new == false` means a concurrent request
-    // with this same key already committed the whole aggregate — and the object/document/
-    // projection rows staged above are now a second, unreferenced aggregate for one logical
-    // creation. Committing them would answer the caller with a `object_id` that no
-    // `business_events` row names and that no replay of this key will ever return again: a
-    // phantom success. The pre-transaction guard above cannot cover this, because it necessarily
-    // runs before the winner commits; the database's own unique index is the only point at which
-    // the race is decided, so the answer has to be recovered here.
-    //
-    // Roll back, then re-read the winner's committed aggregate and return *that*. This is not a
-    // retry: the caller's create already happened (under the other request), so the correct
-    // response for this request is the canonical object, produced inside this same call.
+    // A concurrent create can commit after the replay check. If its event wins the unique
+    // insert, read its canonical result on this transaction, then roll back our staged rows.
     if !outcome.was_new {
-        // A rollback failure means the connection died with the transaction still open; the
-        // server has no way to make the staged rows visible in that case either, so the caller's
-        // answer is still the winner's committed object.
-        let _ = tx.rollback().await;
-        return replay_created_object(state, input.workspace_id, &input.idempotency_key, &idempotency_body)
-            .await?
-            // `was_new == false` is only reachable once the conflicting row is committed and
-            // visible (`ON CONFLICT DO NOTHING` waits out an in-flight speculative insertion
-            // before deciding), so the event this just conflicted with must be readable here.
-            .ok_or_else(ApiError::internal);
+        let winner = replay_created_object(&tx, input.workspace_id, &input.idempotency_key, &idempotency_body).await?;
+        tx.rollback().await?;
+        return winner.ok_or_else(ApiError::internal);
     }
     let event_id = outcome.event_id;
 
@@ -907,7 +894,9 @@ pub async fn set_flow_feature(state: &AppState, input: SetFlowFeatureInput) -> R
         });
     }
 
-    let tx = state.db.begin().await?;
+    let tx = crate::locks::begin(&state.db, input.workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .into_transaction();
 
     repository::ensure_flow_settings_row(&tx, input.workspace_id).await?;
     let current = repository::fetch_flow_settings_for_update(&tx, input.workspace_id)
@@ -3358,8 +3347,11 @@ mod database_tests {
                     crate::flow::event_origin::EventSurface::Rest,
                 ),
                 workspace_id: fx.workspace_id,
-                actor_id: fx.owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: fx.owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: "page".to_string(),
                 project_id: None,
                 parent_object_id: parent,
@@ -3384,8 +3376,11 @@ mod database_tests {
             CreateObjectInput {
                 origin: CommandOrigin::first_request_from(EventSurface::Rest),
                 workspace_id: fx.workspace_id,
-                actor_id: fx.owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: fx.owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: object_type.to_string(),
                 project_id: None,
                 parent_object_id: parent,
@@ -4599,8 +4594,11 @@ mod database_tests {
                     crate::flow::event_origin::EventSurface::Rest,
                 ),
                 workspace_id: fx.workspace_id,
-                actor_id: fx.owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: fx.owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: object_type.to_string(),
                 project_id,
                 parent_object_id: parent,
@@ -4987,8 +4985,11 @@ mod database_tests {
             CreateObjectInput {
                 origin: cli_origin(),
                 workspace_id: fx.workspace_id,
-                actor_id: fx.owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: fx.owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: "page".to_string(),
                 project_id: None,
                 parent_object_id: None,
@@ -5324,8 +5325,11 @@ mod idempotency_race_database_tests {
                             crate::flow::event_origin::EventSurface::Rest,
                         ),
                         workspace_id,
-                        actor_id: owner_id,
-                        actor_is_bot: false,
+                        credential: crate::locks::WriteCredential::Session {
+                            user: owner_id,
+                            version: 0,
+                            expires_at: i64::MAX,
+                        },
                         object_type: "page".to_string(),
                         project_id: None,
                         parent_object_id: None,
@@ -5459,8 +5463,11 @@ mod idempotency_race_database_tests {
                     crate::flow::event_origin::EventSurface::Rest,
                 ),
                 workspace_id,
-                actor_id: owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: "page".to_string(),
                 project_id: None,
                 parent_object_id: None,

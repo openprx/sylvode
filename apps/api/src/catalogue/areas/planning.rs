@@ -16,6 +16,11 @@ pub static ENTRIES: &[Entry] = &[
     bot("planning.sprints.read", Get, "/api/v1/sprints/{id}", Project(Find::Table("sprints","id")), Read),
     bot("planning.sprints.read/list", Get, "/api/v1/projects/{project_id}/sprints", Project(Find::Project("project_id")), Read),
     bot("planning.sprints.update", Put, "/api/v1/sprints/{id}", Project(Find::Table("sprints","id")), Write),
+    bot("planning.sprints.update/item_add", Post, "/api/v1/work-items/{id}/sprints", Project(Find::Issue("id")), Write),
+    bot("planning.sprints.update/item_remove", Delete, "/api/v1/work-items/{id}/sprints/{sprint_id}", Project(Find::Issue("id")), Write),
+    bot("planning.sprints.update/items", Post, "/api/v1/sprints/{id}/items", Project(Find::Table("sprints","id")), Write),
+    bot("planning.sprints.read/stats", Get, "/api/v1/sprints/{id}/stats", Project(Find::Table("sprints","id")), Read),
+    bot("planning.sprints.read/retro", Get, "/api/v1/sprints/{id}/retro", Project(Find::Table("sprints","id")), Read),
     bot("planning.workflows.assign", Put, "/api/v1/projects/{project_id}/workflow", Project(Find::Project("project_id")), Admin),
     bot("planning.workflows.create", Post, "/api/v1/workspaces/{workspace_id}/workflows", WorkspaceAdmin, Admin),
     bot("planning.workflows.delete", Delete, "/api/v1/workflows/{workflow_id}", WorkspaceAdmin, Admin),
@@ -40,7 +45,7 @@ mod tests {
     fn the_classes_of_the_area() {
         assert_eq!(
             bot_class_counts(ENTRIES),
-            BTreeMap::from([("admin", 10), ("project-resolved", 6), ("refused", 5)]),
+            BTreeMap::from([("admin", 10), ("project-resolved", 11), ("refused", 5)]),
             "the classes of the planning routes changed"
         );
     }

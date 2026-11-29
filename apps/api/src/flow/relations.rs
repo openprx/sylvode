@@ -915,8 +915,11 @@ mod database_tests {
             state,
             CreateObjectInput {
                 workspace_id,
-                actor_id: owner_id,
-                actor_is_bot: false,
+                credential: crate::locks::WriteCredential::Session {
+                    user: owner_id,
+                    version: 0,
+                    expires_at: i64::MAX,
+                },
                 object_type: "page".to_string(),
                 project_id: None,
                 parent_object_id: None,

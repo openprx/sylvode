@@ -14,6 +14,7 @@ import { type FormRecord, formsApi, type FormView, type UniversalForm } from '#l
 import { projectsApi } from '#lib/api/projects.js';
 import { confirmAction } from '#lib/ui/dialog/confirm.js';
 import { translate } from '#lib/forms/i18n.js';
+import { parseListPageSize } from '#lib/forms/view-arrangement.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 import { sortViewsByDefault } from '#lib/forms/view-config.js';
 
@@ -87,6 +88,7 @@ export class SessionController extends FormsController {
 			focusedRecordIds: this.s.focusedRecordIds,
 			activeMode: this.s.activeMode,
 			recordPage: this.s.recordPage,
+			listPageSize: this.s.listPageSize,
 			recordEditorOpen: this.s.recordEditorOpen,
 			editingRecordId: this.s.editingRecordId,
 			recordDraft: this.s.recordDraft,
@@ -208,6 +210,8 @@ export class SessionController extends FormsController {
 				pinnedTimelineEventIds: this.s.pinnedTimelineEventIds,
 				formsSessionConflict: this.s.formsSessionConflict
 			} = saved);
+			const restoredPageSize = parseListPageSize(saved.listPageSize);
+			if (restoredPageSize) this.s.listPageSize = restoredPageSize;
 			if (this.s.activeMode === 'detail') this.s.activeMode = 'data';
 			this.s.formsSessionFocus = saved.focus ?? null;
 			this.s.formsSessionClean = cached.clean;

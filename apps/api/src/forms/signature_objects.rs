@@ -13,6 +13,7 @@ use super::{
 use crate::{error::ApiError, routes::form::FormResponse, services::object_storage::ObjectStorage};
 
 mod worker;
+pub use crate::locks::guard_writer;
 pub use worker::run_tick;
 
 struct Object {
@@ -278,27 +279,6 @@ pub async fn sync_attachments(
 
 fn denied() -> ApiError {
     ApiError::forbidden("record write permission changed")
-}
-
-/// Acquire the workspace authority guard and the human actor lock before any binding or form lock.
-pub async fn guard_writer(tx: &DatabaseTransaction, workspace: Uuid, human: Option<Uuid>) -> Result<(), ApiError> {
-    tx.query_one(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
-        [workspace.into()],
-    ))
-    .await?
-    .ok_or_else(denied)?;
-    if let Some(id) = human {
-        tx.query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT id FROM users WHERE id=$1 AND is_active FOR SHARE",
-            [id.into()],
-        ))
-        .await?
-        .ok_or_else(denied)?;
-    }
-    Ok(())
 }
 
 pub async fn writer_role(

@@ -6,7 +6,7 @@ import { type FormField, type FormRecord, formsApi } from '#lib/api/forms.js';
 import type { GridBadge } from '#lib/components/forms/RecordGrid.svelte';
 import * as arrangement from '#lib/forms/view-arrangement.js';
 import { toast } from '#lib/stores/toast.js';
-import { recordPageSize } from '#lib/forms/page-constants.js';
+
 import {
 	fieldHasConditionalHidden,
 	fieldHasConditionalReadOnly,
@@ -57,8 +57,18 @@ export class RecordPanelController extends FormsController {
 		await this.openRecordPanel(record, options.syncUrl === false ? 'none' : 'push');
 	};
 
-	goToRecordPage = (page: number) => {
-		this.s.recordPage = Math.min(Math.max(page, 1), this.s.recordPageCount);
+	goToRecordPage = async (pageNumber: number) => {
+		const next = Math.min(Math.max(Math.trunc(pageNumber), 1), this.s.recordPageCount);
+		if (next === this.s.normalizedRecordPage) return;
+		this.s.recordPage = next;
+		await this.fp.loaders.syncListUrl('push');
+		if (this.s.listPagingActive && !this.s.clientSlicesList) await this.fp.loaders.loadRecords();
+		this.announce(
+			translate('forms.recordPanel.pageAnnounce', {
+				values: { page: this.s.normalizedRecordPage, count: this.s.recordPageCount }
+			}),
+			300
+		);
 	};
 
 	loadSelectedRecordLinks = async () => {
@@ -242,7 +252,10 @@ export class RecordPanelController extends FormsController {
 		this.s.panelError = '';
 		this.s.selectedRecord = local;
 		const index = this.s.viewRecords.findIndex((record) => record.id === id);
-		if (index >= 0) this.s.recordPage = Math.floor(index / recordPageSize) + 1;
+		// A server page is already the window. Client slices still move to the row's page.
+		if (index >= 0 && !this.s.listPagingActive) {
+			this.s.recordPage = Math.floor(index / this.s.listPageSize) + 1;
+		}
 		if (history !== 'none') await this.setRecordUrl(id, history);
 		if (local && index >= 0)
 			this.announce(

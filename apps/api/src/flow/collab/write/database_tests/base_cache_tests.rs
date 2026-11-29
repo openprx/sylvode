@@ -1378,6 +1378,31 @@ async fn a_rest_write_waits_for_the_permit_only_to_accept_and_then_lands() {
 // Through the real isolated worker (Linux).
 // ---------------------------------------------------------------------------------------------
 
+/// Replay the same REST command only when the worker explicitly asks the client to resend it.
+async fn rest_patch_with_resend(f: &Fixture, payload: Value, key: &str) -> crate::flow::model::AcceptedChange {
+    use crate::error::{ApiError, ApiErrorKind, ServerDrainingReason};
+
+    let mut resends_left = 3;
+    loop {
+        let input = command_input(f.object_id, f.owner_id, "semantic_patch", payload.clone(), key);
+        match execute_command(&f.state, input).await {
+            Ok(change) => return change,
+            Err(ApiError::Typed {
+                kind: ApiErrorKind::ServerDraining(ServerDrainingReason::ApplyBusy),
+                details: Some(details),
+                ..
+            }) if resends_left > 0 && details["retry_mode"] == "resend" => {
+                let delay = details["retry_after_ms"]
+                    .as_u64()
+                    .expect("resend delay in milliseconds");
+                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                resends_left -= 1;
+            }
+            Err(error) => panic!("REST patch refused: {error:?}"),
+        }
+    }
+}
+
 /// No stand-in: the document is applied by the real isolated worker, whose returned snapshot is
 /// what the cache keeps as the next write's base. After every write the cached engine and the
 /// cached bytes decode to what the database rebuilds, at the database head frontier, and every
@@ -1391,7 +1416,7 @@ async fn real_worker_consecutive_rest_writes_keep_the_cached_bytes_equal_to_the_
     let mut texts = Vec::new();
     for write in 0..writes {
         let text = format!("REALWORKER{write}");
-        let change = rest_patch(
+        let change = rest_patch_with_resend(
             &f,
             json!({"operations": [
                 {"op": "create_node", "id": format!("rw{write}"), "parent": null, "index": 0, "kind": "block"},

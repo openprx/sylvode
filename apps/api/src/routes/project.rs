@@ -170,7 +170,25 @@ pub async fn create_project(
         settings.insert("template_package".to_string(), package.clone());
     }
 
-    let tx = state.db.begin().await?;
+    let locks = crate::locks::begin(
+        &state.db,
+        workspace_id,
+        if chosen.is_some() {
+            crate::locks::WsMode::Fence
+        } else {
+            crate::locks::WsMode::Guard
+        },
+    )
+    .await?;
+    let locks = if chosen.is_some() {
+        locks.manager(user_id, &claims).await?
+    } else {
+        locks
+            .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+            .await?
+            .0
+    };
+    let tx = locks.tx();
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO projects (id, workspace_id, key, name, description, type_key, type_settings, workflow_id, created_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
@@ -190,7 +208,7 @@ pub async fn create_project(
     ))
     .await?;
     insert_business_event(
-        &tx,
+        tx,
         BusinessEventInput {
             workspace_id,
             project_id: Some(project_id),
@@ -224,18 +242,17 @@ pub async fn create_project(
         // anywhere leaves no project behind.
         let locale = preferred_locale(&headers);
         let outcome = async {
-            template::apply_project_block(&tx, prepared, workspace_id, project_id, &req.name, &req.key, &locale)
-                .await?;
-            template::install_prepared_in(&state, &tx, user_id, workspace_id, project_id, prepared).await
+            template::apply_project_block(tx, prepared, workspace_id, project_id, &req.name, &req.key, &locale).await?;
+            template::install_prepared_in(&locks.fence()?, user_id, project_id, prepared).await
         }
         .await;
         if let Err(error) = outcome {
-            drop(tx);
+            drop(locks);
             approve::refresh_rules(&state).await;
             return Err(error);
         }
     }
-    tx.commit().await?;
+    locks.commit().await?;
     if chosen.is_some() {
         approve::refresh_rules(&state).await;
     }
@@ -328,8 +345,15 @@ pub async fn install_project_template(
             }
         })?;
     rate::requests().hit(project.workspace_id, Instant::now())?;
-    let installed =
-        template::install_builtin(&state, admin, project.workspace_id, project_id, req.package_key.trim()).await?;
+    let installed = template::install_builtin(
+        &state,
+        admin,
+        &claims,
+        project.workspace_id,
+        project_id,
+        req.package_key.trim(),
+    )
+    .await?;
     Ok(ApiResponse::success(json!({
         "installation_id": installed.installation_id,
         "package_key": installed.package_key,
@@ -854,12 +878,11 @@ pub async fn update_project(
 }
 
 /// Removes the project's blocking content, then the project itself, inside the caller's transaction.
-async fn delete_project_row(
-    tx: &sea_orm::DatabaseTransaction,
-    project_id: Uuid,
-) -> Result<Option<(Uuid, i64)>, ApiError> {
+async fn delete_project_row(locks: &crate::locks::ProjectTeardown) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let project_id = locks.project();
+    let tx = locks.tx();
     let layout_scopes = crate::services::teardown::project_layout_scopes(tx, project_id).await?;
-    let released = crate::services::teardown::delete_project_content(tx, project_id).await?;
+    let released = crate::services::teardown::delete_project_content(locks).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "DELETE FROM projects WHERE id = $1",
@@ -876,6 +899,7 @@ async fn delete_project_row(
 pub async fn delete_project(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
     Path(project_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
@@ -900,33 +924,18 @@ pub async fn delete_project(
     .await?
     .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
 
-    let role = get_workspace_role(&state, project.workspace_id, user_id).await?;
-    if role != "owner" && role != "admin" {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can delete projects".to_string(),
-        ));
-    }
-
-    let tx = state.db.begin().await?;
-    crate::flow::scope_mounts::fence_destination_delete(&tx, project.workspace_id, Some(project_id)).await?;
-    let current = tx
-        .query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
-            vec![project.workspace_id.into(), user_id.into()],
-        ))
+    let (locks, role) = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::WorkspaceAdminSeat)
         .await?;
-    if !current.is_some_and(|row| {
-        row.try_get::<String>("", "role")
-            .is_ok_and(|role| matches!(role.as_str(), "owner" | "admin"))
-    }) {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can delete projects".to_string(),
-        ));
+    if !matches!(role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden("only owners and admins can delete projects"));
     }
-
+    let locks = locks.project_teardown(project_id).await?;
+    let tx = locks.tx();
+    crate::flow::scope_mounts::fence_destination_delete(&locks.fence()?, Some(project_id)).await?;
     insert_business_event(
-        &tx,
+        tx,
         BusinessEventInput {
             workspace_id: project.workspace_id,
             project_id: None,
@@ -955,10 +964,10 @@ pub async fn delete_project(
         },
     )
     .await?;
-    let released = delete_project_row(&tx, project_id)
+    let released = delete_project_row(&locks)
         .await
         .map_err(|err| crate::services::teardown::refuse_blocked(err, "project"))?;
-    tx.commit().await?;
+    locks.commit().await?;
     // A connected bot's seat left with its last project: drop its cached permissions and sessions.
     if let Some((workspace_id, epoch)) = released {
         crate::services::bot_connections::settle_epoch(&state, workspace_id, Some(epoch)).await;

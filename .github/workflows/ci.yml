@@ -219,12 +219,16 @@ jobs:
       SYLVODE_TEST_DATABASE_URL: postgres://sylvode_ci:sylvode_ci_local_only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Build isolated apply worker
         # apps/api collab tests spawn this binary from target/debug and fail when it is absent.
         run: cargo build -p collab-core --bin collab-isolated-apply-worker
       - name: Run tests
+        env:
+          LOCK_ALLOWLIST_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: cargo test --workspace --all-features --no-fail-fast
 
   frontend:

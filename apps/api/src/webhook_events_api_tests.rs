@@ -101,7 +101,7 @@ async fn sprints_send_created_updated_started_cancelled_completed_and_deleted() 
         updated[0]["data"]["changes"],
         json!({
             "name": { "old": "Alpha", "new": "Beta" },
-            "end_date": { "old": null, "new": "2031-02-01" },
+            "end_date": { "old": "2031-01-14", "new": "2031-02-01" },
         })
     );
     // The same values again change nothing and send nothing.
@@ -124,7 +124,7 @@ async fn sprints_send_created_updated_started_cancelled_completed_and_deleted() 
         .put(
             &uri,
             api.alice,
-            json!({ "status": "cancelled", "rollover_sprint_id": next }),
+            json!({ "status": "cancelled", "unfinished":{"mode":"sprint","target_sprint_id":next} }),
         )
         .await;
     assert_eq!(cancelled.code(), Some(0), "{}", cancelled.body);

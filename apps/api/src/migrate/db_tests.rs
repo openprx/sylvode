@@ -823,7 +823,7 @@ async fn sprint_rules_migration_fixes_data_and_reruns() {
         "ALTER TABLE sprints DROP CONSTRAINT sprints_status_check; \
          ALTER TABLE sprints DROP CONSTRAINT sprints_dates_ordered; \
          DROP INDEX sprints_project_lower_name_key; \
-         DROP INDEX sprints_one_active_per_project; \
+         DROP INDEX IF EXISTS sprints_one_active_per_project; \
          ALTER TABLE sprints ADD CONSTRAINT sprints_project_id_name_key UNIQUE (project_id, name)",
     )
     .await
@@ -1443,4 +1443,88 @@ async fn work_item_hint_trigger_fires_only_for_a_changed_row_and_reruns() {
         );
     }
     scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn cy1_legacy_closed_sprints_never_credit_completion() {
+    use serde_json::{Value, json};
+    tokio::time::timeout(std::time::Duration::from_mins(1), async {
+        let scratch = scratch_or_skip!("cy1_legacy_close");
+        let db = &scratch.db;
+        seed_schema_before(db, Some("0169_sprint_items.sql")).await;
+        db.execute_unprepared(include_str!("db_tests/legacy_sprint_history.sql"))
+            .await
+            .expect("legacy sequence");
+        run_migrations(db).await.expect("upgrade through 0169");
+        let rows = db
+            .query_all(Statement::from_string(
+                DbBackend::Postgres,
+                "SELECT wi.title,si.sprint_id,si.outcome,si.finished_at_close,si.removed_at IS NOT NULL AS closed,
+                    h.sprints->0->'current' AS current,
+                    s.legacy_closed_by='2026-11-23 12:00Z'::timestamptz AS witnessed_monday
+             FROM sprint_items si JOIN work_items wi ON wi.id=si.work_item_id
+             JOIN sprints s ON s.id=si.sprint_id JOIN work_item_sprint_history h ON h.work_item_id=wi.id",
+            ))
+            .await
+            .expect("read history");
+        assert_eq!(rows.len(), 7);
+        for row in rows {
+            let scenario: String = row.try_get("", "title").expect("scenario");
+            let sprint: uuid::Uuid = row.try_get("", "sprint_id").expect("sprint");
+            // Only a sprint still open at migration counts completions; legacy closures never do.
+            let open = scenario == "open";
+            assert_eq!(row.try_get::<bool>("", "closed").expect("interval"), !open);
+            assert_eq!(
+                row.try_get::<Value>("", "current").expect("history membership"),
+                json!(open)
+            );
+            let witnessed = matches!(scenario.as_str(), "observed" | "retained" | "reopened" | "created_late");
+            assert_eq!(
+                row.try_get::<Option<bool>>("", "witnessed_monday")
+                    .expect("close bound"),
+                (!open).then_some(witnessed)
+            );
+            let outcome: Option<String> = row.try_get("", "outcome").expect("outcome");
+            assert_eq!(outcome, None, "{scenario}");
+            assert_eq!(
+                row.try_get::<Option<bool>>("", "finished_at_close").expect("decision"),
+                None,
+                "{scenario}"
+            );
+            for (name, sql) in [
+                ("stats", include_str!("../routes/sprint/stats.sql")),
+                ("retro", include_str!("../routes/sprint/retro.sql")),
+            ] {
+                let result: Value = db
+                    .query_one(Statement::from_sql_and_values(
+                        DbBackend::Postgres,
+                        sql,
+                        [sprint.into(), vec!["done".to_string()].into()],
+                    ))
+                    .await
+                    .expect("query")
+                    .expect("sprint result")
+                    .try_get("", name)
+                    .expect("json");
+                assert_eq!(
+                    result.get("completed"),
+                    Some(&json!(i32::from(open))),
+                    "{scenario} {name}: {result}"
+                );
+                if name == "retro" {
+                    assert_eq!(
+                        result
+                            .get("completed_items")
+                            .and_then(Value::as_array)
+                            .expect("completed list")
+                            .len(),
+                        usize::from(open)
+                    );
+                }
+            }
+        }
+        scratch.drop_self().await;
+    })
+    .await
+    .expect("bounded migration regression");
 }

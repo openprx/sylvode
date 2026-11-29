@@ -12,9 +12,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use platform::timestamp::Timestamp;
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, FromQueryResult, Statement, TransactionTrait,
-};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -364,9 +362,14 @@ pub async fn install(
 ) -> Result<impl IntoResponse, ApiError> {
     let (workspace_id, actor_id) = admin(&state, &claims, project_id).await?;
     let package = validate_install(request).await?;
-    let tx = state.db.begin().await?;
-    lock_admin(&tx, workspace_id, actor_id).await?;
-    lock_project(&tx, project_id).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(actor_id, &claims)
+        .await?
+        .projects(&[project_id], crate::locks::ProjMode::Update)
+        .await?;
+    let tx = locks.tx();
+    check_admin(tx, workspace_id, actor_id).await?;
     let previous = Package::find_by_statement(statement(
         "SELECT p.id,p.manifest,p.package_sha256,p.installed_by,p.installed_at,p.library_source_id
            FROM form_plugin_packages p WHERE p.project_id=$1 AND p.key=$2 AND p.version=$3",
@@ -376,7 +379,7 @@ pub async fn install(
             package.version.clone().into(),
         ],
     ))
-    .one(&tx)
+    .one(tx)
     .await?;
     if let Some(previous) = previous {
         if previous.library_source_id.is_some() || previous.package_sha256 != package.package_sha256 {
@@ -384,8 +387,8 @@ pub async fn install(
                 "a different package already uses this key and version".into(),
             ));
         }
-        let previous = previous.with_layout(&tx, project_id).await?;
-        tx.commit().await?;
+        let previous = previous.with_layout(tx, project_id).await?;
+        locks.commit().await?;
         return Ok(ApiResponse::success(previous));
     }
     let count = tx
@@ -413,11 +416,11 @@ pub async fn install(
             actor_id.into(),
         ],
     ))
-    .one(&tx)
+    .one(tx)
     .await?
     .ok_or(ApiError::Internal)?;
-    let installed = installed.with_layout(&tx, project_id).await?;
-    tx.commit().await?;
+    let installed = installed.with_layout(tx, project_id).await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(installed))
 }
 
@@ -539,20 +542,10 @@ async fn probe_wasm(wasm: &[u8]) -> Result<(), ProbeFailure> {
     Ok(())
 }
 
-async fn lock_project(tx: &DatabaseTransaction, project_id: Uuid) -> Result<(), ApiError> {
-    tx.query_one(statement(
-        "SELECT id FROM projects WHERE id=$1 FOR UPDATE",
-        vec![project_id.into()],
-    ))
-    .await?
-    .ok_or_else(|| ApiError::not_found("project not found"))?;
-    Ok(())
-}
-
-async fn lock_admin(tx: &DatabaseTransaction, workspace_id: Uuid, actor_id: Uuid) -> Result<(), ApiError> {
+async fn check_admin(tx: &DatabaseTransaction, workspace_id: Uuid, actor_id: Uuid) -> Result<(), ApiError> {
     let row = tx
         .query_one(statement(
-            "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
+            "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
             vec![workspace_id.into(), actor_id.into()],
         ))
         .await?;
@@ -580,13 +573,18 @@ pub async fn bind(
     Json(request): Json<BindRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (workspace_id, actor_id) = admin(&state, &claims, project_id).await?;
-    let actor = BindActor { workspace_id, actor_id };
+    let actor = BindActor {
+        claims,
+        workspace_id,
+        actor_id,
+    };
     let response = bind_key(&state.db, actor, project_id, &key, request, extensions_enabled()).await?;
     Ok(ApiResponse::success(response))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct BindActor {
+    claims: platform::auth::JwtClaims,
     workspace_id: Uuid,
     actor_id: Uuid,
 }
@@ -600,7 +598,11 @@ async fn bind_key(
     mut request: BindRequest,
     extensions: bool,
 ) -> Result<Value, ApiError> {
-    let BindActor { workspace_id, actor_id } = actor;
+    let BindActor {
+        workspace_id,
+        actor_id,
+        claims,
+    } = actor;
     validate_key(key)?;
     if request.request_id.is_nil() {
         return Err(bad("invalid binding grants or request ID"));
@@ -642,16 +644,24 @@ async fn bind_key(
             ));
         }
     }
-    let tx = db.begin().await?;
-    lock_admin(&tx, workspace_id, actor_id).await.map_err(|error| {
+    let locks = crate::locks::begin(db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(actor_id, &claims)
+        .await?
+        .projects(&[project_id], crate::locks::ProjMode::Update)
+        .await
+        .map_err(|e| {
+            if e.kind() == ApiErrorKind::NotFound {
+                stale_binding()
+            } else {
+                e
+            }
+        })?
+        .binding(project_id, key)
+        .await?;
+    let tx = locks.tx();
+    check_admin(tx, workspace_id, actor_id).await.map_err(|error| {
         if error.kind() == ApiErrorKind::Forbidden {
-            stale_binding()
-        } else {
-            error
-        }
-    })?;
-    lock_project(&tx, project_id).await.map_err(|error| {
-        if error.kind() == ApiErrorKind::NotFound {
             stale_binding()
         } else {
             error
@@ -682,10 +692,10 @@ async fn bind_key(
         vec![project_id.into(), key.to_owned().into()],
     ))
     .await?;
-    let current = lock_binding(&tx, project_id, key).await?;
+    let current = read_binding(tx, project_id, key).await?;
     let payload = serde_json::to_value(&request).map_err(|_| ApiError::Internal)?;
-    if let Some(response) = binding_receipt(&tx, project_id, key, request.request_id, actor_id, &payload).await? {
-        tx.commit().await?;
+    if let Some(response) = binding_receipt(tx, project_id, key, request.request_id, actor_id, &payload).await? {
+        locks.commit().await?;
         return Ok(response);
     }
     if current.generation != request.expected_generation {
@@ -723,10 +733,10 @@ async fn bind_key(
         ],
     ))
     .await?;
-    let binding = lock_binding(&tx, project_id, key).await?;
+    let binding = read_binding(tx, project_id, key).await?;
     let response = serde_json::to_value(binding).map_err(|_| ApiError::Internal)?;
-    insert_binding_receipt(&tx, project_id, key, request.request_id, actor_id, payload, &response).await?;
-    tx.commit().await?;
+    insert_binding_receipt(tx, project_id, key, request.request_id, actor_id, payload, &response).await?;
+    locks.commit().await?;
     Ok(response)
 }
 
@@ -781,13 +791,13 @@ async fn insert_binding_receipt(
     Ok(())
 }
 
-async fn lock_binding(tx: &DatabaseTransaction, project_id: Uuid, key: &str) -> Result<Binding, ApiError> {
+async fn read_binding(tx: &DatabaseTransaction, project_id: Uuid, key: &str) -> Result<Binding, ApiError> {
     let binding = Binding::find_by_statement(statement(
         &format!(
             "SELECT {BINDING_FIELDS}
            FROM form_plugin_bindings b
            LEFT JOIN form_plugin_packages p ON p.id=b.package_id
-          WHERE b.project_id=$1 AND b.key=$2 FOR UPDATE OF b"
+          WHERE b.project_id=$1 AND b.key=$2"
         ),
         vec![project_id.into(), key.into()],
     ))
@@ -941,6 +951,7 @@ pub async fn list_invocations(
 }
 
 pub(crate) struct Execution {
+    claims: platform::auth::JwtClaims,
     workspace_id: Uuid,
     project_id: Uuid,
     key: String,
@@ -950,7 +961,6 @@ pub(crate) struct Execution {
     role: String,
     form_id: Uuid,
     record_id: Uuid,
-    created_by: Option<Uuid>,
     record_updated_at: Timestamp,
     schema_version: i32,
     capability: String,
@@ -997,14 +1007,25 @@ impl Execution {
         ]
     }
 
-    async fn lock_configuration(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
-        tx.query_one(statement(
-            "SELECT id FROM projects WHERE id=$1 FOR KEY SHARE",
-            vec![self.project_id.into()],
-        ))
-        .await?
-        .ok_or_else(stale_binding)?;
-        let binding = lock_binding(tx, self.project_id, &self.key).await?;
+    async fn transaction(
+        &self,
+        db: &DatabaseConnection,
+        forms: &[Uuid],
+    ) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
+        let (locks, role) = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Guard)
+            .await?
+            .writer(&self.claims, None, crate::locks::WriterScope::Project)
+            .await?;
+        if role != self.role {
+            return Err(ApiError::forbidden("workspace permission changed"));
+        }
+        let locks = locks
+            .projects(&[self.project_id], crate::locks::ProjMode::Key)
+            .await?
+            .binding(self.project_id, &self.key)
+            .await?;
+        let tx = locks.tx();
+        let binding = read_binding(tx, self.project_id, &self.key).await?;
         if binding.package_id != Some(self.package_id) || binding.generation != self.generation {
             return Err(stale_binding());
         }
@@ -1032,31 +1053,34 @@ impl Execution {
         {
             return Err(contribution_unavailable());
         }
-        let member = tx
-            .query_one(statement(
-                "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
-                vec![self.workspace_id.into(), self.actor_id.into()],
-            ))
-            .await?
-            .ok_or_else(|| ApiError::forbidden("workspace permission changed"))?;
-        if member.try_get::<String>("", "role")? != self.role {
-            return Err(ApiError::forbidden("workspace permission changed"));
-        }
-        Ok(())
-    }
-
-    async fn check_binding(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
-        self.lock_configuration(tx).await?;
-        crate::forms::locks::for_forms(tx, &[self.form_id]).await?;
-        self.check_form_policy(tx).await
-    }
-
-    async fn check_form_policy(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+        let locks = locks.relations(self.project_id).await?.forms(forms, true, true).await?;
+        let tx = locks.tx();
         if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));
         }
-        ensure_record_scope_allows_created_by_with_conn(tx, self.form_id, &self.role, self.actor_id, self.created_by)
-            .await?;
+        let record = tx
+            .query_one(statement(
+                "SELECT r.created_by FROM form_records r JOIN project_forms f ON f.id=r.form_id
+             WHERE r.id=$1 AND f.id=$2 AND f.project_id=$3 AND f.workspace_id=$4 AND f.key=$5
+               AND f.archived_at IS NULL AND r.archived_at IS NULL",
+                vec![
+                    self.record_id.into(),
+                    self.form_id.into(),
+                    self.project_id.into(),
+                    self.workspace_id.into(),
+                    self.contribution.form_key.clone().into(),
+                ],
+            ))
+            .await?
+            .ok_or_else(|| ApiError::not_found("active Form record not found"))?;
+        ensure_record_scope_allows_created_by_with_conn(
+            tx,
+            self.form_id,
+            &role,
+            self.actor_id,
+            record.try_get("", "created_by")?,
+        )
+        .await?;
         for field in ["quantity", "unit_price"] {
             ensure_field_read_policy_allows_with_conn(tx, self.form_id, &self.role, field).await?;
         }
@@ -1066,7 +1090,7 @@ impl Execution {
             }
             ensure_field_write_policy_allows_with_conn(tx, self.form_id, &self.role, &output_patch(0)).await?;
         }
-        Ok(())
+        Ok(locks)
     }
 
     async fn replay<C: ConnectionTrait>(&self, db: &C) -> Result<Option<Receipt>, ApiError> {
@@ -1152,14 +1176,18 @@ pub(crate) struct ApplyCommit {
 }
 
 impl ApplyCommit {
-    pub(crate) async fn lock_configuration(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
-        self.execution.lock_configuration(tx).await
+    /// The form mutation inherits these locks through the record and receipt commit.
+    pub(crate) async fn begin(
+        &self,
+        db: &DatabaseConnection,
+        forms: &[Uuid],
+    ) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
+        self.execution.transaction(db, forms).await
     }
 
-    pub(crate) async fn begin(&self, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
-        self.execution.check_form_policy(tx).await?;
-        if let Some(row) = self.execution.replay(tx).await? {
-            receipt_result(&row)?;
+    pub(crate) async fn should_apply(&self, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
+        if let Some(receipt) = self.execution.replay(tx).await? {
+            receipt_result(&receipt)?;
             return Ok(false);
         }
         Ok(true)
@@ -1247,11 +1275,10 @@ async fn execute(
         request_id,
     };
     let _capacity = reserve_execution(&EXECUTIONS)?;
-    let tx = state.db.begin().await?;
-    crate::forms::signature_objects::guard_writer(&tx, execution.workspace_id, Some(execution.actor_id)).await?;
-    execution.check_binding(&tx).await?;
-    let replay = execution.replay(&tx).await?;
-    tx.commit().await?;
+    let locks = execution.transaction(&state.db, &[execution.form_id]).await?;
+    let tx = locks.tx();
+    let replay = execution.replay(tx).await?;
+    locks.commit().await?;
     if let Some(receipt) = replay {
         return Ok(result(receipt_result(&receipt)?));
     }
@@ -1338,19 +1365,20 @@ async fn execute(
             Err(error) => return Err(error),
         }
     } else {
-        let tx = state.db.begin().await?;
-        crate::forms::signature_objects::guard_writer(&tx, execution.workspace_id, Some(execution.actor_id)).await?;
-        execution.check_binding(&tx).await?;
-        if let Some(receipt) = execution.replay(&tx).await? {
+        let locks = execution.transaction(&state.db, &[execution.form_id]).await?;
+        let tx = locks.tx();
+        if let Some(receipt) = execution.replay(tx).await? {
             let amount = receipt_result(&receipt)?;
-            tx.commit().await?;
+            locks.commit().await?;
             return Ok(result(amount));
         }
+        let locks = locks.share_record(record_id).await?;
+        let tx = locks.tx();
         let current = tx
             .query_one(statement(
                 "SELECT r.updated_at,f.schema_version FROM project_forms f
              JOIN form_records r ON r.form_id=f.id WHERE r.id=$1 AND r.archived_at IS NULL
-               AND f.id=$2 AND f.archived_at IS NULL FOR SHARE OF f,r",
+               AND f.id=$2 AND f.archived_at IS NULL",
                 vec![record_id.into(), execution.form_id.into()],
             ))
             .await?
@@ -1361,9 +1389,9 @@ async fn execute(
             return Err(ApiError::VersionConflict("form_plugin_preview_stale"));
         }
         execution
-            .insert_receipt(&tx, "completed", Some(amount_cents), None, duration_ms, fuel_consumed)
+            .insert_receipt(tx, "completed", Some(amount_cents), None, duration_ms, fuel_consumed)
             .await?;
-        tx.commit().await?;
+        locks.commit().await?;
     }
     Ok(result(amount_cents))
 }
@@ -1389,19 +1417,18 @@ async fn failure(
     duration_ms: Option<i64>,
     fuel_consumed: Option<i64>,
 ) -> Result<i64, ApiError> {
-    let tx = state.db.begin().await?;
-    crate::forms::signature_objects::guard_writer(&tx, execution.workspace_id, Some(execution.actor_id)).await?;
-    execution.check_binding(&tx).await?;
-    if let Some(receipt) = execution.replay(&tx).await? {
+    let locks = execution.transaction(&state.db, &[execution.form_id]).await?;
+    let tx = locks.tx();
+    if let Some(receipt) = execution.replay(tx).await? {
         let amount = receipt_result(&receipt)?;
-        tx.commit().await?;
+        locks.commit().await?;
         return Ok(amount);
     }
     let status = if kind == "timeout" { "timeout" } else { "failed" };
     execution
-        .insert_receipt(&tx, status, None, Some(kind), duration_ms, fuel_consumed)
+        .insert_receipt(tx, status, None, Some(kind), duration_ms, fuel_consumed)
         .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     Err(audited_error(kind))
 }
 

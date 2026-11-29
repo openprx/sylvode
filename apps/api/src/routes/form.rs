@@ -54,9 +54,11 @@ use crate::{
         },
         record_export::{
             CreateExportJobRequest, ExportColumnResponse, ExportRecordRowResponse, ExportRecordsPolicyResponse,
-            ExportRecordsQuery, ExportRecordsResponse, build_records_csv, create_export_job_input,
-            export_columns_from_config, export_display_value, export_records_format, export_records_include_archived,
-            export_records_limit, export_records_query_from_job, export_records_scope,
+            ExportRecordsQuery, ExportRecordsResponse, build_records_csv_localized, create_export_job_input,
+            export_columns_for_reader, export_columns_from_config, export_field_text, export_id_sql,
+            export_ids_in_scope, export_locale, export_record_ids, export_records_format,
+            export_records_include_archived, export_records_limit, export_records_query_from_job, export_records_scope,
+            export_rows_for_reader, export_title_header, intersect_export_keys,
         },
         record_import::{
             CreateImportJobRequest, ImportMappingTemplateConfig, ImportRecordInput, ImportRecordPreviewRow,
@@ -65,8 +67,8 @@ use crate::{
             import_rows_from_file_text, json_string_array, normalize_import_mapping_template_request,
         },
         record_query::{
-            RecordQueryConfig, append_record_filter_expression_sql, query_filter_expression,
-            record_filter_expression_from_config, record_sort_sql,
+            RecordQueryConfig, WorkingFilter, append_record_filter_expression_sql, query_filter_expression,
+            record_filter_expression_from_config, record_sort_sql, working_filter,
         },
         relations::{
             ChildRecordRelationQuery, ChildRecordRow, CreateChildRecordRequest, CreateLinkRequest, LinkResponse,
@@ -152,6 +154,12 @@ pub struct ListRecordsQuery {
     pub filter_field: Option<String>,
     pub filter_op: Option<String>,
     pub filter_value: Option<String>,
+    /// Working filter JSON. Absent keeps the saved view's filter. `null` clears it.
+    #[serde(default)]
+    pub filter: Option<String>,
+    /// Comma-separated record ids. Absent means no id filter. Present and empty means zero rows.
+    #[serde(default)]
+    pub record_ids: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -725,7 +733,7 @@ pub async fn duplicate_form(
     let tx = state.db.begin().await?;
 
     crate::forms::signature_objects::guard_writer(&tx, source_form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    crate::forms::locks::LockGuard::projects(&tx, &[source_form.project_id]).await?;
+    crate::locks::lock_relation_project(&tx, source_form.project_id).await?;
     crate::forms::relation_v2::check_reverse_keys(&tx, source_form.project_id, new_form_id, &key, &source_form.schema)
         .await?;
     tx.execute(Statement::from_sql_and_values(
@@ -877,7 +885,7 @@ pub async fn update_form(
     }
     let tx = state.db.begin().await?;
     crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    crate::forms::locks::for_forms(&tx, &[form.id]).await?;
+    crate::locks::lock_relation_forms(&tx, &[form.id]).await?;
     let form = find_form_with_conn(&tx, form_id).await?;
     if new_title.is_some() || new_schema.is_some() {
         ensure_title_template(
@@ -1020,7 +1028,7 @@ pub async fn delete_form(
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.design").await?;
     let tx = state.db.begin().await?;
     crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    crate::forms::locks::for_forms(&tx, &[form.id]).await?;
+    crate::locks::lock_relation_forms(&tx, &[form.id]).await?;
     // LEAD BOT-SCHEMA: a bot does not archive a form a published site serves.
     if crate::extensions::automated(is_bot) && crate::site::form_on_published_site(&tx, form_id).await? {
         return Err(ApiError::conflict_coded(
@@ -1060,7 +1068,7 @@ pub async fn restore_form(
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.design").await?;
     let tx = state.db.begin().await?;
     crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    crate::forms::locks::for_forms(&tx, &[form.id]).await?;
+    crate::locks::lock_relation_forms(&tx, &[form.id]).await?;
     let form = find_form_with_conn(&tx, form_id).await?;
     crate::forms::relation_v2::check_reverse_keys(&tx, form.project_id, form.id, &form.key, &form.schema).await?;
     // LEAD BOT-SCHEMA: restoring puts the form back on its published sites; a person does that.
@@ -1352,7 +1360,9 @@ pub async fn list_form_records(
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query.per_page.unwrap_or(50).clamp(1, 200);
-    let offset = (page - 1) * per_page;
+    let offset = (page - 1)
+        .checked_mul(per_page)
+        .ok_or_else(|| ApiError::BadRequest("page is out of range".to_string()))?;
     let fields = parse_fields(&form.schema).map_err(ApiError::BadRequest)?;
     let mut values: Vec<sea_orm::Value> = vec![form_id.into()];
     let mut joins = Vec::new();
@@ -1374,14 +1384,17 @@ pub async fn list_form_records(
 
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     let read_guard = read_policy.query_guard();
-    let view_query = record_query_config_from_view(&state, form_id, query.view_id, actor_id).await?;
+    let working = match working_filter(query.filter.as_deref())? {
+        WorkingFilter::Saved => query_filter_expression(
+            query.filter_field.as_deref(),
+            query.filter_op.clone(),
+            query.filter_value.clone(),
+        )
+        .map_or(WorkingFilter::Saved, WorkingFilter::Replace),
+        working => working,
+    };
+    let view_query = record_query_config_from_view(&state, form_id, query.view_id, actor_id, working).await?;
     let sort = query.sort.as_deref().or(view_query.sort.as_deref());
-    let query_filter_expression = query_filter_expression(
-        query.filter_field.as_deref(),
-        query.filter_op.clone(),
-        query.filter_value.clone(),
-    )
-    .or(view_query.filter_expression);
     append_record_filter_expression_sql(
         crate::forms::record_query::relation_filter_authorizer(
             &state.db,
@@ -1390,12 +1403,22 @@ pub async fn list_form_records(
         ),
         &fields,
         read_guard,
-        query_filter_expression.as_ref(),
+        view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
     )
     .await?;
+    let requested_ids = export_record_ids(query.record_ids.as_deref())?;
+    if let Some(ids) = requested_ids
+        && let Some(predicate) = export_id_sql(Some(ids.as_slice()), next_idx)
+    {
+        where_parts.push(predicate);
+        if !ids.is_empty() {
+            values.push(ids.into());
+            next_idx += 1;
+        }
+    }
 
     let (sort_join, order_by, sort_value) = record_sort_sql(sort, &fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
@@ -1575,26 +1598,20 @@ pub async fn update_form_permissions(
         ));
     }
 
-    let tx = state.db.begin().await?;
-    // ADR-0019 BR-6: bridge preview/commit and reference creation acquire the same per-form
-    // transaction lock before reading policy. A policy shrink therefore linearizes before their
-    // recheck or waits until their transaction has committed; it cannot slip between check/write.
-    tx.query_one(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE",
-        [form.workspace_id.into()],
-    ))
-    .await?;
-    crate::forms::locks::for_forms(&tx, &[form.id]).await?;
-    // The grant checks run against the schema as it is now: the form row is locked (before the
-    // policy rows, as in a schema save) so a concurrent schema save cannot change it meanwhile.
-    let form = find_form_for_update(&tx, form.id).await?;
+    let locks = crate::locks::begin(&state.db, form.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .relations(form.project_id)
+        .await?
+        .forms(&[form.id], true, true)
+        .await?;
+    let tx = locks.tx();
+    let form = find_form_with_conn(tx, form.id).await?;
     let mut updated_subjects = Vec::new();
     for policy in req.policies {
         let subject_type = normalize_permission_subject_type(&policy.subject_type)?;
         let subject_id = normalize_permission_subject_id(&policy.subject_id)?;
         let policy = validate_permission_policy(policy.policy)?;
-        let previous = crate::forms::permissions::stored_policy(&tx, form.id, &subject_id).await?;
+        let previous = crate::forms::permissions::stored_policy(tx, form.id, &subject_id).await?;
         crate::forms::permissions::ensure_reveal_grants(
             &form.schema,
             &policy,
@@ -1624,7 +1641,7 @@ pub async fn update_form_permissions(
         updated_subjects.push(format!("{subject_type}:{subject_id}"));
     }
     insert_form_event(
-        &tx,
+        tx,
         &form,
         None,
         "form.permissions.updated",
@@ -1633,7 +1650,7 @@ pub async fn update_form_permissions(
         json!({ "form_id": form.id, "updated_subjects": updated_subjects }),
     )
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
 
     let policies = list_form_permission_policies(&state, form.id).await?;
     let mut response = form_permissions_response(form.id, role, is_bot, policies);
@@ -2805,3 +2822,10 @@ mod record_link_database_tests;
 #[allow(clippy::indexing_slicing)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 mod form_view_database_tests;
+
+/// `record_ids` on the shared exporter: one readable row, one out-of-scope row, a missing id and
+/// a denied field. Skipped when `SYLVODE_TEST_DATABASE_URL` is unset.
+#[cfg(test)]
+#[allow(clippy::indexing_slicing)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
+mod record_export_database_tests;

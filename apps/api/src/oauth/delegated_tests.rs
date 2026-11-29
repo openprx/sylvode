@@ -415,7 +415,7 @@ async fn a_delegated_user_is_a_member_of_the_grants_workspace_whatever_their_sto
         email: "u@example.test".to_string(),
         token_type: platform::auth::TokenType::Access,
         iat: 0,
-        exp: 0,
+        exp: 4_102_444_800,
         sv: 0,
     };
 

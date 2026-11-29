@@ -299,7 +299,7 @@ impl ListenRegistry {
             && self.inner.config.enabled
             && let ListenAuth::Token { key, client, server } = &auth
         {
-            match decide::until(
+            let ready = match decide::until(
                 deadline,
                 self.inner
                     .hubs
@@ -308,37 +308,35 @@ impl ListenRegistry {
             .await
             .map_err(|()| OpenError::Unavailable)?
             {
-                Ok(Access::Push(held)) => {
-                    decide::until(deadline, async {
-                        tokio::select! {
-                            biased;
-                            () = self.inner.shutdown.cancelled() => Err(()),
-                            ready = held.wait_ready(deadline) => ready,
-                        }
-                    })
-                    .await
-                    .and_then(|ready| ready)
-                    .map_err(|()| OpenError::Unavailable)?;
-                    honoured.tools_list_changed = request.tools_list_changed;
-                    let subscriptions = self
-                        .decide_subscriptions(&mut guard, server, candidates, deadline)
-                        .await?;
-                    held.configure(request.tools_list_changed, &subscriptions);
-                    honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
-                    // A stream with nothing to deliver holds no place on the hub.
-                    if honoured.tools_list_changed || !honoured.uris.is_empty() {
-                        registration = Some(held);
-                    }
-                }
-                Ok(Access::NoPush) => {}
+                Ok(Access::Push(held)) => tokio::select! {
+                    biased;
+                    () = self.inner.shutdown.cancelled() => return Err(OpenError::Unavailable),
+                    ready = held.wait_ready(deadline) => ready?,
+                },
+                Ok(Access::NoPush) => None,
                 Err(AcquireError::Unauthorized) => return Err(OpenError::Unauthorized),
                 Err(AcquireError::Unavailable) => return Err(OpenError::Unavailable),
                 Err(AcquireError::Busy) => return Err(OpenError::Busy),
                 Err(AcquireError::Throttled) => return Err(OpenError::Throttled),
+            };
+            if let Some(held) = ready {
+                held.begin_decisions();
+                honoured.tools_list_changed = request.tools_list_changed;
+                // The deadline bounds each authorization decision. Once the hub is
+                // authenticated, an undecided URI is omitted from the acknowledgment.
+                let mut subscriptions = self.decide_subscriptions(&guard, server, candidates, deadline).await;
+                held.configure(request.tools_list_changed, &mut subscriptions, |wanted| {
+                    self.reserve_subscriptions(&mut guard, wanted)
+                });
+                honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
+                // A stream with nothing to deliver holds no place on the hub.
+                if honoured.tools_list_changed || !honoured.uris.is_empty() {
+                    registration = Some(held);
+                }
             }
         }
         let ack = acknowledgment(id, &request, &honoured);
-        let handle = ListenHandle {
+        Ok(ListenHandle {
             id: id.clone(),
             pending_ack: Some(ack),
             cancel: CancellationToken::new(),
@@ -346,9 +344,7 @@ impl ListenRegistry {
             finished: false,
             registration,
             _guard: guard,
-        };
-        decide::check_deadline(deadline).map_err(|()| OpenError::Unavailable)?;
-        Ok(handle)
+        })
     }
 
     /// The requested URIs the caller may follow, in request order, each with its key: decided as
@@ -361,15 +357,14 @@ impl ListenRegistry {
     /// same caps.
     async fn decide_subscriptions(
         &self,
-        guard: &mut StreamGuard,
+        guard: &StreamGuard,
         server: &Arc<McpServer>,
         candidates: Vec<(String, Subscribable)>,
         deadline: tokio::time::Instant,
-    ) -> Result<Vec<(Arc<str>, SubKey)>, OpenError> {
+    ) -> Vec<(Arc<str>, SubKey)> {
         let mut waiting = candidates.into_iter();
         let mut granted: Vec<(Arc<str>, SubKey)> = Vec::new();
-        loop {
-            decide::check_deadline(deadline).map_err(|()| OpenError::Unavailable)?;
+        while tokio::time::Instant::now() < deadline {
             let room = self.subscription_room(guard).saturating_sub(granted.len());
             if room == 0 {
                 break;
@@ -383,7 +378,6 @@ impl ListenRegistry {
                 break;
             }
             let verdicts = decide::decide(server, &items, deadline, None).await;
-            decide::check_deadline(deadline).map_err(|()| OpenError::Unavailable)?;
             granted.extend(
                 items
                     .into_iter()
@@ -394,9 +388,7 @@ impl ListenRegistry {
                     }),
             );
         }
-        let allowed = self.reserve_subscriptions(guard, granted.len());
-        granted.truncate(allowed);
-        Ok(granted)
+        granted
     }
 
     /// Ends every stream with its final result.

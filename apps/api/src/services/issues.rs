@@ -176,11 +176,12 @@ pub async fn insert_activity<C: ConnectionTrait>(
 pub async fn write_activity<C: ConnectionTrait>(
     db: &C,
     issue_id: Uuid,
-    actor_id: Uuid,
+    actor_id: impl Into<Option<Uuid>>,
     action: &str,
     detail: &Value,
     at: Timestamp,
 ) -> Result<(), DbErr> {
+    let actor_id = actor_id.into();
     db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"

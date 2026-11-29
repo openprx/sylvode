@@ -18,12 +18,12 @@ use std::sync::Arc;
 
 use platform::config::Secret;
 use platform::timestamp::Timestamp;
-use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
 use super::audit::{AuditEvent, AuditRecord, DetailValue};
 use super::error::OAuthBearerError;
-use super::grants::{Actor, RevokeReason, revoke_grant};
+use super::grants::RevokeReason;
 use super::scopes::{ProjectScope, ScopeSet, TokenResource};
 use super::tokens::{TokenKind, hash_secret, is_well_formed, secrets_equal};
 
@@ -310,12 +310,12 @@ struct TokenRow {
 /// clock of the API process.
 const LOOKUP_SQL: &str = "\
 SELECT t.id AS token_id, t.grant_id, t.client_id, t.resource, t.scopes AS token_scopes, \
-       t.expires_at AS token_expires_at, (t.expires_at > now()) AS token_live, \
+       t.expires_at AS token_expires_at, (t.expires_at > clock_timestamp()) AS token_live, \
        (t.revoked_at IS NOT NULL) AS token_revoked, \
        g.user_id, g.workspace_id, g.project_mode, g.status AS grant_status, \
-       (g.expires_at > now()) AS grant_live, g.user_session_version AS grant_session_version, \
+       (g.expires_at > clock_timestamp()) AS grant_live, g.user_session_version AS grant_session_version, \
        (c.status = 'active') AS client_active, \
-       u.is_active AS user_active, u.session_version AS user_session_version, u.email AS user_email, \
+       (u.is_active AND u.entity_type='human') AS user_active, u.session_version AS user_session_version, u.email AS user_email, \
        (m.user_id IS NOT NULL) AS is_member, \
        COALESCE(s.allow_connected_apps, true) AS allows_apps, \
        CASE WHEN g.project_mode = 'selected' \
@@ -376,12 +376,7 @@ const fn failure_for(row: &TokenRow, reason: RejectReason) -> BearerFailure {
 /// Ends the grant behind a token whose live state failed, on its own short transaction. A failure
 /// here is logged and does not change the answer: the request is refused either way.
 async fn revoke_for_state(db: &DatabaseConnection, row: &TokenRow, reason: RevokeReason) {
-    let result = async {
-        let tx = db.begin().await?;
-        revoke_grant(&tx, row.grant_id, reason, Actor::System).await?;
-        tx.commit().await
-    }
-    .await;
+    let result = super::token::revoke_if_invalid(db, row.workspace_id, row.grant_id).await;
     if let Err(error) = result {
         tracing::warn!(
             grant_id = %row.grant_id,

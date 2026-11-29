@@ -15,7 +15,7 @@ use axum::{
 };
 use platform::app::AppState;
 use platform::config::OAuthConfig;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement};
 use uuid::Uuid;
 
 use super::audit::{self, AuditEvent, AuditRecord, DetailValue};
@@ -54,8 +54,7 @@ async fn revoke_presented(
         _ => return Ok(()),
     };
     let hash = hash_secret(token);
-    let tx = db.begin().await?;
-    let found = TokenRow::find_by_statement(Statement::from_sql_and_values(
+    let lookup = Statement::from_sql_and_values(
         DbBackend::Postgres,
         FIND_TOKEN_SQL,
         vec![
@@ -68,11 +67,21 @@ async fn revoke_presented(
             .into(),
             client_id.into(),
         ],
-    ))
-    .one(&tx)
-    .await?;
+    );
+    let found = TokenRow::find_by_statement(lookup.clone()).one(db).await?;
     let Some(row) = found else {
-        tx.rollback().await?;
+        return Ok(());
+    };
+    let locks = match crate::locks::begin(db, row.workspace_id, crate::locks::WsMode::Fence).await {
+        Ok(locks) => locks,
+        Err(error) if error.kind() == crate::error::ApiErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(DbErr::Custom(error.to_string())),
+    };
+    let tx = locks.into_transaction();
+    if super::token::load_active_client_shared(&tx, client_id).await?.is_none() {
+        return Ok(());
+    }
+    let Some(row) = TokenRow::find_by_statement(lookup).one(&tx).await? else {
         return Ok(());
     };
     let record = base

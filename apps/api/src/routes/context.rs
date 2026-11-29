@@ -404,6 +404,8 @@ fn build_mcp_tool_registry(capabilities: &Value) -> Value {
                 "work_items.update",
                 "work_items.delete",
                 "work_items.search",
+                "work_items.add_sprint",
+                "work_items.remove_sprint",
                 "work_items.add_label",
                 "work_items.add_labels",
                 "work_items.remove_label",
@@ -424,7 +426,13 @@ fn build_mcp_tool_registry(capabilities: &Value) -> Value {
     if capability_set.contains("sprints") || capability_set.contains("milestones") {
         groups.insert(
             "planning",
-            tool_set(&["sprints.list", "sprints.create", "sprints.update", "sprints.delete"]),
+            tool_set(&[
+                "sprints.list",
+                "sprints.create",
+                "sprints.update",
+                "sprints.delete",
+                "sprints.stats",
+            ]),
         );
     }
 
@@ -1244,7 +1252,7 @@ pub mod tenant_fixture {
             email: format!("{user}@tenant.test"),
             token_type: platform::auth::TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         }
     }

@@ -1300,7 +1300,7 @@ pub async fn import(
     scope::fence_many(&tx, &[proof]).await?;
     let form_destination = destination_forms(&tx, &prepared, actor, !graph.forms.is_empty()).await?;
     if let Some((_, project)) = form_destination {
-        crate::forms::locks::LockGuard::projects(&tx, &[project]).await?;
+        crate::locks::lock_relation_project(&tx, project).await?;
     }
     tx.query_one(Statement::from_sql_and_values(
         DbBackend::Postgres,

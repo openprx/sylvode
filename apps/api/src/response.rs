@@ -1,7 +1,12 @@
 // The explicit public type contract remains stable without broadening or replacing its API.
 #![allow(clippy::trait_duplication_in_bounds)]
 
-use axum::Json;
+use std::borrow::Cow;
+
+use axum::{
+    Extension, Json,
+    response::{IntoResponse, Response},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -13,6 +18,37 @@ use serde_json::Value;
 pub struct OperationResponseMeta {
     pub business_code: i32,
     pub error_summary: Option<&'static str>,
+}
+
+/// Wire representation shared by coded API refusals and durable action replies.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct CodedErrorBody {
+    code: i32,
+    message: String,
+    error_code: Cow<'static, str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<Value>,
+}
+
+impl CodedErrorBody {
+    pub(crate) const fn new(code: i32, error_code: &'static str, message: String, details: Option<Value>) -> Self {
+        Self {
+            code,
+            message,
+            error_code: Cow::Borrowed(error_code),
+            details,
+        }
+    }
+}
+
+impl IntoResponse for CodedErrorBody {
+    fn into_response(self) -> Response {
+        let meta = OperationResponseMeta {
+            business_code: self.code,
+            error_summary: Some(if self.code == 409 { "conflict" } else { "bad request" }),
+        };
+        (Extension(meta), Json(self)).into_response()
+    }
 }
 
 #[derive(Serialize)]

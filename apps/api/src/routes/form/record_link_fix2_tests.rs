@@ -213,7 +213,7 @@ async fn fresh_archived_export_keeps_source_title_and_only_projects_active_membe
                 .await
                 .expect("archive target");
         }
-        let query = serde_json::from_value(json!({"format":"csv","include_archived":true,"columns":columns}))
+        let query = serde_json::from_value(json!({"format":"csv","include_archived":true,"columns":columns,"locale":"zh","record_ids":source.to_string()}))
             .expect("export query");
         let response = export_form_records(
             State(state.clone()),
@@ -228,6 +228,7 @@ async fn fresh_archived_export_keeps_source_title_and_only_projects_active_membe
         assert_eq!(result["rows"][0]["title"], "Archived order");
         assert_eq!(result["rows"][0]["values"]["status"], "done");
         let csv = result["csv"].as_str().expect("CSV");
+        assert!(csv.starts_with("\u{feff}标题"));
         assert!(csv.contains("Archived order"));
         if columns.contains("customer") {
             let title = format!("record {member}");
@@ -354,8 +355,7 @@ async fn form_graph_import_and_workspace_reference_take_project_fence_before_pag
         command::CreateObjectInput {
             workspace_id: workspace,
             project_id: Some(project),
-            actor_id: user,
-            actor_is_bot: false,
+            credential: crate::locks::WriteCredential::from_auth(&claims_for(user), None).expect("owner credential"),
             object_type: "page".into(),
             parent_object_id: None,
             title: "Destination".into(),

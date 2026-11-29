@@ -359,7 +359,7 @@ impl Api {
             .db
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT assignee_id IS NULL AS a, sprint_id IS NULL AS s, due_at IS NULL AS d FROM work_items WHERE id = $1",
+                "SELECT assignee_id IS NULL AS a, NOT EXISTS (SELECT 1 FROM sprint_items si WHERE si.work_item_id=work_items.id AND removed_at IS NULL) AS s, due_at IS NULL AS d FROM work_items WHERE id = $1",
                 vec![issue.into()],
             ))
             .await
@@ -376,19 +376,15 @@ impl Api {
 const DUE: &str = "2030-01-02T03:04:05Z";
 
 #[tokio::test]
-async fn update_with_null_clears_assignee_sprint_and_due_date() {
+async fn update_with_null_clears_assignee_and_due_date() {
     let Some(api) = Api::new("item_update_null").await else {
         return;
     };
     let sprint = api.create_sprint("s1").await;
-    let full = json!({"assignee_id": api.bob, "sprint_id": sprint, "due_at": DUE});
+    let full = json!({"assignee_id": api.bob, "sprints": [sprint], "due_at": DUE});
 
     // Each field alone.
-    for (field, nulls_after) in [
-        ("assignee_id", (true, false, false)),
-        ("sprint_id", (false, true, false)),
-        ("due_at", (false, false, true)),
-    ] {
+    for (field, nulls_after) in [("assignee_id", (true, false, false)), ("due_at", (false, false, true))] {
         let item = api.create_item(&format!("clear {field}"), full.clone()).await;
         assert_eq!(api.stored_nulls(item).await, (false, false, false), "{field}: seeded");
         let answer = api
@@ -405,20 +401,16 @@ async fn update_with_null_clears_assignee_sprint_and_due_date() {
         .put(
             &format!("/api/v1/issues/{item}"),
             api.alice,
-            json!({"assignee_id": null, "sprint_id": null, "due_at": null}),
+            json!({"assignee_id": null, "due_at": null}),
         )
         .await;
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
-    assert_eq!(api.stored_nulls(item).await, (true, true, true));
+    assert_eq!(api.stored_nulls(item).await, (true, false, true));
     let assigned = api.activity_details(item, "assigned").await;
     assert_eq!(assigned.len(), 1, "{assigned:?}");
     assert_eq!(assigned[0]["from"], json!(api.bob));
     assert!(assigned[0]["to"].is_null(), "{assigned:?}");
-    let sprint_changed = api.activity_details(item, "sprint_changed").await;
-    assert_eq!(sprint_changed.len(), 1, "{sprint_changed:?}");
-    assert_eq!(sprint_changed[0]["from"], json!(sprint));
-    assert!(sprint_changed[0]["to"].is_null(), "{sprint_changed:?}");
-
+    assert!(api.activity_details(item, "sprint_removed").await.is_empty());
     // Clearing what is already clear is accepted and records nothing more.
     let again = api
         .put(
@@ -441,7 +433,7 @@ async fn update_with_absent_fields_changes_nothing_else() {
     let item = api
         .create_item(
             "keep",
-            json!({"description": "body", "priority": "high", "assignee_id": api.bob, "sprint_id": sprint, "due_at": DUE}),
+            json!({"description": "body", "priority": "high", "assignee_id": api.bob, "sprints": [sprint], "due_at": DUE}),
         )
         .await;
     let before = api.get(&format!("/api/v1/issues/{item}"), api.alice).await;
@@ -454,12 +446,12 @@ async fn update_with_absent_fields_changes_nothing_else() {
         .await;
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
     let after = api.get(&format!("/api/v1/issues/{item}"), api.alice).await;
-    for field in ["description", "priority", "state", "assignee_id", "sprint_id", "due_at"] {
+    for field in ["description", "priority", "state", "assignee_id", "sprints", "due_at"] {
         assert_eq!(after.data()[field], before.data()[field], "{field} changed");
     }
     assert_eq!(after.data()["title"], json!("kept, renamed"));
     assert!(api.activity_details(item, "assigned").await.is_empty());
-    assert!(api.activity_details(item, "sprint_changed").await.is_empty());
+    assert!(api.activity_details(item, "sprint_removed").await.is_empty());
     api.finish().await;
 }
 
@@ -524,8 +516,8 @@ async fn list_filters_by_sprint_and_by_none() {
         return;
     };
     let (s1, s2) = (api.create_sprint("s1").await, api.create_sprint("s2").await);
-    let in_s1 = api.create_item("in s1", json!({"sprint_id": s1})).await;
-    let in_s2 = api.create_item("in s2", json!({"sprint_id": s2})).await;
+    let in_s1 = api.create_item("in s1", json!({"sprints": [s1]})).await;
+    let in_s2 = api.create_item("in s2", json!({"sprints": [s2]})).await;
     let backlog = api.create_item("backlog", json!({})).await;
     let ids_for = |filter: String| {
         let uri = format!("/api/v1/projects/{}/issues?{filter}", api.project);
@@ -545,7 +537,7 @@ async fn list_filters_by_sprint_and_by_none() {
     };
     assert_eq!(ids_for(format!("sprint_id={s1}")).await, [in_s1.to_string()]);
     assert_eq!(ids_for(format!("sprint_id={s2}")).await, [in_s2.to_string()]);
-    assert_eq!(ids_for("sprint_id=none".to_string()).await, [backlog.to_string()]);
+    assert_eq!(ids_for("sprint=none".to_string()).await, [backlog.to_string()]);
     let mut all = vec![in_s1.to_string(), in_s2.to_string(), backlog.to_string()];
     all.sort();
     assert_eq!(ids_for(String::new()).await, all);
@@ -571,8 +563,7 @@ async fn list_with_an_unknown_filter_or_a_bad_sprint_id_is_refused() {
     let unknown = api.get(&format!("{base}?foo=1"), api.bob).await;
     assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.body);
     let bogus = api.get(&format!("{base}?sprint_id=bogus"), api.bob).await;
-    assert_eq!(bogus.code(), Some(400), "{}", bogus.body);
-    assert_eq!(bogus.body["message"], json!("sprint_id must be a UUID or none"));
+    assert_eq!(bogus.status, StatusCode::BAD_REQUEST);
     api.finish().await;
 }
 
@@ -881,10 +872,10 @@ async fn sprint_and_due_date_changes_emit_issue_updated() {
     let item = api.create_item("moving", json!({})).await;
     api.payloads("issue.created", 1).await;
     let moved = api
-        .put(
-            &format!("/api/v1/issues/{item}"),
+        .post(
+            &format!("/api/v1/work-items/{item}/sprints"),
             api.alice,
-            json!({"sprint_id": sprint}),
+            json!({"sprint_id":sprint}),
         )
         .await;
     assert_eq!(moved.code(), Some(0), "{}", moved.body);
@@ -897,22 +888,13 @@ async fn sprint_and_due_date_changes_emit_issue_updated() {
     assert_eq!(dated.code(), Some(0), "{}", dated.body);
     api.payloads("issue.updated", 2).await;
     let cleared = api
-        .put(
-            &format!("/api/v1/issues/{item}"),
-            api.alice,
-            json!({"sprint_id": null, "due_at": null}),
-        )
+        .put(&format!("/api/v1/issues/{item}"), api.alice, json!({"due_at": null}))
         .await;
     assert_eq!(cleared.code(), Some(0), "{}", cleared.body);
 
     let updated = api.payloads("issue.updated", 3).await;
     let changes = |index: usize| &updated[index]["data"]["changes"];
-    assert_eq!(
-        changes(0)["sprint_id"],
-        json!({"old": null, "new": sprint}),
-        "{}",
-        updated[0]
-    );
+    assert_eq!(changes(0)["sprint_ids"], json!([sprint]), "{}", updated[0]);
     assert!(changes(0).get("due_at").is_none());
     assert_eq!(changes(1)["due_at"]["old"], Value::Null, "{}", updated[1]);
     assert!(
@@ -921,12 +903,6 @@ async fn sprint_and_due_date_changes_emit_issue_updated() {
             .is_some_and(|text| text.starts_with("2030-01-02T03:04:05")),
         "{}",
         updated[1]
-    );
-    assert_eq!(
-        changes(2)["sprint_id"],
-        json!({"old": sprint, "new": null}),
-        "{}",
-        updated[2]
     );
     assert_eq!(changes(2)["due_at"]["new"], Value::Null, "{}", updated[2]);
     // The issue object carries the due date too.

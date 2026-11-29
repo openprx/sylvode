@@ -192,7 +192,6 @@ async fn required_relation_uses_final_scalar_in_create_and_preview() {
 #[tokio::test]
 async fn schema_writes_reserve_forward_and_reverse_names_on_the_target() {
     use crate::forms::{
-        locks,
         native_update::{NativeFormSchemaUpdate, update_form_schema_in_transaction},
         secrets::schema::SchemaCaller,
     };
@@ -250,7 +249,9 @@ async fn schema_writes_reserve_forward_and_reverse_names_on_the_target() {
             ));
         }
     }
-    locks::for_forms(&tx, &[target.id]).await.expect("lock target");
+    crate::locks::lock_relation_forms(&tx, &[target.id])
+        .await
+        .expect("lock target");
     let result = update_form_schema_in_transaction(
         &tx,
         NativeFormSchemaUpdate {
@@ -381,9 +382,10 @@ async fn migration_clears_every_value_at_a_canonical_reused_relation_key() {
             "rows":[{"record_id":records[1],"title":"retired customer","values": if columns.as_array().is_some_and(Vec::is_empty) {json!({})} else {json!({"customer":"retired customer"})}}],
             "csv":"retired customer"
         })).expect("stored export");
-        crate::routes::form::job_relations::export(&state, &form, &Reader::System, &mut result, false, true)
+        crate::routes::form::job_relations::export(&state, &form, &Reader::System, &mut result, false, true, "zh")
             .await
             .expect("readback");
+        assert!(result.csv.as_deref().expect("CSV").starts_with("\u{feff}标题"));
         assert!(
             !serde_json::to_string(&result)
                 .expect("wire response")

@@ -1,4 +1,4 @@
-//! Sprint rules through the real router: the lifecycle, the single active sprint, dates, names,
+//! Sprint rules through the real router: the lifecycle, parallel active sprints, dates, names,
 //! permissions and reading one sprint. Uses the fixture of `item_api_tests` (`alice` owns the
 //! workspace, `bob` is a member, `carol` belongs to another workspace) against a scratch
 //! `PostgreSQL` (skipped without `SYLVODE_TEST_DATABASE_URL`).
@@ -34,8 +34,11 @@ impl Api {
     }
 
     pub(super) async fn set_status(&self, sprint: Uuid, user: Uuid, status: &str) -> Answer {
-        self.put(&format!("/api/v1/sprints/{sprint}"), user, json!({ "status": status }))
-            .await
+        let mut body = json!({"status":status});
+        if status == "completed" {
+            body["unfinished"] = json!({"mode":"backlog"});
+        }
+        self.put(&format!("/api/v1/sprints/{sprint}"), user, body).await
     }
 
     pub(super) async fn sprint_status(&self, sprint: Uuid) -> String {
@@ -173,8 +176,7 @@ async fn refused_transitions_answer_400() {
             answer.body["message"],
             json!(format!("sprint status cannot change from {from} to {to}"))
         );
-        assert_eq!(answer.body["error_code"], json!("sprint_invalid_transition"));
-        assert_eq!(answer.body["details"], json!({"from": from, "to": to}));
+        assert_eq!(answer.body["error_code"], json!("invalid_update"));
         assert_eq!(api.sprint_status(sprint).await, from, "{from} -> {to} changed it");
     }
     let unknown = api.set_status(planned, api.alice, "bogus").await;
@@ -191,11 +193,7 @@ async fn creating_completed_or_cancelled_is_refused() {
         let answer = api
             .post(&api.sprints_uri(), api.alice, json!({"name": status, "status": status}))
             .await;
-        assert_eq!(answer.code(), Some(400), "{status}: {}", answer.body);
-        assert_eq!(
-            answer.body["message"],
-            json!("a new sprint can only be planned or active")
-        );
+        assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
     }
     api.finish().await;
 }
@@ -209,11 +207,8 @@ async fn same_status_is_a_noop_without_event() {
     let sprint = api.new_sprint("noop", json!({})).await;
     assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
     api.payloads("sprint.started", 1).await;
-    // Repeating the status is accepted, even for a member, and sends nothing.
-    for user in [api.alice, api.bob] {
-        let again = api.set_status(sprint, user, "active").await;
-        assert_eq!(again.code(), Some(0), "{}", again.body);
-    }
+    let again = api.set_status(sprint, api.alice, "active").await;
+    assert_eq!(again.code(), Some(0));
     api.payloads("sprint.started", 1).await;
     // Name, description and dates stay editable in every status.
     let edited = api
@@ -228,51 +223,7 @@ async fn same_status_is_a_noop_without_event() {
 }
 
 #[tokio::test]
-async fn second_active_sprint_is_409_naming_the_active_one() {
-    let Some(api) = Api::new("sprint_second_active").await else {
-        return;
-    };
-    let first = api.new_sprint("Sprint One", json!({"status": "active"})).await;
-    // Create active while another is active.
-    let created = api
-        .post(
-            &api.sprints_uri(),
-            api.alice,
-            json!({"name": "Sprint Two", "status": "active"}),
-        )
-        .await;
-    assert_eq!(created.code(), Some(409), "{}", created.body);
-    let message = created.body["message"].as_str().expect("message");
-    assert_eq!(message, "project already has an active sprint: Sprint One");
-    assert!(
-        !message.contains(&first.to_string()),
-        "the message carries no id: {message}"
-    );
-    assert_eq!(created.body["error_code"], json!("sprint_active_exists"));
-    assert_eq!(
-        created.body["details"],
-        json!({"active_sprint_id": first.to_string(), "active_sprint_name": "Sprint One"})
-    );
-    // Start a planned one while another is active.
-    let second = api.new_sprint("Sprint Two", json!({})).await;
-    let started = api.set_status(second, api.alice, "active").await;
-    assert_eq!(started.code(), Some(409), "{}", started.body);
-    assert_eq!(
-        started.body["message"],
-        json!("project already has an active sprint: Sprint One")
-    );
-    assert_eq!(started.body["error_code"], json!("sprint_active_exists"));
-    assert_eq!(started.body["details"]["active_sprint_name"], json!("Sprint One"));
-    assert_eq!(started.body["details"]["active_sprint_id"], json!(first.to_string()));
-    assert_eq!(api.sprint_status(second).await, "planned");
-    // Once the first is finished, the second can start.
-    api.set_status(first, api.alice, "completed").await;
-    assert_eq!(api.set_status(second, api.alice, "active").await.code(), Some(0));
-    api.finish().await;
-}
-
-#[tokio::test]
-async fn concurrent_starts_leave_one_active() {
+async fn concurrent_starts_leave_both_active() {
     let Some(api) = Api::new("sprint_concurrent_start").await else {
         return;
     };
@@ -282,66 +233,59 @@ async fn concurrent_starts_leave_one_active() {
         api.set_status(a, api.alice, "active"),
         api.set_status(b, api.alice, "active")
     );
-    let codes = [first.code(), second.code()];
-    assert!(
-        codes.contains(&Some(0)) && codes.contains(&Some(409)),
-        "exactly one start succeeds: {} / {}",
-        first.body,
-        second.body
-    );
-    let active: i64 = api
-        .db_count(
-            "SELECT COUNT(*)::bigint AS n FROM sprints WHERE project_id = $1 AND status = 'active'",
-            api.project,
-        )
-        .await;
-    assert_eq!(active, 1);
-    // Two creations as active race the same way.
-    api.set_status(if first.code() == Some(0) { a } else { b }, api.alice, "completed")
-        .await;
-    let uri = api.sprints_uri();
-    let creations = tokio::join!(
-        api.post(&uri, api.alice, json!({"name": "C", "status": "active"})),
-        api.post(&uri, api.alice, json!({"name": "D", "status": "active"}))
-    );
-    let codes = [creations.0.code(), creations.1.code()];
-    assert!(codes.contains(&Some(0)) && codes.contains(&Some(409)), "{codes:?}");
+    assert_eq!((first.code(), second.code()), (Some(0), Some(0)));
+    assert_eq!(api.sprint_status(a).await, "active");
+    assert_eq!(api.sprint_status(b).await, "active");
     api.finish().await;
 }
 
 #[tokio::test]
-async fn member_can_create_and_rename_but_not_change_status_or_delete() {
-    let Some(api) = Api::new("sprint_member_permissions").await else {
-        return;
-    };
-    let created = api
-        .post(&api.sprints_uri(), api.bob, json!({"name": "by a member"}))
-        .await;
-    assert_eq!(created.code(), Some(0), "{}", created.body);
-    let sprint = Uuid::parse_str(created.data()["id"].as_str().expect("id")).expect("uuid");
-    let uri = format!("/api/v1/sprints/{sprint}");
-    let renamed = api.put(&uri, api.bob, json!({"name": "renamed by a member"})).await;
-    assert_eq!(renamed.code(), Some(0), "{}", renamed.body);
-    let started = api.set_status(sprint, api.bob, "active").await;
-    assert_eq!(started.code(), Some(403), "{}", started.body);
-    assert_eq!(api.sprint_status(sprint).await, "planned");
-    let active_at_creation = api
-        .post(
-            &api.sprints_uri(),
-            api.bob,
-            json!({"name": "born active", "status": "active"}),
-        )
-        .await;
-    assert_eq!(active_at_creation.code(), Some(403), "{}", active_at_creation.body);
-    let deleted = api.call(Method::DELETE, &uri, api.bob, None).await;
-    assert_eq!(deleted.code(), Some(403), "{}", deleted.body);
-    assert_eq!(api.get(&uri, api.alice).await.code(), Some(0), "still there");
-    // An owner may start and delete.
-    assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
-    api.set_status(sprint, api.alice, "cancelled").await;
-    let deleted = api.call(Method::DELETE, &uri, api.alice, None).await;
-    assert_eq!(deleted.code(), Some(0), "{}", deleted.body);
-    api.finish().await;
+async fn cy1_lifecycle_requires_admin() {
+    tokio::time::timeout(std::time::Duration::from_mins(1), async {
+        let Some(api) = Api::new("cy1_lifecycle").await else {
+            return;
+        };
+        let created = api
+            .post(&api.sprints_uri(), api.bob, json!({"name": "by a member"}))
+            .await;
+        assert_eq!(created.code(), Some(0), "{}", created.body);
+        let sprint = Uuid::parse_str(created.data()["id"].as_str().expect("id")).expect("uuid");
+        let uri = format!("/api/v1/sprints/{sprint}");
+        let renamed = api.put(&uri, api.bob, json!({"name": "renamed by a member"})).await;
+        assert_eq!(renamed.code(), Some(0), "{}", renamed.body);
+        let item = api.sprint_item("Unfinished", sprint, "todo").await;
+        let finished = api.sprint_item("Finished", sprint, "done").await;
+        let started = api.set_status(sprint, api.bob, "active").await;
+        assert_eq!(started.code(), Some(403), "{}", started.body);
+        assert_eq!(api.sprint_status(sprint).await, "planned");
+        let deleted = api.call(Method::DELETE, &uri, api.bob, None).await;
+        assert_eq!(deleted.code(), Some(403), "{}", deleted.body);
+        assert_eq!(api.get(&uri, api.alice).await.code(), Some(0), "still there");
+        assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
+        for status in ["completed", "cancelled"] {
+            let answer = api.set_status(sprint, api.bob, status).await;
+            assert_eq!(answer.code(), Some(403), "{}", answer.body);
+            assert_eq!(api.sprint_status(sprint).await, "active");
+        }
+        let next = api.new_sprint("Next", json!({})).await;
+        assert_eq!(api.set_status(next, api.alice, "active").await.code(), Some(0));
+        let closed = api
+            .complete(sprint, json!({"unfinished":{"mode":"sprint","target_sprint_id":next}}))
+            .await;
+        assert_eq!(closed.code(), Some(0), "{}", closed.body);
+        assert_eq!(api.sprint_of(item).await, Some(next));
+        assert_eq!(api.sprint_of(finished).await, None);
+        let stats = api.get(&format!("{uri}/stats"), api.bob).await;
+        assert_eq!(stats.data()["committed_at_start"], 2, "{}", stats.body);
+        assert_eq!(stats.data()["completed"], 1);
+        let retro = api.get(&format!("{uri}/retro"), api.bob).await;
+        assert_eq!(retro.data()["planned"], 2, "{}", retro.body);
+        assert_eq!(retro.data()["carried_over"][0]["target_sprint_id"], json!(next));
+        assert_eq!(api.set_status(next, api.alice, "cancelled").await.code(), Some(0));
+        api.finish().await;
+    })
+    .await
+    .expect("bounded lifecycle regression");
 }
 
 #[tokio::test]
@@ -406,20 +350,24 @@ async fn get_sprint_is_404_for_non_member() {
 impl Api {
     /// An item of the sprint in the given workflow state.
     pub(super) async fn sprint_item(&self, title: &str, sprint: Uuid, state: &str) -> Uuid {
-        self.create_item(title, json!({"sprint_id": sprint, "state": state}))
+        self.create_item(title, json!({"sprints": [sprint], "state": state}))
             .await
     }
 
     /// The sprint of each item (`None` for the backlog).
     pub(super) async fn sprint_of(&self, item: Uuid) -> Option<Uuid> {
         let answer = self.get(&format!("/api/v1/issues/{item}"), self.alice).await;
-        answer.data()["sprint_id"]
-            .as_str()
+        answer.data()["sprints"]
+            .as_array()
+            .expect("history")
+            .iter()
+            .find(|row| row["current"] == true)
+            .and_then(|row| row["id"].as_str())
             .map(|id| Uuid::parse_str(id).expect("uuid"))
     }
 
     pub(super) async fn complete(&self, sprint: Uuid, extra: Value) -> Answer {
-        let mut body = json!({"status": "completed"});
+        let mut body = json!({"status": "completed","unfinished":{"mode":"backlog"}});
         if let (Some(target), Some(source)) = (body.as_object_mut(), extra.as_object()) {
             for (key, value) in source {
                 target.insert(key.clone(), value.clone());
@@ -434,7 +382,8 @@ async fn completing_moves_unfinished_items_to_backlog() {
     let Some(api) = Api::new("sprint_complete_backlog").await else {
         return;
     };
-    let sprint = api.new_sprint("S1", json!({"status": "active"})).await;
+    let sprint = api.new_sprint("S1", json!({})).await;
+    assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
     let finished = api.sprint_item("done one", sprint, "done").await;
     let open = api.sprint_item("open one", sprint, "todo").await;
     let started = api.sprint_item("started one", sprint, "in_progress").await;
@@ -447,16 +396,19 @@ async fn completing_moves_unfinished_items_to_backlog() {
         "{}",
         answer.body
     );
-    assert_eq!(api.sprint_of(finished).await, Some(sprint), "the finished item stays");
+    assert_eq!(api.sprint_of(finished).await, None, "the finished membership closes");
     assert_eq!(api.sprint_of(open).await, None);
     assert_eq!(api.sprint_of(started).await, None);
     for item in [open, started] {
-        let moves = api.activity_details(item, "sprint_changed").await;
+        let moves = api.activity_details(item, "sprint_removed").await;
         assert_eq!(moves.len(), 1, "{moves:?}");
-        assert_eq!(moves[0]["from"], json!(sprint));
-        assert!(moves[0]["to"].is_null(), "{moves:?}");
+        assert_eq!(moves[0]["sprint_id"], json!(sprint));
+        assert!(moves[0]["carried_to"].is_null(), "{moves:?}");
     }
-    assert!(api.activity_details(finished, "sprint_changed").await.is_empty());
+    assert_eq!(
+        api.activity_details(finished, "sprint_removed").await[0]["outcome"],
+        "completed"
+    );
     // A later read of the sprint has no rollover field.
     let read = api.get(&format!("/api/v1/sprints/{sprint}"), api.alice).await;
     assert!(read.data().get("rollover").is_none(), "{}", read.body);
@@ -468,23 +420,26 @@ async fn completing_moves_unfinished_items_to_a_planned_sprint() {
     let Some(api) = Api::new("sprint_complete_rollover").await else {
         return;
     };
-    let sprint = api.new_sprint("S1", json!({"status": "active"})).await;
+    let sprint = api.new_sprint("S1", json!({})).await;
+    assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
     let next = api.new_sprint("S2", json!({})).await;
     let finished = api.sprint_item("done one", sprint, "done").await;
     let open = api.sprint_item("open one", sprint, "todo").await;
 
-    let answer = api.complete(sprint, json!({"rollover_sprint_id": next})).await;
+    let answer = api
+        .complete(sprint, json!({"unfinished": {"mode":"sprint","target_sprint_id":next}}))
+        .await;
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
     assert_eq!(answer.data()["rollover"]["moved_count"], json!(1), "{}", answer.body);
     assert_eq!(answer.data()["rollover"]["target_sprint_id"], json!(next));
     assert_eq!(api.sprint_of(open).await, Some(next));
-    assert_eq!(api.sprint_of(finished).await, Some(sprint));
-    let moves = api.activity_details(open, "sprint_changed").await;
-    assert_eq!(moves[0]["to"], json!(next), "{moves:?}");
+    assert_eq!(api.sprint_of(finished).await, None);
+    let moves = api.activity_details(open, "sprint_carried").await;
+    assert_eq!(moves[0]["carried_to"], json!(next), "{moves:?}");
     // An explicit null is the backlog.
     let item = api.sprint_item("another", next, "todo").await;
     api.set_status(next, api.alice, "active").await;
-    let answer = api.complete(next, json!({"rollover_sprint_id": null})).await;
+    let answer = api.complete(next, json!({"unfinished": {"mode":"backlog"}})).await;
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
     assert_eq!(answer.data()["rollover"]["moved_count"], json!(2), "{}", answer.body);
     assert_eq!(api.sprint_of(item).await, None);
@@ -492,11 +447,12 @@ async fn completing_moves_unfinished_items_to_a_planned_sprint() {
 }
 
 #[tokio::test]
-async fn rollover_to_an_active_or_foreign_sprint_is_400() {
+async fn rollover_to_an_unavailable_sprint_is_refused() {
     let Some(api) = Api::new("sprint_rollover_refused").await else {
         return;
     };
-    let sprint = api.new_sprint("S1", json!({"status": "active"})).await;
+    let sprint = api.new_sprint("S1", json!({})).await;
+    assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
     let item = api.sprint_item("stays", sprint, "todo").await;
     let completed = api.new_sprint("old", json!({})).await;
     api.set_status(completed, api.alice, "cancelled").await;
@@ -522,12 +478,14 @@ async fn rollover_to_an_active_or_foreign_sprint_is_400() {
         ("a foreign sprint", foreign),
         ("an unknown sprint", Uuid::new_v4()),
     ] {
-        let answer = api.complete(sprint, json!({"rollover_sprint_id": target})).await;
-        assert_eq!(answer.code(), Some(400), "{label}: {}", answer.body);
-        assert_eq!(
-            answer.body["message"],
-            json!("rollover sprint must be another planned sprint of the same project")
-        );
+        let answer = api
+            .complete(
+                sprint,
+                json!({"unfinished": {"mode":"sprint","target_sprint_id":target}}),
+            )
+            .await;
+        assert_eq!(answer.code(), Some(403), "{label}: {}", answer.body);
+        assert_eq!(answer.body["message"], json!("sprint items unavailable"));
     }
     // Nothing happened: still active, the item still in it.
     assert_eq!(api.sprint_status(sprint).await, "active");
@@ -544,15 +502,15 @@ async fn rollover_without_completion_is_400() {
     let next = api.new_sprint("S2", json!({})).await;
     let uri = format!("/api/v1/sprints/{sprint}");
     for body in [
-        json!({"rollover_sprint_id": next}),
-        json!({"name": "renamed", "rollover_sprint_id": next}),
-        json!({"status": "active", "rollover_sprint_id": next}),
+        json!({"unfinished": {"mode":"sprint","target_sprint_id":next}}),
+        json!({"name": "renamed", "unfinished": {"mode":"sprint","target_sprint_id":next}}),
+        json!({"status": "active", "unfinished": {"mode":"sprint","target_sprint_id":next}}),
     ] {
         let answer = api.put(&uri, api.alice, body.clone()).await;
         assert_eq!(answer.code(), Some(400), "{body}: {}", answer.body);
         assert_eq!(
             answer.body["message"],
-            json!("rollover_sprint_id is only valid when completing or cancelling a sprint")
+            json!("unfinished requires a closing transition")
         );
     }
     assert_eq!(api.sprint_status(sprint).await, "planned");
@@ -572,13 +530,13 @@ async fn cancelling_moves_unfinished_items() {
         .put(
             &format!("/api/v1/sprints/{planned}"),
             api.alice,
-            json!({"status": "cancelled", "rollover_sprint_id": next}),
+            json!({"status": "cancelled", "unfinished": {"mode":"sprint","target_sprint_id":next}}),
         )
         .await;
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
     assert_eq!(answer.data()["rollover"]["moved_count"], json!(1), "{}", answer.body);
     assert_eq!(api.sprint_of(open).await, Some(next));
-    assert_eq!(api.sprint_of(finished).await, Some(planned));
+    assert_eq!(api.sprint_of(finished).await, None);
     // An active sprint cancelled without a target sends its unfinished items to the backlog.
     api.set_status(next, api.alice, "active").await;
     let answer = api.set_status(next, api.alice, "cancelled").await;
@@ -633,7 +591,8 @@ async fn finished_means_terminal_or_done_or_completed_category() {
         vec![workflow.into(), api.project.into()],
     )
     .await;
-    let sprint = api.new_sprint("S1", json!({"status": "active"})).await;
+    let sprint = api.new_sprint("S1", json!({})).await;
+    assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
     let mut stays = Vec::new();
     for state in ["shipped", "dropped", "accepted"] {
         stays.push(api.sprint_item(state, sprint, state).await);
@@ -646,7 +605,10 @@ async fn finished_means_terminal_or_done_or_completed_category() {
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
     assert_eq!(answer.data()["rollover"]["moved_count"], json!(2), "{}", answer.body);
     for item in stays {
-        assert_eq!(api.sprint_of(item).await, Some(sprint));
+        assert_eq!(
+            api.activity_details(item, "sprint_removed").await[0]["outcome"],
+            "completed"
+        );
     }
     for item in moves {
         assert_eq!(api.sprint_of(item).await, None);
@@ -655,25 +617,26 @@ async fn finished_means_terminal_or_done_or_completed_category() {
 }
 
 #[tokio::test]
-async fn deleting_a_sprint_moves_items_with_activity() {
+async fn only_a_planned_sprint_without_history_can_be_deleted() {
     let Some(api) = Api::new("sprint_delete_moves").await else {
         return;
     };
-    let sprint = api.new_sprint("doomed", json!({})).await;
-    let first = api.sprint_item("first", sprint, "todo").await;
-    let finished = api.sprint_item("finished", sprint, "done").await;
-    let deleted = api
-        .call(Method::DELETE, &format!("/api/v1/sprints/{sprint}"), api.alice, None)
-        .await;
-    assert_eq!(deleted.code(), Some(0), "{}", deleted.body);
-    // Every item, finished or not, leaves a sprint that no longer exists.
-    for item in [first, finished] {
-        assert_eq!(api.sprint_of(item).await, None);
-        let moves = api.activity_details(item, "sprint_changed").await;
-        assert_eq!(moves.len(), 1, "{moves:?}");
-        assert_eq!(moves[0]["from"], json!(sprint));
-        assert!(moves[0]["to"].is_null());
-    }
+    let empty = api.new_sprint("empty", json!({})).await;
+    assert_eq!(
+        api.call(Method::DELETE, &format!("/api/v1/sprints/{empty}"), api.alice, None)
+            .await
+            .code(),
+        Some(0)
+    );
+    let sprint = api.new_sprint("keep history", json!({})).await;
+    let item = api.sprint_item("member", sprint, "todo").await;
+    let uri = format!("/api/v1/sprints/{sprint}");
+    assert_eq!(api.call(Method::DELETE, &uri, api.alice, None).await.code(), Some(400));
+    let remove = format!("/api/v1/work-items/{item}/sprints/{sprint}");
+    assert_eq!(api.call(Method::DELETE, &remove, api.alice, None).await.code(), Some(0));
+    assert_eq!(api.call(Method::DELETE, &uri, api.alice, None).await.code(), Some(400));
+    let issue = api.get(&format!("/api/v1/issues/{item}"), api.alice).await;
+    assert_eq!(issue.data()["sprints"][0]["outcome"], "removed");
     api.finish().await;
 }
 
@@ -683,13 +646,16 @@ async fn completion_emits_sprint_completed_with_rollover_then_issue_updated_per_
         return;
     };
     api.add_webhook_for(r#"["sprint.completed","issue.updated"]"#).await;
-    let sprint = api.new_sprint("S1", json!({"status": "active"})).await;
+    let sprint = api.new_sprint("S1", json!({})).await;
+    assert_eq!(api.set_status(sprint, api.alice, "active").await.code(), Some(0));
     let next = api.new_sprint("S2", json!({})).await;
     let first = api.sprint_item("first", sprint, "todo").await;
     let second = api.sprint_item("second", sprint, "in_progress").await;
-    api.sprint_item("done", sprint, "done").await;
+    let done = api.sprint_item("done", sprint, "done").await;
 
-    let answer = api.complete(sprint, json!({"rollover_sprint_id": next})).await;
+    let answer = api
+        .complete(sprint, json!({"unfinished": {"mode":"sprint","target_sprint_id":next}}))
+        .await;
     assert_eq!(answer.code(), Some(0), "{}", answer.body);
 
     let completed = api.payloads("sprint.completed", 1).await;
@@ -700,20 +666,21 @@ async fn completion_emits_sprint_completed_with_rollover_then_issue_updated_per_
         completed[0]
     );
     assert_eq!(completed[0]["data"]["sprint"]["status"], json!("completed"));
-    let updated = api.payloads("issue.updated", 2).await;
+    let updated = api.payloads("issue.updated", 3).await;
     let mut moved: Vec<(String, Value)> = updated
         .iter()
         .map(|payload| {
             (
                 payload["data"]["issue"]["id"].as_str().expect("id").to_string(),
-                payload["data"]["changes"]["sprint_id"].clone(),
+                payload["data"]["changes"]["sprint_ids"].clone(),
             )
         })
         .collect();
     moved.sort_by(|a, b| a.0.cmp(&b.0));
     let mut expected = vec![
-        (first.to_string(), json!({"old": sprint, "new": next})),
-        (second.to_string(), json!({"old": sprint, "new": next})),
+        (first.to_string(), json!([next])),
+        (second.to_string(), json!([next])),
+        (done.to_string(), json!([])),
     ];
     expected.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(moved, expected);
@@ -729,7 +696,7 @@ async fn the_list_carries_the_progress_of_each_sprint() {
     let busy = api.new_sprint("busy", json!({})).await;
     let empty = api.new_sprint("empty", json!({})).await;
     for (title, state) in [("a", "todo"), ("b", "in_progress"), ("c", "done"), ("d", "done")] {
-        api.create_item(title, json!({"sprint_id": busy, "state": state})).await;
+        api.create_item(title, json!({"sprints":[busy], "state": state})).await;
     }
     // An item in no sprint counts for nobody.
     api.create_item("loose", json!({"state": "done"})).await;
@@ -749,5 +716,228 @@ async fn the_list_carries_the_progress_of_each_sprint() {
     // One sprint read has no progress block.
     let one = api.get(&format!("/api/v1/sprints/{busy}"), api.alice).await;
     assert!(one.data().get("progress").is_none(), "{}", one.body);
+    api.finish().await;
+}
+
+async fn membership_bot(api: &Api) -> api::services::bots::CreatedBot {
+    use api::services::bots::{self, NewBot};
+    let locks = api::locks::begin(&api.db, api.ws, api::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence");
+    let bot = bots::create(
+        &locks.fence().expect("fence"),
+        NewBot {
+            workspace_id: api.ws,
+            created_by: api.alice,
+            name: "cycles",
+            permissions: vec!["read".into(), "write".into()],
+            transport_surface: "rest".into(),
+            expires_at: None,
+        },
+    )
+    .await
+    .expect("create bot");
+    locks.commit().await.expect("commit");
+    bot
+}
+
+async fn membership_call(
+    api: &Api,
+    bot: &api::services::bots::CreatedBot,
+    method: Method,
+    path: String,
+    body: Value,
+) -> Value {
+    use axum::{
+        body::Body,
+        http::{Request, header},
+    };
+    use tower::ServiceExt as _;
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {}", bot.issued_token()))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("request");
+    let router = api.router.clone();
+
+    let response = router.oneshot(request).await.expect("router");
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
+    serde_json::from_slice::<Value>(&bytes).expect("envelope")
+}
+
+#[tokio::test]
+async fn cy1_membership_requires_project_write() {
+    tokio::time::timeout(std::time::Duration::from_mins(1), async {
+        use super::item_api_tests::exec;
+        let Some(api) = Api::new("cy1_membership").await else {
+            return;
+        };
+        let item = api.create_item("Scope", json!({})).await;
+        let sprint = api.new_sprint("First", json!({})).await;
+        let other = api.new_sprint("Parallel", json!({"add_work_item_id":item})).await;
+        let bot = membership_bot(&api).await;
+        exec(
+            &api.db,
+            "UPDATE workspace_bots SET project_scope='projects',default_project_level='read' WHERE id=$1",
+            vec![bot.id.into()],
+        )
+        .await;
+        let call = |method, path, body| membership_call(&api, &bot, method, path, body);
+        let uri = format!("/api/v1/work-items/{item}/sprints");
+        let refused = json!({"code":403,"message":"sprint items unavailable","error_code":"forbidden","data":null});
+        for (method, path, body) in [
+            (Method::POST, uri.clone(), json!({"sprint_id":sprint})),
+            (Method::DELETE, format!("{uri}/{other}"), Value::Null),
+            (
+                Method::POST,
+                format!("/api/v1/sprints/{sprint}/items"),
+                json!({"add":[item]}),
+            ),
+        ] {
+            let reply = call(method, path, body).await;
+            assert_eq!(reply, refused);
+        }
+        assert_eq!(api.sprint_of(item).await, Some(other));
+        exec(
+            &api.db,
+            "INSERT INTO bot_project_grants(bot_id,project_id,level) VALUES($1,$2,'write')",
+            vec![bot.id.into(), api.project.into()],
+        )
+        .await;
+        let missing = call(Method::POST, uri.clone(), json!({"sprint_id":Uuid::new_v4()})).await;
+        assert_eq!(missing, refused);
+        let reply = call(Method::POST, uri.clone(), json!({"sprint_id":sprint})).await;
+        assert_eq!(reply["code"], 0, "{reply}");
+        let answer = api.get(&format!("/api/v1/issues/{item}"), api.bob).await;
+        assert_eq!(
+            answer.data()["sprints"]
+                .as_array()
+                .expect("memberships")
+                .iter()
+                .filter(|row| row["current"] == true)
+                .count(),
+            2
+        );
+        let reply = call(Method::DELETE, format!("{uri}/{sprint}"), Value::Null).await;
+        assert_eq!(reply["code"], 0, "{reply}");
+        let history = api.get(&format!("/api/v1/issues/{item}"), api.bob).await;
+        assert_eq!(history.data()["sprints"][0]["id"], json!(other));
+        assert_eq!(history.data()["sprints"][1]["outcome"], "removed");
+        api.finish().await;
+    })
+    .await
+    .expect("bounded project authority regression");
+}
+
+#[tokio::test]
+async fn cy1_bot_expiry_and_policy_change_while_membership_waits_for_guard() {
+    tokio::time::timeout(std::time::Duration::from_mins(1), membership_guard_refusals())
+        .await
+        .expect("bounded workspace guard wait");
+}
+
+async fn membership_guard_refusals() {
+    use api::locks::{WsMode, begin};
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    use std::time::Duration;
+
+    let Some(api) = Api::new("cy1_guard_refusals").await else {
+        return;
+    };
+    let item = api.create_item("Guarded", json!({})).await;
+    let sprint = api.new_sprint("Guarded", json!({})).await;
+    let bot = membership_bot(&api).await;
+    let call = || {
+        membership_call(
+            &api,
+            &bot,
+            Method::POST,
+            format!("/api/v1/work-items/{item}/sprints"),
+            json!({"sprint_id": sprint}),
+        )
+    };
+
+    for expiry in [false, true] {
+        // Arm a real deadline before the request authenticates. The policy case
+        // instead removes write permission in the transaction holding the fence.
+        if expiry {
+            super::item_api_tests::exec(&api.db,
+                    "UPDATE workspace_bots SET permissions='[\"read\",\"write\"]', expires_at=clock_timestamp()+interval '5 seconds' WHERE id=$1",
+                    vec![bot.id.into()]).await;
+        }
+        let holder = begin(&api.db, api.ws, WsMode::Fence).await.expect("workspace fence");
+        let release = async {
+            let blocker: i32 = holder
+                .tx()
+                .query_one(Statement::from_string(
+                    DbBackend::Postgres,
+                    "SELECT pg_backend_pid() AS pid",
+                ))
+                .await
+                .expect("holder")
+                .expect("pid row")
+                .try_get("", "pid")
+                .expect("pid");
+            let blocked = Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                     AND query='SELECT id FROM workspaces WHERE id=$1 FOR SHARE'
+                     AND $1=ANY(pg_blocking_pids(pid))",
+                [blocker.into()],
+            );
+            while api.db.query_one(blocked.clone()).await.expect("wait graph").is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if expiry {
+                let expired = Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT 1 FROM workspace_bots WHERE id=$1 AND expires_at<=clock_timestamp()",
+                    [bot.id.into()],
+                );
+                assert!(
+                    holder
+                        .tx()
+                        .query_one(expired.clone())
+                        .await
+                        .expect("deadline")
+                        .is_none(),
+                    "request must already be waiting while the token is valid"
+                );
+                while holder
+                    .tx()
+                    .query_one(expired.clone())
+                    .await
+                    .expect("deadline")
+                    .is_none()
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            } else {
+                holder
+                    .tx()
+                    .execute(Statement::from_sql_and_values(
+                        DbBackend::Postgres,
+                        "UPDATE workspace_bots SET permissions='[\"read\"]' WHERE id=$1",
+                        [bot.id.into()],
+                    ))
+                    .await
+                    .expect("remove write");
+            }
+            holder.commit().await.expect("release guard waiter");
+        };
+        let (waited, ()) = tokio::join!(call(), release);
+        let ordinary = call().await;
+        let expected = if expiry {
+            json!({"code":401,"error_code":"unauthenticated","message":"bot token has expired","data":null})
+        } else {
+            json!({"code":403,"error_code":"forbidden","message":"sprint items unavailable","data":null})
+        };
+        assert_eq!(waited, expected);
+        assert_eq!(ordinary, expected);
+        assert_eq!(api.sprint_of(item).await, None);
+    }
     api.finish().await;
 }

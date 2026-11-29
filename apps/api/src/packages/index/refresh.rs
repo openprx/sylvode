@@ -8,7 +8,7 @@
 use std::time::{Duration, Instant};
 
 use platform::{app::AppState, config::IndexSource, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, DbErr, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, DbErr, FromQueryResult, Statement};
 use serde_json::json;
 use sv_index::limits::MAX_INDEX_BYTES;
 use uuid::Uuid;
@@ -203,34 +203,32 @@ async fn save_answer(
     prior_error: Option<&str>,
     answer: Result<Answer, fetch::FetchError>,
 ) -> Result<RefreshOutcome, ApiError> {
-    let tx = state.db.begin().await?;
-    let owned = tx
-        .query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT 1 FROM package_index_refresh_claims WHERE source_id = $1 AND token = $2 FOR UPDATE",
-            [source.id.clone().into(), token.into()],
-        ))
-        .await?;
-    if owned.is_none() {
-        tx.rollback().await?;
+    let publication = crate::locks::IndexPublication::begin(&state.db, &source.id).await?;
+    if !publication.owns_claim(token).await? {
         return Ok(RefreshOutcome::Skipped);
     }
-    let (outcome, disabled) = match answer {
+    let tx = publication.tx();
+    let (outcome, disabled, tx) = match answer {
         Ok(Answer::NotModified) => {
-            store::save_unchanged(&tx, &source.id).await?;
             // The copy is current, but the sync runs again on it: a revocation that raced an approve
             // or enable when the document first arrived is closed here, without waiting for the
             // index to change. The sync is idempotent.
-            let disabled = match cache::load(&tx, source).await? {
-                Some(doc) => apply_sync(&tx, source, &doc).await?,
-                None => 0,
+            let (disabled, tx) = if let Some(doc) = cache::load(tx, source).await? {
+                let fences = index_fences(publication, &doc).await?;
+                store::save_unchanged(fences.tx(), &source.id).await?;
+                let stopped = apply_sync(&fences, source, &doc).await?;
+                (stopped, fences.into_transaction())
+            } else {
+                store::save_unchanged(tx, &source.id).await?;
+                (0, publication.into_transaction())
             };
-            (RefreshOutcome::Unchanged, disabled)
+            (RefreshOutcome::Unchanged, disabled, tx)
         }
         Ok(Answer::Body { bytes, etag }) => match cache::parse_body(bytes.clone()).await {
             Ok(doc) => {
+                let fences = index_fences(publication, &doc).await?;
                 store::save_fetched(
-                    &tx,
+                    fences.tx(),
                     &store::Fetched {
                         source_id: &source.id,
                         url: &source.url,
@@ -243,16 +241,17 @@ async fn save_answer(
                     },
                 )
                 .await?;
-                (RefreshOutcome::Updated, apply_sync(&tx, source, &doc).await?)
+                let stopped = apply_sync(&fences, source, &doc).await?;
+                (RefreshOutcome::Updated, stopped, fences.into_transaction())
             }
             Err(issues) => {
-                record_failure(&tx, source, prior_error, &format!("invalid_document: {issues}")).await?;
-                (RefreshOutcome::Failed, 0)
+                record_failure(tx, source, prior_error, &format!("invalid_document: {issues}")).await?;
+                (RefreshOutcome::Failed, 0, publication.into_transaction())
             }
         },
         Err(error) => {
-            record_failure(&tx, source, prior_error, &error.text()).await?;
-            (RefreshOutcome::Failed, 0)
+            record_failure(tx, source, prior_error, &error.text()).await?;
+            (RefreshOutcome::Failed, 0, publication.into_transaction())
         }
     };
     release_claim(&tx, &source.id, token).await?;
@@ -265,15 +264,36 @@ async fn save_answer(
     Ok(outcome)
 }
 
+async fn index_fences(
+    publication: crate::locks::IndexPublication,
+    doc: &sv_index::IndexDoc,
+) -> Result<crate::locks::WorkspaceFences, ApiError> {
+    let keys = doc
+        .publishers
+        .values()
+        .flat_map(|p| &p.keys)
+        .filter(|k| k.status == sv_index::KeyStatus::Revoked)
+        .map(|k| k.key_id.clone())
+        .collect();
+    let digests = doc
+        .plugins
+        .iter()
+        .flat_map(|p| &p.versions)
+        .filter(|v| v.status == sv_index::VersionStatus::Revoked)
+        .map(|v| v.digest.clone())
+        .collect();
+    publication.workspaces(keys, digests).await
+}
+
 /// Applies what `doc` revokes and records the sync's warnings; returns how many installations it
 /// disabled.
 async fn apply_sync(
-    tx: &impl ConnectionTrait,
+    fences: &crate::locks::WorkspaceFences,
     source: &IndexSource,
     doc: &sv_index::IndexDoc,
 ) -> Result<usize, ApiError> {
-    let report = sync::apply(tx, &source.id, doc).await?;
-    store::save_warnings(tx, &source.id, &report.warnings).await?;
+    let report = sync::apply(fences, &source.id, doc).await?;
+    store::save_warnings(fences.tx(), &source.id, &report.warnings).await?;
     if report.keys_revoked > 0 || report.installations_disabled > 0 {
         tracing::warn!(
             source = %source.id,

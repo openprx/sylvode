@@ -130,7 +130,17 @@ pub async fn set_hidden(
         ));
     }
     let source = configured_source(&source_id)?;
-    store::set_hidden(&state.db, workspace_id, &source.id, body.hidden).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .human(caller.user_id, &claims)
+        .await?;
+    if !super::store::is_owner(locks.tx(), workspace_id, caller.user_id).await? {
+        return Err(ApiError::forbidden(
+            "only the workspace owner can hide a plugin index source",
+        ));
+    }
+    store::set_hidden(locks.tx(), workspace_id, &source.id, body.hidden).await?;
+    locks.commit().await?;
     tracing::info!(%workspace_id, source = %source.id, hidden = body.hidden, "plugin index source visibility changed");
     Ok(ApiResponse::success(
         source_status(&state, workspace_id, &source).await?,

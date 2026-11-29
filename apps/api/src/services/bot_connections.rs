@@ -12,17 +12,11 @@
 //! block, and appear in no event, log line or error. Business events carry ids, names, the runner
 //! address and the token prefix.
 //!
-//! Lock order, everywhere: the project row, then the `bot_runners` row(s) in bot id order, then the
-//! `project_bot_connections` row(s), then the rows that hang off them. Connect takes the project row
-//! `FOR UPDATE`; releasing a connection for a project that is being deleted takes it
-//! `FOR NO KEY UPDATE` (the delete route removes the row itself later in its transaction), so a
-//! connect and a project deletion of the same project queue behind each other instead of crossing
-//! locks. The writes that change an existing connection (update, rotate, enable, remove) start at
-//! the `bot_runners` row and never take the project row themselves. A write that changes shared
-//! state increments the version of every connection of the bot.
+//! Runner management holds the workspace authority fence. Existing runners are locked in bot-id
+//! order before a project or any of its connections.
 
 use platform::{app::AppState, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -651,22 +645,14 @@ struct Locked {
     runner: RunnerRow,
 }
 
-/// Locks the `bot_runners` row and then the connection row of (`project_id`, `bot_id`), in the lock
-/// order of this module. 404 when the project has no connection for the bot.
-async fn lock(tx: &impl ConnectionTrait, project_id: Uuid, bot_id: Uuid) -> Result<Locked, ApiError> {
+/// Reads the connection and runner after the caller has fenced this workspace and locked the runner.
+async fn load_locked(tx: &impl ConnectionTrait, project_id: Uuid, bot_id: Uuid) -> Result<Locked, ApiError> {
     let missing = || ApiError::NotFound(NO_CONNECTION.to_string());
-    let unlocked = load_link(tx, project_id, bot_id).await?.ok_or_else(missing)?;
+    let link = load_link(tx, project_id, bot_id).await?.ok_or_else(missing)?;
     let runner: RunnerRow = one(
         tx,
-        &format!("SELECT {RUNNER_COLUMNS} FROM bot_runners WHERE bot_id = $1 FOR UPDATE"),
-        vec![unlocked.bot_id.into()],
-    )
-    .await?
-    .ok_or_else(missing)?;
-    let link: LinkRow = one::<LinkRow>(
-        tx,
-        &format!("SELECT {LINK_COLUMNS} FROM project_bot_connections WHERE project_id = $1 AND bot_id = $2 FOR UPDATE"),
-        vec![project_id.into(), runner.bot_id.into()],
+        &format!("SELECT {RUNNER_COLUMNS} FROM bot_runners WHERE bot_id = $1"),
+        vec![link.bot_id.into()],
     )
     .await?
     .ok_or_else(missing)?;
@@ -770,9 +756,14 @@ pub async fn settle_epoch(state: &AppState, workspace_id: Uuid, epoch: Option<i6
 }
 
 /// Switches the shared parts of a bot: the token and the managed webhook.
-async fn switch_shared(tx: &impl ConnectionTrait, runner: &RunnerRow, actor: Uuid, on: bool) -> Result<(), ApiError> {
+async fn switch_shared(
+    fence: &crate::locks::AuthorityFence<'_>,
+    runner: &RunnerRow,
+    actor: Uuid,
+    on: bool,
+) -> Result<(), ApiError> {
     webhooks::update(
-        tx,
+        fence.tx(),
         runner.workspace_id,
         runner.webhook_id,
         actor,
@@ -780,7 +771,7 @@ async fn switch_shared(tx: &impl ConnectionTrait, runner: &RunnerRow, actor: Uui
         ManagedPolicy::Allow,
     )
     .await?;
-    bots::set_token_active(tx, runner.bot_id, on).await
+    bots::set_token_active(fence, runner.bot_id, on).await
 }
 
 /// How many connections of the bot other than `project_id` are enabled.
@@ -872,7 +863,7 @@ async fn check_version(
 struct ValidConnect {
     bot: BotChoice,
     runner_url: String,
-    settings: ValidSettings,
+    settings: ExecutionSettingsInput,
     governance: Governance,
 }
 
@@ -881,11 +872,7 @@ enum BotChoice {
     Existing { id: Uuid },
 }
 
-async fn validate_connect(
-    state: &AppState,
-    project: &ProjectRef,
-    req: &ConnectRequest,
-) -> Result<ValidConnect, ApiError> {
+async fn validate_connect(req: &ConnectRequest) -> Result<ValidConnect, ApiError> {
     let bot = match (&req.bot.name, req.bot.id) {
         (Some(name), None) => BotChoice::New {
             name: validate_bot_name(name)?,
@@ -904,12 +891,11 @@ async fn validate_connect(
         on_fail_label_id: req.on_fail_label_id,
         approval_gate: "none".to_string(),
     };
-    let settings = execution_settings::validate(state, project, &input).await?;
     let governance = validate_governance(&Governance::defaults(), &req.governance.clone().unwrap_or_default())?;
     Ok(ValidConnect {
         bot,
         runner_url,
-        settings,
+        settings: input,
         governance,
     })
 }
@@ -923,33 +909,31 @@ pub async fn connect(
     state: &AppState,
     project: &ProjectRef,
     actor: Uuid,
+    claims: &platform::auth::JwtClaims,
     req: ConnectRequest,
     origin: Option<&str>,
 ) -> Result<Connected, ApiError> {
-    let valid = validate_connect(state, project, &req).await?;
-    let tx = state.db.begin().await?;
+    let valid = validate_connect(&req).await?;
+    let runner_ids = match &valid.bot {
+        BotChoice::New { .. } => Vec::new(),
+        BotChoice::Existing { id } => vec![*id],
+    };
+    let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .manager(actor, claims)
+        .await?
+        .runners(&runner_ids)
+        .await?
+        .projects(&[project.id], crate::locks::ProjMode::Update)
+        .await?;
+    let tx = locks.tx();
 
-    // Serialises connects of the same project: the second waits here and then sees the first.
-    one::<ProjectRef>(
-        &tx,
-        "SELECT id, workspace_id, key FROM projects WHERE id = $1 FOR UPDATE",
-        vec![project.id.into()],
-    )
-    .await?
-    .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
-
+    let settings = execution_settings::validate(tx, project, &valid.settings).await?;
     let mut fresh: Option<(sv_credential::BotToken, String, String, Timestamp)> = None;
     let (runner, bot_name, new_bot) = match valid.bot {
         BotChoice::New { name } => {
-            // Two connects with the same name in different projects must not both pass the check.
-            one::<Count>(
-                &tx,
-                "SELECT 1::bigint AS n FROM (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) AS locked",
-                vec![format!("bot-name:{}:{}", project.workspace_id, name.to_lowercase()).into()],
-            )
-            .await?;
             let taken = one::<Count>(
-                &tx,
+                tx,
                 "SELECT COUNT(*)::bigint AS n FROM workspace_bots \
                  WHERE workspace_id = $1 AND is_active AND lower(name) = lower($2)",
                 vec![project.workspace_id.into(), name.clone().into()],
@@ -963,7 +947,7 @@ pub async fn connect(
                 ));
             }
             let created = bots::create(
-                &tx,
+                &locks.fence()?,
                 NewBot {
                     workspace_id: project.workspace_id,
                     created_by: actor,
@@ -975,7 +959,7 @@ pub async fn connect(
             )
             .await?;
             let hook = webhooks::create(
-                &tx,
+                tx,
                 NewWebhook {
                     workspace_id: project.workspace_id,
                     actor_id: actor,
@@ -990,7 +974,7 @@ pub async fn connect(
             )
             .await?;
             let runner: RunnerRow = one(
-                &tx,
+                tx,
                 &format!(
                     "INSERT INTO bot_runners (bot_id, workspace_id, webhook_id, runner_url, created_by) \
                      VALUES ($1, $2, $3, $4, $5) RETURNING {RUNNER_COLUMNS}"
@@ -1015,13 +999,13 @@ pub async fn connect(
         }
         BotChoice::Existing { id } => {
             let runner: RunnerRow = one(
-                &tx,
-                &format!("SELECT {RUNNER_COLUMNS} FROM bot_runners WHERE bot_id = $1 AND workspace_id = $2 FOR UPDATE"),
+                tx,
+                &format!("SELECT {RUNNER_COLUMNS} FROM bot_runners WHERE bot_id = $1 AND workspace_id = $2"),
                 vec![id.into(), project.workspace_id.into()],
             )
             .await?
             .ok_or_else(|| invalid("bot.id", "not a connected bot of this workspace"))?;
-            if load_link(&tx, project.id, id).await?.is_some() {
+            if load_link(tx, project.id, id).await?.is_some() {
                 return Err(ApiError::Conflict(ALREADY_CONNECTED.to_string()));
             }
             if runner.runner_url != valid.runner_url {
@@ -1031,7 +1015,7 @@ pub async fn connect(
                 )));
             }
             let bot: BotRow = one(
-                &tx,
+                tx,
                 "SELECT name, token_prefix, is_active FROM workspace_bots WHERE id = $1",
                 vec![id.into()],
             )
@@ -1043,7 +1027,7 @@ pub async fn connect(
 
     let bot_id = runner.bot_id;
     one::<Count>(
-        &tx,
+        tx,
         "INSERT INTO ai_participants \
          (id, project_id, name, domain_overrides, max_domain_level, can_veto_human_consensus, \
           reason_min_length, is_active, registered_by) \
@@ -1060,7 +1044,6 @@ pub async fn connect(
         ],
     )
     .await?;
-    let settings = &valid.settings;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO project_bot_connections \
@@ -1083,10 +1066,10 @@ pub async fn connect(
     .await?;
 
     // Shared parts follow the per-project state: this connection is enabled, so they are on.
-    let switched = if !new_bot && !shared_is_on(&tx, &runner).await? {
-        switch_shared(&tx, &runner, actor, true).await?;
+    let switched = if !new_bot && !shared_is_on(tx, &runner).await? {
+        switch_shared(&locks.fence()?, &runner, actor, true).await?;
         run(
-            &tx,
+            tx,
             "UPDATE project_bot_connections SET version = version + 1, updated_by = $2, updated_at = now() \
              WHERE bot_id = $1 AND project_id <> $3",
             vec![bot_id.into(), actor.into(), project.id.into()],
@@ -1098,7 +1081,7 @@ pub async fn connect(
     };
 
     emit(
-        &tx,
+        tx,
         project.workspace_id,
         Some(project.id),
         "project.bot_connected",
@@ -1123,10 +1106,10 @@ pub async fn connect(
     )
     .await?;
 
-    let connection = load_view(&tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
+    let connection = load_view(tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
     let config_block = match fresh {
         Some((token, token_prefix, secret, issued_at)) => {
-            let key = project_key(&tx, project.id).await?;
+            let key = project_key(tx, project.id).await?;
             let issuer = crate::config::runtime()
                 .oauth
                 .as_ref()
@@ -1149,7 +1132,7 @@ pub async fn connect(
         }
         None => None,
     };
-    tx.commit().await?;
+    locks.commit().await?;
     if new_bot {
         crate::flow::collab::permission_cache::invalidate_workspace_after_commit(state, project.workspace_id);
     }
@@ -1169,6 +1152,7 @@ pub async fn update(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
+    claims: &platform::auth::JwtClaims,
     req: UpdateRequest,
 ) -> Result<Outcome<ConnectionView>, ApiError> {
     if req.is_empty() {
@@ -1178,16 +1162,22 @@ pub async fn update(
         Some(raw) => Some(validate_runner_url(raw).await?),
         None => None,
     };
-    let tx = state.db.begin().await?;
-    let locked = lock(&tx, project.id, bot_id).await?;
-    if let Some(current) = check_version(&tx, &locked, req.expected_version).await? {
+    let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .manager(actor, claims)
+        .await?
+        .runners(&[bot_id])
+        .await?;
+    let tx = locks.tx();
+    let locked = load_locked(tx, project.id, bot_id).await?;
+    if let Some(current) = check_version(tx, &locked, req.expected_version).await? {
         return Ok(Outcome::Conflict { current });
     }
 
-    let settings = execution_settings::load(&tx, project.id, bot_id)
+    let settings = execution_settings::load(tx, project.id, bot_id)
         .await?
         .ok_or(ApiError::Internal)?;
-    let participant = load_participant(&tx, project.id, locked.runner.bot_id).await?;
+    let participant = load_participant(tx, project.id, locked.runner.bot_id).await?;
     let before = governance_of(&participant);
 
     let mut input = settings_input(&settings);
@@ -1206,7 +1196,7 @@ pub async fn update(
     if let Some(label) = req.on_fail_label_id {
         input.on_fail_label_id = label;
     }
-    let valid = execution_settings::validate(state, project, &input).await?;
+    let valid = execution_settings::validate(tx, project, &input).await?;
     let governance = match &req.governance {
         Some(change) => validate_governance(&before, change)?,
         None => before.clone(),
@@ -1224,13 +1214,13 @@ pub async fn update(
     let shared = if let Some(url) = runner_url.as_ref().filter(|url| **url != locked.runner.runner_url) {
         track("runner_url", json!(locked.runner.runner_url), json!(url));
         run(
-            &tx,
+            tx,
             "UPDATE bot_runners SET runner_url = $2, updated_at = now() WHERE bot_id = $1",
             vec![locked.runner.bot_id.into(), url.clone().into()],
         )
         .await?;
         webhooks::update(
-            &tx,
+            tx,
             locked.runner.workspace_id,
             locked.runner.webhook_id,
             actor,
@@ -1260,10 +1250,10 @@ pub async fn update(
         json!(valid.on_fail_label_id),
     );
     track("governance", json!(before), json!(governance));
-    store_settings(&tx, project.id, bot_id, &valid).await?;
+    store_settings(tx, project.id, bot_id, &valid).await?;
     if governance != before {
         run(
-            &tx,
+            tx,
             "UPDATE ai_participants SET max_domain_level = $3, can_veto_human_consensus = $4, \
              reason_min_length = $5, domain_overrides = $6 WHERE project_id = $1 AND id = $2",
             vec![
@@ -1277,9 +1267,9 @@ pub async fn update(
         )
         .await?;
     }
-    bump(&tx, &locked, actor, shared).await?;
+    bump(tx, &locked, actor, shared).await?;
     emit(
-        &tx,
+        tx,
         project.workspace_id,
         Some(project.id),
         "project.bot_connection_updated",
@@ -1293,8 +1283,8 @@ pub async fn update(
         }),
     )
     .await?;
-    let view = load_view(&tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
-    tx.commit().await?;
+    let view = load_view(tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
+    locks.commit().await?;
     Ok(Outcome::Done(view))
 }
 
@@ -1308,19 +1298,26 @@ pub async fn set_enabled(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
+    claims: &platform::auth::JwtClaims,
     expected_version: i32,
     enabled: bool,
 ) -> Result<Outcome<ConnectionView>, ApiError> {
-    let tx = state.db.begin().await?;
-    let locked = lock(&tx, project.id, bot_id).await?;
-    if let Some(current) = check_version(&tx, &locked, expected_version).await? {
+    let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .manager(actor, claims)
+        .await?
+        .runners(&[bot_id])
+        .await?;
+    let tx = locks.tx();
+    let locked = load_locked(tx, project.id, bot_id).await?;
+    if let Some(current) = check_version(tx, &locked, expected_version).await? {
         return Ok(Outcome::Conflict { current });
     }
-    let settings = execution_settings::load(&tx, project.id, bot_id)
+    let settings = execution_settings::load(tx, project.id, bot_id)
         .await?
         .ok_or(ApiError::Internal)?;
     if settings.enabled == enabled {
-        let view = load_view(&tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
+        let view = load_view(tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
         return Ok(Outcome::Done(view));
     }
 
@@ -1333,9 +1330,9 @@ pub async fn set_enabled(
         on_fail_label_id: settings.on_fail_label_id,
         approval_gate: settings.approval_gate.clone(),
     };
-    store_settings(&tx, project.id, bot_id, &valid).await?;
+    store_settings(tx, project.id, bot_id, &valid).await?;
     run(
-        &tx,
+        tx,
         "UPDATE ai_participants SET is_active = $3 WHERE project_id = $1 AND id = $2",
         vec![
             project.id.into(),
@@ -1345,20 +1342,20 @@ pub async fn set_enabled(
     )
     .await?;
 
-    let others = other_enabled(&tx, locked.runner.bot_id, project.id).await?;
-    let shared_on = shared_is_on(&tx, &locked.runner).await?;
+    let others = other_enabled(tx, locked.runner.bot_id, project.id).await?;
+    let shared_on = shared_is_on(tx, &locked.runner).await?;
     let switch = if enabled { !shared_on } else { others == 0 && shared_on };
     let mut epoch = None;
     if switch {
-        switch_shared(&tx, &locked.runner, actor, enabled).await?;
+        switch_shared(&locks.fence()?, &locked.runner, actor, enabled).await?;
         if !enabled {
             // The token stops working: cached permissions and open sessions of the bot go too.
-            epoch = crate::flow::collab::authz::advance_epoch_if_present(&tx, locked.runner.workspace_id).await?;
+            epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
         }
     }
-    bump(&tx, &locked, actor, switch).await?;
+    bump(tx, &locked, actor, switch).await?;
     emit(
-        &tx,
+        tx,
         project.workspace_id,
         Some(project.id),
         if enabled {
@@ -1372,8 +1369,8 @@ pub async fn set_enabled(
         json!({ "bot_id": locked.runner.bot_id, "shared_parts_switched": switch }),
     )
     .await?;
-    let view = load_view(&tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
-    tx.commit().await?;
+    let view = load_view(tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
+    locks.commit().await?;
     settle_epoch(state, locked.runner.workspace_id, epoch).await;
     Ok(Outcome::Done(view))
 }
@@ -1389,26 +1386,33 @@ pub async fn rotate(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
+    claims: &platform::auth::JwtClaims,
     expected_version: i32,
     origin: Option<&str>,
 ) -> Result<Outcome<Rotated>, ApiError> {
-    let tx = state.db.begin().await?;
-    let locked = lock(&tx, project.id, bot_id).await?;
-    if let Some(current) = check_version(&tx, &locked, expected_version).await? {
+    let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .manager(actor, claims)
+        .await?
+        .runners(&[bot_id])
+        .await?;
+    let tx = locks.tx();
+    let locked = load_locked(tx, project.id, bot_id).await?;
+    if let Some(current) = check_version(tx, &locked, expected_version).await? {
         return Ok(Outcome::Conflict { current });
     }
     let bot = one::<BotRow>(
-        &tx,
+        tx,
         "SELECT name, token_prefix, is_active FROM workspace_bots WHERE id = $1",
         vec![locked.runner.bot_id.into()],
     )
     .await?
     .ok_or(ApiError::Internal)?;
-    let projects = connected_projects(&tx, locked.runner.bot_id).await?;
+    let projects = connected_projects(tx, locked.runner.bot_id).await?;
 
-    let token = bots::rotate_token(&tx, locked.runner.bot_id).await?;
+    let token = bots::rotate_token(&locks.fence()?, locked.runner.bot_id).await?;
     let hook = webhooks::rotate_secret(
-        &tx,
+        tx,
         locked.runner.workspace_id,
         locked.runner.webhook_id,
         actor,
@@ -1416,7 +1420,7 @@ pub async fn rotate(
     )
     .await?;
     let issued_at = one::<RunnerRow>(
-        &tx,
+        tx,
         &format!(
             "UPDATE bot_runners SET credentials_issued_at = now(), updated_at = now() \
              WHERE bot_id = $1 RETURNING {RUNNER_COLUMNS}"
@@ -1426,9 +1430,9 @@ pub async fn rotate(
     .await?
     .ok_or(ApiError::Internal)?
     .credentials_issued_at;
-    bump(&tx, &locked, actor, true).await?;
+    bump(tx, &locked, actor, true).await?;
     emit(
-        &tx,
+        tx,
         project.workspace_id,
         None,
         "bot.credentials_rotated",
@@ -1444,10 +1448,10 @@ pub async fn rotate(
     )
     .await?;
 
-    let settings = execution_settings::load(&tx, project.id, bot_id)
+    let settings = execution_settings::load(tx, project.id, bot_id)
         .await?
         .ok_or(ApiError::Internal)?;
-    let key = project_key(&tx, project.id).await?;
+    let key = project_key(tx, project.id).await?;
     let issuer = crate::config::runtime()
         .oauth
         .as_ref()
@@ -1467,10 +1471,10 @@ pub async fn rotate(
         issuer: issuer.as_deref(),
         origin,
     });
-    let connection = load_view(&tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
+    let connection = load_view(tx, project.id, bot_id).await?.ok_or(ApiError::Internal)?;
     // The old token stops working with this commit: its cached permissions and sessions go too.
-    let epoch = crate::flow::collab::authz::advance_epoch_if_present(&tx, locked.runner.workspace_id).await?;
-    tx.commit().await?;
+    let epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
+    locks.commit().await?;
     settle_epoch(state, locked.runner.workspace_id, epoch).await;
     Ok(Outcome::Done(Rotated {
         connection,
@@ -1498,13 +1502,14 @@ pub struct Removal {
 /// Always: the connection row (settings included) and the participant registration. When it was the bot's
 /// last connection: also the shared parts (the `bot_runners` row, the webhook, the token, the
 /// workspace seat). The bot's user row stays: its task history, comments and votes name it. The
-/// caller holds the locks of [`lock`].
+/// caller holds the locks of [`load_locked`].
 async fn remove_locked(
-    tx: &impl ConnectionTrait,
+    fence: &crate::locks::AuthorityFence<'_>,
     project_id: Uuid,
     locked: &Locked,
     actor: Option<Uuid>,
 ) -> Result<Removal, ApiError> {
+    let tx = fence.tx();
     let runner = &locked.runner;
     run(
         tx,
@@ -1533,8 +1538,8 @@ async fn remove_locked(
         } else {
             run(tx, "DELETE FROM webhooks WHERE id = $1", vec![runner.webhook_id.into()]).await?;
         }
-        bots::set_token_active(tx, runner.bot_id, false).await?;
-        epoch = crate::flow::collab::authz::advance_epoch_if_present(tx, runner.workspace_id).await?;
+        bots::set_token_active(fence, runner.bot_id, false).await?;
+        epoch = crate::locks::advance_epoch(fence).await?;
         run(
             tx,
             "DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
@@ -1574,15 +1579,22 @@ pub async fn remove(
     project: &ProjectRef,
     bot_id: Uuid,
     actor: Uuid,
+    claims: &platform::auth::JwtClaims,
     expected_version: i32,
 ) -> Result<Outcome<Removed>, ApiError> {
-    let tx = state.db.begin().await?;
-    let locked = lock(&tx, project.id, bot_id).await?;
-    if let Some(current) = check_version(&tx, &locked, expected_version).await? {
+    let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .manager(actor, claims)
+        .await?
+        .runners(&[bot_id])
+        .await?;
+    let tx = locks.tx();
+    let locked = load_locked(tx, project.id, bot_id).await?;
+    if let Some(current) = check_version(tx, &locked, expected_version).await? {
         return Ok(Outcome::Conflict { current });
     }
-    let removal = remove_locked(&tx, project.id, &locked, Some(actor)).await?;
-    tx.commit().await?;
+    let removal = remove_locked(&locks.fence()?, project.id, &locked, Some(actor)).await?;
+    locks.commit().await?;
     settle_epoch(state, removal.workspace_id, removal.epoch).await;
     Ok(Outcome::Done(Removed {
         removed: true,
@@ -1595,22 +1607,10 @@ struct BotId {
     bot_id: Uuid,
 }
 
-/// Releases every connection of a project that is about to be deleted.
-///
-/// A deleted project never leaves an orphaned managed webhook or a live token. A project without
-/// connections is left alone. The caller owns the transaction. The connections go one bot at a
-/// time in bot id order, each under the locks of [`lock`].
-///
-/// Returns the workspace and the latest authorization epoch when a bot's seat left (its last
-/// project), for the caller to pass to [`settle_epoch`] after its commit.
-pub async fn release_for_project(tx: &impl ConnectionTrait, project_id: Uuid) -> Result<Option<(Uuid, i64)>, ApiError> {
-    // The project row first, as connect does (see the lock order in the module header).
-    run(
-        tx,
-        "SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE",
-        vec![project_id.into()],
-    )
-    .await?;
+/// Release connected bots, returning the last advanced epoch for post-commit settlement.
+pub async fn release_for_project(locks: &crate::locks::ProjectTeardown) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let project_id = locks.project();
+    let tx = locks.tx();
     let bots = BotId::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT bot_id FROM project_bot_connections WHERE project_id = $1 ORDER BY bot_id",
@@ -1620,8 +1620,8 @@ pub async fn release_for_project(tx: &impl ConnectionTrait, project_id: Uuid) ->
     .await?;
     let mut settled = None;
     for BotId { bot_id } in bots {
-        let locked = lock(tx, project_id, bot_id).await?;
-        let removal = remove_locked(tx, project_id, &locked, None).await?;
+        let locked = load_locked(tx, project_id, bot_id).await?;
+        let removal = remove_locked(&locks.fence()?, project_id, &locked, None).await?;
         if let Some(epoch) = removal.epoch {
             settled = Some((removal.workspace_id, epoch));
         }

@@ -234,7 +234,7 @@ async fn write_conversion(
     let origin = &run.origin;
     let started_event = run.started_event;
     let (schema, permission) = if let Some(form_id) = preview.target_form_id {
-        crate::forms::locks::for_forms(tx, &[form_id]).await?;
+        crate::locks::lock_relation_forms(tx, &[form_id]).await?;
         let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?
             .ok_or_else(|| ApiError::policy_rejected("target form changed before commit"))?;
@@ -310,7 +310,7 @@ async fn write_conversion(
             &actor.role,
             actor.is_bot,
             crate::forms::native_create::NativeRecordCreateRequest {
-                staged: staged.ok_or(ApiError::Internal)?,
+                staged: staged.ok_or_else(ApiError::internal)?,
                 values,
                 title,
                 source: json!({

@@ -733,13 +733,13 @@ pub async fn update_record_for_plugin(
 ) -> Result<RecordResponse, ApiError> {
     // `req.source` here is built by the server (`plugin_package` apply), never by a client, so the
     // reserved-source check of the client entry points does not apply.
-    // Prepare package rules before opening the binding and record transaction.
+    let slots = crate::plugins::hooks::HookSlots::reserve(state, form.workspace_id, form.project_id).await?;
     Box::pin(crate::extensions::rules::PreparedRules::around(
         state,
         form.workspace_id,
         form.project_id,
         &form.schema,
-        update_record_for_form_internal(
+        slots.scope(update_record_for_form_internal(
             state,
             form,
             record,
@@ -748,7 +748,7 @@ pub async fn update_record_for_plugin(
             false,
             req,
             UpdateBinding::Plugin(plugin),
-        ),
+        )),
     ))
     .await?
     .map(|(record, _)| record)
@@ -873,9 +873,23 @@ async fn update_record_for_form_internal(
         binding,
         parents,
     };
-    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let transaction = if let UpdateBinding::Plugin(plugin) = binding {
+        let forms = std::iter::once(form.id)
+            .chain(input.parents.iter().map(|p| p.form.id))
+            .collect::<Vec<_>>();
+        let locks = plugin.begin(&state.db, &forms).await?;
+        crate::extensions::rules::PreparedRules::revalidate(locks.tx()).await?;
+        let records = std::iter::once(record_id)
+            .chain(input.parents.iter().map(|p| p.staged.record_id))
+            .collect::<Vec<_>>();
+        locks.records(&records).await?.into_transaction()
+    } else {
+        let tx = state.db.begin().await?;
+        signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+        tx
+    };
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, transaction);
     let tx = owner.connection()?;
-    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
     let locked_operator = match binding {
         UpdateBinding::Site(site) => site.lock(tx).await?,
         _ => None,
@@ -958,15 +972,14 @@ async fn write_record_update(
     };
     let record_id = staged.record_id;
     let updated_by = (!is_bot).then_some(actor_id);
-    if let Some(plugin) = plugin {
-        plugin.lock_configuration(tx).await?;
-    }
-    lock_family(tx, form, record_id, &input.parents).await?;
     let apply = if let Some(plugin) = plugin {
-        plugin.begin(tx).await?
+        plugin.should_apply(tx).await?
     } else {
         true
     };
+    if plugin.is_none() {
+        lock_family(tx, form, record_id, &input.parents).await?;
+    }
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
     let visible = match input.binding {
         UpdateBinding::Site(site) => Some(
@@ -2309,8 +2322,9 @@ pub(super) async fn lock_family(
         .collect::<Vec<_>>();
     let records = std::iter::once(child)
         .chain(parents.iter().map(|p| p.staged.record_id))
-        .collect();
-    crate::forms::locks::for_forms(tx, &forms).await?.records(records).await
+        .collect::<Vec<_>>();
+    crate::locks::lock_relation_forms(tx, &forms).await?;
+    crate::locks::lock_record_rows(tx, &records).await
 }
 
 async fn recalculate_parents(

@@ -193,8 +193,11 @@ mod tests {
         };
         let create = |object_type: &str, title: &str| CreateObjectInput {
             workspace_id: workspace,
-            actor_id: owner,
-            actor_is_bot: false,
+            credential: api::locks::WriteCredential::Session {
+                user: owner,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: object_type.to_string(),
             project_id: None,
             parent_object_id: Some(navigator),

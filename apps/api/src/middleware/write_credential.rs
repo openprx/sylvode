@@ -84,6 +84,7 @@ impl WriteCredential {
             installation,
             generation,
             cover,
+            approver,
             ..
         } = &self
         {
@@ -92,6 +93,7 @@ impl WriteCredential {
                 generation: *generation,
                 actor_kind: "user",
                 actor_id: *actor,
+                approver: approver.then_some(*actor),
             };
             return crate::extensions::scope_plugin_write(cover.clone(), marker, PRESENTED.scope(self, future)).await;
         }

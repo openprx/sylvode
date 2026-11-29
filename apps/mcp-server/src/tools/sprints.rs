@@ -32,11 +32,7 @@ pub fn create_sprint_tool() -> ToolDefinition {
                     "type": "string",
                     "description": "Sprint description (optional)"
                 },
-                "status": {
-                    "type": "string",
-                    "enum": ["planned", "active"],
-                    "description": "Initial sprint status (optional, defaults to planned). A new sprint cannot start as completed or cancelled; creating an active sprint needs an owner or admin and is refused with 409 while the project already has an active sprint"
-                }
+                "add_work_item_id":{"type":"string","format":"uuid","description":"Work item to add to the new planned sprint"}
             },
             "required": ["project_id", "name"]
         }),
@@ -50,7 +46,7 @@ struct CreateSprintInput {
     start_date: Option<String>,
     end_date: Option<String>,
     description: Option<String>,
-    status: Option<String>,
+    add_work_item_id: Option<String>,
 }
 
 pub async fn create_sprint(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
@@ -64,7 +60,7 @@ pub async fn create_sprint(client: &SylvodeClient, args: serde_json::Value) -> C
         "start_date": input.start_date,
         "end_date": input.end_date,
         "description": input.description,
-        "status": input.status
+        "add_work_item_id": input.add_work_item_id
     });
 
     match client.create_sprint(&input.project_id, body).await {
@@ -119,7 +115,7 @@ pub fn update_sprint_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "sprints.update".to_string(),
-        description: "Update sprint fields. Status moves planned -> active -> completed, and planned or active -> cancelled; completed and cancelled are final. A project has one active sprint (starting a second is refused with 409 naming it), and changing the status needs an owner or admin. Completing or cancelling moves the unfinished work items to the backlog, or to a planned sprint given as rollover_sprint_id; the answer reports rollover.moved_count".to_string(),
+        description: "Edit sprint fields or transition its status as a workspace owner or admin. Choose backlog or a target sprint for unfinished work on completion.".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -141,11 +137,7 @@ pub fn update_sprint_tool() -> ToolDefinition {
                     "enum": ["planned", "active", "completed", "cancelled"],
                     "description": "Sprint status (optional)"
                 },
-                "rollover_sprint_id": {
-                    "type": "string",
-                    "description": "UUID of a planned sprint of the same project that takes the unfinished work items (optional; only with status completed or cancelled, otherwise they go to the backlog)",
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                },
+                "unfinished":{"type":"object","properties":{"mode":{"type":"string","enum":["backlog","sprint"]},"target_sprint_id":{"type":"string","format":"uuid"}},"required":["mode"],"additionalProperties":false},
                 "start_date": {
                     "type": "string",
                     "description": "Start date (YYYY-MM-DD, optional)"
@@ -166,7 +158,7 @@ struct UpdateSprintInput {
     name: Option<String>,
     description: Option<String>,
     status: Option<String>,
-    rollover_sprint_id: Option<String>,
+    unfinished: Option<serde_json::Value>,
     start_date: Option<String>,
     end_date: Option<String>,
 }
@@ -187,8 +179,8 @@ pub async fn update_sprint(client: &SylvodeClient, args: serde_json::Value) -> C
     if let Some(status) = input.status {
         body.insert("status".to_string(), json!(status));
     }
-    if let Some(target) = input.rollover_sprint_id {
-        body.insert("rollover_sprint_id".to_string(), json!(target));
+    if let Some(target) = input.unfinished {
+        body.insert("unfinished".to_string(), json!(target));
     }
     if let Some(start) = input.start_date {
         body.insert("start_date".to_string(), json!(start));
@@ -213,7 +205,7 @@ pub fn delete_sprint_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "sprints.delete".to_string(),
-        description: "Delete a sprint".to_string(),
+        description: "Delete a planned sprint with no membership or carry history".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -245,6 +237,80 @@ pub async fn handle_delete_sprint(client: &SylvodeClient, args: serde_json::Valu
     }
 }
 
+pub fn sprint_stats_tool() -> ToolDefinition {
+    ToolDefinition {
+        annotations: None,
+        name: "sprints.stats".into(),
+        description: "Read sprint scope, progress, health and daily burndown".into(),
+        input_schema: json!({"type":"object","properties":{"sprint_id":{"type":"string","format":"uuid"}},"required":["sprint_id"]}),
+    }
+}
+
+pub async fn sprint_stats(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
+    let input: DeleteSprintInput = match serde_json::from_value(args) {
+        Ok(input) => input,
+        Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
+    };
+    tool_result(
+        client
+            .get(&format!(
+                "/api/v1/sprints/{}/stats",
+                crate::client::encode_query_component(&input.sprint_id)
+            ))
+            .await,
+    )
+}
+
+pub fn membership_tool(add: bool) -> ToolDefinition {
+    let (name, description) = if add {
+        ("work_items.add_sprint", "Add a work item to a planned or active sprint")
+    } else {
+        (
+            "work_items.remove_sprint",
+            "Remove a work item from a sprint and keep its history",
+        )
+    };
+    ToolDefinition {
+        annotations: None,
+        name: name.into(),
+        description: description.into(),
+        input_schema: json!({"type":"object","properties":{
+        "work_item_id":{"type":"string","format":"uuid"},"sprint_id":{"type":"string","format":"uuid"}},"required":["work_item_id","sprint_id"]}),
+    }
+}
+
+#[derive(Deserialize)]
+struct MembershipInput {
+    work_item_id: String,
+    sprint_id: String,
+}
+pub async fn membership(client: &SylvodeClient, args: serde_json::Value, add: bool) -> CallToolResult {
+    let input: MembershipInput = match serde_json::from_value(args) {
+        Ok(input) => input,
+        Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
+    };
+    let path = format!(
+        "/api/v1/work-items/{}/sprints",
+        crate::client::encode_query_component(&input.work_item_id)
+    );
+    tool_result(if add {
+        client.post(&path, &json!({"sprint_id":input.sprint_id})).await
+    } else {
+        client
+            .delete(&format!(
+                "{path}/{}",
+                crate::client::encode_query_component(&input.sprint_id)
+            ))
+            .await
+    })
+}
+fn tool_result(result: Result<serde_json::Value, String>) -> CallToolResult {
+    match result {
+        Ok(data) => CallToolResult::success(data.to_string()),
+        Err(e) => CallToolResult::error(e),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
@@ -258,7 +324,7 @@ mod tests {
         let client = api.client().expect("client");
         let result = update_sprint(
             &client,
-            json!({ "sprint_id": UUID, "status": "completed", "rollover_sprint_id": UUID, "description": "d" }),
+            json!({ "sprint_id": UUID, "status": "completed", "unfinished": {"mode":"sprint","target_sprint_id":UUID}, "description": "d" }),
         )
         .await;
         assert_ne!(result.is_error, Some(true), "{result:?}");
@@ -271,16 +337,16 @@ mod tests {
             .body;
         assert_eq!(
             body,
-            json!({ "status": "completed", "rollover_sprint_id": UUID, "description": "d" })
+            json!({ "status": "completed", "unfinished": {"mode":"sprint","target_sprint_id":UUID}, "description": "d" })
         );
     }
 
     #[test]
-    fn create_offers_only_the_statuses_a_new_sprint_can_have() {
+    fn quick_create_can_include_a_work_item() {
         let tool = super::create_sprint_tool();
         assert_eq!(
-            tool.input_schema["properties"]["status"]["enum"],
-            json!(["planned", "active"])
+            tool.input_schema["properties"]["add_work_item_id"]["format"],
+            json!("uuid")
         );
     }
 }

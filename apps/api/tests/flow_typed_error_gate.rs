@@ -839,7 +839,12 @@ fn every_flow_route_is_registered_behind_the_typed_database_failure_boundary() {
     assert_eq!(
         mentions("with_typed_database_failures"),
         vec!["error.rs", "routes/flow_surface.rs"],
-        "typed database failures are switched on only by the Flow surface boundary"
+        "only the Flow boundary and the shared database error middleware enter the typed scope"
+    );
+    assert_eq!(
+        mentions("typed_database_errors"),
+        vec!["error.rs", "router/planning.rs"],
+        "only the sprint router opts into the shared database error middleware"
     );
     assert_eq!(
         mentions("flow_surface::seal("),

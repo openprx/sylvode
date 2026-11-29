@@ -158,8 +158,11 @@ async fn create_object_for(
         state,
         CreateObjectInput {
             workspace_id,
-            actor_id: owner_id,
-            actor_is_bot: false,
+            credential: crate::locks::WriteCredential::Session {
+                user: owner_id,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: object_type.to_string(),
             project_id: None,
             parent_object_id: None,
@@ -219,7 +222,7 @@ async fn command(
             }
         }
     }
-    Err(ApiError::Internal)
+    Err(ApiError::internal())
 }
 
 #[tokio::test]
@@ -417,8 +420,11 @@ async fn flow_collection_commands_keep_stable_schema_ids_and_independent_record_
         &state,
         CreateObjectInput {
             workspace_id,
-            actor_id: owner_id,
-            actor_is_bot: false,
+            credential: crate::locks::WriteCredential::Session {
+                user: owner_id,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "record".to_string(),
             project_id: None,
             parent_object_id: Some(collection_id),
@@ -1019,8 +1025,11 @@ async fn select_options_config_is_validated() {
         &state,
         CreateObjectInput {
             workspace_id,
-            actor_id: owner_id,
-            actor_is_bot: false,
+            credential: crate::locks::WriteCredential::Session {
+                user: owner_id,
+                version: 0,
+                expires_at: i64::MAX,
+            },
             object_type: "collection".to_string(),
             project_id: None,
             parent_object_id: None,

@@ -93,10 +93,8 @@ pub async fn create_record_link(
     }
 
     if parent.is_none() {
-        crate::forms::locks::for_forms(tx, &[form.id])
-            .await?
-            .records(vec![record_id])
-            .await?;
+        crate::locks::lock_relation_forms(tx, &[form.id]).await?;
+        crate::locks::lock_record_rows(tx, &[record_id]).await?;
         let locked = lock_form_record(tx, &form, record_id, true).await?;
         signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", locked.created_by)
             .await?;

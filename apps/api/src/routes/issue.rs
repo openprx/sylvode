@@ -18,7 +18,6 @@ use crate::{
     error::ApiError,
     request::nullable,
     response::{ApiResponse, PaginatedData},
-    routes::milestone::ensure_open_milestone,
     services::{
         ai_task_service::{
             CreateAiTaskInput, DispatchOrigin, DispatchOutcome, bot_cannot_read_project, dispatch_ai_task,
@@ -33,7 +32,9 @@ use crate::{
             notify_state_change, record_label_change,
         },
         work_item_service::{NewWorkItem, insert_work_item},
-        workflow_service::{allowed_state_values, default_project_state, resolve_effective_workflow_for_project},
+        workflow_service::{
+            allowed_state_values, default_project_state, resolve_effective_workflow_for_project_with_conn,
+        },
     },
     webhook_trigger::{
         TriggerContext, WebhookEvent, issue_snapshot, trigger_webhooks, trigger_webhooks_after_ai_tasks,
@@ -49,11 +50,12 @@ pub struct CreateIssueRequest {
     pub priority: Option<String>,
     pub assignee_id: Option<Uuid>,
     pub due_at: Option<String>,
-    pub sprint_id: Option<Uuid>,
+    #[serde(default)]
+    pub sprints: Vec<Uuid>,
     pub milestone_id: Option<Uuid>,
 }
 
-/// `PUT /issues/{id}`: a key that is absent leaves the field alone. `assignee_id`, `sprint_id`,
+/// `PUT /issues/{id}`: a key that is absent leaves the field alone. `assignee_id`,
 /// `milestone_id` and `due_at` also accept `null`, which clears them; `null` on any other field is refused.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,8 +76,6 @@ pub struct UpdateIssueRequest {
     pub assignee_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "nullable")]
     pub due_at: Option<Option<String>>,
-    #[serde(default, deserialize_with = "nullable")]
-    pub sprint_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "nullable")]
     pub milestone_id: Option<Option<Uuid>>,
 }
@@ -101,8 +101,8 @@ pub struct ListIssuesQuery {
     pub state: Option<String>,
     pub assignee_id: Option<Uuid>,
     pub priority: Option<String>,
-    /// A sprint id, or `none` for the items that are in no sprint.
-    pub sprint_id: Option<String>,
+    pub sprint_id: Option<Uuid>,
+    pub sprint: Option<String>,
     /// A milestone id, or `none` for the items that are in no milestone.
     pub milestone_id: Option<String>,
     pub search: Option<String>,
@@ -112,8 +112,8 @@ pub struct ListIssuesQuery {
 }
 
 /// Validate state field against project's effective workflow
-async fn validate_project_state(state: &AppState, project_id: Uuid, state_key: &str) -> Result<(), ApiError> {
-    let workflow = resolve_effective_workflow_for_project(state, project_id).await?;
+async fn validate_project_state(db: &impl ConnectionTrait, project_id: Uuid, state_key: &str) -> Result<(), ApiError> {
+    let workflow = resolve_effective_workflow_for_project_with_conn(db, project_id).await?;
     if workflow.states.iter().any(|s| s.key == state_key) {
         return Ok(());
     }
@@ -146,18 +146,6 @@ pub(crate) fn build_auth_extensions(
     extensions
 }
 
-/// POST /`api/v1/projects/:project_id/issues` - Create a new issue
-/// Refuses a `sprint_id` that does not belong to the work item's own project.
-///
-/// `work_items.sprint_id` is a single-column foreign key to `sprints(id)`, and neither create nor
-/// update used to look at it, so an issue could be filed into another tenant's sprint: a dangling
-/// cross-tenant reference, an existence oracle on `sprints` ids (foreign-key violation vs success)
-/// and a row that the other tenant can silently mutate through `ON DELETE SET NULL`. The sibling
-/// field `assignee_id` has always been checked this way, against `workspace_members`.
-///
-/// Sprints belong to a project, so the containment checked here is the project, which is strictly
-/// inside the workspace. A sprint in another project and a sprint that does not exist produce the
-/// same `BadRequest`, so this does not become an oracle of its own.
 /// One assignment of an issue, as queued by [`queue_assignment_ai_task`].
 pub(crate) struct AssignmentTaskInput {
     pub(crate) project_id: Uuid,
@@ -271,13 +259,13 @@ async fn ensure_sprint_in_project(
     let exists = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 FROM sprints WHERE id = $1 AND project_id = $2",
+            "SELECT 1 FROM sprints WHERE id = $1 AND project_id = $2 AND status IN ('planned','active')",
             vec![sprint_id.into(), project_id.into()],
         ))
         .await?;
 
     if exists.is_none() {
-        return Err(ApiError::BadRequest("sprint must belong to this project".to_string()));
+        return Err(super::sprint::unavailable());
     }
 
     Ok(())
@@ -288,10 +276,10 @@ pub async fn create_issue(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(project_id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CreateIssueRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
 
     if req.title.trim().is_empty() {
         return Err(ApiError::BadRequest("title is required".to_string()));
@@ -300,48 +288,35 @@ pub async fn create_issue(
     let issue_priority = req.priority.unwrap_or_else(|| "medium".to_string());
     validate_priority(&issue_priority)?;
 
-    // Check project exists and require workspace access (user or bot).
-    #[derive(Debug, FromQueryResult)]
-    struct ProjectWorkspace {
-        workspace_id: Uuid,
-    }
-
-    let project = ProjectWorkspace::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            SELECT p.workspace_id
-            FROM projects p
-            WHERE p.id = $1
-        ",
-        vec![project_id.into()],
-    ))
-    .one(&state.db)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
-
-    let access = require_workspace_access(&state, &extensions, project.workspace_id).await?;
-
+    let sprints = req.sprints;
+    super::sprint::check_ids(&sprints, &[])?;
+    let (locks, role) = crate::locks::WriterTarget::Project(project_id)
+        .begin(&state, &claims, bot.as_deref())
+        .await?;
+    super::sprint::authorize_project(&locks, project_id, bot.as_deref()).await?;
+    let workspace_id = locks.workspace();
+    let access = (user_id, role, bot.is_some());
     // A connected application may not assign a work item to an agent (nothing is written yet).
     if let Some(assignee_id) = req.assignee_id {
-        crate::oauth::delegated::refuse_agent_dispatch(&state.db, &[assignee_id]).await?;
+        crate::oauth::delegated::refuse_agent_dispatch(locks.tx(), &[assignee_id]).await?;
     }
 
     // Validate state by effective workflow (project > workspace > system)
     let issue_state = if let Some(requested) = req.state {
-        validate_project_state(&state, project_id, &requested).await?;
+        validate_project_state(locks.tx(), project_id, &requested).await?;
         requested
     } else {
-        default_project_state(&state, project_id).await?
+        default_project_state(locks.tx(), project_id).await?
     };
 
     // If assignee specified, verify they're a workspace member
     if let Some(assignee_id) = req.assignee_id {
-        let member_exists = state
-            .db
+        let member_exists = locks
+            .tx()
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
-                vec![project.workspace_id.into(), assignee_id.into()],
+                vec![workspace_id.into(), assignee_id.into()],
             ))
             .await?;
 
@@ -350,13 +325,8 @@ pub async fn create_issue(
         }
     }
 
-    // If a sprint is specified, verify it belongs to this project (and therefore this workspace)
-    if let Some(sprint_id) = req.sprint_id {
-        ensure_sprint_in_project(&state.db, sprint_id, project_id).await?;
-    }
-
     let issue_id = Uuid::new_v4();
-    let now = platform::timestamp::Timestamp::now();
+
     let description = req.description.unwrap_or_default();
 
     // Parse due_at if provided
@@ -369,12 +339,23 @@ pub async fn create_issue(
         None
     };
 
-    let tx = state.db.begin().await?;
+    let locks = locks.milestone(req.milestone_id, false).await?;
+    let policy = super::sprint::item_tool(&headers, bot.as_deref());
+    let locks = locks
+        .cycle_policy(project_id, policy)
+        .await?
+        .sprint_rows(project_id, &sprints)
+        .await?;
+    let tx = locks.tx();
     if let Some(milestone_id) = req.milestone_id {
-        ensure_open_milestone(&tx, milestone_id, project.workspace_id).await?;
+        super::milestone::ensure_locked_milestone_open(tx, milestone_id, workspace_id).await?;
     }
+    for sprint in &sprints {
+        ensure_sprint_in_project(tx, *sprint, project_id).await?;
+    }
+    let now = platform::timestamp::Timestamp::now();
     insert_work_item(
-        &tx,
+        tx,
         &NewWorkItem {
             id: issue_id,
             project_id,
@@ -385,11 +366,13 @@ pub async fn create_issue(
             assignee_id: req.assignee_id,
             due_at,
             created_by: user_id,
-            sprint_id: req.sprint_id,
             now,
         },
     )
     .await?;
+    for sprint in &sprints {
+        crate::services::sprint_moves::add(tx, *sprint, issue_id, user_id, "created_in", None, now).await?;
+    }
     if let Some(milestone_id) = req.milestone_id {
         tx.execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -400,9 +383,9 @@ pub async fn create_issue(
     }
     if let Some(assignee_id) = req.assignee_id {
         notify_assignment(
-            &tx,
+            tx,
             NotifyAssignment {
-                workspace_id: project.workspace_id,
+                workspace_id,
                 project_id,
                 issue_id,
                 title: &req.title,
@@ -412,25 +395,38 @@ pub async fn create_issue(
         )
         .await?;
     }
-    tx.commit().await?;
+    locks.commit().await?;
 
     // The assignment is queued as an AI task before any delivery is triggered, so every delivery
     // of this request knows that the bot already has its one task for it.
+    // Session and delegated clients already consume the legacy HTTP 200 success envelope.
+    let mut status = if crate::extensions::current().is_some() {
+        axum::http::StatusCode::CREATED
+    } else {
+        axum::http::StatusCode::OK
+    };
     let assignment = match req.assignee_id {
-        Some(assignee_id) => {
-            queue_assignment_ai_task(
-                &state.db,
-                AssignmentTaskInput {
-                    project_id,
-                    issue_id,
-                    assignee_id,
-                    actor_id: user_id,
-                    trigger: "issue.create",
-                    idempotency_key: format!("issue_assigned:{issue_id}:{assignee_id}"),
-                },
-            )
-            .await?
-        }
+        Some(assignee_id) => queue_assignment_ai_task(
+            &state.db,
+            AssignmentTaskInput {
+                project_id,
+                issue_id,
+                assignee_id,
+                actor_id: user_id,
+                trigger: "issue.create",
+                idempotency_key: format!("issue_assigned:{issue_id}:{assignee_id}"),
+            },
+        )
+        .await
+        .unwrap_or_else(|error| {
+            status = axum::http::StatusCode::CREATED;
+            tracing::warn!(%issue_id, %assignee_id, %error, "could not queue assignment for the committed issue");
+            // The queue may have committed before reporting the error. Keep deliveries
+            // to this assignee notification-only to avoid starting a second task.
+            AssignmentOutcome {
+                ai_task_bots: vec![assignee_id],
+            }
+        }),
         None => AssignmentOutcome::default(),
     };
 
@@ -438,7 +434,7 @@ pub async fn create_issue(
         state.clone(),
         TriggerContext {
             event: WebhookEvent::IssueCreated,
-            workspace_id: project.workspace_id,
+            workspace_id,
             project_id,
             actor_id: user_id,
             issue_id: Some(issue_id),
@@ -458,7 +454,7 @@ pub async fn create_issue(
             state.clone(),
             TriggerContext {
                 event: WebhookEvent::IssueAssigned,
-                workspace_id: project.workspace_id,
+                workspace_id,
                 project_id,
                 actor_id: user_id,
                 issue_id: Some(issue_id),
@@ -481,13 +477,8 @@ pub async fn create_issue(
     }
 
     let mut created = load_issue(&state.db, issue_id).await?.ok_or(ApiError::Internal)?;
-    attach_page_links(
-        &state.db,
-        &PageCaller::new(access, project.workspace_id),
-        &mut created.issue,
-    )
-    .await?;
-    Ok(ApiResponse::success(created.issue))
+    attach_page_links(&state.db, &PageCaller::new(access, workspace_id), &mut created.issue).await?;
+    Ok((status, ApiResponse::success(created.issue)))
 }
 
 /// GET /`api/v1/projects/:project_id/issues` - List issues in project
@@ -527,7 +518,7 @@ pub async fn list_issues(
     let mut param_idx = 2;
 
     if let Some(state_filter) = query.state {
-        validate_project_state(&state, project_id, &state_filter).await?;
+        validate_project_state(&state.db, project_id, &state_filter).await?;
         where_clauses.push(format!("state = ${param_idx}"));
         values.push(state_filter.into());
         param_idx += 1;
@@ -546,16 +537,19 @@ pub async fn list_issues(
         param_idx += 1;
     }
 
-    if let Some(sprint) = query.sprint_id {
-        if sprint == "none" {
-            where_clauses.push("sprint_id IS NULL".to_string());
-        } else {
-            let sprint_id = Uuid::parse_str(&sprint)
-                .map_err(|_| ApiError::BadRequest("sprint_id must be a UUID or none".to_string()))?;
-            where_clauses.push(format!("sprint_id = ${param_idx}"));
-            values.push(sprint_id.into());
-            param_idx += 1;
+    if let Some(filter) = query.sprint {
+        if filter != "none" || query.sprint_id.is_some() {
+            return Err(ApiError::invalid_update("use sprint=none or sprint_id=<uuid>"));
         }
+        where_clauses.push(
+            "NOT EXISTS (SELECT 1 FROM sprint_items si WHERE si.work_item_id=work_items.id AND si.removed_at IS NULL)"
+                .into(),
+        );
+    }
+    if let Some(id) = query.sprint_id {
+        where_clauses.push(format!("EXISTS (SELECT 1 FROM sprint_items si WHERE si.work_item_id=work_items.id AND si.removed_at IS NULL AND si.sprint_id=${param_idx})"));
+        values.push(id.into());
+        param_idx = values.len().checked_add(1).ok_or_else(ApiError::internal)?;
     }
 
     if let Some(milestone) = query.milestone_id {
@@ -652,7 +646,7 @@ pub async fn list_issues(
     let total: i64 = count_result.try_get("", "count")?;
 
     let sql = format!(
-        "SELECT id, project_id, sequence_number, sprint_id, milestone_id, title, description, state, priority, assignee_id, due_at, created_by, created_at, updated_at, proposal_id, governance_exempt, governance_exempt_reason FROM work_items WHERE {} ORDER BY {} LIMIT ${} OFFSET ${}",
+        "SELECT id, project_id, sequence_number, COALESCE((SELECT sprints FROM work_item_sprint_history WHERE work_item_id=work_items.id),'[]') AS sprints, milestone_id, title, description, state, priority, assignee_id, due_at, created_by, created_at, updated_at, proposal_id, governance_exempt, governance_exempt_reason FROM work_items WHERE {} ORDER BY {} LIMIT ${} OFFSET ${}",
         where_sql,
         order_by,
         param_idx,
@@ -666,7 +660,7 @@ pub async fn list_issues(
         id: Uuid,
         project_id: Uuid,
         sequence_number: i32,
-        sprint_id: Option<Uuid>,
+        sprints: serde_json::Value,
         milestone_id: Option<Uuid>,
         title: String,
         description: String,
@@ -696,7 +690,7 @@ pub async fn list_issues(
             id: i.id,
             identifier: identifier(&project.key, i.sequence_number),
             project_id: i.project_id,
-            sprint_id: i.sprint_id,
+            sprints: i.sprints,
             milestone_id: i.milestone_id,
             title: i.title,
             description: i.description,
@@ -757,10 +751,11 @@ pub async fn update_issue(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(issue_id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<UpdateIssueRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
+    let bot = bot.as_deref();
 
     let UpdateIssueRequest {
         title: requested_title,
@@ -769,7 +764,6 @@ pub async fn update_issue(
         priority: requested_priority,
         assignee_id: requested_assignee,
         due_at: requested_due_at,
-        sprint_id: requested_sprint,
         milestone_id: requested_milestone,
     } = req;
     let requested_title = not_null(requested_title, "title")?;
@@ -787,35 +781,86 @@ pub async fn update_issue(
         state: String,
         priority: String,
         assignee_id: Option<Uuid>,
-        sprint_id: Option<Uuid>,
         milestone_id: Option<Uuid>,
         due_at: Option<platform::timestamp::Timestamp>,
     }
 
+    // An ordinary user route carries only the item id. Discover its workspace, then
+    // verify ownership again under the guard before locking or reading item contents.
+    let (locks, role) = crate::locks::WriterTarget::Issue(issue_id)
+        .begin(&state, &claims, bot)
+        .await?;
+    let workspace = locks.workspace();
+    let project = locks
+        .tx()
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT p.id FROM work_items wi JOIN projects p ON p.id=wi.project_id WHERE wi.id=$1 AND p.workspace_id=$2",
+            [issue_id.into(), workspace.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::not_found("issue not found"))?
+        .try_get("", "id")?;
+    if let Some(app) = crate::oauth::delegated::current()
+        && !app.projects.contains(project)
+    {
+        return Err(ApiError::forbidden("outside the connected application project scope"));
+    }
+    use crate::middleware::scoped_bot::{Level, Secondary, ensure_bot_level};
+    ensure_bot_level(
+        locks.tx(),
+        bot.map(|ctx| ctx.bot_id),
+        Secondary::Project(project),
+        Level::Write,
+    )
+    .await?;
+    let locks = locks.milestone(requested_milestone.flatten(), false).await?;
+    let tool = headers.contains_key("x-sylvode-mcp-tool")
+        || bot.is_some_and(|ctx| {
+            matches!(
+                ctx.surface,
+                crate::middleware::bot_auth::EventSurface::McpHttp
+                    | crate::middleware::bot_auth::EventSurface::McpSse
+                    | crate::middleware::bot_auth::EventSurface::McpStdio
+                    | crate::middleware::bot_auth::EventSurface::CliToolsCall
+            )
+        });
+    let locks = if tool {
+        locks
+            .projects(&[project], crate::locks::ProjMode::Share)
+            .await?
+            .tool_policy(project)
+            .await?
+            .item(project, issue_id)
+            .await?
+    } else {
+        locks.item(project, issue_id).await?
+    };
+    let tx = locks.tx();
     let current_issue = CurrentIssue::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT wi.project_id, p.workspace_id, wi.title, wi.description, wi.state, wi.priority, wi.assignee_id, wi.sprint_id, wi.milestone_id, wi.due_at
+            SELECT wi.project_id, p.workspace_id, wi.title, wi.description, wi.state, wi.priority, wi.assignee_id, wi.milestone_id, wi.due_at
             FROM work_items wi
             INNER JOIN projects p ON wi.project_id = p.id
             WHERE wi.id = $1
         ",
         vec![issue_id.into()],
     ))
-    .one(&state.db)
+    .one(tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("issue not found".to_string()))?;
 
-    let access = require_workspace_access(&state, &extensions, current_issue.workspace_id).await?;
+    let access = (user_id, role, bot.is_some());
 
     // A connected application may not assign a work item to an agent (nothing is written yet).
     if let Some(Some(assignee_id)) = requested_assignee {
-        crate::oauth::delegated::refuse_agent_dispatch(&state.db, &[assignee_id]).await?;
+        crate::oauth::delegated::refuse_agent_dispatch(tx, &[assignee_id]).await?;
     }
 
     // Validate state and priority if provided
     if let Some(ref state_val) = requested_state {
-        validate_project_state(&state, current_issue.project_id, state_val).await?;
+        validate_project_state(tx, current_issue.project_id, state_val).await?;
     }
 
     if let Some(ref priority) = requested_priority {
@@ -824,8 +869,7 @@ pub async fn update_issue(
 
     // Verify assignee is workspace member if provided
     if let Some(Some(assignee_id)) = requested_assignee {
-        let member_exists = state
-            .db
+        let member_exists = tx
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
@@ -836,11 +880,6 @@ pub async fn update_issue(
         if member_exists.is_none() {
             return Err(ApiError::BadRequest("assignee must be a workspace member".to_string()));
         }
-    }
-
-    // Verify the sprint belongs to this issue's project (and therefore this workspace)
-    if let Some(Some(sprint_id)) = requested_sprint {
-        ensure_sprint_in_project(&state.db, sprint_id, current_issue.project_id).await?;
     }
 
     let requested_due_at = requested_due_at
@@ -897,12 +936,6 @@ pub async fn update_issue(
         param_idx += 1;
     }
 
-    if let Some(sprint_id) = requested_sprint {
-        updates.push(format!("sprint_id = ${param_idx}"));
-        values.push(sprint_id.into());
-        param_idx += 1;
-    }
-
     if let Some(milestone_id) = requested_milestone {
         updates.push(format!("milestone_id = ${param_idx}"));
         values.push(milestone_id.into());
@@ -922,21 +955,27 @@ pub async fn update_issue(
 
     let query = format!("UPDATE work_items SET {} WHERE id = ${}", updates.join(", "), param_idx);
 
-    let tx = state.db.begin().await?;
-
     // Keeping the milestone the item already has is not an assignment: a closed milestone does
     // not block the other edits of its items.
     if let Some(Some(milestone_id)) = requested_milestone
         && Some(milestone_id) != current_issue.milestone_id
+        && tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM milestones WHERE id=$1 AND workspace_id=$2 AND status='open'",
+                [milestone_id.into(), workspace.into()],
+            ))
+            .await?
+            .is_none()
     {
-        ensure_open_milestone(&tx, milestone_id, current_issue.workspace_id).await?;
+        return Err(ApiError::BadRequest(super::milestone::NOT_ASSIGNABLE.into()));
     }
 
     tx.execute(Statement::from_sql_and_values(DbBackend::Postgres, &query, values))
         .await?;
 
     // Read the row back inside the transaction, so the answer is exactly what was written.
-    let mut updated = load_issue(&tx, issue_id).await?.ok_or(ApiError::Internal)?.issue;
+    let mut updated = load_issue(tx, issue_id).await?.ok_or(ApiError::Internal)?.issue;
 
     let assignee_changed = requested_assignee.is_some_and(|new_assignee| new_assignee != current_issue.assignee_id);
     let state_changed = requested_state
@@ -983,17 +1022,6 @@ pub async fn update_issue(
         );
     }
 
-    if let Some(new_sprint_id) = requested_sprint
-        && new_sprint_id != current_issue.sprint_id
-    {
-        updated_fields.insert(
-            "sprint_id".to_string(),
-            json!({
-                "old": current_issue.sprint_id.map(|id| id.to_string()),
-                "new": new_sprint_id.map(|id| id.to_string()),
-            }),
-        );
-    }
     if let Some(new_milestone_id) = requested_milestone
         && new_milestone_id != current_issue.milestone_id
     {
@@ -1086,18 +1114,6 @@ pub async fn update_issue(
         });
     }
 
-    if let Some(new_sprint_id) = requested_sprint
-        && new_sprint_id != current_issue.sprint_id
-    {
-        changes.push(ActivityChange {
-            action: "sprint_changed",
-            detail: serde_json::json!({
-                "from": current_issue.sprint_id.map(|id| id.to_string()),
-                "to": new_sprint_id.map(|id| id.to_string())
-            }),
-        });
-    }
-
     if let Some(new_milestone_id) = requested_milestone
         && new_milestone_id != current_issue.milestone_id
     {
@@ -1116,14 +1132,14 @@ pub async fn update_issue(
         workspace_id: current_issue.workspace_id,
     };
     for change in &changes {
-        insert_activity(&tx, &issue_ref, user_id, change.action, &change.detail, now).await?;
+        insert_activity(tx, &issue_ref, user_id, change.action, &change.detail, now).await?;
     }
 
     if let Some(Some(new_assignee)) = requested_assignee
         && assignee_changed
     {
         notify_assignment(
-            &tx,
+            tx,
             NotifyAssignment {
                 workspace_id: current_issue.workspace_id,
                 project_id: current_issue.project_id,
@@ -1155,7 +1171,7 @@ pub async fn update_issue(
                 new: &updated.state,
                 ..base
             };
-            notify_state_change(&tx, change).await?;
+            notify_state_change(tx, change).await?;
         }
         if updated.priority != current_issue.priority {
             let change = NotifyChange {
@@ -1163,11 +1179,11 @@ pub async fn update_issue(
                 new: &updated.priority,
                 ..base
             };
-            notify_priority_change(&tx, change).await?;
+            notify_priority_change(tx, change).await?;
         }
     }
 
-    tx.commit().await?;
+    locks.commit().await?;
 
     let to_single_or_empty = |value: Option<Uuid>| value.map(|id| vec![id.to_string()]).unwrap_or_default();
 
@@ -1176,7 +1192,7 @@ pub async fn update_issue(
     // same action and gives the bot no second task.
     let assignment = match updated.assignee_id.filter(|_| assignee_changed) {
         Some(new_assignee) => {
-            queue_assignment_ai_task(
+            let queued = queue_assignment_ai_task(
                 &state.db,
                 AssignmentTaskInput {
                     project_id: current_issue.project_id,
@@ -1190,7 +1206,17 @@ pub async fn update_issue(
                     idempotency_key: format!("issue_assigned:{issue_id}:{new_assignee}:{}", Uuid::new_v4()),
                 },
             )
-            .await?
+            .await;
+            match queued {
+                Err(error) if crate::extensions::current().is_some() => {
+                    tracing::warn!(%issue_id, %new_assignee, %error, "could not queue assignment for the committed issue update");
+                    // As on creation, delivery must not start a second assignment task.
+                    AssignmentOutcome {
+                        ai_task_bots: vec![new_assignee],
+                    }
+                }
+                other => other?,
+            }
         }
         None => AssignmentOutcome::default(),
     };
@@ -1657,7 +1683,7 @@ mod tenant_scoping_tests {
         scratch.drop_self().await;
     }
 
-    /// V5. Neither `create_issue` nor `update_issue` looked at `sprint_id`, while the sibling
+    /// V5. Neither `create_issue` nor `update_issue` looked at while the sibling
     /// field `assignee_id` has always been checked against `workspace_members`. An unchecked
     /// `sprint_id` leaves a cross-tenant dangling reference that the other tenant can rewrite
     /// through `ON DELETE SET NULL`, and turns the route into an existence oracle over `sprints`.
@@ -1677,7 +1703,7 @@ mod tenant_scoping_tests {
 
         let result = ensure_sprint_in_project(&scratch.db, their_sprint, a.project_id).await;
         match &result {
-            Err(ApiError::BadRequest(_)) => {}
+            Err(err) if err.kind() == crate::error::ApiErrorKind::Forbidden => {}
             other => panic!("another tenant's sprint should be refused, got {other:?}"),
         }
 
@@ -1796,7 +1822,7 @@ mod bot_task_dispatch_tests {
             email: format!("{user}@tenant.test"),
             token_type: TokenType::Access,
             iat: 0,
-            exp: 0,
+            exp: 4_102_444_800,
             sv: 0,
         }
     }
@@ -1909,7 +1935,6 @@ mod bot_task_dispatch_tests {
             priority: None,
             assignee_id: assignee.map(Some),
             due_at: None,
-            sprint_id: None,
             milestone_id: None,
         }
     }
@@ -1920,6 +1945,7 @@ mod bot_task_dispatch_tests {
             Extension(claims(actor)),
             None,
             Path(issue),
+            axum::http::HeaderMap::new(),
             Json(req),
         )
         .await
@@ -1940,6 +1966,7 @@ mod bot_task_dispatch_tests {
             Extension(claims(f.tenant.member_id)),
             None,
             Path(f.tenant.project_id),
+            axum::http::HeaderMap::new(),
             Json(CreateIssueRequest {
                 title: "for the bot".to_string(),
                 description: None,
@@ -1947,7 +1974,7 @@ mod bot_task_dispatch_tests {
                 priority: None,
                 assignee_id: Some(f.bot_a),
                 due_at: None,
-                sprint_id: None,
+                sprints: vec![],
                 milestone_id: None,
             }),
         )

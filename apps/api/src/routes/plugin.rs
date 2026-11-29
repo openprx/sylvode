@@ -963,6 +963,9 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+pub(super) use invocation_record_database_tests::wait_for_invocation;
+
 /// What `plugin_invocations` records for each way a plugin run can end, through the real invoke
 /// route and the real automatic hook path, against a migrated scratch database.
 #[cfg(test)]
@@ -1148,8 +1151,8 @@ mod invocation_record_database_tests {
         serde_json::from_slice(&bytes).expect("the response body is JSON")
     }
 
-    /// Waits until `plugin_id` has an invocation row, for runs whose request was cancelled.
-    async fn wait_for_record(db: &DatabaseConnection, plugin_id: Uuid) {
+    /// Waits for the independent audit writer to persist an invocation of this plugin.
+    pub(in crate::routes) async fn wait_for_invocation(db: &DatabaseConnection, plugin_id: Uuid) {
         let started = std::time::Instant::now();
         loop {
             let row = db
@@ -1167,7 +1170,7 @@ mod invocation_record_database_tests {
             // On a loaded CI runner that write has been observed later than 20s.
             assert!(
                 started.elapsed() < std::time::Duration::from_mins(1),
-                "no invocation of {plugin_id} was recorded after the request was cancelled"
+                "no invocation of {plugin_id} was recorded"
             );
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
@@ -1239,7 +1242,7 @@ mod invocation_record_database_tests {
         .await;
 
         cancel_pending_record(&scratch.db, invoke(&state, &tenant, plugin_id)).await;
-        wait_for_record(&scratch.db, plugin_id).await;
+        wait_for_invocation(&scratch.db, plugin_id).await;
         let row = recorded(&scratch.db, plugin_id).await;
 
         assert_cancelled_run_recorded(&row);
@@ -1276,7 +1279,7 @@ mod invocation_record_database_tests {
             ),
         )
         .await;
-        wait_for_record(&scratch.db, plugin_id).await;
+        wait_for_invocation(&scratch.db, plugin_id).await;
         let row = recorded(&scratch.db, plugin_id).await;
 
         assert_cancelled_run_recorded(&row);

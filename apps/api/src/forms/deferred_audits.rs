@@ -43,6 +43,13 @@ pub fn current() -> Option<Collector> {
 }
 
 impl Collector {
+    pub(crate) fn new(db: &DatabaseConnection) -> Self {
+        Self(Arc::new(Owner {
+            db: db.clone(),
+            batch: Mutex::new(Batch::default()),
+        }))
+    }
+
     pub fn push(&self, audit: Audit) {
         let mut batch = self.0.batch.lock();
         if batch.entries.len() < MAX_ENTRIES {
@@ -107,10 +114,7 @@ impl WriteTransaction {
         Self {
             tx: Some(tx),
             ending: Mutex::new(None),
-            collector: Collector(Arc::new(Owner {
-                db: db.clone(),
-                batch: Mutex::new(Batch::default()),
-            })),
+            collector: Collector::new(db),
         }
     }
 

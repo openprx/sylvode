@@ -7,12 +7,12 @@
 //! adds what the database cannot see: the workflow states of the project and the labels of its
 //! workspace.
 
-use platform::{app::AppState, timestamp::Timestamp};
+use platform::timestamp::Timestamp;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::{error::ApiError, services::workflow_service::resolve_effective_workflow_for_project};
+use crate::{error::ApiError, services::workflow_service::resolve_effective_workflow_for_project_with_conn};
 
 /// The channels a runner can use to run a task.
 pub const CHANNELS: [&str; 2] = ["tmux", "headless"];
@@ -244,7 +244,7 @@ fn complete_state_key(value: &str) -> Result<Option<&str>, &'static str> {
 /// Checks the settings of a connection against the rules of the settings, the project's workflow
 /// and workspace, and the tmux channel (claude and codex). The first refusal names its field.
 pub async fn validate(
-    state: &AppState,
+    conn: &impl ConnectionTrait,
     project: &ProjectRef,
     input: &ExecutionSettingsInput,
 ) -> Result<ValidSettings, ApiError> {
@@ -267,7 +267,7 @@ pub async fn validate(
         return Err(invalid("approval_gate", "must be none"));
     }
     if let Some(key) = complete_state_key(&input.on_complete_state).map_err(|why| invalid("on_complete_state", why))? {
-        let workflow = resolve_effective_workflow_for_project(state, project.id).await?;
+        let workflow = resolve_effective_workflow_for_project_with_conn(conn, project.id).await?;
         if !workflow.states.iter().any(|candidate| candidate.key == key) {
             return Err(invalid(
                 "on_complete_state",
@@ -276,8 +276,7 @@ pub async fn validate(
         }
     }
     if let Some(label_id) = input.on_fail_label_id {
-        let found = state
-            .db
+        let found = conn
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT 1 FROM labels WHERE id = $1 AND workspace_id = $2",

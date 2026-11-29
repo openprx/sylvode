@@ -188,13 +188,12 @@ pub async fn post_flow_v2_object(
     Json(input): Json<scope::CreateInput>,
 ) -> Result<Response, ApiError> {
     if let Some(workspace) = scope::bound_workspace(&state.db, input.scope_id).await? {
+        let credential = crate::locks::WriteCredential::from_auth(&claims, bot.as_deref())?;
+        let actor = credential.actor();
         let extensions = super::build_auth_extensions(claims, bot);
-        let (actor, _, is_bot) =
-            crate::flow::policy::require_flow_workspace_access(&state, &extensions, workspace).await?;
         let workspace_input = crate::flow::command::CreateObjectInput {
             workspace_id: workspace,
-            actor_id: actor,
-            actor_is_bot: is_bot,
+            credential,
             object_type: input.object_type,
             project_id: input.project_id,
             parent_object_id: input.parent_object_id,
@@ -203,16 +202,10 @@ pub async fn post_flow_v2_object(
             message: input.message,
             origin: super::request_origin(&extensions),
         };
-        let accepted = if input.initial_fields.is_empty() && input.initial_view.is_none() {
-            crate::flow::command::create_object_with_editor_model(&state, workspace_input, input.editor_model).await?
-        } else {
-            crate::flow::command::create_object_with_collection_schema(
-                &state,
-                workspace_input,
-                json!({"initial_fields":input.initial_fields,"initial_view":input.initial_view}),
-            )
-            .await?
-        };
+        let schema = (!input.initial_fields.is_empty() || input.initial_view.is_some())
+            .then(|| json!({"initial_fields":input.initial_fields,"initial_view":input.initial_view}));
+        let accepted =
+            crate::flow::command::create_workspace_object(&state, workspace_input, schema, input.editor_model).await?;
         let mut value = serde_json::to_value(accepted).map_err(|_| ApiError::internal())?;
         *value.field_mut("object")? = scope::object_view(
             &state.db,

@@ -3,7 +3,7 @@ use crate::client::{
 };
 use crate::era::{self, CachePolicy, CacheScope, Era};
 use crate::guides;
-use crate::listen::{SubKey, Subscribable, Verdict};
+mod subscriptions;
 use crate::oauth::{DelegatedGrant, ToolRefusal, gate_tool_call, is_static_guide_resource};
 use crate::protocol::{CallToolParams, CallToolResult, JsonRpcError, JsonRpcRequest, JsonRpcResponse, ListToolsResult};
 use crate::tools;
@@ -149,254 +149,8 @@ const OWNERSHIP_ARGUMENTS: [(&str, OwnerLookup); 15] = [
     ("task_id", OwnerLookup::AiTask),
 ];
 
-/// The policy scope of every registered tool.
-///
-/// `server::tests::tool_policy_scopes_match_the_registered_tool_schemas` re-derives
-/// this table from the live tool registry (`tools::get_all_tool_definitions`), so a new
-/// or renamed tool cannot silently land outside the policy gate — including tools whose
-/// name shares no prefix with the family they belong to, such as `events.tail`.
-const TOOL_POLICY_SCOPES: &[(&str, PolicyScope)] = &[
-    ("projects.list", PolicyScope::WorkspaceWide),
-    ("projects.get", PolicyScope::DeclaredProject { required: true }),
-    ("projects.create", PolicyScope::WorkspaceWide),
-    ("projects.update", PolicyScope::DeclaredProject { required: true }),
-    ("projects.delete", PolicyScope::DeclaredProject { required: true }),
-    ("project_types.list", PolicyScope::WorkspaceWide),
-    ("project_types.get", PolicyScope::WorkspaceWide),
-    // PARKED(project-resources): restore with the six registrations and the resource template; see RUNNER-WORK-PACKAGES-STAGES-3-6.md P3.2
-    // (
-    //     "project_resources.list",
-    //     PolicyScope::DeclaredProject { required: true },
-    // ),
-    // (
-    //     "project_resources.create",
-    //     PolicyScope::DeclaredProject { required: true },
-    // ),
-    // (
-    //     "project_resources.update",
-    //     PolicyScope::DeclaredProject { required: true },
-    // ),
-    // (
-    //     "project_resources.delete",
-    //     PolicyScope::DeclaredProject { required: true },
-    // ),
-    ("forms.list", PolicyScope::DeclaredProject { required: true }),
-    ("forms.get", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("forms.create", PolicyScope::DeclaredProject { required: true }),
-    ("forms.update_schema", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("forms.duplicate", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("forms.schema_summary", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("forms.field_usage", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("forms.field_dependencies", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_schema_versions.list", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_schema_versions.get", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_permissions.get", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_permissions.update", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_views.list", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_attachments.list", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_attachments.create", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_attachments.archive", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_attachments.restore", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.list", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.export", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    (
-        "form_records.import_preview",
-        PolicyScope::OwnedBy(OwnerLookup::FormData),
-    ),
-    (
-        "form_records.import_commit",
-        PolicyScope::OwnedBy(OwnerLookup::FormData),
-    ),
-    ("form_records.get", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.create", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.update", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.link", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    (
-        "form_records.relation_targets",
-        PolicyScope::OwnedBy(OwnerLookup::FormData),
-    ),
-    ("form_records.children", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.child_create", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("form_records.child_update", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    (
-        "form_records.child_archive",
-        PolicyScope::OwnedBy(OwnerLookup::FormData),
-    ),
-    (
-        "form_records.child_restore",
-        PolicyScope::OwnedBy(OwnerLookup::FormData),
-    ),
-    ("form_records.aggregate", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("events.tail", PolicyScope::OwnedBy(OwnerLookup::FormData)),
-    ("forms.validate_schema", PolicyScope::DeclaredProject { required: true }),
-    ("forms.validate_rules", PolicyScope::DeclaredProject { required: true }),
-    (
-        "forms.create_schema_draft",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    ("layouts.validate", PolicyScope::DeclaredProject { required: true }),
-    ("layouts.create_draft", PolicyScope::DeclaredProject { required: true }),
-    ("packages.upload", PolicyScope::WorkspaceWide),
-    ("plugins.list", PolicyScope::DeclaredProject { required: true }),
-    ("plugins.get", PolicyScope::OwnedBy(OwnerLookup::Plugin)),
-    ("plugins.install", PolicyScope::DeclaredProject { required: true }),
-    ("plugins.invoke", PolicyScope::OwnedBy(OwnerLookup::Plugin)),
-    ("plugin_invocations.list", PolicyScope::OwnedBy(OwnerLookup::Plugin)),
-    ("context.get_project", PolicyScope::DeclaredProject { required: true }),
-    (
-        "context.get_governance",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    (
-        "context.get_agent_policy",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    ("work_items.list", PolicyScope::DeclaredProject { required: true }),
-    ("work_items.get", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    (
-        "work_items.get_by_identifier",
-        PolicyScope::OwnedBy(OwnerLookup::WorkItemIdentifier),
-    ),
-    ("work_items.create", PolicyScope::DeclaredProject { required: true }),
-    ("work_items.update", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.add_label", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.remove_label", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.list_labels", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.delete", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.search", PolicyScope::WorkspaceWide),
-    ("work_items.add_labels", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.link_page", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.unlink_page", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("work_items.list_pages", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("objects.list_work_items", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("comments.list", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("comments.create", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
-    ("comments.delete", PolicyScope::OwnedBy(OwnerLookup::Comment)),
-    ("files.upload", PolicyScope::WorkspaceWide),
-    ("proposals.list", PolicyScope::DeclaredProject { required: true }),
-    ("proposals.get", PolicyScope::WorkspaceWide),
-    ("proposals.create", PolicyScope::DeclaredProject { required: true }),
-    (
-        "proposals.create_from_result",
-        PolicyScope::OwnedBy(OwnerLookup::CheckResult),
-    ),
-    ("check_results.create", PolicyScope::DeclaredProject { required: true }),
-    ("release.readiness.get", PolicyScope::DeclaredProject { required: true }),
-    ("members.list", PolicyScope::WorkspaceWide),
-    ("bot_operation_logs.list", PolicyScope::WorkspaceWide),
-    ("sprints.create", PolicyScope::DeclaredProject { required: true }),
-    ("sprints.list", PolicyScope::DeclaredProject { required: true }),
-    ("sprints.update", PolicyScope::OwnedBy(OwnerLookup::Sprint)),
-    ("sprints.delete", PolicyScope::OwnedBy(OwnerLookup::Sprint)),
-    // The workspace is the token's own; who may change a milestone is decided by the API route
-    // (workspace owner or admin), which also refuses a token limited to some projects.
-    ("milestones.list", PolicyScope::WorkspaceWide),
-    ("milestones.get", PolicyScope::WorkspaceWide),
-    ("milestones.create", PolicyScope::WorkspaceWide),
-    ("milestones.update", PolicyScope::WorkspaceWide),
-    ("milestones.delete", PolicyScope::WorkspaceWide),
-    ("labels.create", PolicyScope::WorkspaceWide),
-    ("labels.list", PolicyScope::WorkspaceWide),
-    (
-        "labels.list_by_project",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    ("labels.update", PolicyScope::WorkspaceWide),
-    ("labels.delete", PolicyScope::WorkspaceWide),
-    ("search.all", PolicyScope::WorkspaceWide),
-    // PARKED(project-resources): restore with the six registrations and the resource template; see RUNNER-WORK-PACKAGES-STAGES-3-6.md P3.2
-    // ("code.resources.list", PolicyScope::DeclaredProject { required: true }),
-    // ("code.directory.get", PolicyScope::DeclaredProject { required: true }),
-    ("code.task_context.get", PolicyScope::DeclaredProject { required: true }),
-    (
-        "code.change_proposal.create",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    (
-        "documents.extract_summary",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    ("documents.review_risk", PolicyScope::DeclaredProject { required: true }),
-    ("approval.request", PolicyScope::DeclaredProject { required: true }),
-    ("inspection.report", PolicyScope::DeclaredProject { required: true }),
-    (
-        "corrective_action.propose",
-        PolicyScope::DeclaredProject { required: true },
-    ),
-    // Flow v0.4 (`mcp-surface-v1.md`).
-    ("flow.feature_get", PolicyScope::WorkspaceWide),
-    ("flow.feature_set", PolicyScope::WorkspaceWideAdmin),
-    ("objects.get", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.query", PolicyScope::DeclaredProject { required: false }),
-    ("objects.history", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.create", PolicyScope::DeclaredProject { required: false }),
-    ("objects.patch", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.move", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.link", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.unlink", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.diff", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.grants_get", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.grants_set", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.inheritance_set", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.relations", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.search", PolicyScope::DeclaredProject { required: false }),
-    ("collections.describe", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("collections.query", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("records.create", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.reference", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.unreference", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.convert_preview", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    (
-        "objects.convert_commit",
-        PolicyScope::OwnedBy(OwnerLookup::FlowConversion),
-    ),
-    (
-        "objects.convert_status",
-        PolicyScope::OwnedBy(OwnerLookup::FlowConversion),
-    ),
-    (
-        "objects.convert_retry",
-        PolicyScope::OwnedBy(OwnerLookup::FlowConversion),
-    ),
-    ("objects.export", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.export_workspace", PolicyScope::WorkspaceWideAdmin),
-    ("objects.import_artifact", PolicyScope::WorkspaceWideAdmin),
-    ("objects.import_preview", PolicyScope::WorkspaceWideAdmin),
-    ("objects.import_commit", PolicyScope::WorkspaceWideAdmin),
-    ("objects.import_status", PolicyScope::WorkspaceWideAdmin),
-    ("collab.status", PolicyScope::WorkspaceWideAdmin),
-    ("objects.integrity", PolicyScope::WorkspaceOrFlowObject),
-    ("collab.compact", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("deliveries.replay", PolicyScope::WorkspaceWideAdmin),
-    (
-        "collab.rebuild_projection",
-        PolicyScope::OwnedBy(OwnerLookup::FlowObject),
-    ),
-    ("collab.repair_quarantine", PolicyScope::WorkspaceOrFlowObject),
-    (
-        "collab.projection_lag",
-        PolicyScope::DeclaredProject { required: false },
-    ),
-    ("flow.comments.list", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.comments.create", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.comments.update", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.comments.delete", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.comments.resolve", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.shares.list", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.shares.create", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.shares.revoke", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.appearance.set", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.appearance.upload", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("objects.restore", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.trash.list", PolicyScope::DeclaredProject { required: false }),
-    ("objects.purge", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    ("flow.mentions.list", PolicyScope::OwnedBy(OwnerLookup::FlowObject)),
-    (tools::tasks::TASK_GET, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
-    (tools::tasks::TASK_ACK, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
-    (tools::tasks::TASK_PROGRESS, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
-    (tools::tasks::TASK_COMPLETE, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
-    (tools::tasks::TASK_FAIL, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
-];
+mod policy_scopes;
+use policy_scopes::TOOL_POLICY_SCOPES;
 
 /// Scope of one registered tool. Unknown names fail closed as mandatory
 /// declared-project calls before dispatch rejects them.
@@ -1215,6 +969,9 @@ impl McpServer {
             // Sprints
             "sprints.create" => tools::sprints::create_sprint(&self.client, args).await,
             "sprints.list" => tools::sprints::list_sprints(&self.client, args).await,
+            "sprints.stats" => tools::sprints::sprint_stats(&self.client, args).await,
+            "work_items.add_sprint" => tools::sprints::membership(&self.client, args, true).await,
+            "work_items.remove_sprint" => tools::sprints::membership(&self.client, args, false).await,
             "sprints.update" => tools::sprints::update_sprint(&self.client, args).await,
             "sprints.delete" => tools::sprints::handle_delete_sprint(&self.client, args).await,
 
@@ -1782,47 +1539,6 @@ impl McpServer {
         Ok(own.is_some_and(|own| own.to_string() == agent_id))
     }
 
-    /// Decides one subscription of a listen request as the caller: the read policy of the URI must
-    /// pass and the object must be one the caller may read now. A refusal, an unknown object and
-    /// another bot's object all come out as [`Verdict::Denied`], so a caller learns nothing it
-    /// could not learn by reading. Only a failure of the API itself is [`Verdict::Unavailable`].
-    pub async fn subscription_verdict(&self, uri: &str, subscribable: &Subscribable) -> Verdict {
-        // Defence in depth: a Flow-only server offers no resources, so it decides no subscription.
-        if self.delegated.is_some() || self.client.is_flow_only() {
-            return Verdict::Denied;
-        }
-        if let Err(error) = self.enforce_resource_read_policy(uri).await {
-            return verdict_of_error(&error);
-        }
-        match subscribable {
-            Subscribable::Task(task_id) => match self.client.get_ai_task_current(&task_id.to_string()).await {
-                Ok(_) => Verdict::Granted(SubKey::Task(*task_id)),
-                Err(error) => verdict_of_error(&ResourceError::from_backend(
-                    "Failed to check a task subscription",
-                    &error,
-                )),
-            },
-            Subscribable::Issue(identifier) => match self.client.get_work_item_by_identifier(identifier).await {
-                Ok(item) => item
-                    .get("data")
-                    .unwrap_or(&item)
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|raw| Uuid::parse_str(raw).ok())
-                    .map_or(Verdict::Denied, |id| Verdict::Granted(SubKey::Issue(id))),
-                Err(error) => verdict_of_error(&ResourceError::from_backend(
-                    "Failed to check an issue subscription",
-                    &error,
-                )),
-            },
-            Subscribable::Inbox(agent_id) => match self.is_own_bot(&agent_id.to_string()).await {
-                Ok(true) => Verdict::Granted(SubKey::Inbox),
-                Ok(false) => Verdict::Denied,
-                Err(error) => verdict_of_error(&error),
-            },
-        }
-    }
-
     /// Applies the project agent policy to one `resources/read`.
     ///
     /// The resource is mapped to the tool whose policy already governs the same payload
@@ -1833,10 +1549,14 @@ impl McpServer {
     async fn enforce_resource_read_policy(&self, uri: &str) -> Result<(), ResourceError> {
         match resource_policy_subject(uri).map_err(ResourceError::Invalid)? {
             ResourceSubject::Ungoverned => Ok(()),
-            ResourceSubject::Tool { tool, args } => self
-                .enforce_project_tool_policy(tool, &args)
-                .await
-                .map_err(|error| ResourceError::from_policy(&error)),
+            ResourceSubject::Tool { tool, args } => {
+                self.enforce_project_tool_policy(tool, &args).await.map_err(|error| {
+                    match (tool_policy_scope(tool), ResourceError::from_policy(&error)) {
+                        (PolicyScope::OwnedBy(_), ResourceError::Refused("policy")) => ResourceError::NotFound,
+                        (_, error) => error,
+                    }
+                })
+            }
         }
     }
 
@@ -2369,14 +2089,6 @@ impl McpServer {
     }
 }
 
-/// How a failed check counts as a verdict: only a backend failure leaves the question open.
-const fn verdict_of_error(error: &ResourceError) -> Verdict {
-    match error {
-        ResourceError::Backend(_) => Verdict::Unavailable,
-        ResourceError::NotFound | ResourceError::Refused(_) | ResourceError::Invalid(_) => Verdict::Denied,
-    }
-}
-
 /// `data.reason` of a refusal for a delegated caller that asks for anything but a static guide.
 const REFUSED_NOT_AVAILABLE: &str = "not_available_to_connected_applications";
 
@@ -2420,17 +2132,22 @@ enum ResourceError {
     Invalid(String),
     /// The backend failed; the text is the message of a `-32603` answer.
     Backend(String),
+    /// The API rejected the caller's credential (`401`). A read answers it like [`Self::Backend`];
+    /// a subscription check takes it as final, because a retry with the same credential cannot pass.
+    Rejected(String),
 }
 
 impl ResourceError {
-    /// A failure of an API read: a missing object is not found, a refusal is a refusal, anything
-    /// else is a backend failure. The answer names only what was being read; the detail (an
-    /// internal address, the requested identifier) goes to the log, never to the caller.
+    /// Hidden and missing objects have the same wire error. The detail of other backend
+    /// failures goes to the log. The response names only the operation that failed.
     fn from_backend(context: &str, error: &str) -> Self {
         match classify_api_error(error) {
-            ApiErrorClass::NotFound => Self::NotFound,
-            ApiErrorClass::Forbidden => Self::Refused("forbidden"),
-            ApiErrorClass::Unauthorized | ApiErrorClass::Other => {
+            ApiErrorClass::NotFound | ApiErrorClass::Forbidden => Self::NotFound,
+            ApiErrorClass::Unauthorized => {
+                tracing::info!(context, "The API rejected the credential of a resource read");
+                Self::Rejected(context.to_string())
+            }
+            ApiErrorClass::Other => {
                 tracing::warn!(context, detail = %sanitize_for_error(error), "A resource read failed in the backend");
                 Self::Backend(context.to_string())
             }
@@ -2441,9 +2158,11 @@ impl ResourceError {
     /// that is no API failure is the policy's own refusal.
     fn from_policy(error: &str) -> Self {
         match classify_api_error(error) {
-            ApiErrorClass::NotFound => Self::NotFound,
-            ApiErrorClass::Forbidden => Self::Refused("forbidden"),
-            ApiErrorClass::Unauthorized | ApiErrorClass::Other if is_backend_failure(error) => {
+            ApiErrorClass::NotFound | ApiErrorClass::Forbidden => Self::NotFound,
+            ApiErrorClass::Unauthorized if is_backend_failure(error) => {
+                Self::Rejected("Failed to check the access policy of the resource".to_string())
+            }
+            ApiErrorClass::Other if is_backend_failure(error) => {
                 tracing::warn!(detail = %sanitize_for_error(error), "The resource access check failed in the backend");
                 Self::Backend("Failed to check the access policy of the resource".to_string())
             }
@@ -2459,7 +2178,7 @@ impl ResourceError {
             Self::NotFound => JsonRpcError::resource_not_found_legacy(uri),
             Self::Refused(reason) => JsonRpcError::resource_refused(uri, reason),
             Self::Invalid(message) => JsonRpcError::invalid_params(message),
-            Self::Backend(message) => JsonRpcError::internal_error(message),
+            Self::Backend(message) | Self::Rejected(message) => JsonRpcError::internal_error(message),
         }
     }
 }

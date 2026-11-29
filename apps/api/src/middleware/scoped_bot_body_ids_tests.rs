@@ -546,6 +546,27 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
     ),
     (
         "CreateExportJobRequest",
+        "record_ids",
+        Exempt(
+            "a filter ANDed with form_id = the route's form and the reader's scope: an id of another form matches nothing",
+        ),
+    ),
+    (
+        "ExportRecordsQuery",
+        "record_ids",
+        Exempt(
+            "a filter ANDed with form_id = the route's form and the reader's scope: an id of another form matches nothing",
+        ),
+    ),
+    (
+        "ListRecordsQuery",
+        "record_ids",
+        Exempt(
+            "a filter ANDed with form_id = the route's form and the reader's scope: an id of another form matches nothing",
+        ),
+    ),
+    (
+        "CreateExportJobRequest",
         "view_id",
         Exempt("find_readable_view refuses a view of another form"),
     ),
@@ -561,35 +582,54 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
     ),
     // Issues, proposals, tasks.
     (
+        "SprintItemsRequest",
+        "add",
+        Exempt("cycle_items only accepts items of the authorized project"),
+    ),
+    (
+        "SprintItemsRequest",
+        "remove",
+        Exempt("cycle_items only accepts items of the authorized project"),
+    ),
+    (
         "CreateIssueRequest",
-        "assignee_id",
-        Exempt("a user id, not a project object; assignees must be members"),
-    ),
-    ("CreateIssueRequest", "sprint_id", Exempt("ensure_sprint_in_project")),
-    (
-        "CreateIssueRequest",
-        "milestone_id",
-        Exempt("milestones are workspace-wide; ensure_open_milestone checks the workspace"),
-    ),
-    (
-        "UpdateIssueRequest",
-        "assignee_id",
-        Exempt("a user id, not a project object; assignees must be members"),
-    ),
-    (
-        "UpdateIssueRequest",
-        "sprint_id",
-        Exempt("ensure_sprint_in_project against the issue's project"),
-    ),
-    (
-        "UpdateIssueRequest",
-        "milestone_id",
-        Exempt("milestones are workspace-wide; ensure_open_milestone checks the workspace"),
+        "sprints",
+        Exempt("sprint_rows locks only cycles of the authorized project"),
     ),
     (
         "UpdateSprintRequest",
-        "rollover_sprint_id",
-        Exempt("refused unless it is another planned sprint of the same project"),
+        "unfinished",
+        Exempt("sprint_rows checks the target in the authorized project"),
+    ),
+    (
+        "SprintMembershipRequest",
+        "sprint_id",
+        Exempt("sprint_rows locks only cycles in the authorized project"),
+    ),
+    (
+        "CreateIssueRequest",
+        "assignee_id",
+        Exempt("a user id, not a project object; assignees must be members"),
+    ),
+    (
+        "CreateIssueRequest",
+        "milestone_id",
+        Exempt("the guarded milestone lookup verifies workspace ownership"),
+    ),
+    (
+        "UpdateIssueRequest",
+        "assignee_id",
+        Exempt("a user id, not a project object; assignees must be members"),
+    ),
+    (
+        "UpdateIssueRequest",
+        "milestone_id",
+        Exempt("the guarded milestone lookup verifies workspace ownership"),
+    ),
+    (
+        "CreateSprintRequest",
+        "add_work_item_id",
+        Exempt("cycle_items requires the work item in the authorized project"),
     ),
     (
         "SetProjectWorkflowRequest",

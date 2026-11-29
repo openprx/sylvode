@@ -65,26 +65,7 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                 ),
             ),
         )
-        // Sprint routes (protected)
-        .route(
-            "/api/v1/projects/{project_id}/sprints",
-            post(routes::sprint::create_sprint)
-                .get(routes::sprint::list_sprints)
-                .route_layer(axum_middleware::from_fn_with_state(
-                    auth_state.clone(),
-                    middleware::bot_auth::bot_or_user_auth_middleware,
-                )),
-        )
-        .route(
-            "/api/v1/sprints/{id}",
-            axum::routing::get(routes::sprint::get_sprint)
-                .put(routes::sprint::update_sprint)
-                .delete(routes::sprint::delete_sprint)
-                .route_layer(axum_middleware::from_fn_with_state(
-                    auth_state.clone(),
-                    middleware::bot_auth::bot_or_user_auth_middleware,
-                )),
-        )
+        .merge(sprint_routes(auth_state))
         // Milestone routes (protected)
         .route(
             "/api/v1/workspaces/{workspace_id}/milestones",
@@ -105,4 +86,64 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                     middleware::bot_auth::bot_or_user_auth_middleware,
                 )),
         )
+}
+
+fn sprint_routes(auth_state: &AppState) -> Router<AppState> {
+    Router::new()
+        // Sprint routes (protected)
+        .route(
+            "/api/v1/projects/{project_id}/sprints",
+            post(routes::sprint::create_sprint)
+                .get(routes::sprint::list_sprints)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/sprints/{id}",
+            axum::routing::get(routes::sprint::get_sprint)
+                .put(routes::sprint::update_sprint)
+                .delete(routes::sprint::delete_sprint)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/work-items/{id}/sprints",
+            axum::routing::post(routes::sprint::add_item_sprint).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/work-items/{id}/sprints/{sprint_id}",
+            axum::routing::delete(routes::sprint::remove_item_sprint).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/sprints/{id}/items",
+            axum::routing::post(routes::sprint::update_sprint_items).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/sprints/{id}/stats",
+            axum::routing::get(routes::sprint::sprint_stats).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/sprints/{id}/retro",
+            axum::routing::get(routes::sprint::sprint_retro).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route_layer(axum_middleware::from_fn(api::error::typed_database_errors))
 }
