@@ -205,7 +205,7 @@ pub fn delete_sprint_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "sprints.delete".to_string(),
-        description: "Delete a sprint".to_string(),
+        description: "Delete a planned sprint with no membership or carry history".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {

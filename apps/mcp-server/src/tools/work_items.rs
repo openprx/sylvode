@@ -358,7 +358,7 @@ pub fn create_work_item_tool() -> ToolDefinition {
                     "description": "Work item priority",
                     "default": "medium"
                 },
-                "sprints":{"type":"array","maxItems":200,"uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"Initial sprint memberships"},
+                "sprints":{"type":"array","maxItems":200,"items":{"type":"string","format":"uuid"},"description":"Initial sprint memberships (distinct IDs)"},
                 "assignee_id": {
                     "type": "string",
                     "description": "UUID of the assignee (optional)",

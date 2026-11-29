@@ -1036,21 +1036,34 @@ async fn apply_work_item_update_effect<C: ConnectionTrait>(
     values.push(row.project_id.into());
     let project_idx = idx;
 
-    let result = db
-        .execute(Statement::from_sql_and_values(
+    let updated = db
+        .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
             format!(
-                "UPDATE work_items SET {} WHERE id = ${work_item_idx} AND project_id = ${project_idx}",
+                "UPDATE work_items SET {} WHERE id = ${work_item_idx} AND project_id = ${project_idx}
+                 RETURNING OLD.state AS old_state, NEW.state AS new_state, clock_timestamp() AS changed_at",
                 sets.join(", ")
             ),
             values,
         ))
+        .await?
+        .ok_or_else(|| {
+            ApiError::invalid_update(
+                "work_items.update approved effect targets a work item outside the check-result project",
+            )
+        })?;
+    let before: String = updated.try_get("", "old_state")?;
+    let after: String = updated.try_get("", "new_state")?;
+    if before != after {
+        write_activity(
+            db,
+            work_item_id,
+            row.created_by,
+            "status_changed",
+            &json!({ "from": before, "to": after }),
+            updated.try_get("", "changed_at")?,
+        )
         .await?;
-
-    if result.rows_affected() != 1 {
-        return Err(ApiError::BadRequest(
-            "work_items.update approved effect targets a work item outside the check-result project".to_string(),
-        ));
     }
 
     Ok(json!({

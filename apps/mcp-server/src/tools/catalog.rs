@@ -796,7 +796,7 @@ pub static CATALOG: &[ToolMeta] = &[
         name: "sprints.delete",
         category: "sprints",
         access: Access::Write,
-        summary: "Delete a sprint",
+        summary: "Delete a planned sprint with no membership or carry history",
         keywords: &["remove sprint"],
     },
     ToolMeta {

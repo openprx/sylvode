@@ -15,7 +15,7 @@ use axum::{
 pub use insights::{sprint_retro, sprint_stats};
 use membership::Writer;
 pub use membership::{add_item_sprint, remove_item_sprint, update_sprint_items};
-pub(crate) use membership::{authorize_project, item_tool, unavailable};
+pub(crate) use membership::{authorize_project, check_ids, item_tool, unavailable, uniform};
 use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
@@ -427,7 +427,7 @@ pub async fn list_sprints(
         DbBackend::Postgres,
         r"
             SELECT sprint_id, COUNT(DISTINCT work_item_id) AS total,
-                   COUNT(DISTINCT work_item_id) FILTER (WHERE outcome='completed' OR ((removed_at IS NULL OR outcome='cancelled') AND result_state=ANY($2))) AS done
+                   COUNT(DISTINCT work_item_id) FILTER (WHERE coalesce(finished_at_close, removed_at IS NULL AND state=ANY($2))) AS done
             FROM sprint_item_results WHERE project_id=$1 AND final_scope
             GROUP BY sprint_id
         ",
@@ -582,7 +582,7 @@ pub async fn update_sprint(
     let now = Timestamp::now();
     let mut changes = Vec::new();
     let mut moved_count = 0_i64;
-    if ending {
+    let closing_finished_states = if ending {
         let finished = finished_state_keys(&resolve_effective_workflow_for_project_with_conn(tx, scope.project).await?);
         let rows = tx
             .query_all(sql(
@@ -603,13 +603,28 @@ pub async fn update_sprint(
             } else {
                 "removed"
             };
-            sprint_moves::close(tx, sprint_id, id, user_id, outcome, dest, now).await?;
+            sprint_moves::close(
+                tx,
+                sprint_id,
+                id,
+                user_id,
+                sprint_moves::Removal {
+                    outcome,
+                    target: dest,
+                    finished_at_close: Some(done),
+                },
+                now,
+            )
+            .await?;
             changes.push(sprint_moves::changed(tx, id, now).await?);
             if !done {
-                moved_count += 1;
+                moved_count = moved_count.checked_add(1).ok_or_else(ApiError::internal)?;
             }
         }
-    }
+        Some(finished)
+    } else {
+        None
+    };
     let rollover = ending.then_some(RolloverSummary {
         moved_count,
         target_sprint_id: target,
@@ -674,6 +689,9 @@ pub async fn update_sprint(
     if let Some(status) = &status_change {
         push("status", status.clone().into());
         push(if status == "active" { "started_at" } else { "ended_at" }, now.into());
+    }
+    if let Some(keys) = closing_finished_states {
+        push("closing_finished_states", keys.into());
     }
     push("updated_at", Timestamp::now().into());
     values.push(sprint_id.into());
@@ -765,20 +783,21 @@ pub async fn delete_sprint(
     if before.status != "planned" {
         return Err(ApiError::invalid_update("only planned sprints can be deleted"));
     }
-    let items = open_items(locks.tx(), sprint_id).await?;
-    let locks = locks.cycle_items(scope.project, &items).await?;
-    let now = Timestamp::now();
-    let mut changes = Vec::new();
-    for id in items {
-        sprint_moves::close(locks.tx(), sprint_id, id, scope.actor, "removed", None, now).await?;
-        changes.push(sprint_moves::changed(locks.tx(), id, now).await?);
-    }
-    locks
+    let deleted = locks
         .tx()
-        .execute(sql("DELETE FROM sprints WHERE id=$1", vec![sprint_id.into()]))
+        .execute(sql(
+            "DELETE FROM sprints WHERE id=$1 AND NOT EXISTS (
+            SELECT 1 FROM sprint_items WHERE sprint_id=$1 OR carried_from_sprint_id=$1 OR carried_to_sprint_id=$1
+        )",
+            vec![sprint_id.into()],
+        ))
         .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(ApiError::invalid_update(
+            "sprints with membership or carry history cannot be deleted",
+        ));
+    }
     locks.commit().await?;
-    sprint_moves::emit(&state, scope, changes);
     trigger_webhooks(
         state.clone(),
         TriggerContext {

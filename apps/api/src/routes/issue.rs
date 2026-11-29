@@ -288,9 +288,8 @@ pub async fn create_issue(
     let issue_priority = req.priority.unwrap_or_else(|| "medium".to_string());
     validate_priority(&issue_priority)?;
 
-    let mut sprints = req.sprints;
-    sprints.sort_unstable();
-    sprints.dedup();
+    let sprints = req.sprints;
+    super::sprint::check_ids(&sprints, &[])?;
     let (locks, role) = crate::locks::WriterTarget::Project(project_id)
         .begin(&state, &claims, bot.as_deref())
         .await?;
@@ -537,7 +536,7 @@ pub async fn list_issues(
     if let Some(id) = query.sprint_id {
         where_clauses.push(format!("EXISTS (SELECT 1 FROM sprint_items si WHERE si.work_item_id=work_items.id AND si.removed_at IS NULL AND si.sprint_id=${param_idx})"));
         values.push(id.into());
-        param_idx += 1;
+        param_idx = values.len().checked_add(1).ok_or_else(ApiError::internal)?;
     }
 
     if let Some(milestone) = query.milestone_id {

@@ -16,13 +16,13 @@ use std::collections::HashSet;
 pub fn unavailable() -> ApiError {
     ApiError::forbidden("sprint items unavailable")
 }
-pub(super) fn uniform(error: ApiError) -> ApiError {
+pub fn uniform(error: ApiError) -> ApiError {
     match error.kind() {
         crate::error::ApiErrorKind::Forbidden | crate::error::ApiErrorKind::NotFound => unavailable(),
         _ => error,
     }
 }
-fn check_ids(add: &[Uuid], remove: &[Uuid]) -> Result<(), ApiError> {
+pub fn check_ids(add: &[Uuid], remove: &[Uuid]) -> Result<(), ApiError> {
     if add.len().saturating_add(remove.len()) > 200 {
         return Err(ApiError::invalid_update("at most 200 items per request"));
     }
@@ -170,7 +170,20 @@ async fn apply(
         }
     }
     for id in selection.remove {
-        if sprint_moves::close(locks.tx(), sprint, id, scope.actor, "removed", None, now).await? {
+        if sprint_moves::close(
+            locks.tx(),
+            sprint,
+            id,
+            scope.actor,
+            sprint_moves::Removal {
+                outcome: "removed",
+                target: None,
+                finished_at_close: None,
+            },
+            now,
+        )
+        .await?
+        {
             changes.push(sprint_moves::changed(locks.tx(), id, now).await?);
         }
     }

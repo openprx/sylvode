@@ -229,30 +229,7 @@ impl Locks<W> {
                 .ok_or_else(invalid)?;
             return Ok((locks, "member".into()));
         }
-        if let Some(call) = crate::extensions::current() {
-            let denied = || ApiError::Forbidden("installation permission changed".into());
-            let cover = crate::extensions::current_cover().ok_or_else(denied)?;
-            let live = crate::extensions::install::live::load(locks.tx(), call.installation_id)
-                .await
-                .map_err(|err| match err {
-                    crate::extensions::install::live::LoadError::Unavailable => ApiError::Internal,
-                    crate::extensions::install::live::LoadError::Refused(_) => denied(),
-                })?;
-            if let Some(approver) = call.approver
-                && (live.approver != Some(approver)
-                    || !crate::extensions::install::live::approver_is_admin(locks.tx(), ws, approver)
-                        .await
-                        .map_err(|_| ApiError::Internal)?)
-            {
-                return Err(denied());
-            }
-            if live.view.workspace_id != ws
-                || live.view.generation != call.generation
-                || !cover.still_granted(&live.view)
-            {
-                return Err(denied());
-            }
-        }
+        crate::extensions::recheck_call(locks.tx(), ws).await?;
         Ok((locks, role))
     }
 }

@@ -1,25 +1,29 @@
 WITH cycle AS (
-    SELECT project_id, started_at, ended_at, coalesce(start_date, started_at::date, created_at::date) AS first_day,
+    SELECT project_id, started_at, ended_at, closing_finished_states, coalesce(start_date, started_at::date, created_at::date) AS first_day,
            coalesce(end_date, coalesce(start_date, started_at::date, created_at::date) + 13) AS last_day,
            coalesce(ended_at, now()) AS as_of
     FROM sprints WHERE id=$1
 ), members AS (
-    SELECT r.*, (outcome='completed' OR ((removed_at IS NULL OR outcome='cancelled') AND result_state=ANY($2))) IS TRUE AS done
+    SELECT r.*, coalesce(finished_at_close, removed_at IS NULL AND state=ANY($2)) AS done
     FROM sprint_item_results r WHERE sprint_id=$1
 ), totals AS (
     SELECT count(DISTINCT work_item_id) FILTER (WHERE added_at<=started_at AND (removed_at IS NULL OR removed_at>started_at)) AS committed,
-           count(*) FILTER (WHERE added_at>started_at) AS added,
-           count(*) FILTER (WHERE outcome='removed') AS removed,
+           count(*) FILTER (WHERE added_at>started_at AND (ended_at IS NULL OR added_at<=ended_at)) AS added,
+           count(*) FILTER (WHERE outcome='removed' AND (ended_at IS NULL OR removed_at<=ended_at)) AS removed,
            count(*) FILTER (WHERE added_via='carried') AS carried_in,
            count(DISTINCT work_item_id) FILTER (WHERE final_scope AND done) AS completed,
            count(DISTINCT work_item_id) FILTER (WHERE final_scope AND NOT done) AS remaining
     FROM members
 ), days AS (
-    SELECT c.first_day+n AS day, least((c.first_day+n+1)::timestamptz - interval '1 microsecond', c.as_of) AS cutoff
+    SELECT c.first_day+n AS day, least((c.first_day+n+1)::timestamptz - interval '1 microsecond', c.as_of) AS cutoff,
+           coalesce(c.closing_finished_states,$2) AS finished_states
     FROM cycle c CROSS JOIN LATERAL generate_series(0,least(119,c.last_day-c.first_day,c.as_of::date-c.first_day)) AS n
 ), series AS (
-    SELECT day, count(m.id) AS scope, count(m.id) FILTER (WHERE NOT (coalesce(next_change.before_state,m.state)=ANY($2))) AS remaining
-    FROM days LEFT JOIN members m ON m.added_at<=cutoff AND (m.removed_at IS NULL OR m.removed_at>cutoff OR m.removed_at=(SELECT ended_at FROM cycle))
+    SELECT day, count(m.id) AS scope, count(m.id) FILTER (WHERE NOT coalesce(
+        CASE WHEN cutoff=m.ended_at THEN m.finished_at_close END,
+        coalesce(next_change.before_state,m.state)=ANY(finished_states)
+    )) AS remaining
+    FROM days LEFT JOIN members m ON m.added_at<=cutoff AND (m.removed_at IS NULL OR m.removed_at>cutoff OR m.finished_at_close IS NOT NULL)
     LEFT JOIN LATERAL (SELECT a.detail->>'from' AS before_state FROM activities a
         WHERE a.issue_id=m.work_item_id AND a.action='status_changed' AND a.created_at>cutoff
         ORDER BY a.created_at,a.id LIMIT 1) next_change ON true

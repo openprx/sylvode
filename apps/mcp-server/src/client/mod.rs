@@ -289,8 +289,9 @@ pub struct ListWorkItemsQuery<'a> {
     pub state: Option<&'a str>,
     pub assignee_id: Option<&'a str>,
     pub priority: Option<&'a str>,
-    /// A sprint id, or `none` for the items in no sprint.
+    /// Filter by current membership of this sprint.
     pub sprint_id: Option<&'a str>,
+    /// Use `none` to select items with no current sprint.
     pub sprint: Option<&'a str>,
     pub search: Option<&'a str>,
     pub label_ids: Option<&'a str>,

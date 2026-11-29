@@ -64,18 +64,28 @@ pub(crate) async fn add(
     Ok(true)
 }
 
+pub(crate) struct Removal<'a> {
+    pub outcome: &'a str,
+    pub target: Option<Uuid>,
+    pub finished_at_close: Option<bool>,
+}
+
 pub(crate) async fn close(
     tx: &DatabaseTransaction,
     sprint: Uuid,
     item: Uuid,
     actor: Uuid,
-    outcome: &str,
-    target: Option<Uuid>,
+    removal: Removal<'_>,
     now: Timestamp,
 ) -> Result<bool, ApiError> {
+    let Removal {
+        outcome,
+        target,
+        finished_at_close,
+    } = removal;
     let result = tx
         .execute(sql(
-            "UPDATE sprint_items SET removed_at=$3,removed_by=$4,outcome=$5,carried_to_sprint_id=$6
+            "UPDATE sprint_items SET removed_at=$3,removed_by=$4,outcome=$5,carried_to_sprint_id=$6,finished_at_close=$7
         WHERE sprint_id=$1 AND work_item_id=$2 AND removed_at IS NULL",
             vec![
                 sprint.into(),
@@ -84,6 +94,7 @@ pub(crate) async fn close(
                 actor.into(),
                 outcome.into(),
                 target.into(),
+                finished_at_close.into(),
             ],
         ))
         .await?;

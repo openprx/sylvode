@@ -1,7 +1,26 @@
-ALTER TABLE sprints ADD COLUMN started_at timestamptz, ADD COLUMN ended_at timestamptz;
+-- The migration runner holds one transaction through validation, backfill and column removal.
+LOCK TABLE work_items, sprints IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM work_items wi JOIN sprints s ON s.id = wi.sprint_id
+        WHERE wi.project_id <> s.project_id
+    ) THEN
+        RAISE EXCEPTION '0169: reconcile cross-project sprint assignments before migrating';
+    END IF;
+END $$;
+
+ALTER TABLE sprints ADD COLUMN started_at timestamptz, ADD COLUMN ended_at timestamptz,
+    ADD COLUMN closing_finished_states text[];
 UPDATE sprints SET started_at = COALESCE(start_date::timestamptz, created_at)
  WHERE status IN ('active','completed');
-UPDATE sprints SET ended_at = updated_at WHERE status IN ('completed','cancelled');
+UPDATE sprints s SET ended_at = s.updated_at, closing_finished_states = ARRAY(
+    SELECT st.key FROM workflow_states st
+    WHERE st.workflow_id = coalesce(p.workflow_id, ws.workflow_id,
+        (SELECT id FROM workflows WHERE is_system_default ORDER BY created_at LIMIT 1))
+      AND (st.is_terminal OR st.category IN ('done','completed'))
+) FROM projects p JOIN workspaces ws ON ws.id = p.workspace_id
+WHERE p.id = s.project_id AND s.status IN ('completed','cancelled');
 
 CREATE TABLE sprint_items (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -14,6 +33,7 @@ CREATE TABLE sprint_items (
     removed_at timestamptz,
     removed_by uuid REFERENCES users ON DELETE SET NULL,
     outcome text CHECK (outcome IN ('completed','carried_over','removed','cancelled')),
+    finished_at_close boolean,
     carried_to_sprint_id uuid REFERENCES sprints ON DELETE SET NULL,
     CHECK ((removed_at IS NULL) = (outcome IS NULL))
 );
@@ -23,7 +43,23 @@ CREATE INDEX sprint_items_history ON sprint_items (work_item_id, added_at DESC);
 CREATE INDEX sprint_items_scope ON sprint_items (sprint_id, added_at);
 
 INSERT INTO sprint_items (sprint_id, work_item_id, added_at, added_by, added_via)
-SELECT sprint_id, id, created_at, created_by, 'manual' FROM work_items WHERE sprint_id IS NOT NULL;
+SELECT wi.sprint_id, wi.id, coalesce(assignment.created_at, wi.created_at),
+       CASE WHEN assignment.created_at IS NULL THEN wi.created_by ELSE assignment.user_id END, 'manual'
+FROM work_items wi
+LEFT JOIN LATERAL (
+    SELECT a.created_at, a.user_id FROM activities a
+    WHERE a.issue_id=wi.id AND a.action='sprint_changed' AND a.detail->>'to'=wi.sprint_id::text
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+) assignment ON true
+WHERE wi.sprint_id IS NOT NULL;
+-- Legacy closure moved every unfinished item out. An assignment that survived it
+-- was finished, even if the item later reopened. Legacy writers could also assign
+-- items after closure: keep those links as history without counting a closing result.
+UPDATE sprint_items si SET removed_at = greatest(s.ended_at, si.added_at),
+    finished_at_close = CASE WHEN si.added_at <= s.ended_at THEN true END,
+    outcome = CASE WHEN s.status = 'cancelled' THEN 'cancelled'
+                   WHEN si.added_at <= s.ended_at THEN 'completed' ELSE 'removed' END
+FROM sprints s WHERE s.id = si.sprint_id AND s.ended_at IS NOT NULL;
 ALTER TABLE work_items DROP COLUMN sprint_id;
 DROP INDEX sprints_one_active_per_project;
 
@@ -38,16 +74,9 @@ FROM sprint_items si JOIN sprints s ON s.id = si.sprint_id
 JOIN work_items wi ON wi.id = si.work_item_id AND wi.project_id = s.project_id
 GROUP BY si.work_item_id;
 
--- Closed memberships retain their result even when an item later reopens.
--- Cancellation records 'cancelled' for every item, so recover its closing state from the log.
 CREATE VIEW sprint_item_results AS
 SELECT si.*, wi.title, wi.state, s.project_id, s.started_at, s.ended_at,
-       (si.removed_at IS NULL OR si.removed_at=s.ended_at) AS final_scope,
-       CASE WHEN si.outcome = 'cancelled' THEN coalesce((
-           SELECT a.detail->>'from' FROM activities a
-           WHERE a.issue_id=wi.id AND a.action='status_changed' AND a.created_at>si.removed_at
-           ORDER BY a.created_at,a.id LIMIT 1
-       ),wi.state) ELSE wi.state END AS result_state
+       (si.removed_at IS NULL OR si.finished_at_close IS NOT NULL) AS final_scope
 FROM sprint_items si
 JOIN sprints s ON s.id=si.sprint_id
 JOIN work_items wi ON wi.id=si.work_item_id AND wi.project_id=s.project_id;

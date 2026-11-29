@@ -2,7 +2,7 @@ WITH members AS (
     SELECT * FROM sprint_item_results WHERE sprint_id=$1
 ), finished AS (
     SELECT DISTINCT work_item_id AS id,title FROM members
-    WHERE final_scope AND (outcome='completed' OR ((removed_at IS NULL OR outcome='cancelled') AND result_state=ANY($2)))
+    WHERE final_scope AND (coalesce(finished_at_close, removed_at IS NULL AND state=ANY($2)))
 ), repeated AS (
     SELECT m.work_item_id AS id,m.title,count(DISTINCT h.sprint_id) AS count
     FROM (SELECT DISTINCT work_item_id,title FROM members) m

@@ -223,6 +223,32 @@ impl InternalCall {
     }
 }
 
+/// Revalidate the active grant and approver in the transaction serving the call.
+pub(crate) async fn recheck_call(db: &impl ConnectionTrait, ws: Uuid) -> Result<(), ApiError> {
+    if let Some(call) = crate::extensions::current() {
+        let denied = || ApiError::forbidden("installation permission changed");
+        let cover = crate::extensions::current_cover().ok_or_else(denied)?;
+        let live = crate::extensions::install::live::load(db, call.installation_id)
+            .await
+            .map_err(|err| match err {
+                crate::extensions::install::live::LoadError::Unavailable => ApiError::internal(),
+                crate::extensions::install::live::LoadError::Refused(_) => denied(),
+            })?;
+        if let Some(approver) = call.approver
+            && (live.approver != Some(approver)
+                || !crate::extensions::install::live::approver_is_admin(db, ws, approver)
+                    .await
+                    .map_err(|_| ApiError::internal())?)
+        {
+            return Err(denied());
+        }
+        if live.view.workspace_id != ws || live.view.generation != call.generation || !cover.still_granted(&live.view) {
+            return Err(denied());
+        }
+    }
+    Ok(())
+}
+
 /// The claims of an internal call: the invoking user, live.
 ///
 /// A user who is gone or deactivated, or whose sessions were revoked since the invocation started

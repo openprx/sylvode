@@ -140,7 +140,7 @@ Plan iterations of a project
 - `sprints.create` (write) — Create a sprint in a project
 - `sprints.list` (read) — List the sprints of a project
 - `sprints.update` (write) — Update the fields of a sprint
-- `sprints.delete` (write) — Delete a sprint
+- `sprints.delete` (write) — Delete a planned sprint with no membership or carry history
 - `sprints.stats` (read) — Read sprint progress, health and daily burndown
 
 ## milestones: Milestones

@@ -617,25 +617,26 @@ async fn finished_means_terminal_or_done_or_completed_category() {
 }
 
 #[tokio::test]
-async fn deleting_a_sprint_moves_items_with_activity() {
+async fn only_a_planned_sprint_without_history_can_be_deleted() {
     let Some(api) = Api::new("sprint_delete_moves").await else {
         return;
     };
-    let sprint = api.new_sprint("doomed", json!({})).await;
-    let first = api.sprint_item("first", sprint, "todo").await;
-    let finished = api.sprint_item("finished", sprint, "done").await;
-    let deleted = api
-        .call(Method::DELETE, &format!("/api/v1/sprints/{sprint}"), api.alice, None)
-        .await;
-    assert_eq!(deleted.code(), Some(0), "{}", deleted.body);
-    // Every item, finished or not, leaves a sprint that no longer exists.
-    for item in [first, finished] {
-        assert_eq!(api.sprint_of(item).await, None);
-        let moves = api.activity_details(item, "sprint_removed").await;
-        assert_eq!(moves.len(), 1, "{moves:?}");
-        assert_eq!(moves[0]["sprint_id"], json!(sprint));
-        assert!(moves[0]["carried_to"].is_null());
-    }
+    let empty = api.new_sprint("empty", json!({})).await;
+    assert_eq!(
+        api.call(Method::DELETE, &format!("/api/v1/sprints/{empty}"), api.alice, None)
+            .await
+            .code(),
+        Some(0)
+    );
+    let sprint = api.new_sprint("keep history", json!({})).await;
+    let item = api.sprint_item("member", sprint, "todo").await;
+    let uri = format!("/api/v1/sprints/{sprint}");
+    assert_eq!(api.call(Method::DELETE, &uri, api.alice, None).await.code(), Some(400));
+    let remove = format!("/api/v1/work-items/{item}/sprints/{sprint}");
+    assert_eq!(api.call(Method::DELETE, &remove, api.alice, None).await.code(), Some(0));
+    assert_eq!(api.call(Method::DELETE, &uri, api.alice, None).await.code(), Some(400));
+    let issue = api.get(&format!("/api/v1/issues/{item}"), api.alice).await;
+    assert_eq!(issue.data()["sprints"][0]["outcome"], "removed");
     api.finish().await;
 }
 
@@ -773,6 +774,7 @@ async fn cy1_membership_requires_project_write() {
             }
         };
         let uri = format!("/api/v1/work-items/{item}/sprints");
+        let refused = json!({"code":403,"message":"sprint items unavailable","error_code":"forbidden","data":null});
         for (method, path, body) in [
             (Method::POST, uri.clone(), json!({"sprint_id":sprint})),
             (Method::DELETE, format!("{uri}/{other}"), Value::Null),
@@ -783,7 +785,7 @@ async fn cy1_membership_requires_project_write() {
             ),
         ] {
             let reply = call(method, path, body).await;
-            assert_eq!(reply["code"], 403, "{reply}");
+            assert_eq!(reply, refused);
         }
         assert_eq!(api.sprint_of(item).await, Some(other));
         exec(
@@ -792,6 +794,8 @@ async fn cy1_membership_requires_project_write() {
             vec![bot.id.into(), api.project.into()],
         )
         .await;
+        let missing = call(Method::POST, uri.clone(), json!({"sprint_id":Uuid::new_v4()})).await;
+        assert_eq!(missing, refused);
         let reply = call(Method::POST, uri.clone(), json!({"sprint_id":sprint})).await;
         assert_eq!(reply["code"], 0, "{reply}");
         let answer = api.get(&format!("/api/v1/issues/{item}"), api.bob).await;

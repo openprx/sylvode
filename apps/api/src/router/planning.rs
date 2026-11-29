@@ -65,6 +65,31 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                 ),
             ),
         )
+        .merge(sprint_routes(auth_state))
+        // Milestone routes (protected)
+        .route(
+            "/api/v1/workspaces/{workspace_id}/milestones",
+            post(routes::milestone::create_milestone)
+                .get(routes::milestone::list_milestones)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/milestones/{id}",
+            get(routes::milestone::get_milestone)
+                .put(routes::milestone::update_milestone)
+                .delete(routes::milestone::delete_milestone)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+}
+
+fn sprint_routes(auth_state: &AppState) -> Router<AppState> {
+    Router::new()
         // Sprint routes (protected)
         .route(
             "/api/v1/projects/{project_id}/sprints",
@@ -120,24 +145,5 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                 middleware::bot_auth::bot_or_user_auth_middleware,
             )),
         )
-        // Milestone routes (protected)
-        .route(
-            "/api/v1/workspaces/{workspace_id}/milestones",
-            post(routes::milestone::create_milestone)
-                .get(routes::milestone::list_milestones)
-                .route_layer(axum_middleware::from_fn_with_state(
-                    auth_state.clone(),
-                    middleware::bot_auth::bot_or_user_auth_middleware,
-                )),
-        )
-        .route(
-            "/api/v1/milestones/{id}",
-            get(routes::milestone::get_milestone)
-                .put(routes::milestone::update_milestone)
-                .delete(routes::milestone::delete_milestone)
-                .route_layer(axum_middleware::from_fn_with_state(
-                    auth_state.clone(),
-                    middleware::bot_auth::bot_or_user_auth_middleware,
-                )),
-        )
+        .route_layer(axum_middleware::from_fn(api::error::typed_database_errors))
 }
