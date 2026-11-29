@@ -161,7 +161,8 @@ async fn record_ids_never_return_unreadable_records_or_fields() {
     assert_eq!(body["data"]["export_policy"]["row_count"], 1);
     assert_eq!(row_ids, vec![readable.to_string()]);
     assert_eq!(column_keys, vec!["name"]);
-    assert!(csv.contains("visible-row"), "{csv}");
+    assert!(csv.contains(&readable.to_string()), "{csv}");
+    assert!(!csv.contains(&hidden.to_string()), "{csv}");
     assert!(csv.contains("Ada"), "{csv}");
     assert!(!csv.contains("hidden-scope-row"), "{csv}");
     assert!(!csv.contains("Zoe"), "{csv}");
