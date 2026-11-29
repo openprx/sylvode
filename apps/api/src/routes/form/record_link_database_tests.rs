@@ -1,5 +1,5 @@
 use super::create_record_link;
-use crate::{error::ApiError, forms::relations::CreateLinkRequest};
+use crate::{error::ApiError, forms::relations::CreateLinkRequest, middleware::write_credential::WriteCredential};
 use axum::extract::{Extension, Json, Path, State};
 use platform::{
     app::AppState,
@@ -324,13 +324,18 @@ fn link_request(target_id: &Uuid, relation_key: &str) -> CreateLinkRequest {
 }
 
 async fn link(state: &AppState, user_id: Uuid, record_id: Uuid, req: CreateLinkRequest) -> Result<(), ApiError> {
-    create_record_link(
+    WriteCredential::Session {
+        subject: user_id.to_string(),
+        version: 0,
+        expires: None,
+    }
+    .scope(Box::pin(create_record_link(
         State(state.clone()),
         Extension(claims_for(user_id)),
         None,
         Path(record_id),
         Json(req),
-    )
+    )))
     .await
     .map(|_| ())
 }

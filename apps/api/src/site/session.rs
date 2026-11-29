@@ -77,6 +77,7 @@ pub fn clear_operator_cookie(slug: &str) -> String {
 /// The operator of a live session.
 #[derive(Debug, Clone)]
 pub struct Operator {
+    expires_at_epoch: i64,
     session_version: i64,
     pub(crate) user_id: Uuid,
     pub(crate) display_name: String,
@@ -164,7 +165,7 @@ impl Caller {
             crate::middleware::write_credential::WriteCredential::Session {
                 subject: op.user_id.to_string(),
                 version: op.session_version,
-                expires: None,
+                expires: Some(op.expires_at_epoch),
             }
             .scope(future)
             .await
@@ -195,6 +196,7 @@ async fn live_operator(db: &impl ConnectionTrait, site: &SiteRow, hash: &[u8]) -
         return Ok(None);
     };
     Ok(Some(Operator {
+        expires_at_epoch: row.expires_at_epoch,
         session_version: row.session_version,
         user_id: row.user_id,
         display_name: row.display_name,

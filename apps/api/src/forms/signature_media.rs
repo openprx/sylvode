@@ -524,13 +524,13 @@ pub(crate) async fn verify_signature_audit_source(
     record: Uuid,
     denied: &BTreeSet<String>,
 ) -> Result<(SignatureAuditVerificationSummary, Vec<ReplacedSignature>), ApiError> {
-    // A replacement attaches the successor before detaching the old row in the same locked write.
+    // A replacement overlaps its predecessor, which can stay attached if its URL was copied.
     // A clear followed by a later drawing has disjoint attachment intervals.
     let rows = db
         .query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT field_id,field_key,object_key,url,sha256,byte_size,store_id,retention_days,deleted_at,
-          CASE WHEN detached_at >= lead(attached_at) OVER history THEN lead(object_key) OVER history END AS successor
+          CASE WHEN COALESCE(detached_at, 'infinity') >= lead(attached_at) OVER history THEN lead(object_key) OVER history END AS successor
          FROM form_signature_objects WHERE record_id=$1 AND attached_at IS NOT NULL
          WINDOW history AS (PARTITION BY field_id,field_key ORDER BY attached_at,id)
          ORDER BY attached_at,id",
