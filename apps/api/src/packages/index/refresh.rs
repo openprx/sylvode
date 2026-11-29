@@ -1,20 +1,18 @@
 //! The refresher: one background task per API process that keeps the cache of every configured
 //! source current.
 //!
-//! Several API processes may run. A refresh of one source runs inside a transaction that holds
-//! `pg_try_advisory_xact_lock` for the source, so only one process fetches it at a time; a process
-//! that does not get the lock skips the source. Every host name, including an allow-listed one and
-//! one accepted because private targets are on, is resolved before that transaction, so a slow
-//! lookup cannot hold the lock or a pooled connection. A literal address is not looked up. The
-//! transaction stays open during the HTTP fetch (at most 15 s) and ends with the cache write and
-//! the revocation sync, so a crash leaves the previous state.
+//! A scheduled or manual refresh claims the source before resolving DNS. The claim is a token in
+//! `PostgreSQL`, so DNS uses no pooled connection. The fetch transaction checks ownership and holds
+//! the source's advisory lock through HTTP, cache writes and revocation sync. Committing releases
+//! the claim. A process that dies during resolution leaves a short-lived token.
 
 use std::time::Duration;
 
 use platform::{app::AppState, config::IndexSource, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, Statement, TransactionTrait};
 use serde_json::json;
 use sv_index::limits::MAX_INDEX_BYTES;
+use uuid::Uuid;
 
 use super::{
     cache,
@@ -79,9 +77,35 @@ pub fn spawn_refresher(state: AppState, mut stop: tokio::sync::watch::Receiver<b
     });
 }
 
-#[derive(FromQueryResult)]
-struct Lock {
-    locked: bool,
+/// Reserve the DNS phase without keeping a transaction open. The lease covers the five-second
+/// lookup and pool reacquisition. After expiry only the current token can enter the fetch phase.
+async fn claim_source(db: &impl ConnectionTrait, source_id: &str) -> Result<Option<Uuid>, ApiError> {
+    let token = Uuid::new_v4();
+    let result = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO cache_entries (namespace, cache_key, payload, expires_at) \
+             SELECT 'package_index_refresh', $2, to_jsonb($3::uuid), now() + interval '30 seconds' \
+             WHERE pg_try_advisory_xact_lock($1, hashtext($2)) \
+             ON CONFLICT (namespace, cache_key) DO UPDATE \
+             SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at \
+             WHERE cache_entries.expires_at <= now()",
+            vec![LOCK_NAMESPACE.into(), source_id.into(), token.into()],
+        ))
+        .await?;
+    Ok((result.rows_affected() == 1).then_some(token))
+}
+
+async fn release_claim(db: &impl ConnectionTrait, source_id: &str, token: Uuid) -> Result<bool, ApiError> {
+    let result = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM cache_entries WHERE namespace = 'package_index_refresh' \
+             AND cache_key = $1 AND payload = to_jsonb($2::uuid)",
+            vec![source_id.into(), token.into()],
+        ))
+        .await?;
+    Ok(result.rows_affected() == 1)
 }
 
 /// Refreshes one source: fetch, validate, cache, sync. With `force` the interval is ignored.
@@ -100,19 +124,37 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
             return Ok(RefreshOutcome::Skipped);
         }
     }
-    // Resolve before the transaction. A timed-out or refused name is recorded under the lock,
-    // the same way a failed fetch is, once the source is still due.
+    let Some(token) = claim_source(&state.db, &source.id).await? else {
+        return Ok(RefreshOutcome::Skipped);
+    };
+    let result = refresh_claimed(state, source, force, interval, token).await;
+    if result.is_err()
+        && let Err(error) = release_claim(&state.db, &source.id, token).await
+    {
+        tracing::warn!(source = %source.id, %error, "could not release plugin index refresh claim");
+    }
+    result
+}
+
+async fn refresh_claimed(
+    state: &AppState,
+    source: &IndexSource,
+    force: bool,
+    interval: u64,
+    token: Uuid,
+) -> Result<RefreshOutcome, ApiError> {
     let resolved = crate::outbound::resolve_outbound_target(&source.url).await;
     let tx = state.db.begin().await?;
-    let locked = Lock::find_by_statement(Statement::from_sql_and_values(
+    // A contender may briefly hold the advisory lock while inspecting our DNS lease. Once we
+    // hold it, no new caller can claim this source, even if the lease expires during the fetch.
+    tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT pg_try_advisory_xact_lock($1, hashtext($2)) AS locked",
+        "SELECT pg_advisory_xact_lock($1, hashtext($2))",
         vec![LOCK_NAMESPACE.into(), source.id.clone().into()],
     ))
-    .one(&tx)
-    .await?
-    .is_some_and(|row| row.locked);
-    if !locked {
+    .await?;
+    // This deletion becomes visible only at commit, together with the outcome of the fetch.
+    if !release_claim(&tx, &source.id, token).await? {
         return Ok(RefreshOutcome::Skipped);
     }
     let prior = store::cache_meta(&tx, &source.id).await?;
@@ -121,6 +163,7 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
             .as_ref()
             .is_none_or(|prior| due(prior, interval, Timestamp::now()))
     {
+        tx.commit().await?;
         return Ok(RefreshOutcome::Skipped);
     }
     // A conditional request only for a copy of this very URL.
