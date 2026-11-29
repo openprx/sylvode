@@ -22,6 +22,23 @@ export type WatchEntry = WatchTarget &
 		  }
 	);
 export const sameWatch = (a: WatchTarget, b: WatchTarget) => a.kind === b.kind && a.id === b.id;
+// Keep the original wire value: Date.parse alone drops PostgreSQL's sub-millisecond precision.
+export function latestWatchActivity(timestamps: string[]): string | undefined {
+	let latest: string | undefined;
+	let millis = -Infinity;
+	let fraction = '';
+	for (const timestamp of timestamps) {
+		const time = Date.parse(timestamp);
+		const digits = timestamp.match(/\.(\d+)/)?.[1] ?? '';
+		if (time > millis || (time === millis && digits.padEnd(9, '0') > fraction)) {
+			latest = timestamp;
+			millis = time;
+			fraction = digits.padEnd(9, '0');
+		}
+	}
+	return latest;
+}
+
 const path = (ws: string) => `/api/v1/workspaces/${encodeURIComponent(ws)}/watching`;
 const targetPath = (ws: string, target: WatchTarget) =>
 	`${path(ws)}/${target.kind}/${encodeURIComponent(target.id)}`;
@@ -30,6 +47,7 @@ class WatchList {
 	entries = $state.raw<WatchEntry[]>([]);
 	failed = $state(false);
 	ready = $state(false);
+	focusRevision = $state(0);
 	#generation = 0;
 
 	constructor(
@@ -40,6 +58,7 @@ class WatchList {
 	}
 
 	readonly refreshBound = () => {
+		this.focusRevision++;
 		void this.refresh();
 	};
 
@@ -61,6 +80,7 @@ class WatchList {
 			);
 		}
 		await lists.get(this.cacheKey)?.list.refresh();
+		return answer.code === 0;
 	}
 
 	add(target: WatchTarget) {
@@ -69,8 +89,10 @@ class WatchList {
 	remove(target: WatchTarget) {
 		return this.mutate(apiClient.delete(targetPath(this.ws, target)));
 	}
-	seen(target: WatchTarget) {
-		return this.mutate(apiClient.post(`${targetPath(this.ws, target)}/seen`, {}));
+	seen(target: WatchTarget, seenUntil: string) {
+		return this.mutate(
+			apiClient.post(`${targetPath(this.ws, target)}/seen`, { seen_until: seenUntil })
+		);
 	}
 	move(target: WatchTarget, before?: WatchTarget) {
 		if (before && sameWatch(target, before)) return;

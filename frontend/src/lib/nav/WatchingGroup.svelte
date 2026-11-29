@@ -2,6 +2,7 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
+	import { page } from '$app/state';
 	import { Eye } from '@lucide/svelte';
 	import { workflowStateLabel } from '#lib/utils/workflow-state.js';
 	import WatchControl from './WatchControl.svelte';
@@ -99,11 +100,8 @@
 				<a
 					href={item.href}
 					data-nav-row
-					onclick={() => {
-						// The destination header marks a newly opened target seen.
-						if (window.location.pathname === item.href) void list()?.seen(item);
-						onfollow?.();
-					}}
+					data-sveltekit-reload={page.url.pathname === item.href}
+					onclick={onfollow}
 					draggable="false"
 				>
 					<span class="meta"

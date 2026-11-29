@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { latestWatchActivity } from '#lib/nav/watching.svelte.js';
 	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
@@ -1180,6 +1181,11 @@
 						kind="work_item"
 						id={issue.id}
 						title={issue.title}
+						seenUntil={latestWatchActivity([
+							issue.updated_at,
+							...comments.map((comment) => comment.updated_at),
+							...activities.map((activity) => activity.created_at)
+						])}
 						header
 					/>
 					<Button variant="text" size="sm" onclick={toggleIssueEditMode}>

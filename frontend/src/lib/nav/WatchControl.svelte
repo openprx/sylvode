@@ -18,8 +18,12 @@
 		id,
 		title,
 		header = false,
+		seenUntil,
 		entry = false
-	}: WatchTarget & { ws: string; title: string; header?: boolean; entry?: boolean } = $props();
+	}: WatchTarget & { ws: string; title: string; entry?: boolean } & (
+			| { header: true; seenUntil: string | undefined }
+			| { header?: false; seenUntil?: never }
+		) = $props();
 	const list = useWatchList(() => ws);
 	const watched = $derived(list()?.entries.find((e) => sameWatch(e, { kind, id })));
 	const action = $derived($t(watched || entry ? 'nav.watch.stop' : 'nav.watch.add'));
@@ -36,14 +40,24 @@
 		const current = list();
 		if (!header || !current) return;
 		const target = { kind, id };
+		// Freeze what this header displayed on opening, even if list recovery takes several reads.
+		const cutoff = untrack(() => seenUntil);
+		if (!cutoff) return;
 		let seen = false;
-		// Each mounted header acknowledges this opening once, after a current list read succeeds.
+		let pending = $state(false);
+		let attemptedFocus = -1;
 		$effect(() => {
-			if (seen || !current.ready) return;
-			if (current.entries.some((e) => e.accessible !== false && sameWatch(e, target))) {
-				seen = true;
-				untrack(() => void current.seen(target));
-			}
+			const focus = current.focusRevision;
+			if (seen || pending || attemptedFocus === focus || !current.ready) return;
+			if (!current.entries.some((e) => e.accessible !== false && sameWatch(e, target))) return;
+			attemptedFocus = focus;
+			pending = true;
+			untrack(() => {
+				void current.seen(target, cutoff).then((confirmed) => {
+					seen = confirmed;
+					pending = false;
+				});
+			});
 		});
 	});
 </script>

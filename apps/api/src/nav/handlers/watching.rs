@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     response::IntoResponse,
 };
-use platform::{app::AppState, auth::JwtClaims};
+use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -193,19 +193,25 @@ pub async fn order(
     Ok(ApiResponse::success(()))
 }
 
+#[derive(Deserialize)]
+pub struct Seen {
+    seen_until: Timestamp,
+}
+
 pub async fn seen(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
     Path((ws, kind, id)): Path<(Uuid, Kind, Uuid)>,
+    Json(seen): Json<Seen>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user = owner(&state, &claims, ws).await?;
     state
         .db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "UPDATE nav_watch_items SET last_seen_at = greatest(last_seen_at, statement_timestamp())
+            "UPDATE nav_watch_items SET last_seen_at = greatest(last_seen_at, least($5::timestamptz, statement_timestamp()))
          WHERE user_id = $1 AND workspace_id = $2 AND target_kind = $3 AND target_id = $4",
-            [user.into(), ws.into(), kind.as_str().into(), id.into()],
+            [user.into(), ws.into(), kind.as_str().into(), id.into(), seen.seen_until.into()],
         ))
         .await?;
     Ok(ApiResponse::success(()))

@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { latestWatchActivity } from '#lib/nav/watching.svelte.js';
 	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
@@ -98,7 +99,7 @@
 	const recordEvents = $derived(
 		events.filter(
 			(event) =>
-				event.aggregate_type === 'form_record' &&
+				(event.aggregate_type === 'form_record' || event.aggregate_type === `form.${form?.key}`) &&
 				event.aggregate_id === record?.id &&
 				event.project_id === projectId
 		)
@@ -111,6 +112,16 @@
 		)
 	);
 	const pageWidgetKeys = $derived(detailPageWidgetKeysFromLayout(form?.detail_layout));
+	const displayedComments = $derived(
+		pageWidgetKeys.includes('comments')
+			? comments.slice(0, detailPageWidgetLimit('comments', 5))
+			: []
+	);
+	const displayedEvents = $derived(
+		pageWidgetKeys.includes('events')
+			? recordEvents.slice(0, detailPageWidgetLimit('events', 5))
+			: []
+	);
 	const pageWidgetRegion = $derived(detailPageWidgetRegionFromLayout(form?.detail_layout));
 	const pageFieldColumns = $derived(detailPageFieldColumnsFromLayout(form?.detail_layout));
 	const detailHeader = $derived(headerFields(form, fields));
@@ -629,6 +640,11 @@
 							kind="record"
 							id={record.id}
 							title={record.title}
+							seenUntil={latestWatchActivity([
+								record.updated_at,
+								...displayedComments.map((comment) => comment.updated_at),
+								...displayedEvents.map((event) => event.created_at)
+							])}
 							header
 						/>
 						{#if detailHeaderBadgeField}
@@ -1061,7 +1077,7 @@
 										</div>
 									</summary>
 									<div class={detailPageWidgetBodyClass('comments')}>
-										{#each comments.slice(0, detailPageWidgetLimit('comments', 5)) as comment (comment.id)}
+										{#each displayedComments as comment (comment.id)}
 											<div
 												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-comment={comment.id}
@@ -1333,7 +1349,7 @@
 										</div>
 									</summary>
 									<div class={detailPageWidgetBodyClass('events')}>
-										{#each recordEvents.slice(0, detailPageWidgetLimit('events', 5)) as event (event.id)}
+										{#each displayedEvents as event (event.id)}
 											<details
 												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-event={event.id}

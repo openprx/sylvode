@@ -830,6 +830,7 @@
 							kind="record"
 							id={record.id}
 							title={record.title}
+							seenUntil={record.updated_at}
 							header
 						/>
 						<h2
