@@ -99,15 +99,31 @@ impl Default for StreamShared {
 /// Hints received while the URI-to-object mapping is still being authorized.
 #[derive(Default)]
 struct SetupHints {
-    keys: HashSet<SubKey>,
-    kinds: HashSet<KeyKind>,
-    all: bool,
-    overflowed: bool,
+    events: Vec<SetupEvent>,
+    keys: usize,
+}
+
+#[derive(PartialEq, Eq)]
+enum SetupEvent {
+    Key(SubKey),
+    Kind(KeyKind),
+    All,
 }
 
 impl SetupHints {
-    fn includes(&self, key: &SubKey) -> bool {
-        self.all || self.keys.contains(key) || key.kind().is_some_and(|kind| self.kinds.contains(&kind))
+    fn record(&mut self, event: SetupEvent) {
+        if self.events.contains(&event) {
+            return;
+        }
+        if matches!(event, SetupEvent::Key(_)) {
+            if self.keys >= super::MAX_URIS_PER_REQUEST {
+                // Setup precedes the ack. Keep the first bounded set of hints without
+                // changing the authorization or quota decision for any requested URI.
+                return;
+            }
+            self.keys = self.keys.saturating_add(1);
+        }
+        self.events.push(event);
     }
 }
 
@@ -150,7 +166,7 @@ impl StreamShared {
     ) {
         let mut state = self.state.lock();
         let setup = state.setup.take().unwrap_or_default();
-        if state.ended || state.access_generation != state.authorized_generation || setup.overflowed {
+        if state.ended || state.access_generation != state.authorized_generation {
             subscriptions.clear();
         } else {
             subscriptions.truncate(reserve(subscriptions.len()));
@@ -160,9 +176,16 @@ impl StreamShared {
         state.by_key.clear();
         for (index, (_, key)) in subscriptions.iter().enumerate() {
             state.by_key.entry(*key).or_default().push(index);
-            if setup.includes(key) {
-                state.pending.push_back(index);
-            }
+        }
+        for event in setup.events {
+            state.mark_pending(subscriptions.iter().enumerate().filter_map(|(i, (_, key))| {
+                let matches = match event {
+                    SetupEvent::Key(wanted) => *key == wanted,
+                    SetupEvent::Kind(kind) => key.kind() == Some(kind),
+                    SetupEvent::All => true,
+                };
+                matches.then_some(i)
+            }));
         }
         state.tools_pending &= wants_tools;
         let pending = state.tools_pending || !state.pending.is_empty();
@@ -176,13 +199,7 @@ impl StreamShared {
     fn mark_key(&self, key: &SubKey) {
         let mut state = self.state.lock();
         if let Some(setup) = &mut state.setup {
-            if setup.keys.len() < super::MAX_URIS_PER_REQUEST || setup.keys.contains(key) {
-                setup.keys.insert(*key);
-            } else {
-                // A larger burst cannot be retained accurately during setup. Resynchronize
-                // by omitting undecided URIs from the ack.
-                setup.overflowed = true;
-            }
+            setup.record(SetupEvent::Key(*key));
             return;
         }
         let marked = state.by_key.get(key).cloned().unwrap_or_default();
@@ -198,7 +215,7 @@ impl StreamShared {
     fn mark_kind(&self, kind: KeyKind) {
         let mut state = self.state.lock();
         if let Some(setup) = &mut state.setup {
-            setup.kinds.insert(kind);
+            setup.record(SetupEvent::Kind(kind));
             return;
         }
         let marked: Vec<usize> = state
@@ -218,10 +235,13 @@ impl StreamShared {
     /// "Maybe changed": every URI, and the tool list when the stream wants it.
     fn mark_everything(&self) {
         let mut state = self.state.lock();
+        if state.ended {
+            return;
+        }
         let all = 0..state.uris.len();
         state.mark_pending(all);
         if let Some(setup) = &mut state.setup {
-            setup.all = true;
+            setup.record(SetupEvent::All);
         }
         state.tools_pending = state.setup.is_some() || state.wants_tools;
         drop(state);
@@ -230,6 +250,9 @@ impl StreamShared {
 
     fn invalidate_access(&self) {
         let mut state = self.state.lock();
+        if state.ended {
+            return;
+        }
         state.tools_pending |= state.setup.is_some() || state.wants_tools;
         // A tool-only registration can receive the hint even during setup.
         if state.setup.is_some() || !state.uris.is_empty() {
@@ -256,17 +279,21 @@ impl StreamShared {
     }
 
     fn end(&self) {
-        self.state.lock().ended = true;
+        {
+            let mut state = self.state.lock();
+            state.ended = true;
+            state.tools_pending = false;
+        }
         self.wake.notify_one();
     }
 
     /// The next thing the stream must do; clears the flag it reports.
     pub(super) fn take(&self) -> Take {
         let mut state = self.state.lock();
-        if state.ended {
-            Take::Ended
-        } else if std::mem::take(&mut state.tools_pending) {
+        if std::mem::take(&mut state.tools_pending) {
             Take::Tools
+        } else if state.ended {
+            Take::Ended
         } else if state.access_generation != state.authorized_generation {
             Take::Nothing
         } else if let Some(index) = state.pending.pop_front() {
@@ -297,12 +324,17 @@ struct Recheck {
     again: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone)]
 enum UpstreamState {
     Ready,
-    Reconnecting,
-    Busy,
+    Backoff(Arc<ReconnectProbe>),
     Revoked,
+}
+
+/// All openers during one retry share its wake-up and that exact attempt's answer.
+struct ReconnectProbe {
+    start: Notify,
+    result: watch::Sender<Option<Result<(), OpenError>>>,
 }
 
 /// The streams of one credential and the upstream that feeds them.
@@ -314,7 +346,7 @@ pub(super) struct Hub {
     /// Decides subscriptions as the hub's credential.
     authority: Arc<McpServer>,
     recheck: Mutex<Recheck>,
-    upstream: watch::Sender<UpstreamState>,
+    upstream: Mutex<UpstreamState>,
 }
 
 impl Hub {
@@ -323,7 +355,7 @@ impl Hub {
             key,
             authority,
             recheck: Mutex::new(Recheck::default()),
-            upstream: watch::channel(UpstreamState::Ready).0,
+            upstream: Mutex::new(UpstreamState::Ready),
             inner: Mutex::new(HubInner {
                 streams: HashMap::new(),
                 next_id: 0,
@@ -331,6 +363,15 @@ impl Hub {
             }),
             stop: CancellationToken::new(),
         })
+    }
+
+    fn begin_backoff(&self) -> Arc<ReconnectProbe> {
+        let probe = Arc::new(ReconnectProbe {
+            start: Notify::new(),
+            result: watch::channel(None).0,
+        });
+        *self.upstream.lock() = UpstreamState::Backoff(Arc::clone(&probe));
+        probe
     }
 
     /// Adds a stream; `None` when the hub has ended in the meantime.
@@ -445,20 +486,30 @@ impl Registration {
     /// A reused hub may be reconnecting. Do not acknowledge new subscriptions in that gap;
     /// the same absolute setup deadline covers waiting for its next `hello`.
     pub(super) async fn wait_ready(&self, deadline: tokio::time::Instant) -> Result<(), OpenError> {
-        let mut upstream = self.hub.upstream.subscribe();
-        let state = until(deadline, async {
+        let upstream = self.hub.upstream.lock().clone();
+        let probe = match upstream {
+            UpstreamState::Ready => return Ok(()),
+            UpstreamState::Revoked => return Err(OpenError::Unauthorized),
+            UpstreamState::Backoff(probe) => probe,
+        };
+        let mut result = probe.result.subscribe();
+        probe.start.notify_one();
+        until(deadline, async {
             tokio::select! {
                 biased;
-                state = upstream.wait_for(|state| *state != UpstreamState::Reconnecting) => state.ok().map(|state| *state),
-                () = self.hub.stop.cancelled() => None,
+                answer = result.wait_for(Option::is_some) =>
+                    answer.ok().and_then(|answer| answer.clone()).unwrap_or(Err(OpenError::Unavailable)),
+                () = self.hub.stop.cancelled() => Err(OpenError::Unavailable),
             }
-        }).await.map_err(|()| OpenError::Unavailable)?;
-        match state {
-            Some(UpstreamState::Ready) => Ok(()),
-            Some(UpstreamState::Busy) => Err(OpenError::Busy),
-            Some(UpstreamState::Revoked) => Err(OpenError::Unauthorized),
-            _ => Err(OpenError::Unavailable),
-        }
+        })
+        .await
+        .map_err(|()| OpenError::Unavailable)?
+    }
+
+    /// Decisions about to start cover invalidations received while waiting for hello.
+    pub(super) fn begin_decisions(&self) {
+        let mut state = self.shared.state.lock();
+        state.authorized_generation = state.access_generation;
     }
 
     /// Declares what the stream receives after its URI decisions complete.
@@ -536,7 +587,7 @@ impl Hubs {
     /// [`REFUSAL_CACHE`].
     fn revoke(&self, hub: &Arc<Hub>, refusal: Refusal) {
         if matches!(refusal, Refusal::Unauthorized) {
-            hub.upstream.send_replace(UpstreamState::Revoked);
+            *hub.upstream.lock() = UpstreamState::Revoked;
         }
         hub.end_all();
         self.remove(hub);
@@ -804,9 +855,7 @@ async fn run_hub(
                 hubs.revoke(&hub, Refusal::Unauthorized);
                 return;
             }
-            Pass::Dropped => {
-                hub.upstream.send_replace(UpstreamState::Reconnecting);
-            }
+            Pass::Dropped => {}
         }
         drop(stream);
         // A stream that lived a while earns a fresh start; one that drops at once backs off.
@@ -815,41 +864,69 @@ async fn run_hub(
         } else {
             failures.saturating_add(1)
         };
-        loop {
-            tokio::select! {
-                biased;
-                () = hub.stop.cancelled() => return,
-                () = shutdown.cancelled() => return,
-                () = tokio::time::sleep(jittered(backoff(failures), rand::random::<f64>())) => {}
+        let Some(next) = reconnect(&hubs, &hub, &client, &shutdown, &mut failures).await else {
+            return;
+        };
+        stream = next;
+        opened = Instant::now();
+    }
+}
+
+/// The upstream reader alone owns reconnect attempts, including ones requested by openers.
+async fn reconnect(
+    hubs: &Hubs,
+    hub: &Arc<Hub>,
+    client: &SylvodeClient,
+    shutdown: &CancellationToken,
+    failures: &mut u32,
+) -> Option<HintStream> {
+    let mut probe = hub.begin_backoff();
+    loop {
+        tokio::select! {
+            biased;
+            () = hub.stop.cancelled() => return None,
+            () = shutdown.cancelled() => return None,
+            () = probe.start.notified() => {}
+            () = tokio::time::sleep(jittered(backoff(*failures), rand::random::<f64>())) => {}
+        }
+        let opened_stream = tokio::select! {
+            biased;
+            () = hub.stop.cancelled() => return None,
+            () = shutdown.cancelled() => return None,
+            result = client.open_change_hints(RECONNECT_OPEN_TIMEOUT) => result,
+        };
+        match opened_stream {
+            Ok(next) => {
+                // Hints committed while the upstream was away are lost: maybe changed.
+                // Access may have changed in the gap. Suspend the established URI grants
+                // before exposing any catch-up updates.
+                hub.request_recheck();
+                hub.broadcast_everything();
+                *hub.upstream.lock() = UpstreamState::Ready;
+                probe.result.send_replace(Some(Ok(())));
+                return Some(next);
             }
-            match client.open_change_hints(RECONNECT_OPEN_TIMEOUT).await {
-                Ok(next) => {
-                    stream = next;
-                    opened = Instant::now();
-                    // Hints committed while the upstream was away are lost: maybe changed.
-                    hub.broadcast_everything();
-                    hub.upstream.send_replace(UpstreamState::Ready);
-                    break;
-                }
-                Err(HintOpenError::Unauthorized) => {
-                    tracing::info!("A listen hub ended: the API no longer accepts the credential");
-                    hubs.revoke(&hub, Refusal::Unauthorized);
-                    return;
-                }
-                Err(HintOpenError::NotABot) => {
-                    tracing::info!("A listen hub ended: the credential no longer has push");
-                    hubs.revoke(&hub, Refusal::NotABot);
-                    return;
-                }
-                Err(error @ (HintOpenError::TooMany | HintOpenError::Unavailable)) => {
-                    let state = if error == HintOpenError::TooMany {
-                        UpstreamState::Busy
-                    } else {
-                        UpstreamState::Reconnecting
-                    };
-                    hub.upstream.send_replace(state);
-                    failures = failures.saturating_add(1);
-                }
+            Err(HintOpenError::Unauthorized) => {
+                tracing::info!("A listen hub ended: the API no longer accepts the credential");
+                probe.result.send_replace(Some(Err(OpenError::Unauthorized)));
+                hubs.revoke(hub, Refusal::Unauthorized);
+                return None;
+            }
+            Err(HintOpenError::NotABot) => {
+                tracing::info!("A listen hub ended: the credential no longer has push");
+                hubs.revoke(hub, Refusal::NotABot);
+                return None;
+            }
+            Err(error @ (HintOpenError::TooMany | HintOpenError::Unavailable)) => {
+                let refusal = if error == HintOpenError::TooMany {
+                    OpenError::Busy
+                } else {
+                    OpenError::Unavailable
+                };
+                let next = hub.begin_backoff();
+                probe.result.send_replace(Some(Err(refusal)));
+                probe = next;
+                *failures = failures.saturating_add(1);
             }
         }
     }
@@ -975,7 +1052,7 @@ mod tests {
             let live_key = [9; 32];
             let hub = Hub::new(live_key, Arc::clone(&server));
             let _anchor = hub.register(hubs).ok_or("anchor registration failed")?;
-            hub.upstream.send_replace(UpstreamState::Ready);
+            *hub.upstream.lock() = UpstreamState::Ready;
             hubs.state.lock().hubs.insert(live_key, hub);
             assert!(
                 registry
@@ -1044,7 +1121,7 @@ mod tests {
             let hub = Hub::new(key, Arc::clone(&server));
             let _anchor = hub.register(hubs).ok_or("anchor registration failed")?;
             hubs.state.lock().hubs.insert(key, Arc::clone(&hub));
-            hub.upstream.send_replace(UpstreamState::Reconnecting);
+            let retry = hub.begin_backoff();
             let auth = || ListenAuth::Token {
                 key,
                 client: client.clone(),
@@ -1073,7 +1150,8 @@ mod tests {
             // The reconnect catches up *before* publishing readiness. Resource setup must retain
             // that hint, echo the exact URI in the first frame, and deliver it after the ack.
             hub.broadcast_everything();
-            hub.upstream.send_replace(UpstreamState::Ready);
+            *hub.upstream.lock() = UpstreamState::Ready;
+            retry.result.send_replace(Some(Ok(())));
             let mut stream = open.await.map_err(|error| format!("open failed: {error:?}"))?;
             let _probe = probe.await.map_err(|error| format!("probe failed: {error:?}"))?;
             let ack = stream.next_message().await.ok_or("missing ack")?;
@@ -1104,6 +1182,130 @@ mod tests {
         api.abort();
         let _ = api.await;
         result?
+    }
+
+    #[tokio::test]
+    async fn mcp1_openers_wake_one_shared_probe_in_long_backoff() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::listen::{ListenAuth, ListenConfig, ListenRegistry};
+        use axum::{
+            Router,
+            http::{StatusCode, header},
+            response::IntoResponse,
+            routing::get,
+        };
+        use serde_json::json;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let requests = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&requests);
+        let router = Router::new().route(
+            "/api/v1/bot/change-hints",
+            get(move || {
+                let n = count.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n == 0 {
+                        StatusCode::TOO_MANY_REQUESTS.into_response()
+                    } else {
+                        (
+                            [(header::CONTENT_TYPE, "text/event-stream")],
+                            "event: hello\ndata: {}\n\n",
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        );
+        let client = crate::client::test_api::client(crate::client::test_api::spawn(router).await?)?;
+        let server = Arc::new(McpServer::new(client.clone(), platform::config::McpToolMode::Full));
+        let registry = ListenRegistry::new(ListenConfig::default());
+        let hubs = &registry.inner.hubs;
+        let key = [3; 32];
+        let hub = Hub::new(key, Arc::clone(&server));
+        let _anchor = hub.register(hubs).ok_or("anchor")?;
+        hubs.state.lock().hubs.insert(key, Arc::clone(&hub));
+        let auth = || ListenAuth::Token {
+            key,
+            client: client.clone(),
+            server: Arc::clone(&server),
+        };
+        let params = json!({"notifications":{"toolsListChanged":true}});
+        let shutdown = CancellationToken::new();
+        let mut failures = 6;
+        let retry = reconnect(hubs, &hub, &client, &shutdown, &mut failures);
+        tokio::pin!(retry);
+        assert!(
+            std::future::Future::poll(
+                retry.as_mut(),
+                &mut std::task::Context::from_waker(std::task::Waker::noop())
+            )
+            .is_pending()
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        let opens = async {
+            let id = json!(1);
+            let open = || registry.open(auth(), &id, Some(&params));
+            let refusal = open().await.err().ok_or("expected upstream cap refusal")?;
+            assert_eq!(refusal, OpenError::Busy);
+            let response = crate::http_modern::error_response(Some(id.clone()), refusal.into_rpc_error(), true);
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(response.headers()["Retry-After"], "30");
+            let handles: [_; 2] = tokio::join!(Box::pin(open()), Box::pin(open())).into();
+            for handle in handles {
+                let mut handle = handle.map_err(|error| format!("reopen: {error:?}"))?;
+                assert_eq!(
+                    handle.next_message().await.ok_or("missing ack")?["params"]["notifications"],
+                    params["notifications"]
+                );
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (upstream, opened) =
+            tokio::time::timeout(Duration::from_secs(3), async { tokio::join!(retry, Box::pin(opens)) }).await?;
+        opened?;
+        assert!(upstream.is_some());
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn mcp1_setup_burst_keeps_grants_and_first_seen_order() {
+        let shared = StreamShared::default();
+        let a = SubKey::Issue(uuid::Uuid::from_u128(11));
+        let b = SubKey::Issue(uuid::Uuid::from_u128(12));
+        shared.mark_key(&b);
+        shared.mark_key(&a);
+        shared.mark_key(&b);
+        for n in 100..205 {
+            shared.mark_key(&SubKey::Issue(uuid::Uuid::from_u128(n)));
+        }
+        let mut grants = vec![
+            (Arc::from("a"), a),
+            (Arc::from("b"), b),
+            (Arc::from("idle"), SubKey::Inbox),
+        ];
+        shared.configure(false, &mut grants, |wanted| wanted);
+        assert_eq!(grants.len(), 3);
+        assert_eq!(shared.take(), Take::Uri(Arc::from("b")));
+        assert_eq!(shared.take(), Take::Uri(Arc::from("a")));
+        assert_eq!(shared.take(), Take::Nothing);
+    }
+
+    #[test]
+    fn mcp1_mixed_listener_keeps_tools_at_policy_end_and_stops_immediately_on_revocation() {
+        for revoked in [false, true] {
+            let shared = StreamShared::default();
+            let key = SubKey::Issue(uuid::Uuid::from_u128(1));
+            shared.configure(true, &mut vec![(Arc::from("sylvode://issues/MIX-1"), key)], |n| n);
+            shared.invalidate_access();
+            shared.mark_key(&key);
+            let (generation, _) = shared.recheck_snapshot();
+            shared.finish_recheck(generation, true);
+            if revoked {
+                shared.end();
+            } else {
+                assert_eq!(shared.take(), Take::Tools);
+            }
+            assert_eq!(shared.take(), Take::Ended);
+        }
     }
 
     #[test]

@@ -1792,10 +1792,14 @@ impl McpServer {
     async fn enforce_resource_read_policy(&self, uri: &str) -> Result<(), ResourceError> {
         match resource_policy_subject(uri).map_err(ResourceError::Invalid)? {
             ResourceSubject::Ungoverned => Ok(()),
-            ResourceSubject::Tool { tool, args } => self
-                .enforce_project_tool_policy(tool, &args)
-                .await
-                .map_err(|error| ResourceError::from_policy(&error)),
+            ResourceSubject::Tool { tool, args } => {
+                self.enforce_project_tool_policy(tool, &args).await.map_err(|error| {
+                    match (tool_policy_scope(tool), ResourceError::from_policy(&error)) {
+                        (PolicyScope::OwnedBy(_), ResourceError::Refused("policy")) => ResourceError::NotFound,
+                        (_, error) => error,
+                    }
+                })
+            }
         }
     }
 
@@ -2119,11 +2123,6 @@ impl McpServer {
                 uri = %sanitize_for_error(uri),
                 "Refusing resources/read: the project agent policy does not authorize it"
             );
-            if matches!(error, ResourceError::Refused("policy"))
-                && (parse_issue_identifier_uri(uri).is_some() || parse_task_resource_uri(uri).is_some())
-            {
-                return Err(ResourceError::NotFound);
-            }
             return Err(error);
         }
 

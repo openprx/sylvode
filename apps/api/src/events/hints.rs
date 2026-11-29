@@ -42,14 +42,11 @@
 //! * **One workspace cannot flood the broadcast.** Per window of one [`HintTuning::tick`], at
 //!   most [`WORKSPACE_BURST`] issue, draft and task hints of a workspace pass, and within that at
 //!   most [`BURST`] per [`Scope`] (an issue or draft hint: its project; a task hint: its bot).
-//!   Each overflowing window sends one trailing signal. Up to `BURST` distinct issue
-//!   hints are coalesced by id and delivered through the ordinary authorization check. If the
-//!   window cannot retain that detail, it signals the affected scope to resynchronize. A
-//!   scope's overflow ends, with `lagged` (clients re-read), only the streams that could have
-//!   received the held-back hints: those that can read the project, or the bot's own streams. The
-//!   workspace's overflow ends every stream of that workspace. So a workspace puts at most
-//!   `WORKSPACE_BURST` hints, one workspace overflow and at most
-//!   `WORKSPACE_BURST / BURST` scope overflows into the shared broadcast per window.
+//!   Project windows publish distinct held issue ids in batches of [`BURST`], with a final
+//!   partial batch at the window boundary. Only hints admitted by the workspace ceiling enter
+//!   those windows. Excess workspace traffic shares one trailing signal, retaining up to
+//!   [`WORKSPACE_BURST`] distinct issue ids. When detail is lost the affected readers
+//!   resynchronize. Delivery of every retained id uses the usual project read check.
 //!
 //! Nothing here logs a token or a payload: log fields are ids, counts and fixed reason codes.
 
@@ -102,8 +99,7 @@ pub const STREAMS_PER_BOT: usize = 64;
 pub const BODY_CAP_FACTOR: usize = 2;
 /// Issue, draft or task hints of one [`Scope`] (one project, or one bot) that pass the hub within
 /// one coalescing window (one [`HintTuning::tick`]). The rest of that window's hints of the scope
-/// share one trailing signal, retaining up to this many distinct issue ids before using
-/// a scope-wide overflow. Bounded together with [`WORKSPACE_BURST`].
+/// are coalesced in batches of at most this many issue ids.
 pub const BURST: usize = 32;
 /// Issue, draft and task hints of one workspace, over all its scopes, that are counted as passing
 /// within one coalescing window. Checked before [`BURST`]; the rest of that window's hints of the
@@ -279,6 +275,8 @@ pub enum Scope {
 #[derive(Clone, Debug)]
 enum Signal {
     Hint(Hint),
+    /// A type was edited. Compare visible revisions before delivering subsequent hints.
+    Capabilities,
     /// One bounded batch for a window that retained all its held issue ids.
     Issues(Arc<[Hint]>),
     Access(Uuid),
@@ -459,24 +457,30 @@ struct Window {
 }
 
 impl Window {
-    fn hold(&mut self, hint: Hint, first: bool) {
+    fn hold(&mut self, hint: Hint, held: Held) -> Option<Signal> {
         if !matches!(hint, Hint::Issue { .. }) {
             self.held_issues = None;
-            return;
+            return None;
         }
-        if first {
+        if held.first {
             self.held_issues = Some(Vec::new());
         }
-        if let Some(held) = &mut self.held_issues {
-            if held.contains(&hint) {
-                return;
-            }
-            if held.len() < BURST {
-                held.push(hint);
-            } else {
-                self.held_issues = None;
-            }
+        let issues = self.held_issues.as_mut()?;
+        if issues.contains(&hint) {
+            return None;
         }
+        // Project traffic already passed workspace admission. Publish the full
+        // batch and start another without losing the identity of the next issue.
+        let full = if matches!(held.scope, Scope::Project { .. }) && issues.len() == BURST {
+            Some(Signal::Issues(std::mem::take(issues).into()))
+        } else if issues.len() >= WORKSPACE_BURST {
+            self.held_issues = None;
+            return None;
+        } else {
+            None
+        };
+        issues.push(hint);
+        full
     }
 }
 
@@ -700,7 +704,7 @@ impl HintHub {
         // before any of them is woken, so none of them reads a lookup older than the change.
         match signal {
             Signal::Access(bot) | Signal::Token(bot) => self.invalidate(Some(bot)),
-            Signal::Reset => self.invalidate(None),
+            Signal::Reset | Signal::Capabilities => self.invalidate(None),
             Signal::Hint(_) | Signal::Issues(_) | Signal::Overflow(_) => {}
         }
         // No receiver means no stream is open; there is nobody to wake.
@@ -782,8 +786,8 @@ impl HintHub {
     /// Issue, draft and task hints are counted: they are the ones a bulk write fans out per row.
     /// In a window of one [`HintTuning::tick`], the first [`WORKSPACE_BURST`] hints of a workspace
     /// are counted as passing, and of those the first [`BURST`] of each [`Scope`] are forwarded
-    /// at once. A window with held hints publishes one trailing batch of distinct issue
-    /// invalidations, or one scope-wide overflow when it could not retain every id.
+    /// at once. Held project issues are published in bounded batches. At the boundary
+    /// the remaining batch is sent, or an overflow if detail was lost.
     fn dispatch_hint(self: &Arc<Self>, hint: Hint) {
         let (workspace, scope) = match hint {
             Hint::Issue { workspace, project, .. } | Hint::Draft { workspace, project, .. } => {
@@ -793,12 +797,10 @@ impl HintHub {
                 (workspace, Scope::Bot { workspace, bot })
             }
             Hint::Tools {
-                project: Some(_),
-                workspace: Some(_),
-            } => return self.signal(Signal::Hint(hint)),
-            // A capability re-save names no project. The regular access tick compares
-            // only this credential's visible type revisions, independently of that signal.
-            Hint::Tools { .. } => return,
+                project: None,
+                workspace: None,
+            } => return self.signal(Signal::Capabilities),
+            Hint::Tools { .. } => return self.signal(Signal::Hint(hint)),
         };
         let window = self.tuning.tick;
         let now = Instant::now();
@@ -807,8 +809,9 @@ impl HintHub {
             let held = windows.admit(workspace, scope, now, window);
             if let Some(held) = held
                 && let Some(entry) = windows.0.get_mut(&held.scope)
+                && let Some(batch) = entry.hold(hint, held)
             {
-                entry.hold(hint, held.first);
+                self.signal(batch);
             }
             drop(windows);
             held
@@ -1098,6 +1101,12 @@ impl HintStream {
         }
     }
 
+    /// A missed policy change must end the stream before any more object frames.
+    fn send_barrier(&mut self, frame: Bytes) -> Result<(), End> {
+        self.send(frame)?;
+        if self.lost { Err(End::Lagged) } else { Ok(()) }
+    }
+
     /// A keep-alive comment carries nothing, so a full queue only starts the lag clock.
     fn send_keepalive(&mut self) -> Result<(), End> {
         match self.tx.try_send(Bytes::from_static(KEEPALIVE_FRAME.as_bytes())) {
@@ -1161,6 +1170,10 @@ impl HintStream {
             Err(broadcast::error::RecvError::Lagged(_)) | Ok(Signal::Reset) => Err(End::Lagged),
             Err(broadcast::error::RecvError::Closed) => Err(End::Shutdown),
             Ok(Signal::Hint(hint)) => self.deliver(hint).await,
+            Ok(Signal::Capabilities) => {
+                self.refresh_readable().await?;
+                self.announce_changes()
+            }
             Ok(Signal::Issues(hints)) => {
                 for hint in hints.iter().copied() {
                     self.deliver(hint).await?;
@@ -1203,13 +1216,7 @@ impl HintStream {
         let outcome = async {
             self.verify_token().await?;
             self.refresh_readable().await?;
-            if self.readable.filter != self.announced {
-                self.announce_access()?;
-            } else if self.readable.type_versions != self.announced_type_versions {
-                self.send(frame("tools", &serde_json::json!({})))?;
-                self.announced_type_versions.clone_from(&self.readable.type_versions);
-            }
-            Ok(())
+            self.announce_changes()
         }
         .await;
         match outcome {
@@ -1231,9 +1238,19 @@ impl HintStream {
         }
     }
 
+    fn announce_changes(&mut self) -> Result<(), End> {
+        if self.readable.filter != self.announced {
+            self.announce_access()?;
+        } else if self.readable.type_versions != self.announced_type_versions {
+            self.send_barrier(frame("tools", &serde_json::json!({})))?;
+            self.announced_type_versions.clone_from(&self.readable.type_versions);
+        }
+        Ok(())
+    }
+
     /// Tells the client its access changed and records the filter it was told about.
     fn announce_access(&mut self) -> Result<(), End> {
-        self.send(frame("access_changed", &serde_json::json!({})))?;
+        self.send_barrier(frame("access_changed", &serde_json::json!({})))?;
         self.announced = self.readable.filter.clone();
         self.announced_type_versions.clone_from(&self.readable.type_versions);
         Ok(())
@@ -1308,7 +1325,11 @@ impl HintStream {
             self.readable.filter.allows(project)
         });
         for frame in frames {
-            self.send(frame)?;
+            if matches!(hint, Hint::Tools { .. }) {
+                self.send_barrier(frame)?;
+            } else {
+                self.send(frame)?;
+            }
         }
         Ok(())
     }

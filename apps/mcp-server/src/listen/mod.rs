@@ -314,6 +314,7 @@ impl ListenRegistry {
                         () = self.inner.shutdown.cancelled() => return Err(OpenError::Unavailable),
                         ready = held.wait_ready(deadline) => ready?,
                     }
+                    held.begin_decisions();
                     honoured.tools_list_changed = request.tools_list_changed;
                     // The deadline bounds each authorization decision. Once the hub is
                     // authenticated, an undecided URI is omitted from the acknowledgment.

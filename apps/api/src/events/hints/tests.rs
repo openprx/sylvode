@@ -837,24 +837,37 @@ fn drain(rx: &mut broadcast::Receiver<Signal>) -> Vec<Signal> {
 }
 
 #[tokio::test]
-async fn a_bulk_write_in_one_project_sends_a_burst_then_one_overflow_and_spares_other_projects() {
+async fn mcp1_project_burst_retains_every_distinct_held_issue_in_order() {
     let hub = HintHub::new(HintLimits::from_runtime(), coalescing_tuning());
     let mut rx = hub.signals.subscribe();
     let (workspace, noisy, quiet) = (id(), id(), id());
     let window = hub.tuning.tick;
     // Well under the workspace ceiling: the blast radius stays the one project.
-    for _ in 0..(super::WORKSPACE_BURST - 56) {
-        hub.dispatch(super::HINT_CHANNEL, &issue_hint(workspace, noisy));
+    let hints: Vec<_> = (0..(super::WORKSPACE_BURST - 56))
+        .map(|_| Hint::Issue {
+            workspace,
+            project: noisy,
+            id: id(),
+        })
+        .collect();
+    for hint in &hints {
+        hub.dispatch_hint(*hint);
     }
     // Another project's hint (same workspace) still goes through while the noisy one is held back.
     hub.dispatch(super::HINT_CHANNEL, &issue_hint(workspace, quiet));
     let first = drain(&mut rx);
-    assert_eq!(first.len(), super::BURST + 1, "the burst plus the quiet project's hint");
+    assert!(
+        first
+            .iter()
+            .take(super::BURST)
+            .zip(&hints)
+            .all(|(signal, hint)| matches!(signal, Signal::Hint(actual) if actual == hint))
+    );
     assert!(matches!(
         first.last(),
         Some(Signal::Hint(Hint::Issue { project, .. })) if *project == quiet
     ));
-    // At the end of the window one overflow signal names the noisy project.
+    // All held issue IDs fit within the workspace ceiling.
     tokio::time::sleep(window + Duration::from_millis(100)).await;
     let later = drain(&mut rx);
     assert_eq!(later.len(), 1);
@@ -862,7 +875,15 @@ async fn a_bulk_write_in_one_project_sends_a_burst_then_one_overflow_and_spares_
         workspace,
         project: noisy,
     };
-    assert!(matches!(later[0], Signal::Overflow(s) if s == scope));
+    let mut retained = Vec::new();
+    for signal in first[super::BURST..first.len() - 1].iter().chain(&later) {
+        let Signal::Issues(batch) = signal else {
+            panic!("expected precise issue batch")
+        };
+        assert!((1..=super::BURST).contains(&batch.len()));
+        retained.extend_from_slice(batch);
+    }
+    assert_eq!(retained, &hints[super::BURST..]);
     // The next window starts fresh.
     hub.dispatch(super::HINT_CHANNEL, &issue_hint(workspace, noisy));
     assert!(matches!(drain(&mut rx)[..], [Signal::Hint(Hint::Issue { .. })]));

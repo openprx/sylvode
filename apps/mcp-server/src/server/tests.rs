@@ -2413,6 +2413,42 @@ mod resource_errors {
     }
 
     #[tokio::test]
+    async fn mcp1_hidden_form_after_owner_lookup_matches_missing_form() -> TestResult {
+        let checks = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&checks);
+        let router = Router::new()
+            .route(
+                &format!("/api/v1/forms/{FORM}"),
+                get(|| async { Json(json!({"code": 0, "data": {"id": FORM, "project_id": PROJECT}})) }),
+            )
+            .route(
+                &format!("/api/v1/projects/{PROJECT}/agent-policy"),
+                get(move || {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async {
+                        Json(
+                            json!({"code": 0, "data": {"mcp": {"tool_registry": {"enabled_tools": ["projects.get"]}}}}),
+                        )
+                    }
+                }),
+            );
+        let hidden = server(crate::client::test_api::spawn(router).await?)?;
+        let missing = api_answering(404, "no such form").await?;
+        let uri = format!("sylvode://forms/{FORM}");
+        for (era, code) in [(modern_era(), -32602), (Era::Legacy, -32002)] {
+            let hidden = tokio::time::timeout(std::time::Duration::from_secs(2), read(&hidden, &uri, &era)).await??;
+            let missing = tokio::time::timeout(std::time::Duration::from_secs(2), read(&missing, &uri, &era)).await??;
+            assert_eq!(hidden, missing);
+            assert_eq!(
+                error_of(&hidden)?,
+                (code, "Resource not found".into(), json!({"uri": uri}))
+            );
+        }
+        assert_eq!(checks.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_policy_refusal_is_a_refusal_with_the_policy_reason() -> TestResult {
         let router = Router::new().route(
             "/api/v1/projects/{id}/agent-policy",

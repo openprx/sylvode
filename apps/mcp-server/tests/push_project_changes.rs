@@ -17,7 +17,7 @@ use mcp_server::{
     server::McpServer,
 };
 use platform::config::McpToolMode;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
 use serde_json::{Value, json};
 use std::{collections::HashMap, error::Error, sync::Arc, time::Duration};
 use tokio::task::JoinHandle;
@@ -42,7 +42,7 @@ struct Stack {
 }
 
 impl Stack {
-    async fn start() -> TestResult<Option<Self>> {
+    async fn start(tick: Duration) -> TestResult<Option<Self>> {
         let Some(scratch) = Scratch::create().await? else {
             eprintln!("SKIPPED: set {TEST_DATABASE_URL_ENV} for the push regression");
             return Ok(None);
@@ -79,7 +79,7 @@ impl Stack {
         let hub = HintHub::new(
             HintLimits::from_runtime(),
             HintTuning {
-                tick: WINDOW,
+                tick,
                 shared_ttl: Duration::from_millis(50),
                 ..HintTuning::default()
             },
@@ -163,7 +163,7 @@ impl Stack {
 
 #[tokio::test]
 async fn mcp1_type_resave_notifies_only_readers_of_projects_using_that_type() -> TestResult {
-    let Some(stack) = Stack::start().await? else {
+    let Some(stack) = Stack::start(Duration::from_mins(1)).await? else {
         return Ok(());
     };
     let outcome = tokio::time::timeout(Duration::from_secs(20), check_type_changes(&stack)).await;
@@ -201,6 +201,13 @@ async fn check_type_changes(stack: &Stack) -> TestResult {
             .await?;
         }
     }
+    exec(
+        stack.db(),
+        "INSERT INTO work_items (id,project_id,title,state,created_by,sequence_number)
+        VALUES (gen_random_uuid(),$1,'initial','todo',$2,1)",
+        vec![stack.project.into(), stack.owner.into()],
+    )
+    .await?;
     let params = json!({"toolsListChanged":true});
     let mut readers = Vec::new();
     let mut observers = Vec::new();
@@ -224,8 +231,36 @@ async fn check_type_changes(stack: &Stack) -> TestResult {
             assert_eq!(msg.get("method"), Some(&json!("notifications/tools/list_changed")));
         }
     }
-    // Any earlier delivery remains pending on its handle. Wait through three
-    // further refreshes on all the unauthorized streams concurrently.
+    let uri = "sylvode://issues/PUSH-1";
+    let mut resource = stack
+        .listen(READER, 20, &json!({"resourceSubscriptions":[uri]}))
+        .await?;
+    let mut mixed = stack
+        .listen(
+            READER,
+            21,
+            &json!({"toolsListChanged":true, "resourceSubscriptions":[uri]}),
+        )
+        .await?;
+    // PostgreSQL delivers these signals in statement order on the same commit.
+    // The periodic refresh is outside the test deadline.
+    let tx = stack.db().begin().await?;
+    tx.execute_unprepared(r#"UPDATE project_types SET enabled_capabilities='["tasks"]' WHERE key='push_type'"#)
+        .await?;
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE work_items SET title='after policy change' WHERE project_id=$1 AND sequence_number=1",
+        [stack.project.into()],
+    ))
+    .await?;
+    tx.commit().await?;
+    let ended = resource.next_message().await.ok_or("missing resource completion")?;
+    assert_eq!(ended.pointer("/result/resultType"), Some(&json!("complete")));
+    let tools = mixed.next_message().await.ok_or("missing tool change")?;
+    assert_eq!(tools.get("method"), Some(&json!("notifications/tools/list_changed")));
+    let ended = mixed.next_message().await.ok_or("missing mixed completion")?;
+    assert_eq!(ended.pointer("/result/resultType"), Some(&json!("complete")));
+    // Pending messages on unrelated listeners remain observable here.
     let mut checks = tokio::task::JoinSet::new();
     for mut stream in observers {
         checks.spawn(async move { tokio::time::timeout(WINDOW * 3, stream.next_message()).await.is_err() });
@@ -241,7 +276,7 @@ async fn check_type_changes(stack: &Stack) -> TestResult {
 
 #[tokio::test]
 async fn mcp1_issue_burst_preserves_counts_order_and_final_resource_reads() -> TestResult {
-    let Some(stack) = Stack::start().await? else {
+    let Some(stack) = Stack::start(WINDOW).await? else {
         return Ok(());
     };
     let outcome = tokio::time::timeout(Duration::from_secs(30), check_issue_burst(&stack)).await;
@@ -267,16 +302,15 @@ async fn read_title(server: &McpServer, uri: &str) -> TestResult<String> {
 }
 
 async fn check_issue_burst(stack: &Stack) -> TestResult {
-    for n in 1..=20 {
-        exec(
-            stack.db(),
-            "INSERT INTO work_items (id,project_id,title,state,created_by,sequence_number) \
-             VALUES (gen_random_uuid(),$1,'initial','todo',$2,$3)",
-            vec![stack.project.into(), stack.owner.into(), n.into()],
-        )
-        .await?;
-    }
-    let uris: Vec<_> = (1..=20).map(|n| format!("sylvode://issues/PUSH-{n}")).collect();
+    const IDLE: i32 = 68;
+    exec(
+        stack.db(),
+        "INSERT INTO work_items (id,project_id,title,state,created_by,sequence_number)
+         SELECT gen_random_uuid(),$1,'initial','todo',$2,n FROM generate_series(1,$3) n",
+        vec![stack.project.into(), stack.owner.into(), IDLE.into()],
+    )
+    .await?;
+    let uris: Vec<_> = (1..=IDLE).map(|n| format!("sylvode://issues/PUSH-{n}")).collect();
     let first = uris.first().ok_or("no fixture URIs")?;
     let ListenAuth::Token { server, .. } = stack.auth(READER)? else {
         return Err("expected bot".into());
@@ -285,6 +319,7 @@ async fn check_issue_burst(stack: &Stack) -> TestResult {
     let mut stream = stack.listen(READER, 1, &json!({"resourceSubscriptions":uris})).await?;
     // Drain this URI after each commit. A blanket catch-up for the subsequent
     // burst would deliver a sixth update despite there being no sixth write.
+    let mut observed = HashMap::new();
     for version in 1..=5 {
         let title = format!("revision {version}");
         exec(
@@ -295,27 +330,58 @@ async fn check_issue_burst(stack: &Stack) -> TestResult {
         .await?;
         let msg = stream.next_message().await.ok_or("stream ended")?;
         assert_eq!(msg.pointer("/params/uri").and_then(Value::as_str), Some(first.as_str()));
-        assert_eq!(read_title(&server, first).await?, title);
+        let read = read_title(&server, first).await?;
+        assert_eq!(read, title);
+        observed.insert(first.clone(), read);
     }
-    for version in 1..=5 {
-        exec(
-            stack.db(),
-            "UPDATE work_items SET title=$1 WHERE project_id=$2 AND sequence_number>1",
-            vec![format!("revision {version}").into(), stack.project.into()],
-        )
-        .await?;
-    }
+    let (first_observed, wait_for_read) = tokio::sync::oneshot::channel();
+    let writes = async {
+        let mut first_read = Some(wait_for_read);
+        for version in 1..=5 {
+            exec(
+                stack.db(),
+                "UPDATE work_items SET title=$1 WHERE project_id=$2 AND sequence_number BETWEEN 2 AND $3",
+                vec![
+                    format!("revision {version}").into(),
+                    stack.project.into(),
+                    (IDLE - 1).into(),
+                ],
+            )
+            .await?;
+            if let Some(wait) = first_read.take() {
+                wait.await?;
+            }
+        }
+        Ok::<_, Box<dyn Error>>(())
+    };
     let mut counts = HashMap::<String, usize>::from([(first.clone(), 5)]);
-    while let Ok(message) = tokio::time::timeout(WINDOW * 5, stream.next_message()).await {
-        let msg = message.ok_or("stream ended during burst")?;
-        let uri = msg
-            .pointer("/params/uri")
-            .and_then(Value::as_str)
-            .ok_or("unexpected event")?;
-        *counts.entry(uri.to_owned()).or_default() += 1;
-    }
-    assert_eq!(counts.len(), 20);
-    for (index, uri) in uris.iter().enumerate() {
+    let reads = async {
+        let mut first_observed = Some(first_observed);
+        while let Ok(message) = tokio::time::timeout(WINDOW * 5, stream.next_message()).await {
+            let msg = message.ok_or("stream ended during burst")?;
+            let uri = msg
+                .pointer("/params/uri")
+                .and_then(Value::as_str)
+                .ok_or("unexpected event")?;
+            let title = read_title(&server, uri).await?;
+            if let Some(previous) = observed.insert(uri.to_owned(), title.clone()) {
+                assert!(previous <= title, "{uri}: {previous} then {title}");
+            }
+            if let Some(ready) = first_observed.take() {
+                assert_eq!(title, "revision 1");
+                ready.send(()).map_err(|()| "writer ended")?;
+            }
+            *counts.entry(uri.to_owned()).or_default() += 1;
+        }
+        Ok::<_, Box<dyn Error>>(())
+    };
+    tokio::try_join!(async { writes.await.map_err(|error| error.to_string()) }, async {
+        reads.await.map_err(|error| error.to_string())
+    })?;
+    let (idle, written) = uris.split_last().ok_or("no fixture URIs")?;
+    assert!(!counts.contains_key(idle), "idle URI was notified");
+    assert_eq!(counts.len(), written.len());
+    for (index, uri) in written.iter().enumerate() {
         assert!(
             counts.get(uri).is_some_and(|count| (1..=5).contains(count)),
             "{uri}: {counts:?}"
@@ -331,7 +397,7 @@ async fn check_issue_burst(stack: &Stack) -> TestResult {
             .ok_or("missing fixture issue")?;
         let stored: String = row.try_get("", "title")?;
         assert_eq!(stored, "revision 5");
-        assert_eq!(read_title(&server, uri).await?, stored);
+        assert_eq!(observed.get(uri), Some(&stored), "{uri}");
     }
     Ok(())
 }

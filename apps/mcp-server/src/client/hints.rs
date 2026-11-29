@@ -164,7 +164,7 @@ impl SylvodeClient {
             // The envelope of an error before the stream starts; anything else is not ours.
             let mut body = Vec::new();
             while let Some(chunk) = response.chunk().await.map_err(|_| HintOpenError::Unavailable)? {
-                if chunk.len() > MAX_EVENT_BYTES - body.len() {
+                if chunk.len() > MAX_EVENT_BYTES.saturating_sub(body.len()) {
                     return Err(HintOpenError::Unavailable);
                 }
                 body.extend_from_slice(&chunk);
@@ -365,6 +365,23 @@ mod tests {
             };
             assert_eq!(frame.event(), event, "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn mcp1_error_envelope_accepts_the_limit_and_rejects_one_more_byte() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use axum::{Router, routing::get};
+        for (size, expected) in [
+            (MAX_EVENT_BYTES, HintOpenError::TooMany),
+            (MAX_EVENT_BYTES + 1, HintOpenError::Unavailable),
+        ] {
+            let mut body = String::from(r#"{"code":429}"#);
+            body.extend(std::iter::repeat_n(' ', size - body.len()));
+            let router = Router::new().route(HINTS_PATH, get(move || std::future::ready(body.clone())));
+            let client = crate::client::test_api::client(crate::client::test_api::spawn(router).await?)?;
+            assert_eq!(client.open_change_hints(FIRST_OPEN_TIMEOUT).await.err(), Some(expected));
+        }
+        Ok(())
     }
 
     #[test]
