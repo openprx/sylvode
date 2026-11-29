@@ -173,24 +173,30 @@ impl Staged {
         let mut audit = Vec::with_capacity(pending.len());
         for (obj, key, field_id, retention, entry) in pending {
             ids.push(obj.id);
-            fields.push(json!({"id":obj.id,"field_id":field_id,"field_key":key,"days":retention}));
+            let previous_url = existing.and_then(|v| v.get(&key)).and_then(Value::as_str);
+            fields.push(
+                json!({"id":obj.id,"field_id":field_id,"field_key":key,"days":retention,"previous_url":previous_url}),
+            );
             *values.get_mut(&key).ok_or_else(changed)? = json!(obj.url);
             audit.push(entry);
         }
         let attached = tx
-            .execute(Statement::from_sql_and_values(
+            .query_all(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "WITH locked AS (
-                SELECT o.id, f.days FROM form_signature_objects o
-                JOIN jsonb_to_recordset($4) AS f(id uuid, field_id text, field_key text, days integer)
+                SELECT o.id, f.days, prior.object_key AS previous_key FROM form_signature_objects o
+                JOIN jsonb_to_recordset($4) AS f(id uuid, field_id text, field_key text, days integer, previous_url text)
                   ON (o.id,o.field_id,o.field_key) = (f.id,f.field_id,f.field_key)
+                LEFT JOIN form_signature_objects prior ON prior.url=f.previous_url AND prior.record_id=o.record_id
+                  AND prior.form_id=o.form_id AND prior.field_id=f.field_id AND prior.field_key=f.field_key
+                  AND prior.state='attached'
                 WHERE o.record_id=$1 AND o.form_id=$2 AND o.id=ANY($3) AND o.state='staged'
                 ORDER BY o.id FOR UPDATE OF o
              )
              UPDATE form_signature_objects o SET state='attached', attached_at=statement_timestamp(),
                     retention_days=locked.days, expires_at=statement_timestamp()+make_interval(days=>locked.days),
                     due_at=NULL
-             FROM locked WHERE o.id=locked.id AND o.state='staged'",
+             FROM locked WHERE o.id=locked.id AND o.state='staged' RETURNING o.field_key,locked.previous_key",
                 [
                     self.record_id.into(),
                     form.id.into(),
@@ -199,8 +205,26 @@ impl Staged {
                 ],
             ))
             .await?;
-        if usize::try_from(attached.rows_affected()).ok() != Some(audit.len()) {
+        if attached.len() != audit.len() {
             return Err(changed());
+        }
+        let mut predecessors = BTreeMap::new();
+        for row in attached {
+            if let Some(previous_key) = row.try_get::<Option<String>>("", "previous_key")? {
+                predecessors.insert(row.try_get::<String>("", "field_key")?, previous_key);
+            }
+        }
+        for entry in &mut audit {
+            let key = entry
+                .get("field_key")
+                .and_then(Value::as_str)
+                .ok_or(ApiError::Internal)?;
+            if let Some(previous_key) = predecessors.remove(key) {
+                entry
+                    .as_object_mut()
+                    .ok_or(ApiError::Internal)?
+                    .insert("previous_object_key".into(), json!(previous_key));
+            }
         }
         Ok(audit)
     }
@@ -213,21 +237,40 @@ pub async fn sync_attachments(
     tx: &DatabaseTransaction,
     record_id: Uuid,
     values: &Value,
-    _locked_schema: &Value,
+    locked_schema: &Value,
+    previous: Option<&Value>,
 ) -> Result<(), ApiError> {
+    // A clear releases the object that occupied this signature field under the record lock.
+    // Previously replaced objects can still have independent copies elsewhere in the record.
+    let mut cleared = Vec::new();
+    if let Some(previous) = previous {
+        for field in parse_fields(locked_schema).map_err(ApiError::BadRequest)? {
+            if field.field_type == "signature"
+                && values
+                    .get(&field.key)
+                    .and_then(Value::as_str)
+                    .is_none_or(|s| s.trim().is_empty())
+                && let Some(url) = previous.get(&field.key).and_then(Value::as_str)
+            {
+                cleared.push(json!({"field_id":field.field_id, "field_key":field.key, "url":url}));
+            }
+        }
+    }
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
             "WITH missing AS (
             SELECT o.id FROM form_signature_objects o,
                 (SELECT $2::jsonb AS values) r
-            WHERE o.record_id=$1 AND o.state='attached' AND ({STILL_ATTACHED}) IS NOT TRUE
+            WHERE o.record_id=$1 AND o.state='attached' AND (({STILL_ATTACHED}) IS NOT TRUE
+                OR EXISTS (SELECT FROM jsonb_to_recordset($3) AS c(field_id text, field_key text, url text)
+                           WHERE (c.field_id,c.field_key,c.url)=(o.field_id,o.field_key,o.url)))
             ORDER BY o.id FOR UPDATE OF o)
          UPDATE form_signature_objects o SET state='detached',detached_at=statement_timestamp(),
              due_at=statement_timestamp()+make_interval(days=>retention_days)
          FROM missing WHERE o.id=missing.id"
         ),
-        [record_id.into(), values.clone().into()],
+        [record_id.into(), values.clone().into(), Value::Array(cleared).into()],
     ))
     .await?;
     Ok(())

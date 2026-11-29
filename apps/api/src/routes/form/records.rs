@@ -341,7 +341,8 @@ pub async fn verify_form_record_signature_audit(
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let readable_source = signature_audit_source_for_reader(&record.source, &denied_read_fields);
     let readable_values = filter_values_for_read_policy(record.values.clone(), &denied_read_fields);
-    let (verification, replacements) = verify_signature_audit_source(&state.db, record_id, &denied_read_fields).await?;
+    let (verification, replacements) =
+        verify_signature_audit_source(&state.db, record_id, &denied_read_fields, &readable_source).await?;
     let lifecycle = signature_lifecycle_summary(
         &form.schema,
         &readable_values,
@@ -428,7 +429,7 @@ pub async fn recalculate_form_record(
         with_stored_signature_media(source, record.source.get("signature_media").cloned()),
         entries,
     )?;
-    sync_attachments(tx, record_id, &values, &form.schema).await?;
+    sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
     let title = render_title(&form.title_template, record_id, &values);
 
     tx.execute(Statement::from_sql_and_values(
@@ -1010,7 +1011,7 @@ async fn write_record_update(
         }
         None => record.values,
     };
-    sync_attachments(tx, record_id, &values, &form.schema).await?;
+    sync_attachments(tx, record_id, &values, &form.schema, Some(&previous_values)).await?;
     // `signature_media` is server-owned: the client's copy is dropped and the stored trail kept.
     let source = with_stored_signature_media(
         source.clone(),
@@ -2589,7 +2590,7 @@ async fn recalculate_parent(
         with_stored_signature_media(source, record.source.get("signature_media").cloned()),
         entries,
     )?;
-    sync_attachments(tx, record_id, &values, &form.schema).await?;
+    sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
     let title = render_title(&form.title_template, record_id, &values);
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,

@@ -421,7 +421,7 @@ pub async fn create_record_as(
         ],
     ))
     .await?;
-    super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema).await?;
+    super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
     refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &normalized).await?;
     let secret_changes = write_secrets(
         tx,

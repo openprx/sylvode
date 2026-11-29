@@ -523,17 +523,27 @@ pub(crate) async fn verify_signature_audit_source(
     db: &DatabaseConnection,
     record: Uuid,
     denied: &BTreeSet<String>,
+    readable_source: &Value,
 ) -> Result<(SignatureAuditVerificationSummary, Vec<ReplacedSignature>), ApiError> {
-    // A replacement overlaps its predecessor, which can stay attached if its URL was copied.
-    // A clear followed by a later drawing has disjoint attachment intervals.
+    let entries = readable_source
+        .pointer("/signature_media/entries")
+        .and_then(Value::as_array);
+    let successors: std::collections::HashMap<_, _> = entries
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.get("action").and_then(Value::as_str) == Some("materialize"))
+        .filter_map(|entry| {
+            Some((
+                entry.get("previous_object_key")?.as_str()?,
+                entry.get("object_key")?.as_str()?,
+            ))
+        })
+        .collect();
     let rows = db
         .query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT field_id,field_key,object_key,url,sha256,byte_size,store_id,retention_days,deleted_at,
-          CASE WHEN COALESCE(detached_at, 'infinity') >= lead(attached_at) OVER history THEN lead(object_key) OVER history END AS successor
-         FROM form_signature_objects WHERE record_id=$1 AND attached_at IS NOT NULL
-         WINDOW history AS (PARTITION BY field_id,field_key ORDER BY attached_at,id)
-         ORDER BY attached_at,id",
+            "SELECT field_id,field_key,object_key,url,sha256,byte_size,store_id,retention_days,deleted_at
+             FROM form_signature_objects WHERE record_id=$1 AND attached_at IS NOT NULL ORDER BY attached_at,id",
             [record.into()],
         ))
         .await?;
@@ -551,11 +561,11 @@ pub(crate) async fn verify_signature_audit_source(
         }
         let key: String = row.try_get("", "object_key")?;
         let deleted_at: Option<Timestamp> = row.try_get("", "deleted_at")?;
-        if let Some(successor) = row.try_get("", "successor")? {
+        if let Some(&successor) = successors.get(key.as_str()) {
             replacements.push(ReplacedSignature {
                 field_key: field,
                 field_id: row.try_get("", "field_id")?,
-                successor,
+                successor: successor.to_owned(),
                 object_key: key.clone(),
                 url: row.try_get("", "url")?,
                 deleted_at,

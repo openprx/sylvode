@@ -227,7 +227,7 @@ async fn reconcile_record(
             insert_form_event(&tx,form,Some(id),"form.record.signature.retention_deleted",None,source,
                 json!({"record_id":id,"values":values,"deleted_count":count,"value_deleted_count":cleared,"replacement_deleted_count":0})).await?;
         }
-        sync_attachments(&tx, id, &values, &form.schema).await?;
+        sync_attachments(&tx, id, &values, &form.schema, None).await?;
     } else if row.is_none()
         && tx
             .query_one(sql("SELECT 1 FROM form_records WHERE id=$1", vec![id.into()]))
@@ -235,7 +235,7 @@ async fn reconcile_record(
             .is_none()
     {
         // A skipped lock still has a visible record. Only a committed hard delete has none.
-        sync_attachments(&tx, id, &json!({}), &Value::Null).await?;
+        sync_attachments(&tx, id, &json!({}), &Value::Null, None).await?;
     }
     tx.commit().await?;
     Ok(())
