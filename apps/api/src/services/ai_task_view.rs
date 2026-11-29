@@ -197,6 +197,85 @@ async fn proposal_view<C: ConnectionTrait>(
     Ok(Some(json!({ "id": id, "title": title })))
 }
 
+#[derive(FromQueryResult)]
+struct NamedUser {
+    id: Uuid,
+    name: String,
+}
+
+/// The name a runner may show: no control characters, at most 80, never an id.
+fn display_name(name: &str) -> String {
+    name.chars()
+        .filter(|ch| !ch.is_control())
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+async fn named_user<C: ConnectionTrait>(
+    db: &C,
+    sql: &str,
+    values: Vec<sea_orm::Value>,
+) -> Result<Option<NamedUser>, ApiError> {
+    Ok(
+        NamedUser::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+            .one(db)
+            .await?,
+    )
+}
+
+/// The person or bot whose comment, mention or other action created the task, when that account
+/// still exists. A comment task prefers the comment's author. Anything else uses the actor of
+/// `ai_task.created`. Absent when neither is known.
+async fn requester_view<C: ConnectionTrait>(db: &C, task: &AiTaskRow, project: &ProjectRow) -> Result<Value, ApiError> {
+    let kind = SourceKind::of(task);
+    let from_comment = if matches!(kind, SourceKind::CommentMention | SourceKind::ReviewRequest) {
+        match task.reference_id {
+            Some(comment_id) => {
+                named_user(
+                    db,
+                    "SELECT u.id, COALESCE(u.name, '') AS name \
+                     FROM comments c \
+                     INNER JOIN users u ON u.id = c.author_id \
+                     INNER JOIN work_items wi ON wi.id = c.work_item_id \
+                     WHERE c.id = $1 AND wi.project_id = $2",
+                    vec![comment_id.into(), project.id.into()],
+                )
+                .await?
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    let row = match from_comment {
+        Some(row) => Some(row),
+        None => {
+            named_user(
+                db,
+                "SELECT u.id, COALESCE(u.name, '') AS name \
+                 FROM business_events e \
+                 INNER JOIN users u ON u.id = e.actor_id \
+                 WHERE e.event_type = 'ai_task.created' \
+                   AND e.aggregate_type = 'ai_task' \
+                   AND e.aggregate_id = $1 \
+                   AND e.workspace_id = $2 \
+                 ORDER BY e.created_at ASC \
+                 LIMIT 1",
+                vec![task.id.to_string().into(), project.workspace_id.into()],
+            )
+            .await?
+        }
+    };
+    Ok(row.map_or(Value::Null, |row| {
+        json!({
+            "user_id": row.id,
+            "display_name": display_name(&row.name),
+        })
+    }))
+}
+
 /// What the server does for the agent when the task ends, as text for the agent to read.
 fn reply_policy(kind: SourceKind, settings: Option<&ExecutionSettings>) -> Value {
     let (on_complete, on_fail) = match kind {
@@ -289,6 +368,7 @@ pub async fn build_task_view<C: ConnectionTrait>(
         "runner_phase": protocol.runner_phase,
         "reply_policy": reply_policy(kind, settings.as_ref()),
         "procedure": PROCEDURE,
+        "requester": requester_view(db, task, &project).await?,
     }))
 }
 

@@ -333,6 +333,9 @@ pub struct CompleteRequest {
     pub vote: Option<String>,
     #[serde(default)]
     pub vote_reason: Option<String>,
+    /// User ids to notify on the reply comment. Typed `@name` in `summary` is not a mention.
+    #[serde(default)]
+    pub mentions: Vec<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -342,6 +345,9 @@ pub struct FailRequest {
     pub retryable: bool,
     #[serde(default)]
     pub source: Option<String>,
+    /// User ids to notify on the failure comment. Typed `@name` in `reason` is not a mention.
+    #[serde(default)]
+    pub mentions: Vec<Uuid>,
 }
 
 fn bad(message: impl Into<String>) -> ApiError {
@@ -404,8 +410,37 @@ impl CompleteRequest {
             artifacts,
             vote: self.vote,
             vote_reason: self.vote_reason,
+            mentions: self.mentions,
         })
     }
+}
+
+/// `Ok` when attempt `attempt` of `current` is still active. A completed attempt whose stored
+/// result differs is a conflict; every other ended attempt is "not active". Mentions are not part
+/// of the stored result, so a replay keeps the mentions written the first time.
+fn completed_replay(current: &AiTaskRow, attempt: i32, result: &Value) -> Result<(), ApiError> {
+    if is_active_status(&current.status) && current.attempts == attempt {
+        return Ok(());
+    }
+    if current.status == "completed" && current.attempts == attempt && current.result.as_ref() != Some(result) {
+        return Err(ApiError::Conflict(
+            "the task was already completed with a different result".to_string(),
+        ));
+    }
+    Err(not_active_for_attempt(attempt, current.attempts))
+}
+
+/// `Ok` when attempt `attempt` of `current` is still active. See [`completed_replay`].
+fn failed_replay(current: &AiTaskRow, attempt: i32, reason: &str) -> Result<(), ApiError> {
+    if is_active_status(&current.status) && current.attempts == attempt {
+        return Ok(());
+    }
+    if current.status == "failed" && current.attempts == attempt && current.error_message.as_deref() != Some(reason) {
+        return Err(ApiError::Conflict(
+            "the task already failed with a different reason".to_string(),
+        ));
+    }
+    Err(not_active_for_attempt(attempt, current.attempts))
 }
 
 /// `POST /api/v1/ai/tasks/{task_id}/complete?attempt=N`: ends the task as completed and writes the
@@ -424,6 +459,8 @@ pub async fn complete_task_with_reply(
     let input = request.validate()?;
     let bot_id = entry.task.ai_participant_id;
 
+    // Mentions stay off this object. A replay compares it to the stored result and, when it
+    // matches, leaves the comment written the first time alone, mentions included.
     let result = json!({
         "outcome": input.outcome.as_str(),
         "summary": input.summary,
@@ -432,19 +469,17 @@ pub async fn complete_task_with_reply(
         "vote_reason": input.vote_reason,
     });
     let txn = state.db.begin().await?;
+    let current = load_task_with_protocol(&txn, task_id).await?.task;
+    // Route while the attempt is still active, so a mention of a bot chains off this task.
+    // A replay returns here and does not rewrite the reply.
+    completed_replay(&current, attempt, &result)?;
+    let routed = route_completion(&state, &txn, &current, &input).await?;
     let Some(ended) = complete_active_attempt(&txn, task_id, attempt, &result).await? else {
         let current = load_task_with_protocol(&txn, task_id).await?.task;
-        // The attempt already completed: saying the same thing again is the harmless "not active",
-        // saying something else is a conflict with the stored result, which the first call decided.
-        if current.status == "completed" && current.attempts == attempt && current.result.as_ref() != Some(&result) {
-            return Err(ApiError::Conflict(
-                "the task was already completed with a different result".to_string(),
-            ));
-        }
+        completed_replay(&current, attempt, &result)?;
         return Err(not_active_for_attempt(attempt, current.attempts));
     };
     let (task, previous_status) = (ended.task, ended.previous_status);
-    let routed = route_completion(&state, &txn, &task, &input).await?;
 
     insert_ai_task_event(
         &txn,
@@ -499,15 +534,22 @@ pub async fn fail_task_with_reply(
     let bot_id = entry.task.ai_participant_id;
 
     let txn = state.db.begin().await?;
+    let current = load_task_with_protocol(&txn, task_id).await?.task;
+    failed_replay(&current, attempt, reason)?;
+    // A retry posts no comment, so mentions on it are not stored. The answer says so.
+    let will_retry = request.retryable && current.attempts < current.max_attempts;
+    let routed = if will_retry {
+        let mut routed = RoutedReply::default();
+        if !request.mentions.is_empty() {
+            routed.report.warnings.push("mentions were not posted".to_string());
+        }
+        routed
+    } else {
+        route_failure(&txn, &current, "Could not complete", reason, &request.mentions).await?
+    };
     let Some(ended) = cas_end_attempt(&txn, task_id, attempt, end, reason).await? else {
         let current = load_task_with_protocol(&txn, task_id).await?.task;
-        // As for a completion: the same reason again is "not active", another reason is a conflict.
-        if current.status == "failed" && current.attempts == attempt && current.error_message.as_deref() != Some(reason)
-        {
-            return Err(ApiError::Conflict(
-                "the task already failed with a different reason".to_string(),
-            ));
-        }
+        failed_replay(&current, attempt, reason)?;
         return Err(not_active_for_attempt(attempt, current.attempts));
     };
     let (task, previous_status) = (ended.task, ended.previous_status);
@@ -540,13 +582,9 @@ pub async fn fail_task_with_reply(
         Some(previous_status.as_str()),
     )
     .await?;
-    let routed = if will_retry {
-        RoutedReply::default()
-    } else {
-        let routed = route_failure(&txn, &task, "Could not complete", reason).await?;
+    if !will_retry {
         insert_ai_task_event(&txn, task_id, "reply_routed", json!(routed.report)).await?;
-        routed
-    };
+    }
     txn.commit().await?;
 
     finish_response(&state, task, routed, Some(will_retry)).await
@@ -566,7 +604,7 @@ async fn finish_response(
         "failed" => notify_ai_task_failed(state, &task, bot_id).await?,
         _ => {}
     }
-    send_reply_triggers(state, routed.triggers);
+    send_reply_triggers(state, &routed.triggers, &routed.task_bots);
     let entry = load_task_with_protocol(&state.db, task.id).await?;
     let view = build_task_view(&state.db, &entry.task, &entry.protocol).await?;
     let report: ReplyReport = routed.report;
@@ -587,10 +625,12 @@ mod tests {
     use crate::error::ApiError;
     use crate::middleware::bot_auth::BotAuthContext;
     use crate::routes::context::tenant_fixture::{
-        Tenant, bot_context_for, claims_for, count, exec, seed_bot_user, seed_member, seed_tenant, state_for,
+        Tenant, bot_context_for, claims_for, count, exec, seed_bot_user, seed_member, seed_tenant, seed_work_item,
+        state_for,
     };
     use crate::scratch_or_skip;
-    use crate::services::ai_task_fixture::seed_task;
+    use crate::services::ai_task_fixture::{seed_task, seed_task_for};
+    use crate::services::ai_task_reply_mentions::MENTION_REFUSED;
     use axum::{
         Extension, Json,
         extract::{Path, Query, State},
@@ -780,6 +820,7 @@ mod tests {
                     artifacts: Vec::new(),
                     vote: None,
                     vote_reason: None,
+                    mentions: Vec::new(),
                 }),
             )
             .await,
@@ -817,6 +858,7 @@ mod tests {
                     reason: reason.to_string(),
                     retryable: false,
                     source: None,
+                    mentions: Vec::new(),
                 }),
             )
             .await,
@@ -1371,6 +1413,82 @@ mod tests {
         .await;
         let capped = active(db, &w, Caller::TaskBot).await.expect("active list");
         assert_eq!(data(&capped).as_array().expect("a list").len(), 100);
+        scratch.drop_self().await;
+    }
+
+    async fn complete_mentioning(
+        db: &DatabaseConnection,
+        w: &World,
+        task: Uuid,
+        mentions: Vec<Uuid>,
+    ) -> Result<Value, ApiError> {
+        let (claims, bot) = w.identity(Caller::TaskBot);
+        json_of(
+            complete_task_with_reply(
+                State(state_for(db.clone())),
+                Extension(claims),
+                bot.map(Extension),
+                Path(task),
+                attempt(Some(1)),
+                Json(CompleteRequest {
+                    outcome: "done".to_string(),
+                    summary: "done @someone".to_string(),
+                    artifacts: Vec::new(),
+                    vote: None,
+                    vote_reason: None,
+                    mentions,
+                }),
+            )
+            .await,
+        )
+        .await
+    }
+
+    /// An id that may not see the item is refused. An unknown id and a user of another workspace
+    /// get the same 400, and the text names neither. Nothing is written.
+    #[tokio::test]
+    async fn a_mention_outside_the_audience_is_refused() {
+        let scratch = scratch_or_skip!("aitp_mention_audience");
+        let db = &scratch.db;
+        let w = World::new(db, "ma").await;
+        let other = seed_tenant(db, "mb").await;
+        let outsider = seed_member(db, &other, "member").await;
+        let unknown = Uuid::new_v4();
+        let issue = seed_work_item(db, &w.tenant, "Mention me").await;
+        let task = seed_task_for(
+            db,
+            &w.tenant,
+            w.bot,
+            "processing",
+            1,
+            0,
+            ("issue_assigned", Some("work_item"), Some(issue)),
+            json!({"issue_id": issue.to_string()}),
+        )
+        .await;
+
+        let unknown_answer = complete_mentioning(db, &w, task, vec![unknown]).await;
+        let outsider_answer = complete_mentioning(db, &w, task, vec![outsider]).await;
+        let mixed_answer = complete_mentioning(db, &w, task, vec![w.member, outsider]).await;
+        for answer in [&unknown_answer, &outsider_answer, &mixed_answer] {
+            let message = bad_request(answer);
+            assert_eq!(message, MENTION_REFUSED, "{message}");
+            assert!(!message.contains(&unknown.to_string()), "{message}");
+            assert!(!message.contains(&outsider.to_string()), "{message}");
+            assert!(!message.contains(&w.member.to_string()), "{message}");
+        }
+
+        let view = get(db, &w, Caller::TaskBot, task, Some(1)).await.expect("still active");
+        assert_eq!(data(&view)["status"], "processing");
+        assert_eq!(
+            count(
+                db,
+                "SELECT count(*) AS count FROM comments WHERE work_item_id = $1",
+                vec![issue.into()],
+            )
+            .await,
+            0
+        );
         scratch.drop_self().await;
     }
 }

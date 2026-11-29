@@ -3,7 +3,7 @@
     "annotations": {
       "readOnlyHint": true
     },
-    "description": "Read a Sylvode task: source issue, comment or proposal, project, execution settings, status. Call it first.",
+    "description": "Read a Sylvode task: source issue, comment or proposal, project, execution settings, status, and requester (user id and display name) when the person or bot who created the task is known. Call it first.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -97,7 +97,7 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "Finish the task. Read `reply_policy` in the task: Sylvode posts the reply where the task came from (`comment`, `comment+state:...`, `vote`); do not post it yourself.",
+    "description": "Finish the task. Read `reply_policy` in the task: Sylvode posts the reply where the task came from (`comment`, `comment+state:...`, `vote`); do not post it yourself. The summary is posted as the reply; to notify someone, pass their user id in `mentions` (for example the task's `requester.user_id`). Typed @names are not mentions.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -137,6 +137,15 @@
         "attempt": {
           "minimum": 1,
           "type": "integer"
+        },
+        "mentions": {
+          "description": "User ids to notify. Typed @names in the text are not mentions. At most 10, for example the task's requester.user_id.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
         },
         "outcome": {
           "enum": [
@@ -186,13 +195,22 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "End the task as failed with the reason. Use when you cannot do it; Sylvode reports it where the task came from.",
+    "description": "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply where the task came from; do not post it yourself. To notify someone, pass their user id in `mentions` (for example the task's `requester.user_id`). Typed @names are not mentions.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "attempt": {
           "minimum": 1,
           "type": "integer"
+        },
+        "mentions": {
+          "description": "User ids to notify. Typed @names in the text are not mentions. At most 10, for example the task's requester.user_id.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
         },
         "reason": {
           "maxLength": 2000,

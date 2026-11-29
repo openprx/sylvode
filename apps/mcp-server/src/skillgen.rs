@@ -233,8 +233,10 @@ pub fn server_instructions(catalogue: &Catalogue<'_>) -> String {
          1. sylvode_task_get with task_id and attempt: read the source and the reply_policy.\n\
          2. sylvode_task_ack with a plan of one to five lines, then start work at once.\n\
          3. sylvode_task_progress at each milestone and at least every 10 minutes.\n\
-         4. Finish with sylvode_task_complete (outcome, summary) or sylvode_task_fail (reason).\n\
-         Sylvode posts the reply where the task came from. Do not post your own.\n\
+         4. Finish with sylvode_task_complete (outcome, summary, optional mentions) or sylvode_task_fail (reason, optional mentions).\n\
+         Sylvode posts the summary as the reply. Do not post your own. A summary without mentions notifies nobody.\n\
+         To notify, pass user ids in mentions (the requester user id on the task). Typed @names never notify.\n\
+         Someone not involved in the task can still be addressed with comments.create and mentions. Read the comment mentions back to verify.\n\
          \n\
          Other tools. If sylvode_search is listed, find tools with it, call a read tool with sylvode_read and a write \
          tool with sylvode_write, as {{\"tool\": name, \"arguments\": {{...}}}}. If the list holds the tools themselves, \

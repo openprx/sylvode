@@ -4,10 +4,12 @@
 //! so the end and its reply commit together or not at all. It returns the webhooks to send after
 //! the commit.
 //!
-//! Agent text is untrusted, and a reply must never start another task. Routing therefore never
-//! calls `create_ai_task`, inserts comments without extracting mentions (no notification and no
-//! mention task, whatever the text says), and a state change never assigns. Retryable failures
-//! re-queue the same task with an `UPDATE`.
+//! Agent text is untrusted. A typed `@name` in a reply is plain text: it notifies nobody and
+//! starts no task. Explicit mention ids are different. They are checked against the people who
+//! may see the item and then follow the comment notification and task path
+//! (`ai_task_reply_mentions`). The caller routes the reply before it ends the attempt, so a
+//! mention of a bot chains off the task that is ending. A state change never assigns. Retryable
+//! failures re-queue the same task with an `UPDATE` and post no comment.
 
 use platform::app::AppState;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
@@ -74,6 +76,8 @@ pub struct CompletionInput {
     pub artifacts: Vec<Artifact>,
     pub vote: Option<String>,
     pub vote_reason: Option<String>,
+    /// Explicit user ids. Names typed in `summary` are not mentions.
+    pub mentions: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,13 +101,20 @@ pub struct ReplyReport {
 pub struct RoutedReply {
     pub report: ReplyReport,
     pub triggers: Vec<TriggerContext>,
+    /// Bots that already have a task for the reply comment. Their comment webhook is delivered
+    /// without `bot_context`, so the webhook does not start a second task.
+    pub task_bots: Vec<Uuid>,
 }
 
 /// Sends the webhooks of a committed reply. The task's bot is the actor, so its own webhook gets
-/// no bot context for its own action.
-pub fn send_reply_triggers(state: &AppState, triggers: Vec<TriggerContext>) {
+/// no bot context for its own action. `task_bots` applies only to the comment webhook.
+pub fn send_reply_triggers(state: &AppState, triggers: &[TriggerContext], task_bots: &[Uuid]) {
     for trigger in triggers {
-        trigger_webhooks_after_ai_tasks(state.clone(), trigger, Vec::new());
+        let bots = match trigger.event {
+            WebhookEvent::CommentCreated => task_bots.to_vec(),
+            _ => Vec::new(),
+        };
+        trigger_webhooks_after_ai_tasks(state.clone(), trigger.clone(), bots);
     }
 }
 
@@ -170,7 +181,7 @@ fn mention_prefix(task: &AiTaskRow) -> String {
     format!("Re: comment {comment_id}\n\n")
 }
 
-const fn comment_trigger(issue: &IssueRef, bot_id: Uuid, comment_id: Uuid) -> TriggerContext {
+const fn comment_trigger(issue: &IssueRef, bot_id: Uuid, comment_id: Uuid, mentions: Vec<Uuid>) -> TriggerContext {
     TriggerContext {
         event: WebhookEvent::CommentCreated,
         workspace_id: issue.workspace_id,
@@ -181,9 +192,34 @@ const fn comment_trigger(issue: &IssueRef, bot_id: Uuid, comment_id: Uuid) -> Tr
         label_id: None,
         sprint_id: None,
         changes: None,
-        mentions: Vec::new(),
+        mentions,
         extra_data: None,
     }
+}
+
+/// The refusal when a caller names people on a task that writes no comment.
+const NO_REPLY_COMMENT: &str = "this task posts no reply comment";
+
+/// Stores `body` on `issue` with `explicit` mentions and, when anyone else was named, notifies
+/// them and queues their tasks.
+async fn write_reply_comment<C: ConnectionTrait>(
+    txn: &C,
+    issue: &IssueRef,
+    bot_id: Uuid,
+    body: &str,
+    explicit: &[Uuid],
+    routed: &mut RoutedReply,
+) -> Result<(), ApiError> {
+    let explicit = super::ai_task_reply_mentions::bounded_distinct(explicit)?;
+    let resolved = super::ai_task_reply_mentions::resolve_explicit(txn, issue.workspace_id, &explicit).await?;
+    let comment = insert_comment(txn, issue.id, bot_id, body, &resolved).await?;
+    let delivery = super::ai_task_reply_mentions::deliver(txn, issue, bot_id, comment.id, body, &resolved).await?;
+    routed.report.comment_id = Some(comment.id);
+    routed
+        .triggers
+        .push(comment_trigger(issue, bot_id, comment.id, delivery.told));
+    routed.task_bots = delivery.task_bots;
+    Ok(())
 }
 
 /// The state an `auto` or `state:<key>` setting names for an issue now in `current`, or why none.
@@ -241,8 +277,17 @@ pub async fn route_completion<C: ConnectionTrait>(
     let bot_id = task.ai_participant_id;
     let mut routed = RoutedReply::default();
     match kind {
-        SourceKind::Manual => {}
-        SourceKind::ProposalVote => route_vote(state, txn, task, input, &mut routed).await?,
+        SourceKind::Manual => {
+            if !input.mentions.is_empty() {
+                return Err(ApiError::BadRequest(NO_REPLY_COMMENT.to_string()));
+            }
+        }
+        SourceKind::ProposalVote => {
+            if !input.mentions.is_empty() {
+                return Err(ApiError::BadRequest(NO_REPLY_COMMENT.to_string()));
+            }
+            route_vote(state, txn, task, input, &mut routed).await?;
+        }
         SourceKind::IssueAssignment | SourceKind::CommentMention | SourceKind::ReviewRequest => {
             let issue = find_issue(txn, issue_id_for(task, kind), task.project_id)
                 .await?
@@ -253,9 +298,7 @@ pub async fn route_completion<C: ConnectionTrait>(
                 mention_prefix(task)
             };
             let body = format!("{prefix}{}", compose_body(&input.summary, &input.artifacts));
-            let comment = insert_comment(txn, issue.id, bot_id, &body, &[]).await?;
-            routed.report.comment_id = Some(comment.id);
-            routed.triggers.push(comment_trigger(&issue, bot_id, comment.id));
+            write_reply_comment(txn, &issue, bot_id, &body, &input.mentions, &mut routed).await?;
 
             if kind == SourceKind::IssueAssignment && input.outcome == Outcome::Done {
                 let settings = execution_settings::load(txn, task.project_id, task.ai_participant_id).await?;
@@ -369,6 +412,7 @@ pub async fn route_failure<C: ConnectionTrait>(
     task: &AiTaskRow,
     lead: &str,
     reason: &str,
+    mentions: &[Uuid],
 ) -> Result<RoutedReply, ApiError> {
     let kind = SourceKind::of(task);
     let bot_id = task.ai_participant_id;
@@ -377,10 +421,16 @@ pub async fn route_failure<C: ConnectionTrait>(
         kind,
         SourceKind::IssueAssignment | SourceKind::CommentMention | SourceKind::ReviewRequest
     ) {
+        if !mentions.is_empty() {
+            return Err(ApiError::BadRequest(NO_REPLY_COMMENT.to_string()));
+        }
         return Ok(routed);
     }
     let Some(issue) = find_issue(txn, issue_id_for(task, kind), task.project_id).await? else {
         routed.report.warnings.push("issue not found".to_string());
+        if !mentions.is_empty() {
+            routed.report.warnings.push("mentions were not posted".to_string());
+        }
         return Ok(routed);
     };
     let prefix = if kind == SourceKind::IssueAssignment {
@@ -388,16 +438,8 @@ pub async fn route_failure<C: ConnectionTrait>(
     } else {
         mention_prefix(task)
     };
-    let comment = insert_comment(
-        txn,
-        issue.id,
-        bot_id,
-        &format!("{prefix}{lead}: {}", reason.trim()),
-        &[],
-    )
-    .await?;
-    routed.report.comment_id = Some(comment.id);
-    routed.triggers.push(comment_trigger(&issue, bot_id, comment.id));
+    let body = format!("{prefix}{lead}: {}", reason.trim());
+    write_reply_comment(txn, &issue, bot_id, &body, mentions, &mut routed).await?;
 
     if kind == SourceKind::IssueAssignment
         && let Some(label_id) = execution_settings::load(txn, task.project_id, task.ai_participant_id)
@@ -446,9 +488,9 @@ pub async fn announce_start_refusal(state: &AppState, task: &AiTaskRow, reason: 
         return Ok(());
     }
     let txn = state.db.begin().await?;
-    let routed = route_failure(&txn, task, "Could not start", reason).await?;
+    let routed = route_failure(&txn, task, "Could not start", reason, &[]).await?;
     txn.commit().await?;
-    send_reply_triggers(state, routed.triggers);
+    send_reply_triggers(state, &routed.triggers, &routed.task_bots);
     Ok(())
 }
 
