@@ -1,6 +1,10 @@
 //! Projects, project types, plugins, bot connections, domains, AI tasks and trust scores.
 
-use api::{middleware, routes};
+use api::{middleware, routes, routes::plugin_package::events};
+
+#[cfg(test)]
+#[path = "plugin_event_tests.rs"]
+mod plugin_event_tests;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -11,7 +15,33 @@ use platform::app::AppState;
 
 pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
     let hint_hub = api::events::hints::HintHub::from_runtime();
+    let console_jwt_auth_middleware = axum_middleware::from_fn_with_state(auth_state.clone(), events::console);
     Router::new()
+        .route(
+            "/api/v1/workspaces/{workspace_id}/plugin-background",
+            get(events::discovery).route_layer(console_jwt_auth_middleware.clone()),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/plugin-events/stream",
+            get(events::stream::stream)
+                .route_layer(console_jwt_auth_middleware.clone())
+                .layer(axum::Extension(std::sync::Arc::clone(&hint_hub))),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/plugin-events/check",
+            post(events::check).route_layer(console_jwt_auth_middleware.clone()).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/plugin-packages/{key}/event-rules",
+            get(events::rules::get)
+                .put(events::rules::put)
+                .route_layer(console_jwt_auth_middleware.clone())
+                .layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route(
+            "/api/v1/me/notification-prefs/plugin-sound",
+            patch(events::patch_sound).route_layer(console_jwt_auth_middleware),
+        )
         // Project routes (protected)
         .route(
             "/api/v1/project-types",

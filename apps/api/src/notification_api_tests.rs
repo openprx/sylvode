@@ -508,7 +508,8 @@ async fn preferences_answer_carries_the_language_and_the_availability_of_email()
     assert_eq!(initial.code(), Some(0), "{}", initial.body);
     assert_eq!(
         initial.data()["notification_prefs"],
-        json!({"email_notification": true, "mention_only": false, "daily_digest": true, "language": "en"})
+        json!({"email_notification": true, "mention_only": false, "daily_digest": true, "language": "en",
+            "plugin_sound": {"muted": false, "volume": 70}})
     );
     assert_eq!(
         initial.data()["email_available"],

@@ -639,21 +639,19 @@ pub async fn update_preferences(
     Extension(claims): Extension<JwtClaims>,
     Json(req): Json<UpdatePreferencesRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let prefs_value = serde_json::to_value(&req.notification_prefs).map_err(|_| ApiError::Internal)?;
-    let result = state
+    let prefs_value = serde_json::to_value(&req.notification_prefs).map_err(|_| ApiError::internal())?;
+    let row = state
         .db
-        .execute(Statement::from_sql_and_values(
+        .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "UPDATE users SET notification_prefs = $1, updated_at = now() WHERE id = $2::uuid".to_string(),
-            vec![prefs_value.into(), claims.sub.clone().into()],
+            "UPDATE users SET notification_prefs = notification_prefs || ($1::jsonb - 'plugin_sound'), updated_at=now()
+         WHERE id=$2::uuid RETURNING notification_prefs",
+            vec![prefs_value.into(), claims.sub.into()],
         ))
-        .await?;
-    if result.rows_affected() == 0 {
-        return Err(ApiError::Unauthorized("user not found".to_string()));
-    }
-
+        .await?
+        .ok_or_else(|| ApiError::unauthenticated("user not found"))?;
     Ok(ApiResponse::success(PreferencesResponse {
-        notification_prefs: req.notification_prefs,
+        notification_prefs: NotificationPreferences::from_stored(row.try_get("", "notification_prefs")?),
         email_available: email_available(),
     }))
 }

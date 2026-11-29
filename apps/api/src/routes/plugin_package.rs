@@ -1,3 +1,4 @@
+pub mod events;
 pub mod extension;
 pub mod library;
 pub mod preferences;
@@ -680,7 +681,7 @@ async fn bind_key(
             key.to_owned().into(),
             selected_id.into(),
             selected_hash.into(),
-            selected_manifest.into(),
+            selected_manifest.clone().into(),
             workspace_id.into(),
             request.package_id.into(),
         ],
@@ -700,6 +701,9 @@ async fn bind_key(
     }
     if current.generation != request.expected_generation {
         return Err(stale_binding());
+    }
+    if request.package_id.is_some() {
+        events::validate_subscription_fields(tx, project_id, &stored_manifest_v3(&selected_manifest)?).await?;
     }
     if let (Some(_), Some(placements)) = (request.package_id, &request.placements) {
         // Rows of contributions the target does not declare stay for a later rollback.
