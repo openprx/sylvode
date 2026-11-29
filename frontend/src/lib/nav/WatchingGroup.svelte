@@ -9,6 +9,7 @@
 	import { useWatchList, startWatchDrag, watchDrag, type WatchEntry } from './watching.svelte';
 	let { ws, onfollow }: { ws: string; onfollow?: () => void } = $props();
 	const list = useWatchList(() => ws);
+	$effect(() => list.connect());
 	let root = $state<HTMLElement>();
 	let over = $state<string | null>(null);
 	const drag = $derived.by(() => {

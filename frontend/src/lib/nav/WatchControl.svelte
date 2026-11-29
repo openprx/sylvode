@@ -25,6 +25,7 @@
 			| { header?: false; seenUntil?: never }
 		) = $props();
 	const list = useWatchList(() => ws);
+	$effect(() => list.connect());
 	const watched = $derived(list()?.entries.find((e) => sameWatch(e, { kind, id })));
 	const action = $derived($t(watched || entry ? 'nav.watch.stop' : 'nav.watch.add'));
 	let anchor = $state<HTMLButtonElement | null>(null);
