@@ -657,7 +657,7 @@ pub(crate) async fn issue_snapshot(
         state: String,
         priority: String,
         assignee_id: Option<Uuid>,
-        sprint_id: Option<Uuid>,
+        sprint_ids: Vec<Uuid>,
         milestone_id: Option<Uuid>,
         due_at: Option<Timestamp>,
         created_at: Timestamp,
@@ -673,7 +673,7 @@ pub(crate) async fn issue_snapshot(
         DbBackend::Postgres,
         r"
             SELECT wi.id, p.key AS project_key, wi.sequence_number, wi.title, wi.description, wi.state,
-                   wi.priority, wi.assignee_id, wi.sprint_id, wi.milestone_id, wi.due_at, wi.created_at,
+                   wi.priority, wi.assignee_id, ARRAY(SELECT si.sprint_id FROM sprint_items si JOIN sprints s ON s.id=si.sprint_id WHERE si.work_item_id=wi.id AND s.project_id=wi.project_id AND si.removed_at IS NULL ORDER BY si.sprint_id) AS sprint_ids, wi.milestone_id, wi.due_at, wi.created_at,
                    wi.updated_at
             FROM work_items wi
             INNER JOIN projects p ON p.id = wi.project_id
@@ -718,7 +718,7 @@ pub(crate) async fn issue_snapshot(
             "priority": issue.priority,
             "assignee_ids": assignee_id_values,
             "label_ids": label_ids,
-            "sprint_id": issue.sprint_id.map(|v| v.to_string()),
+            "sprint_ids": issue.sprint_ids,
             "milestone_id": issue.milestone_id.map(|v| v.to_string()),
             "page_links": page_links,
             "due_at": issue.due_at.map(Timestamp::to_rfc3339),

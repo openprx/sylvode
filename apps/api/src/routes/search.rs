@@ -31,6 +31,7 @@ pub struct SearchQuery {
 
 #[derive(Debug, Serialize)]
 pub struct IssueSearchResult {
+    pub sprints: serde_json::Value,
     pub id: Uuid,
     /// The short identifier, `{project key}-{sequence number}`.
     pub identifier: String,
@@ -246,6 +247,7 @@ async fn ensure_project_in_scope(db: &DatabaseConnection, scope: &SearchScope) -
 
 #[derive(Debug, FromQueryResult)]
 struct IssueSearchRow {
+    sprints: serde_json::Value,
     id: Uuid,
     project_key: String,
     sequence_number: i32,
@@ -265,7 +267,7 @@ async fn search_issues(
     let pattern = format!("%{query}%");
     let sql = format!(
         r"
-        SELECT wi.id, p.key AS project_key, wi.sequence_number, wi.title, wi.description, wi.state,
+        SELECT COALESCE((SELECT sprints FROM work_item_sprint_history WHERE work_item_id=wi.id),'[]') AS sprints, wi.id, p.key AS project_key, wi.sequence_number, wi.title, wi.description, wi.state,
                wi.project_id, p.workspace_id
         FROM work_items wi
         INNER JOIN projects p ON wi.project_id = p.id
@@ -288,6 +290,7 @@ async fn search_issues(
         .map(|r| {
             let row = IssueSearchRow::from_query_result(r, "")?;
             Ok(IssueSearchResult {
+                sprints: row.sprints,
                 id: row.id,
                 identifier: identifier(&row.project_key, row.sequence_number),
                 title: row.title,
@@ -434,6 +437,7 @@ mod tests {
         let id = Uuid::new_v4();
         let results = [
             SearchResult::Issue(IssueSearchResult {
+                sprints: serde_json::json!([]),
                 id,
                 identifier: "LEG-1".to_string(),
                 title: "issue".to_string(),

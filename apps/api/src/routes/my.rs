@@ -41,6 +41,7 @@ const fn default_per_page() -> i64 {
 
 #[derive(Debug, Serialize)]
 pub struct MyIssueResponse {
+    pub sprints: serde_json::Value,
     pub id: Uuid,
     /// The short identifier, `{project key}-{sequence number}`.
     pub identifier: String,
@@ -101,6 +102,7 @@ pub async fn get_my_issues(
 
     #[derive(Debug, FromQueryResult)]
     struct MyIssueRow {
+        sprints: serde_json::Value,
         id: Uuid,
         project_id: Uuid,
         workspace_id: Uuid,
@@ -153,6 +155,7 @@ pub async fn get_my_issues(
         DbBackend::Postgres,
         r"
             SELECT wi.id,
+                   COALESCE((SELECT sprints FROM work_item_sprint_history WHERE work_item_id=wi.id),'[]') AS sprints,
                    wi.project_id,
                    p.workspace_id,
                    p.name AS project_name,
@@ -192,6 +195,7 @@ pub async fn get_my_issues(
     let items: Vec<MyIssueResponse> = issues
         .into_iter()
         .map(|issue| MyIssueResponse {
+            sprints: issue.sprints,
             id: issue.id,
             identifier: identifier(&issue.project_key, issue.sequence_number),
             project_id: issue.project_id,

@@ -887,8 +887,14 @@ pub(crate) struct LiveUserSession {
 /// increment that column, so a still-unexpired refresh token cannot mint a new access token and
 /// an access token cannot keep calling the API.
 pub(crate) async fn load_live_user_session(state: &AppState, claims: &JwtClaims) -> Result<LiveUserSession, ApiError> {
-    let row = state
-        .db
+    live_user_session_on(&state.db, claims).await
+}
+
+pub(crate) async fn live_user_session_on(
+    db: &impl ConnectionTrait,
+    claims: &JwtClaims,
+) -> Result<LiveUserSession, ApiError> {
+    let row = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT role, is_active, session_version FROM users WHERE id = $1::uuid".to_string(),

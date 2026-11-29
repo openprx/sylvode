@@ -401,6 +401,21 @@
   },
   {
     "access": "read",
+    "category": "sprints",
+    "name": "sprints.stats"
+  },
+  {
+    "access": "write",
+    "category": "work_items",
+    "name": "work_items.add_sprint"
+  },
+  {
+    "access": "write",
+    "category": "work_items",
+    "name": "work_items.remove_sprint"
+  },
+  {
+    "access": "read",
     "category": "milestones",
     "name": "milestones.list"
   },

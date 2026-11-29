@@ -197,7 +197,7 @@ echo "✅ Project created ($PROJECT_ID)"
 echo ""
 
 # Test 6: Create Issue
-# CreateIssueRequest accepts title/description/state/priority/assignee_id/due_at/sprint_id.
+# CreateIssueRequest accepts title/description/state/priority/assignee_id/due_at/sprints.
 # Omitting `state` lets the project's effective workflow pick the initial state.
 echo "📋 Test 6: Create Issue"
 issue_response=$(api_call POST "/api/v1/projects/$PROJECT_ID/issues" \

@@ -272,7 +272,7 @@ async fn probe_route(state: &AppState, user_token: &str, path: &str, flow: bool,
             );
             if answer.status != StatusCode::METHOD_NOT_ALLOWED {
                 accepted += 1;
-                check_answer(&answer, &format!("{method} {path} as {caller:?}"), flow, *caller, tally);
+                check_answer(&answer, path, flow, *caller, tally);
             }
         }
     }
@@ -295,10 +295,9 @@ fn check_answer(answer: &Answer, route: &str, flow: bool, caller: Caller, tally:
         tally.typed_bot_database_failures += usize::from(caller == Caller::Bot && typed);
     } else {
         tally.other_answers += 1;
-        assert!(
-            !typed,
-            "{route} is not a Flow route and answered a typed database failure"
-        );
+        // Sprint routes also opt into typed database failures, without the Flow surface marker.
+        let sprint_bot = caller == Caller::Bot && route.split('/').any(|part| part == "sprints");
+        assert_eq!(typed, sprint_bot, "database error envelope for {route} as {caller:?}");
     }
 }
 

@@ -119,8 +119,8 @@ pub(crate) async fn resolve_effective_workflow_for_project_with_conn(
     })
 }
 
-pub async fn default_project_state(state: &AppState, project_id: Uuid) -> Result<String, ApiError> {
-    let workflow = resolve_effective_workflow_for_project(state, project_id).await?;
+pub async fn default_project_state(db: &impl ConnectionTrait, project_id: Uuid) -> Result<String, ApiError> {
+    let workflow = resolve_effective_workflow_for_project_with_conn(db, project_id).await?;
     if let Some(initial) = workflow.states.iter().find(|s| s.is_initial) {
         return Ok(initial.key.clone());
     }

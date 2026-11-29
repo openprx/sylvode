@@ -139,6 +139,7 @@
   "sprints.create",
   "sprints.delete",
   "sprints.list",
+  "sprints.stats",
   "sprints.update",
   "sylvode_task_ack",
   "sylvode_task_complete",
@@ -147,6 +148,7 @@
   "sylvode_task_progress",
   "work_items.add_label",
   "work_items.add_labels",
+  "work_items.add_sprint",
   "work_items.create",
   "work_items.delete",
   "work_items.get",
@@ -156,6 +158,7 @@
   "work_items.list_labels",
   "work_items.list_pages",
   "work_items.remove_label",
+  "work_items.remove_sprint",
   "work_items.search",
   "work_items.unlink_page",
   "work_items.update"

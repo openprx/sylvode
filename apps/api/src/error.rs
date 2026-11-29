@@ -619,9 +619,17 @@ tokio::task_local! {
 /// response (retry loops, [`ApiError::is_deterministic_database_failure`]) still sees the driver
 /// error.
 ///
-/// Called by the Flow surface boundary (`routes::flow_surface::seal`) and nowhere else.
+/// Used by the Flow and sprint route boundaries.
 pub(crate) async fn with_typed_database_failures<F: Future>(serve: F) -> F::Output {
     TYPED_DATABASE_FAILURES.scope((), serve).await
+}
+
+/// Render database failures from both authentication and the route in the typed envelope.
+pub async fn typed_database_errors(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    with_typed_database_failures(next.run(request)).await
 }
 
 fn typed_database_failures_enabled() -> bool {

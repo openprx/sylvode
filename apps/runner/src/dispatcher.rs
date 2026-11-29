@@ -1030,7 +1030,7 @@ message_template = "{event} {project_id} {form_key} {record_id}"
                     "priority": "high",
                     "assignee_ids": ["b0b0b0b0-0000-4000-8000-000000000001"],
                     "label_ids": [],
-                    "sprint_id": null,
+                    "sprint_ids": [],
                     "created_at": "2026-10-05T11:00:00+00:00",
                     "updated_at": "2026-10-05T12:00:00+00:00"
                 },
