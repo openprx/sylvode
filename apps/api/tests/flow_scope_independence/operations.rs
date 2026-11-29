@@ -1239,7 +1239,7 @@ async fn scoped_maintenance_jobs_keep_real_ownership_and_use_shared_compaction_a
     assert_eq!(count(db, "workspace_members").await, 0);
     // Replay the latest operation ownership migration against populated scoped rows.
     db.execute_unprepared(include_str!(
-        "../../../migrations/0091_flow_operation_scope_ownership.sql"
+        "../../../../migrations/0091_flow_operation_scope_ownership.sql"
     ))
     .await
     .unwrap();
@@ -1410,7 +1410,7 @@ async fn stale_model_two_navigator_refreshes_from_order_map_without_mutation() {
         .parse::<Uuid>()
         .unwrap();
     let bytes =
-        include_bytes!("../../../frontend/tests/fixtures/flow-navigator-order/browser-reedit.snapshot").to_vec();
+        include_bytes!("../../../../frontend/tests/fixtures/flow-navigator-order/browser-reedit.snapshot").to_vec();
     let engine = collab_core::LoroCollabEngine::load(&bytes).unwrap();
     let current = engine.semantic_snapshot().unwrap();
     let node = "33333333-3333-4333-8333-333333333333";
