@@ -6,10 +6,10 @@
 //!
 //! Agent text is untrusted. A typed `@name` in a reply is plain text: it notifies nobody and
 //! starts no task. Explicit mention ids are different. They are checked against the people who
-//! may see the item and then follow the comment notification and task path
-//! (`ai_task_reply_mentions`). The caller routes the reply before it ends the attempt, so a
-//! mention of a bot chains off the task that is ending. A state change never assigns. Retryable
-//! failures re-queue the same task with an `UPDATE` and post no comment.
+//! may see the item and then follow the comment notification path (`ai_task_reply_mentions`).
+//! The comment and its inbox rows commit with the task ending. Dispatch runs after that commit
+//! and still chains off the task that ended. A state change never assigns. A requeued failure
+//! posts no comment; the last attempt posts one even when the failure was marked retryable.
 
 use platform::app::AppState;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
@@ -21,6 +21,7 @@ use crate::{
     error::ApiError,
     routes::proposal::find_proposal,
     services::{
+        ai_task_reply_mentions::MentionDispatch,
         ai_task_service::AiTaskRow,
         ai_task_view::SourceKind,
         comments::insert_comment,
@@ -102,13 +103,31 @@ pub struct RoutedReply {
     pub report: ReplyReport,
     pub triggers: Vec<TriggerContext>,
     /// Bots that already have a task for the reply comment. Their comment webhook is delivered
-    /// without `bot_context`, so the webhook does not start a second task.
+    /// without `bot_context`, so the webhook does not start a second task. Filled by
+    /// [`dispatch_and_send`] after the ending commits.
     pub task_bots: Vec<Uuid>,
+    /// Mention dispatch to run after the comment and the inbox rows commit.
+    pub pending_mentions: Option<MentionDispatch>,
+}
+
+/// Dispatches mentioned bots, then sends the webhooks of a committed reply.
+///
+/// A dispatch error leaves the comment, the inbox rows and the task ending committed, and sends
+/// no webhook. That is the same outcome as creating a comment.
+///
+/// # Errors
+/// A database failure while dispatching.
+pub async fn dispatch_and_send(state: &AppState, routed: &mut RoutedReply) -> Result<(), ApiError> {
+    if let Some(pending) = routed.pending_mentions.take() {
+        routed.task_bots = super::ai_task_reply_mentions::dispatch_mentions(&state.db, &pending).await?;
+    }
+    send_reply_triggers(state, &routed.triggers, &routed.task_bots);
+    Ok(())
 }
 
 /// Sends the webhooks of a committed reply. The task's bot is the actor, so its own webhook gets
 /// no bot context for its own action. `task_bots` applies only to the comment webhook.
-pub fn send_reply_triggers(state: &AppState, triggers: &[TriggerContext], task_bots: &[Uuid]) {
+fn send_reply_triggers(state: &AppState, triggers: &[TriggerContext], task_bots: &[Uuid]) {
     for trigger in triggers {
         let bots = match trigger.event {
             WebhookEvent::CommentCreated => task_bots.to_vec(),
@@ -211,6 +230,7 @@ async fn write_reply_comment<C: ConnectionTrait>(
     bot_id: Uuid,
     body: &str,
     explicit: &[Uuid],
+    cause_task: Uuid,
     routed: &mut RoutedReply,
 ) -> Result<(), ApiError> {
     let explicit = super::ai_task_reply_mentions::bounded_distinct(explicit)?;
@@ -226,12 +246,19 @@ async fn write_reply_comment<C: ConnectionTrait>(
     let resolved =
         super::ai_task_reply_mentions::resolve_explicit(txn, issue.workspace_id, issue.project_id, &explicit).await?;
     let comment = insert_comment(txn, issue.id, bot_id, body, &resolved).await?;
-    let delivery = super::ai_task_reply_mentions::deliver(txn, issue, bot_id, comment.id, body, &resolved).await?;
+    let (told, pending) = super::ai_task_reply_mentions::notify_resolved(
+        txn,
+        issue,
+        bot_id,
+        comment.id,
+        body,
+        &resolved,
+        Some(cause_task),
+    )
+    .await?;
     routed.report.comment_id = Some(comment.id);
-    routed
-        .triggers
-        .push(comment_trigger(issue, bot_id, comment.id, delivery.told));
-    routed.task_bots = delivery.task_bots;
+    routed.triggers.push(comment_trigger(issue, bot_id, comment.id, told));
+    routed.pending_mentions = pending;
     Ok(())
 }
 
@@ -311,7 +338,7 @@ pub async fn route_completion<C: ConnectionTrait>(
                 mention_prefix(task)
             };
             let body = format!("{prefix}{}", compose_body(&input.summary, &input.artifacts));
-            write_reply_comment(txn, &issue, bot_id, &body, &input.mentions, &mut routed).await?;
+            write_reply_comment(txn, &issue, bot_id, &body, &input.mentions, task.id, &mut routed).await?;
 
             if kind == SourceKind::IssueAssignment && input.outcome == Outcome::Done {
                 let settings = execution_settings::load(txn, task.project_id, task.ai_participant_id).await?;
@@ -452,7 +479,7 @@ pub async fn route_failure<C: ConnectionTrait>(
         mention_prefix(task)
     };
     let body = format!("{prefix}{lead}: {}", reason.trim());
-    write_reply_comment(txn, &issue, bot_id, &body, mentions, &mut routed).await?;
+    write_reply_comment(txn, &issue, bot_id, &body, mentions, task.id, &mut routed).await?;
 
     if kind == SourceKind::IssueAssignment
         && let Some(label_id) = execution_settings::load(txn, task.project_id, task.ai_participant_id)
@@ -501,10 +528,9 @@ pub async fn announce_start_refusal(state: &AppState, task: &AiTaskRow, reason: 
         return Ok(());
     }
     let txn = state.db.begin().await?;
-    let routed = route_failure(&txn, task, "Could not start", reason, &[]).await?;
+    let mut routed = route_failure(&txn, task, "Could not start", reason, &[]).await?;
     txn.commit().await?;
-    send_reply_triggers(state, &routed.triggers, &routed.task_bots);
-    Ok(())
+    dispatch_and_send(state, &mut routed).await
 }
 
 #[cfg(test)]

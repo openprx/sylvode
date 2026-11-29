@@ -11,11 +11,11 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
+    middleware::scoped_bot::BotAccess,
     services::{
-        ai_task_service::{
-            AiTaskProtocolRow, AiTaskRow, bot_cannot_read_project, is_active_status, trigger_kind_for_task,
-        },
+        ai_task_service::{AiTaskProtocolRow, AiTaskRow, is_active_status, trigger_kind_for_task},
         execution_settings::{self, ExecutionSettings},
+        mentions::{self, ReadableItem},
     },
 };
 
@@ -227,13 +227,228 @@ async fn named_user<C: ConnectionTrait>(
     )
 }
 
-/// The person who asked for the task, when this bot can still read the project and that account
-/// still exists. The actor of `ai_task.created` is that person (a review of someone else's
+#[derive(FromQueryResult)]
+struct Located {
+    workspace_id: Uuid,
+    project_id: Uuid,
+}
+
+#[derive(FromQueryResult)]
+struct ProposalAccess {
+    workspace_id: Option<Uuid>,
+    author_id: String,
+}
+
+#[derive(FromQueryResult)]
+struct BotCredential {
+    is_active: bool,
+    role: String,
+    bot_workspace: Option<Uuid>,
+    project_scope: Option<String>,
+    default_project_level: Option<String>,
+    runner: bool,
+}
+
+fn proposal_keys(id: &str) -> Vec<String> {
+    let bare = id.trim_start_matches("PROP-");
+    vec![bare.to_string(), format!("PROP-{bare}")]
+}
+
+fn proposal_id_of(task: &AiTaskRow) -> Option<String> {
+    task.reference_id.map(|id| id.to_string()).or_else(|| {
+        task.payload
+            .get("proposal_id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    })
+}
+
+/// The referenced source still exists and this bot can read it. A missing reference on a comment,
+/// review or vote task is not readable. A task with no source of its own uses the task project.
+async fn source_is_readable<C: ConnectionTrait>(
+    db: &C,
+    task: &AiTaskRow,
+    project: &ProjectRow,
+) -> Result<bool, ApiError> {
+    let bot = task.ai_participant_id;
+    match task.reference_type.as_deref() {
+        Some("comment") => located_is_readable(db, bot, comment_location(db, task.reference_id).await?).await,
+        Some("work_item") => located_is_readable(db, bot, work_item_location(db, task.reference_id).await?).await,
+        Some("proposal") => match proposal_id_of(task) {
+            Some(id) => proposal_is_readable(db, bot, &id).await,
+            None => Ok(false),
+        },
+        Some(_) => Ok(false),
+        None => {
+            let kind = SourceKind::of(task);
+            if matches!(
+                kind,
+                SourceKind::CommentMention | SourceKind::ReviewRequest | SourceKind::ProposalVote
+            ) {
+                Ok(false)
+            } else {
+                mentions::can_read_item_now(
+                    db,
+                    bot,
+                    ReadableItem::Project {
+                        workspace_id: project.workspace_id,
+                        project_id: project.id,
+                    },
+                )
+                .await
+            }
+        }
+    }
+}
+
+async fn located_is_readable<C: ConnectionTrait>(
+    db: &C,
+    bot: Uuid,
+    located: Option<Located>,
+) -> Result<bool, ApiError> {
+    let Some(located) = located else {
+        return Ok(false);
+    };
+    mentions::can_read_item_now(
+        db,
+        bot,
+        ReadableItem::Project {
+            workspace_id: located.workspace_id,
+            project_id: located.project_id,
+        },
+    )
+    .await
+}
+
+async fn comment_location<C: ConnectionTrait>(db: &C, comment_id: Option<Uuid>) -> Result<Option<Located>, ApiError> {
+    let Some(comment_id) = comment_id else {
+        return Ok(None);
+    };
+    Ok(Located::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT p.workspace_id, wi.project_id FROM comments c \
+         INNER JOIN work_items wi ON wi.id = c.work_item_id \
+         INNER JOIN projects p ON p.id = wi.project_id WHERE c.id = $1",
+        vec![comment_id.into()],
+    ))
+    .one(db)
+    .await?)
+}
+
+async fn work_item_location<C: ConnectionTrait>(db: &C, item_id: Option<Uuid>) -> Result<Option<Located>, ApiError> {
+    let Some(item_id) = item_id else {
+        return Ok(None);
+    };
+    Ok(Located::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT p.workspace_id, wi.project_id FROM work_items wi \
+         INNER JOIN projects p ON p.id = wi.project_id WHERE wi.id = $1",
+        vec![item_id.into()],
+    ))
+    .one(db)
+    .await?)
+}
+
+async fn proposal_is_readable<C: ConnectionTrait>(db: &C, bot: Uuid, proposal_id: &str) -> Result<bool, ApiError> {
+    let keys = proposal_keys(proposal_id);
+    let Some(proposal) = ProposalAccess::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT workspace_id, author_id FROM proposals WHERE id = ANY($1) LIMIT 1",
+        vec![keys.clone().into()],
+    ))
+    .one(db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let Some(credential) = BotCredential::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT u.is_active, u.role, b.workspace_id AS bot_workspace, b.project_scope, b.default_project_level, \
+                EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = u.id) AS runner \
+         FROM users u \
+         LEFT JOIN workspace_bots b ON b.id = u.id AND b.is_active \
+            AND (b.expires_at IS NULL OR b.expires_at > now()) \
+         WHERE u.id = $1",
+        vec![bot.into()],
+    ))
+    .one(db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    if !credential.is_active {
+        return Ok(false);
+    }
+    if credential.role.trim().eq_ignore_ascii_case("admin") {
+        return Ok(true);
+    }
+    let Some(home) = credential.bot_workspace else {
+        return Ok(false);
+    };
+    let scope = credential.project_scope.as_deref().unwrap_or("workspace");
+    let default = credential.default_project_level.as_deref().unwrap_or("none");
+    if BotAccess::from_row(credential.runner, scope, default) == BotAccess::Workspace {
+        return Ok(proposal.workspace_id == Some(home) && seat_in(db, home, bot).await?);
+    }
+    scoped_proposal(db, bot, &proposal, &keys).await
+}
+
+async fn seat_in<C: ConnectionTrait>(db: &C, workspace_id: Uuid, user_id: Uuid) -> Result<bool, ApiError> {
+    Ok(db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+            vec![workspace_id.into(), user_id.into()],
+        ))
+        .await?
+        .is_some())
+}
+
+async fn scoped_proposal<C: ConnectionTrait>(
+    db: &C,
+    bot: Uuid,
+    proposal: &ProposalAccess,
+    keys: &[String],
+) -> Result<bool, ApiError> {
+    let links = Located::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT DISTINCT p.workspace_id, wi.project_id \
+         FROM proposal_issue_links pil \
+         JOIN work_items wi ON wi.id = pil.issue_id \
+         JOIN projects p ON p.id = wi.project_id \
+         WHERE pil.proposal_id = ANY($1)",
+        vec![keys.to_vec().into()],
+    ))
+    .all(db)
+    .await?;
+    match links.as_slice() {
+        [only] => {
+            mentions::can_read_item_now(
+                db,
+                bot,
+                ReadableItem::Project {
+                    workspace_id: only.workspace_id,
+                    project_id: only.project_id,
+                },
+            )
+            .await
+        }
+        [] => match proposal.workspace_id {
+            Some(workspace_id) if proposal.author_id == bot.to_string() => seat_in(db, workspace_id, bot).await,
+            _ => Ok(false),
+        },
+        _ => Ok(false),
+    }
+}
+
+/// The person who asked for the task, when this bot can still read the referenced source and that
+/// account still exists. The actor of `ai_task.created` is that person (a review of someone else's
 /// comment was asked for by the actor, not by the comment's author). A comment or review task
-/// with no such actor uses the comment's author. Null when the bot cannot read the project, or
-/// neither account is known.
+/// with no such actor uses the comment's author. Null when the source is gone or this bot cannot
+/// read it, or neither account is known. The source's own read rule decides: a proposal is not
+/// the task's project.
 async fn requester_view<C: ConnectionTrait>(db: &C, task: &AiTaskRow, project: &ProjectRow) -> Result<Value, ApiError> {
-    if bot_cannot_read_project(db, project.id, task.ai_participant_id).await? {
+    if !source_is_readable(db, task, project).await? {
         return Ok(Value::Null);
     }
     let kind = SourceKind::of(task);

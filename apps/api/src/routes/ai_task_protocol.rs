@@ -25,8 +25,8 @@ use crate::{
     response::ApiResponse,
     services::{
         ai_task_reply::{
-            Artifact, CompletionInput, Outcome, ReplyReport, RoutedReply, route_completion, route_failure,
-            send_reply_triggers,
+            Artifact, CompletionInput, Outcome, ReplyReport, RoutedReply, dispatch_and_send, route_completion,
+            route_failure,
         },
         ai_task_service::{
             AiTaskRow, AttemptEnd, LeaseLimits, ProgressKind, TASK_PROTOCOL, acknowledge_task, cas_end_attempt,
@@ -472,8 +472,8 @@ pub async fn complete_task_with_reply(
     // Lock the task before the reply writes a comment. A second ending waits here, then sees the
     // first result and does not insert another comment.
     let current = load_task_with_protocol_for_update(&txn, task_id).await?.task;
-    // Route while the attempt is still active, so a mention of a bot chains off this task.
-    // A replay returns here and does not rewrite the reply.
+    // The reply commits with the ending. Mentioned bots are dispatched after that commit and
+    // still chain off this task. A replay returns here and does not rewrite the reply.
     completed_replay(&current, attempt, &result)?;
     let routed = route_completion(&state, &txn, &current, &input).await?;
     let Some(ended) = complete_active_attempt(&txn, task_id, attempt, &result).await? else {
@@ -599,7 +599,7 @@ pub async fn fail_task_with_reply(
 async fn finish_response(
     state: &AppState,
     task: AiTaskRow,
-    routed: RoutedReply,
+    mut routed: RoutedReply,
     will_retry: Option<bool>,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let bot_id = task.ai_participant_id;
@@ -608,7 +608,7 @@ async fn finish_response(
         "failed" => notify_ai_task_failed(state, &task, bot_id).await?,
         _ => {}
     }
-    send_reply_triggers(state, &routed.triggers, &routed.task_bots);
+    dispatch_and_send(state, &mut routed).await?;
     let entry = load_task_with_protocol(&state.db, task.id).await?;
     let view = build_task_view(&state.db, &entry.task, &entry.protocol).await?;
     let report: ReplyReport = routed.report;

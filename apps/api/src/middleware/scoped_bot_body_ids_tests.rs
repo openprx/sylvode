@@ -1132,13 +1132,13 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         "artifact_id",
         ScopeNative("post_flow_v2_import_preview"),
     ),
-    // Task reply mentions: each id must be able to read the task's project (services/mentions.rs).
+    // Task reply mentions: each id must be able to read the item now (services/mentions.rs).
     (
         "CompleteRequest",
         "mentions",
         Checked(
             "services/mentions.rs",
-            "who_may_read_item",
+            "reads_project",
             "a_mention_outside_the_audience_is_refused",
         ),
     ),
@@ -1147,7 +1147,7 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         "mentions",
         Checked(
             "services/mentions.rs",
-            "who_may_read_item",
+            "reads_project",
             "a_mention_outside_the_audience_is_refused",
         ),
     ),

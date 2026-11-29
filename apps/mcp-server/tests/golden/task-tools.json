@@ -139,7 +139,7 @@
           "type": "integer"
         },
         "mentions": {
-          "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is terminal. Typed @names are not mentions.",
+          "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is not requeued. The last attempt posts the comment even when retryable is true. Typed @names are not mentions.",
           "items": {
             "format": "uuid",
             "type": "string"
@@ -194,7 +194,7 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply where the task came from; do not post it yourself. Mentions are delivered only when the failure is terminal and the reply is a comment. A retryable failure posts no comment, so mentions on it are not delivered. To notify someone then, pass their user id in `mentions` (for example the task's `requester.user_id`). Typed @names are not mentions. A mention of yourself is stored and not delivered. Read the comment's `mentions` back to confirm who was stored.",
+    "description": "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply where the task came from; do not post it yourself. Mentions are delivered only when the failure posts a comment. A requeued failure posts no comment, so mentions on it are not delivered. The last attempt posts the comment and delivers its mentions even when retryable is true. To notify someone, pass their user id in `mentions` (for example the task's `requester.user_id`). Typed @names are not mentions. A mention of yourself is stored and not delivered. Read the comment's `mentions` back to confirm who was stored.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -203,7 +203,7 @@
           "type": "integer"
         },
         "mentions": {
-          "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is terminal. Typed @names are not mentions.",
+          "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is not requeued. The last attempt posts the comment even when retryable is true. Typed @names are not mentions.",
           "items": {
             "format": "uuid",
             "type": "string"

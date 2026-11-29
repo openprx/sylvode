@@ -21,8 +21,19 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
-    middleware::scoped_bot::{self, Level, Secondary},
+    forms::permissions::{
+        normalize_permission_subject_id, permission_policy_allows, permission_policy_record_scope, role_is_form_admin,
+        stored_policy,
+    },
+    middleware::{
+        bot_auth::{bot_role_from_permissions, effective_bot_permissions},
+        scoped_bot::{self, BotAccess, Level, Secondary},
+    },
 };
+
+/// One refusal for an id that cannot read the item. Unknown, unreadable and disabled are the same
+/// answer, so the text is not an oracle.
+pub const MENTION_REFUSED: &str = "a mention is not allowed";
 
 /// Most mentions one comment can store (also enforced by the `mentions` column).
 pub const MENTION_CAP: usize = 20;
@@ -218,19 +229,265 @@ pub async fn workspace_members<C: ConnectionTrait>(db: &C, workspace_id: Uuid) -
         .collect())
 }
 
+/// What opening an item checks. A work item is its project. A form or a record adds that form's
+/// view and record rules on top of the same project read.
+#[derive(Debug, Clone, Copy)]
+pub enum ReadableItem {
+    Project { workspace_id: Uuid, project_id: Uuid },
+    Form(Uuid),
+    FormRecord(Uuid),
+}
+
+struct Gate {
+    workspace_id: Uuid,
+    project_id: Uuid,
+    form: Option<FormGate>,
+}
+
+enum FormGate {
+    Form { form_id: Uuid },
+    Record { form_id: Uuid, created_by: Option<Uuid> },
+}
+
 #[derive(FromQueryResult)]
-struct AudienceRow {
+struct ProjectGate {
+    workspace_id: Uuid,
+    project_id: Uuid,
+}
+
+#[derive(FromQueryResult)]
+struct RecordGate {
+    workspace_id: Uuid,
+    project_id: Uuid,
+    form_id: Uuid,
+    created_by: Option<Uuid>,
+}
+
+#[derive(FromQueryResult)]
+struct Candidate {
     id: Uuid,
     name: String,
     entity_type: String,
+    role: String,
+    bot_workspace: Option<Uuid>,
+    bot_current: bool,
+    project_scope: Option<String>,
+    default_project_level: Option<String>,
+    permissions: Option<Value>,
+    runner: bool,
 }
 
-/// Members of `workspace_id` among `ids` who may read `project_id`, in the order of `ids`.
+const CANDIDATE_SQL: &str = "SELECT u.id, COALESCE(u.name, '') AS name, u.entity_type, wm.role, \
+     b.workspace_id AS bot_workspace, \
+     COALESCE(b.id IS NOT NULL AND b.is_active AND (b.expires_at IS NULL OR b.expires_at > now()), false) AS bot_current, \
+     b.project_scope, b.default_project_level, b.permissions, \
+     EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = u.id) AS runner \
+     FROM workspace_members wm \
+     JOIN users u ON u.id = wm.user_id AND u.is_active \
+     LEFT JOIN workspace_bots b ON b.id = u.id \
+     WHERE wm.workspace_id = $1";
+
+/// Whether `user_id` can read `item` now.
 ///
-/// A person who is a member may. A bot may only when `ensure_bot_level` grants read on the project,
-/// the same test as opening the item. An id that is not a member, and a bot that
-/// cannot read the project, are omitted. Callers that must not say which id failed compare this
-/// with the request.
+/// The account is active, the person still has a seat in the item's workspace, and the read rule
+/// of the item passes. A person reads a project by that seat. A bot also needs a current
+/// credential for that same workspace (a seat in some other workspace does not count) and project
+/// read there. A form or a record then applies that form's view rule and, for a record, its
+/// record scope. A missing item, a disabled account and a failed rule are all `false`.
+///
+/// # Errors
+/// A database failure.
+pub async fn can_read_item_now(db: &impl ConnectionTrait, user_id: Uuid, item: ReadableItem) -> Result<bool, ApiError> {
+    let Some(gate) = gate_of(db, item).await? else {
+        return Ok(false);
+    };
+    let found = readers(db, &gate, Some(&[user_id])).await?;
+    Ok(found.iter().any(|member| member.id == user_id))
+}
+
+async fn gate_of(db: &impl ConnectionTrait, item: ReadableItem) -> Result<Option<Gate>, ApiError> {
+    match item {
+        ReadableItem::Project {
+            workspace_id,
+            project_id,
+        } => {
+            let row = ProjectGate::find_by_statement(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT workspace_id, id AS project_id FROM projects WHERE id = $1 AND workspace_id = $2",
+                vec![project_id.into(), workspace_id.into()],
+            ))
+            .one(db)
+            .await?;
+            Ok(row.map(|row| Gate {
+                workspace_id: row.workspace_id,
+                project_id: row.project_id,
+                form: None,
+            }))
+        }
+        ReadableItem::Form(form_id) => {
+            let row = ProjectGate::find_by_statement(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT workspace_id, project_id FROM project_forms WHERE id = $1",
+                vec![form_id.into()],
+            ))
+            .one(db)
+            .await?;
+            Ok(row.map(|row| Gate {
+                workspace_id: row.workspace_id,
+                project_id: row.project_id,
+                form: Some(FormGate::Form { form_id }),
+            }))
+        }
+        ReadableItem::FormRecord(record_id) => {
+            let row = RecordGate::find_by_statement(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT f.workspace_id, f.project_id, f.id AS form_id, r.created_by \
+                 FROM form_records r JOIN project_forms f ON f.id = r.form_id WHERE r.id = $1",
+                vec![record_id.into()],
+            ))
+            .one(db)
+            .await?;
+            Ok(row.map(|row| Gate {
+                workspace_id: row.workspace_id,
+                project_id: row.project_id,
+                form: Some(FormGate::Record {
+                    form_id: row.form_id,
+                    created_by: row.created_by,
+                }),
+            }))
+        }
+    }
+}
+
+async fn load_candidates(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    ids: Option<&[Uuid]>,
+) -> Result<Vec<Candidate>, ApiError> {
+    if ids.is_some_and(<[Uuid]>::is_empty) {
+        return Ok(Vec::new());
+    }
+    let (sql, values) = ids.map_or_else(
+        || (format!("{CANDIDATE_SQL} ORDER BY u.id"), vec![workspace_id.into()]),
+        |ids| {
+            (
+                format!("{CANDIDATE_SQL} AND u.id = ANY($2) ORDER BY u.id"),
+                vec![workspace_id.into(), ids.to_vec().into()],
+            )
+        },
+    );
+    Ok(
+        Candidate::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+            .all(db)
+            .await?,
+    )
+}
+
+async fn readers(db: &impl ConnectionTrait, gate: &Gate, ids: Option<&[Uuid]>) -> Result<Vec<Member>, ApiError> {
+    let candidates = load_candidates(db, gate.workspace_id, ids).await?;
+    let selected: Vec<&Candidate> = ids.map_or_else(
+        || candidates.iter().collect(),
+        |ids| {
+            ids.iter()
+                .filter_map(|id| candidates.iter().find(|candidate| candidate.id == *id))
+                .collect()
+        },
+    );
+    let mut allowed = Vec::new();
+    for candidate in selected {
+        if allows(db, gate, candidate).await? {
+            allowed.push(Member {
+                id: candidate.id,
+                name: candidate.name.clone(),
+            });
+        }
+    }
+    Ok(allowed)
+}
+
+async fn allows(db: &impl ConnectionTrait, gate: &Gate, candidate: &Candidate) -> Result<bool, ApiError> {
+    if !reads_project(db, candidate, gate.workspace_id, gate.project_id).await? {
+        return Ok(false);
+    }
+    match &gate.form {
+        Some(form) => form_allows(db, candidate, form).await,
+        None => Ok(true),
+    }
+}
+
+/// A person with a seat reads the project. A bot reads it only with a current credential for this
+/// workspace and the project's read rule. `ensure_bot_level` grants a workspace-wide credential
+/// before it compares workspaces, so that comparison is made here first.
+async fn reads_project(
+    db: &impl ConnectionTrait,
+    candidate: &Candidate,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> Result<bool, ApiError> {
+    if candidate.entity_type != "bot" {
+        return Ok(true);
+    }
+    if !candidate.bot_current || candidate.bot_workspace != Some(workspace_id) {
+        return Ok(false);
+    }
+    let Some(scope) = candidate.project_scope.as_deref() else {
+        return Ok(false);
+    };
+    let default = candidate.default_project_level.as_deref().unwrap_or("none");
+    if BotAccess::from_row(candidate.runner, scope, default) == BotAccess::Workspace {
+        return Ok(true);
+    }
+    match scoped_bot::ensure_bot_level(db, Some(candidate.id), Secondary::Project(project_id), Level::Read).await {
+        Ok(()) => Ok(true),
+        Err(ApiError::Forbidden(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn reader_role(candidate: &Candidate) -> String {
+    if candidate.entity_type != "bot" {
+        return candidate.role.clone();
+    }
+    let stored = candidate
+        .permissions
+        .clone()
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let scope = candidate.project_scope.as_deref().unwrap_or("workspace");
+    let default = candidate.default_project_level.as_deref().unwrap_or("none");
+    let permissions = effective_bot_permissions(&stored, candidate.runner, scope, default);
+    bot_role_from_permissions(&permissions)
+}
+
+async fn form_allows(db: &impl ConnectionTrait, candidate: &Candidate, form: &FormGate) -> Result<bool, ApiError> {
+    let role = reader_role(candidate);
+    if role_is_form_admin(&role) {
+        return Ok(true);
+    }
+    let Ok(subject) = normalize_permission_subject_id(&role) else {
+        return Ok(false);
+    };
+    let form_id = match form {
+        FormGate::Form { form_id } | FormGate::Record { form_id, .. } => *form_id,
+    };
+    let Some(policy) = stored_policy(db, form_id, &subject).await? else {
+        return Ok(true);
+    };
+    if !permission_policy_allows(&policy, "form.view") {
+        return Ok(false);
+    }
+    if let FormGate::Record { created_by, .. } = form
+        && permission_policy_record_scope(&policy) == "owned"
+        && *created_by != Some(candidate.id)
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Members of `workspace_id` among `ids` who can read that project's item now, in the order of `ids`.
+///
+/// An id that fails [`can_read_item_now`] is omitted. Callers that must not say which id failed
+/// compare this with the request.
 ///
 /// # Errors
 /// A database failure.
@@ -243,54 +500,58 @@ pub async fn who_may_read_item(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = AudienceRow::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT u.id, COALESCE(u.name, '') AS name, u.entity_type \
-         FROM workspace_members wm \
-         JOIN users u ON u.id = wm.user_id \
-         WHERE wm.workspace_id = $1 AND u.id = ANY($2)",
-        vec![workspace_id.into(), ids.to_vec().into()],
-    ))
-    .all(db)
-    .await?;
-    let mut allowed = Vec::with_capacity(ids.len());
-    for id in ids {
-        let Some(row) = rows.iter().find(|row| row.id == *id) else {
-            continue;
-        };
-        if row.entity_type == "bot" {
-            match scoped_bot::ensure_bot_level(db, Some(row.id), Secondary::Project(project_id), Level::Read).await {
-                Ok(()) => {}
-                Err(ApiError::Forbidden(_)) => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        allowed.push(Member {
-            id: row.id,
-            name: row.name.clone(),
-        });
-    }
-    Ok(allowed)
+    let Some(gate) = gate_of(
+        db,
+        ReadableItem::Project {
+            workspace_id,
+            project_id,
+        },
+    )
+    .await?
+    else {
+        return Ok(Vec::new());
+    };
+    readers(db, &gate, Some(ids)).await
 }
 
-/// `resolved` without people who may not read `project_id`. The order of the rest is kept.
+/// The mentions of a comment on a project item.
+///
+/// Typed names are matched only against people who can read the item, and the comment cap counts
+/// only those people. An explicit id that cannot read the item — unknown, disabled, or not allowed
+/// — is [`MENTION_REFUSED`], the same answer for each.
 ///
 /// # Errors
-/// A database failure.
-pub async fn only_readable<C: ConnectionTrait>(
+/// [`MENTION_REFUSED`], more than [`MENTION_CAP`] readable people, or a database failure.
+pub async fn resolve_on_item<C: ConnectionTrait>(
     db: &C,
     workspace_id: Uuid,
     project_id: Uuid,
-    resolved: Vec<Mention>,
+    body: &str,
+    explicit: &[Uuid],
 ) -> Result<Vec<Mention>, ApiError> {
-    if resolved.is_empty() {
-        return Ok(resolved);
+    if explicit.is_empty() && !body.contains('@') {
+        return Ok(Vec::new());
     }
-    let allowed = who_may_read_item(db, workspace_id, project_id, &ids(&resolved)).await?;
-    Ok(resolved
-        .into_iter()
-        .filter(|mention| allowed.iter().any(|member| member.id == mention.id))
-        .collect())
+    let Some(gate) = gate_of(
+        db,
+        ReadableItem::Project {
+            workspace_id,
+            project_id,
+        },
+    )
+    .await?
+    else {
+        return if explicit.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Err(ApiError::BadRequest(MENTION_REFUSED.to_string()))
+        };
+    };
+    let members = readers(db, &gate, None).await?;
+    if explicit.iter().any(|id| !members.iter().any(|member| member.id == *id)) {
+        return Err(ApiError::BadRequest(MENTION_REFUSED.to_string()));
+    }
+    resolve(body, explicit, &members)
 }
 
 /// The accounts behind `ids` that exist, by id, for a caller that picks people outside a

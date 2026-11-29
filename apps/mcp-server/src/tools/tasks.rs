@@ -47,7 +47,7 @@ fn attempt_property() -> Value {
 fn mentions_property() -> Value {
     json!({
         "type": "array",
-        "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is terminal. Typed @names are not mentions.",
+        "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is not requeued. The last attempt posts the comment even when retryable is true. Typed @names are not mentions.",
         "items": { "type": "string", "format": "uuid" }
     })
 }
@@ -153,11 +153,11 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
             name: TASK_FAIL.to_string(),
             description: "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply \
                           where the task came from; do not post it yourself. Mentions are delivered only when the \
-                          failure is terminal and the reply is a comment. A retryable failure posts no comment, so \
-                          mentions on it are not delivered. To notify someone then, pass their user id in `mentions` \
-                          (for example the task's `requester.user_id`). Typed @names are not mentions. A mention of \
-                          yourself is stored and not delivered. Read the comment's `mentions` back to confirm who \
-                          was stored."
+                          failure posts a comment. A requeued failure posts no comment, so mentions on it are not \
+                          delivered. The last attempt posts the comment and delivers its mentions even when \
+                          retryable is true. To notify someone, pass their user id in `mentions` (for example the \
+                          task's `requester.user_id`). Typed @names are not mentions. A mention of yourself is \
+                          stored and not delivered. Read the comment's `mentions` back to confirm who was stored."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -235,7 +235,7 @@ fn mention_ids(object: &Map<String, Value>) -> Result<Vec<String>, String> {
     match object.get("mentions") {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => {
-            let mut ids = Vec::with_capacity(items.len());
+            let mut ids = Vec::with_capacity(items.len().min(MAX_REPLY_MENTIONS));
             for item in items {
                 let text = item
                     .as_str()
@@ -243,14 +243,15 @@ fn mention_ids(object: &Map<String, Value>) -> Result<Vec<String>, String> {
                 let id = Uuid::parse_str(text)
                     .map_err(|_| "Invalid input: mentions must be an array of user ids".to_string())?;
                 let canonical = id.to_string();
-                if !ids.contains(&canonical) {
-                    ids.push(canonical);
+                if ids.contains(&canonical) {
+                    continue;
                 }
-            }
-            if ids.len() > MAX_REPLY_MENTIONS {
-                return Err(format!(
-                    "Invalid input: mentions must have at most {MAX_REPLY_MENTIONS} distinct user ids"
-                ));
+                if ids.len() == MAX_REPLY_MENTIONS {
+                    return Err(format!(
+                        "Invalid input: mentions must have at most {MAX_REPLY_MENTIONS} distinct user ids"
+                    ));
+                }
+                ids.push(canonical);
             }
             Ok(ids)
         }

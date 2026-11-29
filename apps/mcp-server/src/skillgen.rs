@@ -234,7 +234,7 @@ pub fn server_instructions(catalogue: &Catalogue<'_>) -> String {
          2. sylvode_task_ack with a plan of one to five lines, then start work at once.\n\
          3. sylvode_task_progress at each milestone and at least every 10 minutes.\n\
          4. Finish with sylvode_task_complete (outcome, summary, optional mentions) or sylvode_task_fail (reason, optional mentions).\n\
-         Sylvode posts the summary as the reply. Do not post your own. Mentions notify only when that reply is a comment (not a vote, not reply_policy none, and not a retryable failure). A summary without mentions notifies nobody.\n\
+         Sylvode posts the summary as the reply. Do not post your own. Mentions notify only when that reply is a comment (not a vote, not reply_policy none, and not a requeued failure). A requeued failure posts no comment. The last attempt posts the comment and delivers its mentions even when retryable is true. A summary without mentions notifies nobody.\n\
          To notify, pass distinct user ids in mentions (at most 10; the requester user id on the task). Typed @names never notify. A mention of yourself is stored and not delivered.\n\
          Someone not involved in the task can still be addressed with comments.create and mentions. Read the comment's mentions back to confirm who was stored.\n\
          \n\

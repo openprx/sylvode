@@ -13,7 +13,6 @@ use axum::{
 use platform::{app::AppState, auth::JwtClaims};
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
@@ -21,15 +20,11 @@ use crate::{
     middleware::bot_auth::{BotAuthContext, require_workspace_access},
     response::{ApiResponse, PageQuery, PaginatedData},
     services::{
-        ai_task_service::{
-            CreateAiTaskInput, DispatchOrigin, DispatchOutcome, bot_cannot_read_project, dispatch_ai_task,
-            runner_bot_block,
-        },
+        ai_task_reply_mentions::{self, MentionDispatch},
         comments::insert_comment,
         issue_view::identifier,
-        issues::write_activity,
+        issues::{IssueRef, write_activity},
         mentions::{self, Audience, Mention, MentionedPerson, Person},
-        notifications::{self, NewNotification},
     },
     webhook_trigger::{TriggerContext, WebhookEvent, trigger_webhooks, trigger_webhooks_after_ai_tasks},
 };
@@ -103,71 +98,12 @@ fn build_auth_extensions(claims: JwtClaims, bot: Option<Extension<BotAuthContext
     extensions
 }
 
-async fn create_mention_notifications<C: ConnectionTrait>(
-    db: &C,
-    mention_user_ids: &[Uuid],
-    actor_name: &str,
-    workspace_id: Uuid,
-    project_id: Uuid,
-    issue_id: Uuid,
-    comment_id: Uuid,
-) -> Result<(), ApiError> {
-    let link = format!("/workspace/{workspace_id}/projects/{project_id}/issues/{issue_id}");
-    // The ids are workspace members who may read this item (`mentions::only_readable`).
-    for mention_user_id in mention_user_ids {
-        notifications::create(
-            db,
-            NewNotification {
-                user_id: *mention_user_id,
-                workspace_id: Some(workspace_id),
-                kind: notifications::MENTIONED,
-                title_key: "notification.mentionedTitle",
-                content: mentions::notification_content(actor_name),
-                link: Some(link.clone()),
-                related_issue_id: Some(issue_id),
-                related_comment_id: Some(comment_id),
-                related_project_id: None,
-                payload: json!({}),
-            },
-        )
-        .await?;
+const fn issue_of(workspace_id: Uuid, project_id: Uuid, issue_id: Uuid) -> IssueRef {
+    IssueRef {
+        id: issue_id,
+        project_id,
+        workspace_id,
     }
-
-    Ok(())
-}
-
-/// Which of the mentioned ids are bots **of this workspace**.
-///
-/// The lookup used to be a bare `SELECT 1 FROM users WHERE id = $1 AND entity_type = 'bot'`, with
-/// no tenant predicate, so an `@` of another tenant's bot id queued an `ai_tasks` row for that bot
-/// carrying attacker-controlled comment text. The mention-notification path directly above already
-/// filters every mentioned id through `workspace_members`; this applies the same membership test,
-/// so a mention can only reach a bot that belongs to the workspace the comment was written in.
-async fn mentioned_bot_ids<C: ConnectionTrait>(
-    db: &C,
-    mention_user_ids: &[Uuid],
-    workspace_id: Uuid,
-) -> Result<Vec<Uuid>, ApiError> {
-    let mut bot_ids = Vec::new();
-    for mention_user_id in mention_user_ids {
-        let is_bot = db
-            .query_one(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                r"
-                    SELECT 1
-                    FROM users u
-                    INNER JOIN workspace_members wm ON wm.user_id = u.id
-                    WHERE u.id = $1 AND u.entity_type = 'bot' AND wm.workspace_id = $2
-                ",
-                vec![(*mention_user_id).into(), workspace_id.into()],
-            ))
-            .await?
-            .is_some();
-        if is_bot {
-            bot_ids.push(*mention_user_id);
-        }
-    }
-    Ok(bot_ids)
 }
 
 /// POST /`api/v1/issues/:issue_id/comments` - Create a new comment
@@ -192,14 +128,13 @@ pub async fn create_comment(
     struct IssueContext {
         project_id: Uuid,
         workspace_id: Uuid,
-        project_type: String,
     }
 
     // Verify issue exists and fetch project/workspace context.
     let issue_context = IssueContext::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT wi.project_id, p.workspace_id, p.type_key AS project_type
+            SELECT wi.project_id, p.workspace_id
             FROM work_items wi
             INNER JOIN projects p ON wi.project_id = p.id
             WHERE wi.id = $1
@@ -228,17 +163,12 @@ pub async fn create_comment(
 
     let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
 
-    let resolved = mentions::only_readable(
+    let resolved = mentions::resolve_on_item(
         &state.db,
         issue_context.workspace_id,
         issue_context.project_id,
-        mentions::resolve_in_workspace(
-            &state.db,
-            issue_context.workspace_id,
-            &content,
-            &req.mentions.unwrap_or_default(),
-        )
-        .await?,
+        &content,
+        &req.mentions.unwrap_or_default(),
     )
     .await?;
     let mention_user_ids = people_to_tell(&resolved, user_id);
@@ -253,72 +183,31 @@ pub async fn create_comment(
     let comment_id = inserted.id;
     let now = inserted.created_at;
 
-    create_mention_notifications(
-        &tx,
-        &mention_user_ids,
-        &actor_name,
-        issue_context.workspace_id,
-        issue_context.project_id,
-        issue_id,
-        comment_id,
-    )
-    .await?;
+    let issue = issue_of(issue_context.workspace_id, issue_context.project_id, issue_id);
+    ai_task_reply_mentions::notify(&tx, &issue, comment_id, &actor_name, &mention_user_ids).await?;
 
     tx.commit().await?;
 
-    // A mention of a bot is queued as that bot's AI task, which is its one bot task for this
-    // comment: the `comment.created` delivery below reaches that bot's webhook without
-    // `bot_context`. The author is never among the people told (`people_to_tell`).
-    let mentioned_bots = mentioned_bot_ids(&state.db, &mention_user_ids, issue_context.workspace_id).await?;
-    let mut task_bots = Vec::with_capacity(mentioned_bots.len());
-    for &bot_id in &mentioned_bots {
-        // A runner bot this project has not enabled is mentioned like any member, but starts nothing.
-        if let Some(block) = runner_bot_block(&state.db, issue_context.project_id, bot_id).await? {
-            tracing::info!(%comment_id, %bot_id, reason = block.code(), "mention queued no task");
-            continue;
-        }
-        // A bot limited to other projects cannot read this one: it is mentioned like any member,
-        // but starts nothing and the commenter is told nothing.
-        if bot_cannot_read_project(&state.db, issue_context.project_id, bot_id).await? {
-            tracing::info!(%comment_id, %bot_id, reason = "project_not_readable", "mention queued no task");
-            continue;
-        }
-        // A mention a bot's chain rules refuse queues no task, and the bot is still listed: the
-        // list is also the bots whose webhook delivery must not carry `bot_context`, which would
-        // start the bot through its webhook.
-        task_bots.push(bot_id);
-        let outcome = dispatch_ai_task(
+    // Dispatch after the comment and the inbox rows commit. A failure leaves them in place.
+    // Bots that cannot read the item were refused or were not a typed mention, so they are not
+    // stored. A chain refusal still stores the mention and starts no task; that bot is listed so
+    // the comment webhook does not start a second one.
+    let task_bots = if mention_user_ids.is_empty() {
+        Vec::new()
+    } else {
+        ai_task_reply_mentions::dispatch_mentions(
             &state.db,
-            CreateAiTaskInput {
-                origin: DispatchOrigin::Request,
-                project_id: issue_context.project_id,
-                ai_participant_id: bot_id,
-                actor_id: Some(user_id),
-                task_type: "comment_requested".to_string(),
-                reference_type: Some("comment".to_string()),
-                reference_id: Some(comment_id),
-                priority: 10,
-                payload: json!({
-                    "issue_id": issue_id.to_string(),
-                    "comment_id": comment_id.to_string(),
-                    "project_id": issue_context.project_id.to_string(),
-                    "project_type": issue_context.project_type,
-                    "bot_id": bot_id.to_string(),
-                    "trigger": "comment.created",
-                    "comment": {
-                        "id": comment_id.to_string(),
-                        "body": content,
-                    },
-                }),
-                idempotency_key: Some(format!("comment_requested:{comment_id}:{bot_id}")),
-                max_attempts: 3,
+            &MentionDispatch {
+                issue,
+                actor_id: user_id,
+                comment_id,
+                body: content.clone(),
+                told: mention_user_ids.clone(),
+                cause_task: None,
             },
         )
-        .await?;
-        if let DispatchOutcome::ChainRefused(refusal) = outcome {
-            tracing::info!(%comment_id, %bot_id, reason = refusal.code(), "mention queued no task");
-        }
-    }
+        .await?
+    };
 
     trigger_webhooks_after_ai_tasks(
         state.clone(),
@@ -618,17 +507,12 @@ pub async fn update_comment(
 
     let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
 
-    let resolved = mentions::only_readable(
+    let resolved = mentions::resolve_on_item(
         &state.db,
         comment.workspace_id,
         comment.project_id,
-        mentions::resolve_in_workspace(
-            &state.db,
-            comment.workspace_id,
-            &content,
-            &req.mentions.unwrap_or_default(),
-        )
-        .await?,
+        &content,
+        &req.mentions.unwrap_or_default(),
     )
     .await?;
     // An edit tells only the people it adds; the others were told when they were first mentioned.
@@ -659,16 +543,8 @@ pub async fn update_comment(
 
     write_activity(&tx, comment.work_item_id, user_id, "comment_edited", &detail, now).await?;
 
-    create_mention_notifications(
-        &tx,
-        &mention_user_ids,
-        &actor_name,
-        comment.workspace_id,
-        comment.project_id,
-        comment.work_item_id,
-        comment_id,
-    )
-    .await?;
+    let issue = issue_of(comment.workspace_id, comment.project_id, comment.work_item_id);
+    ai_task_reply_mentions::notify(&tx, &issue, comment_id, &actor_name, &mention_user_ids).await?;
 
     tx.commit().await?;
 
@@ -848,9 +724,9 @@ pub async fn delete_comment(
 
 #[cfg(test)]
 mod tenant_scoping_tests {
-    use super::mentioned_bot_ids;
     use crate::routes::context::tenant_fixture::{seed_bot_user, seed_tenant};
     use crate::scratch_or_skip;
+    use crate::services::ai_task_reply_mentions::mentioned_bot_ids;
 
     /// V6. The bot lookup behind an `@` mention was a bare
     /// `SELECT 1 FROM users WHERE id = $1 AND entity_type = 'bot'` with no tenant predicate, so
