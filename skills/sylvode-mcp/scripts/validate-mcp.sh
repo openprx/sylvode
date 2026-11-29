@@ -8,8 +8,8 @@
 MCP_URL="${1:-http://localhost:8090}"
 PROJECT_ID="${2:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/bot_token.sh"
 CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$SCRIPT_DIR/../../../config/sylvode.compose.mcp.toml}"
-EXPECTED_TOOL_COUNT="$(python3 "$SCRIPT_DIR/expected-tool-count.py")"
 
 # Reads one dotted key out of the TOML configuration file, using the tomllib parser in python3
 # (3.11+) rather than a grep that would mis-handle quoting and section scoping. Prints nothing
@@ -36,7 +36,7 @@ for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
         raise SystemExit(0)
     node = node[part]
 if isinstance(node, str):
-    sys.stdout.write(node)
+    sys.stdout.write(node.strip())
 '
 }
 
@@ -49,8 +49,10 @@ if isinstance(node, str):
 # deployment — the identity the stdio transport runs as — so this smoke test can call the HTTP
 # transport as somebody without credentials of its own, an API round trip, or a second account.
 # SYLVODE_MCP_BOT_TOKEN overrides it for whoever wants to validate as a different bot.
-MCP_BOT_TOKEN="${SYLVODE_MCP_BOT_TOKEN:-}"
-if [ -z "$MCP_BOT_TOKEN" ]; then
+if [[ -n ${SYLVODE_MCP_BOT_TOKEN+x} ]]; then
+  sv_require_bot_token SYLVODE_MCP_BOT_TOKEN
+  MCP_BOT_TOKEN="$SYLVODE_MCP_BOT_TOKEN"
+else
   MCP_BOT_TOKEN="$(read_config_value mcp.bot_token "$CONFIG_FILE")"
 fi
 if [ -z "$MCP_BOT_TOKEN" ]; then
@@ -61,10 +63,11 @@ if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "   scripts/bootstrap-restaurant-demo.sh, which mints one and writes it into that file."
   exit 1
 fi
+sv_require_bot_token MCP_BOT_TOKEN
 case "$MCP_BOT_TOKEN" in
   # What scripts/start.sh generates so the container passes validation and starts. It names no
   # account, so every authenticated call below would come back 401 without an explanation.
-  svb_local_*)
+  "$(sv_bootstrap_bot_token)")
     echo "❌ mcp.bot_token in $CONFIG_FILE is still the bootstrap placeholder scripts/start.sh wrote"
     echo "   It belongs to no workspace, so the API rejects it. Run"
     echo "   scripts/bootstrap-restaurant-demo.sh to replace it with a real bot token, or export"
@@ -72,6 +75,8 @@ case "$MCP_BOT_TOKEN" in
     exit 1
     ;;
 esac
+
+EXPECTED_TOOL_COUNT="$(python3 "$SCRIPT_DIR/expected-tool-count.py")"
 
 echo "Testing MCP at $MCP_URL ..."
 

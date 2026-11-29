@@ -33,6 +33,7 @@ if (($# > 1)); then
 fi
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$PROJECT_ROOT/scripts/lib/bot_token.sh"
 cd "$PROJECT_ROOT"
 MODE="${1:-}"
 
@@ -305,7 +306,7 @@ api_url = "http://api:8080"
 # \`Authorization: Bearer svb_...\` and the server forwards that one to the API, acting in the
 # workspace that token belongs to. So there is no workspace_id here: only stdio and the CLI need
 # one (add \`workspace_id = "<uuid>"\` for them).
-bot_token = "svb_local_$(random_hex 24)"
+bot_token = "$(sv_bootstrap_bot_token)"
 
 # There is no inbound shared secret. An http/sse request without a caller bot token is refused
 # with 401; /health stays open so the healthcheck keeps working.
@@ -323,7 +324,7 @@ fi
 # Validation. Mirrors crates/platform/src/config/raw.rs so a bad file is reported here rather than
 # as a container that exits during \`compose up\`. Nothing below prints a value.
 # ---------------------------------------------------------------------------------------------
-if ! SYLVODE_APP_CONFIG="$APP_CONFIG" SYLVODE_MCP_CONFIG="$MCP_CONFIG" SYLVODE_ENV_FILE="$ENV_FILE" \
+if ! SV_BOT_TOKEN_PATTERN="$SV_BOT_TOKEN_PATTERN" SYLVODE_APP_CONFIG="$APP_CONFIG" SYLVODE_MCP_CONFIG="$MCP_CONFIG" SYLVODE_ENV_FILE="$ENV_FILE" \
   SYLVODE_CONFIG_SCHEMA="$PROJECT_ROOT/scripts/lib/sylvode_config_schema.json" python3 -c '
 import json
 import os
@@ -467,8 +468,8 @@ if mcp is not None:
     if token is not None:
         if not concrete(token):
             issues.append(f"{label}: mcp.bot_token is empty or still a placeholder")
-        elif not token.strip().startswith("svb_"):
-            issues.append(f"{label}: mcp.bot_token must use the svb_ token prefix")
+        elif not re.fullmatch(os.environ["SV_BOT_TOKEN_PATTERN"], token.strip()):
+            issues.append(f"{label}: mcp.bot_token must contain svb_ and 64 lowercase hex digits; delete {mcp_path} and rerun start.sh")
     # workspace_id is needed by the stdio transport and the CLI only; http takes the workspace
     # from each caller bot token. When the file states one, it has to be a real UUID.
     workspace = get(mcp, "mcp", "workspace_id")

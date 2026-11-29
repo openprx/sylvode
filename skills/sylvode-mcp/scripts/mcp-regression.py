@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 """Sylvode MCP core regression - 3 transports with snapshot-derived registry checks."""
-import json, subprocess, requests, time, threading, sys, queue, base64, os, atexit, shutil, tempfile
+import json, subprocess, time, threading, sys, queue, base64, os, atexit, shutil, tempfile
+
+token_check = subprocess.run(
+    ["bash", "-c", 'source "$1"; sv_require_bot_token SYLVODE_MCP_REGRESSION_TOKEN',
+     "validate", os.path.join(os.path.dirname(__file__), "lib", "bot_token.sh")],
+    check=False,
+)
+if token_check.returncode:
+    sys.exit(token_check.returncode)
+
+import requests
 
 EXPECTED_TOOL_COUNT = int(subprocess.check_output(
     [sys.executable, os.path.join(os.path.dirname(__file__), "expected-tool-count.py")],
