@@ -18,6 +18,7 @@ use std::net::SocketAddr;
 
 use crate::{
     error::ApiError,
+    middleware::bot_auth::{BotPermission, bot_permissions_allow},
     oauth::rate::{self, RateBucket, RateError, RateKey},
     response::ApiResponse,
     services::notifications::NotificationPreferences,
@@ -151,6 +152,8 @@ pub struct MeBot {
     bot_id: uuid::Uuid,
     workspace_id: uuid::Uuid,
     permissions: Vec<String>,
+    /// Whether this bot may submit a package for review.
+    can_upload_packages: bool,
     /// `workspace` or `projects`.
     project_scope: String,
 }
@@ -446,18 +449,22 @@ pub async fn me(
                 .db
                 .query_one(Statement::from_sql_and_values(
                     DbBackend::Postgres,
-                    "SELECT project_scope FROM workspace_bots WHERE id = $1".to_string(),
+                    "SELECT project_scope, EXISTS (SELECT 1 FROM bot_runners WHERE bot_id = $1) AS runner \
+                     FROM workspace_bots WHERE id = $1",
                     vec![context.bot_id.into()],
                 ))
                 .await?
                 .ok_or_else(|| ApiError::Unauthorized("invalid bot token".to_string()))?;
+            let project_scope: String = scope.try_get("", "project_scope")?;
+            let runner: bool = scope.try_get("", "runner")?;
             Some(MeBot {
+                can_upload_packages: project_scope == "workspace"
+                    && !runner
+                    && bot_permissions_allow(&context.permissions, BotPermission::Write),
                 bot_id: context.bot_id,
                 workspace_id: context.workspace_id,
                 permissions: context.permissions,
-                project_scope: scope
-                    .try_get::<String>("", "project_scope")
-                    .map_err(|_| ApiError::Internal)?,
+                project_scope,
             })
         }
         None => None,

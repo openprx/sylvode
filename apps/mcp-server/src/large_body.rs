@@ -5,9 +5,7 @@
 //!
 //! * its client address holds no other large-body request (one per address; a client whose address
 //!   cannot be told, behind a trusted proxy that sent no `X-Real-IP`, shares one slot), and
-//! * its credential is verified: a delegated token was verified by the inbound layer already, and
-//!   any other token is checked against the API (`GET /api/v1/auth/me`) through the client's own
-//!   token-verdict cache (the workspace cache, keyed by token hash), within [`VERIFY_TIMEOUT`].
+//! * the API confirms that the caller may submit a package, within [`VERIFY_TIMEOUT`].
 //!
 //! The check runs before a byte of the body is read. A credential the API refuses counts against the
 //! client address in the same [`RefusalLimiter`] the listen hubs use, so made-up tokens cannot make
@@ -34,6 +32,8 @@ pub enum Refusal {
     Busy,
     /// The API does not vouch for the credential.
     Unauthorized,
+    /// An authenticated caller cannot submit packages.
+    Forbidden,
     /// The API could not be asked in time.
     Unavailable,
 }
@@ -67,20 +67,29 @@ impl LargeBodies {
         })
     }
 
-    /// Whether `caller` may be admitted: a delegated one already was, any other is asked of the API.
+    /// Whether `caller` may be admitted: only the package submission capability qualifies.
     /// The caller holds the client's [`AddressSlot`], so one client has one check at a time.
     pub async fn verify(&self, client: Client, caller: &Caller, api: &SylvodeClient) -> Result<(), Refusal> {
-        let token = match caller {
-            Caller::Delegated(_) => return Ok(()),
-            Caller::Legacy(token) => token.clone(),
+        let Caller::Legacy(token) = caller else {
+            return Err(Refusal::Forbidden);
         };
+        if api.is_flow_only() {
+            return Err(Refusal::Forbidden);
+        }
         let attempt = self.limiter.admit(client).ok_or(Refusal::Busy)?;
-        let asked = tokio::time::timeout(VERIFY_TIMEOUT, api.acting_as(token).workspace()).await;
+        let api = api.acting_as(token.clone());
+        let asked = tokio::time::timeout(VERIFY_TIMEOUT, api.get::<serde_json::Value>("/api/v1/auth/me")).await;
         match asked {
-            Ok(Ok(_)) => {
+            Ok(Ok(me))
+                if me
+                    .pointer("/data/bot/can_upload_packages")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true) =>
+            {
                 attempt.give_back();
                 Ok(())
             }
+            Ok(Ok(_)) => Err(Refusal::Forbidden),
             Ok(Err(error)) if is_backend_failure(&error) && classify_api_error(&error) == ApiErrorClass::Other => {
                 attempt.give_back();
                 Err(Refusal::Unavailable)

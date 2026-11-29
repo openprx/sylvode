@@ -353,6 +353,7 @@ async fn auth_me_describes_a_bot_token() {
             "bot_id": admin_bot,
             "workspace_id": ws,
             "permissions": ["write"],
+            "can_upload_packages": false,
             "project_scope": "projects"
         })
     );
@@ -360,11 +361,13 @@ async fn auth_me_describes_a_bot_token() {
     let plain = call(&app, "GET", "/api/v1/auth/me", &c.plain_token, None).await;
     assert_eq!(plain.1["data"]["bot"]["project_scope"], "workspace");
     assert_eq!(plain.1["data"]["bot"]["workspace_id"], ws.to_string());
+    assert_eq!(plain.1["data"]["bot"]["can_upload_packages"], true);
     assert_eq!(plain.1["data"]["bot"]["permissions"], json!(["read", "write"]));
 
     let runner = call(&app, "GET", "/api/v1/auth/me", &c.token, None).await;
     assert_eq!(runner.1["data"]["bot"]["bot_id"], c.bot.to_string());
     assert_eq!(runner.1["data"]["bot"]["project_scope"], "workspace");
+    assert_eq!(runner.1["data"]["bot"]["can_upload_packages"], false);
     scratch.drop_self().await;
 }
 
