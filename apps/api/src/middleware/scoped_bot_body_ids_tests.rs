@@ -60,6 +60,13 @@ const PURE_VALIDATOR: &str = "checked only: ensure_project_actor resolves the ro
 const ACCOUNTED: &[(&str, &str, Account)] = &[
     // String selectors and nested request fields are classified explicitly.
     (
+        "CommentListQuery",
+        "after",
+        Exempt(
+            "the comment position is read by both work_item_id and id inside the authorized issue; a foreign id returns the unknown issue response (comment_cursor_reads_ties_once_across_inserts)",
+        ),
+    ),
+    (
         "IdempotencyQuery",
         "idempotency_key",
         Exempt(
