@@ -257,7 +257,10 @@ impl Locks<W> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum WriterTarget {
+    Project(Uuid),
+    Sprint(Uuid),
     Issue(Uuid),
     Milestone(Uuid),
 }
@@ -280,6 +283,12 @@ impl WriterTarget {
             // the guarded query later checks the target still belongs to this workspace.
             crate::routes::auth::load_live_user_session(state, claims).await?;
             let (query, id, missing) = match self {
+                Self::Project(id) => ("SELECT workspace_id FROM projects WHERE id=$1", id, "project not found"),
+                Self::Sprint(id) => (
+                    "SELECT p.workspace_id FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1",
+                    id,
+                    "sprint not found",
+                ),
                 Self::Issue(id) => (
                     "SELECT p.workspace_id FROM work_items wi JOIN projects p ON p.id=wi.project_id WHERE wi.id=$1",
                     id,
@@ -300,7 +309,7 @@ impl WriterTarget {
         };
         let locks = super::begin(&state.db, workspace, super::WsMode::Guard).await?;
         let scope = match self {
-            Self::Issue(_) => WriterScope::Project,
+            Self::Issue(_) | Self::Sprint(_) | Self::Project(_) => WriterScope::Project,
             Self::Milestone(_) => WriterScope::Workspace,
         };
         locks.writer(claims, bot, scope).await

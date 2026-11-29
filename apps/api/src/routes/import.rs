@@ -204,7 +204,6 @@ pub async fn import_project(
                 assignee_id: None,
                 due_at,
                 created_by: importer,
-                sprint_id: None,
                 now,
             },
         )

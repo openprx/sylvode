@@ -18,7 +18,7 @@ pub fn list_work_items_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "work_items.list".to_string(),
-        description: "List work items in a project with optional filters. Paginated: per_page defaults to 50 \
+        description: "List project work items with current and past sprint memberships in sprints. Paginated: per_page defaults to 50 \
 (max 100); check total_pages before treating the result as complete."
             .to_string(),
         input_schema: json!({
@@ -56,10 +56,8 @@ pub fn list_work_items_tool() -> ToolDefinition {
                     "enum": WORK_ITEM_PRIORITIES,
                     "description": "Filter by priority (optional)"
                 },
-                "sprint_id": {
-                    "type": "string",
-                    "description": "Filter by sprint UUID, or \"none\" for the work items that are in no sprint (optional)"
-                },
+                "sprint_id": {"type":"string","format":"uuid","description":"Filter by current sprint"},
+                "sprint":{"type":"string","enum":["none"],"description":"Only work items with no open membership"},
                 "milestone_id": {
                     "type": "string",
                     "description": "Filter by milestone UUID, or \"none\" for the work items that are in no milestone (optional)"
@@ -96,6 +94,7 @@ struct ListWorkItemsInput {
     assignee_id: Option<String>,
     priority: Option<String>,
     sprint_id: Option<String>,
+    sprint: Option<String>,
     milestone_id: Option<String>,
     search: Option<String>,
     label_ids: Option<String>,
@@ -121,6 +120,7 @@ pub async fn list_work_items(client: &SylvodeClient, args: serde_json::Value) ->
         assignee_id: input.assignee_id.as_deref(),
         priority: input.priority.as_deref(),
         sprint_id: input.sprint_id.as_deref(),
+        sprint: input.sprint.as_deref(),
         milestone_id: input.milestone_id.as_deref(),
         search: input.search.as_deref(),
         label_ids: input.label_ids.as_deref(),
@@ -198,7 +198,7 @@ pub fn get_work_item_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "work_items.get".to_string(),
-        description: "Get details of a specific work item, including its linked Flow pages (page_links; a link with access \"restricted\" has no title because you cannot open that page)".to_string(),
+        description: "Get details of a specific work item, including its sprint membership history (sprints) and linked Flow pages (page_links; a link with access \"restricted\" has no title because you cannot open that page)".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -238,7 +238,9 @@ pub fn get_work_item_by_identifier_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
         name: "work_items.get_by_identifier".to_string(),
-        description: "Get details of a specific work item by identifier (e.g. PRX-42)".to_string(),
+        description:
+            "Get details of a specific work item and its sprint membership history by identifier (e.g. PRX-42)"
+                .to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -356,11 +358,7 @@ pub fn create_work_item_tool() -> ToolDefinition {
                     "description": "Work item priority",
                     "default": "medium"
                 },
-                "sprint_id": {
-                    "type": "string",
-                    "description": "UUID of the sprint to place the work item in (optional)",
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                },
+                "sprints":{"type":"array","maxItems":200,"uniqueItems":true,"items":{"type":"string","format":"uuid"},"description":"Initial sprint memberships"},
                 "assignee_id": {
                     "type": "string",
                     "description": "UUID of the assignee (optional)",
@@ -389,7 +387,8 @@ struct CreateWorkItemInput {
     attachments: Option<Vec<String>>,
     state: Option<String>,
     priority: Option<String>,
-    sprint_id: Option<String>,
+    #[serde(default)]
+    sprints: Vec<String>,
     assignee_id: Option<String>,
     milestone_id: Option<String>,
     due_at: Option<String>,
@@ -416,7 +415,7 @@ pub async fn create_work_item(client: &SylvodeClient, args: serde_json::Value) -
         "description": description,
         "state": input.state,
         "priority": input.priority.unwrap_or_else(|| "medium".to_string()),
-        "sprint_id": input.sprint_id,
+        "sprints":input.sprints,
         "assignee_id": input.assignee_id,
         "due_at": input.due_at
     });
@@ -473,11 +472,7 @@ pub fn update_work_item_tool() -> ToolDefinition {
                     "enum": WORK_ITEM_PRIORITIES,
                     "description": "New priority (optional)"
                 },
-                "sprint_id": {
-                    "type": "string",
-                    "description": "New sprint UUID (optional). Send null or an empty string to take the work item out of its sprint (back to the backlog)",
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                },
+
                 "assignee_id": {
                     "type": "string",
                     "description": "New assignee UUID (optional). Send null or an empty string to unassign",
@@ -506,7 +501,7 @@ struct UpdateWorkItemInput {
     attachments: Option<Vec<String>>,
     state: Option<String>,
     priority: Option<String>,
-    sprint_id: Option<String>,
+
     assignee_id: Option<String>,
     milestone_id: Option<String>,
     due_at: Option<String>,
@@ -547,7 +542,6 @@ pub async fn update_work_item(client: &SylvodeClient, args: serde_json::Value) -
         body.insert("priority".to_string(), json!(priority));
     }
     for (field, value) in [
-        ("sprint_id", input.sprint_id.as_deref()),
         ("assignee_id", input.assignee_id.as_deref()),
         ("milestone_id", input.milestone_id.as_deref()),
         ("due_at", input.due_at.as_deref()),
@@ -844,19 +838,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_maps_empty_sprint_id_to_null() {
-        for cleared in [json!(""), json!("null"), Value::Null] {
-            let body = last_put_body(json!({ "work_item_id": UUID, "sprint_id": cleared })).await;
-            assert_eq!(body, json!({ "sprint_id": null }), "for {cleared}");
-        }
-        let body = last_put_body(json!({ "work_item_id": UUID, "sprint_id": UUID })).await;
-        assert_eq!(body, json!({ "sprint_id": UUID }));
-        // Absent stays absent: a title-only update names no other field.
-        let body = last_put_body(json!({ "work_item_id": UUID, "title": "t" })).await;
-        assert_eq!(body, json!({ "title": "t" }));
-    }
-
-    #[tokio::test]
     async fn update_clears_assignee_and_due_date_the_same_way() {
         let body = last_put_body(json!({ "work_item_id": UUID, "assignee_id": "", "due_at": null })).await;
         assert_eq!(body, json!({ "assignee_id": null, "due_at": null }));
@@ -917,11 +898,11 @@ mod tests {
     async fn list_passes_the_sprint_filter() {
         let api = Api::spawn(Policy::Permissive).await.expect("stand-in api");
         let client = api.client().expect("client");
-        let result = list_work_items(&client, json!({ "project_id": UUID, "sprint_id": "none" })).await;
+        let result = list_work_items(&client, json!({ "project_id": UUID, "sprint": "none" })).await;
         assert_ne!(result.is_error, Some(true), "{result:?}");
         let seen = api.seen();
         let request = seen.iter().find(|seen| seen.method == "GET").expect("a list was sent");
-        assert!(request.query.contains("sprint_id=none"), "{}", request.query);
+        assert!(request.query.contains("sprint=none"), "{}", request.query);
     }
 
     #[tokio::test]

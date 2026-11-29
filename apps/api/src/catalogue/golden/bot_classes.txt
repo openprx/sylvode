@@ -33,6 +33,7 @@ DELETE /api/v1/site-pages/{page_id} NoProject - false
 DELETE /api/v1/sprints/{id} Project Table("sprints","id") false
 DELETE /api/v1/trust-scores/appeals/{id} Admin - false
 DELETE /api/v1/vetoers Admin - false
+DELETE /api/v1/work-items/{id}/sprints/{sprint_id} Project Issue("id") false
 DELETE /api/v1/workflow-states/{state_id} Admin - false
 DELETE /api/v1/workflows/{workflow_id} Admin - false
 DELETE /api/v1/workspaces/{id} Admin - false
@@ -175,6 +176,8 @@ GET /api/v1/sites/{id}/roles Project Table("sites","id") false
 GET /api/v1/slots NoProject - false
 GET /api/v1/slots/{slot_id}/placements Project Query("project_id") false
 GET /api/v1/sprints/{id} Project Table("sprints","id") false
+GET /api/v1/sprints/{id}/retro Project Table("sprints","id") false
+GET /api/v1/sprints/{id}/stats Project Table("sprints","id") false
 GET /api/v1/trust-scores Refused - false
 GET /api/v1/trust-scores/appeals Admin - false
 GET /api/v1/trust-scores/appeals/{id} Admin - false
@@ -360,10 +363,12 @@ POST /api/v1/proposals/{id}/veto/escalation Project Proposal("id") false
 POST /api/v1/proposals/{id}/veto/escalation/vote Project Proposal("id") false
 POST /api/v1/proposals/{id}/votes Project Proposal("id") false
 POST /api/v1/sites/{id}/pages Project Table("sites","id") false
+POST /api/v1/sprints/{id}/items Project Table("sprints","id") false
 POST /api/v1/trust-scores/appeals Admin - false
 POST /api/v1/upload Own - false
 POST /api/v1/uploads/signatures/{file_name}/signed-url Refused - false
 POST /api/v1/vetoers Admin - false
+POST /api/v1/work-items/{id}/sprints Project Issue("id") false
 POST /api/v1/workflows/{workflow_id}/states Admin - false
 POST /api/v1/workspaces Admin - false
 POST /api/v1/workspaces/{workspace_id}/bots Admin - false

@@ -19,7 +19,7 @@ pub struct IssueResponse {
     /// The short identifier, `{project key}-{sequence number}` such as `WEB-12`.
     pub identifier: String,
     pub project_id: Uuid,
-    pub sprint_id: Option<Uuid>,
+    pub sprints: Value,
     /// The workspace milestone the item belongs to.
     pub milestone_id: Option<Uuid>,
     pub title: String,
@@ -72,7 +72,7 @@ struct IssueRow {
     workspace_id: Uuid,
     project_key: String,
     sequence_number: i32,
-    sprint_id: Option<Uuid>,
+    sprints: Value,
     milestone_id: Option<Uuid>,
     title: String,
     description: String,
@@ -99,7 +99,7 @@ pub async fn load_issue(db: &impl ConnectionTrait, issue_id: Uuid) -> Result<Opt
         DbBackend::Postgres,
         r"
             SELECT wi.id, wi.project_id, p.workspace_id, p.key AS project_key, wi.sequence_number,
-                   wi.sprint_id, wi.milestone_id, wi.title, wi.description, wi.state, wi.priority, wi.assignee_id,
+                   COALESCE((SELECT sprints FROM work_item_sprint_history WHERE work_item_id=wi.id),'[]') AS sprints, wi.milestone_id, wi.title, wi.description, wi.state, wi.priority, wi.assignee_id,
                    wi.due_at, wi.created_by, wi.created_at, wi.updated_at,
                    wi.proposal_id, wi.governance_exempt, wi.governance_exempt_reason
             FROM work_items wi
@@ -120,7 +120,7 @@ pub async fn load_issue(db: &impl ConnectionTrait, issue_id: Uuid) -> Result<Opt
             id: row.id,
             identifier: identifier(&row.project_key, row.sequence_number),
             project_id: row.project_id,
-            sprint_id: row.sprint_id,
+            sprints: row.sprints,
             milestone_id: row.milestone_id,
             title: row.title,
             description: row.description,

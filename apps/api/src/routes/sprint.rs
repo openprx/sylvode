@@ -2,14 +2,22 @@
 // Local SQL row types stay beside the queries whose column shapes they mirror.
 #![allow(clippy::items_after_statements, clippy::similar_names)]
 
+mod insights;
+mod membership;
+use crate::locks::WriterTarget;
 use crate::middleware::bot_auth::{BotAuthContext, require_workspace_access};
+use axum::http::HeaderMap;
 use axum::{
     Extension, Json,
     extract::{Path, State},
     response::IntoResponse,
 };
+pub use insights::{sprint_retro, sprint_stats};
+use membership::Writer;
+pub use membership::{add_item_sprint, remove_item_sprint, update_sprint_items};
+pub(crate) use membership::{authorize_project, item_tool, unavailable};
 use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use time::Date;
 use uuid::Uuid;
@@ -20,8 +28,11 @@ use crate::{
     request::nullable,
     response::{ApiResponse, PaginatedData},
     services::{
-        sprint_moves::{MoveScope, emit_moves, lock_all_items, lock_unfinished_items, move_items},
-        workflow_service::{finished_state_keys, resolve_effective_workflow_for_project},
+        sprint_moves::{self, sql},
+        workflow_service::{
+            finished_state_keys, resolve_effective_workflow_for_project,
+            resolve_effective_workflow_for_project_with_conn,
+        },
     },
     webhook_trigger::{TriggerContext, WebhookEvent, trigger_webhooks},
 };
@@ -57,7 +68,7 @@ pub struct SprintProgress {
 #[derive(Debug, Serialize)]
 pub struct RolloverSummary {
     pub moved_count: i64,
-    /// The planned sprint the items went to; `null` is the backlog.
+    /// The destination sprint, or `null` for the backlog.
     pub target_sprint_id: Option<Uuid>,
 }
 
@@ -68,7 +79,7 @@ pub struct CreateSprintRequest {
     pub description: Option<String>,
     pub start_date: Option<String>,
     pub end_date: Option<String>,
-    pub status: Option<String>,
+    pub add_work_item_id: Option<Uuid>,
 }
 
 /// `PUT /sprints/{id}`: a key that is absent leaves the field alone. `start_date` and `end_date`
@@ -90,10 +101,14 @@ pub struct UpdateSprintRequest {
     pub end_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable")]
     pub status: Option<Option<String>>,
-    /// With `completed` or `cancelled`: the planned sprint that takes the unfinished items instead
-    /// of the backlog. `null` means the backlog.
-    #[serde(default, deserialize_with = "nullable")]
-    pub rollover_sprint_id: Option<Option<Uuid>>,
+    pub unfinished: Option<Unfinished>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Unfinished {
+    Backlog,
+    Sprint { target_sprint_id: Uuid },
 }
 
 /// The value of a field that cannot be cleared: `null` is a request error, not "no change".
@@ -103,7 +118,7 @@ pub struct UpdateSprintRequest {
 )]
 fn not_null<T>(value: Option<Option<T>>, field: &str) -> Result<Option<T>, ApiError> {
     match value {
-        Some(None) => Err(ApiError::BadRequest(format!("{field} cannot be null"))),
+        Some(None) => Err(ApiError::invalid_update(format!("{field} cannot be null"))),
         Some(Some(value)) => Ok(Some(value)),
         None => Ok(None),
     }
@@ -113,7 +128,7 @@ fn not_null<T>(value: Option<Option<T>>, field: &str) -> Result<Option<T>, ApiEr
 fn validate_status(status: &str) -> Result<(), ApiError> {
     match status {
         "planned" | "active" | "completed" | "cancelled" => Ok(()),
-        _ => Err(ApiError::BadRequest(
+        _ => Err(ApiError::invalid_update(
             "status must be one of: planned, active, completed, cancelled".to_string(),
         )),
     }
@@ -131,7 +146,7 @@ fn transition_allowed(from: &str, to: &str) -> bool {
 
 fn parse_date(raw: &str, field: &str) -> Result<Date, ApiError> {
     Date::parse(raw, ISO_DATE_FORMAT)
-        .map_err(|_| ApiError::BadRequest(format!("invalid {field} format (use YYYY-MM-DD)")))
+        .map_err(|_| ApiError::invalid_update(format!("invalid {field} format (use YYYY-MM-DD)")))
 }
 
 /// An end date before the start date is refused; either side missing is fine.
@@ -151,9 +166,7 @@ fn check_date_order(start: Option<Date>, end: Option<Date>) -> Result<(), ApiErr
 /// each write answers the common case with the names, these catch two requests racing.
 fn rule_violation(err: sea_orm::DbErr) -> ApiError {
     let text = err.to_string();
-    if text.contains("sprints_one_active_per_project") {
-        ApiError::conflict_coded("sprint_active_exists", "project already has an active sprint", None)
-    } else if text.contains("sprints_project_lower_name_key") {
+    if text.contains("sprints_project_lower_name_key") {
         ApiError::conflict_coded(
             "sprint_name_taken",
             "sprint with this name already exists in project",
@@ -216,37 +229,6 @@ async fn load_sprint(db: &impl ConnectionTrait, sprint_id: Uuid) -> Result<Optio
     .await?)
 }
 
-/// 409 when the project already has an active sprint other than `except`, naming it.
-async fn ensure_no_other_active_sprint(
-    db: &impl ConnectionTrait,
-    project_id: Uuid,
-    except: Option<Uuid>,
-) -> Result<(), ApiError> {
-    #[derive(Debug, FromQueryResult)]
-    struct Active {
-        id: Uuid,
-        name: String,
-    }
-    let active = Active::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT id, name FROM sprints WHERE project_id = $1 AND status = 'active' AND ($2::uuid IS NULL OR id <> $2) FOR UPDATE",
-        vec![project_id.into(), except.into()],
-    ))
-    .one(db)
-    .await?;
-    match active {
-        Some(active) => Err(ApiError::conflict_coded(
-            "sprint_active_exists",
-            format!("project already has an active sprint: {}", active.name),
-            Some(serde_json::json!({
-                "active_sprint_id": active.id,
-                "active_sprint_name": active.name,
-            })),
-        )),
-        None => Ok(()),
-    }
-}
-
 /// 409 when another sprint of the project has this name, ignoring case.
 async fn ensure_name_free(
     db: &impl ConnectionTrait,
@@ -300,65 +282,50 @@ pub async fn create_sprint(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(project_id): Path<Uuid>,
+    headers: HeaderMap,
     Json(req): Json<CreateSprintRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
-
     if req.name.trim().is_empty() {
-        return Err(ApiError::BadRequest("name is required".to_string()));
+        return Err(ApiError::invalid_update("name is required"));
     }
-
-    #[derive(Debug, FromQueryResult)]
-    struct ProjectWorkspace {
-        workspace_id: Uuid,
-    }
-
-    let project = ProjectWorkspace::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT workspace_id FROM projects WHERE id = $1",
-        vec![project_id.into()],
-    ))
-    .one(&state.db)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
-
-    let (_, role, _) = require_workspace_access(&state, &extensions, project.workspace_id).await?;
-
-    let sprint_status = req.status.unwrap_or_else(|| "planned".to_string());
-    if !matches!(sprint_status.as_str(), "planned" | "active") {
-        return Err(ApiError::BadRequest(
-            "a new sprint can only be planned or active".to_string(),
-        ));
-    }
-    // Starting is a status change, so creating an active sprint needs the same role.
-    if sprint_status == "active" && !matches!(role.as_str(), "owner" | "admin") {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can change a sprint's status".to_string(),
-        ));
-    }
-
+    let writer = Writer::begin(
+        &state,
+        &claims,
+        bot.as_deref(),
+        &headers,
+        WriterTarget::Project(project_id),
+        false,
+    )
+    .await?;
+    let scope = writer.scope;
+    let now = Timestamp::now();
+    let today = now.date();
+    let days = match today.weekday() {
+        time::Weekday::Friday => 3,
+        time::Weekday::Saturday => 2,
+        _ => 1,
+    };
+    let default_start = today
+        .checked_add(time::Duration::days(days))
+        .ok_or_else(ApiError::internal)?;
     let start_date = req
         .start_date
         .as_deref()
         .map(|raw| parse_date(raw, "start_date"))
-        .transpose()?;
-    let end_date = req
-        .end_date
-        .as_deref()
-        .map(|raw| parse_date(raw, "end_date"))
-        .transpose()?;
-    check_date_order(start_date, end_date)?;
-
+        .transpose()?
+        .unwrap_or(default_start);
+    let end_date = match req.end_date {
+        Some(raw) => parse_date(&raw, "end_date")?,
+        None => start_date
+            .checked_add(time::Duration::days(13))
+            .ok_or_else(|| ApiError::invalid_update("invalid end date"))?,
+    };
+    check_date_order(Some(start_date), Some(end_date))?;
     let sprint_id = Uuid::new_v4();
-    let now = Timestamp::now();
     let description = req.description.unwrap_or_default();
-
-    let tx = state.db.begin().await?;
-    ensure_name_free(&tx, project_id, &req.name, None).await?;
-    if sprint_status == "active" {
-        ensure_no_other_active_sprint(&tx, project_id, None).await?;
-    }
+    let locks = writer.locks.sprint_rows(project_id, &[]).await?;
+    let tx = locks.tx();
+    ensure_name_free(tx, project_id, &req.name, None).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO sprints (id, project_id, name, description, start_date, end_date, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -369,22 +336,32 @@ pub async fn create_sprint(
             description.clone().into(),
             start_date.into(),
             end_date.into(),
-            sprint_status.clone().into(),
+            "planned".into(),
             now.into(),
             now.into(),
         ],
     ))
     .await
     .map_err(rule_violation)?;
-    tx.commit().await.map_err(rule_violation)?;
-
+    let locks = locks
+        .cycle_items(project_id, req.add_work_item_id.as_slice())
+        .await
+        .map_err(membership::uniform)?;
+    let mut changes = Vec::new();
+    if let Some(item) = req.add_work_item_id {
+        let added_at = Timestamp::now();
+        sprint_moves::add(locks.tx(), sprint_id, item, scope.actor, "manual", None, added_at).await?;
+        changes.push(sprint_moves::changed(locks.tx(), item, added_at).await?);
+    }
+    locks.commit().await?;
+    sprint_moves::emit(&state, scope, changes);
     trigger_webhooks(
         state.clone(),
         sprint_event(
             WebhookEvent::SprintCreated,
-            project.workspace_id,
+            scope.workspace,
             project_id,
-            user_id,
+            scope.actor,
             sprint_id,
         ),
     );
@@ -394,9 +371,9 @@ pub async fn create_sprint(
         project_id,
         name: req.name,
         description,
-        start_date: start_date.map(|d| d.to_string()),
-        end_date: end_date.map(|d| d.to_string()),
-        status: sprint_status,
+        start_date: Some(start_date.to_string()),
+        end_date: Some(end_date.to_string()),
+        status: "planned".into(),
         created_at: now.to_rfc3339(),
         updated_at: now.to_rfc3339(),
         rollover: None,
@@ -411,7 +388,8 @@ pub async fn list_sprints(
     bot: Option<Extension<BotAuthContext>>,
     Path(project_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let _user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
+    let _user_id =
+        Uuid::parse_str(&claims.sub).map_err(|_| ApiError::unauthenticated("invalid user id".to_string()))?;
     let extensions = build_auth_extensions(claims, bot);
 
     #[derive(Debug, FromQueryResult)]
@@ -426,7 +404,7 @@ pub async fn list_sprints(
     ))
     .one(&state.db)
     .await?
-    .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
+    .ok_or_else(|| ApiError::not_found("project not found".to_string()))?;
 
     require_workspace_access(&state, &extensions, project.workspace_id).await?;
 
@@ -448,11 +426,9 @@ pub async fn list_sprints(
     let counts = Counts::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT sprint_id,
-                   COUNT(*)::bigint AS total,
-                   (COUNT(*) FILTER (WHERE state = ANY($2)))::bigint AS done
-            FROM work_items
-            WHERE project_id = $1 AND sprint_id IS NOT NULL
+            SELECT sprint_id, COUNT(DISTINCT work_item_id) AS total,
+                   COUNT(DISTINCT work_item_id) FILTER (WHERE outcome='completed' OR ((removed_at IS NULL OR outcome='cancelled') AND result_state=ANY($2))) AS done
+            FROM sprint_item_results WHERE project_id=$1 AND final_scope
             GROUP BY sprint_id
         ",
         vec![project_id.into(), finished_state_keys(&workflow).into()],
@@ -497,13 +473,13 @@ pub async fn get_sprint(
     ))
     .one(&state.db)
     .await?
-    .ok_or_else(|| ApiError::NotFound("sprint not found".to_string()))?;
+    .ok_or_else(|| ApiError::not_found("sprint not found".to_string()))?;
 
     require_workspace_access(&state, &extensions, owner.workspace_id).await?;
 
     let sprint = load_sprint(&state.db, sprint_id)
         .await?
-        .ok_or_else(|| ApiError::NotFound("sprint not found".to_string()))?;
+        .ok_or_else(|| ApiError::not_found("sprint not found".to_string()))?;
     Ok(ApiResponse::success(SprintResponse::from(sprint)))
 }
 
@@ -513,18 +489,16 @@ pub async fn update_sprint(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(sprint_id): Path<Uuid>,
+    headers: HeaderMap,
     Json(req): Json<UpdateSprintRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
-
     let UpdateSprintRequest {
         name: requested_name,
         description: requested_description,
         start_date: requested_start,
         end_date: requested_end,
         status: requested_status,
-        rollover_sprint_id: requested_rollover,
+        unfinished,
     } = req;
     let requested_name = not_null(requested_name, "name")?;
     let requested_description = not_null(requested_description, "description")?;
@@ -537,12 +511,12 @@ pub async fn update_sprint(
         && requested_start.is_none()
         && requested_end.is_none()
         && requested_status.is_none()
-        && requested_rollover.is_none()
+        && unfinished.is_none()
     {
-        return Err(ApiError::BadRequest("no fields to update".to_string()));
+        return Err(ApiError::invalid_update("no fields to update".to_string()));
     }
     if requested_name.as_ref().is_some_and(|name| name.trim().is_empty()) {
-        return Err(ApiError::BadRequest("name cannot be empty".to_string()));
+        return Err(ApiError::invalid_update("name cannot be empty".to_string()));
     }
     let requested_start = requested_start
         .map(|start| start.map(|raw| parse_date(&raw, "start_date")).transpose())
@@ -551,98 +525,95 @@ pub async fn update_sprint(
         .map(|end| end.map(|raw| parse_date(&raw, "end_date")).transpose())
         .transpose()?;
 
-    // The row stays locked until the commit, so two changes of one sprint run one after the other.
-    let tx = state.db.begin().await?;
-
-    #[derive(Debug, FromQueryResult)]
-    struct Current {
-        project_id: Uuid,
-        workspace_id: Uuid,
-        name: String,
-        description: String,
-        status: String,
-        start_date: Option<Date>,
-        end_date: Option<Date>,
-    }
-
-    let current = Current::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            SELECT s.project_id, p.workspace_id, s.name, s.description, s.status, s.start_date, s.end_date
-            FROM sprints s
-            INNER JOIN projects p ON s.project_id = p.id
-            WHERE s.id = $1
-            FOR UPDATE OF s
-        ",
-        vec![sprint_id.into()],
-    ))
-    .one(&tx)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("sprint not found".to_string()))?;
-
-    let (_, role, _) = require_workspace_access(&state, &extensions, current.workspace_id).await?;
-
-    // A rollover target only makes sense together with the status change that ends the sprint.
-    let ends_sprint = |status: &Option<String>| matches!(status.as_deref(), Some("completed" | "cancelled"));
-    let rollover_target = requested_rollover.flatten();
-    if rollover_target.is_some()
-        && !(ends_sprint(&requested_status) && requested_status.as_deref() != Some(&current.status))
-    {
-        return Err(ApiError::BadRequest(
-            "rollover_sprint_id is only valid when completing or cancelling a sprint".to_string(),
+    let writer = Writer::begin(
+        &state,
+        &claims,
+        bot.as_deref(),
+        &headers,
+        WriterTarget::Sprint(sprint_id),
+        false,
+    )
+    .await?;
+    let scope = writer.scope;
+    let user_id = scope.actor;
+    if requested_status.is_some() && !matches!(writer.role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden(
+            "only owners and admins can change a sprint's status",
         ));
     }
-
-    // A status equal to the current one is a no-op: no permission check, no event.
-    let status_change = requested_status.filter(|status| *status != current.status);
-    if let Some(to) = &status_change {
-        if !matches!(role.as_str(), "owner" | "admin") {
-            return Err(ApiError::Forbidden(
-                "only owners and admins can change a sprint's status".to_string(),
-            ));
-        }
-        if !transition_allowed(&current.status, to) {
-            return Err(ApiError::Coded {
-                status: 400,
-                code: "sprint_invalid_transition",
-                message: format!("sprint status cannot change from {} to {to}", current.status),
-                details: Some(serde_json::json!({ "from": current.status, "to": to })),
-            });
-        }
-        if to == "active" {
-            ensure_no_other_active_sprint(&tx, current.project_id, Some(sprint_id)).await?;
+    let target = match unfinished {
+        Some(Unfinished::Sprint { target_sprint_id }) => Some(target_sprint_id),
+        _ => None,
+    };
+    let ids: Vec<_> = std::iter::once(sprint_id).chain(target).collect();
+    let locks = writer.locks.sprint_rows(scope.project, &ids).await?;
+    let current = load_sprint(locks.tx(), sprint_id).await?.ok_or_else(unavailable)?;
+    let status_change = requested_status.filter(|to| *to != current.status);
+    if let Some(to) = &status_change
+        && !transition_allowed(&current.status, to)
+    {
+        return Err(ApiError::invalid_update(format!(
+            "sprint status cannot change from {} to {to}",
+            current.status
+        )));
+    }
+    let ending = matches!(status_change.as_deref(), Some("completed" | "cancelled"));
+    if unfinished.is_some() && !ending {
+        return Err(ApiError::invalid_update("unfinished requires a closing transition"));
+    }
+    if status_change.as_deref() == Some("completed") && unfinished.is_none() {
+        return Err(ApiError::invalid_update("choose a destination for unfinished items"));
+    }
+    if let Some(to) = target
+        && (to == sprint_id
+            || !load_sprint(locks.tx(), to)
+                .await?
+                .is_some_and(|s| matches!(s.status.as_str(), "planned" | "active")))
+    {
+        return Err(unavailable());
+    }
+    let items = if ending {
+        open_items(locks.tx(), sprint_id).await?
+    } else {
+        Vec::new()
+    };
+    let locks = locks.cycle_items(scope.project, &items).await?;
+    let tx = locks.tx();
+    let now = Timestamp::now();
+    let mut changes = Vec::new();
+    let mut moved_count = 0_i64;
+    if ending {
+        let finished = finished_state_keys(&resolve_effective_workflow_for_project_with_conn(tx, scope.project).await?);
+        let rows = tx
+            .query_all(sql(
+                "SELECT id,state FROM work_items WHERE id=ANY($1) ORDER BY sequence_number",
+                vec![items.into()],
+            ))
+            .await?;
+        for row in rows {
+            let id = row.try_get("", "id")?;
+            let done = finished.contains(&row.try_get("", "state")?);
+            let dest = target.filter(|_| !done);
+            let outcome = if status_change.as_deref() == Some("cancelled") {
+                "cancelled"
+            } else if done {
+                "completed"
+            } else if dest.is_some() {
+                "carried_over"
+            } else {
+                "removed"
+            };
+            sprint_moves::close(tx, sprint_id, id, user_id, outcome, dest, now).await?;
+            changes.push(sprint_moves::changed(tx, id, now).await?);
+            if !done {
+                moved_count += 1;
+            }
         }
     }
-
-    // Ending the sprint: the unfinished items go to the backlog or to the chosen planned sprint,
-    // in this same transaction, so a failure leaves the sprint and its items as they were.
-    let scope = MoveScope {
-        workspace_id: current.workspace_id,
-        project_id: current.project_id,
-        actor_id: user_id,
-    };
-    let moved = if status_change
-        .as_deref()
-        .is_some_and(|to| matches!(to, "completed" | "cancelled"))
-    {
-        if let Some(target) = rollover_target {
-            tx.query_one(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT id FROM sprints WHERE id = $1 AND project_id = $2 AND status = 'planned' AND id <> $3 FOR UPDATE",
-                vec![target.into(), current.project_id.into(), sprint_id.into()],
-            ))
-            .await?
-            .ok_or_else(|| {
-                ApiError::BadRequest("rollover sprint must be another planned sprint of the same project".to_string())
-            })?;
-        }
-        let workflow = resolve_effective_workflow_for_project(&state, current.project_id).await?;
-        let items = lock_unfinished_items(&tx, sprint_id, &finished_state_keys(&workflow)).await?;
-        move_items(&tx, scope, &items, rollover_target, Timestamp::now()).await?;
-        Some((items, rollover_target))
-    } else {
-        None
-    };
+    let rollover = ending.then_some(RolloverSummary {
+        moved_count,
+        target_sprint_id: target,
+    });
 
     check_date_order(
         requested_start.unwrap_or(current.start_date),
@@ -650,7 +621,7 @@ pub async fn update_sprint(
     )?;
 
     if let Some(name) = &requested_name {
-        ensure_name_free(&tx, current.project_id, name, Some(sprint_id)).await?;
+        ensure_name_free(tx, current.project_id, name, Some(sprint_id)).await?;
     }
 
     // What the request actually changes in the sprint's own fields, old and new, for `sprint.updated`.
@@ -702,6 +673,7 @@ pub async fn update_sprint(
     }
     if let Some(status) = &status_change {
         push("status", status.clone().into());
+        push(if status == "active" { "started_at" } else { "ended_at" }, now.into());
     }
     push("updated_at", Timestamp::now().into());
     values.push(sprint_id.into());
@@ -711,14 +683,8 @@ pub async fn update_sprint(
         .await
         .map_err(rule_violation)?;
 
-    let updated = load_sprint(&tx, sprint_id).await?.ok_or(ApiError::Internal)?;
-    tx.commit().await.map_err(rule_violation)?;
-
-    let rollover = moved.as_ref().map(|(items, target)| RolloverSummary {
-        moved_count: i64::try_from(items.len()).unwrap_or(i64::MAX),
-        target_sprint_id: *target,
-    });
-
+    let updated = load_sprint(tx, sprint_id).await?.ok_or_else(ApiError::internal)?;
+    locks.commit().await?;
     if let Some(new_status) = status_change {
         let event = match new_status.as_str() {
             "active" => Some(WebhookEvent::SprintStarted),
@@ -731,7 +697,7 @@ pub async fn update_sprint(
                 state.clone(),
                 TriggerContext {
                     event,
-                    workspace_id: current.workspace_id,
+                    workspace_id: scope.workspace,
                     project_id: current.project_id,
                     actor_id: user_id,
                     issue_id: None,
@@ -758,7 +724,7 @@ pub async fn update_sprint(
                 changes: Some(serde_json::Value::Object(field_changes)),
                 ..sprint_event(
                     WebhookEvent::SprintUpdated,
-                    current.workspace_id,
+                    scope.workspace,
                     current.project_id,
                     user_id,
                     sprint_id,
@@ -766,9 +732,7 @@ pub async fn update_sprint(
             },
         );
     }
-    if let Some((items, target)) = &moved {
-        emit_moves(&state, scope, items, *target);
-    }
+    sprint_moves::emit(&state, scope, changes);
 
     let mut response = SprintResponse::from(updated);
     response.rollover = rollover;
@@ -781,59 +745,40 @@ pub async fn delete_sprint(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(sprint_id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
-    let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
-
-    #[derive(Debug, FromQueryResult)]
-    struct SprintWorkspace {
-        workspace_id: Uuid,
-        project_id: Uuid,
-    }
-
-    let sprint = SprintWorkspace::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            SELECT p.workspace_id, s.project_id
-            FROM sprints s
-            INNER JOIN projects p ON s.project_id = p.id
-            WHERE s.id = $1
-        ",
-        vec![sprint_id.into()],
-    ))
-    .one(&state.db)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("sprint not found".to_string()))?;
-
-    let (_, role, _) = require_workspace_access(&state, &extensions, sprint.workspace_id).await?;
-    if !matches!(role.as_str(), "owner" | "admin") {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can delete sprints".to_string(),
-        ));
-    }
-
-    // The items go to the backlog with a record of it, instead of silently losing their sprint.
-    let scope = MoveScope {
-        workspace_id: sprint.workspace_id,
-        project_id: sprint.project_id,
-        actor_id: user_id,
-    };
-    let tx = state.db.begin().await?;
-    let items = lock_all_items(&tx, sprint_id).await?;
-    // The sprint as it was, for the event: after the delete there is nothing left to read.
-    let before = load_sprint(&tx, sprint_id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("sprint not found".to_string()))?;
-    move_items(&tx, scope, &items, None, Timestamp::now()).await?;
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "DELETE FROM sprints WHERE id = $1",
-        vec![sprint_id.into()],
-    ))
+    let writer = Writer::begin(
+        &state,
+        &claims,
+        bot.as_deref(),
+        &headers,
+        WriterTarget::Sprint(sprint_id),
+        false,
+    )
     .await?;
-    tx.commit().await?;
-
-    emit_moves(&state, scope, &items, None);
+    if !matches!(writer.role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden("only owners and admins can delete sprints"));
+    }
+    let scope = writer.scope;
+    let locks = writer.locks.sprint_rows(scope.project, &[sprint_id]).await?;
+    let before = load_sprint(locks.tx(), sprint_id).await?.ok_or_else(unavailable)?;
+    if before.status != "planned" {
+        return Err(ApiError::invalid_update("only planned sprints can be deleted"));
+    }
+    let items = open_items(locks.tx(), sprint_id).await?;
+    let locks = locks.cycle_items(scope.project, &items).await?;
+    let now = Timestamp::now();
+    let mut changes = Vec::new();
+    for id in items {
+        sprint_moves::close(locks.tx(), sprint_id, id, scope.actor, "removed", None, now).await?;
+        changes.push(sprint_moves::changed(locks.tx(), id, now).await?);
+    }
+    locks
+        .tx()
+        .execute(sql("DELETE FROM sprints WHERE id=$1", vec![sprint_id.into()]))
+        .await?;
+    locks.commit().await?;
+    sprint_moves::emit(&state, scope, changes);
     trigger_webhooks(
         state.clone(),
         TriggerContext {
@@ -849,13 +794,25 @@ pub async fn delete_sprint(
             })),
             ..sprint_event(
                 WebhookEvent::SprintDeleted,
-                sprint.workspace_id,
-                sprint.project_id,
-                user_id,
+                scope.workspace,
+                scope.project,
+                scope.actor,
                 sprint_id,
             )
         },
     );
 
     Ok(ApiResponse::ok())
+}
+
+async fn open_items(tx: &impl ConnectionTrait, sprint: Uuid) -> Result<Vec<Uuid>, ApiError> {
+    Ok(tx
+        .query_all(sql(
+            "SELECT work_item_id FROM sprint_items WHERE sprint_id=$1 AND removed_at IS NULL",
+            vec![sprint.into()],
+        ))
+        .await?
+        .iter()
+        .map(|r| r.try_get("", "work_item_id"))
+        .collect::<Result<_, _>>()?)
 }

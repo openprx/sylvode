@@ -5,6 +5,7 @@
 //! Runner management and teardown reserve the epoch for update before child or project locks.
 mod batch;
 mod redemption;
+mod sprints;
 pub(crate) use redemption::Redemption;
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};

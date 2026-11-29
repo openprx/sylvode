@@ -823,7 +823,7 @@ async fn sprint_rules_migration_fixes_data_and_reruns() {
         "ALTER TABLE sprints DROP CONSTRAINT sprints_status_check; \
          ALTER TABLE sprints DROP CONSTRAINT sprints_dates_ordered; \
          DROP INDEX sprints_project_lower_name_key; \
-         DROP INDEX sprints_one_active_per_project; \
+         DROP INDEX IF EXISTS sprints_one_active_per_project; \
          ALTER TABLE sprints ADD CONSTRAINT sprints_project_id_name_key UNIQUE (project_id, name)",
     )
     .await
