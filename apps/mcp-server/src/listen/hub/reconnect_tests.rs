@@ -150,6 +150,46 @@ async fn mcp1_fix2_acknowledged_uri_survives_a_failed_reconnect_lookup() {
     .expect("bounded reconnect and retry");
 }
 
+#[tokio::test]
+async fn mcp1_fix3_reconnect_lookup_401_completes_the_handle() {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let (route, mut reads) = endpoint();
+        let (fixture, mut hints) = Fixture::start(Router::new().route("/api/v1/ai/tasks/{id}", route)).await;
+        let uri = "sylvode://tasks/0F8FAD5B-D9CB-469F-A165-70867728950E";
+        let params = json!({"notifications":{"resourceSubscriptions":[uri]}});
+
+        let (mut stream, first) = tokio::join!(fixture.open(1, &params), async {
+            let first = hello(hints.recv().await.expect("initial hint request")).await;
+            reads
+                .recv()
+                .await
+                .expect("initial task lookup")
+                .send(Json(json!({"code":0,"data":{}})).into_response())
+                .expect("initial grant");
+            first
+        });
+        let ack = stream.next_message().await.expect("ack");
+        assert_eq!(ack["params"]["notifications"]["resourceSubscriptions"], json!([uri]));
+        drop(first);
+        // The reconnected hint stream stays open: only the lookup rejects the credential.
+        let _second = hello(hints.recv().await.expect("reconnect")).await;
+        reads
+            .recv()
+            .await
+            .expect("reconnect lookup")
+            .send(StatusCode::UNAUTHORIZED.into_response())
+            .expect("credential rejected");
+        assert_eq!(
+            stream.next_message().await.expect("completion")["result"]["resultType"],
+            "complete"
+        );
+        assert!(stream.next_message().await.is_none());
+        assert!(reads.try_recv().is_err(), "a rejected credential is not retried");
+    })
+    .await
+    .expect("bounded 401 recheck");
+}
+
 /// Drain the real listen handle on another thread before the producer returns
 /// from its first wake. A second publication cannot hide behind coalescing.
 struct DrainOnWake {

@@ -2608,7 +2608,7 @@ mod resource_errors {
         ));
         assert!(matches!(
             class("Failed to load project agent policy for tools/call: API error 401 from /p: x"),
-            ResourceError::Backend(_)
+            ResourceError::Rejected(_)
         ));
         assert!(matches!(
             class("Failed to load project agent policy for tools/call: Request failed: refused"),

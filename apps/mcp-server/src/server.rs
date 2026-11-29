@@ -2375,6 +2375,9 @@ enum ResourceError {
     Invalid(String),
     /// The backend failed; the text is the message of a `-32603` answer.
     Backend(String),
+    /// The API rejected the caller's credential (`401`). A read answers it like [`Self::Backend`];
+    /// a subscription check takes it as final, because a retry with the same credential cannot pass.
+    Rejected(String),
 }
 
 impl ResourceError {
@@ -2383,7 +2386,11 @@ impl ResourceError {
     fn from_backend(context: &str, error: &str) -> Self {
         match classify_api_error(error) {
             ApiErrorClass::NotFound | ApiErrorClass::Forbidden => Self::NotFound,
-            ApiErrorClass::Unauthorized | ApiErrorClass::Other => {
+            ApiErrorClass::Unauthorized => {
+                tracing::info!(context, "The API rejected the credential of a resource read");
+                Self::Rejected(context.to_string())
+            }
+            ApiErrorClass::Other => {
                 tracing::warn!(context, detail = %sanitize_for_error(error), "A resource read failed in the backend");
                 Self::Backend(context.to_string())
             }
@@ -2395,7 +2402,10 @@ impl ResourceError {
     fn from_policy(error: &str) -> Self {
         match classify_api_error(error) {
             ApiErrorClass::NotFound | ApiErrorClass::Forbidden => Self::NotFound,
-            ApiErrorClass::Unauthorized | ApiErrorClass::Other if is_backend_failure(error) => {
+            ApiErrorClass::Unauthorized if is_backend_failure(error) => {
+                Self::Rejected("Failed to check the access policy of the resource".to_string())
+            }
+            ApiErrorClass::Other if is_backend_failure(error) => {
                 tracing::warn!(detail = %sanitize_for_error(error), "The resource access check failed in the backend");
                 Self::Backend("Failed to check the access policy of the resource".to_string())
             }
@@ -2411,7 +2421,7 @@ impl ResourceError {
             Self::NotFound => JsonRpcError::resource_not_found_legacy(uri),
             Self::Refused(reason) => JsonRpcError::resource_refused(uri, reason),
             Self::Invalid(message) => JsonRpcError::invalid_params(message),
-            Self::Backend(message) => JsonRpcError::internal_error(message),
+            Self::Backend(message) | Self::Rejected(message) => JsonRpcError::internal_error(message),
         }
     }
 }

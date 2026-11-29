@@ -71,10 +71,14 @@ impl McpServer {
     }
 }
 
-/// How a failed check counts as a verdict: only a backend failure leaves the question open.
+/// How a failed check counts as a verdict: only a backend failure leaves the question open. A
+/// rejected credential is final, so the stream that holds the URI completes instead of retrying.
 const fn verdict_of_error(error: &ResourceError) -> Verdict {
     match error {
         ResourceError::Backend(_) => Verdict::Unavailable,
-        ResourceError::NotFound | ResourceError::Refused(_) | ResourceError::Invalid(_) => Verdict::Denied,
+        ResourceError::NotFound
+        | ResourceError::Refused(_)
+        | ResourceError::Invalid(_)
+        | ResourceError::Rejected(_) => Verdict::Denied,
     }
 }
