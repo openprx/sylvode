@@ -1174,7 +1174,9 @@ impl IntoResponse for ApiError {
             }
             Self::Internal => Self::legacy_response(500, "internal server error", "internal server error"),
             Self::Database(err) => {
-                tracing::error!(error = %err, "database error");
+                // The client envelope stays the fixed "database error" string. The driver
+                // message (constraint, column type, SQLSTATE) is server-side only.
+                tracing::error!(error = %err, "database error: {err}");
                 if typed_database_failures_enabled() {
                     // Always a `Typed` error, so this does not come back to this arm.
                     let class = response_class_of_sqlstate(sqlstate(&err).as_deref());
