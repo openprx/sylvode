@@ -124,7 +124,7 @@ pub(super) const TOOL_POLICY_SCOPES: &[(&str, PolicyScope)] = &[
     ("comments.list", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
     ("comments.create", PolicyScope::OwnedBy(OwnerLookup::WorkItem)),
     ("comments.delete", PolicyScope::OwnedBy(OwnerLookup::Comment)),
-    ("files.upload", PolicyScope::WorkspaceWide),
+    ("files.upload", PolicyScope::DeclaredProject { required: false }),
     ("proposals.list", PolicyScope::DeclaredProject { required: true }),
     ("proposals.get", PolicyScope::WorkspaceWide),
     ("proposals.create", PolicyScope::DeclaredProject { required: true }),

@@ -470,6 +470,9 @@ pub struct FilesCmd {
 pub enum FilesAction {
     /// Upload a file from disk (reads file, encodes to base64, posts to API)
     Upload {
+        /// Owning project (required for project-scoped bots)
+        #[arg(long)]
+        project: Option<String>,
         /// Path to the file to upload
         #[arg(long)]
         file: String,
@@ -1003,7 +1006,7 @@ fn parse_tool_args_json(args_json: &str) -> anyhow::Result<Value> {
 /// Handle file upload: read file from disk, base64-encode, then call files.upload tool.
 async fn run_file_upload(cmd: &FilesCmd, server: &McpServer) -> anyhow::Result<CallToolResult> {
     match &cmd.action {
-        FilesAction::Upload { file } => {
+        FilesAction::Upload { file, project } => {
             let path = std::path::Path::new(file.as_str());
             let filename = path
                 .file_name()
@@ -1016,12 +1019,14 @@ async fn run_file_upload(cmd: &FilesCmd, server: &McpServer) -> anyhow::Result<C
             let encoded = base64::engine::general_purpose::STANDARD.encode(&content);
             // Must go through `call_tool`: `execute_tool` skips the project policy gate
             // and the tool-call audit, so calling it here made the CLI a bypass.
-            Ok(server
-                .call_tool(
-                    "files.upload",
-                    json!({ "filename": filename, "content_base64": encoded }),
-                )
-                .await)
+            let mut args = serde_json::Map::from_iter([
+                ("filename".into(), json!(filename)),
+                ("content_base64".into(), json!(encoded)),
+            ]);
+            if let Some(project) = project {
+                args.insert("project_id".into(), json!(project));
+            }
+            Ok(server.call_tool("files.upload", args.into()).await)
         }
     }
 }

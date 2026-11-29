@@ -14,6 +14,7 @@ png, jpg, jpeg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, 
         input_schema: json!({
             "type": "object",
             "properties": {
+                "project_id": { "type": "string", "format": "uuid", "description": "Owning project. Required for project-scoped bots." },
                 "filename": {
                     "type": "string",
                     "description": "File name, e.g. error.log or debug.zip"
@@ -30,6 +31,7 @@ png, jpg, jpeg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, 
 
 #[derive(Debug, Deserialize)]
 struct UploadFileInput {
+    project_id: Option<String>,
     filename: String,
     content_base64: String,
 }
@@ -46,7 +48,10 @@ pub async fn upload_file(client: &SylvodeClient, args: serde_json::Value) -> Cal
         Err(e) => return CallToolResult::error(format!("Invalid base64 content: {e}")),
     };
 
-    match client.upload_file(&input.filename, bytes).await {
+    match client
+        .upload_file(input.project_id.as_deref(), &input.filename, bytes)
+        .await
+    {
         Ok(uploaded) => {
             let payload = json!({
                 "url": uploaded.url,

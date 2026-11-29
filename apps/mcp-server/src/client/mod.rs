@@ -1482,7 +1482,12 @@ impl SylvodeClient {
 
     // ---- Uploads ----
 
-    pub async fn upload_file(&self, filename: &str, content: Vec<u8>) -> Result<UploadedFile, String> {
+    pub async fn upload_file(
+        &self,
+        project_id: Option<&str>,
+        filename: &str,
+        content: Vec<u8>,
+    ) -> Result<UploadedFile, String> {
         let url = format!("{}/api/v1/upload", self.base_url);
         let part = multipart::Part::bytes(content)
             .file_name(filename.to_string())
@@ -1490,9 +1495,13 @@ impl SylvodeClient {
             .map_err(|e| format!("Failed to build multipart part: {e}"))?;
         let form = multipart::Form::new().part("file", part);
 
+        let mut query = vec![("workspace_id", self.workspace().await?)];
+        if let Some(project) = project_id {
+            query.push(("project_id", project.to_string()));
+        }
         let resp = self
             .operation_headers(self.client.post(&url))
-            .query(&[("workspace_id", self.workspace().await?)])
+            .query(&query)
             .header("Authorization", self.authorization()?)
             .multipart(form)
             .send()
