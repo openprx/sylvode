@@ -1,73 +1,48 @@
 use crate::client::SylvodeClient;
 use crate::protocol::{CallToolResult, ToolDefinition};
-use base64::Engine;
+use api::routes::upload::MAX_UPLOAD_BYTES;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
+use uuid::Uuid;
 
 pub fn upload_file_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
-        name: "files.upload".to_string(),
-        description: "Upload a file and return its URL. Maximum 50 MB. Only these extensions are accepted: \
-png, jpg, jpeg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, json, csv, xml."
-            .to_string(),
+        name: "files.upload".to_owned(),
+        description: format!(
+            "Upload with one tool call plus one curl PUT. Maximum {} MiB. Get size_bytes with `wc -c < file`. Replace <LOCAL_PATH> in the returned curl line with your shell-quoted path. The slot is single-use and lasts 15 minutes. PNG, JPG/JPEG, GIF, WebP, MP4 and WebM preview inline. MOV, AVI, ZIP, GZ, TAR.GZ, LOG, TXT, CAST, PDF, JSON, CSV and XML download as attachments. After PUT, pass file_id in comments.create.attachments.",
+            MAX_UPLOAD_BYTES / (1024 * 1024)
+        ),
         input_schema: json!({
-            "type": "object",
-            "properties": {
-                "filename": {
-                    "type": "string",
-                    "description": "File name, e.g. error.log or debug.zip"
-                },
-                "content_base64": {
-                    "type": "string",
-                    "description": "Base64 encoded file content"
-                }
+            "type":"object","additionalProperties":false,
+            "properties":{
+                "project_id":{"type":"string","format":"uuid"},
+                "filename":{"type":"string","minLength":1,"maxLength":200},
+                "size_bytes":{"type":"integer","minimum":1,"maximum":MAX_UPLOAD_BYTES}
             },
-            "required": ["filename", "content_base64"]
+            "required":["project_id","filename","size_bytes"]
         }),
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UploadFileInput {
+    project_id: Uuid,
     filename: String,
-    content_base64: String,
+    size_bytes: u64,
 }
 
-pub async fn upload_file(client: &SylvodeClient, args: serde_json::Value) -> CallToolResult {
+pub async fn upload_file(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: UploadFileInput = match serde_json::from_value(args) {
-        Ok(i) => i,
+        Ok(input) => input,
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
     };
-
-    let base64_data = strip_base64_prefix(&input.content_base64);
-    let bytes = match base64::engine::general_purpose::STANDARD.decode(base64_data) {
-        Ok(b) => b,
-        Err(e) => return CallToolResult::error(format!("Invalid base64 content: {e}")),
-    };
-
-    match client.upload_file(&input.filename, bytes).await {
-        Ok(uploaded) => {
-            let payload = json!({
-                "url": uploaded.url,
-                "filename": uploaded.filename,
-                "storage_backend": uploaded.storage_backend,
-                "object_key": uploaded.object_key,
-                "thumbnail_url": uploaded.thumbnail_url,
-                "thumbnail_object_key": uploaded.thumbnail_object_key
-            });
-            let text = serde_json::to_string_pretty(&payload).unwrap_or_default();
-            CallToolResult::success(text)
-        }
-        Err(e) => CallToolResult::error(e),
-    }
-}
-
-fn strip_base64_prefix(content: &str) -> &str {
-    if let Some((prefix, data)) = content.split_once(',')
-        && prefix.to_ascii_lowercase().contains("base64")
+    match client
+        .create_upload_slot(input.project_id, &input.filename, input.size_bytes)
+        .await
     {
-        return data;
+        Ok(slot) => CallToolResult::success(slot.to_string()),
+        Err(error) => CallToolResult::error(error),
     }
-    content
 }

@@ -1,9 +1,10 @@
 //! Catalogue entries of the `uploads` router area (`router/uploads.rs`).
 
-use crate::catalogue::types::dsl::{Entry, Get, Post, Public, Read, Secret, Workspace, bot, console};
+use crate::catalogue::types::dsl::{Entry, Get, Post, Public, Put, Read, Secret, Workspace, Write, bot, console};
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
+    console("files.upload_slots.update", Put, "/api/v1/upload-slots/{file_id}", Public, Write),
     console("forms.attachments.read/download", Get, "/api/v1/form-attachments/{attachment_id}/download", Public, Read),
     console("uploads.files.read", Get, "/uploads/{file_name}", Public, Read),
     console("uploads.files.read/api", Get, "/api/v1/uploads/{file_name}", Public, Read),

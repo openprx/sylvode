@@ -84,7 +84,7 @@ pub fn overrides(name: &str) -> Option<Value> {
         "work_items.get_by_identifier" => json!({ "identifier": "PRX-1" }),
         "objects.search" => json!({ "workspace_id": UUID, "q": "x", "unprojected": true }),
         "objects.integrity" => json!({ "workspace_id": UUID }),
-        "files.upload" => json!({ "filename": "a.txt", "content_base64": "eA==" }),
+        "files.upload" => json!({ "project_id": UUID, "filename": "a.txt", "size_bytes": 1 }),
         "packages.upload" => json!({ "package_base64": "eA==" }),
         "flow.feature_set" => json!({ "workspace_id": UUID, "idempotency_key": "k", "enabled": true }),
         "objects.import_artifact" => {

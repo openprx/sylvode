@@ -47,6 +47,8 @@ pub struct CommentResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct CreateCommentRequest {
+    #[serde(default)]
+    pub attachments: Vec<Uuid>,
     pub content: Option<String>,
     pub body: Option<String>,
     pub mentions: Option<Vec<Uuid>>,
@@ -115,12 +117,12 @@ pub async fn create_comment(
     Path(issue_id): Path<Uuid>,
     Json(req): Json<CreateCommentRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    crate::middleware::write_credential::WriteCredential::presented_for_write()?;
     let lang = request_lang(&headers);
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
 
-    let content = req.resolved_content().trim().to_string();
-    if content.is_empty() {
+    let mut content = req.resolved_content().trim().to_string();
+    if content.is_empty() && req.attachments.is_empty() {
         return Err(ApiError::BadRequest(localize_error("content is required", lang)));
     }
 
@@ -130,6 +132,9 @@ pub async fn create_comment(
         workspace_id: Uuid,
     }
 
+    let (guard, _) = crate::locks::WriterTarget::Issue(issue_id)
+        .begin(&state, &claims, bot.as_deref())
+        .await?;
     // Verify issue exists and fetch project/workspace context.
     let issue_context = IssueContext::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -137,15 +142,23 @@ pub async fn create_comment(
             SELECT wi.project_id, p.workspace_id
             FROM work_items wi
             INNER JOIN projects p ON wi.project_id = p.id
-            WHERE wi.id = $1
+            WHERE wi.id = $1 AND p.workspace_id = $2
         ",
-        vec![issue_id.into()],
+        vec![issue_id.into(), guard.workspace().into()],
     ))
-    .one(&state.db)
+    .one(guard.tx())
     .await?
     .ok_or_else(|| ApiError::NotFound(localize_error("issue not found", lang)))?;
 
-    require_workspace_access(&state, &extensions, issue_context.workspace_id).await?;
+    crate::middleware::scoped_bot::ensure_bot_level(
+        guard.tx(),
+        bot.as_deref().map(|b| b.bot_id),
+        crate::middleware::scoped_bot::Secondary::Project(issue_context.project_id),
+        crate::middleware::scoped_bot::Level::Comment,
+    )
+    .await?;
+    let guard = guard.item(issue_context.project_id, issue_id).await?;
+    let tx = guard.tx();
 
     #[derive(Debug, FromQueryResult)]
     struct UserInfo {
@@ -158,13 +171,13 @@ pub async fn create_comment(
         "SELECT name, email FROM users WHERE id = $1",
         vec![user_id.into()],
     ))
-    .one(&state.db)
+    .one(tx)
     .await?;
 
-    let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
+    let actor_name = mentions::actor_display_name(tx, user_id).await?;
 
     let resolved = mentions::resolve_in_workspace(
-        &state.db,
+        tx,
         issue_context.workspace_id,
         &content,
         &req.mentions.unwrap_or_default(),
@@ -174,18 +187,36 @@ pub async fn create_comment(
 
     // A connected application may not mention an agent: that would start its task. Refused before
     // the comment is written.
-    crate::oauth::delegated::refuse_agent_dispatch(&state.db, &mention_user_ids).await?;
+    crate::oauth::delegated::refuse_agent_dispatch(tx, &mention_user_ids).await?;
 
-    let tx = state.db.begin().await?;
-
-    let inserted = insert_comment(&tx, issue_id, user_id, &content, &resolved).await?;
+    if let Err(error) = super::upload::slots::append_attachments(
+        tx,
+        guard.workspace(),
+        issue_context.project_id,
+        &req.attachments,
+        &mut content,
+    )
+    .await
+    {
+        if matches!(
+            error,
+            ApiError::Coded {
+                code: "attachment_unavailable",
+                ..
+            }
+        ) {
+            return Ok((axum::http::StatusCode::UNPROCESSABLE_ENTITY, error).into_response());
+        }
+        return Err(error);
+    }
+    let inserted = insert_comment(tx, issue_id, user_id, &content, &resolved).await?;
     let comment_id = inserted.id;
     let now = inserted.created_at;
 
     let issue = issue_of(issue_context.workspace_id, issue_context.project_id, issue_id);
-    ai_task_reply_mentions::notify(&tx, &issue, comment_id, &actor_name, &mention_user_ids).await?;
+    ai_task_reply_mentions::notify(tx, &issue, comment_id, &actor_name, &mention_user_ids).await?;
 
-    tx.commit().await?;
+    guard.commit().await?;
 
     // Dispatch after the comment and the inbox rows commit. A failure leaves them in place.
     // The audience is the workspace membership. Dispatch still starts no task for a runner this
@@ -238,7 +269,8 @@ pub async fn create_comment(
         body: content,
         created_at: now.to_rfc3339(),
         updated_at: now.to_rfc3339(),
-    }))
+    })
+    .into_response())
 }
 
 /// Comments of a work item in one page of the list, and the most one request may ask for.

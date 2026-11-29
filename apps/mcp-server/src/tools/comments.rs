@@ -83,9 +83,10 @@ person by id in `mentions`). The answer's `mentions` lists who was really mentio
                 },
                 "attachments": {
                     "type": "array",
-                    "description": "Uploaded file URLs (optional)",
+                    "description": "Completed file_ids from files.upload in this project",
+                    "maxItems": 10,
                     "items": {
-                        "type": "string"
+                        "type": "string", "format":"uuid"
                     }
                 },
                 "mentions": {
@@ -105,7 +106,7 @@ person by id in `mentions`). The answer's `mentions` lists who was really mentio
 struct CreateCommentInput {
     work_item_id: String,
     content: String,
-    attachments: Option<Vec<String>>,
+    attachments: Option<Vec<uuid::Uuid>>,
     mentions: Option<Vec<String>>,
 }
 
@@ -115,9 +116,10 @@ pub async fn create_comment(client: &SylvodeClient, args: serde_json::Value) -> 
         Err(e) => return CallToolResult::error(format!("Invalid input: {e}")),
     };
 
-    let content = append_attachments_to_content(input.content, input.attachments);
-
-    let mut body = json!({ "content": content });
+    let mut body = json!({ "content": input.content });
+    if let (Some(ids), Some(object)) = (input.attachments, body.as_object_mut()) {
+        object.insert("attachments".to_owned(), json!(ids));
+    }
     if let Some(mentions) = input.mentions.filter(|ids| !ids.is_empty())
         && let Some(obj) = body.as_object_mut()
     {
@@ -131,30 +133,6 @@ pub async fn create_comment(client: &SylvodeClient, args: serde_json::Value) -> 
         }
         Err(e) => CallToolResult::error(e),
     }
-}
-
-fn append_attachments_to_content(content: String, attachments: Option<Vec<String>>) -> String {
-    use std::fmt::Write as _;
-    match attachments {
-        Some(items) if !items.is_empty() => {
-            let mut output = content;
-            output.push_str("\n\n**附件：**\n");
-            for url in items {
-                let name = attachment_name_from_url(&url);
-                let _ = writeln!(output, "- [{name}]({url})");
-            }
-            output.trim_end().to_string()
-        }
-        _ => content,
-    }
-}
-
-fn attachment_name_from_url(url: &str) -> String {
-    url.rsplit('/')
-        .next()
-        .filter(|segment| !segment.is_empty())
-        .unwrap_or(url)
-        .to_string()
 }
 
 pub fn delete_comment_tool() -> ToolDefinition {

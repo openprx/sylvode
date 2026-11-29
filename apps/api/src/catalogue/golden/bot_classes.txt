@@ -350,6 +350,7 @@ POST /api/v1/projects/{project_id}/plugins Project Project("project_id") false
 POST /api/v1/projects/{project_id}/resources Project Project("project_id") false
 POST /api/v1/projects/{project_id}/sites Project Project("project_id") false
 POST /api/v1/projects/{project_id}/sprints Project Project("project_id") false
+POST /api/v1/projects/{project_id}/upload-slots Project Project("project_id") false
 POST /api/v1/proposal-templates Refused - false
 POST /api/v1/proposals Own - false
 POST /api/v1/proposals/{id}/archive Project Proposal("id") false

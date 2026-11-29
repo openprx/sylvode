@@ -336,7 +336,7 @@ pub fn create_form_attachment_tool() -> ToolDefinition {
                 "byte_size": { "type": "integer", "minimum": 0 },
                 "storage_key": { "type": "string" },
                 "url": { "type": "string" },
-                "thumbnail_url": { "type": "string", "description": "Optional thumbnail URL, for example from files.upload" }
+                "thumbnail_url": { "type": "string", "description": "Optional thumbnail URL from a completed upload" }
             },
             "required": ["form_id", "field_key", "file_name", "storage_key"]
         }),
