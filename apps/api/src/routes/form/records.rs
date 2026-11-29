@@ -290,8 +290,14 @@ pub async fn verify_form_record_signature_audit(
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let readable_source = signature_audit_source_for_reader(&record.source, &denied_read_fields);
     let readable_values = filter_values_for_read_policy(record.values.clone(), &denied_read_fields);
-    let verification = verify_signature_audit_source(&state.db, record_id, &denied_read_fields).await?;
-    let lifecycle = signature_lifecycle_summary(&form.schema, &readable_values, &readable_source, &denied_read_fields)?;
+    let (verification, replacements) = verify_signature_audit_source(&state.db, record_id, &denied_read_fields).await?;
+    let lifecycle = signature_lifecycle_summary(
+        &form.schema,
+        &readable_values,
+        &readable_source,
+        &denied_read_fields,
+        &replacements,
+    )?;
     let workflow = signature_workflow_verification_summary(&verification, &lifecycle);
     Ok(ApiResponse::success(json!({
         "form_id": form.id,

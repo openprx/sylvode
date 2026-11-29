@@ -166,12 +166,27 @@ pub fn record_source_for_reader(mut source: Value, denied_read_fields: &BTreeSet
     source
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct ReplacedSignature {
+    #[serde(skip)]
+    field_id: String,
+    #[serde(skip)]
+    field_key: String,
+    #[serde(skip)]
+    successor: String,
+    object_key: String,
+    url: String,
+    deleted_at: Option<Timestamp>,
+    retention_days: Option<i32>,
+}
+
 /// Summarises the signature lifecycle of the signature fields the reader may read.
-pub fn signature_lifecycle_summary(
+pub(crate) fn signature_lifecycle_summary(
     schema: &Value,
     values: &Value,
     source: &Value,
     denied_read_fields: &BTreeSet<String>,
+    replacements: &[ReplacedSignature],
 ) -> Result<Value, ApiError> {
     let fields = parse_fields(schema)
         .map_err(ApiError::BadRequest)?
@@ -179,12 +194,22 @@ pub fn signature_lifecycle_summary(
         .filter(|field| field.field_type == "signature" && !denied_read_fields.contains(&field.key))
         .collect::<Vec<_>>();
     let reader_source = signature_audit_source_for_reader(source, denied_read_fields);
-    let entries = reader_source
+    let mut entries = reader_source
         .get("signature_media")
         .and_then(|value| value.get("entries"))
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+
+    let by_successor: std::collections::HashMap<_, _> =
+        replacements.iter().map(|old| (old.successor.as_str(), old)).collect();
+    for old in replacements.iter().filter(|old| old.deleted_at.is_some()) {
+        entries.push(
+            json!({"action":"replacement_retention_delete", "field_key":old.field_key,
+            "field_id":old.field_id, "object_key":old.object_key, "url":old.url,
+            "retention_days":old.retention_days, "deleted_at":old.deleted_at}),
+        );
+    }
 
     let mut field_summaries = Vec::new();
     let mut event_summaries = Vec::new();
@@ -204,14 +229,19 @@ pub fn signature_lifecycle_summary(
         if is_verifiable_signature_audit_entry(entry) {
             verifiable_count += 1;
         }
+        let previous = entry
+            .get("object_key")
+            .and_then(Value::as_str)
+            .filter(|_| action == "materialize")
+            .and_then(|key| by_successor.get(key));
         event_summaries.push(json!({
             "index": index,
             "action": action,
             "field_key": entry.get("field_key").and_then(Value::as_str),
             "object_key": entry.get("object_key").and_then(Value::as_str),
-            "previous_object_key": entry.get("previous_object_key").and_then(Value::as_str),
+            "previous_object_key": previous.map(|old| &old.object_key),
             "retention_days": entry.get("retention_days").and_then(Value::as_i64)
-                .or_else(|| entry.get("previous_retention_days").and_then(Value::as_i64)),
+                .or_else(|| previous.and_then(|old| old.retention_days).map(i64::from)),
             "happened_at": signature_lifecycle_event_timestamp(entry),
             "actor_type": entry.get("actor_type").and_then(Value::as_str),
             "actor_id": entry.get("actor_id").and_then(Value::as_str),
@@ -254,22 +284,11 @@ pub fn signature_lifecycle_summary(
                     && entry.get("object_key").and_then(Value::as_str) == current_object_key.as_deref()
             })
             .count();
-        let replacement_count = field_entries
+        let previous_objects: Vec<_> = replacements
             .iter()
-            .filter(|entry| entry.get("previous_object_key").and_then(Value::as_str).is_some())
-            .count();
-        let previous_objects = field_entries
-            .iter()
-            .filter_map(|entry| {
-                let previous_object_key = entry.get("previous_object_key").and_then(Value::as_str)?;
-                Some(json!({
-                    "object_key": previous_object_key,
-                    "url": entry.get("previous_url").and_then(Value::as_str),
-                    "deleted_at": entry.get("previous_deleted_at").and_then(Value::as_str),
-                    "retention_days": entry.get("previous_retention_days").and_then(Value::as_i64),
-                }))
-            })
-            .collect::<Vec<_>>();
+            .filter(|old| (&old.field_id, &old.field_key) == (&field.field_id, &field.key))
+            .collect();
+        let replacement_count = previous_objects.len();
         let deleted_objects = field_entries
             .iter()
             .filter_map(|entry| match entry.get("action").and_then(Value::as_str) {
@@ -448,7 +467,6 @@ fn signature_lifecycle_event_timestamp(entry: &Value) -> Option<String> {
     entry
         .get("materialized_at")
         .or_else(|| entry.get("deleted_at"))
-        .or_else(|| entry.get("previous_deleted_at"))
         .and_then(Value::as_str)
         .map(str::to_string)
 }
@@ -505,10 +523,21 @@ pub(crate) async fn verify_signature_audit_source(
     db: &DatabaseConnection,
     record: Uuid,
     denied: &BTreeSet<String>,
-) -> Result<SignatureAuditVerificationSummary, ApiError> {
-    let rows = db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
-        "SELECT object_key,sha256,byte_size,state,store_id,field_key,deleted_at IS NOT NULL AS deleted FROM form_signature_objects
-         WHERE record_id=$1 AND attached_at IS NOT NULL ORDER BY attached_at,id", [record.into()])).await?;
+) -> Result<(SignatureAuditVerificationSummary, Vec<ReplacedSignature>), ApiError> {
+    // A replacement attaches the successor before detaching the old row in the same locked write.
+    // A clear followed by a later drawing has disjoint attachment intervals.
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT field_id,field_key,object_key,url,sha256,byte_size,store_id,retention_days,deleted_at,
+          CASE WHEN detached_at >= lead(attached_at) OVER history THEN lead(object_key) OVER history END AS successor
+         FROM form_signature_objects WHERE record_id=$1 AND attached_at IS NOT NULL
+         WINDOW history AS (PARTITION BY field_id,field_key ORDER BY attached_at,id)
+         ORDER BY attached_at,id",
+            [record.into()],
+        ))
+        .await?;
+    let mut replacements = Vec::new();
     let storage = ObjectStorage::from_runtime_config()?;
     let store = storage.store_id();
     let mut results = Vec::new();
@@ -521,7 +550,19 @@ pub(crate) async fn verify_signature_audit_source(
             continue;
         }
         let key: String = row.try_get("", "object_key")?;
-        if row.try_get::<bool>("", "deleted")? {
+        let deleted_at: Option<Timestamp> = row.try_get("", "deleted_at")?;
+        if let Some(successor) = row.try_get("", "successor")? {
+            replacements.push(ReplacedSignature {
+                field_key: field,
+                field_id: row.try_get("", "field_id")?,
+                successor,
+                object_key: key.clone(),
+                url: row.try_get("", "url")?,
+                deleted_at,
+                retention_days: row.try_get("", "retention_days")?,
+            });
+        }
+        if deleted_at.is_some() {
             deleted_count += 1;
             results.push(json!({"object_key":key,"status":"deleted"}));
             continue;
@@ -546,12 +587,15 @@ pub(crate) async fn verify_signature_audit_source(
         }
     }
     let total_count = results.len();
-    Ok(SignatureAuditVerificationSummary {
-        total_count,
-        verified_count,
-        failed_count,
-        result: json!({"total_count":total_count,"verified_count":verified_count,"failed_count":failed_count,"deleted_count":deleted_count,"results":results}),
-    })
+    Ok((
+        SignatureAuditVerificationSummary {
+            total_count,
+            verified_count,
+            failed_count,
+            result: json!({"total_count":total_count,"verified_count":verified_count,"failed_count":failed_count,"deleted_count":deleted_count,"results":results}),
+        },
+        replacements,
+    ))
 }
 fn is_verifiable_signature_audit_entry(entry: &Value) -> bool {
     entry.get("object_key").and_then(Value::as_str).is_some()
@@ -782,10 +826,6 @@ mod tests {
                         "action": "materialize",
                         "field_key": "guest_signature",
                         "object_key": "signatures/signature-guest-new.png",
-                        "previous_url": "/api/v1/uploads/signatures/signature-guest-old.png",
-                        "previous_object_key": "signatures/signature-guest-old.png",
-                        "previous_deleted_at": "2026-06-09T00:00:00Z",
-                        "previous_retention_days": 7,
                         "sha256": "acc6629c9e93fdd11bbc49090ea945594ea8ac3dde6438a58481fc3a762ef243",
                         "byte_size": 18,
                         "materialized_at": "2026-06-02T00:00:00Z",
@@ -795,13 +835,6 @@ mod tests {
                         "schema_version": 5,
                         "reason": "Accepted delivery",
                         "consent_statement": "I confirm this signature is intentional."
-                    },
-                    {
-                        "action": "replacement_retention_delete",
-                        "field_key": "guest_signature",
-                        "object_key": "signatures/signature-guest-old.png",
-                        "retention_days": 7,
-                        "deleted_at": "2026-06-09T00:00:00Z"
                     },
                     {
                         "action": "retention_delete",
@@ -814,8 +847,18 @@ mod tests {
             }
         });
 
-        let summary = signature_lifecycle_summary(&schema, &values, &source, &std::collections::BTreeSet::new())
-            .expect("signature lifecycle should summarize");
+        let old = super::ReplacedSignature {
+            field_key: "guest_signature".into(),
+            field_id: "fld_signature".into(),
+            successor: "signatures/signature-guest-new.png".into(),
+            object_key: "signatures/signature-guest-old.png".into(),
+            url: "/api/v1/uploads/signatures/signature-guest-old.png".into(),
+            deleted_at: Some(super::Timestamp::parse_rfc3339("2026-06-09T00:00:00Z").expect("timestamp")),
+            retention_days: Some(7),
+        };
+        let summary =
+            signature_lifecycle_summary(&schema, &values, &source, &std::collections::BTreeSet::new(), &[old])
+                .expect("signature lifecycle should summarize");
 
         assert_eq!(summary["version"], "v1");
         assert_eq!(summary["signature_field_count"], 2);
@@ -858,7 +901,11 @@ mod tests {
         assert_eq!(events[0]["reason_present"], true);
         assert_eq!(events[0]["consent_statement_present"], true);
         assert_eq!(events[0]["verifiable"], true);
-        assert_eq!(events[1]["happened_at"], "2026-06-09T00:00:00Z");
+        let deletion = events
+            .iter()
+            .find(|event| event["action"] == "replacement_retention_delete")
+            .expect("replacement deletion event");
+        assert_eq!(deletion["happened_at"], "2026-06-09T00:00:00Z");
     }
 
     #[test]

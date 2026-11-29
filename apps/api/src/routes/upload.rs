@@ -128,13 +128,16 @@ impl UploadAccess {
 
     /// Reject the request unless the caller may read `object_key`.
     ///
-    /// Signed URLs are trusted as-is: they are only minted after a workspace check and are bound
-    /// to a single object key with an expiry, which is what keeps anonymous `<img src>` rendering
-    /// working. Session requests are additionally scoped to the workspace that owns the object
-    /// whenever that ownership is recorded in the database.
+    /// Signed URLs are bound to one object and expiry. Signature URLs also require a live
+    /// attachment on every download. Sessions additionally require access to the owning workspace.
     async fn authorize(&self, state: &AppState, object_key: &str) -> Result<(), ApiError> {
         let claims = match self.mode()? {
-            UploadAccessMode::SignedUrl => return Ok(()),
+            UploadAccessMode::SignedUrl => {
+                if object_key.starts_with("signatures/") {
+                    require_attached_signature(state, object_key).await?;
+                }
+                return Ok(());
+            }
             UploadAccessMode::Session(claims) => claims,
         };
         let workspace_id = match resolve_upload_object_owner(state, object_key).await? {
@@ -412,6 +415,7 @@ pub async fn download_signed_uploaded_signature(
             "invalid signature download signature".to_string(),
         ));
     }
+    require_attached_signature(&state, &format!("signatures/{file_name}")).await?;
     let data = read_signature_object(&file_name).await?;
 
     Ok((
@@ -886,6 +890,13 @@ async fn resolve_attachment_object_owner<C: ConnectionTrait>(
     ))
 }
 
+async fn require_attached_signature(state: &AppState, key: &str) -> Result<(), ApiError> {
+    match resolve_signature_object_owner(&state.db, key).await? {
+        UploadObjectOwner::Owned(_) => Ok(()),
+        _ => Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE)),
+    }
+}
+
 /// Only attached objects in the configured store have a session download owner.
 async fn resolve_signature_object_owner<C: ConnectionTrait>(
     db: &C,
@@ -893,7 +904,8 @@ async fn resolve_signature_object_owner<C: ConnectionTrait>(
 ) -> Result<UploadObjectOwner, ApiError> {
     let row = WorkspaceIdRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT workspace_id FROM form_signature_objects WHERE object_key=$1 AND state='attached' AND store_id=$2",
+        "SELECT o.workspace_id FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
+         WHERE o.object_key=$1 AND o.state='attached' AND o.store_id=$2",
         [
             object_key.into(),
             ObjectStorage::from_runtime_config()?.store_id().into(),

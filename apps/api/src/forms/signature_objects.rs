@@ -199,18 +199,34 @@ impl Staged {
     }
 }
 
+// The record value, field identity and field type must still agree with the attached row.
+// Use the same predicate in the indexed candidate sweep and the locked writer.
+const STILL_ATTACHED: &str = "r.values -> o.field_key = to_jsonb(o.url)
+    AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') def
+        WHERE btrim(def->>'type')='signature' AND btrim(def->>'field_id')=o.field_id
+          AND lower(btrim(def->>'key'))=o.field_key)";
+
 pub async fn sync_attachments(
     tx: &DatabaseTransaction,
     record_id: Uuid,
     values: &Value,
-    _locked_schema: &Value,
+    locked_schema: &Value,
 ) -> Result<(), ApiError> {
-    tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-        "WITH missing AS (SELECT id FROM form_signature_objects o WHERE record_id=$1 AND state='attached'
-         AND NOT EXISTS (SELECT FROM jsonb_each($2::jsonb) v WHERE v.value=to_jsonb(o.url)) ORDER BY id FOR UPDATE)
-         UPDATE form_signature_objects o SET state='detached',detached_at=now(),due_at=now()+make_interval(days=>retention_days)
-         FROM missing WHERE o.id=missing.id", [record_id.into(),values.clone().into()]
-    )).await?;
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        format!(
+            "WITH missing AS (
+            SELECT o.id FROM form_signature_objects o,
+                (SELECT $2::jsonb AS values) r, (SELECT $3::jsonb AS schema) f
+            WHERE o.record_id=$1 AND o.state='attached' AND ({STILL_ATTACHED}) IS NOT TRUE
+            ORDER BY o.id FOR UPDATE OF o)
+         UPDATE form_signature_objects o SET state='detached',detached_at=statement_timestamp(),
+             due_at=statement_timestamp()+make_interval(days=>retention_days)
+         FROM missing WHERE o.id=missing.id"
+        ),
+        [record_id.into(), values.clone().into(), locked_schema.clone().into()],
+    ))
+    .await?;
     Ok(())
 }
 

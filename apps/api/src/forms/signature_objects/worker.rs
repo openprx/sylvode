@@ -52,40 +52,50 @@ async fn reconcile(db: &DatabaseConnection) -> Result<usize, ApiError> {
         tracing::warn!(count = foreign, "signature cleanup awaits its originating store");
     }
 
-    for expiry in [true, false] {
-        let condition = if expiry {
-            "o.expires_at<=now() AND r.id IS NOT NULL AND f.id IS NOT NULL"
-        } else {
-            "(r.id IS NULL OR NOT EXISTS (SELECT FROM jsonb_each(r.values) v WHERE v.value=to_jsonb(o.url)))"
-        };
-        let candidates = Candidate::find_by_statement(sql(
-            &format!(
-                "SELECT DISTINCT o.form_id,o.record_id FROM form_signature_objects o
-             LEFT JOIN form_records r ON r.id=o.record_id LEFT JOIN project_forms f ON f.id=o.form_id
-             WHERE o.state='attached' AND o.store_id=$1 AND r.archived_at IS NULL AND f.archived_at IS NULL
-             AND {condition} ORDER BY o.form_id,o.record_id LIMIT 32"
-            ),
-            vec![store_id.clone().into()],
-        ))
-        .all(db)
-        .await?;
-        for candidate in candidates {
-            reconcile_record(db, &candidate, expiry, &store_id).await?;
-        }
-    }
-
     // An autocommit claim finishes before the first external DELETE. An expired lease is reclaimable.
     let claims = Claim::find_by_statement(sql(
         "WITH due AS (SELECT id FROM form_signature_objects WHERE store_id=$1 AND due_at<=now()
          ORDER BY due_at,id LIMIT 32 FOR UPDATE SKIP LOCKED)
          UPDATE form_signature_objects o SET state='deleting',attempts=attempts+1,due_at=now()+interval '5 minutes'
          FROM due WHERE o.id=due.id RETURNING o.id,o.object_key,o.attempts",
-        vec![store_id.into()],
+        vec![store_id.clone().into()],
     ))
     .all(db)
     .await?;
+    let (finished, swept) = tokio::join!(delete_claims(db, &store, claims), sweep(db, &store_id));
+    swept?;
+    finished
+}
+
+async fn sweep(db: &DatabaseConnection, store_id: &str) -> Result<(), ApiError> {
+    for expiry in [true, false] {
+        let condition = if expiry {
+            "o.expires_at<=now() AND r.id IS NOT NULL AND f.id IS NOT NULL".to_owned()
+        } else {
+            format!("r.id IS NULL OR ({}) IS NOT TRUE", super::STILL_ATTACHED)
+        };
+        let candidates = Candidate::find_by_statement(sql(
+            &format!(
+                "SELECT DISTINCT o.form_id,o.record_id FROM form_signature_objects o
+             LEFT JOIN form_records r ON r.id=o.record_id LEFT JOIN project_forms f ON f.id=o.form_id
+             WHERE o.state='attached' AND o.store_id=$1 AND (r.id IS NULL OR (r.archived_at IS NULL AND f.archived_at IS NULL))
+             AND ({condition}) ORDER BY o.form_id,o.record_id LIMIT 32"
+            ),
+            vec![store_id.into()],
+        ))
+        .all(db)
+        .await?;
+        for candidate in candidates {
+            reconcile_record(db, &candidate, expiry, store_id).await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn delete_claims(db: &DatabaseConnection, store: &ObjectStorage, claims: Vec<Claim>) -> Result<usize, ApiError> {
     let mut deletes = stream::iter(claims)
-        .map(|claim| delete(db, &store, claim))
+        .map(|claim| delete(db, store, claim))
         .buffer_unordered(8);
     let mut finished = 0;
     while let Some(result) = deletes.next().await {
@@ -120,10 +130,22 @@ async fn reconcile_record(
     store: &str,
 ) -> Result<(), ApiError> {
     let tx = db.begin().await?;
-    let form = match find_form_with_lock(&tx, candidate.form_id, " FOR SHARE").await {
-        Ok(form) if form.archived_at.is_none() => Some(form),
-        Ok(_) => return Ok(()),
-        Err(ApiError::NotFound(_)) => None,
+    let form = match find_form_with_lock(&tx, candidate.form_id, " FOR SHARE SKIP LOCKED").await {
+        Ok(form) => Some(form),
+        Err(ApiError::NotFound(_)) => {
+            // SKIP LOCKED can hide an existing form. Do not take its record lock out of order.
+            if tx
+                .query_one(sql(
+                    "SELECT 1 FROM project_forms WHERE id=$1",
+                    vec![candidate.form_id.into()],
+                ))
+                .await?
+                .is_some()
+            {
+                return Ok(());
+            }
+            None
+        }
         Err(err) => return Err(err),
     };
     let id = candidate.record_id;
@@ -135,7 +157,7 @@ async fn reconcile_record(
         ))
         .await?;
     if let (Some(row), Some(form)) = (&row, &form) {
-        if row.try_get::<bool>("", "archived")? {
+        if form.archived_at.is_some() || row.try_get::<bool>("", "archived")? {
             return Ok(());
         }
         let mut values: Value = row.try_get("", "values")?;
@@ -148,14 +170,20 @@ async fn reconcile_record(
                     vec![id.into(), store.into()],
                 ))
                 .await?;
+            let schema = super::parse_fields(&form.schema).map_err(ApiError::BadRequest)?;
             for object in rows {
                 let url: String = object.try_get("", "url")?;
                 let fields = values.as_object_mut().ok_or(ApiError::Internal)?;
-                let before = fields.len();
-                fields.retain(|_, v| v.as_str() != Some(url.as_str()));
-                if fields.len() == before {
+                let key: String = object.try_get("", "field_key")?;
+                let field_id: String = object.try_get("", "field_id")?;
+                if fields.get(&key).and_then(Value::as_str) != Some(url.as_str())
+                    || !schema
+                        .iter()
+                        .any(|f| f.field_type == "signature" && f.field_id == field_id && f.key == key)
+                {
                     continue;
                 }
+                fields.remove(&key);
                 let object_id: Uuid = object.try_get("", "id")?;
                 tx.execute(sql(
                     "UPDATE form_signature_objects SET state='detached',detached_at=now(),due_at=now()
@@ -163,8 +191,8 @@ async fn reconcile_record(
                     vec![object_id.into()],
                 ))
                 .await?;
-                entries.push(json!({"action":"retention_delete","field_key":object.try_get::<String>("","field_key")?,
-                    "field_id":object.try_get::<String>("","field_id")?,"url":url,"object_key":object.try_get::<String>("","object_key")?,
+                entries.push(json!({"action":"retention_delete","field_key":key,
+                    "field_id":field_id,"url":url,"object_key":object.try_get::<String>("","object_key")?,
                     "retention_days":object.try_get::<i32>("","retention_days")?,"deleted_at":Timestamp::now()}));
             }
         }
