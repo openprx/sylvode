@@ -53,6 +53,9 @@ pub async fn candidates(
     Path(workspace_id): Path<Uuid>,
     Query(query): Query<CandidateQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
+    if let Some(ctx) = &bot {
+        ctx.require_workspace(workspace_id)?;
+    }
     let tx = app
         .db
         .begin_with_config(Some(IsolationLevel::RepeatableRead), Some(AccessMode::ReadOnly))
@@ -183,6 +186,9 @@ pub async fn set_items(
 ) -> Result<impl IntoResponse, ApiError> {
     let expected = request.expected_sources()?;
     let tool_call = authority::tool_call(bot.as_deref(), &headers);
+    if let Some(ctx) = &bot {
+        ctx.require_workspace(workspace_id)?;
+    }
     let credential = WriteCredential::from_auth(&claims, bot.as_deref())?;
     let actor_id = credential.actor();
     let guard = locks::begin(&app.db, workspace_id, WsMode::Guard).await?;

@@ -122,6 +122,10 @@ pub async fn begin(db: &DatabaseConnection, workspace: Uuid, mode: WsMode) -> Re
     lock_workspace(db.begin().await?, workspace, mode).await
 }
 
+fn workspace_not_found() -> ApiError {
+    ApiError::not_found("workspace not found")
+}
+
 async fn lock_workspace(tx: DatabaseTransaction, workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
     let strength = match mode {
         WsMode::Key => "FOR KEY SHARE",
@@ -134,7 +138,7 @@ async fn lock_workspace(tx: DatabaseTransaction, workspace: Uuid, mode: WsMode) 
         vec![workspace.into()],
     ))
     .await?
-    .ok_or_else(|| ApiError::not_found("workspace not found"))?;
+    .ok_or_else(workspace_not_found)?;
     Ok(Locks {
         tx,
         workspace,

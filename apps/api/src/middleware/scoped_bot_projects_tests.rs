@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::scoped_bot::Level;
 use super::scoped_bot_tests::{Cast, Rows, allowed, call, cast, path_of, refused, router, rows_of};
 use crate::middleware::bot_auth::bot_or_user_auth_middleware;
-use crate::routes::context::tenant_fixture::{count, exec, seed_tenant, state_for};
+use crate::routes::context::tenant_fixture::{Tenant, count, exec, seed_bot_user, seed_tenant, state_for};
 use crate::scratch_or_skip;
 use crate::services::bots::{self, NewBot};
 
@@ -662,11 +662,16 @@ fn milestone_items_router(db: &DatabaseConnection) -> Router {
             axum::routing::post(crate::routes::milestone::items::set_items)
                 .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
         )
+        .route(
+            "/api/v1/sprints/{id}/items",
+            axum::routing::post(crate::routes::sprint::update_sprint_items)
+                .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
+        )
         .with_state(state)
 }
 
-/// Observe the authenticated POST waiting on this transaction before invalidating its session.
-async fn revoke_waiting_session(holder: crate::locks::Locks<crate::locks::W>, user: Uuid) {
+/// Wait until the authenticated request is blocked on our workspace fence.
+async fn wait_for_guard(holder: &crate::locks::Locks<crate::locks::W>) {
     use sea_orm::{ConnectionTrait, DbBackend, Statement};
     let waiting = Statement::from_string(
         DbBackend::Postgres,
@@ -681,6 +686,10 @@ async fn revoke_waiting_session(holder: crate::locks::Locks<crate::locks::W>, us
     {
         tokio::task::yield_now().await;
     }
+}
+
+async fn revoke_waiting_session(holder: crate::locks::Locks<crate::locks::W>, user: Uuid) {
+    wait_for_guard(&holder).await;
     exec(
         holder.tx(),
         "UPDATE users SET session_version=session_version+1 WHERE id=$1",
@@ -730,16 +739,127 @@ async fn revoked_session_while_waiting_for_guard_is_selection_independent() {
                 revoke_waiting_session(holder, local.member_id)
             )
         };
-        let ((_, waited), ()) = tokio::time::timeout(Duration::from_secs(5), race)
+        let (waited, ()) = tokio::time::timeout(Duration::from_secs(5), race)
             .await
             .expect("bounded guard wait");
-        assert_eq!(waited["code"], 401, "{waited}");
-        let (_, ordinary) = call(&app, "POST", &path, &token, Some(json!({}))).await;
+        assert_eq!(code(&waited), 401, "{waited:?}");
+        let ordinary = call(&app, "POST", &path, &token, Some(json!({}))).await;
         assert_eq!(waited, ordinary, "same refusal as the authentication middleware");
         let sql = "SELECT (SELECT count(*) FROM activities) + (SELECT count(*) FROM business_events)
                    + (SELECT count(*) FROM webhook_deliveries)
                    + (SELECT count(*) FROM work_items WHERE milestone_id IS NOT NULL) AS count";
         assert_eq!(count(db, sql, vec![]).await, 0);
     }
+    scratch.drop_self().await;
+}
+
+async fn milestone_bot(db: &DatabaseConnection, tenant: &Tenant) -> (Uuid, sv_credential::BotToken) {
+    let id = seed_bot_user(db, tenant).await;
+    let token = sv_credential::BotToken::from_random_bytes(&rand::random());
+    exec(
+        db,
+        r#"UPDATE workspace_bots SET token_hash=$2, transport_surface='mcp_stdio',
+             permissions='["read","write"]' WHERE id=$1"#,
+        vec![id.into(), token.lookup_hash_hex().into()],
+    )
+    .await;
+    (id, token)
+}
+
+#[tokio::test]
+async fn milestone_bot_invalidated_while_waiting_matches_entry() {
+    use std::time::Duration;
+    enum Change {
+        Disable,
+        Expire,
+        Rotate,
+    }
+    let scratch = scratch_or_skip!("milestone_bot_wait");
+    let db = &scratch.db;
+    let tenant = seed_tenant(db, "mbwait").await;
+    let app = milestone_items_router(db);
+    let path = format!("/api/v1/workspaces/{}/milestones/items", tenant.workspace_id);
+    let body = json!({"remove":[{"work_item_id":Uuid::new_v4(),"from":null}]});
+    let sprint = format!("/api/v1/sprints/{}/items", Uuid::new_v4());
+    // Sprint membership authenticates into a typed error envelope at entry.
+    for (change, route, selection) in [
+        (Change::Disable, &path, body.clone()),
+        (Change::Expire, &path, body.clone()),
+        (Change::Rotate, &path, body),
+        (Change::Disable, &sprint, json!({})),
+    ] {
+        let (id, token) = milestone_bot(db, &tenant).await;
+        let holder = crate::locks::begin(db, tenant.workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("fence");
+        let invalidate = async {
+            wait_for_guard(&holder).await;
+            let fence = holder.fence().expect("workspace fence");
+            let message = match change {
+                Change::Disable => {
+                    bots::set_token_active(&fence, id, false).await.expect("disable");
+                    "bot token is disabled"
+                }
+                Change::Expire => {
+                    exec(
+                        holder.tx(),
+                        "UPDATE workspace_bots SET expires_at=clock_timestamp() WHERE id=$1",
+                        vec![id.into()],
+                    )
+                    .await;
+                    "bot token has expired"
+                }
+                Change::Rotate => {
+                    bots::rotate_token(&fence, id).await.expect("rotate");
+                    "unknown bot token"
+                }
+            };
+            holder.commit().await.expect("commit credential change");
+            message
+        };
+        let request = call(&app, "POST", route, token.expose_secret(), Some(selection.clone()));
+        let (waited, message) =
+            tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(request, invalidate) })
+                .await
+                .expect("bounded guard wait");
+        let entry = call(&app, "POST", route, token.expose_secret(), Some(selection)).await;
+        assert_eq!(code(&entry), 401, "{entry:?}");
+        assert_eq!(entry.1["message"], message);
+        assert_eq!(waited, entry);
+    }
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn milestone_workspace_refusals_hide_existence() {
+    use std::time::Duration;
+    let scratch = scratch_or_skip!("milestone_workspace_refusal");
+    let db = &scratch.db;
+    let local = seed_tenant(db, "mbhome").await;
+    let foreign = seed_tenant(db, "mbforeign").await;
+    let (_, bot) = milestone_bot(db, &local).await;
+    let human = user_token(&state_for(db.clone()), local.member_id);
+    let app = milestone_items_router(db);
+    let path = |ws| format!("/api/v1/workspaces/{ws}/milestones/items");
+    let absent = path(Uuid::new_v4());
+    let outside = path(foreign.workspace_id);
+    let body = || Some(json!({"remove":[{"work_item_id":local.project_id,"from":null}]}));
+
+    let holder = crate::locks::begin(db, foreign.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("fence");
+    let existing = tokio::time::timeout(
+        Duration::from_secs(5),
+        call(&app, "POST", &outside, bot.expose_secret(), body()),
+    )
+    .await
+    .expect("foreign bot must be refused while the fence is still held");
+    holder.commit().await.expect("release fence");
+    assert_eq!(code(&existing), 403, "{existing:?}");
+    assert_eq!(existing, call(&app, "POST", &absent, bot.expose_secret(), body()).await);
+
+    let no_seat = call(&app, "POST", &outside, &human, body()).await;
+    assert_eq!(code(&no_seat), 404, "{no_seat:?}");
+    assert_eq!(no_seat, call(&app, "POST", &absent, &human, body()).await);
     scratch.drop_self().await;
 }
