@@ -124,6 +124,11 @@ async fn main() -> anyhow::Result<()> {
                 ),
                 Err(error) => tracing::warn!(error = %error, "bot operation log retention failed"),
             }
+            // Console sign-in rows whose every token has expired.
+            match api::routes::auth::prune_console_sessions(&db).await {
+                Ok(deleted) => tracing::debug!(deleted, "expired console sign-ins pruned"),
+                Err(error) => tracing::warn!(error = %error, "console sign-in pruning failed"),
+            }
             next_operation_log_cleanup = tokio::time::Instant::now() + OPERATION_LOG_CLEANUP_INTERVAL;
         }
 

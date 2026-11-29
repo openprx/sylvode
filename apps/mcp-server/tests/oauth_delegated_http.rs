@@ -20,8 +20,9 @@ use axum::{
 use mcp_server::client::{ClientConfig, SylvodeClient};
 use mcp_server::era::Era;
 use mcp_server::oauth::{
-    BoxFuture, Caller, ContextOutcome, HttpTokenContextSource, InboundAuth, OAuthSettings, TokenContextSource,
-    UnavailableReason, handle_rpc, inbound_auth, parse_token_context, well_known_routes,
+    BoxFuture, Caller, ConsoleOutcome, ConsoleSessionCheck, ContextOutcome, HttpTokenContextSource, InboundAuth,
+    OAuthSettings, TokenContextSource, UnavailableReason, handle_rpc, inbound_auth, parse_token_context,
+    well_known_routes,
 };
 use mcp_server::protocol::JsonRpcRequest;
 use mcp_server::server::{ToolSurface, requested_tool_mode};
@@ -229,6 +230,29 @@ fn router(client: SylvodeClient, inbound: Arc<InboundAuth>) -> Router {
     app.with_state(AppState { client, inbound })
 }
 
+/// A console check with a chosen verdict that counts how often it was asked.
+struct FixedConsole {
+    outcome: ConsoleOutcome,
+    calls: AtomicUsize,
+}
+
+impl FixedConsole {
+    fn new(outcome: ConsoleOutcome) -> Arc<Self> {
+        Arc::new(Self {
+            outcome,
+            calls: AtomicUsize::new(0),
+        })
+    }
+}
+
+impl ConsoleSessionCheck for FixedConsole {
+    fn check<'a>(&'a self, _token: &'a Secret) -> BoxFuture<'a, ConsoleOutcome> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let outcome = self.outcome;
+        Box::pin(async move { outcome })
+    }
+}
+
 struct Harness {
     base: String,
     api: SeenLog,
@@ -297,12 +321,13 @@ impl Harness {
         Self::with(InboundAuth::delegated(
             settings,
             Arc::clone(source) as Arc<dyn TokenContextSource>,
+            FixedConsole::new(ConsoleOutcome::Live),
         ))
         .await
     }
 
     async fn legacy_only() -> Result<Self, Box<dyn Error>> {
-        Self::with(InboundAuth::legacy_only()).await
+        Self::with(InboundAuth::legacy_only(FixedConsole::new(ConsoleOutcome::Live))).await
     }
 
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<Reply, Box<dyn Error>> {
@@ -1542,5 +1567,70 @@ async fn no_token_or_credential_reaches_the_logs_or_a_response() -> TestResult {
         !captured.contains("Bearer "),
         "an authorization header value reached the log output"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_signed_out_console_bearer_gets_no_local_answer_and_a_bot_is_not_probed() -> TestResult {
+    let refusing = FixedConsole::new(ConsoleOutcome::Refused);
+    let server = Harness::with(InboundAuth::legacy_only(
+        Arc::clone(&refusing) as Arc<dyn ConsoleSessionCheck>
+    ))
+    .await?;
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    let reply = server.post(Some(JWT_SHAPED_TOKEN), &ping).await?;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.text);
+    assert_eq!(refusing.calls.load(Ordering::SeqCst), 1);
+    assert!(
+        server.seen().await.is_empty(),
+        "the refused bearer reached nothing behind the gate"
+    );
+    let bot = server.post(Some(BOT_TOKEN), &ping).await?;
+    assert_eq!(bot.status, StatusCode::OK, "{}", bot.text);
+    assert_eq!(
+        refusing.calls.load(Ordering::SeqCst),
+        1,
+        "a bot credential is not a console bearer"
+    );
+
+    let silent = FixedConsole::new(ConsoleOutcome::Unavailable);
+    let server = Harness::with(InboundAuth::legacy_only(
+        Arc::clone(&silent) as Arc<dyn ConsoleSessionCheck>
+    ))
+    .await?;
+    let reply = server.post(Some(JWT_SHAPED_TOKEN), &ping).await?;
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE, "{}", reply.text);
+
+    let live = FixedConsole::new(ConsoleOutcome::Live);
+    let server = Harness::with(InboundAuth::legacy_only(
+        Arc::clone(&live) as Arc<dyn ConsoleSessionCheck>
+    ))
+    .await?;
+    let reply = server.post(Some(JWT_SHAPED_TOKEN), &ping).await?;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+    assert_eq!(live.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_shipped_console_check_maps_the_api_answer() -> TestResult {
+    async fn me(headers: HeaderMap) -> axum::response::Response {
+        match header(&headers, "authorization").as_deref() {
+            Some("Bearer live") => Json(json!({"code": 0, "data": {}})).into_response(),
+            Some("Bearer out") => Json(json!({"code": 401, "message": "invalid access token"})).into_response(),
+            Some("Bearer gone") => StatusCode::UNAUTHORIZED.into_response(),
+            _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
+    }
+    let base = spawn(Router::new().route("/api/v1/auth/me", get(me))).await?;
+    let check = mcp_server::oauth::HttpConsoleSessionCheck::new(&base)?;
+    for (token, expected) in [
+        ("live", ConsoleOutcome::Live),
+        ("out", ConsoleOutcome::Refused),
+        ("gone", ConsoleOutcome::Refused),
+        ("boom", ConsoleOutcome::Unavailable),
+    ] {
+        assert_eq!(check.check(&Secret::new(token)).await, expected, "{token}");
+    }
     Ok(())
 }

@@ -2567,6 +2567,7 @@ mod database_tests {
                     user: fx.owner_id,
                     version: 0,
                     expires_at: i64::MAX,
+                    session: None,
                 },
                 object_type: object_type.to_string(),
                 project_id,

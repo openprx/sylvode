@@ -399,7 +399,7 @@ mod tests {
             iat: 0,
             exp: usize::MAX,
             sv: 0,
-            sid: None,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         };
         // Axum resolves these path placeholders when routing requests.
         #[allow(clippy::literal_string_with_formatting_args)]

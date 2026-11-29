@@ -1014,7 +1014,7 @@ mod invocation_record_database_tests {
             iat: 0,
             exp: 0,
             sv: 0,
-            sid: None,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         }
     }
 

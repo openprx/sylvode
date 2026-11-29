@@ -22,7 +22,9 @@ pub struct JwtClaims {
     #[serde(default)]
     pub sv: i64,
     /// The console sign-in this token belongs to. Login mints it; refresh carries it forward;
-    /// sign-out revokes exactly this session. Tokens minted elsewhere have none.
+    /// sign-out revokes exactly this session. Every issued token carries one and verification
+    /// refuses a token without it; only in-process synthetic claims (bot, delegated, plugin) have
+    /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sid: Option<String>,
 }
@@ -33,6 +35,8 @@ pub enum AuthError {
     Token(#[from] jsonwebtoken::errors::Error),
     #[error("invalid token type")]
     InvalidTokenType,
+    #[error("token carries no console sign-in")]
+    MissingSession,
 }
 
 pub type AuthResult<T> = Result<T, AuthError>;
@@ -64,25 +68,29 @@ impl JwtManager {
     }
 
     pub fn issue_access_token_at_session(&self, sub: &str, email: &str, session_version: i64) -> AuthResult<String> {
+        let session = uuid::Uuid::new_v4().to_string();
         self.issue_token(
             sub,
             email,
             session_version,
-            None,
+            &session,
             TokenType::Access,
             self.access_ttl_seconds,
         )
+        .map(|(token, _)| token)
     }
 
     pub fn issue_refresh_token_at_session(&self, sub: &str, email: &str, session_version: i64) -> AuthResult<String> {
+        let session = uuid::Uuid::new_v4().to_string();
         self.issue_token(
             sub,
             email,
             session_version,
-            None,
+            &session,
             TokenType::Refresh,
             self.refresh_ttl_seconds,
         )
+        .map(|(token, _)| token)
     }
 
     /// An access and a refresh token of one console sign-in `session_id`.
@@ -92,30 +100,36 @@ impl JwtManager {
         email: &str,
         session_version: i64,
         session_id: &str,
-    ) -> AuthResult<(String, String)> {
-        let access = self.issue_token(
+    ) -> AuthResult<ConsoleTokens> {
+        let (access, access_exp) = self.issue_token(
             sub,
             email,
             session_version,
-            Some(session_id),
+            session_id,
             TokenType::Access,
             self.access_ttl_seconds,
         )?;
-        let refresh = self.issue_token(
+        let (refresh, refresh_exp) = self.issue_token(
             sub,
             email,
             session_version,
-            Some(session_id),
+            session_id,
             TokenType::Refresh,
             self.refresh_ttl_seconds,
         )?;
-        Ok((access, refresh))
+        Ok(ConsoleTokens {
+            access,
+            refresh,
+            expires_at: access_exp.max(refresh_exp),
+        })
     }
 
+    /// Verifies an access token. A token without a valid console sign-in id is refused.
     pub fn verify_access_token(&self, token: &str) -> AuthResult<JwtClaims> {
         self.verify_token(token, TokenType::Access)
     }
 
+    /// Verifies a refresh token. A token without a valid console sign-in id is refused.
     pub fn verify_refresh_token(&self, token: &str) -> AuthResult<JwtClaims> {
         self.verify_token(token, TokenType::Refresh)
     }
@@ -125,13 +139,14 @@ impl JwtManager {
         sub: &str,
         email: &str,
         session_version: i64,
-        session_id: Option<&str>,
+        session_id: &str,
         token_type: TokenType,
         ttl_seconds: i64,
-    ) -> AuthResult<String> {
+    ) -> AuthResult<(String, i64)> {
         let now = Timestamp::now().unix_timestamp();
+        let expires = now.saturating_add(ttl_seconds);
         let iat = usize::try_from(now).unwrap_or(0);
-        let exp = usize::try_from(now + ttl_seconds).unwrap_or(0);
+        let exp = usize::try_from(expires).unwrap_or(0);
         let claims = JwtClaims {
             sub: sub.to_string(),
             email: email.to_string(),
@@ -139,10 +154,10 @@ impl JwtManager {
             iat,
             exp,
             sv: session_version,
-            sid: session_id.map(str::to_owned),
+            sid: Some(session_id.to_owned()),
         };
 
-        Ok(encode(&Header::default(), &claims, &self.encoding_key)?)
+        Ok((encode(&Header::default(), &claims, &self.encoding_key)?, expires))
     }
 
     fn verify_token(&self, token: &str, expected_type: TokenType) -> AuthResult<JwtClaims> {
@@ -152,9 +167,25 @@ impl JwtManager {
         if data.claims.token_type != expected_type {
             return Err(AuthError::InvalidTokenType);
         }
+        // Every console token is minted for one sign-in; one without it cannot be signed out.
+        if data
+            .claims
+            .sid
+            .as_deref()
+            .is_none_or(|sid| uuid::Uuid::parse_str(sid).is_err())
+        {
+            return Err(AuthError::MissingSession);
+        }
 
         Ok(data.claims)
     }
+}
+
+/// The tokens of one console sign-in and the latest expiry either carries (unix seconds).
+pub struct ConsoleTokens {
+    pub access: String,
+    pub refresh: String,
+    pub expires_at: i64,
 }
 
 #[cfg(test)]
@@ -171,6 +202,39 @@ mod tests {
     /// 创建测试用 JwtManager，TTL 均为 3600 秒
     fn make_manager() -> JwtManager {
         JwtManager::new("test-secret-key", 3600, 86400)
+    }
+
+    #[test]
+    fn a_token_without_a_console_sign_in_is_refused() {
+        let mgr = make_manager();
+        let now = usize::try_from(Timestamp::now().unix_timestamp()).unwrap();
+        for (token_type, sid) in [
+            (TokenType::Access, None),
+            (TokenType::Refresh, None),
+            (TokenType::Access, Some("not-a-uuid".to_string())),
+        ] {
+            let claims = JwtClaims {
+                sub: "u".into(),
+                email: "u@x".into(),
+                token_type,
+                iat: now,
+                exp: now + 600,
+                sv: 0,
+                sid,
+            };
+            let token = encode(&Header::default(), &claims, &mgr.encoding_key).unwrap();
+            let verdict = match token_type {
+                TokenType::Access => mgr.verify_access_token(&token),
+                TokenType::Refresh => mgr.verify_refresh_token(&token),
+            };
+            assert!(matches!(verdict, Err(AuthError::MissingSession)), "{token_type:?}");
+        }
+        let issued = mgr
+            .issue_console_session("u", "u@x", 0, &uuid::Uuid::new_v4().to_string())
+            .unwrap();
+        assert!(mgr.verify_access_token(&issued.access).is_ok());
+        assert!(mgr.verify_refresh_token(&issued.refresh).is_ok());
+        assert!(issued.expires_at >= i64::try_from(now).unwrap() + 86400);
     }
 
     // ── 正常流程 ──────────────────────────────────────────────────────────────

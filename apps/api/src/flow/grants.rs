@@ -1454,6 +1454,7 @@ mod database_tests {
                     user: fx.owner_id,
                     version: 0,
                     expires_at: i64::MAX,
+                    session: None,
                 },
                 object_type: object_type.to_string(),
                 project_id: None,
@@ -2228,7 +2229,7 @@ mod database_tests {
             iat: 0,
             exp: 0,
             sv: 0,
-            sid: None,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         });
         extensions.insert(BotAuthContext {
             bot_id: fx.bot_id,

@@ -417,7 +417,7 @@ async fn a_delegated_user_is_a_member_of_the_grants_workspace_whatever_their_sto
         iat: 0,
         exp: 4_102_444_800,
         sv: 0,
-        sid: None,
+        sid: Some(uuid::Uuid::new_v4().to_string()),
     };
 
     // Not delegated: the stored role, as before.

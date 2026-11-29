@@ -173,6 +173,7 @@ async fn seed_source_graph(state: &AppState, workspace_id: Uuid, owner_id: Uuid)
                     user: owner_id,
                     version: 0,
                     expires_at: i64::MAX,
+                    session: None,
                 },
                 object_type: "page".to_string(),
                 project_id: None,

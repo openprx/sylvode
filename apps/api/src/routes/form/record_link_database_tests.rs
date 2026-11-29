@@ -143,7 +143,7 @@ pub(super) fn claims_for(user_id: Uuid) -> JwtClaims {
         iat: 0,
         exp: 4_102_444_800,
         sv: 0,
-        sid: None,
+        sid: Some(uuid::Uuid::new_v4().to_string()),
     }
 }
 
@@ -340,6 +340,7 @@ async fn link(state: &AppState, user_id: Uuid, record_id: Uuid, req: CreateLinkR
         subject: user_id.to_string(),
         version: 0,
         expires: None,
+        session: uuid::Uuid::new_v4(),
     }
     .scope(Box::pin(create_record_link(
         State(state.clone()),

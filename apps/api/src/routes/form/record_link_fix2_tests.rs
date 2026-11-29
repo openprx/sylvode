@@ -17,6 +17,7 @@ fn session(user: Uuid) -> WriteCredential {
         subject: user.to_string(),
         version: 0,
         expires: None,
+        session: uuid::Uuid::new_v4(),
     }
 }
 

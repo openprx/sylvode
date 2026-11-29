@@ -207,7 +207,7 @@ async fn membership(state: &AppState, claims: &JwtClaims, ws: Uuid, user: Uuid) 
         .query_one(statement(
             "SELECT m.xmin::text AS version FROM workspace_members m JOIN users u ON u.id=m.user_id
          WHERE m.workspace_id=$1 AND u.id=$2 AND u.is_active AND u.entity_type='human' AND u.session_version=$3
-           AND NOT EXISTS (SELECT 1 FROM console_session_revocations r WHERE r.session_id=$4::uuid)",
+           AND NOT EXISTS (SELECT 1 FROM console_sessions r WHERE r.session_id=$4::uuid AND r.revoked_at IS NOT NULL)",
             vec![ws.into(), user.into(), claims.sv.into(), session.into()],
         ))
         .await?;

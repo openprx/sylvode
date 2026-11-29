@@ -13,6 +13,9 @@ pub enum WriteCredential {
         subject: String,
         version: i64,
         expires: Option<i64>,
+        /// The console sign-in (JWT `sid`). Required: a persisted credential from before sign-in
+        /// ids does not deserialize, so its queued work fails closed.
+        session: Uuid,
     },
     #[serde(skip)]
     SiteSession {
@@ -46,10 +49,13 @@ tokio::task_local! {
 
 impl WriteCredential {
     pub(crate) fn session(claims: &JwtClaims) -> Result<Self, ApiError> {
+        let session = crate::routes::auth::session_id(claims)?
+            .ok_or_else(|| ApiError::Unauthorized("invalid access token".to_string()))?;
         Ok(Self::Session {
             subject: claims.sub.clone(),
             version: claims.sv,
             expires: Some(i64::try_from(claims.exp).map_err(|_| ApiError::Internal)?),
+            session,
         })
     }
 

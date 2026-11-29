@@ -1254,7 +1254,7 @@ pub mod tenant_fixture {
             iat: 0,
             exp: 4_102_444_800,
             sv: 0,
-            sid: None,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         }
     }
 

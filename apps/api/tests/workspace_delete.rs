@@ -112,7 +112,7 @@ fn claims(user: Uuid) -> axum::Extension<JwtClaims> {
         iat: 0,
         exp: 4_102_444_800,
         sv: 0,
-        sid: None,
+        sid: Some(uuid::Uuid::new_v4().to_string()),
     })
 }
 
@@ -281,6 +281,7 @@ async fn page(state: &AppState, fixture: (Uuid, Uuid), project: Option<Uuid>, ti
                 user: fixture.1,
                 version: 0,
                 expires_at: i64::MAX,
+                session: None,
             },
             object_type: "page".to_string(),
             project_id: project,

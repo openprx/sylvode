@@ -151,6 +151,8 @@ struct Session {
     name: String,
     email: String,
     version: i64,
+    /// The console sign-in that consents; rechecked inside the grant transaction.
+    sign_in: Option<Uuid>,
 }
 
 enum SessionState {
@@ -195,7 +197,7 @@ async fn resolve_session(state: &AppState, headers: &HeaderMap) -> Result<Sessio
     let row = UserRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT name, email, is_active, entity_type, session_version FROM users WHERE id = $1
-         AND NOT EXISTS (SELECT 1 FROM console_session_revocations r WHERE r.session_id = $2::uuid)",
+         AND NOT EXISTS (SELECT 1 FROM console_sessions r WHERE r.session_id=$2::uuid AND r.revoked_at IS NOT NULL)",
         vec![user_id.into(), session.into()],
     ))
     .one(&state.db)
@@ -207,6 +209,7 @@ async fn resolve_session(state: &AppState, headers: &HeaderMap) -> Result<Sessio
                 name: row.name,
                 email: row.email,
                 version: row.session_version,
+                sign_in: session,
             })
         }
         _ => SessionState::Anonymous,
@@ -1193,7 +1196,9 @@ async fn allow(
     ))
     .one(tx)
     .await?;
-    if standing.is_none_or(|row| row.session_version != session.version) {
+    if standing.is_none_or(|row| row.session_version != session.version)
+        || !crate::routes::auth::hold_console_sign_in(tx, session.sign_in).await?
+    {
         return Err(FlowError::new(StatusCode::UNAUTHORIZED, "session_required", "sign in to continue").into());
     }
     // The membership row and the workspace setting are share-locked until this transaction ends:

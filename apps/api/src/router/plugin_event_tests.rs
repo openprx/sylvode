@@ -751,15 +751,11 @@ async fn ordinary_logout_ends_only_that_sessions_stream_and_refresh() {
     )
     .await;
     assert_ne!(refused["code"], 0, "{refused}");
-    // The other sign-in outlives at least one 2 s boundary check and still refreshes.
-    if let Ok(Some(chunk)) = tokio::time::timeout(Duration::from_millis(2500), open.next()).await {
-        let bytes = chunk.expect("bytes");
-        let text = std::str::from_utf8(&bytes).expect("utf8");
-        assert!(
-            !text.starts_with("event: revoked") && !text.starts_with("event: lagged"),
-            "{text}"
-        );
-    }
+    // The other sign-in's stream outlives at least one 2 s boundary check and still delivers an
+    // authorized event; then the sign-in refreshes.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    r.status("paid").await;
+    assert_eq!(next(&mut open, "plugin_event").await["to"], "paid");
     let renewed = send(
         &r,
         "POST",
