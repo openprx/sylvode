@@ -1157,21 +1157,7 @@ impl IntoResponse for ApiError {
                 code,
                 message,
                 details,
-            } => {
-                let body = ApiResponse::<Value> {
-                    code: status,
-                    message,
-                    data: None,
-                    error_code: Some(code),
-                    details,
-                };
-                let mut response = (StatusCode::OK, Json(body)).into_response();
-                response.extensions_mut().insert(OperationResponseMeta {
-                    business_code: status,
-                    error_summary: Some(if status == 409 { "conflict" } else { "bad request" }),
-                });
-                response
-            }
+            } => crate::response::CodedErrorBody::new(status, code, message, details).into_response(),
             Self::Internal => Self::legacy_response(500, "internal server error", "internal server error"),
             Self::Database(err) => {
                 // The client envelope stays the fixed "database error" string. The driver

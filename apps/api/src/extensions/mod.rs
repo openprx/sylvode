@@ -31,6 +31,7 @@ use crate::middleware::scoped_bot::ProjectFilter;
 pub mod dispatch;
 pub mod host;
 pub mod install;
+mod receipts;
 pub mod resource;
 pub mod rules;
 

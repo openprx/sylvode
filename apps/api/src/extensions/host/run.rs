@@ -12,7 +12,7 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Store, Trap};
 
 use super::bindings::{action, rule};
-use super::engine::{compile_cache, deadline_ticks, engine};
+use super::engine::{compile_cache, engine};
 use super::error::{HostError, valid_guest_code};
 use super::limits::{World, gates};
 use super::log::{InvocationRecord, digest, digest_key, emit, store, store_calls};
@@ -34,6 +34,7 @@ struct Telemetry {
     host_calls: u32,
     read_calls: u32,
     calls: Vec<CallAudit>,
+    ceiling_call: Option<u32>,
     log_lines: u32,
     denials: u32,
     last_denial: Option<String>,
@@ -104,6 +105,18 @@ pub async fn invoke(
     entry: &str,
     input: &str,
 ) -> Invocation {
+    invoke_scoped(state, principal, component, world, entry, input, None).await
+}
+
+pub async fn invoke_scoped(
+    state: &AppState,
+    principal: &Principal,
+    component: Source<'_>,
+    world: World,
+    entry: &str,
+    input: &str,
+    receipt_id: Option<Uuid>,
+) -> Invocation {
     let grants = match principal {
         Principal::Plugin { installation, .. } | Principal::Installation { installation, .. } => GrantSet {
             requested: installation.requested.clone(),
@@ -111,7 +124,10 @@ pub async fn invoke(
         },
         _ => GrantSet::default(),
     };
-    invoke_source(state, principal, component, world, entry, input, &grants, None).await
+    invoke_source(
+        state, principal, component, world, entry, input, &grants, None, receipt_id,
+    )
+    .await
 }
 
 /// [`invoke`] with the invoking user's `session_version` given instead of read from the database,
@@ -138,6 +154,7 @@ pub(super) async fn invoke_with(
         input,
         grants,
         session,
+        None,
     )
     .await
 }
@@ -152,6 +169,7 @@ async fn invoke_source(
     input: &str,
     grants: &GrantSet,
     session: Option<i64>,
+    receipt_id: Option<Uuid>,
 ) -> Invocation {
     let started = Instant::now();
     let key = digest_key(state.cfg.jwt_secret.expose());
@@ -169,6 +187,7 @@ async fn invoke_source(
                 input,
                 grants,
                 session,
+                receipt_id,
                 &mut telemetry,
             )
             .await
@@ -233,7 +252,11 @@ async fn invoke_source(
             store_calls(state, &record, &telemetry.calls).await;
         }
     }
-    Invocation { result, record }
+    Invocation {
+        result,
+        record,
+        ceiling_call: telemetry.ceiling_call,
+    }
 }
 
 fn valid_entry(entry: &str) -> bool {
@@ -386,6 +409,10 @@ fn map_error(error: &wasmtime::Error) -> HostError {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::significant_drop_tightening,
+    reason = "the store owns the invocation's admission until execution ends; each detached write keeps its share through settlement"
+)]
 async fn execute(
     state: &AppState,
     who: &Who,
@@ -396,6 +423,7 @@ async fn execute(
     input: &str,
     grants: &GrantSet,
     session: Option<i64>,
+    receipt_id: Option<Uuid>,
     telemetry: &mut Telemetry,
 ) -> Result<Value, HostError> {
     let limits = world.limits();
@@ -418,11 +446,13 @@ async fn execute(
         Source::Bytes(bytes) => compile_cache().get(engine, bytes).await?,
         Source::Compiled { component, .. } => component.clone(),
     };
-    let _admission = gates().admit(world, who.installation_id)?;
+    let admission = Arc::new(gates().admit(world, who.installation_id)?);
     let plan = plan(grants);
     check_shape(engine, &component, world, plan)?;
 
-    let deadline = Instant::now() + limits.wall;
+    let deadline = Instant::now()
+        .checked_add(limits.wall)
+        .ok_or_else(|| HostError::new(RefusalCode::PluginFailed))?;
     let env = if world == World::Action {
         let view = InstallationView {
             requested: grants.requested.clone(),
@@ -446,6 +476,8 @@ async fn execute(
             },
         };
         Some(Arc::new(CallEnv {
+            _admission: Arc::clone(&admission),
+            receipt_id,
             state: state.clone(),
             principal: Arc::new(principal),
             live,
@@ -475,21 +507,46 @@ async fn execute(
     store
         .set_fuel(limits.fuel)
         .map_err(|_| HostError::new(RefusalCode::PluginFailed))?;
-    store.set_epoch_deadline(deadline_ticks(limits.wall));
-    store.epoch_deadline_trap();
+    store.set_epoch_deadline(1);
+    store.epoch_deadline_callback(|ctx| {
+        let remaining = ctx.data().time.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            Err(Trap::Interrupt.into())
+        } else {
+            Ok(wasmtime::UpdateDeadline::Continue(1))
+        }
+    });
 
     // A little over the epoch deadline: the epoch stops a running guest, this stops a host call that
     // does not come back.
-    let outer = limits.wall + Duration::from_millis(250);
-    let ran = tokio::time::timeout(outer, run_world(&mut store, &component, world, plan, entry, input)).await;
+    let extra = if world == World::Action {
+        super::limits::ACTION_WRITE_BUDGET
+    } else {
+        Duration::ZERO
+    };
+    let outer = deadline
+        .checked_add(extra)
+        .and_then(|end| end.checked_add(Duration::from_millis(250)))
+        .ok_or_else(|| HostError::new(RefusalCode::PluginFailed))?;
+    let ran = tokio::time::timeout_at(
+        outer.into(),
+        run_world(&mut store, &component, world, plan, entry, input),
+    )
+    .await;
+    let returned = Instant::now();
+    store.data_mut().time.drain().await;
     telemetry.fuel_used = store.get_fuel().ok().map(|left| limits.fuel.saturating_sub(left));
     let data = store.data();
+    telemetry.ceiling_call = data.time.ceiling_call;
     telemetry.host_calls = data.host_calls;
     telemetry.read_calls = data.read_calls;
     telemetry.calls.clone_from(&data.audit);
     telemetry.log_lines = data.log_lines;
     telemetry.denials = data.denials;
     telemetry.last_denial.clone_from(&data.last_denial);
+    if returned >= data.time.deadline {
+        return Err(HostError::new(RefusalCode::PluginDeadlineExceeded));
+    }
     let text = ran.map_err(|_| HostError::new(RefusalCode::PluginDeadlineExceeded))??;
     if text.len() > limits.output {
         return Err(HostError::new(RefusalCode::PluginOutputTooLarge));
@@ -655,6 +712,7 @@ mod epoch_tests {
         let error = run_world(&mut store, &component, World::Action, plan, "spin", "{}")
             .await
             .expect_err("the guest never returns");
+        drop(store);
         assert_eq!(error.code, RefusalCode::PluginDeadlineExceeded);
         assert!(
             started.elapsed() < Duration::from_secs(2),

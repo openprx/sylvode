@@ -60,6 +60,13 @@ impl HostError {
         }
     }
 
+    /// Caller-visible details, including the validated guest code when present.
+    pub(crate) fn into_details(self) -> Option<serde_json::Value> {
+        self.guest_code
+            .map(|code| json!({ "guest_code": code }))
+            .or(self.details)
+    }
+
     /// How the invocation log classes this error: `refused` before the guest ran or for a rule of
     /// the host, `limit` for a runtime ceiling, `guest_error` for the guest's own error code, `trap`
     /// for a failure of the guest.
@@ -93,10 +100,7 @@ impl From<HostError> for ApiError {
             status: error.code.status(),
             code: error.code.as_str(),
             message: error.code.message().to_string(),
-            details: error
-                .guest_code
-                .map(|code| json!({ "guest_code": code }))
-                .or(error.details),
+            details: error.into_details(),
         }
     }
 }

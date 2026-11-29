@@ -418,21 +418,34 @@ pub async fn create_issue(
 
     // The assignment is queued as an AI task before any delivery is triggered, so every delivery
     // of this request knows that the bot already has its one task for it.
+    // Session and delegated clients already consume the legacy HTTP 200 success envelope.
+    let mut status = if crate::extensions::current().is_some() {
+        axum::http::StatusCode::CREATED
+    } else {
+        axum::http::StatusCode::OK
+    };
     let assignment = match req.assignee_id {
-        Some(assignee_id) => {
-            queue_assignment_ai_task(
-                &state.db,
-                AssignmentTaskInput {
-                    project_id,
-                    issue_id,
-                    assignee_id,
-                    actor_id: user_id,
-                    trigger: "issue.create",
-                    idempotency_key: format!("issue_assigned:{issue_id}:{assignee_id}"),
-                },
-            )
-            .await?
-        }
+        Some(assignee_id) => queue_assignment_ai_task(
+            &state.db,
+            AssignmentTaskInput {
+                project_id,
+                issue_id,
+                assignee_id,
+                actor_id: user_id,
+                trigger: "issue.create",
+                idempotency_key: format!("issue_assigned:{issue_id}:{assignee_id}"),
+            },
+        )
+        .await
+        .unwrap_or_else(|error| {
+            status = axum::http::StatusCode::CREATED;
+            tracing::warn!(%issue_id, %assignee_id, %error, "could not queue assignment for the committed issue");
+            // The queue may have committed before reporting the error. Keep deliveries
+            // to this assignee notification-only to avoid starting a second task.
+            AssignmentOutcome {
+                ai_task_bots: vec![assignee_id],
+            }
+        }),
         None => AssignmentOutcome::default(),
     };
 
@@ -489,7 +502,7 @@ pub async fn create_issue(
         &mut created.issue,
     )
     .await?;
-    Ok(ApiResponse::success(created.issue))
+    Ok((status, ApiResponse::success(created.issue)))
 }
 
 /// GET /`api/v1/projects/:project_id/issues` - List issues in project
@@ -1236,7 +1249,7 @@ pub async fn update_issue(
     // same action and gives the bot no second task.
     let assignment = match updated.assignee_id.filter(|_| assignee_changed) {
         Some(new_assignee) => {
-            queue_assignment_ai_task(
+            let queued = queue_assignment_ai_task(
                 &state.db,
                 AssignmentTaskInput {
                     project_id: current_issue.project_id,
@@ -1250,7 +1263,17 @@ pub async fn update_issue(
                     idempotency_key: format!("issue_assigned:{issue_id}:{new_assignee}:{}", Uuid::new_v4()),
                 },
             )
-            .await?
+            .await;
+            match queued {
+                Err(error) if crate::extensions::current().is_some() => {
+                    tracing::warn!(%issue_id, %new_assignee, %error, "could not queue assignment for the committed issue update");
+                    // As on creation, delivery must not start a second assignment task.
+                    AssignmentOutcome {
+                        ai_task_bots: vec![new_assignee],
+                    }
+                }
+                other => other?,
+            }
         }
         None => AssignmentOutcome::default(),
     };

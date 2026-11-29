@@ -43,5 +43,5 @@ until the owning batch adds the real migration.
 | 0168 | package index refresh claims (added: `0168_package_index_refresh_claims.sql`; per-source fetch lease and completion time) |
 | 0166 | personal Watching navigation (`0166_nav_watch_items.sql`) |
 | 0169 | reserved: cy1 sprint items (parallel sprints, `0169_sprint_items.sql`) |
-| 0170 | reserved: pa1 plugin action receipts |
+| 0170 | plugin action receipts (added: `0170_extension_action_receipts.sql`; durable key claims, write-ahead effect journal and replay) |
 | 0171 | reserved: plugin event subscriptions (plugin-events card E1) |

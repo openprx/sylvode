@@ -219,7 +219,8 @@ pub async fn purge_old(state: &AppState) -> Result<u64, sea_orm::DbErr> {
         .db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM extension_invocations WHERE created_at < now() - make_interval(days => $1::int)",
+            "WITH purged_receipts AS (DELETE FROM extension_action_receipts WHERE created_at < now() - make_interval(days => $1::int)) \
+             DELETE FROM extension_invocations WHERE created_at < now() - make_interval(days => $1::int)",
             vec![RETENTION_DAYS.into()],
         ))
         .await?;
@@ -236,6 +237,9 @@ pub fn spawn_retention(state: AppState) {
                 Ok(0) => {}
                 Ok(deleted) => tracing::info!(target: "sv::extensions", deleted, "old invocation records deleted"),
                 Err(error) => tracing::warn!(target: "sv::extensions", %error, "invocation records were not purged"),
+            }
+            if let Err(error) = crate::extensions::receipts::recover_keyless(&state.db).await {
+                tracing::warn!(target: "sv::extensions", %error, "expired keyless receipts were not recovered");
             }
         }
     });
