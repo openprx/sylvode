@@ -878,13 +878,6 @@ async fn write_record_update(
     let record_id = staged.record_id;
     let updated_by = (!is_bot).then_some(actor_id);
     let apply = if let Some(plugin) = plugin {
-        tx.query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT 1 FROM projects WHERE id=$1 FOR KEY SHARE",
-            [form.project_id.into()],
-        ))
-        .await?
-        .ok_or_else(|| ApiError::not_found("project not found"))?;
         plugin.begin(tx).await?
     } else {
         true
@@ -1186,7 +1179,14 @@ async fn set_record_archived(
     } else {
         "form.record.restored"
     };
-    let parents = prepare_parents(state, record.id, actor_id, is_bot).await?;
+    let parents = if find_idempotent_record(&state.db, form, idempotency_key.as_deref(), event)
+        .await?
+        .is_some()
+    {
+        Vec::new()
+    } else {
+        prepare_parents(state, record.id, actor_id, is_bot).await?
+    };
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
     signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
@@ -1989,12 +1989,18 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
     overlay_calculated_values(values, &seeded, &calculated).map_err(ApiError::BadRequest)
 }
 
-pub(crate) async fn lock_autonumber(tx: &DatabaseTransaction, form: &FormResponse) -> Result<(), ApiError> {
-    if !autonumber_schema_fields(&form.schema).is_empty() {
-        tx.execute(Statement::from_sql_and_values(
+pub async fn lock_autonumbers(tx: &DatabaseTransaction, forms: &[&FormResponse]) -> Result<(), ApiError> {
+    let ids: Vec<_> = forms
+        .iter()
+        .filter(|form| !autonumber_schema_fields(&form.schema).is_empty())
+        .map(|form| form.id)
+        .collect();
+    if !ids.is_empty() {
+        tx.query_all(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT pg_advisory_xact_lock(hashtext($1::text))",
-            vec![format!("forms.autonumber:{}", form.id).into()],
+            "SELECT pg_advisory_xact_lock(hashtext('forms.autonumber:' || id::text)) FROM
+             (SELECT DISTINCT id FROM unnest($1::uuid[]) AS f(id) ORDER BY id) ordered",
+            [ids.into()],
         ))
         .await?;
     }
@@ -2430,12 +2436,9 @@ async fn lock_family(
     child: Uuid,
     parents: &[PreparedParent],
 ) -> Result<(), ApiError> {
-    let mut forms = std::collections::BTreeMap::from([(form.id, form)]);
-    forms.extend(parents.iter().map(|parent| (parent.form.id, &parent.form)));
-    for form in forms.values() {
-        lock_autonumber(tx, form).await?;
-    }
-    let forms: Vec<_> = forms.into_keys().collect();
+    let forms: Vec<_> = std::iter::once(form).chain(parents.iter().map(|p| &p.form)).collect();
+    lock_autonumbers(tx, &forms).await?;
+    let forms: Vec<_> = forms.into_iter().map(|form| form.id).collect();
     let records: Vec<_> = std::iter::once(child)
         .chain(parents.iter().map(|p| p.staged.record_id))
         .collect();

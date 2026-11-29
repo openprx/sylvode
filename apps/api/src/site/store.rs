@@ -976,7 +976,7 @@ pub async fn live_session(
          JOIN workspace_members m ON m.workspace_id = $2 AND m.user_id = s.user_id \
          WHERE s.token_hash = $3 AND s.site_id = $1 \
            AND s.expires_at > now() AND s.last_seen > now() - make_interval(secs => $4) \
-           AND u.is_active AND u.session_version = s.session_version FOR UPDATE OF s FOR SHARE OF u,r,m",
+           AND u.is_active AND u.session_version = s.session_version FOR UPDATE OF s FOR SHARE OF r",
         vec![
             site_id.into(),
             workspace_id.into(),

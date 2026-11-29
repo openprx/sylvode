@@ -387,7 +387,7 @@ pub async fn submit_record(
             )
             .await?;
             guard.lock(tx).await?;
-            crate::routes::form::lock_autonumber(tx, &binding.form).await?;
+            crate::routes::form::lock_autonumbers(tx, &[&binding.form]).await?;
             let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
             if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
                 return Err(SiteError::not_found());

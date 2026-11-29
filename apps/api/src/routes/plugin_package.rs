@@ -998,6 +998,12 @@ impl Execution {
     }
 
     async fn check_binding(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+        tx.query_one(statement(
+            "SELECT id FROM projects WHERE id=$1 FOR KEY SHARE",
+            vec![self.project_id.into()],
+        ))
+        .await?
+        .ok_or_else(stale_binding)?;
         let binding = lock_binding(tx, self.project_id, &self.key).await?;
         if binding.package_id != Some(self.package_id) || binding.generation != self.generation {
             return Err(stale_binding());
@@ -1028,7 +1034,7 @@ impl Execution {
         }
         let member = tx
             .query_one(statement(
-                "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
+                "SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
                 vec![self.workspace_id.into(), self.actor_id.into()],
             ))
             .await?
@@ -1235,6 +1241,7 @@ async fn execute(
     };
     let _capacity = reserve_execution(&EXECUTIONS)?;
     let tx = state.db.begin().await?;
+    crate::forms::signature_objects::guard_writer(&tx, execution.workspace_id, Some(execution.actor_id)).await?;
     execution.check_binding(&tx).await?;
     let replay = execution.replay(&tx).await?;
     tx.commit().await?;
@@ -1325,6 +1332,7 @@ async fn execute(
         }
     } else {
         let tx = state.db.begin().await?;
+        crate::forms::signature_objects::guard_writer(&tx, execution.workspace_id, Some(execution.actor_id)).await?;
         execution.check_binding(&tx).await?;
         if let Some(receipt) = execution.replay(&tx).await? {
             let amount = receipt_result(&receipt)?;
@@ -1375,6 +1383,7 @@ async fn failure(
     fuel_consumed: Option<i64>,
 ) -> Result<i64, ApiError> {
     let tx = state.db.begin().await?;
+    crate::forms::signature_objects::guard_writer(&tx, execution.workspace_id, Some(execution.actor_id)).await?;
     execution.check_binding(&tx).await?;
     if let Some(receipt) = execution.replay(&tx).await? {
         let amount = receipt_result(&receipt)?;

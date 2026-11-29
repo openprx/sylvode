@@ -107,7 +107,7 @@ use rust_decimal::Decimal;
 
 mod records;
 use records::create_record_for_form;
-pub(crate) use records::lock_autonumber;
+pub(crate) use records::lock_autonumbers;
 pub use records::{
     aggregate_form_records, archive_child_record, create_child_record, create_form_record, create_form_record_comment,
     create_record_link, delete_form_record, get_form_record, list_form_events, list_form_record_comments,

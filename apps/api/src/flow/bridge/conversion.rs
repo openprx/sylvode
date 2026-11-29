@@ -232,7 +232,7 @@ async fn write_conversion(
         ))
         .await?;
         let form = crate::routes::form::find_form_with_conn(tx, form_id).await?;
-        crate::routes::form::lock_autonumber(tx, &form).await?;
+        crate::routes::form::lock_autonumbers(tx, &[&form]).await?;
         crate::routes::form::find_form_with_lock(tx, form_id, " FOR SHARE").await?;
         let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?

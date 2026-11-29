@@ -238,11 +238,7 @@ fn denied() -> ApiError {
 }
 
 /// Acquire the workspace authority guard and the human actor lock before any binding or form lock.
-pub(crate) async fn guard_writer(
-    tx: &DatabaseTransaction,
-    workspace: Uuid,
-    human: Option<Uuid>,
-) -> Result<(), ApiError> {
+pub async fn guard_writer(tx: &DatabaseTransaction, workspace: Uuid, human: Option<Uuid>) -> Result<(), ApiError> {
     tx.query_one(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
