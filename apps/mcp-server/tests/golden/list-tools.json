@@ -441,6 +441,11 @@
   },
   {
     "access": "write",
+    "category": "milestones",
+    "name": "milestones.set_items"
+  },
+  {
+    "access": "write",
     "category": "labels",
     "name": "labels.create"
   },

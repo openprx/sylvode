@@ -373,6 +373,15 @@ fn build_agent_policy(
     })
 }
 
+/// The work-item tools in the project registry are enabled together.
+pub(crate) fn enables_work_item_tools(capabilities: &Value) -> bool {
+    capabilities.as_array().is_some_and(|values| {
+        values
+            .iter()
+            .any(|value| matches!(value.as_str(), Some("issues" | "board")))
+    })
+}
+
 fn build_mcp_tool_registry(capabilities: &Value) -> Value {
     let capability_set = capability_set(capabilities);
     let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -393,7 +402,7 @@ fn build_mcp_tool_registry(capabilities: &Value) -> Value {
         ]),
     );
 
-    if capability_set.contains("issues") || capability_set.contains("board") {
+    if enables_work_item_tools(capabilities) {
         groups.insert(
             "work_items",
             tool_set(&[
@@ -402,6 +411,7 @@ fn build_mcp_tool_registry(capabilities: &Value) -> Value {
                 "work_items.get_by_identifier",
                 "work_items.create",
                 "work_items.update",
+                "milestones.set_items",
                 "work_items.delete",
                 "work_items.search",
                 "work_items.add_sprint",

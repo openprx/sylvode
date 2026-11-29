@@ -591,3 +591,155 @@ async fn a_changed_access_applies_to_the_next_request() {
     assert!(refused(&call(&table, "PUT", &write, &token, Some(json!({}))).await));
     scratch.drop_self().await;
 }
+
+#[tokio::test]
+async fn bulk_items_refuse_unavailable_selection() {
+    let scratch = scratch_or_skip!("milestone_bulk_access");
+    let db = &scratch.db;
+    let c = cast(db, "mb").await;
+    let workspace = c.w.tenant.workspace_id;
+    let foreign = seed_tenant(db, "mbx").await;
+    let [allowed_id, read_only, outside, milestone] = std::array::from_fn(|_| Uuid::new_v4());
+    for (item, project) in [(allowed_id, c.on), (read_only, c.off), (outside, foreign.project_id)] {
+        exec(
+            db,
+            "INSERT INTO work_items (id, project_id, title, state, created_by) VALUES ($1,$2,'item','todo',$3)",
+            vec![item.into(), project.into(), c.w.owner.into()],
+        )
+        .await;
+    }
+    exec(
+        db,
+        "INSERT INTO milestones (id,workspace_id,name) VALUES ($1,$2,'Release')",
+        vec![milestone.into(), workspace.into()],
+    )
+    .await;
+    let (token, _) = scoped_bot(db, &c, "bulk", &["read", "write"], "read", &[(c.on, "write")]).await;
+    let app = milestone_items_router(db);
+    let path = format!("/api/v1/workspaces/{workspace}/milestones/items");
+    for unavailable in [read_only, outside, Uuid::new_v4()] {
+        let (_, body) = call(
+            &app,
+            "POST",
+            &path,
+            &token,
+            Some(json!({"milestone_id":milestone,
+            "add":[{"work_item_id":allowed_id,"from":null}], "remove":[{"work_item_id":unavailable,"from":milestone}]})),
+        )
+        .await;
+        assert_eq!(body["code"], 403, "{body}");
+        assert_eq!(body["error_code"], "milestone_items_unavailable");
+        assert_eq!(body["message"], "one or more work items are unavailable");
+        assert!(!body.to_string().contains(&unavailable.to_string()));
+        assert_eq!(
+            count(
+                db,
+                "SELECT COUNT(*) AS count FROM work_items WHERE milestone_id = $1",
+                vec![milestone.into()]
+            )
+            .await,
+            0
+        );
+    }
+    let (_, accepted) = call(
+        &app,
+        "POST",
+        &path,
+        &token,
+        Some(json!({"milestone_id":milestone,"add":[{"work_item_id":allowed_id,"from":null}]})),
+    )
+    .await;
+    assert_eq!(accepted["code"], 0, "{accepted}");
+    assert_eq!(accepted["data"]["changed"], 1);
+    scratch.drop_self().await;
+}
+
+fn milestone_items_router(db: &DatabaseConnection) -> Router {
+    let state = state_for(db.clone());
+    Router::new()
+        .route(
+            "/api/v1/workspaces/{workspace_id}/milestones/items",
+            axum::routing::post(crate::routes::milestone::items::set_items)
+                .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
+        )
+        .with_state(state)
+}
+
+/// Observe the authenticated POST waiting on this transaction before invalidating its session.
+async fn revoke_waiting_session(holder: crate::locks::Locks<crate::locks::W>, user: Uuid) {
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    let waiting = Statement::from_string(
+        DbBackend::Postgres,
+        "SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) LIMIT 1",
+    );
+    while holder
+        .tx()
+        .query_one(waiting.clone())
+        .await
+        .expect("wait graph")
+        .is_none()
+    {
+        tokio::task::yield_now().await;
+    }
+    exec(
+        holder.tx(),
+        "UPDATE users SET session_version=session_version+1 WHERE id=$1",
+        vec![user.into()],
+    )
+    .await;
+    holder.commit().await.expect("commit revocation");
+}
+
+#[tokio::test]
+async fn revoked_session_while_waiting_for_guard_is_selection_independent() {
+    use std::time::Duration;
+    let scratch = scratch_or_skip!("milestone_revoked_wait");
+    let db = &scratch.db;
+    let local = seed_tenant(db, "ms1local").await;
+    let foreign = seed_tenant(db, "ms1foreign").await;
+    let [valid, outside, missing, destination] = std::array::from_fn(|_| Uuid::new_v4());
+    for (id, project) in [(valid, local.project_id), (outside, foreign.project_id)] {
+        exec(
+            db,
+            "INSERT INTO work_items(id, project_id, title, state) VALUES($1,$2,'selected','todo')",
+            vec![id.into(), project.into()],
+        )
+        .await;
+    }
+    exec(
+        db,
+        "INSERT INTO milestones(id, workspace_id, name) VALUES($1,$2,'Open')",
+        vec![destination.into(), local.workspace_id.into()],
+    )
+    .await;
+    let state = state_for(db.clone());
+    let jwt = platform::auth::JwtManager::new(state.cfg.jwt_secret.expose(), 900, 3600);
+    let app = milestone_items_router(db);
+    let path = format!("/api/v1/workspaces/{}/milestones/items", local.workspace_id);
+    for (version, id) in (0_i64..).zip([valid, outside, missing]) {
+        let token = jwt
+            .issue_access_token_at_session(&local.member_id.to_string(), "user@tenant.test", version)
+            .expect("live session");
+        let body = json!({"milestone_id":destination,"add":[{"work_item_id":id,"from":null}]});
+        let race = async {
+            let holder = crate::locks::begin(db, local.workspace_id, crate::locks::WsMode::Fence)
+                .await
+                .expect("fence");
+            tokio::join!(
+                call(&app, "POST", &path, &token, Some(body)),
+                revoke_waiting_session(holder, local.member_id)
+            )
+        };
+        let ((_, waited), ()) = tokio::time::timeout(Duration::from_secs(5), race)
+            .await
+            .expect("bounded guard wait");
+        assert_eq!(waited["code"], 401, "{waited}");
+        let (_, ordinary) = call(&app, "POST", &path, &token, Some(json!({}))).await;
+        assert_eq!(waited, ordinary, "same refusal as the authentication middleware");
+        let sql = "SELECT (SELECT count(*) FROM activities) + (SELECT count(*) FROM business_events)
+                   + (SELECT count(*) FROM webhook_deliveries)
+                   + (SELECT count(*) FROM work_items WHERE milestone_id IS NOT NULL) AS count";
+        assert_eq!(count(db, sql, vec![]).await, 0);
+    }
+    scratch.drop_self().await;
+}

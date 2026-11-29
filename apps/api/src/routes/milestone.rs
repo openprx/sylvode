@@ -6,6 +6,8 @@
 // Local SQL row types stay beside the queries whose column shapes they mirror.
 #![allow(clippy::items_after_statements, clippy::similar_names)]
 
+pub mod items;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::middleware::bot_auth::{BotAuthContext, require_workspace_access};

@@ -1770,6 +1770,17 @@ impl SylvodeClient {
             .await
     }
 
+    pub async fn set_milestone_items(&self, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/milestones/items",
+                urlencoding::encode(&self.workspace().await?)
+            ),
+            &body,
+        )
+        .await
+    }
+
     // ---- Labels ----
 
     pub async fn create_label(&self, body: Value) -> Result<Value, String> {

@@ -34,7 +34,7 @@
 		"emptyMember": "里程碑由工作区的所有者或管理员创建。",
 		"emptyClosed": "没有已关闭的里程碑",
 		"emptyOpen": "没有进行中的里程碑",
-		"readOnly": "只有工作区的所有者和管理员可以修改里程碑。",
+		"readOnly": "工作区所有者和管理员可以管理里程碑详情。",
 		"progress": "已完成 {done} / {total} 个工作项",
 		"noItems": "还没有工作项",
 		"byProject": "按项目",
@@ -79,6 +79,24 @@
 			"set": "将里程碑设为 {name}",
 			"setUnnamed": "更改了里程碑",
 			"removed": "移除了里程碑"
+		},
+		"selection": {
+			"link": "关联工作项",
+			"remove": "移出里程碑",
+			"set": "设置里程碑",
+			"apply": "应用",
+			"choose": "选择里程碑",
+			"project": "项目",
+			"selected": "已选择 {count} 项",
+			"page": "第 {page} 页",
+			"moveTitle": "将工作项移至“{name}”？",
+			"moveBody": "所选工作项中有 {count} 项将从原里程碑（{sources}）移出。",
+			"move": "移动工作项",
+			"changed": "所选工作项的里程碑已变更。请查看刷新后的列表并重新选择。",
+			"updated": "工作项的里程碑已更新",
+			"limit": "最多选择 200 个工作项。",
+			"stateHint": "按状态键筛选",
+			"searchHint": "按标题或工作项编号搜索"
 		}
 	}
 }
