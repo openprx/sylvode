@@ -623,6 +623,7 @@ async fn lock_and_reauthorize_reference(
     target_type: &str,
     target_id: Uuid,
 ) -> Result<(TargetView, BridgePermissionDecision), ApiError> {
+    crate::locks::flow_order_guard(tx, source.workspace_id).await?;
     lock_and_reauthorize_source(tx, source, actor, None).await?;
 
     let form_id = match target_type {
