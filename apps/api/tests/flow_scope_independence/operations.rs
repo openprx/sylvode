@@ -787,7 +787,14 @@ async fn personal_forms_conversion_commits_native_target_with_scoped_job_and_rep
     .unwrap();
     assert_eq!(*route_preview.field("code"), 0, "{route_preview}");
     let route_preview_id = Uuid::parse_str(route_preview.field("data").field("preview_id").as_str().unwrap()).unwrap();
-    let route_job = api::routes::flow::post_flow_v2_conversion(
+    // The route has no auth middleware here, so present the session credential the
+    // record-link database tests use. Bare claims are not a write credential.
+    let route_job = api::middleware::write_credential::WriteCredential::Session {
+        subject: owner.to_string(),
+        version: 0,
+        expires: None,
+    }
+    .scope(api::routes::flow::post_flow_v2_conversion(
         State(state.clone()),
         test_claims(owner),
         None,
@@ -798,7 +805,7 @@ async fn personal_forms_conversion_commits_native_target_with_scoped_job_and_rep
             idempotency_key: "route-commit".into(),
             confirm: true,
         }),
-    )
+    ))
     .await
     .unwrap();
     let route_job: serde_json::Value =

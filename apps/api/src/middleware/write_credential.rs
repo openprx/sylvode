@@ -68,23 +68,17 @@ impl WriteCredential {
             .map_err(|_| ApiError::forbidden("missing record write credential"))
     }
 
-    /// The credential a conversion record write re-checks inside its transaction.
+    /// The credential authentication installed for this task.
     ///
-    /// Authentication installs one (user session, site session, bot, plugin, or delegated
-    /// grant). A handler reached without that middleware still has the user session on
-    /// `claims`. A bot fingerprint cannot be rebuilt from claims, so a bot with nothing
-    /// presented is refused.
-    pub(crate) fn presented_for_write(claims: &JwtClaims, bot: bool) -> Result<Self, ApiError> {
-        if let Ok(credential) = Self::current() {
-            return Ok(credential);
-        }
-        if bot {
-            return Err(ApiError::forbidden("missing record write credential"));
-        }
-        Self::session(claims)
+    /// Conversion commit and retry require it and refuse with
+    /// `missing record write credential` when it is absent. A direct caller presents
+    /// one with [`Self::scope`] before the handler. Bare `JwtClaims` are not a credential:
+    /// they do not record that the token was an access token.
+    pub(crate) fn presented_for_write() -> Result<Self, ApiError> {
+        Self::current()
     }
 
-    pub(crate) async fn scope<F: Future>(self, future: F) -> F::Output {
+    pub async fn scope<F: Future>(self, future: F) -> F::Output {
         if let Self::Plugin {
             actor,
             installation,

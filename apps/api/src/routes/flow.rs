@@ -10361,15 +10361,18 @@ mod flow_database_tests {
         .await;
         assert_typed(&body, "not_found", 404);
         let body = body_json(to_response(
-            post_flow_conversion_retry(
-                State(state.clone()),
-                claims_for(owner_id),
-                None,
-                Path(missing),
-                Json(crate::flow::bridge::ConversionRetryInput {
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                owner_id,
+                post_flow_conversion_retry(
+                    State(state.clone()),
+                    claims_for(owner_id),
+                    None,
+                    Path(missing),
+                    Json(crate::flow::bridge::ConversionRetryInput {
+                        idempotency_key: Uuid::new_v4().to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))

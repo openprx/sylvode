@@ -2208,7 +2208,7 @@ pub async fn post_flow_v2_conversion(
     bot: Option<Extension<BotAuthContext>>,
     Json(input): Json<crate::flow::bridge::ConversionCommitInput>,
 ) -> Result<Response, ApiError> {
-    let credential = crate::middleware::write_credential::WriteCredential::presented_for_write(&claims, bot.is_some())?;
+    let credential = crate::middleware::write_credential::WriteCredential::presented_for_write()?;
     Box::pin(credential.scope(async move {
         let (_, scoped) = scope_conversion_identity(&state, input.preview_id, false).await?;
         let actor = if scoped {
@@ -2254,7 +2254,7 @@ pub async fn post_flow_v2_conversion_retry(
     Path(job): Path<Uuid>,
     Json(input): Json<crate::flow::bridge::ConversionRetryInput>,
 ) -> Result<Response, ApiError> {
-    let credential = crate::middleware::write_credential::WriteCredential::presented_for_write(&claims, bot.is_some())?;
+    let credential = crate::middleware::write_credential::WriteCredential::presented_for_write()?;
     Box::pin(credential.scope(async move {
         let (_, scoped) = scope_conversion_identity(&state, job, true).await?;
         let actor = if scoped {
