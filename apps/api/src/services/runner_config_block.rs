@@ -63,7 +63,7 @@ pub struct BlockInput<'a> {
     pub runner_url: &'a str,
     pub working_directory: &'a str,
     pub cli: &'a str,
-    pub token: &'a str,
+    pub token: &'a sv_credential::BotToken,
     pub token_prefix: &'a str,
     pub secret: &'a str,
     /// `[oauth] issuer` when configured.
@@ -171,7 +171,7 @@ pub fn build(input: &BlockInput<'_>) -> ConfigBlock {
         "[[ai_task_callback.bots]]\nbot_id = {}\nworkspace_id = {}\ntoken = {}\nsurface = \"mcp_stdio\"\nwebhook_secret = {}\n\n",
         toml_string(&bot_id.to_string()),
         toml_string(&input.workspace_id.to_string()),
-        toml_string(input.token),
+        toml_string(super::bots::issued_token(input.token)),
         toml_string(input.secret)
     );
     let _ = write!(

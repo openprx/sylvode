@@ -855,13 +855,13 @@ fn clear_cookie_header(name: &str, allow_insecure_cookies: bool) -> HeaderValue 
 
 pub fn extract_bearer_token(headers: &HeaderMap) -> Option<String> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    value.strip_prefix("Bearer ").map(|token| token.trim().to_string())
+    value.strip_prefix("Bearer ").map(str::to_owned)
 }
 
 pub fn extract_cookie_token(headers: &HeaderMap, key: &str) -> Option<String> {
     let cookie_header = headers.get(header::COOKIE)?.to_str().ok()?;
     cookie_header.split(';').find_map(|cookie| {
-        let (k, v) = cookie.trim().split_once('=')?;
+        let (k, v) = cookie.trim_start().split_once('=')?;
         if k == key { Some(v.to_string()) } else { None }
     })
 }

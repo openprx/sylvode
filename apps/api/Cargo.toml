@@ -8,6 +8,7 @@ license.workspace = true
 ignored = ["jsonwebtoken"]  # used via jwt module, machete false positive
 
 [dependencies]
+sv-credential = { path = "../../crates/sv-credential" }
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true

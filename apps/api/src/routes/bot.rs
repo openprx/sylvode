@@ -169,7 +169,7 @@ pub async fn create_bot(
         id: created.id,
         workspace_id,
         name: created.name,
-        token: created.token,
+        token: crate::services::bots::issued_token(&created.token).to_owned(),
         token_prefix: created.token_prefix,
         permissions: created.permissions,
         transport_surface: created.transport_surface,

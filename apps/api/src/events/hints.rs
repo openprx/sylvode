@@ -78,7 +78,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::error::ApiError;
-use crate::middleware::bot_auth::{BotAuthContext, BotPermission, bot_permissions_allow, sha256_hex};
+use crate::middleware::bot_auth::{BotAuthContext, BotPermission, bot_permissions_allow};
 use crate::middleware::scoped_bot::{ProjectFilter, readable_projects};
 use crate::routes::auth::{extract_bearer_token, extract_cookie_token};
 
@@ -1271,10 +1271,10 @@ fn limit_response(status: StatusCode, message: &'static str) -> Response {
 }
 
 /// The token the request authenticated with, as the middleware read it (header, else cookie).
-fn presented_bot_token(headers: &HeaderMap) -> Option<String> {
+fn presented_bot_token(headers: &HeaderMap) -> Option<sv_credential::BotToken> {
     extract_bearer_token(headers)
         .or_else(|| extract_cookie_token(headers, "access_token"))
-        .filter(|token| token.starts_with(platform::BOT_TOKEN_PREFIX))
+        .and_then(|token| sv_credential::BotToken::classify(&token).ok().flatten())
 }
 
 /// `GET /api/v1/bot/change-hints`: the hint stream of the calling bot.
@@ -1336,7 +1336,7 @@ pub async fn change_hints(
             "change hint listener is not ready",
         ));
     }
-    let token_hash = sha256_hex(&token);
+    let token_hash = token.lookup_hash_hex();
     let expiry = match hub
         .shared_token(&state.db, &token_hash, bot.bot_id, Duration::ZERO)
         .await
