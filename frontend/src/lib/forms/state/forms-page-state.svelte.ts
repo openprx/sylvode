@@ -931,6 +931,7 @@ export class FormsPageState {
 	readonly fieldCtx = $derived<FieldDisplayContext>({
 		locale: currentLocale() ?? 'en',
 		formKey: this.selectedForm?.key ?? '',
+		lookupTypes: this.selectedForm?.lookup_types,
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain lookup rebuilt on each derivation, not reactive state
 		members: new Map(this.workspaceMembers.map((member) => [member.user_id, member])),
 		attachmentsByField: this.recordAttachments.reduce<Record<string, FormAttachment[]>>(

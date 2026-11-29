@@ -1,12 +1,23 @@
 //! Field-owned relation links and their caller-scoped presentation.
+mod claim;
+mod derived;
+mod lookup;
 mod members;
+mod rollup;
+#[cfg(test)]
+pub use claim::Claims;
+pub use claim::discover as plan_claims;
+pub use derived::{is_rollup, parent_ids, refresh_parents, write_rows};
+pub use lookup::lookup_definitions;
+pub use rollup::apply as rollup_values;
 mod projection;
 mod scope;
 mod write;
 
 pub use projection::{ReversePage, present, present_page, reverses};
 pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
-pub use write::{emit, plan, retire, write};
+pub use write::{Changes, WriteMode, write};
+pub use write::{plan, retire};
 
 use crate::error::ApiError;
 use serde_json::Value;
@@ -24,6 +35,9 @@ pub fn is_relation(f: &Value) -> bool {
 }
 
 pub enum Refusal {
+    ClaimEmpty,
+    WorkLimit,
+    DecimalInvalid,
     Cardinality,
     Configuration,
     NotFilterable,
@@ -37,6 +51,9 @@ pub enum Refusal {
 impl Refusal {
     pub fn error(self) -> ApiError {
         let code = match self {
+            Self::ClaimEmpty => "claim_empty",
+            Self::WorkLimit => "relation_work_limit",
+            Self::DecimalInvalid => "decimal_invalid",
             Self::Cardinality => "relation_cardinality",
             Self::Configuration => "relation_configuration",
             Self::NotFilterable => "relation_not_filterable",
@@ -62,7 +79,21 @@ fn key<'a>(obj: &'a Value, name: &str) -> Result<&'a str, ApiError> {
         .ok_or_else(|| Refusal::Configuration.error())
 }
 
-pub fn check_field(field: &Value) -> Result<(), super::types::DefError> {
+pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::DefError> {
+    derived::check_field(field)?;
+    if field["type"] == "lookup" {
+        let cfg = &field["lookup"];
+        if cfg["via"]
+            .as_str()
+            .is_none_or(|name| lookup::single(schema, name).is_err())
+            || lookup::trigger(schema, cfg).is_err()
+        {
+            return Err(super::types::DefError::invalid(
+                "/lookup/via",
+                "lookup requires a single relation and an unambiguous trigger",
+            ));
+        }
+    }
     if !is_relation(field) {
         return Ok(());
     }
@@ -74,7 +105,6 @@ pub fn check_field(field: &Value) -> Result<(), super::types::DefError> {
     let bad = |path| super::types::DefError::invalid(path, "invalid relation configuration");
     if !valid(&rel["form_key"])
         || rel.get("relation_type").is_some()
-        || rel.get("claim").is_some()
         || rel.get("cardinality").is_some_and(|v| v != "one" && v != "many")
         || field.get("default").is_some()
         || field.get("formula").is_some()
@@ -111,10 +141,48 @@ fn sort_order(value: &Value) -> Option<(&str, bool)> {
     (super::schema::normalize_key(field).is_ok() && matches!(dir, "asc" | "desc")).then_some((field, dir == "desc"))
 }
 
+fn output_fields(schema: &Value) -> impl Iterator<Item = &Value> {
+    schema["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["type"] == "lookup" || is_rollup(&f["formula"]))
+}
+
+pub fn check_output_input(schema: &Value, input: &Value) -> Result<(), ApiError> {
+    use super::rules::{FieldError, FieldErrors, Stage};
+    let mut errors = FieldErrors::default();
+    for f in output_fields(schema) {
+        let name = key(f, "key")?;
+        if input.get(name).is_some() {
+            errors.push(FieldError::new(name, key(f, "field_id")?, Stage::ReadOnly, "read_only"));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.into_api_error())
+    }
+}
+fn strip_outputs(schema: &Value, values: &mut Value) {
+    if let Some(map) = values.as_object_mut() {
+        for f in output_fields(schema) {
+            if let Some(k) = f["key"].as_str() {
+                map.remove(k);
+            }
+        }
+    }
+}
+pub fn virtual_fields(schema: &Value) -> impl Iterator<Item = &Value> {
+    fields(schema).chain(
+        lookup::definitions(schema).filter(|f| f.pointer("/lookup/mode").and_then(Value::as_str) == Some("live")),
+    )
+}
+
 /// Projection and formula plugins receive only scalar values.
 pub fn strip(schema: &Value, values: &mut Value) {
     if let Some(m) = values.as_object_mut() {
-        for f in fields(schema) {
+        for f in virtual_fields(schema) {
             if let Some(key) = f["key"].as_str() {
                 m.remove(key);
             }

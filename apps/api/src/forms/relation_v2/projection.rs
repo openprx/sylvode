@@ -31,6 +31,36 @@ pub struct ReversePage {
     pub reverse_offset: u32,
 }
 
+pub(super) async fn forward_value(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    form: &FormResponse,
+    record: Uuid,
+    field: &Value,
+) -> Result<Value, ApiError> {
+    let mut items = Vec::new();
+    if let Some(scope) = relation_read_scope(db, reader, form, key(&field["relation"], "form_key")?).await? {
+        let predicate = "EXISTS (SELECT FROM form_record_links l WHERE l.source_record_id=$9
+                AND l.field_id=$10 AND l.target_id=r.id::text)";
+        let rows = scope
+            .records(
+                db,
+                predicate,
+                vec![record.into(), key(field, "field_id")?.into()],
+                "ORDER BY r.id LIMIT 200",
+            )
+            .await?;
+        items.extend(rows.iter().map(|r| json!({"id":r.id,"title":scope.title(r)})));
+    }
+    Ok(
+        if field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {
+            Value::Array(items)
+        } else {
+            items.pop().unwrap_or(Value::Null)
+        },
+    )
+}
+
 pub async fn present(
     db: &impl ConnectionTrait,
     reader: &Reader<'_>,
@@ -70,28 +100,19 @@ pub async fn present_page(
             map.remove(name);
             continue;
         }
-        let mut items = Vec::new();
-        if let Some(scope) = relation_read_scope(db, reader, form, key(&f["relation"], "form_key")?).await? {
-            let predicate = "EXISTS (SELECT FROM form_record_links l WHERE l.source_record_id=$9
-                AND l.field_id=$10 AND l.target_id=r.id::text)";
-            let rows = scope
-                .records(
-                    db,
-                    predicate,
-                    vec![record.into(), key(f, "field_id")?.into()],
-                    "ORDER BY r.id LIMIT 200",
-                )
-                .await?;
-            items.extend(rows.iter().map(|r| json!({"id":r.id,"title":scope.title(r)})));
+        map.insert(name.into(), forward_value(db, reader, form, record, f).await?);
+    }
+    for field in super::lookup::definitions(&form.schema)
+        .filter(|f| f.pointer("/lookup/mode").and_then(Value::as_str) == Some("live"))
+    {
+        let name = key(field, "key")?;
+        map.remove(name);
+        if !denied.contains(name) {
+            map.insert(
+                name.to_owned(),
+                super::lookup::value(db, reader, form, record, field, denied).await?,
+            );
         }
-        map.insert(
-            name.into(),
-            if f.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {
-                Value::Array(items)
-            } else {
-                items.pop().unwrap_or(Value::Null)
-            },
-        );
     }
     for (source, f) in reverse {
         let Some(decl) = f.pointer("/relation/reverse") else {

@@ -86,6 +86,7 @@ pub struct FieldPlan {
     pub mask: Option<MaskRule>,
     /// Written by the server (a formula, autonumber, AI summary).
     pub derived: bool,
+    pub exclusive_output: bool,
 }
 
 impl FieldPlan {
@@ -184,7 +185,7 @@ fn parse_plan(schema: &Value, mode: Mode, issues: &mut SchemaIssues) -> Result<F
     let mut structure_failed = false;
     for (index, raw) in raw_fields.iter().enumerate() {
         if matches!(mode, Mode::Strict(_))
-            && let Err(e) = crate::forms::relation_v2::check_field(raw)
+            && let Err(e) = crate::forms::relation_v2::check_field(raw, schema)
         {
             issues
                 .errors
@@ -329,6 +330,8 @@ fn parse_field_plan(
         transform: Vec::new(),
         mask: None,
         derived,
+        exclusive_output: ty.name() == "lookup"
+            || object.get("formula").is_some_and(crate::forms::relation_v2::is_rollup),
     };
     match object.get("rules") {
         None | Some(Value::Null) => {}

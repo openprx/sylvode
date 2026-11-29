@@ -25,6 +25,7 @@ use super::{
     validate_parent_child_relation, validate_recalculated, verify_signature_audit_source, with_stored_signature_media,
     write_context,
 };
+use futures_util::FutureExt;
 
 pub async fn aggregate_form_records(
     State(state): State<AppState>,
@@ -222,7 +223,10 @@ async fn create_record_for_form_in_slots(
                 .as_ref()
                 .map(|link| std::slice::from_ref(&link.parent))
                 .unwrap_or_default();
-            lock_family(conn, form, staged.signatures.record_id, family).await?;
+            let forms = std::iter::once(form.id)
+                .chain(family.iter().map(|p| p.form.id))
+                .collect::<Vec<_>>();
+            crate::locks::lock_relation_forms(conn, &forms).await?;
             if let Some(link) = &parent {
                 validate_parent_child_relation(&link.parent.form.schema, &form.key, &link.relation)?;
             }
@@ -235,6 +239,7 @@ async fn create_record_for_form_in_slots(
                 is_bot,
                 crate::forms::native_create::NativeRecordCreateRequest {
                     staged,
+                    inline_parent: family.first().map(|p| p.staged.record_id),
                     values: req.values,
                     title: req.title,
                     source,
@@ -488,6 +493,13 @@ pub async fn recalculate_form_record(
         source,
         event_payload.clone(),
     )
+    .await?;
+    let rollups = crate::forms::relation_v2::parent_ids(tx, &[record_id]).await?;
+    Box::pin(crate::forms::relation_v2::refresh_parents(
+        tx,
+        &rollups,
+        (!is_bot).then_some(actor_id),
+    ))
     .await?;
     let result = owner
         .scope(recalculate_parents(tx, record_id, actor_id, is_bot, parents))
@@ -796,6 +808,9 @@ async fn update_record_for_form_internal(
     mut req: UpdateRecordRequest,
     binding: UpdateBinding<'_>,
 ) -> Result<(RecordResponse, Vec<RecalculatedParent>), ApiError> {
+    if let Some(input) = &req.values {
+        crate::forms::relation_v2::check_output_input(&form.schema, input)?;
+    }
     let idempotency_key = normalize_optional_idempotency_key(req.idempotency_key.take())?;
     let record_id = record.id;
     let source = ensure_json_object(
@@ -882,6 +897,10 @@ async fn update_record_for_form_internal(
         let records = std::iter::once(record_id)
             .chain(input.parents.iter().map(|p| p.staged.record_id))
             .collect::<Vec<_>>();
+        let reader = crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?;
+        let records =
+            crate::forms::relation_v2::write_rows(locks.tx(), form, &reader, records, input.req.values.as_ref())
+                .await?;
         locks.records(&records).await?.into_transaction()
     } else {
         let tx = state.db.begin().await?;
@@ -917,7 +936,11 @@ async fn update_record_for_form_internal(
         Ok::<_, ApiError>((updated, event, parents))
     };
     let result = owner
-        .scope(crate::site::scope_writer(locked_operator.as_ref(), Box::pin(write)))
+        .scope(crate::site::scope_writer(
+            locked_operator.as_ref(),
+            None,
+            Box::pin(write),
+        ))
         .await;
     let (updated, event, parents) = owner.finish(result).await?;
     let Some(event_payload) = event else {
@@ -978,7 +1001,24 @@ async fn write_record_update(
         true
     };
     if plugin.is_none() {
-        lock_family(tx, form, record_id, &input.parents).await?;
+        let forms = std::iter::once(form.id)
+            .chain(input.parents.iter().map(|p| p.form.id))
+            .collect::<Vec<_>>();
+        crate::locks::lock_relation_forms(tx, &forms).await?;
+        let records = std::iter::once(record_id)
+            .chain(input.parents.iter().map(|p| p.staged.record_id))
+            .collect();
+        let reader = match input.binding {
+            UpdateBinding::Site(s) => crate::forms::relation_v2::Reader::SiteOperator {
+                site: s.caller.site.id,
+                role,
+                user: actor_id,
+            },
+            _ => crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+        };
+        let records =
+            crate::forms::relation_v2::write_rows(tx, form, &reader, records, input.req.values.as_ref()).await?;
+        crate::locks::lock_record_rows(tx, &records).await?;
     }
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
     let visible = match input.binding {
@@ -1012,7 +1052,7 @@ async fn write_record_update(
 
     let mut signature_audit_entries = Vec::new();
     let mut secret_writes = crate::forms::secrets::lift::SecretWrites::default();
-    let mut relation_changes = Vec::new();
+    let mut relation_changes = crate::forms::relation_v2::Changes::default();
     let values = match req.values.clone() {
         Some(mut values) => {
             // Secret values leave `values` here; nothing below sees them.
@@ -1059,11 +1099,12 @@ async fn write_record_update(
                 &reader,
                 form,
                 &ctx,
-                Some(&record.values),
+                crate::forms::relation_v2::WriteMode::Update(&record.values),
                 &values,
                 values_with_formula,
                 &submitted_denied,
             )
+            .boxed()
             .await?;
             relation_changes = changes;
             let secret_errors = secret_writes.check(&form.schema, &normalized.values, Some(&record.values))?;
@@ -1145,6 +1186,7 @@ async fn write_record_update(
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
     refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    relation_changes.finish(tx, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
         crate::forms::secrets::write::Target {
@@ -1171,7 +1213,6 @@ async fn write_record_update(
         Some(changed_field_keys(&previous_values, &values)),
     )
     .await?;
-    crate::forms::relation_v2::emit(tx, form, record_id, updated_by, &relation_changes).await?;
     let table_change_payload = order_table_change_payload(&form.key, record_id, &previous_values, &values);
     if let Some(payload) = table_change_payload {
         insert_form_event(
@@ -1328,6 +1369,13 @@ async fn set_record_archived(
         json!({ "record_id": record.id, "title": record.title }),
         idempotency_key,
     )
+    .await?;
+    let rollups = crate::forms::relation_v2::parent_ids(tx, &[record.id]).await?;
+    Box::pin(crate::forms::relation_v2::refresh_parents(
+        tx,
+        &rollups,
+        (!is_bot).then_some(actor_id),
+    ))
     .await?;
     let result = owner
         .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
@@ -1875,7 +1923,12 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
     values: Value,
 ) -> Result<Value, ApiError> {
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
-    let calculated = evaluate_calculated_values(&form.schema, seeded.clone()).map_err(|e| match e.as_str() {
+    let mut input = seeded.clone();
+    Box::pin(crate::forms::relation_v2::rollup_values(
+        db, form, record_id, &mut input,
+    ))
+    .await?;
+    let calculated = evaluate_calculated_values(&form.schema, input).map_err(|e| match e.as_str() {
         "decimal overflow" => crate::forms::relation_v2::Refusal::DecimalOverflow.error(),
         "formula divide by zero" => crate::forms::relation_v2::Refusal::DecimalDivideByZero.error(),
         _ => ApiError::BadRequest(e),
@@ -2324,6 +2377,9 @@ pub(super) async fn lock_family(
         .chain(parents.iter().map(|p| p.staged.record_id))
         .collect::<Vec<_>>();
     crate::locks::lock_relation_forms(tx, &forms).await?;
+    let records =
+        crate::forms::relation_v2::write_rows(tx, form, &crate::forms::relation_v2::Reader::System, records, None)
+            .await?;
     crate::locks::lock_record_rows(tx, &records).await
 }
 

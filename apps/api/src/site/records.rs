@@ -51,7 +51,7 @@ impl Binding {
             return Err(SiteError::not_found());
         }
         let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
-        let fields = super::projection::bound_fields(&form.schema, &reverse)?;
+        let fields = super::projection::bound_fields(&state.db, &form, &reverse).await?;
         Ok(Self {
             reverse,
             projection: Projection::stored(&row.projection),

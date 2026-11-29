@@ -432,6 +432,7 @@ static REGISTRY: &[&dyn FieldType] = &[
     &reference::Relation,
     &reference::ChildTable,
     &reference::Formula,
+    &reference::Lookup,
     &secret::Secret,
 ];
 
@@ -543,6 +544,7 @@ mod tests {
         "relation",
         "child_table",
         "formula",
+        "lookup",
         "ai_summary",
         "secret",
     ];

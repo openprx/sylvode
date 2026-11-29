@@ -650,8 +650,12 @@ pub async fn list_project_forms(
     .all(&state.db)
     .await?;
 
+    let mut details = Vec::with_capacity(items.len());
+    for item in items {
+        details.push(form_detail(&state.db, item).await?);
+    }
     Ok(ApiResponse::success(PaginatedData {
-        items,
+        items: details,
         total,
         page,
         per_page,
@@ -799,6 +803,23 @@ pub async fn duplicate_form(
     Ok(ApiResponse::success(duplicated_form))
 }
 
+#[derive(Serialize)]
+struct FormDetail {
+    #[serde(flatten)]
+    form: FormResponse,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    lookup_types: BTreeMap<String, String>,
+}
+
+async fn form_detail(db: &impl ConnectionTrait, form: FormResponse) -> Result<FormDetail, ApiError> {
+    let lookup_types = crate::forms::relation_v2::lookup_definitions(db, &form)
+        .await?
+        .into_iter()
+        .filter_map(|(k, def)| Some((k, def.get("type")?.as_str()?.to_owned())))
+        .collect();
+    Ok(FormDetail { form, lookup_types })
+}
+
 pub async fn get_form(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
@@ -807,7 +828,7 @@ pub async fn get_form(
 ) -> Result<impl IntoResponse, ApiError> {
     let form = find_form(&state, form_id).await?;
     require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    Ok(ApiResponse::success(form))
+    Ok(ApiResponse::success(form_detail(&state.db, form).await?))
 }
 
 pub async fn update_form(

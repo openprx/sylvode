@@ -450,12 +450,14 @@ pub async fn submit_record(
             let creation = rules
                 .scope(session::scope_writer(
                     locked_operator.as_ref(),
+                    visitor.map(|id| (caller.site.id, id)),
                     Box::pin(create_record_as(
                         &state,
                         tx,
                         &binding.form,
                         actor,
                         NativeRecordCreateRequest {
+                            inline_parent: None,
                             staged,
                             values,
                             title: None,
@@ -530,6 +532,7 @@ pub async fn update_record(
     }
     let updated = session::scope_writer(
         caller.operator.as_ref(),
+        None,
         Box::pin(crate::routes::form::update_record_for_site(
             &state,
             &binding.form,

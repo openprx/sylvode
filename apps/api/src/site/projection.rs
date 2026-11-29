@@ -151,7 +151,9 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
         };
         let formula = raw.and_then(|raw| raw.get("formula")).and_then(Value::as_object);
         let derived = field_plan.derived || formula.is_some();
-        let inputs = if derived {
+        let inputs = if field.field_type == "lookup" || formula.is_some_and(|f| f.get("reverse").is_some()) {
+            Some(BTreeSet::new())
+        } else if derived {
             derived_inputs(&field.field_type, formula)
         } else {
             Some(BTreeSet::new())
@@ -186,7 +188,7 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
             field_type: field.field_type.clone(),
             required: field.required,
             options,
-            site_read: outlet(Outlet::SiteRead),
+            site_read: field.field_type != "lookup" && outlet(Outlet::SiteRead),
             site_submit: outlet(Outlet::SiteSubmit) && !derived,
             filter: outlet(Outlet::Filter),
             sort: outlet(Outlet::Sort),
@@ -246,8 +248,53 @@ fn derived_inputs(field_type: &str, formula: Option<&Map<String, Value>>) -> Opt
     }
 }
 
-pub(super) fn bound_fields(schema: &Value, reverse: &[(String, Value)]) -> Result<Vec<SiteField>, ApiError> {
-    let mut fields = site_fields(schema)?;
+pub(super) async fn schema_site_fields(
+    db: &impl sea_orm::ConnectionTrait,
+    form_id: uuid::Uuid,
+    schema: &Value,
+) -> Result<Vec<SiteField>, ApiError> {
+    if !schema["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|f| f["type"] == "lookup")
+    {
+        return site_fields(schema);
+    }
+    let mut form = crate::routes::form::find_form_with_conn(db, form_id).await?;
+    form.schema.clone_from(schema);
+    typed_site_fields(db, &form).await
+}
+pub async fn typed_site_fields(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &crate::routes::form::FormResponse,
+) -> Result<Vec<SiteField>, ApiError> {
+    let mut fields = site_fields(&form.schema)?;
+    let defs = crate::forms::relation_v2::lookup_definitions(db, form).await?;
+    for field in fields.iter_mut().filter(|f| f.field_type == "lookup") {
+        if let Some(def) = defs.get(&field.key) {
+            let target = crate::forms::schema::parse_field_at(def).map_err(|e| ApiError::BadRequest(e.detail))?;
+            field.site_read = crate::forms::types::field_outlet(&target, Outlet::SiteRead) == OutletRule::Value
+                && (target.field_type != "relation"
+                    || (crate::forms::relation_v2::is_relation(def)
+                        && def.pointer("/relation/cardinality").and_then(Value::as_str) != Some("many")));
+            field.field_type = target.field_type;
+            field.options = target
+                .options
+                .into_iter()
+                .filter(|o| !target.option_archived.contains(o) && !target.option_disabled.contains(o))
+                .collect();
+        }
+    }
+    Ok(fields)
+}
+
+pub(super) async fn bound_fields(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &crate::routes::form::FormResponse,
+    reverse: &[(String, Value)],
+) -> Result<Vec<SiteField>, ApiError> {
+    let mut fields = typed_site_fields(db, form).await?;
     for (_, field) in reverse {
         let Some(decl) = field.pointer("/relation/reverse") else {
             continue;

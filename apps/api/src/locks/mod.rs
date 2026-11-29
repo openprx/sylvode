@@ -504,9 +504,24 @@ pub(crate) async fn lock_relation_forms(tx: &DatabaseTransaction, ids: &[Uuid]) 
 }
 
 async fn lock_forms(tx: &DatabaseTransaction, ids: &[Uuid], autonumber: bool, exclusive: bool) -> Result<(), ApiError> {
-    let mut ids = ids.to_vec();
-    ids.sort_unstable();
-    ids.dedup();
+    // Discover both endpoints before F. Claims change the reverse source, rollups the target.
+    let family = "WITH RECURSIVE family(id) AS (
+        SELECT unnest($1::uuid[]) UNION SELECT adjacent.id FROM family
+        JOIN project_forms here ON here.id=family.id
+        JOIN project_forms adjacent ON adjacent.project_id=here.project_id AND adjacent.archived_at IS NULL
+        WHERE EXISTS (SELECT FROM jsonb_array_elements(here.schema->'fields') d
+            WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=adjacent.key AND EXISTS (
+                SELECT FROM jsonb_array_elements(adjacent.schema->'fields') agg
+                WHERE agg#>>'{formula,op}' LIKE 'rollup!_%' ESCAPE '!'
+                  AND agg#>>'{formula,reverse}'=d#>>'{relation,reverse,key}'))
+        OR EXISTS (SELECT FROM jsonb_array_elements(adjacent.schema->'fields') d
+            WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=here.key AND d#>'{relation,claim}' IS NOT NULL)
+        ) SELECT id FROM family ORDER BY id";
+    let rows = tx.query_all(sql(family, vec![ids.to_vec().into()])).await?;
+    let ids = rows
+        .iter()
+        .map(|r| r.try_get::<Uuid>("", "id"))
+        .collect::<Result<Vec<_>, _>>()?;
     for id in &ids {
         lock_form_policy(tx, *id).await?;
         if autonumber {
