@@ -148,7 +148,9 @@ pub async fn create_bot(
     };
 
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
-    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    let (locks, role) = locks
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+        .await?;
     if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }
@@ -285,7 +287,9 @@ pub async fn revoke_bot(
     }
 
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
-    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    let (locks, role) = locks
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+        .await?;
     if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }
@@ -421,7 +425,9 @@ pub async fn put_project_access(
     validate_project_access(&request)?;
 
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
-    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    let (locks, role) = locks
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+        .await?;
     if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }

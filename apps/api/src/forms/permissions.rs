@@ -66,6 +66,15 @@ pub fn role_is_form_admin(role: &str) -> bool {
 }
 
 pub async fn form_action_allowed(state: &AppState, form_id: Uuid, role: &str, action: &str) -> Result<bool, ApiError> {
+    form_action_allowed_with_conn(&state.db, form_id, role, action).await
+}
+
+pub(crate) async fn form_action_allowed_with_conn(
+    db: &impl ConnectionTrait,
+    form_id: Uuid,
+    role: &str,
+    action: &str,
+) -> Result<bool, ApiError> {
     validate_permission_action(action)?;
     if role_is_form_admin(role) {
         return Ok(true);
@@ -81,7 +90,7 @@ pub async fn form_action_allowed(state: &AppState, form_id: Uuid, role: &str, ac
         ",
         vec![form_id.into(), subject_id.into()],
     ))
-    .one(&state.db)
+    .one(db)
     .await?;
     let Some(row) = row else {
         return Ok(true);
@@ -382,10 +391,19 @@ pub async fn ensure_field_read_policy_allows(
     role: &str,
     field_key: &str,
 ) -> Result<(), ApiError> {
+    ensure_field_read_policy_allows_with_conn(&state.db, form_id, role, field_key).await
+}
+
+pub(crate) async fn ensure_field_read_policy_allows_with_conn(
+    db: &impl ConnectionTrait,
+    form_id: Uuid,
+    role: &str,
+    field_key: &str,
+) -> Result<(), ApiError> {
     if role_is_form_admin(role) {
         return Ok(());
     }
-    if let Some(row) = permission_policy_for_role(&state.db, form_id, role).await?
+    if let Some(row) = permission_policy_for_role(db, form_id, role).await?
         && !permission_policy_field_allows(&row.policy, field_key, "read")
     {
         return Err(field_read_denied(field_key));
@@ -424,10 +442,18 @@ pub fn denied_read_fields_from_policy(policy: &Value) -> BTreeSet<String> {
 }
 
 pub async fn form_record_scope(state: &AppState, form_id: Uuid, role: &str) -> Result<String, ApiError> {
+    form_record_scope_with_conn(&state.db, form_id, role).await
+}
+
+pub(crate) async fn form_record_scope_with_conn(
+    db: &impl ConnectionTrait,
+    form_id: Uuid,
+    role: &str,
+) -> Result<String, ApiError> {
     if role_is_form_admin(role) {
         return Ok("all".to_string());
     }
-    Ok(permission_policy_for_role(&state.db, form_id, role).await?.map_or_else(
+    Ok(permission_policy_for_role(db, form_id, role).await?.map_or_else(
         || "all".to_string(),
         |policy| permission_policy_record_scope(&policy.policy),
     ))
@@ -494,7 +520,17 @@ pub async fn ensure_record_scope_allows_created_by(
     actor_id: Uuid,
     created_by: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    if form_record_scope(state, form_id, role).await? == "owned" && created_by != Some(actor_id) {
+    ensure_record_scope_allows_created_by_with_conn(&state.db, form_id, role, actor_id, created_by).await
+}
+
+pub(crate) async fn ensure_record_scope_allows_created_by_with_conn(
+    db: &impl ConnectionTrait,
+    form_id: Uuid,
+    role: &str,
+    actor_id: Uuid,
+    created_by: Option<Uuid>,
+) -> Result<(), ApiError> {
+    if form_record_scope_with_conn(db, form_id, role).await? == "owned" && created_by != Some(actor_id) {
         return Err(ApiError::Forbidden(
             "form record ownership policy denied access".to_string(),
         ));

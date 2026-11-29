@@ -38,6 +38,7 @@ pub mod rules;
 /// authentication middleware around the handler, and read through [`current`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PluginCall {
+    pub approver: Option<Uuid>,
     pub installation_id: Uuid,
     pub generation: i32,
     /// `user` in the MVP.
@@ -200,8 +201,12 @@ pub struct InternalCall {
 
 impl InternalCall {
     #[must_use]
-    pub const fn marker(&self) -> PluginCall {
+    pub fn marker(&self) -> PluginCall {
         PluginCall {
+            approver: match self.principal.as_ref() {
+                Principal::Installation { approver_user_id, .. } => Some(*approver_user_id),
+                _ => None,
+            },
             installation_id: self.installation_id,
             generation: self.generation,
             actor_kind: "user",
@@ -346,6 +351,7 @@ mod tests {
             json!({"type": "bot", "actor_id": actor})
         );
         let call = PluginCall {
+            approver: None,
             installation_id: Uuid::from_u128(1),
             generation: 3,
             actor_kind: "user",

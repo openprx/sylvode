@@ -4179,6 +4179,7 @@ async fn real_mount_permission_changes_and_revocation_fence_existing_readers() {
     api::routes::member::remove_member(
         axum::extract::State(test_state(db.clone())),
         test_claims(target_admin),
+        None,
         axum::extract::Path((workspace, member)),
     )
     .await
@@ -4560,6 +4561,7 @@ async fn a_membership_row_never_decides_a_bots_role_and_an_owner_cannot_edit_it(
     let promoted = api::routes::member::update_member_role(
         axum::extract::State(test_state(db.clone())),
         test_claims(world.owner),
+        None,
         axum::extract::Path((world.workspace, bot)),
         axum::Json(api::routes::member::UpdateMemberRoleRequest {
             role: "admin".to_string(),

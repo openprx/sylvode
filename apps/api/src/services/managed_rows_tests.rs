@@ -259,7 +259,7 @@ async fn managed_rows_refuse_every_edit_and_stay_unchanged() {
     assert_managed_refusal(&rotated.map(|_| ()), "rotating the secret of a managed webhook");
     let deleted = webhook::delete_webhook(State(state.clone()), Extension(claims.clone()), Path((ws, w.webhook))).await;
     assert_managed_refusal(&deleted.map(|_| ()), "deleting a managed webhook");
-    let removed = member::remove_member(State(state.clone()), Extension(claims.clone()), Path((ws, w.bot))).await;
+    let removed = member::remove_member(State(state.clone()), Extension(claims.clone()), None, Path((ws, w.bot))).await;
     assert_managed_refusal(&removed.map(|_| ()), "removing the seat of a managed bot");
 
     assert_eq!(
@@ -532,6 +532,7 @@ async fn a_managed_bot_cannot_be_given_an_admin_seat() {
     let promoted = member::update_member_role(
         State(state.clone()),
         Extension(claims_for(w.tenant.member_id)),
+        None,
         Path((ws, w.bot)),
         Json(member::UpdateMemberRoleRequest {
             role: "admin".to_string(),
@@ -558,6 +559,7 @@ async fn a_managed_bot_cannot_be_given_an_admin_seat() {
     member::update_member_role(
         State(state),
         Extension(claims_for(w.tenant.member_id)),
+        None,
         Path((ws, w.free_bot)),
         Json(member::UpdateMemberRoleRequest {
             role: "admin".to_string(),

@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use platform::{app::AppState, config::IndexSource, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::ConnectionTrait;
 use serde_json::json;
 use sv_index::limits::MAX_INDEX_BYTES;
 
@@ -21,8 +21,6 @@ use super::{
 };
 use crate::error::ApiError;
 
-/// Namespace of the advisory lock; the second key is a hash of the source id ("SIDX").
-const LOCK_NAMESPACE: i32 = 0x5349_4458;
 /// How often the task looks at the sources; whether one is due depends on its own interval.
 const TICK: Duration = Duration::from_secs(30);
 /// Wait before the first pass, so a starting process does not fetch before it serves.
@@ -77,30 +75,17 @@ pub fn spawn_refresher(state: AppState, mut stop: tokio::sync::watch::Receiver<b
     });
 }
 
-#[derive(FromQueryResult)]
-struct Lock {
-    locked: bool,
-}
-
 /// Refreshes one source: fetch, validate, cache, sync. With `force` the interval is ignored.
 ///
 /// # Errors
 /// A database failure; a failed fetch is not an error, it is recorded and returned as
 /// [`RefreshOutcome::Failed`].
 pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool) -> Result<RefreshOutcome, ApiError> {
-    let tx = state.db.begin().await?;
-    let locked = Lock::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_try_advisory_xact_lock($1, hashtext($2)) AS locked",
-        vec![LOCK_NAMESPACE.into(), source.id.clone().into()],
-    ))
-    .one(&tx)
-    .await?
-    .is_some_and(|row| row.locked);
-    if !locked {
+    let Some(publication) = crate::locks::IndexPublication::try_begin(&state.db, &source.id).await? else {
         return Ok(RefreshOutcome::Skipped);
-    }
-    let prior = store::cache_meta(&tx, &source.id).await?;
+    };
+    let tx = publication.tx();
+    let prior = store::cache_meta(tx, &source.id).await?;
     let interval = crate::config::runtime().packages.index_refresh_secs;
     if !force
         && !prior
@@ -120,21 +105,22 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
             // The copy is current, but the sync runs again on it: a revocation that raced an approve
             // or enable when the document first arrived is closed here, without waiting for the
             // index to change. The sync is idempotent.
-            let disabled = if let Some(doc) = cache::load(&tx, source).await? {
-                let fences = index_fences(&tx, source, &doc).await?;
+            let disabled = if let Some(doc) = cache::load(tx, source).await? {
+                let fences = index_fences(publication, &doc).await?;
                 store::save_unchanged(fences.tx(), &source.id).await?;
                 let stopped = apply_sync(&fences, source, &doc).await?;
                 fences.commit().await?;
                 stopped
             } else {
-                store::save_unchanged(&tx, &source.id).await?;
+                store::save_unchanged(tx, &source.id).await?;
+                publication.commit().await?;
                 0
             };
             (RefreshOutcome::Unchanged, disabled)
         }
         Ok(Answer::Body { bytes, etag }) => match cache::parse_body(bytes.clone()).await {
             Ok(doc) => {
-                let fences = index_fences(&tx, source, &doc).await?;
+                let fences = index_fences(publication, &doc).await?;
                 store::save_fetched(
                     fences.tx(),
                     &store::Fetched {
@@ -154,16 +140,17 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
                 (RefreshOutcome::Updated, stopped)
             }
             Err(issues) => {
-                record_failure(&tx, source, prior.as_ref(), &format!("invalid_document: {issues}")).await?;
+                record_failure(tx, source, prior.as_ref(), &format!("invalid_document: {issues}")).await?;
+                publication.commit().await?;
                 (RefreshOutcome::Failed, 0)
             }
         },
         Err(error) => {
-            record_failure(&tx, source, prior.as_ref(), &error.text()).await?;
+            record_failure(tx, source, prior.as_ref(), &error.text()).await?;
+            publication.commit().await?;
             (RefreshOutcome::Failed, 0)
         }
     };
-    tx.commit().await?;
     if disabled > 0
         && let Err(error) = crate::extensions::rules::refresh(&state.db).await
     {
@@ -173,8 +160,7 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
 }
 
 async fn index_fences(
-    coordination: &sea_orm::DatabaseTransaction,
-    source: &IndexSource,
+    publication: crate::locks::IndexPublication,
     doc: &sv_index::IndexDoc,
 ) -> Result<crate::locks::WorkspaceFences, ApiError> {
     let keys = doc
@@ -191,7 +177,7 @@ async fn index_fences(
         .filter(|v| v.status == sv_index::VersionStatus::Revoked)
         .map(|v| v.digest.clone())
         .collect();
-    crate::locks::WorkspaceFences::for_index(coordination, &source.id, keys, digests).await
+    publication.workspaces(keys, digests).await
 }
 
 /// Applies what `doc` revokes and records the sync's warnings; returns how many installations it

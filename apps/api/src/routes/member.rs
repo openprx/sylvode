@@ -57,6 +57,7 @@ pub struct SearchUserResponse {
 pub async fn add_member(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
     Path(workspace_id): Path<Uuid>,
     Json(req): Json<AddMemberRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -67,13 +68,18 @@ pub async fn add_member(
         return Err(ApiError::BadRequest("role must be 'admin' or 'member'".to_string()));
     }
 
-    // Preserve the route's existing error ordering, then repeat this check under the epoch lock.
-    let operator_role = get_workspace_role(&state.db, workspace_id, user_id).await?;
-    if operator_role == "member" {
+    let (locks, operator_role) = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::WorkspaceAdminSeat)
+        .await?;
+    let tx = locks.tx();
+
+    if !matches!(operator_role.as_str(), "owner" | "admin") {
         return Err(ApiError::Forbidden(
             "only owners and admins can add members".to_string(),
         ));
     }
+    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
 
     // Find user by id
     #[derive(Debug, sea_orm::FromQueryResult)]
@@ -90,25 +96,9 @@ pub async fn add_member(
         "SELECT id, email, name, entity_type, agent_type FROM users WHERE id = $1",
         vec![req.user_id.into()],
     ))
-    .one(&state.db)
+    .one(tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("user not found".to_string()))?;
-
-    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
-        .await?
-        .actor(user_id, claims.sv)
-        .await?;
-    let tx = locks.tx();
-    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
-
-    // Recheck the operator after taking the epoch's conflicting lock, so a concurrent demotion
-    // cannot commit first and leave this mutation authorized by a stale pre-transaction read.
-    let operator_role = get_workspace_role(tx, workspace_id, user_id).await?;
-    if operator_role == "member" {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can add members".to_string(),
-        ));
-    }
 
     // Check if already a member inside the epoch-fenced transaction.
     let existing = tx
@@ -190,6 +180,7 @@ pub async fn add_member(
 pub async fn update_member_role(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
     Path((workspace_id, target_user_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<UpdateMemberRoleRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -199,25 +190,17 @@ pub async fn update_member_role(
         return Err(ApiError::BadRequest("role must be 'admin' or 'member'".to_string()));
     }
 
-    let operator_role = get_workspace_role(&state.db, workspace_id, user_id).await?;
-    if operator_role == "member" {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can update member roles".to_string(),
-        ));
-    }
-
-    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+    let (locks, operator_role) = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .actor(user_id, claims.sv)
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::WorkspaceAdminSeat)
         .await?;
     let tx = locks.tx();
-    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
-    let operator_role = get_workspace_role(tx, workspace_id, user_id).await?;
-    if operator_role == "member" {
+    if !matches!(operator_role.as_str(), "owner" | "admin") {
         return Err(ApiError::Forbidden(
             "only owners and admins can update member roles".to_string(),
         ));
     }
+    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
 
     #[derive(Debug, sea_orm::FromQueryResult)]
     struct RoleRow {
@@ -357,33 +340,23 @@ pub async fn list_members(
 pub async fn remove_member(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
     Path((workspace_id, target_user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
 
-    // Preserve the pre-transaction authorization/error ordering, then recheck under the epoch
-    // lock to close the concurrent-demotion window.
-    let remover_role = get_workspace_role(&state.db, workspace_id, user_id).await?;
-    if remover_role == "member" {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can remove members".to_string(),
-        ));
-    }
-
-    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+    let (locks, remover_role) = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .actor(user_id, claims.sv)
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::WorkspaceAdminSeat)
         .await?;
     let tx = locks.tx();
-    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
 
-    // Check permission after taking the epoch's conflicting lock.
-    let remover_role = get_workspace_role(tx, workspace_id, user_id).await?;
-    if remover_role == "member" {
+    if !matches!(remover_role.as_str(), "owner" | "admin") {
         return Err(ApiError::Forbidden(
             "only owners and admins can remove members".to_string(),
         ));
     }
+    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
 
     // Get target user's role
     #[derive(Debug, sea_orm::FromQueryResult)]

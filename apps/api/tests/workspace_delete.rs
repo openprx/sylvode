@@ -716,7 +716,7 @@ async fn deleting_a_project_with_flow_pages_forms_and_issues_removes_only_that_p
     assert!(page_in_project(doomed.project).await > 0);
 
     let (status, body) =
-        envelope(delete_project(State(state.clone()), claims(doomed.owner), Path(doomed.project)).await).await;
+        envelope(delete_project(State(state.clone()), claims(doomed.owner), None, Path(doomed.project)).await).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["code"], 0, "the delete must succeed: {body}");
 

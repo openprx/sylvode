@@ -1,0 +1,3 @@
+packages/index/refresh.rs	refresh_source	PG_TRY_ADVISORY_XACT_LOCK	1fdd35ce9b2459fcc3ace506fa709aaceecb14e6aa0edd9d92619f504a6c6868
+packages/index/sync.rs	lock_affected	FOR SHARE	abe750295e03787856d721308e469c4653b05f19675436c465c6fcc48d4f8a62
+packages/index/sync.rs	lock_affected	FOR UPDATE	b2b5b07e69d8faa3713f103939467cdd94096353dae3836855fd385a5c790557

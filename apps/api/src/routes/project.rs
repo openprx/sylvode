@@ -180,7 +180,9 @@ pub async fn create_project(
         },
     )
     .await?;
-    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    let (locks, role) = locks
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+        .await?;
     if chosen.is_some() && !matches!(role.as_str(), "owner" | "admin") {
         return Err(Refusal::new(RefusalCode::InstallationAdminOnly, None).into());
     }
@@ -897,6 +899,7 @@ async fn delete_project_row(
 pub async fn delete_project(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
     Path(project_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
@@ -921,17 +924,13 @@ pub async fn delete_project(
     .await?
     .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
 
-    let role = get_workspace_role(&state, project.workspace_id, user_id).await?;
-    if role != "owner" && role != "admin" {
-        return Err(ApiError::Forbidden(
-            "only owners and admins can delete projects".to_string(),
-        ));
-    }
-
-    let locks = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
+    let (locks, role) = crate::locks::begin(&state.db, project.workspace_id, crate::locks::WsMode::Fence)
         .await?
-        .manager(user_id, claims.sv)
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::WorkspaceAdminSeat)
         .await?;
+    if !matches!(role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden("only owners and admins can delete projects"));
+    }
     let locks = crate::services::bot_connections::lock_project_teardown(locks, project_id).await?;
     let tx = locks.tx();
     crate::flow::scope_mounts::fence_destination_delete(&locks.fence()?, Some(project_id)).await?;

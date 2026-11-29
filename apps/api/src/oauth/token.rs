@@ -31,10 +31,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use platform::app::AppState;
 use platform::config::OAuthConfig;
 use platform::timestamp::Timestamp;
-use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, FromQueryResult, Statement,
-    TransactionTrait,
-};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, FromQueryResult, Statement};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -235,7 +232,7 @@ pub(super) fn resource_of(config: &OAuthConfig, url: &str) -> Option<TokenResour
 
 /// The client row the endpoints need.
 #[derive(Debug, FromQueryResult)]
-pub(super) struct ClientRow {
+pub(crate) struct ClientRow {
     pub client_id: String,
     pub display_name: String,
     pub description: String,
@@ -276,7 +273,7 @@ pub(super) async fn load_active_client<C: ConnectionTrait>(
 /// Like [`load_active_client`], and keeps the client row share-locked until the transaction ends,
 /// so disabling the client (which updates the row before it sweeps the client's grants) waits for
 /// a consent in flight, and a consent that starts after it sees the client disabled.
-pub(super) async fn load_active_client_shared<C: ConnectionTrait>(
+pub(crate) async fn load_active_client_shared<C: ConnectionTrait>(
     conn: &C,
     client_id: &str,
 ) -> Result<Option<ClientRow>, DbErr> {
@@ -769,23 +766,63 @@ async fn count_code_failure(
     }
 }
 
-/// The grant a code or refresh token belongs to, read without a lock so the grant can be locked
-/// first.
-#[derive(Debug, FromQueryResult)]
+#[derive(FromQueryResult)]
 struct GrantRef {
+    count_hit: bool,
     grant_id: Uuid,
+    workspace_id: Uuid,
 }
 
-async fn redeem_code(tx: &DatabaseTransaction, ctx: &Ctx<'_>, params: &CodeParams<'_>) -> Result<Issued, Failure> {
-    let grant_ref = GrantRef::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT grant_id FROM oauth_authorization_codes WHERE code_hash = $1",
-        vec![params.code_hash.into()],
-    ))
-    .one(tx)
-    .await?
-    .ok_or_else(|| ctx.fail(invalid_grant(), "unknown_code"))?;
-    let grant = load_grant_state(tx, grant_ref.grant_id)
+/// A redemption may revoke on replay. Discover its immutable grant and take W before
+/// locking the grant or its token; the redemption rechecks the live rows on this connection.
+async fn redemption(ctx: &Ctx<'_>, hash: &str, kind: TokenKind) -> Result<GrantRef, OAuthError> {
+    let (query, missing) = match kind {
+        TokenKind::AuthorizationCode => (
+            "SELECT g.id AS grant_id, g.workspace_id, false AS count_hit FROM oauth_authorization_codes c JOIN oauth_grants g ON g.id=c.grant_id WHERE c.code_hash=$1",
+            "unknown_code",
+        ),
+        TokenKind::Refresh => (
+            "SELECT g.id AS grant_id, g.workspace_id, (t.client_id=$2 AND t.consumed_at IS NULL) AS count_hit FROM oauth_tokens t JOIN oauth_grants g ON g.id=t.grant_id WHERE t.token_hash=$1 AND t.kind='refresh'",
+            "unknown_refresh_token",
+        ),
+        _ => return Err(invalid_grant()),
+    };
+    let mut args = vec![hash.into()];
+    if kind == TokenKind::Refresh {
+        args.push(ctx.client_id.into());
+    }
+    let target = GrantRef::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, query, args))
+        .one(ctx.db)
+        .await
+        .map_err(|e| db_error(&e))?;
+    let Some(target) = target else {
+        if let Err(error) = audit::write(ctx.db, &ctx.rejected(missing)).await {
+            tracing::error!(%error, "oauth audit write failed");
+        }
+        return Err(invalid_grant());
+    };
+    Ok(target)
+}
+
+impl GrantRef {
+    async fn fenced(&self, db: &DatabaseConnection) -> Result<DatabaseTransaction, OAuthError> {
+        let locks = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .map_err(|error| match error {
+                error if error.kind() == crate::error::ApiErrorKind::NotFound => invalid_grant(),
+                _ => OAuthError::server_error(),
+            })?;
+        Ok(locks.into_transaction())
+    }
+}
+
+async fn redeem_code(
+    tx: &DatabaseTransaction,
+    grant_id: Uuid,
+    ctx: &Ctx<'_>,
+    params: &CodeParams<'_>,
+) -> Result<Issued, Failure> {
+    let grant = load_grant_state(tx, grant_id)
         .await?
         .ok_or_else(|| ctx.fail(invalid_grant(), "unknown_code"))?;
     let row = CodeRow::find_by_statement(Statement::from_sql_and_values(
@@ -888,18 +925,12 @@ struct RefreshRow {
 
 async fn redeem_refresh(
     tx: &DatabaseTransaction,
+    grant_id: Uuid,
     ctx: &Ctx<'_>,
     params: &RefreshParams<'_>,
+    rate: Result<(), RateError>,
 ) -> Result<Issued, Failure> {
-    let grant_ref = GrantRef::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT grant_id FROM oauth_tokens WHERE token_hash = $1 AND kind = 'refresh'",
-        vec![params.token_hash.into()],
-    ))
-    .one(tx)
-    .await?
-    .ok_or_else(|| ctx.fail(invalid_grant(), "unknown_refresh_token"))?;
-    let grant = load_grant_state(tx, grant_ref.grant_id)
+    let grant = load_grant_state(tx, grant_id)
         .await?
         .ok_or_else(|| ctx.fail(invalid_grant(), "unknown_refresh_token"))?;
     let row = RefreshRow::find_by_statement(Statement::from_sql_and_values(
@@ -930,7 +961,7 @@ async fn redeem_refresh(
             revoke: Some((grant.grant_id, RevokeReason::RefreshReuse)),
         });
     }
-    if let Err(error) = rate::enforce(ctx.db, RateBucket::TokenGrant, &RateKey::from_id(grant.grant_id)).await {
+    if let Err(error) = rate {
         return Err(Failure {
             error: rate_error(error),
             commit: false,
@@ -1079,8 +1110,9 @@ async fn authorization_code_grant(
         verifier,
         resource,
     };
-    let tx = state.db.begin().await.map_err(|error| db_error(&error))?;
-    let result = redeem_code(&tx, ctx, &params).await;
+    let target = redemption(ctx, params.code_hash, TokenKind::AuthorizationCode).await?;
+    let tx = target.fenced(ctx.db).await?;
+    let result = redeem_code(&tx, target.grant_id, ctx, &params).await;
     let issued = finish(tx, &state.db, result).await?;
     Ok(issued_response(&issued))
 }
@@ -1111,8 +1143,16 @@ async fn refresh_token_grant(
         resource,
         scope,
     };
-    let tx = state.db.begin().await.map_err(|error| db_error(&error))?;
-    let result = redeem_refresh(&tx, ctx, &params).await;
+    let target = redemption(ctx, params.token_hash, TokenKind::Refresh).await?;
+    // The rate hit survives a refused redemption. Charge it before taking a pool slot
+    // for W, then apply the result after the locked ownership and replay checks.
+    let rate = if target.count_hit {
+        rate::enforce(ctx.db, RateBucket::TokenGrant, &RateKey::from_id(target.grant_id)).await
+    } else {
+        Ok(())
+    };
+    let tx = target.fenced(ctx.db).await?;
+    let result = redeem_refresh(&tx, target.grant_id, ctx, &params, rate).await;
     let issued = finish(tx, &state.db, result).await?;
     Ok(issued_response(&issued))
 }

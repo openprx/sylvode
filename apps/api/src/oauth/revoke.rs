@@ -15,7 +15,7 @@ use axum::{
 };
 use platform::app::AppState;
 use platform::config::OAuthConfig;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, FromQueryResult, Statement};
 use uuid::Uuid;
 
 use super::audit::{self, AuditEvent, AuditRecord, DetailValue};
@@ -54,7 +54,6 @@ async fn revoke_presented(
         _ => return Ok(()),
     };
     let hash = hash_secret(token);
-    let tx = db.begin().await?;
     let found = TokenRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         FIND_TOKEN_SQL,
@@ -69,12 +68,17 @@ async fn revoke_presented(
             client_id.into(),
         ],
     ))
-    .one(&tx)
+    .one(db)
     .await?;
     let Some(row) = found else {
-        tx.rollback().await?;
         return Ok(());
     };
+    let locks = match crate::locks::begin(db, row.workspace_id, crate::locks::WsMode::Fence).await {
+        Ok(locks) => locks,
+        Err(error) if error.kind() == crate::error::ApiErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(DbErr::Custom(error.to_string())),
+    };
+    let tx = locks.into_transaction();
     let record = base
         .with_token(row.id)
         .with_grant(row.grant_id)

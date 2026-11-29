@@ -33,7 +33,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use parking_lot::Mutex;
 use platform::{app::AppState, auth::JwtClaims, config::IndexSource, timestamp::Timestamp};
-use sea_orm::TransactionTrait;
+
 use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -219,7 +219,7 @@ pub async fn import_package(
     check_request(&body)?;
     let _slot = ImportSlot::begin(workspace_id)?;
     let source = visible_source(&state, workspace_id, &body.source).await?;
-    match perform(&state, &caller, workspace_id, &source, &body).await {
+    match perform(&state, &caller, &claims, workspace_id, &source, &body).await {
         Ok(summary) => Ok(ApiResponse::success(summary)),
         Err(error) => {
             record_refusal(&state, &caller, workspace_id, &source, &body, &error).await;
@@ -334,6 +334,7 @@ async fn sha256_hex(bytes: Vec<u8>) -> Result<(Vec<u8>, String), ApiError> {
 async fn perform(
     state: &AppState,
     caller: &Caller,
+    claims: &JwtClaims,
     workspace_id: Uuid,
     source: &IndexSource,
     body: &ImportRequest,
@@ -401,11 +402,45 @@ async fn perform(
 
     // Pin the key, verify with it and store, in one transaction: a package that does not verify
     // or does not match the index leaves no trusted key behind.
-    let tx = state.db.begin().await?;
+    let locks = crate::locks::begin_index_import(&state.db, &source.id, workspace_id).await?;
+    let (locks, role) = locks.writer(claims, None, crate::locks::WriterScope::Workspace).await?;
+    if !matches!(role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden(
+            "only workspace owners and admins can manage packages",
+        ));
+    }
+    if matches!(key_state, KeyState::PinNow) && role != "owner" {
+        return Err(coded(
+            403,
+            "publisher_trust_owner_only",
+            "only the workspace owner can trust a new publisher key",
+        ));
+    }
+    let tx = locks.tx();
+    let current = cache::load(tx, source).await?.ok_or_else(plugin_not_found)?;
+    let listed = current
+        .plugins
+        .iter()
+        .find(|p| p.id == plugin.id)
+        .ok_or_else(plugin_not_found)?;
+    let version = listed
+        .versions
+        .iter()
+        .find(|v| v.version == entry.version)
+        .ok_or_else(|| not_importable("version_unknown"))?;
+    match version.status {
+        VersionStatus::Listed => {}
+        VersionStatus::Revoked => return Err(not_importable("revoked")),
+        VersionStatus::Yanked => return Err(not_importable("yanked")),
+    }
+    let (_, current_key) = index_key(current.publishers.get(&version.publisher), version)?;
+    if version != entry || listed.kind != plugin.kind || current_key != public_key {
+        return Err(not_importable("index_changed"));
+    }
     let mut pinned_now = false;
     if matches!(key_state, KeyState::PinNow) {
         pinned_now = store::pin_key(
-            &tx,
+            tx,
             workspace_id,
             &entry.publisher,
             &entry.key_id,
@@ -416,7 +451,7 @@ async fn perform(
         .await?;
         if pinned_now {
             store::insert_event_by(
-                &tx,
+                tx,
                 Some(workspace_id),
                 &source.id,
                 "trust_key",
@@ -426,7 +461,7 @@ async fn perform(
             .await?;
         } else {
             // The key was registered between the check and now: it must be this publisher's, active.
-            match store::workspace_key(&tx, workspace_id, &entry.key_id).await? {
+            match store::workspace_key(tx, workspace_id, &entry.key_id).await? {
                 Some(row) if row.publisher == entry.publisher && row.status == "active" => {}
                 Some(row) if row.publisher == entry.publisher => return Err(key_revoked()),
                 _ => {
@@ -440,7 +475,7 @@ async fn perform(
         }
     }
     let prepared =
-        PreparedUpload::verify(&tx, workspace_id, bytes, crate::packages::verify::Requester::Internal).await?;
+        PreparedUpload::verify(tx, workspace_id, bytes, crate::packages::verify::Requester::Internal).await?;
     let info = prepared.info();
     if info.package_key != plugin.id {
         return Err(mismatch("id"));
@@ -461,11 +496,10 @@ async fn perform(
         return Err(mismatch("digest"));
     }
     ensure_sv_min(&info.sv_min)?;
-    let mut summary = prepared.store(&tx, workspace_id, caller.user_id).await?;
-    let origin =
-        store::set_package_origin(&tx, summary.id, &origin_json(source, plugin, entry, caller.user_id)).await?;
+    let mut summary = prepared.store(tx, workspace_id, caller.user_id).await?;
+    let origin = store::set_package_origin(tx, summary.id, &origin_json(source, plugin, entry, caller.user_id)).await?;
     store::insert_event_by(
-        &tx,
+        tx,
         Some(workspace_id),
         &source.id,
         "import",
@@ -482,7 +516,7 @@ async fn perform(
         }),
     )
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     summary.origin = Some(origin);
     tracing::info!(%workspace_id, package_id = %summary.id, source = %source.id, "package imported from the plugin index");
     Ok(summary)

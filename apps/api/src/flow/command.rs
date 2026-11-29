@@ -596,11 +596,20 @@ async fn create_object_inner(
 
     let initial_logical_blocks = super::block_registry::prepare(&semantic)?;
     let initial_asset_references = super::body_assets::typed_references(&semantic)?;
-    let tx = state.db.begin().await?;
+    // Teardown and runner connect take W before locking projects and advancing the epoch.
+    // Take the conflicting guard before the epoch and the implicit project FK key share.
+    let tx = crate::locks::begin(&state.db, input.workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .into_transaction();
 
     // Creation is a write to its parent's canonical hierarchy. The authority lock precedes
     // both membership and effective ACL reads, and stays held through object/document/event
     // commit; a revoke cannot commit between this check and creation.
+    if let Some(project) = effective_project_id
+        && repository::fetch_project_workspace(&tx, project).await? != Some(input.workspace_id)
+    {
+        return Err(ApiError::not_found(PROJECT_NOT_FOUND));
+    }
     let _creation_epoch = authz::lock_epoch_for_share(&tx, input.workspace_id).await?;
     super::policy::require_flow_enabled_on(&tx, input.workspace_id).await?;
     let role = if input.actor_is_bot {

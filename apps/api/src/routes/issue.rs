@@ -33,7 +33,9 @@ use crate::{
             notify_state_change, record_label_change,
         },
         work_item_service::{NewWorkItem, insert_work_item},
-        workflow_service::{allowed_state_values, default_project_state, resolve_effective_workflow_for_project},
+        workflow_service::{
+            allowed_state_values, default_project_state, resolve_effective_workflow_for_project_with_conn,
+        },
     },
     webhook_trigger::{
         TriggerContext, WebhookEvent, issue_snapshot, trigger_webhooks, trigger_webhooks_after_ai_tasks,
@@ -112,8 +114,8 @@ pub struct ListIssuesQuery {
 }
 
 /// Validate state field against project's effective workflow
-async fn validate_project_state(state: &AppState, project_id: Uuid, state_key: &str) -> Result<(), ApiError> {
-    let workflow = resolve_effective_workflow_for_project(state, project_id).await?;
+async fn validate_project_state(db: &impl ConnectionTrait, project_id: Uuid, state_key: &str) -> Result<(), ApiError> {
+    let workflow = resolve_effective_workflow_for_project_with_conn(db, project_id).await?;
     if workflow.states.iter().any(|s| s.key == state_key) {
         return Ok(());
     }
@@ -328,7 +330,7 @@ pub async fn create_issue(
 
     // Validate state by effective workflow (project > workspace > system)
     let issue_state = if let Some(requested) = req.state {
-        validate_project_state(&state, project_id, &requested).await?;
+        validate_project_state(&state.db, project_id, &requested).await?;
         requested
     } else {
         default_project_state(&state, project_id).await?
@@ -527,7 +529,7 @@ pub async fn list_issues(
     let mut param_idx = 2;
 
     if let Some(state_filter) = query.state {
-        validate_project_state(&state, project_id, &state_filter).await?;
+        validate_project_state(&state.db, project_id, &state_filter).await?;
         where_clauses.push(format!("state = ${param_idx}"));
         values.push(state_filter.into());
         param_idx += 1;
@@ -863,12 +865,12 @@ pub async fn update_issue(
 
     // A connected application may not assign a work item to an agent (nothing is written yet).
     if let Some(Some(assignee_id)) = requested_assignee {
-        crate::oauth::delegated::refuse_agent_dispatch(&state.db, &[assignee_id]).await?;
+        crate::oauth::delegated::refuse_agent_dispatch(tx, &[assignee_id]).await?;
     }
 
     // Validate state and priority if provided
     if let Some(ref state_val) = requested_state {
-        validate_project_state(&state, current_issue.project_id, state_val).await?;
+        validate_project_state(tx, current_issue.project_id, state_val).await?;
     }
 
     if let Some(ref priority) = requested_priority {

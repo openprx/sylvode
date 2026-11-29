@@ -22,8 +22,10 @@ use crate::{
     error::{ApiError, ApiErrorKind},
     forms::{
         permissions::{
-            ensure_field_read_policy_allows, ensure_field_write_policy_allows, ensure_record_scope_allows_created_by,
-            form_action_allowed, role_is_form_admin,
+            ensure_field_read_policy_allows, ensure_field_read_policy_allows_with_conn,
+            ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn,
+            ensure_record_scope_allows_created_by, ensure_record_scope_allows_created_by_with_conn,
+            form_action_allowed, form_action_allowed_with_conn, role_is_form_admin,
         },
         schema::parse_fields,
     },
@@ -1006,11 +1008,7 @@ impl Execution {
         ]
     }
 
-    async fn transaction(
-        &self,
-        state: &AppState,
-        db: &(impl sea_orm::TransactionTrait + Sync),
-    ) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
+    async fn transaction(&self, db: &DatabaseConnection) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
         let locks = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Guard)
             .await?
             .actor(self.actor_id, self.session_version)
@@ -1062,18 +1060,20 @@ impl Execution {
             return Err(contribution_unavailable());
         }
         let locks = locks.forms(&[self.form_id], self.capability == APPLY, false).await?;
-        if !form_action_allowed(state, self.form_id, &self.role, "form.view").await? {
+        let tx = locks.tx();
+        if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));
         }
-        ensure_record_scope_allows_created_by(state, self.form_id, &self.role, self.actor_id, self.created_by).await?;
+        ensure_record_scope_allows_created_by_with_conn(tx, self.form_id, &self.role, self.actor_id, self.created_by)
+            .await?;
         for field in ["quantity", "unit_price"] {
-            ensure_field_read_policy_allows(state, self.form_id, &self.role, field).await?;
+            ensure_field_read_policy_allows_with_conn(tx, self.form_id, &self.role, field).await?;
         }
         if self.capability == APPLY {
-            if !form_action_allowed(state, self.form_id, &self.role, "record.update").await? {
+            if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "record.update").await? {
                 return Err(ApiError::forbidden("form permission denied: record.update"));
             }
-            ensure_field_write_policy_allows(state, self.form_id, &self.role, &output_patch(0)).await?;
+            ensure_field_write_policy_allows_with_conn(tx, self.form_id, &self.role, &output_patch(0)).await?;
         }
         Ok(locks)
     }
@@ -1161,16 +1161,18 @@ pub(crate) struct ApplyCommit {
 }
 
 impl ApplyCommit {
-    /// First operation in the native Form transaction. Releasing this savepoint
-    /// transfers its ordered locks to the parent through the final record and receipt writes.
-    pub(crate) async fn begin(&self, state: &AppState, parent: &DatabaseTransaction) -> Result<bool, ApiError> {
-        let locks = self.execution.transaction(state, parent).await?;
-        let prior = self.execution.replay(locks.tx()).await?;
-        if let Some(receipt) = &prior {
-            receipt_result(receipt)?;
+    /// The form mutation inherits these locks through the record and receipt commit.
+    pub(crate) async fn begin(
+        &self,
+        db: &DatabaseConnection,
+    ) -> Result<Option<crate::locks::Locks<crate::locks::F>>, ApiError> {
+        let locks = self.execution.transaction(db).await?;
+        if let Some(receipt) = self.execution.replay(locks.tx()).await? {
+            receipt_result(&receipt)?;
+            locks.commit().await?;
+            return Ok(None);
         }
-        locks.commit().await?;
-        Ok(prior.is_none())
+        Ok(Some(locks))
     }
 
     pub(crate) async fn finish(
@@ -1255,7 +1257,7 @@ async fn execute(
         request_id,
     };
     let _capacity = reserve_execution(&EXECUTIONS)?;
-    let locks = execution.transaction(state, &state.db).await?;
+    let locks = execution.transaction(&state.db).await?;
     let tx = locks.tx();
     let replay = execution.replay(tx).await?;
     locks.commit().await?;
@@ -1345,7 +1347,7 @@ async fn execute(
             Err(error) => return Err(error),
         }
     } else {
-        let locks = execution.transaction(state, &state.db).await?;
+        let locks = execution.transaction(&state.db).await?;
         let tx = locks.tx();
         if let Some(receipt) = execution.replay(tx).await? {
             let amount = receipt_result(&receipt)?;
@@ -1397,7 +1399,7 @@ async fn failure(
     duration_ms: Option<i64>,
     fuel_consumed: Option<i64>,
 ) -> Result<i64, ApiError> {
-    let locks = execution.transaction(state, &state.db).await?;
+    let locks = execution.transaction(&state.db).await?;
     let tx = locks.tx();
     if let Some(receipt) = execution.replay(tx).await? {
         let amount = receipt_result(&receipt)?;

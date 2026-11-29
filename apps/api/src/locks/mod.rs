@@ -1,8 +1,8 @@
 //! Ordered database locks for transactions that share workspace authority.
 mod batch;
 mod writer;
-pub(crate) use batch::WorkspaceFences;
-pub(crate) use writer::WriterTarget;
+pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};
+pub(crate) use writer::{WriterScope, WriterTarget};
 
 use std::marker::PhantomData;
 
@@ -76,8 +76,11 @@ fn sql(query: impl Into<String>, values: Vec<Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Postgres, query, values)
 }
 
-pub async fn begin(db: &(impl TransactionTrait + Sync), workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
-    let tx = db.begin().await?;
+pub async fn begin(db: &DatabaseConnection, workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
+    lock_workspace(db.begin().await?, workspace, mode).await
+}
+
+async fn lock_workspace(tx: DatabaseTransaction, workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
     let strength = match mode {
         WsMode::Key => "FOR KEY SHARE",
         WsMode::Guard => "FOR SHARE",
@@ -122,6 +125,9 @@ impl<L> Locks<L> {
             Err(order_error())
         }
     }
+    pub(crate) fn into_transaction(self) -> DatabaseTransaction {
+        self.tx
+    }
     pub async fn commit(self) -> Result<(), ApiError> {
         Ok(self.tx.commit().await?)
     }
@@ -139,13 +145,22 @@ impl<L> Locks<L> {
 
 impl Locks<W> {
     pub async fn actor(self, actor: Uuid, session_version: i64) -> Result<Locks<A>, ApiError> {
+        let plugin = crate::extensions::current().is_some();
+        let human_required = plugin || crate::oauth::delegated::current().is_some();
+        let refused = || {
+            if plugin {
+                ApiError::Forbidden("forbidden".into())
+            } else {
+                ApiError::Unauthorized("invalid access token".into())
+            }
+        };
         self.tx
             .query_one(sql(
-                "SELECT id FROM users WHERE id=$1 AND is_active AND session_version=$2 FOR SHARE",
-                vec![actor.into(), session_version.into()],
+                "SELECT id FROM users WHERE id=$1 AND is_active AND session_version=$2 AND (NOT $3 OR entity_type='human') FOR SHARE",
+                vec![actor.into(), session_version.into(), human_required.into()],
             ))
             .await?
-            .ok_or_else(|| ApiError::Unauthorized("invalid access token".into()))?;
+            .ok_or_else(refused)?;
         Ok(self.next())
     }
 }
@@ -238,9 +253,21 @@ impl<L: Before<P>> Locks<L> {
         }
         Ok(self.next())
     }
+}
+
+impl<L: Before<S>> Locks<L> {
+    /// Delete holds the workspace exclusively. Prelock the child objects in S order,
+    /// before projects or any cascades that touch these same rows.
     pub async fn workspace_projects(self) -> Result<Locks<P>, ApiError> {
         if self.mode != WsMode::Delete {
             return Err(order_error());
+        }
+        for query in [
+            "SELECT id FROM installations WHERE workspace_id=$1 ORDER BY id FOR UPDATE",
+            "SELECT bot_id FROM bot_runners WHERE workspace_id=$1 ORDER BY bot_id FOR UPDATE",
+            "SELECT id FROM milestones WHERE workspace_id=$1 ORDER BY id FOR UPDATE",
+        ] {
+            self.tx.query_all(sql(query, vec![self.workspace.into()])).await?;
         }
         self.tx
             .query_all(sql(

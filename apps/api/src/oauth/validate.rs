@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use platform::config::Secret;
 use platform::timestamp::Timestamp;
-use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
 use super::audit::{AuditEvent, AuditRecord, DetailValue};
@@ -377,9 +377,9 @@ const fn failure_for(row: &TokenRow, reason: RejectReason) -> BearerFailure {
 /// here is logged and does not change the answer: the request is refused either way.
 async fn revoke_for_state(db: &DatabaseConnection, row: &TokenRow, reason: RevokeReason) {
     let result = async {
-        let tx = db.begin().await?;
-        revoke_grant(&tx, row.grant_id, reason, Actor::System).await?;
-        tx.commit().await
+        let locks = crate::locks::begin(db, row.workspace_id, crate::locks::WsMode::Fence).await?;
+        revoke_grant(locks.tx(), row.grant_id, reason, Actor::System).await?;
+        locks.commit().await
     }
     .await;
     if let Err(error) = result {

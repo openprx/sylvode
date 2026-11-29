@@ -3017,17 +3017,7 @@ fn record_claimed_object_keys(values: &Value, existing_values: Option<&Value>) -
     claimed
 }
 
-/// Reject a record write that points at an upload object another workspace already owns.
-pub(crate) async fn ensure_record_objects_claimable(
-    state: &AppState,
-    workspace_id: Uuid,
-    values: &Value,
-    existing_values: Option<&Value>,
-) -> Result<(), ApiError> {
-    ensure_record_objects_claimable_with_conn(&state.db, workspace_id, values, existing_values).await
-}
-
-/// Checks record object ownership on the connection that holds the form lock.
+/// Check upload ownership on the connection that holds the form lock.
 pub(crate) async fn ensure_record_objects_claimable_with_conn<C: ConnectionTrait>(
     db: &C,
     workspace_id: Uuid,
@@ -3894,14 +3884,25 @@ pub(crate) async fn update_record_for_plugin(
 ) -> Result<RecordResponse, ApiError> {
     // `req.source` here is built by the server (`plugin_package` apply), never by a client, so the
     // reserved-source check of the client entry points does not apply.
-    // The package-apply writer opens its transaction before this call, so its rules are prepared by
-    // its caller's scope when it has one; without one a plugin rule refuses `plugin_failed`.
+    // Resolve rules and reserve hook slots before acquiring W. Independent hook audits
+    // flush after the write releases its connection, including on a refused update.
+    let slots = crate::plugins::hooks::HookSlots::reserve(state, form.workspace_id, form.project_id).await?;
+    let audits = crate::forms::deferred_audits::Collector::new(&state.db);
     Box::pin(crate::extensions::rules::PreparedRules::around(
         state,
         form.workspace_id,
         form.project_id,
         &form.schema,
-        update_record_for_form_internal(state, form, record, actor_id, role, false, req, Some(plugin)),
+        audits.scope(slots.scope(update_record_for_form_internal(
+            state,
+            form,
+            record,
+            actor_id,
+            role,
+            false,
+            req,
+            Some(plugin),
+        ))),
     ))
     .await?
     .map(|(record, _)| record)
@@ -3961,13 +3962,14 @@ async fn update_record_for_form_internal(
         "source",
     )?;
     let previous_values = record.values.clone();
-    let tx = state.db.begin().await?;
-    if let Some(plugin) = plugin
-        && !plugin.begin(state, &tx).await?
-    {
-        tx.commit().await?;
-        return Ok((record, Vec::new()));
-    }
+    let tx = if let Some(plugin) = plugin {
+        let Some(locks) = plugin.begin(&state.db).await? else {
+            return Ok((record, Vec::new()));
+        };
+        locks.into_transaction()
+    } else {
+        state.db.begin().await?
+    };
     // Schema validation and the record CAS observe one stable form revision. Designer UPDATEs
     // take the conflicting row lock; no parent/schema token is silently refreshed for a draft.
     let locked = tx
@@ -3991,14 +3993,15 @@ async fn update_record_for_form_internal(
     let mut secret_writes = crate::forms::secrets::lift::SecretWrites::default();
     let values = match req.values {
         Some(mut values) => {
-            ensure_field_write_policy_allows(state, form.id, role, &values).await?;
+            crate::forms::permissions::ensure_field_write_policy_allows_with_conn(&tx, form.id, role, &values).await?;
             // Secret values leave `values` here; nothing below sees them.
             secret_writes = crate::forms::secrets::lift::lift(&form.schema, &mut values)?;
             secret_writes.gate(
                 crate::forms::validation::writer_for_source(&source, Writer::Update),
                 plugin.is_some(),
             )?;
-            let denied_read_fields = denied_read_field_keys(state, form.id, role).await?;
+            let denied_read_fields =
+                crate::forms::permissions::denied_read_field_keys_with_conn(&tx, form.id, role).await?;
             ensure_read_only_untouched(&form.schema, &values, Some(&record.values), &denied_read_fields)?;
             let submitted_denied = values
                 .as_object()
@@ -4010,7 +4013,8 @@ async fn update_record_for_form_internal(
                         .collect::<BTreeSet<_>>()
                 })
                 .unwrap_or_default();
-            let values_with_formula = run_formula_hooks(
+            let values_with_formula = crate::plugins::hooks::run_formula_hooks_with_conn(
+                &tx,
                 state,
                 form.workspace_id,
                 form.project_id,
@@ -4020,9 +4024,14 @@ async fn update_record_for_form_internal(
                 values,
             )
             .await?;
-            let calculated =
-                calculate_values_with_existing(state, form, Some(record_id), Some(&record.values), values_with_formula)
-                    .await?;
+            let calculated = calculate_record_values_with_conn(
+                &tx,
+                form,
+                Some(record_id),
+                Some(&record.values),
+                values_with_formula,
+            )
+            .await?;
             let with_autonumber = apply_autonumber_values(&tx, form, Some(&record.values), calculated).await?;
             let ctx = write_context(
                 form,
@@ -4064,7 +4073,7 @@ async fn update_record_for_form_internal(
         }
         None => record.values,
     };
-    ensure_record_objects_claimable(state, form.workspace_id, &values, Some(&previous_values)).await?;
+    ensure_record_objects_claimable_with_conn(&tx, form.workspace_id, &values, Some(&previous_values)).await?;
     // `signature_media` is server-owned: the client's copy is dropped and the stored trail kept.
     let stored_media = tx
         .query_one(Statement::from_sql_and_values(
@@ -4078,7 +4087,8 @@ async fn update_record_for_form_internal(
         .flatten();
     let source = with_stored_signature_media(source, stored_media);
     let source = append_signature_audit_source(source, signature_audit_entries)?;
-    run_field_validator_hooks(
+    crate::plugins::hooks::run_field_validator_hooks_with_conn(
+        &tx,
         state,
         form.workspace_id,
         form.project_id,
@@ -5037,9 +5047,19 @@ pub(crate) async fn calculate_values_with_existing(
     existing_values: Option<&Value>,
     values: Value,
 ) -> Result<Value, ApiError> {
+    calculate_record_values_with_conn(&state.db, form, record_id, existing_values, values).await
+}
+
+async fn calculate_record_values_with_conn(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    record_id: Option<Uuid>,
+    existing_values: Option<&Value>,
+    values: Value,
+) -> Result<Value, ApiError> {
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
     let calculated = evaluate_calculated_values(&form.schema, seeded.clone()).map_err(ApiError::BadRequest)?;
-    let calculated = apply_child_aggregates(state, form, record_id, calculated).await?;
+    let calculated = apply_child_aggregates(db, form, record_id, calculated).await?;
     overlay_calculated_values(values, &seeded, &calculated).map_err(ApiError::BadRequest)
 }
 
@@ -5144,7 +5164,7 @@ async fn next_autonumber_ordinal(tx: &DatabaseTransaction, form_id: Uuid, field_
 }
 
 async fn apply_child_aggregates(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     form: &FormResponse,
     record_id: Option<Uuid>,
     values: Value,
@@ -5187,7 +5207,7 @@ async fn apply_child_aggregates(
             .and_then(|value| normalize_key(value).map_err(ApiError::BadRequest))?;
         let child_field = formula.get("field").and_then(Value::as_str).map(str::to_string);
         let aggregate = child_aggregate_decimal(
-            state,
+            db,
             (form.workspace_id, form.project_id),
             parent_record_id,
             &relation_key,
@@ -5239,7 +5259,7 @@ const CHILD_AGGREGATE_DECIMAL_SQL: &str = r"
 ";
 
 async fn child_aggregate_decimal(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     tenant: (Uuid, Uuid),
     parent_record_id: Uuid,
     relation_key: &str,
@@ -5248,8 +5268,8 @@ async fn child_aggregate_decimal(
 ) -> Result<Decimal, ApiError> {
     let (workspace_id, project_id) = tenant;
     if op == "child_count" && child_field.is_none() {
-        let count = count_query(
-            state,
+        let count = count_query_with_conn(
+            db,
             CHILD_AGGREGATE_COUNT_SQL,
             vec![
                 parent_record_id.into(),
@@ -5275,7 +5295,7 @@ async fn child_aggregate_decimal(
             project_id.into(),
         ],
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
     let decimals = rows
         .into_iter()
@@ -7306,9 +7326,15 @@ where
 }
 
 async fn count_query(state: &AppState, sql: &str, values: Vec<sea_orm::Value>) -> Result<i64, ApiError> {
-    state
-        .db
-        .query_one(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+    count_query_with_conn(&state.db, sql, values).await
+}
+
+async fn count_query_with_conn(
+    db: &impl ConnectionTrait,
+    sql: &str,
+    values: Vec<sea_orm::Value>,
+) -> Result<i64, ApiError> {
+    db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
         .await?
         .ok_or_else(|| ApiError::Internal)?
         .try_get::<i64>("", "count")
@@ -9267,6 +9293,7 @@ mod form_view_database_tests {
         crate::routes::member::remove_member(
             State(f.state.clone()),
             Extension(claims_for(f.admin)),
+            None,
             Path((f.tenant.0, f.member)),
         )
         .await

@@ -15,7 +15,7 @@ use axum::{
     response::IntoResponse,
 };
 use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use time::Date;
@@ -485,8 +485,11 @@ pub async fn create_milestone(
     Path(workspace_id): Path<Uuid>,
     Json(req): Json<CreateMilestoneRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let extensions = build_auth_extensions(claims, bot);
-    let (actor_id, role, _) = require_workspace_access(&state, &extensions, workspace_id).await?;
+    let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".into()))?;
+    let (locks, role) = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .writer(&claims, bot.as_deref(), crate::locks::WriterScope::Workspace)
+        .await?;
     require_manager(&role, "create")?;
 
     let name = clean_name(&req.name)?;
@@ -495,7 +498,7 @@ pub async fn create_milestone(
 
     let milestone_id = Uuid::new_v4();
     let now = Timestamp::now();
-    let tx = state.db.begin().await?;
+    let tx = locks.into_transaction();
     ensure_name_free(&tx, workspace_id, &name, None).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,

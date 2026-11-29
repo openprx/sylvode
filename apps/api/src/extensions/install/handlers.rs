@@ -225,17 +225,9 @@ async fn request_writer(
     locks: crate::locks::Locks<crate::locks::W>,
     claims: &JwtClaims,
     bot: Option<&BotAuthContext>,
-    id: Uuid,
 ) -> Result<crate::locks::Locks<crate::locks::A>, ApiError> {
-    let (locks, role) = locks.writer(claims, bot).await?;
-    let tx = locks.tx();
-    if bot.is_some() {
-        let unrestricted = tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
-            "SELECT 1 FROM workspace_bots WHERE id=$1 AND project_scope='workspace' AND NOT EXISTS (SELECT 1 FROM bot_runners WHERE bot_id=$1)",[id.into()])).await?.is_some();
-        if !unrestricted {
-            return Err(refuse(RefusalCode::InstallationAdminOnly));
-        }
-    } else if !matches!(role.as_str(), "owner" | "admin") {
+    let (locks, role) = locks.writer(claims, bot, crate::locks::WriterScope::Workspace).await?;
+    if bot.is_none() && !matches!(role.as_str(), "owner" | "admin") {
         return Err(refuse(RefusalCode::InstallationAdminOnly));
     }
     Ok(locks)
@@ -283,7 +275,7 @@ pub async fn request_installation(
     ensure_digest(&body.preview_digest, &current)?;
     let Requester { kind, id } = requester;
     let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
-    let locks = request_writer(locks, &claims, bot.as_deref(), id).await?;
+    let locks = request_writer(locks, &claims, bot.as_deref()).await?;
     let tx = locks.tx();
 
     let installation = store::insert_installation(tx, workspace_id, project_id, &manifest.id, kind, id).await?;
@@ -354,7 +346,7 @@ pub async fn upgrade_installation(
     ensure_digest(&body.preview_digest, &current)?;
     let Requester { kind, id } = requester;
     let locks = crate::locks::begin(&state.db, probe.workspace_id, crate::locks::WsMode::Fence).await?;
-    let locks = request_writer(locks, &claims, bot.as_deref(), id).await?;
+    let locks = request_writer(locks, &claims, bot.as_deref()).await?;
     let (locks, installation) = locks.installation(installation_id).await?;
     let installation = installation.ok_or_else(not_found)?;
     let tx = locks.tx();
