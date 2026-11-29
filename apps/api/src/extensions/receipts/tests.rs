@@ -1,4 +1,5 @@
 //! Real action route, signed guest, authorized issue handler and durable effects on `PostgreSQL`.
+#![cfg(test)]
 #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::collections::BTreeMap;
