@@ -204,7 +204,7 @@ pub async fn put(
         .query_one(statement(
             "SELECT b.generation,b.grants,p.manifest FROM form_plugin_bindings b
          JOIN form_plugin_packages p ON p.id=b.package_id
-         WHERE b.project_id=$1 AND b.key=$2 AND p.library_revoked_at IS NULL FOR UPDATE OF b",
+         WHERE b.project_id=$1 AND b.key=$2 AND p.library_revoked_at IS NULL",
             vec![project.into(), key.clone().into()],
         ))
         .await?;
@@ -225,12 +225,20 @@ pub async fn put(
         .iter()
         .map(|r| r.form_key(&manifest, &grants).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
-    let forms = Form::find_by_statement(statement(
-        "SELECT f.id,f.key,f.schema,f.archived_at IS NULL AS active FROM project_forms f WHERE f.project_id=$1 AND
+    let ids = tx.query_all(statement(
+        "SELECT f.id FROM project_forms f WHERE f.project_id=$1 AND
         ((f.key=ANY($3) AND f.archived_at IS NULL) OR EXISTS(SELECT FROM form_plugin_event_rules r WHERE r.project_id=$1 AND r.key=$2 AND r.form_id=f.id))
-        ORDER BY f.id FOR UPDATE",
+        ORDER BY f.id",
         vec![project.into(), key.clone().into(), keys.clone().into()],
-    )).all(tx).await?;
+    )).await?.iter().map(|row| row.try_get("", "id")).collect::<Result<Vec<Uuid>, _>>()?;
+    let locks = locks.forms(&ids, false, true).await?;
+    let tx = locks.tx();
+    let forms = Form::find_by_statement(statement(
+        "SELECT id,key,schema,archived_at IS NULL AS active FROM project_forms WHERE project_id=$1 AND id=ANY($2)",
+        vec![project.into(), ids.clone().into()],
+    ))
+    .all(tx)
+    .await?;
     tx.execute(statement(
         "DELETE FROM form_plugin_event_rules WHERE project_id=$1 AND key=$2",
         vec![project.into(), key.clone().into()],
@@ -245,7 +253,6 @@ pub async fn put(
         rule.insert(tx, project, &key, next, form, i16::try_from(i).map_err(|_| invalid())?)
             .await?;
     }
-    let ids: Vec<_> = forms.iter().map(|f| f.id).collect();
     let over_budget = tx
         .query_one(statement(
             "SELECT form_id FROM form_plugin_event_rules WHERE enabled AND form_id=ANY($1)

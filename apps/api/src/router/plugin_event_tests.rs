@@ -525,3 +525,268 @@ async fn two_bindings_competing_for_last_rule_slot_serialize() {
     );
     r.api.finish().await;
 }
+
+#[tokio::test]
+async fn membership_replacement_ends_the_old_stream_before_queued_delivery() {
+    let Some(r) = Rig::new("pe1_rejoin").await else { return };
+    let mut stream = r.stream(r.api.bob).await;
+    r.status("paid").await;
+    exec(
+        &r.api.db,
+        "DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
+        vec![r.api.ws.into(), r.api.bob.into()],
+    )
+    .await;
+    r.status("open").await;
+    r.status("paid").await;
+    exec(
+        &r.api.db,
+        "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member')",
+        vec![r.api.ws.into(), r.api.bob.into()],
+    )
+    .await;
+    // If the pump saw the removal before re-entry it already sent revoked.
+    let bytes = tokio::time::timeout(Duration::from_secs(4), stream.next())
+        .await
+        .expect("terminal deadline")
+        .expect("terminal event")
+        .expect("body");
+    let text = std::str::from_utf8(&bytes).expect("utf8");
+    assert!(
+        text.starts_with("event: lagged\n") || text.starts_with("event: revoked\n"),
+        "{text}"
+    );
+    assert!(stream.next().await.is_none());
+    r.api.finish().await;
+}
+
+#[tokio::test]
+async fn last_binding_withdrawn_at_full_queue_ends_the_stream() {
+    let Some(r) = Rig::new("pe1_queue_full").await else {
+        return;
+    };
+    let mut slow = r.stream(r.api.bob).await;
+    let mut observer = r.stream(r.api.alice).await;
+    // Extra serial distinguishes all 64 NOTIFY payloads within this transaction.
+    exec(
+        &r.api.db,
+        "SELECT pg_notify('sv_plugin_resync',jsonb_build_object('w',$1::uuid,'u',$2::uuid,'serial',i)::text)
+         FROM generate_series(1,64) i",
+        vec![r.api.ws.into(), r.api.bob.into()],
+    )
+    .await;
+    exec(
+        &r.api.db,
+        "UPDATE form_plugin_bindings SET grants='{}',generation=generation+1 WHERE project_id=$1 AND key=$2",
+        vec![r.api.project.into(), KEY.into()],
+    )
+    .await;
+    assert_eq!(next(&mut observer, "bindings_changed").await["key"], KEY);
+    assert_eq!(next(&mut slow, "lagged").await, json!({}));
+    assert!(slow.next().await.is_none());
+    drop(observer);
+    r.api.finish().await;
+}
+
+#[tokio::test]
+async fn ordinary_logout_ends_open_stream_and_refuses_the_old_token() {
+    let Some(r) = Rig::new("pe1_logout").await else { return };
+    let mut stream = r.stream(r.api.bob).await;
+    r.status("paid").await;
+    let reply = r.api.post("/api/v1/auth/logout", r.api.bob, json!({})).await;
+    assert_eq!(reply.code(), Some(0), "{}", reply.body);
+    assert_eq!(next(&mut stream, "revoked").await, json!({"reason":"session"}));
+    assert!(stream.next().await.is_none());
+    let fresh = r
+        .raw(Some(("authorization", format!("Bearer {}", Api::token(r.api.bob)))))
+        .await;
+    assert_eq!(fresh.status(), StatusCode::UNAUTHORIZED);
+    r.api.finish().await;
+}
+
+#[tokio::test]
+async fn mixed_check_preserves_order_denial_shape_and_batch_limit() {
+    let Some(r) = Rig::new("pe1_mixed").await else { return };
+    r.policy(json!({"record_scope":"own"})).await;
+    let owned = Uuid::new_v4();
+    exec(
+        &r.api.db,
+        "INSERT INTO form_records(id,workspace_id,project_id,form_id,title,values,created_by)
+         VALUES($1,$2,$3,$4,'Mine','{}',$5)",
+        vec![
+            owned.into(),
+            r.api.ws.into(),
+            r.api.project.into(),
+            r.form.into(),
+            r.api.bob.into(),
+        ],
+    )
+    .await;
+    let tuple = |record: Uuid| {
+        json!({
+            "project_id": r.api.project, "key": KEY, "package_id": r.package,
+            "generation": 2, "rule": r.rule, "record_id": record,
+        })
+    };
+    let pattern = [tuple(owned), tuple(Uuid::new_v4()), tuple(r.record), tuple(owned)];
+    let mut batch: Vec<_> = pattern.iter().cycle().take(16).cloned().collect();
+    let reply = r.api.post(&r.path("check"), r.api.bob, json!({"items":batch})).await;
+    let allowed = json!({"allowed":true,"title":"Mine","values":{}});
+    let denied = json!({"allowed":false});
+    let expected: Vec<_> = [allowed.clone(), denied.clone(), denied, allowed]
+        .into_iter()
+        .cycle()
+        .take(16)
+        .collect();
+    assert_eq!(reply.data()["items"], json!(expected), "{}", reply.body);
+    batch.push(tuple(owned));
+    let refused = r.api.post(&r.path("check"), r.api.bob, json!({"items":batch})).await;
+    assert_eq!(refused.body["error_code"], "invalid_update", "{}", refused.body);
+    r.api.finish().await;
+}
+
+#[tokio::test]
+async fn settings_only_restores_currently_authorized_hidden_bindings() {
+    let Some(r) = Rig::new("pe1_hidden").await else { return };
+    let path = format!("/api/v1/workspaces/{}/plugin-background", r.api.ws);
+    let settings = format!("{path}?include_hidden=true");
+    exec(
+        &r.api.db,
+        "INSERT INTO form_plugin_user_preferences(user_id,project_id,key,contribution_id,hidden)
+         VALUES($1,$2,'alerts','alerts',true)",
+        vec![r.api.bob.into(), r.api.project.into()],
+    )
+    .await;
+    assert_eq!(r.api.get(&path, r.api.bob).await.data()["items"], json!([]));
+    let answer = r.api.get(&settings, r.api.bob).await;
+    assert_eq!(answer.data()["items"][0]["preference"]["hidden"], true);
+    r.policy(json!({"actions":{"form.view":false}})).await;
+    assert_eq!(r.api.get(&settings, r.api.bob).await.data()["items"], json!([]));
+    r.api.finish().await;
+}
+
+async fn add_second_subscription(r: &Rig) -> Uuid {
+    let second = Uuid::max();
+    exec(
+        &r.api.db,
+        "INSERT INTO project_forms(id,workspace_id,project_id,key,name,schema)
+         SELECT $1,workspace_id,project_id,'private','Private',schema FROM project_forms WHERE id=$2",
+        vec![second.into(), r.form.into()],
+    )
+    .await;
+    let read = json!([{"id":"private","form_key":"private","fields":["status"]}]);
+    let sub = json!([{"id":"private_events","read":"private","on":["changed"],"fields":["status"]}]);
+    let kind = json!([{"key":"secret","label":{"en":"Private"},"subscription":"private_events","sound":"bell","templates":[{"id":"default","en":"Private"}]}]);
+    exec(
+        &r.api.db,
+        "UPDATE form_plugin_packages SET manifest=manifest || jsonb_build_object('reads',$2::jsonb || (manifest->'reads'),
+           'events',$3::jsonb || (manifest->'events'),
+           'kinds',$4::jsonb || (manifest->'kinds')) WHERE id=$1",
+        vec![r.package.into(),read.into(),sub.into(),kind.into()],
+    ).await;
+    second
+}
+
+#[tokio::test]
+async fn discovery_and_entry_agree_when_only_one_granted_form_is_readable() {
+    let Some(r) = Rig::new("pe1_grants").await else { return };
+    let second = add_second_subscription(&r).await;
+    exec(
+        &r.api.db,
+        "UPDATE form_plugin_bindings SET grants=grants || ARRAY['read:private','events:private_events'],generation=generation+1 WHERE project_id=$1",
+        vec![r.api.project.into()],
+    ).await;
+    exec(
+        &r.api.db,
+        "INSERT INTO form_permissions(workspace_id,project_id,form_id,subject_type,subject_id,policy)
+         VALUES($1,$2,$3,'role','member',$4)",
+        vec![
+            r.api.ws.into(),
+            r.api.project.into(),
+            second.into(),
+            json!({"actions":{"form.view":false}}).into(),
+        ],
+    )
+    .await;
+    let item = r
+        .api
+        .get(&format!("/api/v1/workspaces/{}/plugin-background", r.api.ws), r.api.bob)
+        .await;
+    let entry = r
+        .api
+        .get(
+            &format!(
+                "/api/v1/projects/{}/plugin-contributions/alerts/alerts/entry",
+                r.api.project
+            ),
+            r.api.bob,
+        )
+        .await;
+    let grants = item.data()["items"][0]["grants"].as_array().expect("visible grants");
+    assert!(grants.contains(&json!("read:orders")));
+    assert!(!grants.contains(&json!("read:private")));
+    assert_eq!(json!(grants), entry.data()["item"]["grants"]);
+    r.api.finish().await;
+}
+
+#[tokio::test]
+async fn bind_and_rule_save_lock_both_forms_in_id_order() {
+    let Some(r) = Rig::new("pe1_form_order").await else {
+        return;
+    };
+    let second = add_second_subscription(&r).await;
+    for bind in [true, false] {
+        let held = api::locks::begin(&r.api.db, r.api.ws, api::locks::WsMode::Key)
+            .await
+            .expect("workspace key")
+            .forms(&[second], false, true)
+            .await
+            .expect("later form");
+        let write = async {
+            if bind {
+                let path = format!("/api/v1/projects/{}/plugin-packages/{KEY}/binding", r.api.project);
+                let request = json!({
+                    "package_id": r.package, "expected_generation": 2, "request_id": Uuid::new_v4(),
+                    "grants": ["ui.display","ui.notify","events:order_events","read:orders","events:private_events","read:private"],
+                });
+                r.api.post(&path, r.api.alice, request).await
+            } else {
+                let mut private = rule("changed");
+                private["subscription"] = json!("private_events");
+                private["kind"] = json!("secret");
+                r.api
+                    .put(
+                        &rules_url(&r.api, KEY),
+                        r.api.alice,
+                        save(3, vec![private, rule("changed")]),
+                    )
+                    .await
+            }
+        };
+        let release = async {
+            let wait = Statement::from_sql_and_values(DbBackend::Postgres,
+                "SELECT 1 FROM pg_locks waiting JOIN pg_locks first ON first.pid=waiting.pid
+                 WHERE waiting.locktype='advisory' AND NOT waiting.granted AND pg_backend_pid()=ANY(pg_blocking_pids(waiting.pid))
+                 AND first.locktype='advisory' AND first.granted
+                 AND first.classid = (hashtextextended($1,19019) >> 32)::int::oid
+                 AND first.objid = (hashtextextended($1,19019) & 4294967295)::oid",
+                [r.form.to_string().into()],
+            );
+            while held
+                .tx()
+                .query_one(wait.clone())
+                .await
+                .expect("lock observer")
+                .is_none()
+            {
+                tokio::task::yield_now().await;
+            }
+            held.commit().await.expect("release forms");
+        };
+        let (answer, ()) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(write, release) })
+            .await
+            .expect("ordered form locks");
+        assert_eq!(answer.code(), Some(0), "{}", answer.body);
+    }
+    r.api.finish().await;
+}

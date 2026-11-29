@@ -414,6 +414,14 @@ pub async fn refresh(
 }
 
 pub async fn logout(State(state): State<AppState>) -> Result<Response, ApiError> {
+    // Console access and refresh tokens share the account's session version.
+    use crate::middleware::write_credential::WriteCredential;
+    if let WriteCredential::Session { subject, version, .. } = WriteCredential::current()? {
+        state.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+            "UPDATE users SET session_version=session_version+1 WHERE id=$1::uuid AND session_version=$2 AND entity_type='human'",
+            [subject.into(), version.into()],
+        )).await?;
+    }
     let mut resp = ApiResponse::ok().into_response();
     resp.headers_mut().append(
         header::SET_COOKIE,

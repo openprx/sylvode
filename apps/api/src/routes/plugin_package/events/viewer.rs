@@ -1,5 +1,8 @@
 //! Binding visibility and record decisions use the same database predicate.
-use super::super::{extension::actor, stored_manifest_v3};
+use super::super::{
+    extension::{GrantFacts, actor, effective_grants, readable_form_keys},
+    stored_manifest_v3,
+};
 use super::{expired, member, refusal, statement};
 use crate::{
     error::ApiError,
@@ -13,13 +16,13 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use parking_lot::Mutex;
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{AccessMode, ConnectionTrait, IsolationLevel, TransactionTrait};
+use sea_orm::{AccessMode, ConnectionTrait, DatabaseTransaction, IsolationLevel, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
@@ -75,7 +78,7 @@ pub(super) type Scopes = BTreeMap<BindingId, BTreeSet<Uuid>>;
 
 /// Only the identities previously announced to this stream are needed for invalidation.
 pub(super) async fn visible_scopes(state: &AppState, claims: &JwtClaims, ws: Uuid) -> Result<Scopes, ApiError> {
-    let sql = format!("SELECT DISTINCT v.project_id,v.key,v.form_id {VISIBLE} WHERE {FILTER}");
+    let sql = format!("SELECT DISTINCT v.project_id,v.key,v.form_id,m.role {VISIBLE} WHERE {FILTER}");
     let rows = state
         .db
         .query_all(statement(
@@ -85,36 +88,80 @@ pub(super) async fn visible_scopes(state: &AppState, claims: &JwtClaims, ws: Uui
         .await?;
     let mut scopes = Scopes::new();
     for row in rows {
+        let form = row.try_get("", "form_id")?;
+        if !form_action_allowed_with_conn(&state.db, form, &row.try_get::<String>("", "role")?, "form.view").await? {
+            continue;
+        }
         scopes
             .entry((row.try_get("", "project_id")?, row.try_get("", "key")?))
             .or_default()
-            .insert(row.try_get("", "form_id")?);
+            .insert(form);
     }
     Ok(scopes)
 }
 
-async fn visible(state: &AppState, claims: &JwtClaims, ws: Uuid) -> Result<BTreeMap<BindingId, Background>, ApiError> {
+async fn visible(
+    state: &AppState,
+    claims: &JwtClaims,
+    ws: Uuid,
+    include_hidden: bool,
+) -> Result<BTreeMap<BindingId, Background>, ApiError> {
     if expired(claims) {
         return Ok(BTreeMap::new());
     }
     let sql = format!(
         "SELECT DISTINCT v.project_id,v.key,v.package_id,v.generation,v.version,v.grants,v.manifest,v.package_sha256,
-        v.contribution,v.sub {VISIBLE} WHERE {FILTER} ORDER BY v.project_id,v.key,v.sub"
+        v.contribution,v.sub,m.role,coalesce(pref.hidden,false) AS hidden {VISIBLE}
+        WHERE v.workspace_id=$1 AND ($4 OR NOT coalesce(pref.hidden,false)) ORDER BY v.project_id,v.key,v.sub"
     );
     let rows = state
         .db
         .query_all(statement(
             &sql,
-            vec![ws.into(), actor(claims)?.into(), claims.sv.into()],
+            vec![
+                ws.into(),
+                actor(claims)?.into(),
+                claims.sv.into(),
+                include_hidden.into(),
+            ],
         ))
         .await?;
-    let mut items = BTreeMap::new();
+    let mut items = BTreeMap::<BindingId, Background>::new();
     for row in rows {
         let project_id = row.try_get::<Uuid>("", "project_id")?;
         let key = row.try_get::<String>("", "key")?;
         let manifest = stored_manifest_v3(&row.try_get("", "manifest")?)?;
         let sub = row.try_get::<Value>("", "sub")?;
         let id = sub.get("id").and_then(Value::as_str).ok_or_else(ApiError::internal)?;
+        let contribution: Value = row.try_get("", "contribution")?;
+        let grants = if let Some(existing) = items.get(&(project_id, key.clone())) {
+            existing.grants.clone()
+        } else {
+            let role = row.try_get::<String>("", "role")?;
+            let keys = manifest.reads.iter().map(|r| r.form_key.clone()).collect();
+            let readable = readable_form_keys(state, project_id, &role, &keys).await?;
+            let facts = GrantFacts {
+                readable_forms: &readable,
+                record_form: None,
+                amount_readable: false,
+                amount_writable: false,
+            };
+            let background = contribution
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| manifest.contribution(id))
+                .ok_or_else(ApiError::internal)?;
+            effective_grants(
+                &row.try_get::<Vec<String>>("", "grants")?,
+                &manifest,
+                background,
+                &facts,
+            )
+        };
+        let read = sub.get("read").and_then(Value::as_str).ok_or_else(ApiError::internal)?;
+        if !grants.contains(&format!("read:{read}")) {
+            continue;
+        }
         let item = items.entry((project_id, key.clone())).or_insert(Background {
             project_id,
             key,
@@ -124,9 +171,9 @@ async fn visible(state: &AppState, claims: &JwtClaims, ws: Uuid) -> Result<BTree
             name: manifest.name,
             package_sha256: row.try_get("", "package_sha256")?,
             web_sha256: manifest.entry.sha256,
-            contribution: row.try_get("", "contribution")?,
-            grants: row.try_get("", "grants")?,
-            preference: json!({"hidden":false}),
+            contribution,
+            grants,
+            preference: json!({"hidden":row.try_get::<bool>("","hidden")?}),
             subscriptions: Vec::new(),
             kinds: Vec::new(),
         });
@@ -195,7 +242,7 @@ pub(in crate::routes::plugin_package) async fn background_entry(
         .await?
         .ok_or_else(super::super::contribution_unavailable)?
         .try_get("", "workspace_id")?;
-    let items = visible(state, claims, ws).await?;
+    let items = visible(state, claims, ws, false).await?;
     if items
         .get(&(project, key.to_string()))
         .and_then(|v| v.contribution.get("id"))
@@ -207,31 +254,40 @@ pub(in crate::routes::plugin_package) async fn background_entry(
     Ok(())
 }
 
+#[derive(Deserialize, Default)]
+pub struct DiscoveryOptions {
+    #[serde(default)]
+    include_hidden: bool,
+}
 pub async fn discovery(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
     Path(ws): Path<Uuid>,
+    Query(options): Query<DiscoveryOptions>,
 ) -> Result<Response, ApiError> {
     if !member(&state, ws, actor(&claims)?).await? {
         return Ok(refusal(StatusCode::FORBIDDEN, "not_a_member"));
     }
-    let items: Vec<_> = visible(&state, &claims, ws).await?.into_values().collect();
+    let items: Vec<_> = visible(&state, &claims, ws, options.include_hidden)
+        .await?
+        .into_values()
+        .collect();
     Ok(ApiResponse::success(json!({"workspace_id":ws,"items":items})).into_response())
 }
 
+pub(super) async fn snapshot(state: &AppState) -> Result<DatabaseTransaction, ApiError> {
+    Ok(state
+        .db
+        .begin_with_config(Some(IsolationLevel::RepeatableRead), Some(AccessMode::ReadOnly))
+        .await?)
+}
+
 pub(super) async fn viewer_may_receive(
-    state: &AppState,
+    tx: &DatabaseTransaction,
     claims: &JwtClaims,
     ws: Uuid,
     item: &Tuple,
 ) -> Result<Option<Value>, ApiError> {
-    if expired(claims) {
-        return Ok(None);
-    }
-    let tx = state
-        .db
-        .begin_with_config(Some(IsolationLevel::RepeatableRead), Some(AccessMode::ReadOnly))
-        .await?;
     let sql=format!("SELECT m.role,v.form_id,r.field,r.kind,v.manifest,v.read_spec,v.schema,rec.created_by,rec.title,rec.values
         {VISIBLE} JOIN form_records rec ON rec.id=$8 AND rec.workspace_id=v.workspace_id AND rec.form_id=v.form_id AND rec.project_id=v.project_id AND rec.archived_at IS NULL
         WHERE {FILTER} AND v.project_id=$4 AND v.key=$5 AND v.package_id=$6 AND v.generation=$7 AND r.id=$9 AND sv_pe_field_current(r,v.schema)");
@@ -257,15 +313,15 @@ pub(super) async fn viewer_may_receive(
     };
     let role = row.try_get::<String>("", "role")?;
     let form = row.try_get::<Uuid>("", "form_id")?;
-    if !form_action_allowed_with_conn(&tx, form, &role, "form.view").await? {
+    if !form_action_allowed_with_conn(tx, form, &role, "form.view").await? {
         return Ok(None);
     }
-    if form_record_scope_with_conn(&tx, form, &role).await? == "owned"
+    if form_record_scope_with_conn(tx, form, &role).await? == "owned"
         && row.try_get::<Option<Uuid>>("", "created_by")? != Some(user)
     {
         return Ok(None);
     }
-    let Some(policy) = ReaderContext::new(&role).policy_by_id(&tx, form).await? else {
+    let Some(policy) = ReaderContext::new(&role).policy_by_id(tx, form).await? else {
         return Ok(None);
     };
     if row
@@ -333,8 +389,50 @@ pub(super) async fn viewer_may_receive(
             formatted.insert(field.to_owned(), Value::String(display));
         }
     }
-    tx.commit().await?;
     Ok(Some(json!({"allowed":true,"title":title,"values":formatted})))
+}
+
+/// Compare the versions behind allowed decisions at publication in one fresh statement.
+/// A relation in a title can depend on another form's schema and role policy in its project.
+async fn authority_versions<C: ConnectionTrait>(
+    db: &C,
+    ws: Uuid,
+    user: Uuid,
+    sv: i64,
+    allowed: &[&Tuple],
+) -> Result<Value, ApiError> {
+    let records: Vec<_> = allowed.iter().map(|i| i.record_id).collect();
+    let rules: Vec<_> = allowed.iter().map(|i| i.rule).collect();
+    let sql = format!(
+        "WITH live AS (
+           SELECT DISTINCT v.project_id, v.form_id, r.id AS rule, rec.id AS record, v.package_id, v.generation,
+             jsonb_path_exists(v.schema, '$.fields[*] ? (@.type == \"relation\")') AS has_relations,
+             r.xmin::text AS rule_version, rec.xmin::text AS record_version, m.xmin::text AS member_version
+           {VISIBLE}
+           JOIN unnest($4::uuid[], $5::uuid[]) requested(record_id,rule_id) ON requested.rule_id=r.id
+           JOIN form_records rec ON rec.id=requested.record_id AND rec.project_id=v.project_id
+             AND rec.form_id=v.form_id AND rec.workspace_id=v.workspace_id AND rec.archived_at IS NULL
+           WHERE {FILTER} AND sv_pe_field_current(r,v.schema)
+         ), policies AS (
+           SELECT f.id, f.xmin::text AS form_version, p.xmin::text AS policy_version
+           FROM project_forms f JOIN workspace_members m ON m.workspace_id=f.workspace_id AND m.user_id=$2
+           LEFT JOIN form_permissions p ON p.form_id=f.id AND p.subject_type='role' AND p.subject_id=lower(trim(m.role))
+           WHERE f.id IN (SELECT form_id FROM live)
+              OR f.project_id IN (SELECT project_id FROM live WHERE has_relations)
+         )
+         SELECT jsonb_build_array(
+           (SELECT jsonb_agg(to_jsonb(live) ORDER BY rule,record) FROM live),
+           (SELECT md5(string_agg(concat_ws('/',id,form_version,policy_version),',' ORDER BY id)) FROM policies)
+         ) AS versions"
+    );
+    db.query_one(statement(
+        &sql,
+        vec![ws.into(), user.into(), sv.into(), records.into(), rules.into()],
+    ))
+    .await?
+    .ok_or_else(ApiError::internal)?
+    .try_get("", "versions")
+    .map_err(Into::into)
 }
 
 type CheckWindows = HashMap<Uuid, VecDeque<Instant>>;
@@ -369,13 +467,33 @@ pub async fn check(
     if body.items.len() > 16 {
         return Err(ApiError::invalid_update("at most 16 event tuples are allowed"));
     }
+    let tx = snapshot(&state).await?;
     let mut items = Vec::with_capacity(body.items.len());
-    for item in body.items {
-        items.push(
-            viewer_may_receive(&state, &claims, ws, &item)
-                .await?
-                .unwrap_or_else(|| json!({"allowed":false})),
-        );
+    let mut allowed = Vec::new();
+    for item in &body.items {
+        let decision = viewer_may_receive(&tx, &claims, ws, item).await?;
+        if decision.is_some() {
+            allowed.push(item);
+        }
+        items.push(decision.unwrap_or_else(|| json!({"allowed":false})));
+    }
+    let versions = if allowed.is_empty() {
+        None
+    } else {
+        Some(authority_versions(&tx, ws, user, claims.sv, &allowed).await?)
+    };
+    tx.commit().await?;
+    if let Some(versions) = versions
+        && authority_versions(&state.db, ws, user, claims.sv, &allowed).await? != versions
+    {
+        items.fill(json!({"allowed":false}));
+    }
+    if expired(&claims)
+        || crate::routes::auth::load_live_user_session(&state, &claims)
+            .await
+            .is_err()
+    {
+        return Ok(refusal(StatusCode::UNAUTHORIZED, "unauthenticated"));
     }
     Ok(ApiResponse::success(json!({"items":items})).into_response())
 }

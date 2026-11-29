@@ -2,10 +2,10 @@
 //! when polled, so an unread socket never accumulates pre-authorized record values.
 use super::super::extension::actor;
 use super::{
-    expired, member, refusal,
-    viewer::{BindingId, Scopes, Tuple, viewer_may_receive, visible_scopes},
+    expired, refusal, statement,
+    viewer::{BindingId, Scopes, Tuple, snapshot, viewer_may_receive, visible_scopes},
 };
-use crate::{error::ApiError, events::hints::HintHub, routes::auth::load_live_user_session};
+use crate::{error::ApiError, events::hints::HintHub};
 use axum::{
     Extension,
     extract::{Path, State},
@@ -17,6 +17,7 @@ use axum::{
 };
 use parking_lot::Mutex;
 use platform::{app::AppState, auth::JwtClaims};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use std::{collections::HashMap, convert::Infallible, sync::Arc, time::Duration};
 use tokio::{
@@ -197,11 +198,36 @@ impl End {
     }
 }
 
+// The row version changes even when a user is removed and re-added between polls.
+async fn membership(state: &AppState, claims: &JwtClaims, ws: Uuid, user: Uuid) -> Result<Option<String>, ApiError> {
+    let row = state
+        .db
+        .query_one(statement(
+            "SELECT m.xmin::text AS version FROM workspace_members m JOIN users u ON u.id=m.user_id
+         WHERE m.workspace_id=$1 AND u.id=$2 AND u.is_active AND u.entity_type='human' AND u.session_version=$3",
+            vec![ws.into(), user.into(), claims.sv.into()],
+        ))
+        .await?;
+    row.map(|r| r.try_get("", "version")).transpose().map_err(Into::into)
+}
+
+async fn boundary(state: &AppState, claims: &JwtClaims, ws: Uuid, user: Uuid, version: &str) -> Option<End> {
+    if expired(claims) {
+        return Some(End::Reauth);
+    }
+    match membership(state, claims, ws, user).await {
+        Ok(Some(current)) if current == version => None,
+        Ok(Some(_)) => Some(End::Lagged),
+        _ => Some(End::Revoked),
+    }
+}
+
 struct Pump {
     state: AppState,
     claims: JwtClaims,
     ws: Uuid,
     user: Uuid,
+    membership: String,
     signals: broadcast::Receiver<Signal>,
     tx: mpsc::Sender<Signal>,
     shutdown: watch::Receiver<bool>,
@@ -210,8 +236,6 @@ impl Pump {
     async fn run(mut self) -> End {
         let mut tick = tokio::time::interval(Duration::from_secs(2));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut full_since = None;
-        let mut missed_resync = false;
         let remaining = i64::try_from(self.claims.exp)
             .unwrap_or(i64::MAX)
             .saturating_sub(time::OffsetDateTime::now_utc().unix_timestamp());
@@ -227,35 +251,20 @@ impl Pump {
                 _ = self.shutdown.changed() => return End::Shutdown,
                 () = &mut expiry => return End::Reauth,
                 _ = tick.tick() => {
-                    if load_live_user_session(&self.state, &self.claims).await.is_err() {
-                        return End::Revoked;
-                    }
-                    if let Some(since) = full_since {
-                        let recovery = if missed_resync {
-                            Signal::Resync(self.ws, Some(self.user))
-                        } else {
-                            Signal::Reset(Some(self.ws), None, None)
-                        };
-                        if self.tx.try_send(recovery).is_ok() {
-                            full_since = None;
-                            missed_resync = false;
-                        } else if Instant::now().duration_since(since) >= Duration::from_secs(30) {
-                            return End::Lagged;
-                        }
+                    if let Some(end) = boundary(&self.state, &self.claims, self.ws, self.user, &self.membership).await {
+                        return end;
                     }
                     continue;
                 }
                 received = self.signals.recv() => match received {
                     Ok(signal) if signal.relevant(self.ws, self.user) => signal,
                     Ok(_) => continue,
-                    Err(broadcast::error::RecvError::Lagged(_)) => Signal::Reset(Some(self.ws), None, None),
+                    Err(broadcast::error::RecvError::Lagged(_)) => return End::Lagged,
                     Err(broadcast::error::RecvError::Closed) => return End::Shutdown,
                 }
             };
-            if let Err(mpsc::error::TrySendError::Full(dropped)) = self.tx.try_send(signal) {
-                // Preserve a targeted suspension even when the last visible binding disappears.
-                missed_resync |= matches!(dropped, Signal::Resync(_,Some(user)) if user == self.user);
-                full_since.get_or_insert_with(Instant::now);
+            if matches!(signal, Signal::Reset(None, None, None)) || self.tx.try_send(signal).is_err() {
+                return End::Lagged;
             }
         }
     }
@@ -267,6 +276,7 @@ struct Delivery {
     user: Uuid,
     ws: Uuid,
     known: Scopes,
+    membership: String,
     rx: mpsc::Receiver<Signal>,
     end: watch::Receiver<Option<End>>,
     _permit: Permit,
@@ -287,10 +297,10 @@ impl Delivery {
                 if by_me && v.get("notify_actor").and_then(Value::as_bool) != Some(true) {
                     return Ok(None);
                 }
-                if viewer_may_receive(&self.state, &self.claims, self.ws, &item)
-                    .await?
-                    .is_none()
-                {
+                let tx = snapshot(&self.state).await?;
+                let allowed = viewer_may_receive(&tx, &self.claims, self.ws, &item).await?.is_some();
+                tx.commit().await?;
+                if !allowed {
                     return Ok(None);
                 }
                 let Some(mut data) = v.as_object().cloned() else {
@@ -303,12 +313,6 @@ impl Delivery {
                 Ok(Some(frame("plugin_event", &Value::Object(data))))
             }
             Signal::Binding(_, key, generation) => {
-                if !member(&self.state, self.ws, self.user).await?
-                    || load_live_user_session(&self.state, &self.claims).await.is_err()
-                {
-                    self.known.clear();
-                    return Ok(None);
-                }
                 let current = visible_scopes(&self.state, &self.claims, self.ws).await?;
                 let announce = current.contains_key(&key) || self.known.contains_key(&key);
                 if let Some(b) = current.into_iter().find(|(k, _)| *k == key).map(|(_, b)| b) {
@@ -324,17 +328,18 @@ impl Delivery {
                 }))
             }
             Signal::Reset(_, key, form) => {
-                self.known = visible_scopes(&self.state, &self.claims, self.ws).await?;
-                let permitted = self
-                    .known
+                let current = visible_scopes(&self.state, &self.claims, self.ws).await?;
+                let permitted = current
                     .iter()
+                    .chain(&self.known)
                     .any(|(k, b)| key.as_ref().is_none_or(|x| x == k) && form.is_none_or(|f| b.contains(&f)));
+                // A silent, unrelated overflow must not forget other formerly announced scopes.
+                if permitted {
+                    self.known = current;
+                }
                 Ok(permitted.then(|| frame("reset", &json!({}))))
             }
-            Signal::Resync(_, target) => {
-                if target.is_none() && !member(&self.state, self.ws, self.user).await? {
-                    return Ok(None);
-                }
+            Signal::Resync(..) => {
                 self.known = visible_scopes(&self.state, &self.claims, self.ws).await?;
                 Ok(Some(frame("resync", &json!({}))))
             }
@@ -353,6 +358,11 @@ impl Delivery {
                 received = self.rx.recv() => {
                     let Some(signal) = received else { continue; };
                     let decision = self.render(signal).await;
+                    if self.end.borrow().is_some() { continue; }
+                    if let Some(end) = boundary(&self.state, &self.claims, self.ws, self.user, &self.membership).await {
+                        self.done = true;
+                        return Some((Ok(end.event()?), self));
+                    }
                     if self.end.borrow().is_some() { continue; }
                     if expired(&self.claims) {
                         self.done = true;
@@ -379,9 +389,11 @@ pub async fn stream(
     Path(ws): Path<Uuid>,
 ) -> Result<Response, ApiError> {
     let user = actor(&claims)?;
-    if !member(&state, ws, user).await? {
+    super::super::enabled()?;
+    super::super::require_extensions()?;
+    let Some(version) = membership(&state, &claims, ws, user).await? else {
         return Ok(refusal(StatusCode::FORBIDDEN, "not_a_member"));
-    }
+    };
     let limited = || refusal(StatusCode::TOO_MANY_REQUESTS, "stream_limit");
     let Some(body) = acquire(&hub.plugin.bodies, user, ws, 2) else {
         return Ok(limited());
@@ -402,6 +414,7 @@ pub async fn stream(
         ws,
         user,
         signals,
+        membership: version.clone(),
         tx,
         shutdown: hub.plugin_shutdown(),
     };
@@ -416,6 +429,7 @@ pub async fn stream(
         user,
         ws,
         known,
+        membership: version,
         rx,
         end,
         _permit: body,

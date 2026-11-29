@@ -395,6 +395,15 @@ async fn readable_forms(
             wanted.insert(read.form_key);
         }
     }
+    readable_form_keys(state, project_id, role, &wanted).await
+}
+
+pub(super) async fn readable_form_keys(
+    state: &AppState,
+    project_id: Uuid,
+    role: &str,
+    wanted: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, ApiError> {
     let mut readable = BTreeSet::new();
     if wanted.is_empty() {
         return Ok(readable);

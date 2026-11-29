@@ -126,10 +126,31 @@ pub async fn patch_sound(
     Ok(ApiResponse::success(row.try_get::<Value>("", "sound")?).into_response())
 }
 
+/// Resolve level-F keys before taking any form lock. Validation reads only those locked rows.
+pub(super) async fn subscription_forms(
+    tx: &sea_orm::DatabaseTransaction,
+    project: Uuid,
+    manifest: &crate::plugins::package_v3::ManifestV3,
+) -> Result<Vec<Uuid>, ApiError> {
+    let keys: Vec<_> = manifest
+        .events
+        .iter()
+        .filter_map(|s| manifest.read(&s.read))
+        .map(|r| r.form_key.clone())
+        .collect();
+    let rows = tx
+        .query_all(statement(
+            "SELECT id FROM project_forms WHERE project_id=$1 AND key=ANY($2) AND archived_at IS NULL ORDER BY id",
+            vec![project.into(), keys.into()],
+        ))
+        .await?;
+    rows.iter().map(|row| Ok(row.try_get("", "id")?)).collect()
+}
+
 /// The upload is project-independent. Bind under the project's lock, against its live form definitions.
 pub(super) async fn validate_subscription_fields(
     tx: &sea_orm::DatabaseTransaction,
-    project: Uuid,
+    ids: &[Uuid],
     manifest: &crate::plugins::package_v3::ManifestV3,
 ) -> Result<(), ApiError> {
     let invalid = || {
@@ -141,8 +162,8 @@ pub(super) async fn validate_subscription_fields(
         let read = manifest.read(&sub.read).ok_or_else(invalid)?;
         let row = tx
             .query_one(statement(
-                "SELECT schema FROM project_forms WHERE project_id=$1 AND key=$2 AND archived_at IS NULL FOR SHARE",
-                vec![project.into(), read.form_key.clone().into()],
+                "SELECT schema FROM project_forms WHERE id=ANY($1) AND key=$2 AND archived_at IS NULL",
+                vec![ids.to_vec().into(), read.form_key.clone().into()],
             ))
             .await?
             .ok_or_else(invalid)?;
