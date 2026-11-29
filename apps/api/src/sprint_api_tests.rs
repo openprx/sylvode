@@ -719,60 +719,73 @@ async fn the_list_carries_the_progress_of_each_sprint() {
     api.finish().await;
 }
 
+async fn membership_bot(api: &Api) -> api::services::bots::CreatedBot {
+    use api::services::bots::{self, NewBot};
+    let locks = api::locks::begin(&api.db, api.ws, api::locks::WsMode::Fence)
+        .await
+        .expect("workspace fence");
+    let bot = bots::create(
+        &locks.fence().expect("fence"),
+        NewBot {
+            workspace_id: api.ws,
+            created_by: api.alice,
+            name: "cycles",
+            permissions: vec!["read".into(), "write".into()],
+            transport_surface: "rest".into(),
+            expires_at: None,
+        },
+    )
+    .await
+    .expect("create bot");
+    locks.commit().await.expect("commit");
+    bot
+}
+
+async fn membership_call(
+    api: &Api,
+    bot: &api::services::bots::CreatedBot,
+    method: Method,
+    path: String,
+    body: Value,
+) -> Value {
+    use axum::{
+        body::Body,
+        http::{Request, header},
+    };
+    use tower::ServiceExt as _;
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {}", bot.issued_token()))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("request");
+    let router = api.router.clone();
+
+    let response = router.oneshot(request).await.expect("router");
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
+    serde_json::from_slice::<Value>(&bytes).expect("envelope")
+}
+
 #[tokio::test]
 async fn cy1_membership_requires_project_write() {
     tokio::time::timeout(std::time::Duration::from_mins(1), async {
         use super::item_api_tests::exec;
-        use api::services::bots::{self, NewBot};
-        use axum::{
-            body::Body,
-            http::{Request, header},
-        };
-        use tower::ServiceExt as _;
         let Some(api) = Api::new("cy1_membership").await else {
             return;
         };
         let item = api.create_item("Scope", json!({})).await;
         let sprint = api.new_sprint("First", json!({})).await;
         let other = api.new_sprint("Parallel", json!({"add_work_item_id":item})).await;
-        let locks = api::locks::begin(&api.db, api.ws, api::locks::WsMode::Fence)
-            .await
-            .expect("workspace fence");
-        let bot = bots::create(
-            &locks.fence().expect("fence"),
-            NewBot {
-                workspace_id: api.ws,
-                created_by: api.alice,
-                name: "cycles",
-                permissions: vec!["read".into(), "write".into()],
-                transport_surface: "rest".into(),
-                expires_at: None,
-            },
-        )
-        .await
-        .expect("create bot");
-        locks.commit().await.expect("commit");
+        let bot = membership_bot(&api).await;
         exec(
             &api.db,
             "UPDATE workspace_bots SET project_scope='projects',default_project_level='read' WHERE id=$1",
             vec![bot.id.into()],
         )
         .await;
-        let call = |method: Method, path: String, body: Value| {
-            let request = Request::builder()
-                .method(method)
-                .uri(path)
-                .header(header::AUTHORIZATION, format!("Bearer {}", bot.issued_token()))
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .expect("request");
-            let router = api.router.clone();
-            async move {
-                let response = router.oneshot(request).await.expect("router");
-                let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
-                serde_json::from_slice::<Value>(&bytes).expect("envelope")
-            }
-        };
+        let call = |method, path, body| membership_call(&api, &bot, method, path, body);
         let uri = format!("/api/v1/work-items/{item}/sprints");
         let refused = json!({"code":403,"message":"sprint items unavailable","error_code":"forbidden","data":null});
         for (method, path, body) in [
@@ -817,4 +830,114 @@ async fn cy1_membership_requires_project_write() {
     })
     .await
     .expect("bounded project authority regression");
+}
+
+#[tokio::test]
+async fn cy1_bot_expiry_and_policy_change_while_membership_waits_for_guard() {
+    tokio::time::timeout(std::time::Duration::from_mins(1), membership_guard_refusals())
+        .await
+        .expect("bounded workspace guard wait");
+}
+
+async fn membership_guard_refusals() {
+    use api::locks::{WsMode, begin};
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    use std::time::Duration;
+
+    let Some(api) = Api::new("cy1_guard_refusals").await else {
+        return;
+    };
+    let item = api.create_item("Guarded", json!({})).await;
+    let sprint = api.new_sprint("Guarded", json!({})).await;
+    let bot = membership_bot(&api).await;
+    let call = || {
+        membership_call(
+            &api,
+            &bot,
+            Method::POST,
+            format!("/api/v1/work-items/{item}/sprints"),
+            json!({"sprint_id": sprint}),
+        )
+    };
+
+    for expiry in [false, true] {
+        // Arm a real deadline before the request authenticates. The policy case
+        // instead removes write permission in the transaction holding the fence.
+        if expiry {
+            super::item_api_tests::exec(&api.db,
+                    "UPDATE workspace_bots SET permissions='[\"read\",\"write\"]', expires_at=clock_timestamp()+interval '5 seconds' WHERE id=$1",
+                    vec![bot.id.into()]).await;
+        }
+        let holder = begin(&api.db, api.ws, WsMode::Fence).await.expect("workspace fence");
+        let release = async {
+            let blocker: i32 = holder
+                .tx()
+                .query_one(Statement::from_string(
+                    DbBackend::Postgres,
+                    "SELECT pg_backend_pid() AS pid",
+                ))
+                .await
+                .expect("holder")
+                .expect("pid row")
+                .try_get("", "pid")
+                .expect("pid");
+            let blocked = Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                     AND query='SELECT id FROM workspaces WHERE id=$1 FOR SHARE'
+                     AND $1=ANY(pg_blocking_pids(pid))",
+                [blocker.into()],
+            );
+            while api.db.query_one(blocked.clone()).await.expect("wait graph").is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if expiry {
+                let expired = Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT 1 FROM workspace_bots WHERE id=$1 AND expires_at<=clock_timestamp()",
+                    [bot.id.into()],
+                );
+                assert!(
+                    holder
+                        .tx()
+                        .query_one(expired.clone())
+                        .await
+                        .expect("deadline")
+                        .is_none(),
+                    "request must already be waiting while the token is valid"
+                );
+                while holder
+                    .tx()
+                    .query_one(expired.clone())
+                    .await
+                    .expect("deadline")
+                    .is_none()
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            } else {
+                holder
+                    .tx()
+                    .execute(Statement::from_sql_and_values(
+                        DbBackend::Postgres,
+                        "UPDATE workspace_bots SET permissions='[\"read\"]' WHERE id=$1",
+                        [bot.id.into()],
+                    ))
+                    .await
+                    .expect("remove write");
+            }
+            holder.commit().await.expect("release guard waiter");
+        };
+        let (waited, ()) = tokio::join!(call(), release);
+        let ordinary = call().await;
+        let expected = if expiry {
+            json!({"code":401,"error_code":"unauthenticated","message":"bot token has expired","data":null})
+        } else {
+            json!({"code":403,"error_code":"forbidden","message":"sprint items unavailable","data":null})
+        };
+        assert_eq!(waited, expected);
+        assert_eq!(ordinary, expected);
+        assert_eq!(api.sprint_of(item).await, None);
+    }
+    api.finish().await;
 }

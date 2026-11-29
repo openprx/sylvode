@@ -1,14 +1,14 @@
 WITH cycle AS (
     SELECT project_id, started_at, ended_at, closing_finished_states, coalesce(start_date, started_at::date, created_at::date) AS first_day,
            coalesce(end_date, coalesce(start_date, started_at::date, created_at::date) + 13) AS last_day,
-           coalesce(ended_at, now()) AS as_of
+           coalesce(ended_at, legacy_closed_by, now()) AS as_of
     FROM sprints WHERE id=$1
 ), members AS (
     SELECT r.*, coalesce(finished_at_close, removed_at IS NULL AND state=ANY($2)) AS done
     FROM sprint_item_results r WHERE sprint_id=$1
 ), totals AS (
     SELECT count(DISTINCT work_item_id) FILTER (WHERE added_at<=started_at AND (removed_at IS NULL OR removed_at>started_at)) AS committed,
-           count(*) FILTER (WHERE added_at>started_at AND (ended_at IS NULL OR added_at<=ended_at)) AS added,
+           count(*) FILTER (WHERE (outcome IS NOT NULL OR removed_at IS NULL) AND added_at>started_at AND (ended_at IS NULL OR added_at<=ended_at)) AS added,
            count(*) FILTER (WHERE outcome='removed' AND (ended_at IS NULL OR removed_at<=ended_at)) AS removed,
            count(*) FILTER (WHERE added_via='carried') AS carried_in,
            count(DISTINCT work_item_id) FILTER (WHERE final_scope AND done) AS completed,

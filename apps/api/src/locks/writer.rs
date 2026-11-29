@@ -7,8 +7,8 @@ use super::{A, Locks, W, sql};
 use crate::{
     error::ApiError,
     middleware::bot_auth::{
-        BotAuthContext, BotPermission, bot_permissions_allow, bot_role_from_permissions, effective_bot_permissions,
-        presented_bot_hash,
+        BotAuthContext, BotPermission, EXPIRED_BOT_TOKEN, bot_permissions_allow, bot_role_from_permissions,
+        effective_bot_permissions, presented_bot_hash,
     },
 };
 
@@ -96,7 +96,7 @@ impl Locks<W> {
             token_hash,
         } = credential
         {
-            let denied = || ApiError::Forbidden("bot credential no longer authorizes this write".into());
+            let denied = || ApiError::forbidden("bot credential no longer authorizes this write");
             self.tx
                 .query_one(sql(
                     "SELECT id FROM users WHERE id=$1 AND entity_type='bot' AND is_active FOR SHARE",
@@ -107,12 +107,13 @@ impl Locks<W> {
             let row = self
                 .tx
                 .query_one(sql(
-                    "SELECT b.permissions, b.project_scope, b.default_project_level, m.role,
+                    "SELECT b.expires_at IS NOT NULL AND b.expires_at<=clock_timestamp() AS expired,
+                        b.permissions, b.project_scope, b.default_project_level, m.role,
                         EXISTS (SELECT 1 FROM bot_runners WHERE bot_id=b.id) AS runner
                  FROM workspace_bots b
-                 JOIN workspace_members m ON m.user_id=b.id AND m.workspace_id=b.workspace_id
+                 LEFT JOIN workspace_members m ON m.user_id=b.id AND m.workspace_id=b.workspace_id
                  WHERE b.id=$1 AND b.workspace_id=$2 AND b.token_hash=$3 AND b.transport_surface=$4
-                   AND b.is_active AND (b.expires_at IS NULL OR b.expires_at>clock_timestamp())",
+                   AND b.is_active",
                     vec![
                         bot.bot_id.into(),
                         ws.into(),
@@ -122,6 +123,10 @@ impl Locks<W> {
                 ))
                 .await?
                 .ok_or_else(denied)?;
+            if row.try_get("", "expired")? {
+                return Err(ApiError::unauthenticated(EXPIRED_BOT_TOKEN));
+            }
+            let role = row.try_get::<Option<String>>("", "role")?.ok_or_else(denied)?;
             let runner = row.try_get("", "runner")?;
             let project_scope: String = row.try_get("", "project_scope")?;
             if !matches!(
@@ -131,9 +136,7 @@ impl Locks<W> {
             {
                 return Err(denied());
             }
-            if scope == WriterScope::WorkspaceAdminSeat
-                && !matches!(row.try_get::<String>("", "role")?.as_str(), "owner" | "admin")
-            {
+            if scope == WriterScope::WorkspaceAdminSeat && !matches!(role.as_str(), "owner" | "admin") {
                 return Err(denied());
             }
             let permissions = effective_bot_permissions(

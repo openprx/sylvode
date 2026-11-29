@@ -83,13 +83,7 @@ impl Writer {
         item_tool_group: bool,
     ) -> Result<Self, ApiError> {
         let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::unauthenticated("invalid user id"))?;
-        let (locks, role) = target.begin(state, claims, bot).await.map_err(|error| {
-            if error.kind() == crate::error::ApiErrorKind::NotFound {
-                unavailable()
-            } else {
-                error
-            }
-        })?;
+        let (locks, role) = target.begin(state, claims, bot).await.map_err(uniform)?;
         let workspace_id = locks.workspace();
         let project_id = match target {
             WriterTarget::Project(id) => id,

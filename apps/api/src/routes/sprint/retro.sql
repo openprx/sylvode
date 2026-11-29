@@ -7,7 +7,7 @@ WITH members AS (
     SELECT m.work_item_id AS id,m.title,count(DISTINCT h.sprint_id) AS count
     FROM (SELECT DISTINCT work_item_id,title FROM members) m
     JOIN sprint_item_results h ON h.work_item_id=m.work_item_id
-    WHERE h.added_at<=coalesce((SELECT ended_at FROM sprints WHERE id=$1),now())
+    WHERE h.added_at<=coalesce((SELECT coalesce(ended_at,legacy_closed_by) FROM sprints WHERE id=$1),now())
     GROUP BY m.work_item_id,m.title HAVING count(DISTINCT h.sprint_id)>=2
 )
 SELECT jsonb_build_object(

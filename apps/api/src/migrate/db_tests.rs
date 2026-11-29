@@ -1444,3 +1444,90 @@ async fn work_item_hint_trigger_fires_only_for_a_changed_row_and_reruns() {
     }
     scratch.drop_self().await;
 }
+
+#[tokio::test]
+async fn cy1_monday_close_tuesday_assignment_wednesday_rename() {
+    use serde_json::{Value, json};
+    tokio::time::timeout(std::time::Duration::from_mins(1), async {
+        let scratch = scratch_or_skip!("cy1_legacy_close");
+        let db = &scratch.db;
+        seed_schema_before(db, Some("0169_sprint_items.sql")).await;
+        db.execute_unprepared(include_str!("db_tests/legacy_sprint_history.sql"))
+            .await
+            .expect("legacy sequence");
+        run_migrations(db).await.expect("upgrade through 0169");
+        let rows = db
+            .query_all(Statement::from_string(
+                DbBackend::Postgres,
+                "SELECT wi.title,si.sprint_id,si.outcome,si.finished_at_close,si.removed_at IS NOT NULL AS closed,
+                    h.sprints->0->'current' AS current,
+                    s.legacy_closed_by='2026-11-23 12:00Z'::timestamptz AS witnessed_monday
+             FROM sprint_items si JOIN work_items wi ON wi.id=si.work_item_id
+             JOIN sprints s ON s.id=si.sprint_id JOIN work_item_sprint_history h ON h.work_item_id=wi.id",
+            ))
+            .await
+            .expect("read history");
+        assert_eq!(rows.len(), 5);
+        for row in rows {
+            let scenario: String = row.try_get("", "title").expect("scenario");
+            let sprint: uuid::Uuid = row.try_get("", "sprint_id").expect("sprint");
+            let retained = matches!(scenario.as_str(), "retained" | "reopened");
+            assert!(row.try_get::<bool>("", "closed").expect("closed interval"));
+            assert_eq!(
+                row.try_get::<Value>("", "current").expect("history membership"),
+                json!(false)
+            );
+            assert_eq!(
+                row.try_get::<bool>("", "witnessed_monday").expect("close bound"),
+                matches!(scenario.as_str(), "observed" | "retained" | "reopened")
+            );
+            let outcome: Option<String> = row.try_get("", "outcome").expect("outcome");
+            assert_eq!(
+                outcome.as_deref(),
+                match scenario.as_str() {
+                    "retained" | "reopened" => Some("completed"),
+                    "observed" => Some("removed"),
+                    _ => None,
+                }
+            );
+            assert_eq!(
+                row.try_get::<Option<bool>>("", "finished_at_close").expect("decision"),
+                retained.then_some(true)
+            );
+            for (name, sql) in [
+                ("stats", include_str!("../routes/sprint/stats.sql")),
+                ("retro", include_str!("../routes/sprint/retro.sql")),
+            ] {
+                let result: Value = db
+                    .query_one(Statement::from_sql_and_values(
+                        DbBackend::Postgres,
+                        sql,
+                        [sprint.into(), vec!["done".to_string()].into()],
+                    ))
+                    .await
+                    .expect("query")
+                    .expect("sprint result")
+                    .try_get("", name)
+                    .expect("json");
+                assert_eq!(
+                    result.get("completed"),
+                    Some(&json!(i32::from(retained))),
+                    "{scenario} {name}: {result}"
+                );
+                if name == "retro" {
+                    assert_eq!(
+                        result
+                            .get("completed_items")
+                            .and_then(Value::as_array)
+                            .expect("completed list")
+                            .len(),
+                        usize::from(retained)
+                    );
+                }
+            }
+        }
+        scratch.drop_self().await;
+    })
+    .await
+    .expect("bounded migration regression");
+}

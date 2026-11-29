@@ -546,14 +546,17 @@ pub(crate) fn presented_bot_hash() -> Option<String> {
     PRESENTED_BOT_HASH.try_with(Clone::clone).ok()
 }
 
+pub(crate) const EXPIRED_BOT_TOKEN: &str = "bot token has expired";
+
 #[derive(Debug, FromQueryResult)]
 struct BotRow {
     id: Uuid,
     workspace_id: Uuid,
     permissions: serde_json::Value,
     transport_surface: String,
+    /// Both the token and its bot user are enabled.
     is_active: bool,
-    expires_at: Option<platform::timestamp::Timestamp>,
+    expired: bool,
     /// A project bot connection made this bot: its token is limited to the projects it is
     /// connected to (`scoped_bot`).
     runner: bool,
@@ -562,18 +565,16 @@ struct BotRow {
     project_scope: String,
     /// The level in every project without a grant, for a project-scoped bot.
     default_project_level: String,
-    /// The bot's user is not disabled. An instance administrator who disables the user stops
-    /// the token, whatever the token's own flag says.
-    user_active: bool,
 }
 
 async fn live_bot(db: &impl ConnectionTrait, token_hash: &str) -> Result<BotRow, ApiError> {
     let bot = BotRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        r"SELECT id, workspace_id, permissions, transport_surface, is_active, expires_at,
+        r"SELECT id, workspace_id, permissions, transport_surface,
+              expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired,
               project_scope, default_project_level,
               EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
-              COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS user_active
+              is_active AND COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS is_active
        FROM workspace_bots
        WHERE token_hash = $1",
         vec![token_hash.into()],
@@ -583,13 +584,11 @@ async fn live_bot(db: &impl ConnectionTrait, token_hash: &str) -> Result<BotRow,
     .map_err(ApiError::internal_database_failure)?
     .ok_or_else(|| ApiError::Unauthorized("unknown bot token".to_string()))?;
 
-    if !bot.is_active || !bot.user_active {
+    if !bot.is_active {
         return Err(ApiError::Unauthorized("bot token is disabled".to_string()));
     }
-    if let Some(expires_at) = bot.expires_at
-        && expires_at < Timestamp::now()
-    {
-        return Err(ApiError::Unauthorized("bot token has expired".to_string()));
+    if bot.expired {
+        return Err(ApiError::Unauthorized(EXPIRED_BOT_TOKEN.into()));
     }
 
     Ok(bot)
@@ -645,7 +644,28 @@ pub async fn bot_or_user_auth_middleware(
         // ── Bot Token path ──
         let token_hash = bot_token.lookup_hash_hex();
 
-        let bot = live_bot(&state.db, &token_hash).await?;
+        let matched = req
+            .extensions()
+            .get::<axum::extract::MatchedPath>()
+            .map(axum::extract::MatchedPath::as_str);
+        let membership = matched
+            .and_then(|path| crate::catalogue::by_route(req.method().as_str(), path))
+            .is_some_and(|entry| {
+                matches!(
+                    entry.op,
+                    "planning.sprints.update/item_add"
+                        | "planning.sprints.update/item_remove"
+                        | "planning.sprints.update/items"
+                )
+            });
+        let selection_error = |error: ApiError| {
+            if membership {
+                crate::routes::sprint::uniform(error.into_typed())
+            } else {
+                error
+            }
+        };
+        let bot = live_bot(&state.db, &token_hash).await.map_err(selection_error)?;
 
         // Update last_used_at asynchronously (best-effort, don't block request)
         let db = state.db.clone();
@@ -692,27 +712,6 @@ pub async fn bot_or_user_auth_middleware(
             method: req.method().as_str().to_string(),
             path: req.uri().path().to_string(),
             request_id: context.request_id,
-        };
-        let matched = req
-            .extensions()
-            .get::<axum::extract::MatchedPath>()
-            .map(axum::extract::MatchedPath::as_str);
-        let membership = matched
-            .and_then(|path| crate::catalogue::by_route(req.method().as_str(), path))
-            .is_some_and(|entry| {
-                matches!(
-                    entry.op,
-                    "planning.sprints.update/item_add"
-                        | "planning.sprints.update/item_remove"
-                        | "planning.sprints.update/items"
-                )
-            });
-        let selection_error = |error: ApiError| {
-            if membership {
-                crate::routes::sprint::uniform(error)
-            } else {
-                error
-            }
         };
         if let Err(error) = ensure_bot_permission(&context, required_bot_permission(req.method(), matched)) {
             let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
