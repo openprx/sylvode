@@ -2,6 +2,7 @@
 use super::{Reader, Refusal, derived, key, relation_read_scope, scope::ReadScope, write};
 use crate::{
     error::ApiError,
+    extensions::rules::PreparedRules,
     forms::{
         permissions::ensure_field_write_policy_allows_with_conn,
         rules::WriteContext,
@@ -63,22 +64,26 @@ pub async fn discover(
         }
         let writable = match reader {
             Reader::SiteVisitor { site, .. } | Reader::SiteOperator { site, .. } => {
-                use crate::site::projection::{Projection, effective_write, site_fields};
+                use crate::site::{
+                    projection::{Projection, site_fields},
+                    site_write_fields,
+                };
                 let fields = site_fields(&scope.form.schema)?;
-                Some(
-                    bindings
-                        .iter()
-                        .filter(|b| b.form_id == scope.form.id && b.site_id == *site)
-                        .filter_map(|b| {
-                            let projection = Projection::stored(&b.projection);
-                            let list = match reader {
-                                Reader::SiteVisitor { .. } => projection.visitor.submit?.fields,
-                                _ => projection.operator.update?.fields,
-                            };
-                            Some((b.binding_key.clone(), effective_write(&list, &fields, &BTreeSet::new())))
-                        })
-                        .collect(),
-                )
+                // The same write list as a direct site update, including the operator's role exclusions.
+                let operator = matches!(reader, Reader::SiteOperator { .. })
+                    .then(|| reader.role().ok_or(ApiError::Internal))
+                    .transpose()?;
+                let mut grants = Vec::new();
+                for b in bindings
+                    .iter()
+                    .filter(|b| b.form_id == scope.form.id && b.site_id == *site)
+                {
+                    let projection = Projection::stored(&b.projection);
+                    if let Some(list) = site_write_fields(tx, &projection, &scope.form, &fields, operator).await? {
+                        grants.push((b.binding_key.clone(), list));
+                    }
+                }
+                Some(grants)
             }
             _ => None,
         };
@@ -107,27 +112,51 @@ impl PendingLine {
     pub(super) fn observed_fields(&self) -> impl Iterator<Item = &str> {
         self.captures.iter().map(|c| c.source.as_str())
     }
-    pub(super) async fn finish(
-        mut self,
+    /// The line's values with the captures filled from `order` (left empty without one), under
+    /// the line form's own rule set.
+    async fn computed(
+        &self,
         tx: &DatabaseTransaction,
-        order: &Value,
+        order: Option<&Value>,
         declarations: &super::ReverseDeclarations,
-    ) -> Result<(), ApiError> {
-        for capture in &self.captures {
-            capture.fill(order, &mut self.values)?;
+    ) -> Result<Value, ApiError> {
+        let mut values = self.values.clone();
+        if let Some(order) = order {
+            for capture in &self.captures {
+                capture.fill(order, &mut values)?;
+            }
         }
-        let values = calculate_with_declarations(
-            tx,
-            &self.form,
-            Some(self.id),
-            Some(&self.prior),
-            self.values,
-            declarations,
+        let values =
+            calculate_with_declarations(tx, &self.form, Some(self.id), Some(&self.prior), values, declarations).await?;
+        let validated = PreparedRules::scope_form(
+            self.form.id,
+            validate_update(&self.form.schema, &self.ctx, values, &self.prior, &BTreeSet::new()),
         )
         .await?;
-        let values = validate_update(&self.form.schema, &self.ctx, values, &self.prior, &BTreeSet::new())
-            .await?
-            .values;
+        Ok(validated.values)
+    }
+
+    /// Persist the inputs that do not depend on the new order (other snapshots and the formulas
+    /// over them), so the order's preliminary calculation reads them. Only fields derived from a
+    /// captured order field can still change in `finish`; the order check refuses a true cycle.
+    async fn persist_independent(
+        &self,
+        tx: &DatabaseTransaction,
+        declarations: &super::ReverseDeclarations,
+    ) -> Result<(), ApiError> {
+        let values = self.computed(tx, None, declarations).await?;
+        write::store_derived(tx, &self.form, self.id, &values, self.actor)
+            .await
+            .map(|_| ())
+    }
+
+    pub(super) async fn finish(
+        self,
+        tx: &DatabaseTransaction,
+        order: Option<&Value>,
+        declarations: &super::ReverseDeclarations,
+    ) -> Result<(), ApiError> {
+        let values = self.computed(tx, order, declarations).await?;
         self.checks.validate_final(&values)?;
         write::store_derived(tx, &self.form, self.id, &values, self.actor)
             .await
@@ -188,7 +217,7 @@ pub(super) async fn finish_order_snapshots(
         .await?
         .values;
     for line in lines {
-        line.finish(tx, &values, declarations).await?;
+        line.finish(tx, Some(&values), declarations).await?;
     }
     Ok(CapturedOrder { values, fields })
 }
@@ -302,8 +331,9 @@ pub(super) async fn apply(
             actor,
         };
         if line.captures.is_empty() {
-            line.finish(tx, &Value::Null, &claims.declarations).await?;
+            line.finish(tx, None, &claims.declarations).await?;
         } else {
+            line.persist_independent(tx, &claims.declarations).await?;
             pending.push(line);
         }
         events.insert(id, (source, links.changed));

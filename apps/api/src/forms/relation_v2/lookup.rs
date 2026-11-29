@@ -144,6 +144,13 @@ async fn follow(
             record = Some(row.id);
         } else if def.get("type").and_then(Value::as_str) != Some("lookup") {
             return Ok(Some(Found::Value(def.clone())));
+        } else if def.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot") {
+            // Values stop at this readable stored snapshot, so its type does too: the snapshot's
+            // metadata belongs to its own source field, as for a snapshot read directly.
+            return Ok(lookup_definitions(db, &scope.form)
+                .await?
+                .remove(target)
+                .map(Found::Value));
         }
         cfg = def["lookup"].clone();
         if !scope.readable.contains(key(&cfg, "via")?) {

@@ -18,7 +18,7 @@ mod session;
 pub mod static_assets;
 pub(crate) mod store;
 
-pub(crate) use records::BindingWrite;
+pub(crate) use records::{BindingWrite, site_write_fields};
 pub(crate) use session::scope_writer;
 pub use store::SiteRow;
 

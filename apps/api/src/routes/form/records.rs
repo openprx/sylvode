@@ -429,7 +429,7 @@ pub async fn recalculate_form_record(
         denied_read_fields.clone(),
     );
     let recalculated = owner
-        .scope(rules.scope(validate_recalculated(
+        .scope(rules.clone().scope(validate_recalculated(
             &form.schema,
             &ctx,
             with_autonumber,
@@ -487,12 +487,13 @@ pub async fn recalculate_form_record(
     )
     .await?;
     let rollups = crate::forms::relation_v2::parent_ids(tx, &[record_id]).await?;
-    Box::pin(crate::forms::relation_v2::refresh_parents(
-        tx,
-        &rollups,
-        (!is_bot).then_some(actor_id),
-    ))
-    .await?;
+    rules
+        .scope(Box::pin(crate::forms::relation_v2::refresh_parents(
+            tx,
+            &rollups,
+            (!is_bot).then_some(actor_id),
+        )))
+        .await?;
     let result = owner
         .scope(recalculate_parents(tx, record_id, actor_id, is_bot, parents))
         .await;
@@ -1331,6 +1332,10 @@ async fn set_record_archived(
     } else {
         prepare_parents(state, record.id, actor_id, is_bot).await?
     };
+    // A restore recalculates the record and its rollup parents: their rules load before the transaction.
+    let rules =
+        crate::extensions::rules::PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema)
+            .await?;
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
     signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
@@ -1351,14 +1356,15 @@ async fn set_record_archived(
         "UPDATE form_records SET archived_at = CASE WHEN $2 THEN COALESCE(archived_at, now()) END, updated_at=now() WHERE id=$1",
         [record.id.into(), archive.into()],
     )).await?;
-    let title = Box::pin(crate::forms::relation_v2::refresh_archive_change(
-        tx,
-        form,
-        &record,
-        !archive && record.archived_at.is_some(),
-        (!is_bot).then_some(actor_id),
-    ))
-    .await?;
+    let title = rules
+        .scope(Box::pin(crate::forms::relation_v2::refresh_archive_change(
+            tx,
+            form,
+            &record,
+            !archive && record.archived_at.is_some(),
+            (!is_bot).then_some(actor_id),
+        )))
+        .await?;
     insert_form_event_with_idempotency(
         tx,
         form,

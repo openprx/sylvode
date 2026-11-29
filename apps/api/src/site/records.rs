@@ -104,10 +104,58 @@ pub async fn operator_excluded(
     if !form_action_allowed(state, binding.form.id, &operator.workspace_role, "form.view").await? {
         return Err(SiteError::not_found());
     }
-    let policy = ReaderContext::new(&operator.workspace_role)
-        .policy(&state.db, (&binding.form).into())
-        .await?;
+    Ok(operator_write_exclusions(&state.db, &binding.form, &operator.workspace_role).await?)
+}
+
+/// The fields an operator's role policy keeps from them on `form`. A site write never reaches one.
+pub async fn operator_write_exclusions(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &FormResponse,
+    role: &str,
+) -> Result<BTreeSet<String>, crate::error::ApiError> {
+    let policy = ReaderContext::new(role).policy(db, form.into()).await?;
     Ok(policy.excluded_fields().clone())
+}
+
+/// The write list of one site audience under `projection`: the visitor submit fields, or the
+/// operator update fields minus `operator_excluded`. `None` when that audience may not write.
+fn write_list(
+    projection: &Projection,
+    fields: &[SiteField],
+    operator_excluded: Option<&BTreeSet<String>>,
+) -> Option<Vec<String>> {
+    operator_excluded.map_or_else(
+        || {
+            projection
+                .visitor
+                .submit
+                .as_ref()
+                .map(|submit| effective_write(&submit.fields, fields, &BTreeSet::new()))
+        },
+        |excluded| {
+            projection
+                .operator
+                .update
+                .as_ref()
+                .map(|update| effective_write(&update.fields, fields, excluded))
+        },
+    )
+}
+
+/// The fields a site caller may write through one binding: the single computation behind the
+/// direct site writes and the line patch a checkout claim generates.
+pub async fn site_write_fields(
+    db: &impl sea_orm::ConnectionTrait,
+    projection: &Projection,
+    form: &FormResponse,
+    fields: &[SiteField],
+    operator_role: Option<&str>,
+) -> Result<Option<Vec<String>>, crate::error::ApiError> {
+    let excluded = match operator_role {
+        Some(role) => Some(operator_write_exclusions(db, form, role).await?),
+        None => None,
+    };
+    Ok(write_list(projection, fields, excluded.as_ref()))
 }
 
 /// The read access of the caller; `None` when the audience has no read projection.
@@ -476,25 +524,13 @@ pub fn ensure_writable(values: &Map<String, Value>, allowed: &[String]) -> Resul
 
 /// The submit fields of the visitor projection that still qualify.
 pub fn submit_fields(binding: &Binding) -> Vec<String> {
-    binding
-        .projection
-        .visitor
-        .submit
-        .as_ref()
-        .map(|submit| effective_write(&submit.fields, &binding.fields, &BTreeSet::new()))
-        .unwrap_or_default()
+    write_list(&binding.projection, &binding.fields, None).unwrap_or_default()
 }
 
 /// The update fields of the operator projection that still qualify, minus the fields the
 /// operator's own policy keeps from them (`excluded`).
 pub fn update_fields(binding: &Binding, excluded: &BTreeSet<String>) -> Vec<String> {
-    binding
-        .projection
-        .operator
-        .update
-        .as_ref()
-        .map(|update| effective_write(&update.fields, &binding.fields, excluded))
-        .unwrap_or_default()
+    write_list(&binding.projection, &binding.fields, Some(excluded)).unwrap_or_default()
 }
 
 /// Field errors of a refused write, limited to the keys the audience may see: an error on any
@@ -670,18 +706,11 @@ impl BindingWrite<'_> {
         {
             return Err(forbidden());
         }
-        let policy = ReaderContext::new(&op.workspace_role)
-            .policy(tx, (&self.binding.form).into())
-            .await?;
-        let allowed = update_fields(self.binding, policy.excluded_fields());
+        let excluded = operator_write_exclusions(tx, &self.binding.form, &op.workspace_role).await?;
+        let allowed = update_fields(self.binding, &excluded);
         check_submitted(submitted, &allowed)?;
-        let mut visible = effective_read(
-            read,
-            &self.binding.fields,
-            &self.binding.form.title_template,
-            policy.excluded_fields(),
-        )
-        .fields;
+        let mut visible =
+            effective_read(read, &self.binding.fields, &self.binding.form.title_template, &excluded).fields;
         visible.extend(allowed);
         Ok(visible)
     }

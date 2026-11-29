@@ -342,3 +342,6 @@ async fn b1b_fix1_restore_refreshes_order_before_ancestor() {
     assert_eq!(find_record(&s, ledger.id).await.unwrap().values["book"], "7.50");
     db.drop_self().await;
 }
+
+#[path = "record_link_commerce_final_tests.rs"]
+mod final_review;

@@ -132,7 +132,13 @@ async fn normalize_recalculation(
         Writer::Recalculate,
         BTreeSet::new(),
     );
-    Ok(validate_recalculated(&form.schema, &ctx, calculated, old).await?.values)
+    // A parent runs its own prepared rule set, not the one of the record whose edit reached it.
+    let validated = crate::extensions::rules::PreparedRules::scope_form(
+        form.id,
+        validate_recalculated(&form.schema, &ctx, calculated, old),
+    )
+    .await?;
+    Ok(validated.values)
 }
 
 async fn refresh_one(

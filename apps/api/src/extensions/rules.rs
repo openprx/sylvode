@@ -204,7 +204,13 @@ pub struct PreparedRules {
     workspace_id: Uuid,
     project_id: Uuid,
     entries: Arc<HashMap<(String, String), Prepared>>,
+    /// The own rule sets of the other forms a write of this schema validates in its transaction
+    /// (relation rollup parents and claimed lines), by form id; see [`Self::scope_form`].
+    related: Arc<HashMap<Uuid, Arc<RuleSet>>>,
 }
+
+/// The prepared entries of one form's rules.
+type RuleSet = HashMap<(String, String), Prepared>;
 
 enum Prepared {
     Ready(Box<Ready>),
@@ -255,16 +261,38 @@ impl PreparedRules {
         project_id: Uuid,
         schema: &Value,
     ) -> Result<Self, crate::error::ApiError> {
-        let mut entries = HashMap::new();
-        for (package, name) in plugin_refs(schema) {
-            let entry = load_one(state, workspace_id, project_id, &package, &name).await;
-            entries.insert((package, name), entry);
+        let entries = load_set(state, workspace_id, project_id, schema).await;
+        let mut related = HashMap::new();
+        for (form_id, form_schema) in related_forms(&state.db, workspace_id, project_id, schema).await? {
+            let set = load_set(state, workspace_id, project_id, &form_schema).await;
+            related.insert(form_id, Arc::new(set));
         }
         Ok(Self {
             workspace_id,
             project_id,
             entries: Arc::new(entries),
+            related: Arc::new(related),
         })
+    }
+
+    /// Runs `future` under the own rule set of `form_id` when the current write prepared that form
+    /// as a related form; otherwise under the current scope (the written form's own set, or none).
+    pub async fn scope_form<F: std::future::Future>(form_id: Uuid, future: F) -> F::Output {
+        let own = PREPARED
+            .try_with(|current| {
+                current.related.get(&form_id).map(|entries| Self {
+                    workspace_id: current.workspace_id,
+                    project_id: current.project_id,
+                    entries: Arc::clone(entries),
+                    related: Arc::clone(&current.related),
+                })
+            })
+            .ok()
+            .flatten();
+        match own {
+            Some(rules) => rules.scope(future).await,
+            None => future.await,
+        }
     }
 
     /// Prepares the rules of `schema` and runs `future` with them; for the writers and previews that
@@ -316,6 +344,100 @@ impl PreparedRules {
     pub async fn scope<F: std::future::Future>(self, future: F) -> F::Output {
         PREPARED.scope(self, future).await
     }
+}
+
+async fn load_set(state: &AppState, workspace_id: Uuid, project_id: Uuid, schema: &Value) -> RuleSet {
+    let mut entries = HashMap::new();
+    for (package, name) in plugin_refs(schema) {
+        let entry = load_one(state, workspace_id, project_id, &package, &name).await;
+        entries.insert((package, name), entry);
+    }
+    entries
+}
+
+fn schema_fields(schema: &Value) -> impl Iterator<Item = &Value> {
+    schema.get("fields").and_then(Value::as_array).into_iter().flatten()
+}
+
+fn text<'a>(field: &'a Value, pointer: &str) -> Option<&'a str> {
+    field.pointer(pointer).and_then(Value::as_str)
+}
+
+/// The forms whose records a write of `schema` validates in the same transaction: the lines a
+/// create claims (their claim relation targets this form) and every rollup parent reachable over
+/// relation reverses from this form or those lines. A superset by schema, never by record.
+async fn related_forms(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    schema: &Value,
+) -> Result<Vec<(Uuid, Value)>, crate::error::ApiError> {
+    #[derive(FromQueryResult)]
+    struct FormRow {
+        id: Uuid,
+        key: String,
+        schema: Value,
+    }
+    let relations = |schema: &Value| {
+        schema_fields(schema)
+            .filter(|f| f.get("type").and_then(Value::as_str) == Some("relation"))
+            .filter(|f| text(f, "/relation/relation_type") != Some("parent_child"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let rows = FormRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, key, schema FROM project_forms f
+         WHERE workspace_id = $1 AND project_id = $2 AND archived_at IS NULL AND (schema = $3::jsonb OR EXISTS (
+            SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(f.schema->'fields') = 'array'
+                THEN f.schema->'fields' ELSE '[]'::jsonb END) x
+            WHERE x#>>'{formula,op}' LIKE 'rollup!_%' ESCAPE '!' OR x#>'{relation,claim}' IS NOT NULL))",
+        vec![workspace_id.into(), project_id.into(), schema.clone().into()],
+    ))
+    .all(db)
+    .await?;
+    let own: BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| row.schema == *schema)
+        .map(|row| row.key.as_str())
+        .collect();
+    let mut related: HashMap<Uuid, &FormRow> = HashMap::new();
+    for row in &rows {
+        if relations(&row.schema).iter().any(|f| {
+            f.pointer("/relation/claim").is_some() && text(f, "/relation/form_key").is_some_and(|k| own.contains(k))
+        }) {
+            related.insert(row.id, row);
+        }
+    }
+    let mut frontier: Vec<&Value> = std::iter::once(schema)
+        .chain(related.values().map(|row| &row.schema))
+        .collect();
+    for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
+        let mut next = Vec::new();
+        for current in frontier {
+            for rel in relations(current) {
+                let (Some(target), Some(reverse)) =
+                    (text(&rel, "/relation/form_key"), text(&rel, "/relation/reverse/key"))
+                else {
+                    continue;
+                };
+                for row in rows.iter().filter(|row| row.key == target) {
+                    let parent = schema_fields(&row.schema).any(|f| {
+                        text(f, "/formula/op").is_some_and(|op| op.starts_with("rollup_"))
+                            && text(f, "/formula/reverse") == Some(reverse)
+                    });
+                    if parent && related.insert(row.id, row).is_none() {
+                        next.push(&row.schema);
+                    }
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    Ok(related.into_values().map(|row| (row.id, row.schema.clone())).collect())
 }
 
 async fn load_one(state: &AppState, workspace_id: Uuid, project_id: Uuid, package: &str, name: &str) -> Prepared {
