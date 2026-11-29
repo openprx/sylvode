@@ -19,7 +19,7 @@ fn punct(token: Option<&TokenTree>, ch: char) -> bool {
     matches!(token, Some(TokenTree::Punct(p)) if p.as_char() == ch)
 }
 
-fn string(token: &TokenTree) -> Option<String> {
+pub(super) fn string(token: &TokenTree) -> Option<String> {
     let TokenTree::Literal(literal) = token else {
         return None;
     };
@@ -68,7 +68,9 @@ fn value(tokens: &[TokenTree], bindings: &Bindings) -> Option<String> {
         [single] => string(single).or_else(|| bindings.get(&ident(Some(single))?).cloned()),
         [dollar, param] if punct(Some(dollar), '$') => bindings.get(&ident(Some(param))?).cloned(),
         [TokenTree::Ident(name), bang, TokenTree::Group(group)] if punct(Some(bang), '!') => {
-            compose(&name.to_string(), group, bindings)
+            let variants = compose(&name.to_string(), group, bindings)?;
+            let [sql] = variants.as_slice() else { return None };
+            Some(sql.clone())
         }
         _ => None,
     }
@@ -77,51 +79,92 @@ fn value(tokens: &[TokenTree], bindings: &Bindings) -> Option<String> {
 #[allow(clippy::expect_used)]
 static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{\{|\}\}|\{([^{}:]*)[^{}]*\}").expect("format field"));
 
-fn compose(name: &str, group: &Group, bindings: &Bindings) -> Option<String> {
+/// A conditional format argument contributes a separate complete statement for each literal arm.
+fn argument_values(tokens: &[TokenTree], bindings: &Bindings) -> Vec<String> {
+    if let [
+        TokenTree::Ident(keyword),
+        _condition @ ..,
+        then_arm,
+        TokenTree::Ident(otherwise),
+        else_arm,
+    ] = tokens
+        && keyword == "if"
+        && otherwise == "else"
+        && let (Some(yes), Some(no)) = (branch_value(then_arm, bindings), branch_value(else_arm, bindings))
+    {
+        return vec![yes, no];
+    }
+    if let [TokenTree::Ident(name), bang, TokenTree::Group(group)] = tokens
+        && punct(Some(bang), '!')
+        && let Some(variants) = compose(&name.to_string(), group, bindings)
+    {
+        return variants;
+    }
+    vec![value(tokens, bindings).unwrap_or_else(|| spelling(tokens))]
+}
+
+fn render_format(template: &str, args: &Bindings, bindings: &Bindings) -> String {
+    let mut next = 0;
+    FIELD
+        .replace_all(template, |caps: &regex::Captures<'_>| {
+            let Some(key) = caps.get(1) else {
+                return if caps.get(0).is_some_and(|m| m.as_str() == "{{") {
+                    "{".into()
+                } else {
+                    "}".into()
+                };
+            };
+            let key = key.as_str();
+            let value = if key.is_empty() {
+                next += 1;
+                args.get(&(next - 1).to_string())
+            } else {
+                args.get(key).or_else(|| bindings.get(key))
+            };
+            value.cloned().unwrap_or_else(|| format!("{{{key}}}"))
+        })
+        .into_owned()
+}
+
+fn compose(name: &str, group: &Group, bindings: &Bindings) -> Option<Vec<String>> {
     let args = arguments(group);
     let (first, rest) = args.split_first()?;
     match name {
-        "concat" => Some(
+        "concat" => Some(vec![
             args.iter()
                 .map(|arg| value(arg, bindings).unwrap_or_else(|| spelling(arg)))
                 .collect(),
-        ),
+        ]),
         "format" | "format_args" => {
             let template = value(first, bindings)?;
-            let mut named = HashMap::new();
-            let mut positional = Vec::new();
+            let mut choices = vec![Bindings::new()];
+            let mut positional = 0;
             for arg in rest {
-                if let [TokenTree::Ident(key), equal, expr @ ..] = arg.as_slice()
+                let (key, expr) = if let [TokenTree::Ident(key), equal, expr @ ..] = arg.as_slice()
                     && punct(Some(equal), '=')
                 {
-                    named.insert(key.to_string(), value(expr, bindings).unwrap_or_else(|| spelling(expr)));
+                    (key.to_string(), expr)
                 } else {
-                    positional.push(value(arg, bindings).unwrap_or_else(|| spelling(arg)));
+                    let key = positional.to_string();
+                    positional += 1;
+                    (key, arg.as_slice())
+                };
+                let values = argument_values(expr, bindings);
+                let mut expanded = Vec::new();
+                for choice in choices {
+                    for v in &values {
+                        let mut next = choice.clone();
+                        next.insert(key.clone(), v.clone());
+                        expanded.push(next);
+                    }
                 }
+                choices = expanded;
             }
-            let mut next = 0;
             Some(
-                FIELD
-                    .replace_all(&template, |caps: &regex::Captures<'_>| {
-                        let Some(key) = caps.get(1) else {
-                            return if caps.get(0).is_some_and(|m| m.as_str() == "{{") {
-                                "{".into()
-                            } else {
-                                "}".into()
-                            };
-                        };
-                        let key = key.as_str();
-                        let arg = if key.is_empty() {
-                            next += 1;
-                            positional.get(next - 1)
-                        } else if let Ok(index) = key.parse::<usize>() {
-                            positional.get(index)
-                        } else {
-                            named.get(key).or_else(|| bindings.get(key))
-                        };
-                        arg.cloned().unwrap_or_else(|| format!("{{{key}}}"))
-                    })
-                    .into_owned(),
+                choices
+                    .iter()
+                    .map(|args| render_format(&template, args, bindings))
+                    .collect(),
             )
         }
         _ => None,
@@ -236,8 +279,10 @@ fn walk(
                 continue;
             }
             [TokenTree::Ident(name), bang, TokenTree::Group(group), tail @ ..] if punct(Some(bang), '!') => {
-                if let Some(sql) = compose(&name.to_string(), group, &bindings) {
-                    super::literal_sites(&sql, file, function, sites);
+                if let Some(variants) = compose(&name.to_string(), group, &bindings) {
+                    for sql in variants {
+                        super::literal_sites(&sql, file, function, sites);
+                    }
                     remaining = tail;
                     continue;
                 }

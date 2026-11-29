@@ -5,12 +5,13 @@ use std::{fs, io, path::Path, sync::LazyLock};
 
 mod composed;
 use composed::scan_tokens;
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
 const ALLOWLIST: &str = include_str!("allowlist.txt");
 const RETIRED: &str = include_str!("retired.txt");
-const FROZEN_DIGEST: &str = "75aea0c7103d910186f7844698df924f6335cd5ae70b6fba3bcdc59b1a03ecf0";
+const FROZEN_DIGEST: &str = "31e52afc28c8d2102b1736d39290e9985db39dae79248a43a42b022d219c56f0";
 
 #[allow(clippy::expect_used)]
 static LOCK: LazyLock<Regex> = LazyLock::new(|| {
@@ -72,14 +73,37 @@ fn literal_sites(sql: &str, file: &str, function: &str, sites: &mut Vec<String>)
     }
 }
 
-fn scan(root: &Path, dir: &Path, sites: &mut Vec<String>) -> io::Result<()> {
+/// Walk literal tokens independently of SQL composition. Rust comments are removed by
+/// tokenization, except doc comments, which become `#[doc = "..."]` attributes.
+fn raw_lock_count(stream: TokenStream) -> usize {
+    stream
+        .into_iter()
+        .map(|token| match token {
+            TokenTree::Group(group) => {
+                let inner = group.stream();
+                let mut tokens = inner.clone().into_iter();
+                if group.delimiter() == Delimiter::Bracket
+                    && matches!(tokens.next(), Some(TokenTree::Ident(id)) if id == "doc")
+                    && matches!(tokens.next(), Some(TokenTree::Punct(p)) if p.as_char() == '=')
+                {
+                    0
+                } else {
+                    raw_lock_count(inner)
+                }
+            }
+            token => composed::string(&token).map_or(0, |sql| LOCK.find_iter(&sql_code(&sql)).count()),
+        })
+        .sum()
+}
+
+fn scan(root: &Path, dir: &Path, sites: &mut Vec<String>, mismatches: &mut Vec<String>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         let name = entry.file_name();
         if entry.file_type()?.is_dir() {
             if path != root.join("locks") && name != "tests" {
-                scan(root, &path, sites)?;
+                scan(root, &path, sites, mismatches)?;
             }
         } else if path.extension().is_some_and(|ext| ext == "rs")
             && !name.to_string_lossy().ends_with("_tests.rs")
@@ -87,10 +111,16 @@ fn scan(root: &Path, dir: &Path, sites: &mut Vec<String>) -> io::Result<()> {
         {
             let relative = path.strip_prefix(root).map_err(io::Error::other)?.to_string_lossy();
             let source = fs::read_to_string(&path)?;
-            let stream = source
+            let stream: TokenStream = source
                 .parse()
                 .map_err(|e| io::Error::other(format!("{relative}: {e}")))?;
+            let raw = raw_lock_count(stream.clone());
+            let start = sites.len();
             scan_tokens(stream, &relative, "", sites);
+            let composed = sites.len() - start;
+            if composed != raw {
+                mismatches.push(format!("{relative}: {composed} composed, {raw} raw"));
+            }
         }
     }
     Ok(())
@@ -151,13 +181,35 @@ fn composed_sql_pins_the_table_filter_and_split_lock_clause() -> io::Result<()> 
     Ok(())
 }
 
+#[test]
+fn inline_lock_clause_fingerprints_the_complete_statement() -> io::Result<()> {
+    let source = r#"
+        fn find_open_alert() {
+            format!("SELECT a.id FROM inbound_alerts a WHERE a.open{}", if lock { " FOR UPDATE OF a" } else { "" });
+        }
+    "#;
+    let stream: TokenStream = source.parse().map_err(|e| io::Error::other(format!("{e}")))?;
+    assert_eq!(raw_lock_count(stream.clone()), 1);
+    let mut sites = Vec::new();
+    scan_tokens(stream, "inbound/ingest.rs", "", &mut sites);
+    let mut expected = Vec::new();
+    literal_sites(
+        "SELECT a.id FROM inbound_alerts a WHERE a.open FOR UPDATE OF a",
+        "inbound/ingest.rs",
+        "find_open_alert",
+        &mut expected,
+    );
+    assert_eq!(sites, expected);
+    Ok(())
+}
+
 /// CI supplies the immutable PR base or previous branch tip. Keep exceptions retired across
 /// subsequent changes, even when the old statement is restored at exactly the same location.
 fn check_previous_allowlist(base: &str) -> io::Result<()> {
     use std::process::Command;
     const PATH: &str = "apps/api/src/locks/allowlist.txt";
     // Exact historical lists from the two earlier scanners. The frozen union is the
-    // composed-statement scan of ee9c908b, a multiset subset of each prior tree.
+    // composed-statement scan of ee9c908b, including the two conditional lock clauses.
     const HISTORICAL: [&str; 2] = [
         "5aa261614223366d4f8483ba373179b00dc349d4db3f4258c686582a0c029e5f",
         "f01da9272948e728906599753d887653d6281cb72bebcc9b5cfe6082f5951204",
@@ -181,11 +233,22 @@ fn check_previous_allowlist(base: &str) -> io::Result<()> {
         return Ok(());
     }
     let old = git(&["show", &format!("{base}:{PATH}")])?;
-    if HISTORICAL.contains(&hex::encode(Sha256::digest(&old)).as_str()) {
+    let digest = hex::encode(Sha256::digest(&old));
+    if HISTORICAL.contains(&digest.as_str()) {
         return Ok(());
     }
     let previous = std::str::from_utf8(&old).map_err(io::Error::other)?;
-    let mut remaining = previous.lines();
+    let mut previous: Vec<_> = previous.lines().collect();
+    // This exact list missed both inline conditional arguments. Restore only those
+    // fingerprints for the comparison against that revision.
+    if digest == "263bbc94e21328d726a27e58fbebb787fbb62f109b82b124dcc48e7c91a9e45d" {
+        previous.extend([
+            "inbound/ingest.rs\tfind_open_alert\tFOR UPDATE\tabcee57575d89beb0c3be0098262cc97cbfae3c5051b842ff662e9fc4053372e",
+            "oauth/authorize.rs\tload_stored\tFOR UPDATE\td7d29a4883331c8423493954c944fd10dffd691d4ab2fe31485d4919abc18977",
+        ]);
+        previous.sort_unstable();
+    }
+    let mut remaining = previous.into_iter();
     for current in ALLOWLIST.lines() {
         assert!(
             remaining.any(|site| site == current),
@@ -209,7 +272,15 @@ fn raw_lock_sites_match_the_remaining_allowlist() -> io::Result<()> {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut sites = Vec::new();
-    scan(&root, &root, &mut sites)?;
+    let mut mismatches = Vec::new();
+    scan(&root, &root, &mut sites, &mut mismatches)?;
+    mismatches.sort();
+    assert!(
+        mismatches.is_empty(),
+        "raw lock counts differ ({} composed sites overall):\n{}",
+        sites.len(),
+        mismatches.join("\n")
+    );
     sites.sort();
     assert_eq!(
         sites,
