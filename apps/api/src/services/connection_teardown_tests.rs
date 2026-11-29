@@ -222,3 +222,70 @@ async fn connecting_while_the_project_is_deleted_does_not_deadlock() {
     }
     scratch.drop_self().await;
 }
+
+/// Exercise both schedules with two transactions. The holder observes the database's
+/// wait edge before committing, so a scheduler that runs the futures serially cannot pass.
+#[tokio::test]
+async fn workspace_fence_and_guard_writer_serialize_in_both_orders() {
+    use crate::locks::{WsMode, advance_epoch, begin};
+    use crate::routes::context::tenant_fixture::{seed_tenant, seed_work_item};
+    use sea_orm::{DbBackend, Statement};
+
+    let scratch = scratch_or_skip!("workspace_lock_order");
+    let db = &scratch.db;
+    let tenant = seed_tenant(db, "fg").await;
+    let item = seed_work_item(db, &tenant, "Guarded edit").await;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        for (first, second) in [(WsMode::Guard, WsMode::Fence), (WsMode::Fence, WsMode::Guard)] {
+            let holder = begin(db, tenant.workspace_id, first).await?;
+            let finish = |locks: crate::locks::Locks<crate::locks::W>, mode| async move {
+                if mode == WsMode::Guard {
+                    let actor = locks.actor(tenant.member_id, 0).await?;
+                    let data = actor.item(tenant.project_id, item).await?;
+                    data.tx()
+                        .execute(Statement::from_sql_and_values(
+                            DbBackend::Postgres,
+                            "UPDATE work_items SET updated_at=clock_timestamp() WHERE id=$1",
+                            [item.into()],
+                        ))
+                        .await?;
+                    data.commit().await
+                } else {
+                    advance_epoch(&locks.fence()?).await?;
+                    locks
+                        .tx()
+                        .execute(Statement::from_sql_and_values(
+                            DbBackend::Postgres,
+                            "UPDATE workspace_members SET role='admin' WHERE workspace_id=$1 AND user_id=$2",
+                            [tenant.workspace_id.into(), tenant.member_id.into()],
+                        ))
+                        .await?;
+                    locks.commit().await
+                }
+            };
+            let release = async {
+                wait_for_blocked_transaction(holder.tx()).await?;
+                finish(holder, first).await
+            };
+            let wait = async { finish(begin(db, tenant.workspace_id, second).await?, second).await };
+            tokio::try_join!(release, wait)?;
+        }
+        Ok::<(), crate::error::ApiError>(())
+    })
+    .await;
+    scratch.drop_self().await;
+    result
+        .expect("both orders must complete within five seconds")
+        .expect("both transactions must commit without a deadlock");
+}
+
+async fn wait_for_blocked_transaction(tx: &sea_orm::DatabaseTransaction) -> Result<(), crate::error::ApiError> {
+    let wait_edge = sea_orm::Statement::from_string(
+        sea_orm::DbBackend::Postgres,
+        "SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) LIMIT 1",
+    );
+    while tx.query_one(wait_edge.clone()).await?.is_none() {
+        tokio::task::yield_now().await;
+    }
+    Ok(())
+}
