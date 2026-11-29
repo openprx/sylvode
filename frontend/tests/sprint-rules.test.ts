@@ -256,7 +256,7 @@ suite.check(
 	}
 );
 
-suite.check('the issue page has Sprint and Due date controls that send null to clear', () => {
+suite.check('the issue page exposes cycle memberships and its due date control', () => {
 	const page = readFileSync(
 		join(
 			fileURLToPath(new URL('.', import.meta.url)),
@@ -264,20 +264,15 @@ suite.check('the issue page has Sprint and Due date controls that send null to c
 		),
 		'utf8'
 	);
-	assert(/sprintChoices\(/.test(page), 'the sprint options follow the offering rule');
 	assert(
-		/updateIssue\(\{ sprint_id: sprintValue \|\| null \}\)/.test(page),
-		'no sprint sends null'
+		/<IssueCycles\s/.test(page) && /rows=\{issue\.sprints\}/.test(page),
+		'the field receives all memberships'
 	);
 	assert(/due_at: dueDateToTimestamp\(next\)/.test(page), 'the due date goes through the mapping');
 	assert(/<DatePicker[\s\S]*?onchange=\{handleDueChange\}/.test(page), 'a date picker edits it');
-	assert(
-		/<Select\s+label=\{\$t\('issue\.sprint'\)\}/.test(page),
-		'the sprint control is a labelled select'
-	);
 });
 
-suite.check('the create dialog uses the same sprint offering as the issue page', () => {
+suite.check('the create dialog offers selectable sprints', () => {
 	const modal = readFileSync(
 		join(
 			fileURLToPath(new URL('.', import.meta.url)),

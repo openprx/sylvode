@@ -1,0 +1,42 @@
+{
+	"issueCycles": {
+		"label": "Cycles",
+		"add": "Add to cycle",
+		"new": "New cycle…",
+		"createJoin": "Create and join",
+		"open": "Open cycle",
+		"remove": "Remove from cycle",
+		"complete": "Complete…",
+		"cancel": "Cancel cycle…",
+		"search": "Search cycles",
+		"noMatches": "No matching cycles",
+		"history": "Cycle history",
+		"emptyHistory": "No past memberships",
+		"count": "{count} cycles",
+		"daysLeft": {
+			"other": "{count} days left",
+			"one": "1 day left"
+		},
+		"carriedTo": "Carried over to {name}",
+		"outcome": {
+			"completed": "Completed in this cycle",
+			"carried_over": "Carried over",
+			"removed": "Removed",
+			"cancelled": "Cycle cancelled",
+			"unknown": "Outcome unknown"
+		},
+		"counts": "Finished: {completed} · Unfinished: {remaining}",
+		"moveSummary": "Unfinished items moving to {target}: {count}.",
+		"itemDone": "{item} will be recorded as completed in this cycle.",
+		"itemMoves": "{item} will move to {target}.",
+		"activity": {
+			"sprint_added": "Added to {name}",
+			"sprint_removed": "Left {name}",
+			"sprint_carried": "Carried over from {name} to {target}"
+		},
+		"itemCancelled": "This cycle will be marked as cancelled in the history of {item}.",
+		"writeFailed": "Could not change cycle membership.",
+		"backlogSummary": "Unfinished items leaving this cycle without carry-over: {count}.",
+		"itemLeaves": "{item} will leave this cycle and keep its other memberships."
+	}
+}
