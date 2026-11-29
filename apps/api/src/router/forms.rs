@@ -244,6 +244,7 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
             "/api/v1/forms/{form_id}/records/export-jobs",
             get(routes::form::list_form_export_jobs)
                 .post(routes::form::create_form_export_job)
+                .layer(DefaultBodyLimit::max(api::forms::record_export::EXPORT_JOB_BODY_LIMIT))
                 .route_layer(axum_middleware::from_fn_with_state(
                     auth_state.clone(),
                     middleware::bot_auth::bot_or_user_auth_middleware,

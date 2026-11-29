@@ -30,7 +30,13 @@
 
 	const fp = getFormsPageContext();
 	const s = fp.state;
-	const { handleDeleteRecord } = fp.records;
+	const { handleDeleteRecord, toggleRecordSelected, togglePageSelected } = fp.records;
+
+	const pageIds = $derived(s.paginatedViewRecords.map((record) => record.id));
+	const allPageSelected = $derived(
+		s.selectAllMatching ||
+			(pageIds.length > 0 && pageIds.every((id) => s.selectedRecordIds.includes(id)))
+	);
 	const { selectRecord } = fp.recordPanel;
 	const { memberFieldHidden, memberFieldLocked } = fp.permissions;
 	const {
@@ -96,6 +102,14 @@
 					? 'grid grid-cols-[7rem_minmax(0,1fr)_auto] items-start gap-3 p-4 pb-0'
 					: 'flex items-start justify-between gap-3 p-4 pb-0'}
 		>
+			<input
+				type="checkbox"
+				class="mt-1 h-4 w-4 shrink-0 accent-primary"
+				checked={s.selectAllMatching || s.selectedRecordIds.includes(record.id)}
+				aria-label={$t('forms.selectRecord', { values: { title: cardTitle(record) } })}
+				data-record-select={record.id}
+				onchange={() => toggleRecordSelected(record.id)}
+			/>
 			{#if coverUrl && s.selectedCardLayout !== 'compact' && s.selectedCardLayout !== 'list' && s.selectedCardCoverPosition === 'left'}
 				<img
 					src={coverUrl}
@@ -358,6 +372,19 @@
 	data-card-show-record-id={s.selectedCardShowRecordId}
 	data-card-group-field={s.cardGroupField?.key}
 >
+	{#if s.paginatedViewRecords.length > 0}
+		<label class="col-span-full flex items-center gap-2 text-meta text-fg-muted">
+			<input
+				type="checkbox"
+				class="h-4 w-4 accent-primary"
+				checked={allPageSelected}
+				aria-label={$t('forms.selectPage')}
+				data-record-select-page
+				onchange={togglePageSelected}
+			/>
+			{$t('forms.selectPage')}
+		</label>
+	{/if}
 	{#if s.cardGroupField}
 		{#each s.cardGroups as group, index (index)}
 			{@const collapsed = cardGroupCollapsed(group)}
@@ -482,7 +509,7 @@
 			</section>
 		{/each}
 	{:else}
-		{#each s.viewRecords as record (record.id)}
+		{#each s.paginatedViewRecords as record (record.id)}
 			{@render cardRecord(record)}
 		{/each}
 	{/if}

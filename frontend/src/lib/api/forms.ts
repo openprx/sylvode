@@ -358,6 +358,10 @@ export interface CreateFormExportJobRequest {
 	scope?: 'view' | 'all_accessible';
 	include_archived?: boolean;
 	limit?: number;
+	record_ids?: string[];
+	locale?: string;
+	/** Working filter JSON. `null` clears the saved view's filter. */
+	filter?: string | null;
 }
 
 export interface FormAttachmentPackageJob {
@@ -852,6 +856,9 @@ export const formsApi = {
 			scope?: 'view' | 'all_accessible';
 			include_archived?: boolean;
 			limit?: number;
+			record_ids?: string[];
+			locale?: string;
+			filter?: string;
 		}
 	): Promise<ApiResult<FormRecordsExport>> {
 		const query = new URLSearchParams();
@@ -862,8 +869,14 @@ export const formsApi = {
 			query.append('include_archived', String(params.include_archived));
 		}
 		if (params?.limit !== undefined) query.append('limit', String(params.limit));
-		if (params?.columns && params.columns.length > 0) {
+		if (params?.locale) query.append('locale', params.locale);
+		if (params?.filter !== undefined) query.append('filter', params.filter);
+		if (params?.columns !== undefined) {
 			query.append('columns', params.columns.join(','));
+		}
+		// An empty array is an explicit empty selection. Only a missing property is the whole view.
+		if (params?.record_ids !== undefined) {
+			query.append('record_ids', params.record_ids.join(','));
 		}
 		const endpoint = query.size
 			? `/api/v1/forms/${formId}/records/export?${query.toString()}`
@@ -1005,6 +1018,10 @@ export const formsApi = {
 				| 'lte'
 				| 'not_empty';
 			filter_value?: string;
+			/** Working filter JSON. `null` clears the saved view's filter. */
+			filter?: string;
+			/** Explicit ids. An empty array is zero rows. */
+			record_ids?: string[];
 		}
 	): Promise<ApiResult<PaginatedData<FormRecord>>> {
 		const query = new URLSearchParams();
@@ -1015,6 +1032,8 @@ export const formsApi = {
 		if (params?.filter_field) query.append('filter_field', params.filter_field);
 		if (params?.filter_op) query.append('filter_op', params.filter_op);
 		if (params?.filter_value) query.append('filter_value', params.filter_value);
+		if (params?.filter !== undefined) query.append('filter', params.filter);
+		if (params?.record_ids !== undefined) query.append('record_ids', params.record_ids.join(','));
 		const endpoint = query.size
 			? `/api/v1/forms/${formId}/records?${query.toString()}`
 			: `/api/v1/forms/${formId}/records`;

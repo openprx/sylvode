@@ -102,11 +102,42 @@
 		}, 300);
 	});
 
+	let selectionViewKey: string | undefined;
 	$effect(() => {
-		const key = JSON.stringify([s.selectedFormId, s.recordQuery]);
+		const key = arrangement.listLoadKey({
+			formId: s.selectedFormId,
+			viewId: s.selectedViewId,
+			query: s.recordQuery,
+			paging: s.listPagingActive,
+			draftConfig: s.draftViewConfig,
+			focusedIds: s.focusedRecordIds
+		});
+		if (key !== selectionViewKey) {
+			selectionViewKey = key;
+			untrack(fp.records.clearRecordSelection);
+		}
 		clearTimeout(s.recordQueryTimer);
 		if (!untrack(() => s.loadedRecordQuery) || key === untrack(() => s.loadedRecordQuery)) return;
-		s.recordQueryTimer = setTimeout(() => void loadRecords(), 300);
+		s.recordPage = 1;
+		s.recordQueryTimer = setTimeout(() => {
+			void fp.loaders.syncListUrl('replace').then(() => loadRecords());
+		}, 300);
+	});
+
+	// Back and Forward restore ?page= and ?per_page=. Writes from the pager already match.
+	$effect(() => {
+		const rawPage = page.url.searchParams.get('page');
+		const rawSize = page.url.searchParams.get('per_page');
+		if (!s.formsSessionReady || s.formsSessionActivating || !s.selectedFormId) return;
+		const nextSize = arrangement.parseListPageSize(rawSize);
+		untrack(() => {
+			const size = nextSize ?? s.listPageSize;
+			const nextPage = arrangement.parseListPage(rawPage, size);
+			if (nextPage === s.recordPage && size === s.listPageSize) return;
+			s.recordPage = nextPage;
+			s.listPageSize = size;
+			void loadRecords();
+		});
 	});
 
 	afterNavigate(() => {

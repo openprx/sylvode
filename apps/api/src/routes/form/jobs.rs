@@ -9,20 +9,22 @@ use super::{
     ImportRecordsPreviewResponse, ImportRecordsRequest, ImportRecordsResponse, IntoResponse, Json, JwtClaims,
     ListImportMappingTemplatesQuery, MAX_IMPORT_FILE_BYTES, ObjectStorage, Outlet, OutletRule, Path, Query,
     ReaderContext, RecordIdRow, RecordQueryConfig, RecordReadPolicy, RecordResponse, Response, RulePolicy,
-    SaveImportMappingTemplateRequest, State, Statement, Timestamp, TransactionTrait, Uuid, Value, ViewResponse, Writer,
-    ZipEntry, add_form_job_worker_context, append_record_filter_expression_sql, append_record_scope_sql,
-    apply_defaults, attachment_package_artifact_key, attachment_package_job_result_string, build_records_csv,
-    build_stored_zip, calculate_values, caller, create_export_job_input, create_import_job_input,
-    create_record_for_form, denied_read_field_keys, ensure_field_write_policy_allows, ensure_json_object,
-    ensure_read_only_untouched, ensure_view_readable, export_columns_from_config, export_display_value,
-    export_records_format, export_records_include_archived, export_records_limit, export_records_query_from_job,
-    export_records_scope, field_outlet, field_type, find_attachment_package_job, find_export_job, find_form,
-    find_import_job, find_import_mapping_template, find_import_mapping_template_with_conn, find_schema_field,
-    find_view, form_job_requester, form_job_worker_context, header, import_rows_from_file_text, insert_form_event,
-    json, json_string_array, normalize_import_mapping_template_request, normalize_optional_idempotency_key,
-    parse_fields, present_records, record_filter_expression_from_config, record_sort_sql, render_title,
-    require_form_action, role_is_form_admin, run_field_validator_hooks, run_formula_hooks, sanitize_file_stem,
-    sanitize_zip_file_name, server_owned_upload_file_name, signature_objects, validate_create_report, write_context,
+    SaveImportMappingTemplateRequest, State, Statement, Timestamp, TransactionTrait, Uuid, Value, ViewResponse,
+    WorkingFilter, Writer, ZipEntry, add_form_job_worker_context, append_record_filter_expression_sql,
+    append_record_scope_sql, apply_defaults, attachment_package_artifact_key, attachment_package_job_result_string,
+    build_records_csv_localized, build_stored_zip, calculate_values, caller, create_export_job_input,
+    create_import_job_input, create_record_for_form, denied_read_field_keys, ensure_field_write_policy_allows,
+    ensure_json_object, ensure_read_only_untouched, ensure_view_readable, export_columns_for_reader,
+    export_columns_from_config, export_field_text, export_id_sql, export_ids_in_scope, export_locale,
+    export_record_ids, export_records_format, export_records_include_archived, export_records_limit,
+    export_records_query_from_job, export_records_scope, export_rows_for_reader, export_title_header, field_outlet,
+    field_type, find_attachment_package_job, find_export_job, find_form, find_import_job, find_import_mapping_template,
+    find_import_mapping_template_with_conn, find_schema_field, find_view, form_job_requester, form_job_worker_context,
+    header, import_rows_from_file_text, insert_form_event, intersect_export_keys, json, json_string_array,
+    normalize_import_mapping_template_request, normalize_optional_idempotency_key, parse_fields, present_records,
+    record_filter_expression_from_config, record_sort_sql, render_title, require_form_action, role_is_form_admin,
+    run_field_validator_hooks, run_formula_hooks, sanitize_file_stem, sanitize_zip_file_name,
+    server_owned_upload_file_name, signature_objects, validate_create_report, working_filter, write_context,
 };
 use crate::middleware::write_credential::WriteCredential;
 
@@ -176,14 +178,15 @@ async fn export_records_for_form(
         .into_iter()
         .filter(|key| !denied_read_fields.contains(key))
         .collect::<Vec<_>>();
-    let view_query = if export_scope == "view" {
-        record_query_config_from_view(state, form.id, query.view_id, actor_id).await?
-    } else {
-        if let Some(view_id) = query.view_id {
-            find_readable_view(state, form.id, view_id, actor_id).await?;
-        }
-        RecordQueryConfig::default()
-    };
+    let filter_view = if export_scope == "view" { query.view_id } else { None };
+    let view_query = record_query_config_from_view(
+        state,
+        form.id,
+        filter_view,
+        actor_id,
+        working_filter(query.filter.as_deref())?,
+    )
+    .await?;
     let selected_fields = selected_keys
         .iter()
         .map(|key| find_schema_field(&fields, key))
@@ -224,6 +227,18 @@ async fn export_records_for_form(
         &mut values,
         &mut next_idx,
     )?;
+    // Ids the caller cannot read never match: the scope clause above stays, and this only
+    // intersects it. A missing id is omitted, not reported.
+    let requested_ids = export_record_ids(query.record_ids.as_deref())?;
+    if let Some(ids) = requested_ids.clone()
+        && let Some(predicate) = export_id_sql(Some(ids.as_slice()), next_idx)
+    {
+        where_parts.push(predicate);
+        if !ids.is_empty() {
+            values.push(ids.into());
+            next_idx += 1;
+        }
+    }
     let (sort_join, order_by, sort_value) = record_sort_sql(view_query.sort.as_deref(), &fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
         joins.push(join);
@@ -261,6 +276,7 @@ async fn export_records_for_form(
     .all(&state.db)
     .await?;
 
+    let locale = export_locale(query.locale.as_deref());
     let rows = records
         .iter()
         .map(|record| {
@@ -269,7 +285,7 @@ async fn export_records_for_form(
             for field in &selected_fields {
                 let display = readable_values
                     .get(&field.key)
-                    .map(export_display_value)
+                    .map(|value| export_field_text(&field.field_type, value, locale))
                     .unwrap_or_default();
                 values.insert(field.key.clone(), display);
             }
@@ -280,8 +296,12 @@ async fn export_records_for_form(
             }
         })
         .collect::<Vec<_>>();
+    let in_scope = rows.iter().map(|row| row.record_id).collect::<Vec<_>>();
+    let allowed = export_ids_in_scope(requested_ids.as_deref(), &in_scope);
+    let columns = export_columns_for_reader(columns, &denied_read_fields);
+    let rows = export_rows_for_reader(rows, &allowed, &columns);
     let format = export_records_format(query.format.as_deref())?;
-    let csv = (format == "csv").then(|| build_records_csv(&columns, &rows));
+    let csv = (format == "csv").then(|| build_records_csv_localized(&columns, &rows, export_title_header(locale)));
     let extension = if format == "json" { "json" } else { "csv" };
     let row_count = rows.len();
 
@@ -1274,26 +1294,13 @@ async fn export_column_keys(
     query: &ExportRecordsQuery,
     actor_id: Uuid,
 ) -> Result<Vec<String>, ApiError> {
-    let mut raw_keys = Vec::new();
-    let mut named = false;
+    let mut server_keys = Vec::new();
     if let Some(view_id) = query.view_id {
         let view = find_readable_view(state, form_id, view_id, actor_id).await?;
-        raw_keys.extend(export_columns_from_config(&view.config));
+        server_keys.extend(export_columns_from_config(&view.config));
     }
-    if raw_keys.is_empty()
-        && let Some(columns) = query.columns.as_deref()
-    {
-        named = true;
-        raw_keys.extend(
-            columns
-                .split(',')
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string),
-        );
-    }
-    if raw_keys.is_empty() {
-        raw_keys.extend(
+    if server_keys.is_empty() {
+        server_keys.extend(
             fields
                 .iter()
                 .filter(|field| field_outlet(field, Outlet::Export) == OutletRule::Value)
@@ -1303,25 +1310,36 @@ async fn export_column_keys(
     }
 
     let mut seen = BTreeSet::new();
-    let mut normalized = Vec::new();
-    for key in raw_keys {
+    let mut projection = Vec::new();
+    for key in server_keys {
         let field = find_schema_field(fields, &key)?;
-        // An export is a copy outside the permission system: a secret column is dropped from a
-        // view's columns and refused when the caller names it.
+        // A secret stored on a view is dropped. It is not something a caller can add back.
         if field_outlet(field, Outlet::Export) != OutletRule::Value {
-            if named {
+            continue;
+        }
+        if seen.insert(field.key.clone()) {
+            projection.push(field.key.clone());
+        }
+    }
+
+    let narrowed = if let Some(columns) = query.columns.as_deref() {
+        let mut wanted = Vec::new();
+        for key in columns.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+            let field = find_schema_field(fields, key)?;
+            // Naming a secret is refused. A non-secret key outside the projection only narrows.
+            if field_outlet(field, Outlet::Export) != OutletRule::Value {
                 return Err(ApiError::bad_request_coded(
                     "field_not_exportable",
                     "a secret field cannot be exported",
                 ));
             }
-            continue;
+            wanted.push(field.key.clone());
         }
-        if seen.insert(field.key.clone()) {
-            normalized.push(field.key.clone());
-        }
-    }
-    Ok(normalized)
+        Some(wanted)
+    } else {
+        None
+    };
+    Ok(intersect_export_keys(&projection, narrowed.as_deref()))
 }
 
 /// Loads a view a caller names by id for reading records or exporting: it must belong to the form,
@@ -1348,15 +1366,27 @@ pub(super) async fn record_query_config_from_view(
     form_id: Uuid,
     view_id: Option<Uuid>,
     actor_id: Uuid,
+    working: WorkingFilter,
 ) -> Result<RecordQueryConfig, ApiError> {
-    let Some(view_id) = view_id else {
-        return Ok(RecordQueryConfig::default());
+    let view = match view_id {
+        Some(id) => Some(find_readable_view(state, form_id, id, actor_id).await?),
+        None => None,
     };
-    let view = find_readable_view(state, form_id, view_id, actor_id).await?;
-
+    let filter_expression = match working {
+        WorkingFilter::Saved => view
+            .as_ref()
+            .map(|view| record_filter_expression_from_config(&view.config))
+            .transpose()?
+            .flatten(),
+        WorkingFilter::Cleared => None,
+        WorkingFilter::Replace(expression) => Some(expression),
+    };
     let mut config = RecordQueryConfig {
-        filter_expression: record_filter_expression_from_config(&view.config),
+        filter_expression,
         sort: None,
+    };
+    let Some(view) = view else {
+        return Ok(config);
     };
     if let Some(sort) = view.config.get("sort").and_then(Value::as_object)
         && let Some(field) = sort.get("field").and_then(Value::as_str).map(str::trim)
@@ -1380,7 +1410,7 @@ async fn visible_form_record_ids_for_export(
     role: &str,
     view_id: Option<Uuid>,
 ) -> Result<Vec<Uuid>, ApiError> {
-    let view_query = record_query_config_from_view(state, form.id, view_id, actor_id).await?;
+    let view_query = record_query_config_from_view(state, form.id, view_id, actor_id, WorkingFilter::Saved).await?;
     let mut values: Vec<sea_orm::Value> = vec![form.id.into()];
     let mut joins = Vec::new();
     let mut where_parts = vec![
