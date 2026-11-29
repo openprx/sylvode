@@ -221,14 +221,14 @@ async fn slot_upload_and_attachment_boundaries() {
         "sandbox; default-src 'none'"
     );
     assert_eq!(read(&app, &path, &other).await.status, 404);
-    post_json(
+    let foreign_workspace = post_json(
         &app,
         &format!("/api/v1/issues/{item_b}/comments"),
         &other,
         attachments.clone(),
     )
-    .await
-    .refused(422, "attachment_unavailable");
+    .await;
+    foreign_workspace.refused(422, "attachment_unavailable");
     let second = Tenant {
         project_id: Uuid::new_v4(),
         workspace_id: a.workspace_id,
@@ -241,9 +241,21 @@ async fn slot_upload_and_attachment_boundaries() {
     )
     .await;
     let item2 = seed_work_item(&state.db, &second, "other project").await;
-    post_json(&app, &format!("/api/v1/issues/{item2}/comments"), &token, attachments)
-        .await
-        .refused(422, "attachment_unavailable");
+    let foreign_project = post_json(&app, &format!("/api/v1/issues/{item2}/comments"), &token, attachments).await;
+    foreign_project.refused(422, "attachment_unavailable");
+    let unknown = post_json(
+        &app,
+        &format!("/api/v1/issues/{item}/comments"),
+        &token,
+        json!({"content":"","attachments":[Uuid::new_v4()]}),
+    )
+    .await;
+    unknown.refused(422, "attachment_unavailable");
+    // Missing, foreign-workspace and foreign-project attachments are indistinguishable.
+    for foreign in [&foreign_workspace, &foreign_project] {
+        assert_eq!(foreign.status, unknown.status);
+        assert_eq!(foreign.bytes, unknown.bytes);
+    }
     ObjectStorage::from_runtime_config()
         .unwrap()
         .delete(&format!("{id}.cast"))
@@ -436,6 +448,18 @@ async fn text_slot_accepts_declared_data_and_refuses_markup() {
             "<!DOCTYPE drawing [<!ELEMENT drawing ANY>]><drawing><svg/></drawing>",
         ),
         ("nested.xml", "<root><item><html/></item></root>"),
+        (
+            "formula.xml",
+            "<m:math xmlns:m=\"http://www.w3.org/1998/Math/MathML\"><m:mi>x</m:mi></m:math>",
+        ),
+        (
+            "default.xml",
+            "<root xmlns=\"http://www.w3.org/1998/Math/MathML\"><item>x</item></root>",
+        ),
+        (
+            "field.xml",
+            "<d:root xmlns:d=\"urn:example:data\"><d:mi xmlns:d=\"http://www.w3.org/1998/Math/MathML\">x</d:mi></d:root>",
+        ),
         ("broken.xml", "<root>"),
         ("plain.xml", "just text"),
         ("broken.csv", "name,value\na,\"unfinished"),
@@ -449,6 +473,10 @@ async fn text_slot_accepts_declared_data_and_refuses_markup() {
         (
             "summary.xml",
             "<?xml version=\"1.0\"?><root><record id=\"1\">ok</record></root>",
+        ),
+        (
+            "export.xml",
+            "<inv:invoice xmlns:inv=\"urn:example:invoice\"><inv:total>12.50</inv:total></inv:invoice>",
         ),
         ("summary.txt", "ordinary text"),
         ("summary.log", "duration 2 < 3 ms\nfinished"),

@@ -172,7 +172,9 @@ async fn issue(
     let token = format!("svu_{}", URL_SAFE_NO_PAD.encode(secret));
     let digest = Sha256::digest(token.as_bytes()).to_vec();
     // Distinct from legacy multipart UUIDv4 keys even after a project cascade removes its row.
-    let id = uuid::Builder::from_custom_bytes(*Uuid::new_v4().as_bytes()).into_uuid();
+    let mut raw = [0u8; 16];
+    OsRng.try_fill_bytes(&mut raw).map_err(|_| ApiError::Internal)?;
+    let id = uuid::Builder::from_custom_bytes(raw).into_uuid();
     let object = format!("{id}.{ext}");
     let thumb = is_image_extension(ext).then(|| format!("thumbnails/{}", thumbnail_file_name(&object)));
     let fingerprint = serde_json::to_value(&credential).map_err(|_| ApiError::Internal)?;

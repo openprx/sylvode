@@ -97,7 +97,7 @@ fn plain_text(s: &str) -> bool {
 fn data_element(name: &xml::name::OwnedName) -> bool {
     let local = name.local_name.as_str();
     if name.prefix.is_some() {
-        return !local.eq_ignore_ascii_case("html") && !local.eq_ignore_ascii_case("svg");
+        return !["html", "svg", "math"].iter().any(|v| local.eq_ignore_ascii_case(v));
     }
     matches!(
         local,
@@ -127,6 +127,13 @@ fn data_element(name: &xml::name::OwnedName) -> bool {
     )
 }
 
+/// Vocabularies a browser renders (XHTML, SVG, MathML): never data XML, under any prefix.
+const PRESENTATION_NAMESPACES: [&str; 3] = [
+    "http://www.w3.org/1999/xhtml",
+    "http://www.w3.org/2000/svg",
+    "http://www.w3.org/1998/Math/MathML",
+];
+
 fn data_xml(s: &str) -> bool {
     use xml::reader::{ParserConfig, XmlEvent};
     // Exclude the declaration before the parser can expand a DTD or its internal subset.
@@ -150,9 +157,7 @@ fn data_xml(s: &str) -> bool {
             }) => {
                 if depth >= 128
                     || !data_element(&name)
-                    || namespace
-                        .iter()
-                        .any(|(_, uri)| matches!(uri, "http://www.w3.org/1999/xhtml" | "http://www.w3.org/2000/svg"))
+                    || namespace.iter().any(|(_, uri)| PRESENTATION_NAMESPACES.contains(&uri))
                     || !attributes.iter().all(|attr| {
                         !attr
                             .name
