@@ -113,8 +113,15 @@ pub(super) fn allowed(answer: &(u16, Value)) -> bool {
     answer.0 == 200 && answer.1 == Value::String("ok".into())
 }
 
+/// Handler-level refusals that are deliberately uniform for missing, foreign and unwritable targets.
+/// The middleware lets a target it cannot find through to the handler, which then refuses with these.
+const UNIFORM_HANDLER_REFUSALS: [&str; 1] = ["sprint items unavailable"];
+
 pub(super) fn refused(answer: &(u16, Value)) -> bool {
-    (answer.1["code"] == 403 && answer.1["message"] == REFUSAL) || answer.0 == 403
+    let uniform = UNIFORM_HANDLER_REFUSALS
+        .iter()
+        .any(|message| answer.1["message"] == *message);
+    (answer.1["code"] == 403 && (answer.1["message"] == REFUSAL || uniform)) || answer.0 == 403
 }
 
 pub(super) struct Cast {

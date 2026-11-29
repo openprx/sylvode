@@ -71,7 +71,45 @@ export interface ListMilestonesParams {
 	per_page?: number;
 }
 
+export interface MilestoneCandidate {
+	id: string;
+	title: string;
+	identifier: string;
+	project_name: string;
+	state: string;
+	milestone_id: string | null;
+	milestone_name: string | null;
+}
+
+export interface ItemSelection {
+	work_item_id: string;
+	from: string | null;
+}
+
 export const milestonesApi = {
+	candidates(
+		workspaceId: string,
+		params: {
+			exclude_milestone_id: string;
+			project_id: string;
+			state: string;
+			assignee_id: string;
+			search: string;
+			page: number;
+		}
+	) {
+		const query = new URLSearchParams();
+		for (const [key, value] of Object.entries(params)) if (value) query.set(key, String(value));
+		return apiClient.get<{ items: MilestoneCandidate[]; has_more: boolean }>(
+			`/api/v1/workspaces/${workspaceId}/milestones/items?${query}`
+		);
+	},
+	setItems(workspaceId: string, milestoneId: string | null, items: ItemSelection[]) {
+		return apiClient.post<{ changed: number }>(
+			`/api/v1/workspaces/${workspaceId}/milestones/items`,
+			milestoneId ? { milestone_id: milestoneId, add: items } : { remove: items }
+		);
+	},
 	list(
 		workspaceId: string,
 		params?: ListMilestonesParams

@@ -80,6 +80,7 @@ pub fn placeholder(schema: &Value, name: &str) -> Value {
 /// Per tool arguments for the tools whose schema alone does not describe a valid call.
 pub fn overrides(name: &str) -> Option<Value> {
     Some(match name {
+        "milestones.set_items" => json!({"milestone_id": UUID, "add": [{"work_item_id": UUID, "from": null}]}),
         "events.tail" => json!({ "form_id": UUID }),
         "work_items.get_by_identifier" => json!({ "identifier": "PRX-1" }),
         "objects.search" => json!({ "workspace_id": UUID, "q": "x", "unprojected": true }),

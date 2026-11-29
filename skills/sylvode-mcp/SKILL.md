@@ -2,7 +2,7 @@
 name: sylvode-mcp
 description: Work on Sylvode tasks and data through the Sylvode MCP server. Use when a message starts with "[Sylvode task]" or "[Sylvode reminder]", or when you need to read or change Sylvode projects, issues, comments, forms, proposals or Flow objects.
 ---
-<!-- sylvode-skill v=0.5.0 h=d119ed376d88 -->
+<!-- sylvode-skill v=0.5.0 h=958c330b9490 -->
 
 # Sylvode MCP
 
@@ -132,7 +132,7 @@ A plugin package (`sv.package.v1`) bundles a manifest, WASM components, layouts,
 ## Tools
 
 <!-- BEGIN GENERATED: tool-overview (sylvode-skillgen; do not edit) -->
-Sylvode has 163 tools in 20 categories. In search mode (the default) the tool list holds only `sylvode_overview`, `sylvode_search`, `sylvode_read`, `sylvode_write` and the task tools. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
+Sylvode has 164 tools in 20 categories. In search mode (the default) the tool list holds only `sylvode_overview`, `sylvode_search`, `sylvode_read`, `sylvode_write` and the task tools. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
@@ -147,7 +147,7 @@ Sylvode has 163 tools in 20 categories. In search mode (the default) the tool li
 | `files`: Files | 1 | 0 | 1 | Upload files and get their URLs |
 | `labels`: Labels | 5 | 2 | 3 | Workspace and project labels |
 | `sprints`: Sprints | 5 | 2 | 3 | Plan iterations of a project |
-| `milestones`: Milestones | 5 | 2 | 3 | Workspace milestones that span projects |
+| `milestones`: Milestones | 6 | 2 | 4 | Workspace milestones that span projects |
 | `proposals`: Proposals | 5 | 2 | 3 | Governance proposals and check results |
 | `release`: Release | 1 | 1 | 0 | Release readiness gates and blockers |
 | `code`: Code | 2 | 1 | 1 | Context and governed proposals for code tasks |

@@ -4,7 +4,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
+	import LinkItemsDialog from '#lib/milestones/LinkItemsDialog.svelte';
+	import { selectionLimit } from '#lib/milestones/selection.js';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
 	import {
@@ -55,6 +57,31 @@
 	const canManage = $derived(canManageMilestones(role));
 
 	let dialogOpen = $state(false);
+	let linkOpen = $state(false);
+	let selected = $state<string[]>([]);
+
+	async function removeItems(ids: string[]) {
+		if (!milestone || busy || !ids.length) return;
+		busy = true;
+		try {
+			const response = await milestonesApi.setItems(
+				workspaceId,
+				null,
+				ids.map((id) => ({ work_item_id: id, from: milestoneId }))
+			);
+			if (response.code) {
+				if (response.error_code !== 'milestone_selection_changed') {
+					toast.error(milestoneFailureMessage(get(t), response));
+					return;
+				}
+				toast.error(get(t)('milestones.selection.changed'));
+			} else toast.success(get(t)('milestones.selection.updated'));
+			selected = [];
+			await load();
+		} finally {
+			busy = false;
+		}
+	}
 
 	const progress = $derived(milestone ? milestoneProgressOf(milestone) : null);
 
@@ -68,13 +95,23 @@
 			failure = { message: describeResult(response), missing: isMissingResult(response) };
 			milestone = null;
 		} else {
-			milestone = response.data;
+			if (response.data.workspace_id === workspaceId) milestone = response.data;
+			else {
+				milestone = null;
+				failure = { message: '', missing: true };
+			}
 		}
 		loading = false;
 	}
 
-	onMount(() => {
-		void load();
+	$effect(() => {
+		void workspaceId;
+		void milestoneId;
+		selected = [];
+		linkOpen = false;
+		dialogOpen = false;
+		milestone = null;
+		untrack(() => void load());
 	});
 
 	async function setStatus(next: MilestoneStatus) {
@@ -242,9 +279,28 @@
 
 	{#if milestone}
 		<section class="space-y-3" aria-labelledby="milestone-items-heading">
-			<h2 id="milestone-items-heading" class="text-subhead font-semibold text-fg">
-				{$t('milestones.items')}
-			</h2>
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<h2 id="milestone-items-heading" class="text-subhead font-semibold text-fg">
+					{$t('milestones.items')}
+				</h2>
+				<div class="flex flex-wrap items-center gap-2">
+					{#if selected.length}
+						<span class="text-support text-fg-muted"
+							>{$t('milestones.selection.selected', { values: { count: selected.length } })}</span
+						>
+						<button
+							class="rounded-control border border-line px-3 py-2 text-label"
+							disabled={busy}
+							onclick={() => removeItems(selected)}>{$t('milestones.selection.remove')}</button
+						>
+					{/if}
+					{#if milestone.status === 'open'}<button
+							class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary"
+							disabled={busy}
+							onclick={() => (linkOpen = true)}>{$t('milestones.selection.link')}</button
+						>{/if}
+				</div>
+			</div>
 			{#if milestone.items_by_project.length === 0}
 				<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 					{$t('milestones.itemsNone')}
@@ -262,13 +318,21 @@
 						</h3>
 						<ul class="space-y-2">
 							{#each group.items as item (item.id)}
-								<li>
+								<li class="flex items-center gap-3">
+									<input
+										type="checkbox"
+										aria-label={item.identifier}
+										bind:group={selected}
+										value={item.id}
+										disabled={busy ||
+											(selected.length >= selectionLimit && !selected.includes(item.id))}
+									/>
 									<a
 										href={resolve(
 											'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
 											{ workspaceId, projectId: group.project_id, issueId: item.id }
 										)}
-										class="flex items-baseline justify-between gap-3 rounded border border-line bg-surface px-3 py-2 text-label hover:border-line-strong"
+										class="flex min-w-0 flex-1 items-baseline justify-between gap-3 rounded border border-line bg-surface px-3 py-2 text-label hover:border-line-strong"
 									>
 										<span class="min-w-0">
 											<span class="font-medium text-fg">{item.title}</span>
@@ -279,7 +343,12 @@
 												>{$t('milestones.itemDone')}</span
 											>
 										{/if}
-									</a>
+									</a><button
+										class="rounded-control px-2 py-1 text-support text-fg-muted hover:bg-surface"
+										disabled={busy}
+										onclick={() => removeItems([item.id])}
+										>{$t('milestones.selection.remove')}</button
+									>
 								</li>
 							{/each}
 						</ul>
@@ -296,3 +365,7 @@
 </div>
 
 <MilestoneDialog {workspaceId} bind:open={dialogOpen} {milestone} onsaved={() => void load()} />
+
+{#if linkOpen && milestone}
+	<LinkItemsDialog {workspaceId} {milestone} bind:open={linkOpen} onsaved={() => void load()} />
+{/if}

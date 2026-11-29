@@ -3,10 +3,10 @@
 //!
 //! Who may do what is the API's decision, not this module's. Reading needs a member; creating,
 //! changing and deleting need a workspace owner or admin; the milestone routes are refused for a
-//! token limited to some projects and for a runner bot. A refusal reaches the caller as the
-//! tool's error.
+//! token limited to some projects and for a runner bot. Both can use `milestones.set_items`
+//! when every selected project permits the tool and grants them write access.
 
-use crate::client::{ListMilestonesQuery, SylvodeClient};
+use crate::client::{ApiErrorClass, ListMilestonesQuery, SylvodeClient, classify_api_error};
 use crate::protocol::{CallToolResult, ToolDefinition};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -287,6 +287,48 @@ pub async fn handle_delete_milestone(client: &SylvodeClient, args: Value) -> Cal
     match client.delete_milestone(&input.milestone_id).await {
         Ok(_) => CallToolResult::success("Milestone deleted"),
         Err(e) => CallToolResult::error(e),
+    }
+}
+
+/// Bulk assignment uses the milestone each caller saw as a precondition for moving an item.
+pub fn set_items_tool() -> ToolDefinition {
+    let selection = json!({
+        "type": "array", "maxItems": 200, "items": {
+            "type": "object", "additionalProperties": false, "required": ["work_item_id", "from"],
+            "properties": {
+                "work_item_id": {"type": "string", "format": "uuid"},
+                "from": {"type": ["string", "null"], "format": "uuid", "description": "Current milestone, or null if unassigned"}
+            }
+        }
+    });
+    ToolDefinition {
+        annotations: None,
+        name: "milestones.set_items".to_owned(),
+        description: "Link and remove up to 200 work items atomically across permitted projects. For additions, supply an open milestone_id and confirm moves first. Removals must come from that milestone when specified. Omit milestone_id to clear items from several milestones.".to_owned(),
+        input_schema: json!({
+            "type":"object", "additionalProperties": false,
+            "anyOf": [{"required":["milestone_id","add"]}, {"required":["remove"]}],
+            "properties":{
+                "milestone_id": milestone_id_property(),
+                "add": selection,
+                "remove": selection
+            }
+        })
+    }
+}
+
+pub async fn set_items(client: &SylvodeClient, args: Value) -> CallToolResult {
+    match client.set_milestone_items(args).await {
+        Ok(result) => pretty(&result),
+        Err(error)
+            if matches!(
+                classify_api_error(&error),
+                ApiErrorClass::Unauthorized | ApiErrorClass::Forbidden | ApiErrorClass::NotFound
+            ) =>
+        {
+            CallToolResult::error("one or more work items are unavailable")
+        }
+        Err(error) => CallToolResult::error(error),
     }
 }
 

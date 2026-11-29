@@ -60,6 +60,13 @@ const PURE_VALIDATOR: &str = "checked only: ensure_project_actor resolves the ro
 const ACCOUNTED: &[(&str, &str, Account)] = &[
     // String selectors and nested request fields are classified explicitly.
     (
+        "CommentListQuery",
+        "after",
+        Exempt(
+            "the comment position is read by both work_item_id and id inside the authorized issue; a foreign id returns the unknown issue response (comment_cursor_reads_ties_once_across_inserts)",
+        ),
+    ),
+    (
         "IdempotencyQuery",
         "idempotency_key",
         Exempt(
@@ -579,6 +586,45 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         "CreateImportJobRequest",
         "mapping_template_id",
         Exempt("refused unless the template belongs to the route's form (routes/form.rs)"),
+    ),
+    // Milestone filters only narrow the readable project set.
+    (
+        "CandidateQuery",
+        "project_id",
+        Exempt("ANDed with the readable projects in the route workspace"),
+    ),
+    (
+        "CandidateQuery",
+        "assignee_id",
+        Exempt("a row filter on the caller's readable work items"),
+    ),
+    (
+        "CandidateQuery",
+        "exclude_milestone_id",
+        Exempt("excludes matches without resolving a milestone"),
+    ),
+    (
+        "SetMilestoneItems",
+        "milestone_id",
+        Exempt("the locked destination must be open and in the route workspace"),
+    ),
+    (
+        "SetMilestoneItems",
+        "add",
+        Checked(
+            "routes/milestone/items.rs",
+            "set_items",
+            "bulk_items_refuse_unavailable_selection",
+        ),
+    ),
+    (
+        "SetMilestoneItems",
+        "remove",
+        Checked(
+            "routes/milestone/items.rs",
+            "set_items",
+            "bulk_items_refuse_unavailable_selection",
+        ),
     ),
     // Issues, proposals, tasks.
     (

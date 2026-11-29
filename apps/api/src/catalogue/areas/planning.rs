@@ -1,11 +1,15 @@
 //! Catalogue entries of the `planning` router area (`router/planning.rs`).
 
 use crate::catalogue::types::dsl::{
-    Admin, Delete, Destructive, Entry, Find, Get, Post, Project, Put, Read, Workspace, WorkspaceAdmin, Write, bot,
+    Admin, Delete, Destructive, Entry, Filtered, Find, Get, Global, Post, Project, Put, Read, Workspace,
+    WorkspaceAdmin, Write, bot,
 };
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
+    bot("planning.milestones.read/candidates", Get, "/api/v1/workspaces/{workspace_id}/milestones/items", Filtered, Read).no_plugin(),
+    // No single project in the path: the handler checks Write on every locked item's project.
+    bot("planning.milestones.update/items", Post, "/api/v1/workspaces/{workspace_id}/milestones/items", Global, Write).no_plugin(),
     bot("planning.milestones.create", Post, "/api/v1/workspaces/{workspace_id}/milestones", Workspace, Write),
     bot("planning.milestones.delete", Delete, "/api/v1/milestones/{id}", Workspace, Destructive),
     bot("planning.milestones.read", Get, "/api/v1/milestones/{id}", Workspace, Read),
@@ -45,7 +49,13 @@ mod tests {
     fn the_classes_of_the_area() {
         assert_eq!(
             bot_class_counts(ENTRIES),
-            BTreeMap::from([("admin", 10), ("project-resolved", 11), ("refused", 5)]),
+            BTreeMap::from([
+                ("admin", 10),
+                ("filtered", 1),
+                ("no project", 1),
+                ("project-resolved", 11),
+                ("refused", 5)
+            ]),
             "the classes of the planning routes changed"
         );
     }

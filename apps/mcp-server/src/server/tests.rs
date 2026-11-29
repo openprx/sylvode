@@ -599,6 +599,12 @@ fn tool_policy_scopes_match_the_registered_tool_schemas() {
 
         let expected = if matches!(tool.name.as_str(), "objects.integrity" | "collab.repair_quarantine") {
             PolicyScope::WorkspaceOrFlowObject
+        } else if properties
+            .get("add")
+            .and_then(|schema| schema.pointer("/items/properties/work_item_id"))
+            .is_some()
+        {
+            PolicyScope::WorkItemSelection
         } else if WORKSPACE_ADMIN_TOOLS.contains(&tool.name.as_str()) {
             PolicyScope::WorkspaceWideAdmin
         } else if properties.contains_key("project_id") {

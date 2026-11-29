@@ -457,7 +457,7 @@ pub async fn readable_projects(db: &impl ConnectionTrait, bot_id: Uuid) -> Resul
 ///
 /// # Errors
 /// A database failure.
-pub async fn caller_projects(db: &DatabaseConnection, bot_id: Option<Uuid>) -> Result<ProjectFilter, ApiError> {
+pub async fn caller_projects(db: &impl ConnectionTrait, bot_id: Option<Uuid>) -> Result<ProjectFilter, ApiError> {
     match bot_id {
         Some(bot_id) => readable_projects(db, bot_id).await,
         None => match crate::extensions::current_cover() {
@@ -470,7 +470,7 @@ pub async fn caller_projects(db: &DatabaseConnection, bot_id: Option<Uuid>) -> R
 /// The projects a plugin call's cover reaches, always inside the installation's workspace: "all
 /// projects" means all projects of that workspace, never the other workspaces of the user.
 async fn plugin_projects(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     cover: &crate::extensions::PluginCover,
 ) -> Result<ProjectFilter, ApiError> {
     #[derive(FromQueryResult)]
