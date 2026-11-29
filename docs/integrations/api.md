@@ -704,8 +704,8 @@ where `identifiers` maps each identifier in the document to the one it got, such
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/v1/upload` | `multipart/form-data` with the file in a part named `file` (the first part). At most 50 MiB. Accepted types: png, jpg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, json, csv, xml. Answers `{"url", "filename", "storage_backend", "object_key"}`, plus `thumbnail_url` and `thumbnail_object_key` for images. |
-| GET | `/api/v1/uploads/{file_name}` | The file. Also `/api/v1/uploads/thumbnails/{file_name}`, `/api/v1/uploads/previews/{file_name}`, `/api/v1/uploads/variants/{file_name}` and the same paths under `/uploads/`. |
+| POST | `/api/v1/upload` | `multipart/form-data` with the file in the first part, named `file`. Supply query parameter `workspace_id` and, for project uploads, `project_id`. Project-scoped bots require a writable project. At most 50 MiB. Accepted types: png, jpg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, json, csv, xml. Answers `{"url", "filename", "storage_backend", "object_key"}`, plus `thumbnail_url` and `thumbnail_object_key` for images. |
+| GET | `/api/v1/uploads/{file_name}` | Owned files require workspace access and a readable project for project-scoped bots. PNG, JPEG, GIF, WebP, MP4 and WebM can display inline. Other types download as attachments. Also `/api/v1/uploads/thumbnails/{file_name}`, `/api/v1/uploads/previews/{file_name}`, `/api/v1/uploads/variants/{file_name}` and the same paths under `/uploads/`. |
 | GET | `/api/v1/uploads/signatures/{file_name}` | A form signature image. |
 | POST | `/api/v1/uploads/signatures/{file_name}/signed-url` | `{"url", "expires_at"}`: a download link valid for 10 minutes. |
 

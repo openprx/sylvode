@@ -1492,6 +1492,7 @@ impl SylvodeClient {
 
         let resp = self
             .operation_headers(self.client.post(&url))
+            .query(&[("workspace_id", self.workspace().await?)])
             .header("Authorization", self.authorization()?)
             .multipart(form)
             .send()

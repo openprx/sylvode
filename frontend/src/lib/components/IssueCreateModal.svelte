@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
@@ -19,7 +21,7 @@
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { apiClient } from '#lib/api/client.js';
-	import { isImageUploadMime, isAllowedUploadMime } from '#lib/utils/upload.js';
+	import { uploadUrl, isImageUploadMime, isAllowedUploadMime } from '#lib/utils/upload.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import FileUpload from './FileUpload.svelte';
 	import Input from './Input.svelte';
@@ -227,7 +229,7 @@
 		const formData = new FormData();
 		formData.append('file', file);
 		try {
-			const res = await fetch('/api/v1/upload', {
+			const res = await fetch(uploadUrl(workspaceId, projectId), {
 				method: 'POST',
 				headers: { Authorization: `Bearer ${apiClient.getToken()}` },
 				body: formData
@@ -349,6 +351,8 @@
 						placeholder={$t('issue.descriptionPlaceholder')}
 						onpaste={handleDescriptionPaste}></textarea>
 					<FileUpload
+						{workspaceId}
+						{projectId}
 						bind:value={attachments}
 						accept={ISSUE_ATTACHMENT_ACCEPT}
 						maxSize={ISSUE_ATTACHMENT_MAX_SIZE_BYTES}

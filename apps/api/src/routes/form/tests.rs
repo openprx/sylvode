@@ -1,7 +1,7 @@
 use super::attachments::attachment_claimed_object_keys;
 use super::jobs::{
     AttachmentPackageArtifact, ensure_can_read_job_result, ensure_link_target_scope,
-    import_records_request_from_uploaded_file_without_mapping, job_listing_owner_filter, summarize_job_result,
+    import_records_request_from_uploaded_file, job_listing_owner_filter, summarize_job_result,
     write_attachment_package_artifact,
 };
 use super::records::{
@@ -538,8 +538,9 @@ async fn attachment_package_artifact_round_trips_against_minio_when_configured()
 }
 
 #[tokio::test]
-#[ignore = "requires a reachable S3-compatible service such as MinIO and SYLVODE_TEST_CONFIG pointing at an s3 configuration file"]
+#[ignore = "requires SYLVODE_TEST_DATABASE_URL and SYLVODE_TEST_CONFIG pointing at a reachable S3-compatible store"]
 async fn import_file_artifact_round_trips_against_minio_when_configured() {
+    let scratch = crate::scratch_or_skip!("minio_import");
     let storage = test_object_storage().expect("SYLVODE_TEST_CONFIG should describe the s3 backend");
     assert_eq!(storage.reference("acceptance/probe.csv").backend, "s3");
     if test_should_create_bucket() {
@@ -557,14 +558,32 @@ async fn import_file_artifact_round_trips_against_minio_when_configured() {
         .await
         .expect("import file upload should succeed");
 
-    let form = test_form_response(json!({
+    let state = crate::routes::context::tenant_fixture::state_for(scratch.db.clone());
+    let tenant = crate::routes::context::tenant_fixture::seed_tenant(&state.db, "import").await;
+    crate::routes::context::tenant_fixture::exec(
+        &state.db,
+        "INSERT INTO multipart_uploads (object_key, workspace_id, project_id, uploader_id, uploader_kind, size_bytes, content_type)
+         VALUES ($1,$2,$3,$4,'user',$5,'text/csv; charset=utf-8')",
+        vec![
+            file_name.clone().into(),
+            tenant.workspace_id.into(),
+            tenant.project_id.into(),
+            tenant.member_id.into(),
+            i64::try_from(csv.len()).expect("small fixture").into(),
+        ],
+    )
+    .await;
+    let mut form = test_form_response(json!({
         "version": "sv.form.schema.v2",
         "fields": [
             {"field_id": "fld_sku_name_001", "key": "sku_name", "label": "SKU", "type": "text"},
             {"field_id": "fld_quantity_001", "key": "quantity", "label": "Quantity", "type": "number"}
         ]
     }));
-    let request = import_records_request_from_uploaded_file_without_mapping(
+    form.workspace_id = tenant.workspace_id;
+    form.project_id = tenant.project_id;
+    let request = import_records_request_from_uploaded_file(
+        &state,
         &form,
         ImportRecordsFileRequest {
             file_url: Some(file_url.clone()),
@@ -572,6 +591,9 @@ async fn import_file_artifact_round_trips_against_minio_when_configured() {
             mapping_template_id: None,
             idempotency_key: Some("minio-import-acceptance".to_string()),
         },
+        tenant.member_id,
+        "member",
+        false,
     )
     .await
     .expect("import file should be read and parsed");
@@ -591,6 +613,7 @@ async fn import_file_artifact_round_trips_against_minio_when_configured() {
         .delete(&file_name)
         .await
         .expect("import artifact cleanup should succeed");
+    scratch.drop_self().await;
 }
 
 fn test_form_response(schema: serde_json::Value) -> super::FormResponse {

@@ -23,7 +23,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("integrations.search.read", Get, "/api/v1/search", Filtered, Read),
     bot("integrations.transfer.export", Get, "/api/v1/projects/{project_id}/export", Project(Find::Project("project_id")), Write),
     bot("integrations.transfer.import", Post, "/api/v1/workspaces/{workspace_id}/import/project", WorkspaceAdmin, Admin),
-    bot("integrations.uploads.create", Post, "/api/v1/upload", Own, Write),
+    bot("integrations.uploads.create", Post, "/api/v1/upload", Project(Find::Query("project_id")), Write),
     bot("integrations.webhooks.create", Post, "/api/v1/workspaces/{workspace_id}/webhooks", WorkspaceAdmin, Secret),
     bot("integrations.webhooks.delete", Delete, "/api/v1/workspaces/{workspace_id}/webhooks/{webhook_id}", WorkspaceAdmin, Admin),
     bot("integrations.webhooks.read", Get, "/api/v1/workspaces/{workspace_id}/webhooks/{webhook_id}", WorkspaceAdmin, Admin),
@@ -48,8 +48,8 @@ mod tests {
             BTreeMap::from([
                 ("admin", 15),
                 ("filtered", 1),
-                ("own resource", 8),
-                ("project-resolved", 1)
+                ("own resource", 7),
+                ("project-resolved", 2)
             ]),
             "the classes of the integrations routes changed"
         );

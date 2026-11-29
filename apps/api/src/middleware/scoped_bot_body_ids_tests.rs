@@ -58,6 +58,15 @@ const PURE_VALIDATOR: &str = "checked only: ensure_project_actor resolves the ro
 /// `(struct name, field)`: the id fields of request bodies and command payloads that name something
 /// beyond the route's resolved target.
 const ACCOUNTED: &[(&str, &str, Account)] = &[
+    (
+        "UploadScope",
+        "workspace_id",
+        Checked(
+            "routes/upload/ownership.rs",
+            "authorize",
+            "multipart_ownership_and_download_headers",
+        ),
+    ),
     // String selectors and nested request fields are classified explicitly.
     (
         "CommentListQuery",
@@ -358,7 +367,7 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         "CreateAttachmentRequest",
         "storage_key",
         Exempt(
-            "object-storage upload key, checked by ensure_attachment_objects_claimable before attaching it to the primary form; not a project object",
+            "object-storage identifier, checked against the form project by create_form_attachment; client identifiers cannot establish ownership",
         ),
     ),
     (
@@ -1264,7 +1273,7 @@ const UNTYPED_BODIES: &[(&str, &str)] = &[
     ),
     (
         "upload_file",
-        "upload.rs reads one multipart file into object storage under a server-generated key; no request field names a project object or triggers a secondary lookup",
+        "multipart contains file bytes only; UploadScope authorizes the workspace and project from the query",
     ),
 ];
 
@@ -1333,6 +1342,7 @@ fn sources() -> BTreeMap<PathBuf, String> {
 
 /// The `(method, pattern)` -> handler path map of the router files (`routes::proposal::create_proposal`).
 fn handlers() -> BTreeMap<(String, String), String> {
+    use crate::catalogue::coverage::{AuthKind, auth_kind};
     let source = crate::router_source::text();
     let bytes = source.as_bytes();
     let mut found = BTreeMap::new();
@@ -1358,7 +1368,7 @@ fn handlers() -> BTreeMap<(String, String), String> {
             index += 1;
         }
         let body = &source[open..index];
-        if !body.contains("bot_or_user_auth_middleware") {
+        if auth_kind(body) != AuthKind::BotOrUser {
             continue;
         }
         for method in ["get", "post", "put", "patch", "delete"] {

@@ -989,10 +989,9 @@ mod tests {
         ] {
             assert_eq!(class(method, pattern), NoProject, "{method} {pattern}");
         }
-        // Own: notifications, uploads, the personal Flow home.
+        // Own: notifications and the personal Flow home.
         for (method, pattern) in [
             ("GET", "/api/v1/notifications"),
-            ("POST", "/api/v1/upload"),
             ("GET", "/api/v2/flow/home"),
             ("GET", "/api/v1/auth/me"),
             ("GET", "/api/v1/bot/change-hints"),
@@ -1091,6 +1090,10 @@ mod tests {
                 "GET {pattern}"
             );
         }
+        assert_eq!(
+            class("POST", "/api/v1/upload"),
+            Class::Project(Find::Query("project_id"))
+        );
         // Every resolver the table uses is exercised by the database test; list them here so a new one
         // is noticed.
         let finds: BTreeSet<String> = bot_routes()

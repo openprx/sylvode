@@ -2,11 +2,18 @@
 // Extension matching stays case-sensitive to preserve the established upload and media policy.
 #![allow(clippy::case_sensitive_file_extension_comparisons, clippy::similar_names)]
 
+mod media;
+mod ownership;
+#[cfg(test)]
+mod ownership_tests;
+use crate::middleware::scoped_bot::{BotAccess, Level};
+pub use ownership::UploadScope;
+pub(crate) use ownership::resolve_upload_object_owner;
+
 use axum::{
-    Extension,
     body::Bytes,
     extract::{FromRequestParts, Path, Query, Request, State},
-    http::{HeaderMap, HeaderValue, request::Parts},
+    http::{HeaderMap, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -14,17 +21,15 @@ use hmac::{Hmac, Mac};
 use image::{ImageFormat, ImageReader};
 use platform::timestamp::Timestamp;
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sha2::Sha256;
-use std::{collections::BTreeSet, convert::Infallible, io::Cursor};
+use std::{convert::Infallible, io::Cursor};
 use time::Duration;
 use uuid::Uuid;
 
 use crate::{
     error::ApiError,
-    middleware::bot_auth::{BotAuthContext, bot_or_user_auth_middleware, require_workspace_access_from_auth},
+    middleware::bot_auth::{BotAuthContext, bot_or_user_auth_middleware},
     response::ApiResponse,
     services::object_storage::ObjectStorage,
 };
@@ -89,6 +94,7 @@ pub struct SignedUploadAccess;
 pub struct UploadAccess {
     claims: Option<JwtClaims>,
     bot: Option<BotAuthContext>,
+    bot_access: Option<BotAccess>,
     signed: bool,
 }
 
@@ -102,6 +108,7 @@ where
         Ok(Self {
             claims: parts.extensions.get::<JwtClaims>().cloned(),
             bot: parts.extensions.get::<BotAuthContext>().cloned(),
+            bot_access: parts.extensions.get::<BotAccess>().copied(),
             signed: parts.extensions.get::<SignedUploadAccess>().is_some(),
         })
     }
@@ -109,18 +116,18 @@ where
 
 /// The access path a download request qualified for.
 #[derive(Debug)]
-enum UploadAccessMode<'a> {
+enum UploadAccessMode {
     /// Anonymous request carrying a signed URL already validated by the middleware.
     SignedUrl,
     /// Authenticated request; the object still has to belong to a workspace the actor is in.
-    Session(&'a JwtClaims),
+    Session,
 }
 
 impl UploadAccess {
     /// Classify the request, rejecting anything that carries neither a session nor a signed URL.
-    fn mode(&self) -> Result<UploadAccessMode<'_>, ApiError> {
+    fn mode(&self) -> Result<UploadAccessMode, ApiError> {
         match (self.claims.as_ref(), self.signed) {
-            (Some(claims), _) => Ok(UploadAccessMode::Session(claims)),
+            (Some(_), _) => Ok(UploadAccessMode::Session),
             (None, true) => Ok(UploadAccessMode::SignedUrl),
             (None, false) => Err(ApiError::Unauthorized("missing access token".to_string())),
         }
@@ -130,53 +137,22 @@ impl UploadAccess {
     ///
     /// Signed URLs are bound to one object and expiry. Signature URLs also require a live
     /// attachment on every download. Sessions additionally require access to the owning workspace.
-    async fn authorize(&self, state: &AppState, object_key: &str) -> Result<(), ApiError> {
-        let claims = match self.mode()? {
-            UploadAccessMode::SignedUrl => {
-                if object_key.starts_with("signatures/") {
-                    require_attached_signature(state, object_key).await?;
-                }
-                return Ok(());
-            }
-            UploadAccessMode::Session(claims) => claims,
-        };
-        let workspace_id = match resolve_upload_object_owner(state, object_key).await? {
-            // A signature image no current record references (replaced, retention-deleted, or never
-            // saved) has no tenant to check against; it is not served to sessions at all, so a key
-            // learned from an audit trail cannot be used to download it.
-            UploadObjectOwner::Unowned if object_key.starts_with("signatures/") => {
-                return Err(ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()));
-            }
-            UploadObjectOwner::Unowned => None,
-            UploadObjectOwner::Owned(workspace_id) => Some(workspace_id),
-            // More than one workspace claims the object, so no membership check can be trusted.
-            UploadObjectOwner::Ambiguous => {
-                return Err(ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()));
-            }
-        };
-        self.authorize_owner_workspace(state, claims, workspace_id).await
-    }
-
-    /// Require workspace membership for the resolved owner of the object.
-    ///
-    /// Ownership that cannot be resolved (markdown uploads have no ownership row) leaves the
-    /// request at "any authenticated actor". Denials are reported as a plain not-found so the
-    /// endpoint cannot be used to probe which object keys exist in other workspaces.
-    async fn authorize_owner_workspace(
-        &self,
-        state: &AppState,
-        claims: &JwtClaims,
-        workspace_id: Option<Uuid>,
-    ) -> Result<(), ApiError> {
-        let Some(workspace_id) = workspace_id else {
-            return Ok(());
-        };
-        match require_workspace_access_from_auth(state, claims, self.bot.as_ref(), workspace_id).await {
-            Ok(_) => Ok(()),
-            Err(ApiError::Database(err)) => Err(ApiError::Database(err)),
-            Err(ApiError::Internal) => Err(ApiError::Internal),
-            Err(_) => Err(ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string())),
+    async fn authorize(&self, state: &AppState, object_key: &str) -> Result<ownership::OwnedUpload, ApiError> {
+        let mode = self.mode()?;
+        let owner = ownership::lookup(state, object_key)
+            .await?
+            .ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
+        if matches!(mode, UploadAccessMode::Session) {
+            owner
+                .scope
+                .authorize(state, self, Level::Read)
+                .await
+                .map_err(|err| match err {
+                    ApiError::Database(_) | ApiError::Internal => err,
+                    _ => ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE),
+                })?;
         }
+        Ok(owner)
     }
 }
 
@@ -198,8 +174,8 @@ pub async fn uploads_access_middleware(
     let (Some(expires), Some(signature)) = (query.expires, query.signature.as_deref()) else {
         return bot_or_user_auth_middleware(State(state), req, next).await;
     };
-    let object_key = upload_object_key_from_path(req.uri().path())
-        .ok_or_else(|| ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()))?;
+    let object_key =
+        upload_object_key_from_path(req.uri().path()).ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
     verify_upload_download_signature(
         state.cfg.jwt_secret.expose(),
         &object_key,
@@ -213,17 +189,26 @@ pub async fn uploads_access_middleware(
 
 /// POST /api/v1/upload - Upload files for markdown content
 pub async fn upload_file(
-    State(_state): State<AppState>,
-    Extension(_claims): Extension<JwtClaims>,
+    State(state): State<AppState>,
+    access: UploadAccess,
+    Query(scope): Query<UploadScope>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<impl IntoResponse, ApiError> {
-    Ok(ApiResponse::success(upload_file_from_multipart(headers, body).await?))
+    let uploader = scope.authorize(&state, &access, Level::Write).await?;
+    let uploaded = upload_file_from_multipart(&state, scope, uploader, access.bot.is_some(), headers, body).await?;
+    Ok(ApiResponse::success(uploaded))
 }
 
-async fn upload_file_from_multipart(headers: HeaderMap, body: Bytes) -> Result<UploadResponse, ApiError> {
+async fn upload_file_from_multipart(
+    state: &AppState,
+    scope: UploadScope,
+    uploader: Uuid,
+    bot: bool,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<UploadResponse, ApiError> {
     let object_storage = ObjectStorage::from_runtime_config()?;
-
     let content_type = headers
         .get("content-type")
         .and_then(|v| v.to_str().ok())
@@ -244,31 +229,62 @@ async fn upload_file_from_multipart(headers: HeaderMap, body: Bytes) -> Result<U
     let ext = resolve_file_extension(part.filename.as_deref(), part.content_type.as_deref())
         .ok_or_else(|| ApiError::BadRequest(SUPPORTED_FILE_TYPES_MESSAGE.to_string()))?;
 
+    if !media::matches(ext, &part.data) {
+        return Err(ApiError::bad_request_coded(
+            "upload_type_mismatch",
+            "file content does not match its type",
+        ));
+    }
+    let size = i64::try_from(part.data.len()).map_err(|_| ApiError::Internal)?;
     let file_name = format!("{}.{}", Uuid::new_v4(), ext);
-    let object_ref = object_storage.put(&file_name, &part.data).await?;
-    let thumbnail_url = if is_image_extension(ext) {
+
+    let thumbnail = if is_image_extension(ext) {
         let thumbnail_name = thumbnail_file_name(&file_name);
         let thumbnail_key = format!("thumbnails/{thumbnail_name}");
         let thumbnail = build_thumbnail_derivative(part.data.clone()).await?;
-        let thumbnail_ref = object_storage.put(&thumbnail_key, &thumbnail).await?;
+
         Some((
             format!("/api/v1/uploads/thumbnails/{thumbnail_name}"),
-            thumbnail_ref.key,
+            thumbnail_key,
+            thumbnail,
         ))
     } else {
         None
     };
 
-    let (thumbnail_url, thumbnail_object_key) = thumbnail_url.map_or((None, None), |(url, key)| (Some(url), Some(key)));
-
-    Ok(UploadResponse {
+    let object_ref = object_storage.put(&file_name, &part.data).await?;
+    let (thumbnail_url, thumbnail_object_key) = if let Some((url, key, bytes)) = thumbnail {
+        if let Err(error) = object_storage.put(&key, &bytes).await {
+            remove_failed_upload(&object_storage, &file_name).await;
+            return Err(error);
+        }
+        (Some(url), Some(key))
+    } else {
+        (None, None)
+    };
+    let uploaded = UploadResponse {
         url: format!("/api/v1/uploads/{file_name}"),
         filename: file_name,
         storage_backend: object_ref.backend,
         object_key: object_ref.key,
         thumbnail_url,
         thumbnail_object_key,
-    })
+    };
+    if let Err(error) = ownership::record(state, scope, uploader, bot, &uploaded, size, media::content_type(ext)).await
+    {
+        remove_failed_upload(&object_storage, &uploaded.object_key).await;
+        if let Some(key) = &uploaded.thumbnail_object_key {
+            remove_failed_upload(&object_storage, key).await;
+        }
+        return Err(error);
+    }
+    Ok(uploaded)
+}
+
+async fn remove_failed_upload(storage: &ObjectStorage, key: &str) {
+    if let Err(error) = storage.delete(key).await {
+        tracing::warn!(%error, %key, "could not remove unpublished upload");
+    }
 }
 
 /// GET /`uploads/:file_name` - Serve uploaded file
@@ -278,50 +294,38 @@ pub async fn get_uploaded_file(
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     ensure_upload_file_name(&file_name)?;
-    access.authorize(&state, &file_name).await?;
+    let owner = access.authorize(&state, &file_name).await?;
 
     let data = ObjectStorage::from_runtime_config()?
         .get(&file_name)
         .await
-        .map_err(|_| ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()))?;
+        .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
 
-    let content_type = if file_name.ends_with(".png") {
-        HeaderValue::from_static("image/png")
-    } else if file_name.ends_with(".jpg") || file_name.ends_with(".jpeg") {
-        HeaderValue::from_static("image/jpeg")
-    } else if file_name.ends_with(".gif") {
-        HeaderValue::from_static("image/gif")
-    } else if file_name.ends_with(".webp") {
-        HeaderValue::from_static("image/webp")
-    } else if file_name.ends_with(".mp4") {
-        HeaderValue::from_static("video/mp4")
-    } else if file_name.ends_with(".webm") {
-        HeaderValue::from_static("video/webm")
-    } else if file_name.ends_with(".mov") {
-        HeaderValue::from_static("video/quicktime")
-    } else if file_name.ends_with(".avi") {
-        HeaderValue::from_static("video/x-msvideo")
-    } else if file_name.ends_with(".tar.gz") {
-        HeaderValue::from_static("application/gzip")
-    } else if file_name.ends_with(".zip") {
-        HeaderValue::from_static("application/zip")
-    } else if file_name.ends_with(".gz") {
-        HeaderValue::from_static("application/gzip")
-    } else if file_name.ends_with(".log") || file_name.ends_with(".txt") {
-        HeaderValue::from_static("text/plain; charset=utf-8")
-    } else if file_name.ends_with(".pdf") {
-        HeaderValue::from_static("application/pdf")
-    } else if file_name.ends_with(".json") {
-        HeaderValue::from_static("application/json")
-    } else if file_name.ends_with(".csv") {
-        HeaderValue::from_static("text/csv; charset=utf-8")
-    } else if file_name.ends_with(".xml") {
-        HeaderValue::from_static("application/xml")
-    } else {
-        HeaderValue::from_static("application/octet-stream")
-    };
+    Ok(download_response(&file_name, owner.content_type.as_deref(), data))
+}
 
-    Ok(([(axum::http::header::CONTENT_TYPE, content_type)], data))
+fn download_response(name: &str, stored_type: Option<&str>, data: Vec<u8>) -> Response {
+    // Sources carry their verified MIME from publication. Derivatives are encoded by the server.
+    let ext = extension_from_filename(name).filter(|ext| {
+        stored_type.is_none_or(|mime| mime == media::content_type(ext))
+            && (!media::inline(ext) || media::matches(ext, &data))
+    });
+    let inline = ext.is_some_and(media::inline);
+    let mime = ext.map_or("application/octet-stream", media::content_type);
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (
+                header::CONTENT_DISPOSITION,
+                if inline { "inline" } else { "attachment" },
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'"),
+            (header::CACHE_CONTROL, "private, no-store"),
+        ],
+        data,
+    )
+        .into_response()
 }
 
 /// GET /`uploads/thumbnails/:file_name` - Serve uploaded thumbnail derivative
@@ -332,10 +336,7 @@ pub async fn get_uploaded_thumbnail(
 ) -> Result<impl IntoResponse, ApiError> {
     let data = read_derivative_object(&state, &access, "thumbnails", &file_name).await?;
 
-    Ok((
-        [(axum::http::header::CONTENT_TYPE, derivative_content_type(&file_name))],
-        data,
-    ))
+    Ok(download_response(&file_name, None, data))
 }
 
 /// GET /`uploads/previews/:file_name` - Serve uploaded preview derivative
@@ -346,10 +347,7 @@ pub async fn get_uploaded_preview(
 ) -> Result<impl IntoResponse, ApiError> {
     let data = read_derivative_object(&state, &access, "previews", &file_name).await?;
 
-    Ok((
-        [(axum::http::header::CONTENT_TYPE, derivative_content_type(&file_name))],
-        data,
-    ))
+    Ok(download_response(&file_name, None, data))
 }
 
 /// GET /`uploads/variants/:file_name` - Serve uploaded configured variant derivative
@@ -360,10 +358,7 @@ pub async fn get_uploaded_variant(
 ) -> Result<impl IntoResponse, ApiError> {
     let data = read_derivative_object(&state, &access, "variants", &file_name).await?;
 
-    Ok((
-        [(axum::http::header::CONTENT_TYPE, derivative_content_type(&file_name))],
-        data,
-    ))
+    Ok(download_response(&file_name, None, data))
 }
 
 /// GET /`uploads/signatures/:file_name` - Serve stored signature image
@@ -376,10 +371,7 @@ pub async fn get_uploaded_signature(
     access.authorize(&state, &format!("signatures/{file_name}")).await?;
     let data = read_signature_object(&file_name).await?;
 
-    Ok((
-        [(axum::http::header::CONTENT_TYPE, HeaderValue::from_static("image/png"))],
-        data,
-    ))
+    Ok(download_response(&file_name, None, data))
 }
 
 /// POST /api/v1/uploads/signatures/:file_name/signed-url - Create signed signature download URL
@@ -415,13 +407,12 @@ pub async fn download_signed_uploaded_signature(
             "invalid signature download signature".to_string(),
         ));
     }
-    require_attached_signature(&state, &format!("signatures/{file_name}")).await?;
+    resolve_upload_object_owner(&state, &format!("signatures/{file_name}"))
+        .await?
+        .ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
     let data = read_signature_object(&file_name).await?;
 
-    Ok((
-        [(axum::http::header::CONTENT_TYPE, HeaderValue::from_static("image/png"))],
-        data,
-    ))
+    Ok(download_response(&file_name, None, data))
 }
 
 pub(crate) fn is_image_extension(ext: &str) -> bool {
@@ -547,18 +538,6 @@ impl ImageDerivativeFormat {
             Self::Jpeg => ImageFormat::Jpeg,
             Self::Webp => ImageFormat::WebP,
         }
-    }
-}
-
-fn derivative_content_type(file_name: &str) -> HeaderValue {
-    if file_name.ends_with(".png") {
-        HeaderValue::from_static("image/png")
-    } else if file_name.ends_with(".jpg") || file_name.ends_with(".jpeg") {
-        HeaderValue::from_static("image/jpeg")
-    } else if file_name.ends_with(".webp") {
-        HeaderValue::from_static("image/webp")
-    } else {
-        HeaderValue::from_static("application/octet-stream")
     }
 }
 
@@ -749,7 +728,7 @@ async fn read_derivative_object(
     ObjectStorage::from_runtime_config()?
         .get(&object_key)
         .await
-        .map_err(|_| ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()))
+        .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))
 }
 
 async fn read_signature_object(file_name: &str) -> Result<Vec<u8>, ApiError> {
@@ -757,20 +736,20 @@ async fn read_signature_object(file_name: &str) -> Result<Vec<u8>, ApiError> {
     ObjectStorage::from_runtime_config()?
         .get(&format!("signatures/{file_name}"))
         .await
-        .map_err(|_| ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()))
+        .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))
 }
 
 fn ensure_upload_file_name(file_name: &str) -> Result<(), ApiError> {
     if is_safe_upload_file_name(file_name) {
         Ok(())
     } else {
-        Err(ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()))
+        Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))
     }
 }
 
 fn ensure_signature_file_name(file_name: &str) -> Result<(), ApiError> {
     if !is_safe_upload_file_name(file_name) || !file_name.ends_with(".png") {
-        return Err(ApiError::NotFound(UPLOAD_NOT_FOUND_MESSAGE.to_string()));
+        return Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE));
     }
     Ok(())
 }
@@ -799,121 +778,6 @@ pub(crate) fn upload_object_key_from_path(path: &str) -> Option<String> {
         return None;
     }
     Some(directory.map_or_else(|| file_name.to_string(), |directory| format!("{directory}{file_name}")))
-}
-
-/// The workspace an upload object belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UploadObjectOwner {
-    /// No row records ownership of the object (generic markdown uploads).
-    Unowned,
-    /// Exactly one workspace claims the object.
-    Owned(Uuid),
-    /// Several workspaces claim the object, so ownership cannot decide access.
-    Ambiguous,
-}
-
-impl UploadObjectOwner {
-    fn from_workspace_ids(workspace_ids: Vec<Uuid>) -> Self {
-        let mut distinct = workspace_ids.into_iter().collect::<BTreeSet<_>>().into_iter();
-        match (distinct.next(), distinct.next()) {
-            (None, _) => Self::Unowned,
-            (Some(workspace_id), None) => Self::Owned(workspace_id),
-            (Some(_), Some(_)) => Self::Ambiguous,
-        }
-    }
-}
-
-/// Resolve the workspace that owns `object_key`, when that ownership is recorded.
-///
-/// Objects uploaded through the generic markdown upload endpoint have no ownership row, so
-/// `Unowned` is returned for them and the caller falls back to "any authenticated actor". A key
-/// claimed by more than one workspace resolves to `Ambiguous`: `LIMIT 1` without `ORDER BY` used to
-/// pick an arbitrary row here, which let an attacker register an attachment pointing at somebody
-/// else's object and have the access check land on their own workspace.
-pub(crate) async fn resolve_upload_object_owner(
-    state: &AppState,
-    object_key: &str,
-) -> Result<UploadObjectOwner, ApiError> {
-    resolve_upload_object_owner_with_conn(&state.db, object_key).await
-}
-
-/// Resolves ownership without acquiring a second connection inside a record transaction.
-pub(crate) async fn resolve_upload_object_owner_with_conn<C: ConnectionTrait>(
-    db: &C,
-    object_key: &str,
-) -> Result<UploadObjectOwner, ApiError> {
-    if object_key.starts_with("signatures/") {
-        return resolve_signature_object_owner(db, object_key).await;
-    }
-    resolve_attachment_object_owner(db, object_key).await
-}
-
-#[derive(Debug, FromQueryResult)]
-struct WorkspaceIdRow {
-    workspace_id: Uuid,
-}
-
-/// Look up the owning workspace of a form attachment source file or one of its derivatives.
-async fn resolve_attachment_object_owner<C: ConnectionTrait>(
-    db: &C,
-    object_key: &str,
-) -> Result<UploadObjectOwner, ApiError> {
-    let api_url = format!("/api/v1/uploads/{object_key}");
-    let legacy_url = format!("/uploads/{object_key}");
-    let thumbnail_match = json!({ "thumbnail": { "object_key": object_key } }).to_string();
-    let preview_match = json!({ "preview": { "object_key": object_key } }).to_string();
-    let variant_match = json!({ "variants": [{ "policy": { "object_key": object_key } }] }).to_string();
-    let rows = WorkspaceIdRow::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"SELECT DISTINCT workspace_id
-            FROM form_attachments
-           WHERE storage_key = $1
-              OR url IN ($2, $3)
-              OR thumbnail_url IN ($2, $3)
-              OR media_metadata @> $4::text::jsonb
-              OR media_metadata @> $5::text::jsonb
-              OR media_metadata @> $6::text::jsonb
-           LIMIT 2",
-        vec![
-            object_key.to_string().into(),
-            api_url.into(),
-            legacy_url.into(),
-            thumbnail_match.into(),
-            preview_match.into(),
-            variant_match.into(),
-        ],
-    ))
-    .all(db)
-    .await?;
-    Ok(UploadObjectOwner::from_workspace_ids(
-        rows.into_iter().map(|row| row.workspace_id).collect(),
-    ))
-}
-
-async fn require_attached_signature(state: &AppState, key: &str) -> Result<(), ApiError> {
-    match resolve_signature_object_owner(&state.db, key).await? {
-        UploadObjectOwner::Owned(_) => Ok(()),
-        _ => Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE)),
-    }
-}
-
-/// Only attached objects in the configured store have a session download owner.
-async fn resolve_signature_object_owner<C: ConnectionTrait>(
-    db: &C,
-    object_key: &str,
-) -> Result<UploadObjectOwner, ApiError> {
-    let row = WorkspaceIdRow::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT o.workspace_id FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
-         WHERE o.object_key=$1 AND o.state='attached' AND o.store_id=$2",
-        [
-            object_key.into(),
-            ObjectStorage::from_runtime_config()?.store_id().into(),
-        ],
-    ))
-    .one(db)
-    .await?;
-    Ok(row.map_or(UploadObjectOwner::Unowned, |r| UploadObjectOwner::Owned(r.workspace_id)))
 }
 
 type HmacSha256 = Hmac<Sha256>;
@@ -979,83 +843,14 @@ mod tests {
     use axum::body::to_bytes;
     use image::{ImageBuffer, Rgba};
     use platform::timestamp::Timestamp;
-    use platform::{
-        app::AppState,
-        auth::TokenType,
-        config::{AppConfig, Secret},
-    };
-    use sea_orm::DatabaseConnection;
-
     const TEST_SECRET: &str = "upload-access-test-secret";
-
-    fn test_state() -> AppState {
-        AppState {
-            cfg: AppConfig {
-                app_name: "api".to_string(),
-                bind_addr: "127.0.0.1:0".to_string(),
-                database_url: Secret::new("postgres://disconnected/sylvode"),
-                jwt_secret: Secret::new(TEST_SECRET),
-                jwt_access_ttl_seconds: 3600,
-                jwt_refresh_ttl_seconds: 7200,
-                allow_insecure_cookies: false,
-                collab_allowed_origins: Vec::new(),
-            },
-            db: DatabaseConnection::default(),
-            flow_permission_cache: platform::app::FlowPermissionCacheSlot::default(),
-        }
-    }
-
-    fn test_claims(subject: Uuid) -> JwtClaims {
-        JwtClaims {
-            sub: subject.to_string(),
-            email: "member@sylvode.local".to_string(),
-            token_type: TokenType::Access,
-            iat: 0,
-            exp: 0,
-            sv: 0,
-        }
-    }
-
-    fn bot_access(bot_id: Uuid, workspace_id: Uuid) -> UploadAccess {
-        UploadAccess {
-            claims: Some(test_claims(bot_id)),
-            bot: Some(BotAuthContext {
-                bot_id,
-                workspace_id,
-                permissions: vec!["admin".to_string()],
-                surface: crate::flow::event_origin::EventSurface::Rest,
-                tool_name: None,
-                request_id: uuid::Uuid::new_v4(),
-            }),
-            signed: false,
-        }
-    }
-
-    #[test]
-    fn object_ownership_stays_undecided_when_two_workspaces_claim_the_same_key() {
-        let victim = Uuid::new_v4();
-        let attacker = Uuid::new_v4();
-
-        assert_eq!(
-            UploadObjectOwner::from_workspace_ids(vec![victim, attacker]),
-            UploadObjectOwner::Ambiguous,
-            "a claimed object must never resolve to an arbitrary row"
-        );
-        assert_eq!(
-            UploadObjectOwner::from_workspace_ids(vec![victim, victim]),
-            UploadObjectOwner::Owned(victim)
-        );
-        assert_eq!(
-            UploadObjectOwner::from_workspace_ids(Vec::new()),
-            UploadObjectOwner::Unowned
-        );
-    }
 
     #[test]
     fn upload_access_rejects_requests_without_session_or_signed_url() {
         let anonymous = UploadAccess {
             claims: None,
             bot: None,
+            bot_access: None,
             signed: false,
         };
 
@@ -1069,6 +864,7 @@ mod tests {
         let signed = UploadAccess {
             claims: None,
             bot: None,
+            bot_access: None,
             signed: true,
         };
 
@@ -1076,45 +872,6 @@ mod tests {
             signed.mode().expect("signed download must be accepted"),
             UploadAccessMode::SignedUrl
         ));
-    }
-
-    #[tokio::test]
-    async fn upload_access_denies_object_owned_by_another_workspace() {
-        let state = test_state();
-        let bot_id = Uuid::new_v4();
-        let access = bot_access(bot_id, Uuid::new_v4());
-
-        let error = access
-            .authorize_owner_workspace(&state, &test_claims(bot_id), Some(Uuid::new_v4()))
-            .await
-            .expect_err("cross-workspace download must be rejected");
-
-        assert!(matches!(error, ApiError::NotFound(_)));
-    }
-
-    #[tokio::test]
-    async fn upload_access_allows_object_owned_by_the_actor_workspace() {
-        let state = test_state();
-        let bot_id = Uuid::new_v4();
-        let workspace_id = Uuid::new_v4();
-        let access = bot_access(bot_id, workspace_id);
-
-        access
-            .authorize_owner_workspace(&state, &test_claims(bot_id), Some(workspace_id))
-            .await
-            .expect("same-workspace download must be allowed");
-    }
-
-    #[tokio::test]
-    async fn upload_access_allows_unowned_object_for_authenticated_actor() {
-        let state = test_state();
-        let bot_id = Uuid::new_v4();
-        let access = bot_access(bot_id, Uuid::new_v4());
-
-        access
-            .authorize_owner_workspace(&state, &test_claims(bot_id), None)
-            .await
-            .expect("objects without an ownership row stay readable for authenticated actors");
     }
 
     #[test]
@@ -1288,8 +1045,6 @@ mod tests {
             Some(ImageDerivativeFormat::Webp)
         );
         assert_eq!(ImageDerivativeFormat::from_schema("tiff"), None);
-        assert_eq!(derivative_content_type("preview-photo-1600.jpg"), "image/jpeg");
-        assert_eq!(derivative_content_type("preview-photo-1600.webp"), "image/webp");
     }
 
     #[test]
@@ -1370,7 +1125,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a reachable S3-compatible service such as MinIO and SYLVODE_TEST_CONFIG pointing at an s3 configuration file"]
+    #[ignore = "requires SYLVODE_TEST_DATABASE_URL and SYLVODE_TEST_CONFIG pointing at a reachable S3-compatible store"]
     async fn upload_route_round_trips_source_and_thumbnail_against_minio_when_configured() {
         let storage = test_object_storage().expect("SYLVODE_TEST_CONFIG should describe the s3 backend");
         assert_eq!(storage.reference("acceptance/probe.png").backend, "s3");
@@ -1392,7 +1147,14 @@ mod tests {
                 .expect("content-type should parse"),
         );
 
-        let uploaded = upload_file_from_multipart(headers, Bytes::from(body))
+        let scratch = crate::scratch_or_skip!("minio_multipart");
+        let state = crate::routes::context::tenant_fixture::state_for(scratch.db.clone());
+        let tenant = crate::routes::context::tenant_fixture::seed_tenant(&state.db, "minio").await;
+        let scope = UploadScope {
+            workspace_id: tenant.workspace_id,
+            project_id: Some(tenant.project_id),
+        };
+        let uploaded = upload_file_from_multipart(&state, scope, tenant.member_id, false, headers, Bytes::from(body))
             .await
             .expect("upload should succeed");
         assert_eq!(uploaded.storage_backend, "s3");
@@ -1420,9 +1182,10 @@ mod tests {
         let signed_access = || UploadAccess {
             claims: None,
             bot: None,
+            bot_access: None,
             signed: true,
         };
-        let source_response = get_uploaded_file(State(test_state()), signed_access(), Path(uploaded.filename.clone()))
+        let source_response = get_uploaded_file(State(state.clone()), signed_access(), Path(uploaded.filename.clone()))
             .await
             .expect("source GET should succeed")
             .into_response();
@@ -1436,7 +1199,7 @@ mod tests {
             .strip_prefix("thumbnails/")
             .expect("thumbnail key should include prefix");
         let thumbnail_response = get_uploaded_thumbnail(
-            State(test_state()),
+            State(state.clone()),
             signed_access(),
             Path(thumbnail_file_name.to_string()),
         )
@@ -1463,9 +1226,10 @@ mod tests {
             .delete(thumbnail_key)
             .await
             .expect("thumbnail cleanup should succeed");
+        scratch.drop_self().await;
     }
 
-    fn test_png(width: u32, height: u32) -> Vec<u8> {
+    pub(super) fn test_png(width: u32, height: u32) -> Vec<u8> {
         let source = ImageBuffer::from_pixel(width, height, Rgba([64_u8, 128, 192, 255]));
         let mut input = Cursor::new(Vec::new());
         source
@@ -1474,7 +1238,7 @@ mod tests {
         input.into_inner()
     }
 
-    fn multipart_body(boundary: &str, file_name: &str, content_type: &str, data: &[u8]) -> Vec<u8> {
+    pub(super) fn multipart_body(boundary: &str, file_name: &str, content_type: &str, data: &[u8]) -> Vec<u8> {
         let mut body = Vec::new();
         body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         body.extend_from_slice(

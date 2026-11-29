@@ -192,8 +192,8 @@ fn matching_paren(source: &str, open: usize) -> usize {
     source.len()
 }
 
-fn auth_kind(body: &str) -> AuthKind {
-    if body.contains("bot_or_user_auth_middleware") {
+pub(crate) fn auth_kind(body: &str) -> AuthKind {
+    if body.contains("bot_or_user_auth_middleware") || body.contains("uploads_access_layer()") {
         AuthKind::BotOrUser
     } else if body.contains("jwt_auth_middleware") {
         AuthKind::Jwt

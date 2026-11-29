@@ -630,7 +630,7 @@ async fn build_attachment_package_for_form(
     let record_ids =
         visible_form_record_ids_for_export(state, form, &fields, &read_policy, actor_id, role, view_id).await?;
     let attachments = form_attachments_for_package(state, form.id, Some(&record_ids), &denied_read_fields).await?;
-    let (entries, binary_file_count) = attachment_package_entries(form, view_id, &attachments).await?;
+    let (entries, binary_file_count) = attachment_package_entries(state, form, view_id, &attachments).await?;
     let zip = build_stored_zip(&entries)?;
     let file_name = format!("{}_attachments.zip", sanitize_file_stem(&form.key));
     Ok(AttachmentPackageArtifact {
@@ -1658,6 +1658,7 @@ async fn form_attachments_for_package(
 }
 
 async fn attachment_package_entries(
+    state: &AppState,
     form: &FormResponse,
     view_id: Option<Uuid>,
     attachments: &[FormAttachmentResponse],
@@ -1674,6 +1675,8 @@ async fn attachment_package_entries(
         let mut package_path = None;
         let package_status;
         if let Some(upload_file_name) = server_owned_upload_file_name(&attachment.url) {
+            super::attachments::require_form_upload(state, form.workspace_id, form.project_id, upload_file_name)
+                .await?;
             if let Ok(data) = object_storage.get(upload_file_name).await {
                 entries.push(ZipEntry {
                     path: file_path.clone(),
@@ -2208,7 +2211,7 @@ async fn update_import_job_failed(state: &AppState, job_id: Uuid, error: String)
     Ok(())
 }
 
-async fn import_records_request_from_uploaded_file(
+pub(super) async fn import_records_request_from_uploaded_file(
     state: &AppState,
     form: &FormResponse,
     req: ImportRecordsFileRequest,
@@ -2216,9 +2219,6 @@ async fn import_records_request_from_uploaded_file(
     role: &str,
     is_bot: bool,
 ) -> Result<ImportRecordsRequest, ApiError> {
-    if req.mapping_template_id.is_none() {
-        return import_records_request_from_uploaded_file_without_mapping(form, req).await;
-    }
     let file_url = req
         .file_url
         .or(req.upload_url)
@@ -2227,6 +2227,7 @@ async fn import_records_request_from_uploaded_file(
         .ok_or_else(|| ApiError::BadRequest("file_url is required".to_string()))?;
     let file_name = server_owned_upload_file_name(&file_url)
         .ok_or_else(|| ApiError::BadRequest("file_url must reference a server-owned upload".to_string()))?;
+    super::attachments::require_form_upload(state, form.workspace_id, form.project_id, file_name).await?;
     let data = ObjectStorage::from_runtime_config()?
         .get(file_name)
         .await
@@ -2240,25 +2241,6 @@ async fn import_records_request_from_uploaded_file(
         None
     };
     import_records_request_from_file_data(form, file_url, data, mapping.as_ref(), req.idempotency_key)
-}
-
-pub(super) async fn import_records_request_from_uploaded_file_without_mapping(
-    form: &FormResponse,
-    req: ImportRecordsFileRequest,
-) -> Result<ImportRecordsRequest, ApiError> {
-    let file_url = req
-        .file_url
-        .or(req.upload_url)
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| ApiError::BadRequest("file_url is required".to_string()))?;
-    let file_name = server_owned_upload_file_name(&file_url)
-        .ok_or_else(|| ApiError::BadRequest("file_url must reference a server-owned upload".to_string()))?;
-    let data = ObjectStorage::from_runtime_config()?
-        .get(file_name)
-        .await
-        .map_err(|_| ApiError::NotFound("import file not found".to_string()))?;
-    import_records_request_from_file_data(form, file_url, data, None, req.idempotency_key)
 }
 
 fn import_records_request_from_file_data(

@@ -184,6 +184,11 @@ GET /api/v1/trust-scores/appeals/{id} Admin - false
 GET /api/v1/trust-scores/{user_id} Refused - false
 GET /api/v1/trust-scores/{user_id}/history Refused - false
 GET /api/v1/trust-scores/{user_id}/{domain} Refused - false
+GET /api/v1/uploads/previews/{file_name} Filtered - false
+GET /api/v1/uploads/signatures/{file_name} Filtered - false
+GET /api/v1/uploads/thumbnails/{file_name} Filtered - false
+GET /api/v1/uploads/variants/{file_name} Filtered - false
+GET /api/v1/uploads/{file_name} Filtered - false
 GET /api/v1/users/{id}/trust Refused - false
 GET /api/v1/vetoers Admin - false
 GET /api/v1/workflows/{workflow_id} Admin - false
@@ -261,6 +266,11 @@ GET /api/v2/flow/scopes/{scope_id}/search Project Query("project_id") false
 GET /api/v2/flow/scopes/{scope_id}/share-principals Project FlowScope("scope_id") false
 GET /api/v2/flow/scopes/{scope_id}/trash Project Query("project_id") false
 GET /api/v2/flow/workspaces/{workspace_id}/scope NoProject - false
+GET /uploads/previews/{file_name} Filtered - false
+GET /uploads/signatures/{file_name} Filtered - false
+GET /uploads/thumbnails/{file_name} Filtered - false
+GET /uploads/variants/{file_name} Filtered - false
+GET /uploads/{file_name} Filtered - false
 PATCH /api/v1/form-records/{record_id} Project Table("form_records","record_id") false
 PATCH /api/v1/form-records/{record_id}/children/{child_record_id} Project Table("form_records","record_id") false
 PATCH /api/v1/form-views/{view_id} Project Table("form_views","view_id") false
@@ -366,7 +376,7 @@ POST /api/v1/proposals/{id}/votes Project Proposal("id") false
 POST /api/v1/sites/{id}/pages Project Table("sites","id") false
 POST /api/v1/sprints/{id}/items Project Table("sprints","id") false
 POST /api/v1/trust-scores/appeals Admin - false
-POST /api/v1/upload Own - false
+POST /api/v1/upload Project Query("project_id") false
 POST /api/v1/uploads/signatures/{file_name}/signed-url Refused - false
 POST /api/v1/vetoers Admin - false
 POST /api/v1/work-items/{id}/sprints Project Issue("id") false
