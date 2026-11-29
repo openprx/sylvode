@@ -36,6 +36,7 @@ export const MODELED_FIELD_KEYS: ReadonlySet<string> = new Set([
 	'rules',
 	'visibility',
 	'conditional',
+	'lookup',
 	'formula',
 	'relation',
 	'attachment'
@@ -102,6 +103,7 @@ function parseField(raw: Record<string, unknown>): FormField {
 		conditional: isRecord(raw.conditional)
 			? (raw.conditional as FormField['conditional'])
 			: undefined,
+		lookup: isRecord(raw.lookup) ? (raw.lookup as FormField['lookup']) : undefined,
 		formula: isRecord(raw.formula) ? (raw.formula as FormField['formula']) : undefined,
 		relation: isRecord(raw.relation) ? (raw.relation as FormField['relation']) : undefined,
 		attachment: isRecord(raw.attachment) ? (raw.attachment as FormField['attachment']) : undefined,

@@ -15,6 +15,11 @@ pub enum WriteCredential {
         expires: Option<i64>,
     },
     #[serde(skip)]
+    SiteVisitor {
+        site: Uuid,
+        visitor: Uuid,
+    },
+    #[serde(skip)]
     SiteSession {
         user_id: Uuid,
         version: i64,

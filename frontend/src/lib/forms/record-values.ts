@@ -315,6 +315,7 @@ const FIELD_CODECS: Record<FormFieldType, FieldCodec> = {
 	image: jsonishCodec,
 	relation: relationCodec,
 	child_table: childTableCodec,
+	lookup: { ...jsonishCodec, toValue: () => undefined },
 	formula: jsonishCodec,
 	ai_summary: textCodec,
 	secret: secretCodec
@@ -381,7 +382,12 @@ export function titleForSave(edited: string, loaded: string | undefined): string
 /** True when omitting the field from the payload would fail backend validation. */
 export function isMissingRequiredValue(field: FormField, value: unknown): boolean {
 	if (!field.required) return false;
-	if ((field.type ?? 'text') === 'autonumber') return false;
+	if (
+		field.type === 'autonumber' ||
+		field.type === 'lookup' ||
+		field.formula?.op?.startsWith('rollup_')
+	)
+		return false;
 	// A stored secret is not in the record, so an untouched required secret is not missing; the
 	// server refuses a create without it and a clear of it.
 	if (field.type === 'secret') return false;

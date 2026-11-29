@@ -4,6 +4,8 @@
 //! its native events, and its own lineage atomically. Validation and plugin hooks stay identical
 //! to direct Forms creation; this module is deliberately independent of Axum extractors.
 
+use crate::middleware::write_credential::WriteCredential;
+use futures_util::FutureExt;
 use std::collections::BTreeSet;
 
 use platform::app::AppState;
@@ -174,6 +176,7 @@ pub(crate) async fn prepare_record_create(
     submitted: &Value,
     key: Option<&str>,
 ) -> Result<PreparedCreate, ApiError> {
+    super::relation_v2::check_output_input(&form.schema, submitted)?;
     let record_id = Uuid::new_v4();
     if let Some(key) = key
         && state
@@ -227,6 +230,7 @@ pub(crate) async fn prepare_record_create(
 /// The id of the new record is always generated here: no caller supplies one, so a create can't collide with an existing record.
 pub struct NativeRecordCreateRequest {
     pub(crate) staged: PreparedCreate,
+    pub(crate) inline_parent: Option<Uuid>,
     pub values: Value,
     pub title: Option<String>,
     pub source: Value,
@@ -244,6 +248,7 @@ pub struct NativeRecordCreation {
 /// Who a record create runs for.
 pub struct CreateActor<'a> {
     pub(crate) binding: Option<&'a crate::site::BindingWrite<'a>>,
+    pub(crate) claim_bindings: &'a [crate::site::store::BindingRow],
     /// The rule caller: CEL `user` and the principal plugin rules are told about.
     pub caller: RuleCaller,
     /// The workspace role whose form field policy applies (stage 1, read-denied keys); `None` when
@@ -252,7 +257,7 @@ pub struct CreateActor<'a> {
     pub policy_role: Option<&'a str>,
     /// The role legacy plugin hooks run under.
     pub hook_role: &'a str,
-    /// `form_records.created_by`; `None` for a bot or a site visitor.
+    /// `form_records.created_by`; `None` for a site visitor.
     pub created_by: Option<Uuid>,
     /// The actor kind and id recorded in signature audit entries.
     pub audit_kind: &'static str,
@@ -272,9 +277,10 @@ pub async fn create_record_in_transaction(
     let actor = CreateActor {
         caller: caller(actor_id, role, is_bot),
         binding: None,
+        claim_bindings: &[],
         policy_role: Some(role),
         hook_role: role,
-        created_by: (!is_bot).then_some(actor_id),
+        created_by: Some(actor_id),
         audit_kind: if is_bot { "bot" } else { "user" },
         audit_id: actor_id,
     };
@@ -327,6 +333,18 @@ pub async fn create_record_as(
     } else {
         super::relation_v2::Reader::console(actor.hook_role, actor.audit_id, actor.caller.is_bot)?
     };
+    if let super::relation_v2::Reader::SiteVisitor {
+        site,
+        visitor: Some(visitor),
+    } = &reader
+        && !matches!(
+            WriteCredential::current()?,
+            WriteCredential::SiteVisitor { site: bound_site, visitor: bound_visitor }
+                if bound_site == *site && bound_visitor == *visitor
+        )
+    {
+        return Err(super::relation_v2::Refusal::NotWritable.error());
+    }
     let principal_kind = crate::extensions::current().map_or_else(
         || actor.audit_kind.to_owned(),
         |plugin| format!("plugin:{}", plugin.installation_id),
@@ -380,6 +398,11 @@ pub async fn create_record_as(
         });
     }
 
+    let claims = super::relation_v2::plan_claims(tx, &reader, form, record_id, actor.claim_bindings).await?;
+    let mut records = claims.record_ids();
+    records.extend(req.inline_parent);
+    let records = super::relation_v2::write_rows(tx, form, &reader, records, Some(&req.values)).await?;
+    crate::locks::lock_record_rows(tx, &records).await?;
     // Insert the new, private row before touching the ledger. A refusal rolls it back with the attachments.
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -438,11 +461,12 @@ pub async fn create_record_as(
         &reader,
         form,
         &ctx,
-        None,
+        super::relation_v2::WriteMode::Create(claims),
         &req.values,
         values_with_formula,
         &defaulted,
     )
+    .boxed()
     .await?;
     let mut normalized = normalized.values;
     let signature_audit_entries = annotate_signature_audit_entries(
@@ -484,6 +508,7 @@ pub async fn create_record_as(
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
     refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &normalized).await?;
+    changed.finish(tx, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,
         SecretTarget {
@@ -528,7 +553,6 @@ pub async fn create_record_as(
         }
     }
 
-    super::relation_v2::emit(tx, form, record_id, created_by, &changed).await?;
     Ok(NativeRecordCreation {
         record_id,
         values: normalized,

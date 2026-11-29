@@ -394,6 +394,7 @@ pub async fn submit_record(
             )
             .await?;
             let locked_operator = guard.lock(tx).await?;
+            let claim_bindings = crate::locks::lock_claim_bindings(tx, caller.site.id, &binding.form.key).await?;
             crate::locks::lock_relation_forms(tx, &[binding.form.id]).await?;
             let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
             if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
@@ -411,6 +412,7 @@ pub async fn submit_record(
                 actor = CreateActor {
                     caller: rule_caller,
                     binding: Some(&guard),
+                    claim_bindings: &claim_bindings,
                     policy_role: Some(operator_role.as_str()),
                     hook_role: operator_role.as_str(),
                     created_by: Some(operator.user_id),
@@ -437,6 +439,7 @@ pub async fn submit_record(
                 actor = CreateActor {
                     caller: rule_caller,
                     binding: Some(&guard),
+                    claim_bindings: &claim_bindings,
                     policy_role: None,
                     // Legacy formula hooks check their patch against a role policy; a visitor gets the
                     // least privileged workspace role's.
@@ -450,12 +453,14 @@ pub async fn submit_record(
             let creation = rules
                 .scope(session::scope_writer(
                     locked_operator.as_ref(),
+                    visitor.map(|id| (caller.site.id, id)),
                     Box::pin(create_record_as(
                         &state,
                         tx,
                         &binding.form,
                         actor,
                         NativeRecordCreateRequest {
+                            inline_parent: None,
                             staged,
                             values,
                             title: None,
@@ -530,6 +535,7 @@ pub async fn update_record(
     }
     let updated = session::scope_writer(
         caller.operator.as_ref(),
+        None,
         Box::pin(crate::routes::form::update_record_for_site(
             &state,
             &binding.form,

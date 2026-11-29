@@ -662,11 +662,16 @@ pub fn read_only_errors(
     };
     let plan = write_plan(schema).map_err(ApiError::BadRequest)?;
     let mut errors = FieldErrors::default();
-    for field in plan.fields.iter().filter(|field| field.read_only) {
+    for field in plan
+        .fields
+        .iter()
+        .filter(|field| field.read_only || field.exclusive_output)
+    {
         let Some(raw) = submitted.get(&field.field.key) else {
             continue;
         };
-        let allowed = if existing.is_some() && denied_read_fields.contains(&field.field.key) {
+        let allowed = if field.exclusive_output || (existing.is_some() && denied_read_fields.contains(&field.field.key))
+        {
             false
         } else {
             read_only_write_allowed(field, raw, existing)

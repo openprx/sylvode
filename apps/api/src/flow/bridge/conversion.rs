@@ -310,6 +310,7 @@ async fn write_conversion(
             &actor.role,
             actor.is_bot,
             crate::forms::native_create::NativeRecordCreateRequest {
+                inline_parent: None,
                 staged: staged.ok_or_else(ApiError::internal)?,
                 values,
                 title,

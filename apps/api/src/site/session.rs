@@ -175,7 +175,11 @@ pub fn operator_required() -> SiteError {
     )
 }
 
-pub async fn scope_writer<F: std::future::Future>(operator: Option<&Operator>, future: F) -> F::Output {
+pub async fn scope_writer<F: std::future::Future>(
+    operator: Option<&Operator>,
+    visitor: Option<(Uuid, Uuid)>,
+    future: F,
+) -> F::Output {
     if let Some(op) = operator {
         crate::middleware::write_credential::WriteCredential::SiteSession {
             user_id: op.user_id,
@@ -185,6 +189,10 @@ pub async fn scope_writer<F: std::future::Future>(operator: Option<&Operator>, f
         }
         .scope(future)
         .await
+    } else if let Some((site, visitor)) = visitor {
+        crate::middleware::write_credential::WriteCredential::SiteVisitor { site, visitor }
+            .scope(future)
+            .await
     } else {
         future.await
     }
