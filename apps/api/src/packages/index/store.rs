@@ -18,7 +18,6 @@ fn stmt(sql: &str, values: Vec<SqlValue>) -> Statement {
 #[derive(Debug, Clone, FromQueryResult)]
 pub(super) struct CacheMeta {
     pub(super) url: String,
-    pub(super) etag: Option<String>,
     pub(super) generated_at: Option<Timestamp>,
     pub(super) plugin_count: i32,
     pub(super) fetched_at: Option<Timestamp>,
@@ -29,7 +28,7 @@ pub(super) struct CacheMeta {
 
 pub(super) async fn cache_meta(db: &impl ConnectionTrait, source_id: &str) -> Result<Option<CacheMeta>, ApiError> {
     Ok(CacheMeta::find_by_statement(stmt(
-        "SELECT url, etag, generated_at, plugin_count, fetched_at, checked_at, error, warnings \
+        "SELECT url, generated_at, plugin_count, fetched_at, checked_at, error, warnings \
          FROM package_index_cache WHERE source_id = $1",
         vec![source_id.into()],
     ))

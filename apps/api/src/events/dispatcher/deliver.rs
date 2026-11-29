@@ -1,6 +1,7 @@
 //! Sending of deliveries and the delivery body.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use platform::app::AppState;
 use platform::timestamp::Timestamp;
@@ -20,6 +21,39 @@ use crate::webhook_trigger::{WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 // Sending (`events-v1.md` "满额封存与 sealed 状态" lease-claim SQL, "投递报文与 delivery_id 的位置")
 // ---------------------------------------------------------------------------------------------
 
+/// Reuses a direct client for literal addresses and builds a pinned client for each resolved name.
+pub struct EventDeliveryClient {
+    literal: reqwest::Client,
+    timeout: Duration,
+    connect_timeout: Duration,
+}
+
+impl EventDeliveryClient {
+    /// Builds the worker's event delivery client.
+    pub fn new() -> Result<Self, reqwest::Error> {
+        Self::with_timeouts(
+            Duration::from_millis(WEBHOOK_REQUEST_TIMEOUT_MS.into()),
+            Duration::from_secs(5),
+        )
+    }
+
+    /// Builds a client with explicit request and connection budgets.
+    pub fn with_timeouts(timeout: Duration, connect_timeout: Duration) -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            literal: delivery_client(None, timeout, connect_timeout)?,
+            timeout,
+            connect_timeout,
+        })
+    }
+
+    fn for_target(&self, target: &OutboundTarget) -> Result<reqwest::Client, reqwest::Error> {
+        target.pin.as_ref().map_or_else(
+            || Ok(self.literal.clone()),
+            |pin| delivery_client(Some(pin), self.timeout, self.connect_timeout),
+        )
+    }
+}
+
 #[derive(Debug, FromQueryResult)]
 pub(super) struct DeliveryLeaseRow {
     pub(super) id: Uuid,
@@ -35,7 +69,7 @@ pub(super) struct DeliveryLeaseRow {
 /// Leases and sends exactly one `event_deliveries` row. `Ok(None)` means nothing was ready;
 /// `Ok(Some(true))` a successful send, `Ok(Some(false))` a retry/terminal-failure/cancellation —
 /// all three of those still "handled" the row and are not dispatcher errors.
-pub(super) async fn send_one(state: &AppState, client: &reqwest::Client) -> Result<Option<bool>, ApiError> {
+pub(super) async fn send_one(state: &AppState, client: &EventDeliveryClient) -> Result<Option<bool>, ApiError> {
     let lease_token = Uuid::new_v4().to_string();
     // Literal SQL from `events-v1.md` "满额封存与 `sealed` 状态", parameterized.
     let leased = DeliveryLeaseRow::find_by_statement(Statement::from_sql_and_values(
@@ -93,12 +127,12 @@ pub(super) async fn validate_delivery_target(raw: &str) -> Result<OutboundTarget
             .map(|url| OutboundTarget { url, pin: None })
             .map_err(|error| error.to_string());
     }
-    resolve_outbound_target(raw).await
+    resolve_outbound_target(raw).await.map_err(|error| error.to_string())
 }
 
 pub(super) async fn attempt_delivery(
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     delivery: &DeliveryLeaseRow,
     lease_token: &str,
 ) -> bool {
@@ -169,24 +203,13 @@ pub(super) async fn attempt_delivery(
     };
     let signature = sign_payload(&webhook.secret, &raw_body);
 
-    // A name that was resolved and checked is connected to at exactly those addresses, so the
-    // shared client is used only when there is nothing to pin.
-    let pinned_client;
-    let client = if target.pin.is_some() {
-        let timeout = std::time::Duration::from_millis(u64::try_from(WEBHOOK_REQUEST_TIMEOUT_MS).unwrap_or(10_000));
-        match delivery_client(target.pin.as_ref(), timeout, std::time::Duration::from_secs(5)) {
-            Ok(built) => {
-                pinned_client = built;
-                &pinned_client
-            }
-            Err(err) => {
-                tracing::warn!(delivery_id = %delivery.id, error = %err, "dispatcher: delivery client build failed");
-                retry_or_fail_delivery(&state.db, delivery, lease_token, "request_failed").await;
-                return false;
-            }
+    let client = match client.for_target(&target) {
+        Ok(client) => client,
+        Err(err) => {
+            tracing::warn!(delivery_id = %delivery.id, error = %err, "dispatcher: delivery client build failed");
+            retry_or_fail_delivery(&state.db, delivery, lease_token, "request_failed").await;
+            return false;
         }
-    } else {
-        client
     };
 
     let response = client

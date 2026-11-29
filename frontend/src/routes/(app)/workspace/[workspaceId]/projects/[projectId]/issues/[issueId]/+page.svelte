@@ -69,8 +69,12 @@
 		personLabel,
 		personLabelById,
 		someoneText,
-		type Person
+		type Person,
+		type Translate
 	} from '#lib/people/display.js';
+	import { absoluteTime, relativeTime } from '#lib/project/agent-tasks/time.js';
+	import { swatchColor } from '#lib/ui/select/listbox.js';
+	import '#lib/ui/foundations/visually-hidden.css';
 	import {
 		highlightMentions,
 		insertMentionText,
@@ -84,6 +88,7 @@
 		label: string;
 		value: string;
 		disabled?: boolean;
+		swatch?: string;
 	};
 
 	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
@@ -145,9 +150,11 @@
 
 	let selectedLabelId = $state('');
 	let labelSaving = $state(false);
+	const defaultLabelColor = '#2563eb';
 	let newLabelName = $state('');
-	let newLabelColor = $state('#2563eb');
+	let newLabelColor = $state(defaultLabelColor);
 	let creatingLabel = $state(false);
+	const shownLabelColor = $derived(swatchColor(newLabelColor) ?? defaultLabelColor);
 
 	let agentTasksRefresh = $state(0);
 	let newComment = $state('');
@@ -188,7 +195,7 @@
 		const selected = new Set((issueLabels || []).map((item) => item.id));
 		return projectLabels
 			.filter((item) => !selected.has(item.id))
-			.map((item) => ({ label: item.name, value: item.id }));
+			.map((item) => ({ label: item.name, value: item.id, swatch: item.color }));
 	});
 
 	// "No sprint" and the sprints the issue can be moved into: planned and active ones. A completed
@@ -374,6 +381,25 @@
 			return ext.issue_labels;
 		}
 		return [];
+	}
+
+	/** A member's name, or the neutral stand-in. Never the id. */
+	function creatorName(translate: Translate): string {
+		const id = issue?.created_by;
+		if (!id) return someoneText(translate);
+		const member = workspaceMembers.find((item) => item.user_id === id);
+		if (member) return directoryName(member, translate);
+		return personLabelById(activityPeople, id, translate);
+	}
+
+	function createdPhrase(iso: string): string {
+		return relativeTime(iso) || '—';
+	}
+
+	function updatedPhrase(iso: string, translate: Translate): string {
+		const relative = relativeTime(iso);
+		if (!relative) return '—';
+		return translate('forms.updatedAt', { values: { date: relative } });
 	}
 
 	function formatDate(dateText: string): string {
@@ -1503,29 +1529,43 @@
 									{$t('common.create')}
 								</Button>
 							</div>
-							<div class="grid grid-cols-1 gap-2">
-								<Input
-									bind:value={newLabelName}
-									placeholder={$t('issue.newLabelName')}
-									maxlength={50}
-								/>
-								<div class="flex gap-2">
-									<input
-										type="color"
-										bind:value={newLabelColor}
-										class="h-9 w-12 rounded border border-input bg-field"
+							<div class="flex flex-wrap items-center gap-2">
+								<div class="w-full min-w-0 sm:w-auto sm:flex-1">
+									<Input
+										bind:value={newLabelName}
+										placeholder={$t('issue.newLabelName')}
+										maxlength={50}
 									/>
-									<Button
-										size="sm"
-										variant="text"
-										onclick={handleCreateLabel}
-										loading={creatingLabel}
-									>
-										{$t('issue.createLabel')}
-									</Button>
 								</div>
+								<label class="color-swatch">
+									<span class="ui-sr-only">{$t('issue.labelColor')}</span>
+									<input type="color" bind:value={newLabelColor} />
+									<span class="color-swatch-face" style:background={shownLabelColor}></span>
+								</label>
+								<Button
+									size="sm"
+									variant="text"
+									onclick={handleCreateLabel}
+									loading={creatingLabel}
+								>
+									{$t('issue.createLabel')}
+								</Button>
 							</div>
 						</div>
+						<dl
+							class="mt-4 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-line pt-4 text-support"
+						>
+							<dt class="text-meta text-fg-muted">{$t('forms.recordPanel.createdBy')}</dt>
+							<dd>{creatorName($t)}</dd>
+							<dt class="text-meta text-fg-muted">{$t('common.createdAt')}</dt>
+							<dd title={absoluteTime(issue.created_at) || undefined}>
+								{createdPhrase(issue.created_at)}
+							</dd>
+							<dt class="text-meta text-fg-muted">{$t('common.updatedAt')}</dt>
+							<dd title={absoluteTime(issue.updated_at) || undefined}>
+								{updatedPhrase(issue.updated_at, $t)}
+							</dd>
+						</dl>
 					</div>
 
 					<AgentTasksPanel {issueId} names={memberNameMap} refreshKey={agentTasksRefresh} />
@@ -1604,6 +1644,42 @@
 </div>
 
 <style>
+	.color-swatch {
+		position: relative;
+		flex: none;
+		width: var(--rf-field-height);
+		height: var(--rf-field-height);
+		border-radius: var(--rf-radius-input);
+	}
+	.color-swatch input {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		opacity: 0;
+		cursor: pointer;
+	}
+	.color-swatch input:focus {
+		outline: 0;
+	}
+	.color-swatch-face {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		height: 100%;
+		border: var(--rf-border-width) solid var(--rf-input-border);
+		border-radius: inherit;
+		pointer-events: none;
+	}
+	.color-swatch:focus-within {
+		outline: var(--rf-border-width-focus) solid var(--rf-focus);
+		outline-offset: -1px;
+	}
+
 	:global(.markdown-body h1),
 	:global(.markdown-body h2),
 	:global(.markdown-body h3) {

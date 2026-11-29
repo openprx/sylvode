@@ -615,6 +615,7 @@ pub async fn revoke_publisher_key(
     let caller = Caller::resolve(&state, &claims, None, workspace_id).await?;
     caller.require_owner()?;
     let tx = state.db.begin().await?;
+    crate::extensions::install::store::fence_workspace(&tx, workspace_id).await?;
     let row = keys::find_workspace_key(&tx, workspace_id, key_row_id)
         .await?
         .ok_or_else(|| ApiError::not_found("publisher key not found"))?;

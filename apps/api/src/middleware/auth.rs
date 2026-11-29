@@ -36,6 +36,7 @@ pub async fn jwt_auth_middleware(
         .map_err(|_| ApiError::Unauthorized("invalid access token".to_string()))?;
     load_live_user_session(&state, &claims).await?;
 
+    let credential = crate::middleware::write_credential::WriteCredential::session(&claims)?;
     req.extensions_mut().insert(claims);
-    Ok(next.run(req).await)
+    Ok(credential.scope(next.run(req)).await)
 }
