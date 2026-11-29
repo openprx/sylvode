@@ -1,6 +1,9 @@
 //! Real `PostgreSQL` scope and migration gates. This target deliberately requires an explicitly
 //! disposable superuser maintenance URL; absence is a failure, never a passing skip.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#[path = "../src/router/forms.rs"]
+pub mod form_router;
+
 use api::flow::{collab::authz::PermissionLevel, scope, scope_collab};
 use collab_core::CollabEngine as _;
 // Required fixture fields fail explicitly; absence/null expectations use get() separately.

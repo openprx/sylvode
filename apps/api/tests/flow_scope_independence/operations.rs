@@ -500,6 +500,7 @@ async fn personal_forms_conversion_commits_native_target_with_scoped_job_and_rep
         response::IntoResponse,
     };
     use serde_json::json;
+    use tower::ServiceExt as _;
     let scratch = Scratch::new().await;
     let db = &scratch.db;
     let owner = user(db).await;
@@ -632,19 +633,10 @@ async fn personal_forms_conversion_commits_native_target_with_scoped_job_and_rep
     assert_eq!(target.try_get::<Uuid>("", "workspace_id").unwrap(), workspace);
     assert_eq!(target.try_get::<Uuid>("", "project_id").unwrap(), project);
     let form_id = *job.created_target_ids.first().unwrap();
-    use tower::ServiceExt as _;
     let token = platform::auth::JwtManager::new(state.cfg.jwt_secret.expose(), 900, 3600)
         .issue_access_token(&owner.to_string(), &format!("{owner}@example.test"))
         .unwrap();
-    let submission = axum::Router::new()
-        .route(
-            "/api/v1/forms/{form_id}/records",
-            axum::routing::post(api::routes::form::create_form_record),
-        )
-        .route_layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            api::middleware::bot_auth::bot_or_user_auth_middleware,
-        ))
+    let submission = form_router::routes(&state)
         .with_state(state.clone())
         .oneshot(
             axum::http::Request::post(format!("/api/v1/forms/{form_id}/records"))
