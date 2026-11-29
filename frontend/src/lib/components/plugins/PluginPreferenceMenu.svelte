@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import type { PluginContributionItem, PluginSlotV3 } from '#lib/api/plugin-packages.js';
@@ -26,6 +28,7 @@
 		'form.record.detail': 'plugins.prefs.slots.recordDetail',
 		'form.record.actions': 'plugins.prefs.slots.recordActions',
 		'form.list.toolbar': 'plugins.prefs.slots.listToolbar',
+		'workspace.background': 'pluginEvents.background',
 		'project.view': 'plugins.prefs.slots.projectView'
 	};
 	const slots = $derived(

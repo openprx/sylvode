@@ -208,6 +208,7 @@ impl Locks<W> {
             user,
             version,
             expires_at,
+            session,
         } = WriteCredential::from_auth(claims, None)?
         else {
             return Err(ApiError::Internal);
@@ -215,7 +216,7 @@ impl Locks<W> {
         if user != actor {
             return Err(ApiError::Unauthorized("invalid access token".into()));
         }
-        self.session_actor(actor, version, expires_at, human).await
+        self.session_actor(actor, version, expires_at, session, human).await
     }
 
     async fn session_actor(
@@ -223,6 +224,7 @@ impl Locks<W> {
         actor: Uuid,
         session_version: i64,
         expires_at: i64,
+        session: Option<Uuid>,
         human_only: bool,
     ) -> Result<Locks<A>, ApiError> {
         let plugin = crate::extensions::current().is_some();
@@ -241,6 +243,10 @@ impl Locks<W> {
             ))
             .await?
             .ok_or_else(refused)?;
+        // The console sign-in is held too: a sign-out commits before this write or after it.
+        if !crate::routes::auth::hold_console_sign_in(&self.tx, session).await? {
+            return Err(refused());
+        }
         // A wait on the global account row can itself outlast a presented JWT.
         // Internal plugin calls have a pinned session version and no JWT lifetime.
         if !plugin || expires_at != 0 {

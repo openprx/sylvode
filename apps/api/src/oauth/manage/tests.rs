@@ -134,6 +134,21 @@ fn full_router(state: &AppState) -> Router {
     Router::new()
         .merge(authorize::routes(Some(&cfg)))
         .merge(routes(Some(&cfg)))
+        .route("/api/v1/auth/login", axum::routing::post(crate::routes::auth::login))
+        .route(
+            "/api/v1/auth/refresh",
+            axum::routing::post(crate::routes::auth::refresh),
+        )
+        .route(
+            "/api/v1/auth/logout",
+            axum::routing::post(crate::routes::auth::logout)
+                .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
+        )
+        .route(
+            "/api/v1/auth/me",
+            axum::routing::get(crate::routes::auth::me)
+                .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
+        )
         .route(
             "/api/v1/auth/me/password",
             put(crate::routes::auth::update_password)
@@ -1927,5 +1942,254 @@ async fn no_log_line_audit_row_or_response_contains_a_token() {
     }
     assert!(!logs.contains(&h.member().bearer), "the session token was not logged");
     drop(guard);
+    h.finish().await;
+}
+
+/// One console sign-in: (access token, refresh token).
+async fn console_login(h: &Harness, user: Uuid) -> (String, String) {
+    let reply = h
+        .call(
+            Method::POST,
+            "/api/v1/auth/login",
+            None,
+            &[],
+            Some(&json!({"email": format!("{user}@tenant.test"), "password": "console-password-1"})),
+        )
+        .await;
+    reply.assert_ok();
+    let tokens = &reply.data()["tokens"];
+    (
+        tokens["access_token"].as_str().expect("access").to_owned(),
+        tokens["refresh_token"].as_str().expect("refresh").to_owned(),
+    )
+}
+
+async fn console_refresh(h: &Harness, refresh: &str) -> Reply {
+    h.call(
+        Method::POST,
+        "/api/v1/auth/refresh",
+        None,
+        &[],
+        Some(&json!({"refresh_token": refresh})),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn console_logout_ends_only_that_sign_in() {
+    let scratch = oauth_scratch_or_skip!("pe_logout_scope", Start::Complete);
+    let h = Harness::new(scratch).await;
+    let user = h.user_in_both().await;
+    set_password(&h, user.id, "console-password-1").await;
+    let grant = h.grant(user.id, h.tenant.workspace_id, "all").await;
+    let oauth_refresh = seed_refresh_token(h.db(), grant).await;
+    let (_, delegated) = seed_access_token(h.db(), grant, "api", &["projects:read"]).await;
+    // A site operator session of the same account, pinned to the current session version.
+    let site = Uuid::new_v4();
+    exec(
+        h.db(),
+        "INSERT INTO sites (id, workspace_id, project_id, slug, title, status) \
+         VALUES ($1, $2, $3, $4, '{\"en\":\"Shop\"}', 'published')",
+        vec![
+            site.into(),
+            h.tenant.workspace_id.into(),
+            h.tenant.project_id.into(),
+            format!("shop-{}", &site.simple().to_string()[..8]).into(),
+        ],
+    )
+    .await;
+    exec(
+        h.db(),
+        "INSERT INTO site_roles (site_id, user_id, role) VALUES ($1, $2, 'site_operator')",
+        vec![site.into(), user.id.into()],
+    )
+    .await;
+    let site_token = [7_u8; 32];
+    crate::site::store::insert_session(h.db(), &site_token, site, user.id, 0, 3600)
+        .await
+        .expect("site session");
+    let site_live = || crate::site::store::live_session(h.db(), site, h.tenant.workspace_id, &site_token, 3600);
+    assert!(site_live().await.expect("site check").is_some());
+
+    let (gone_access, gone_refresh) = console_login(&h, user.id).await;
+    let (kept_access, kept_refresh) = console_login(&h, user.id).await;
+    h.call(Method::GET, "/api/v1/auth/me", Some(&gone_access), &[], None)
+        .await
+        .assert_ok();
+    h.call(Method::POST, "/api/v1/auth/logout", Some(&gone_access), &[], None)
+        .await
+        .assert_ok();
+
+    // The signed-out sign-in is over: its access token and its refresh token are refused.
+    h.call(Method::GET, "/api/v1/auth/me", Some(&gone_access), &[], None)
+        .await
+        .assert_failed();
+    console_refresh(&h, &gone_refresh).await.assert_failed();
+
+    // The other console sign-in keeps working and refreshes.
+    h.call(Method::GET, "/api/v1/auth/me", Some(&kept_access), &[], None)
+        .await
+        .assert_ok();
+    let renewed = console_refresh(&h, &kept_refresh).await;
+    renewed.assert_ok();
+    let next = renewed.data()["tokens"]["access_token"]
+        .as_str()
+        .expect("access")
+        .to_owned();
+    h.call(Method::GET, "/api/v1/auth/me", Some(&next), &[], None)
+        .await
+        .assert_ok();
+
+    // The account version is untouched, so the delegated grant and the site session survive.
+    assert_eq!(
+        count(
+            h.db(),
+            "SELECT session_version AS n FROM users WHERE id = $1",
+            vec![user.id.into()]
+        )
+        .await,
+        0
+    );
+    validate_access_token(h.db(), &delegated, AudienceRule::Api(ForwardCredential::absent()))
+        .await
+        .expect("the delegated access token still validates");
+    let rotated = h
+        .send(form_request(
+            "/api/v1/oauth/token",
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &oauth_refresh),
+                ("client_id", "ramflux"),
+                ("resource", API_RES),
+            ],
+        ))
+        .await;
+    assert_eq!(rotated.status, StatusCode::OK, "{}", rotated.text());
+    h.assert_active(grant).await;
+    assert!(site_live().await.expect("site check").is_some());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_signed_out_sign_in_outlives_ttl_changes_and_ends_queued_writes() {
+    use crate::middleware::write_credential::WriteCredential;
+    let scratch = oauth_scratch_or_skip!("pe_logout_retention", Start::Complete);
+    let h = Harness::new(scratch).await;
+    let user = h.tenant.member_id;
+    set_password(&h, user, "console-password-1").await;
+    let (_, first_refresh) = console_login(&h, user).await;
+    let renewed = console_refresh(&h, &first_refresh).await;
+    let tokens = renewed.data()["tokens"].clone();
+    let access = tokens["access_token"].as_str().expect("access").to_owned();
+    let refresh = tokens["refresh_token"].as_str().expect("refresh").to_owned();
+    let jwt = JwtManager::new(JWT_SECRET, 900, 3600);
+    let claims = jwt.verify_access_token(&access).expect("access claims");
+    let refresh_exp = i64::try_from(jwt.verify_refresh_token(&refresh).expect("refresh claims").exp).unwrap();
+    let sid = Uuid::parse_str(claims.sid.as_deref().expect("sid")).unwrap();
+    let recorded = || async {
+        count(
+            h.db(),
+            "SELECT extract(epoch FROM expires_at)::bigint AS n FROM console_sessions WHERE session_id = $1",
+            vec![sid.into()],
+        )
+        .await
+    };
+    assert!(
+        recorded().await >= refresh_exp,
+        "login and refresh record the latest signed expiry"
+    );
+
+    // A queued import keeps the credential as JSON and restores it in the worker.
+    let form = Uuid::new_v4();
+    exec(
+        h.db(),
+        "INSERT INTO project_forms (id, workspace_id, project_id, key, name, schema, title_template) \
+         VALUES ($1, $2, $3, 'order', 'Order', '{\"fields\":[]}', '')",
+        vec![form.into(), h.tenant.workspace_id.into(), h.tenant.project_id.into()],
+    )
+    .await;
+    let stored = serde_json::to_value(WriteCredential::session(&claims).expect("credential")).unwrap();
+    let restored = || serde_json::from_value::<WriteCredential>(stored.clone()).expect("restored");
+    let form_row = crate::routes::form::find_form_with_conn(h.db(), form)
+        .await
+        .expect("form");
+    let role = || crate::forms::signature_objects::writer_role(h.db(), &form_row, user, false);
+    assert!(restored().scope(role()).await.is_ok(), "the live sign-in may write");
+    let mut legacy = stored.clone();
+    legacy["Session"]
+        .as_object_mut()
+        .expect("session credential")
+        .remove("session");
+    assert!(
+        serde_json::from_value::<WriteCredential>(legacy).is_err(),
+        "a credential persisted without a sign-in id fails closed"
+    );
+
+    // Sign out on a server configured with much shorter lifetimes than the ones that signed.
+    let mut short = app_state(h.db().clone());
+    short.cfg.jwt_access_ttl_seconds = 5;
+    short.cfg.jwt_refresh_ttl_seconds = 10;
+    send_on(
+        full_router(&short),
+        request(Method::POST, "/api/v1/auth/logout", Some(&access), &[], None),
+    )
+    .await
+    .assert_ok();
+    assert!(
+        recorded().await >= refresh_exp,
+        "retention follows the signed expiry, not the settings"
+    );
+    assert_eq!(crate::routes::auth::prune_console_sessions(h.db()).await.unwrap(), 0);
+    console_refresh(&h, &refresh).await.assert_failed();
+    assert!(
+        restored().scope(role()).await.is_err(),
+        "the queued write ends with its sign-in"
+    );
+
+    // Past the latest expiry and the verifier leeway the worker removes the row.
+    exec(
+        h.db(),
+        "UPDATE console_sessions SET expires_at = now() - interval '121 seconds' WHERE session_id = $1",
+        vec![sid.into()],
+    )
+    .await;
+    assert_eq!(crate::routes::auth::prune_console_sessions(h.db()).await.unwrap(), 1);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_console_token_without_a_sign_in_is_refused_everywhere() {
+    let scratch = oauth_scratch_or_skip!("pe_logout_legacy", Start::Complete);
+    let h = Harness::new(scratch).await;
+    let user = h.tenant.member_id;
+    let now = usize::try_from(platform::timestamp::Timestamp::now().unix_timestamp()).unwrap();
+    let legacy = |token_type| {
+        let claims = platform::auth::JwtClaims {
+            sub: user.to_string(),
+            email: format!("{user}@tenant.test"),
+            token_type,
+            iat: now,
+            exp: now + 600,
+            sv: 0,
+            sid: None,
+        };
+        jsonwebtoken::encode(
+            &jsonwebtoken::Header::default(),
+            &claims,
+            &jsonwebtoken::EncodingKey::from_secret(JWT_SECRET.as_bytes()),
+        )
+        .unwrap()
+    };
+    let access = legacy(platform::auth::TokenType::Access);
+    let refresh = legacy(platform::auth::TokenType::Refresh);
+    h.call(Method::GET, "/api/v1/auth/me", Some(&access), &[], None)
+        .await
+        .assert_failed();
+    // Sign-out cannot report success for a credential it could not end.
+    h.call(Method::POST, "/api/v1/auth/logout", Some(&access), &[], None)
+        .await
+        .assert_failed();
+    console_refresh(&h, &refresh).await.assert_failed();
+    assert_eq!(h.n("SELECT count(*) AS n FROM console_sessions").await, 0);
     h.finish().await;
 }

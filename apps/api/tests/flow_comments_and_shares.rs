@@ -117,6 +117,7 @@ fn claims(user_id: Uuid) -> axum::Extension<JwtClaims> {
         iat: 0,
         exp: 0,
         sv: 0,
+        sid: Some(uuid::Uuid::new_v4().to_string()),
     })
 }
 

@@ -1,3 +1,4 @@
+import type { PluginHostContext } from './bridge';
 import {
 	type InstalledPluginPackage,
 	type PluginBinding,
@@ -46,7 +47,7 @@ export function installedLayoutDraftV3(
 
 export interface GrantOptionV3 {
 	grant: PluginGrant;
-	kind: 'display' | 'read' | 'capability';
+	kind: 'display' | 'read' | 'capability' | 'events' | 'notify';
 	read?: { id: string; form_key: string; fields: string[] };
 }
 
@@ -58,6 +59,15 @@ export function grantOptionsV3(manifest: PluginManifestV3): GrantOptionV3[] {
 			kind: 'read' as const,
 			read
 		})),
+		...(manifest.events ?? []).map((event) => ({
+			grant: `events:${event.id}` as PluginGrant,
+			kind: 'events' as const
+		})),
+		...(manifest.contributions.some(
+			(c) => c.kind === 'background' && c.slot === 'workspace.background'
+		)
+			? [{ grant: 'ui.notify' as const, kind: 'notify' as const }]
+			: []),
 		...manifest.capabilities.map((capability) => ({
 			grant: capability.name,
 			kind: 'capability' as const
@@ -101,8 +111,30 @@ export function toggleGrantV3(
 	return normalizeGrantsV3(manifest, [...next]);
 }
 
+export function validSlotContext({
+	contribution,
+	form,
+	record,
+	route
+}: PluginHostContext): boolean {
+	switch (contribution.slot) {
+		case 'workspace.background':
+			return (
+				contribution.kind === 'background' && form === null && record === null && route === null
+			);
+		case 'project.view':
+			return contribution.kind === 'view' && form === null && record === null && route !== null;
+		case 'form.list.toolbar':
+			return contribution.kind === 'action' && form !== null && record === null && route === null;
+		case 'form.record.detail':
+			return contribution.kind === 'panel' && form !== null && record !== null && route === null;
+		case 'form.record.actions':
+			return contribution.kind === 'action' && form !== null && record !== null && route === null;
+	}
+}
 /** i18n key for a slot name. The two record slots keep their original keys. */
 export function slotLabelKey(slot: string): string {
+	if (slot === 'workspace.background') return 'pluginEvents.background';
 	return slot === 'form.record.detail' || slot === 'form.record.actions'
 		? `plugins.slot.${slot}`
 		: `plugins.layoutV3.slot.${slot}`;

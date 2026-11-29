@@ -569,6 +569,8 @@ pub const MAX_CHANGE_HINT_STREAMS_CEILING: u32 = 100_000;
 /// every place of the process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApiConfig {
+    pub max_plugin_event_streams: u32,
+    pub max_plugin_event_streams_per_workspace: u32,
     pub max_change_hint_streams: u32,
     pub max_change_hint_streams_per_workspace: u32,
 }
@@ -576,6 +578,8 @@ pub struct ApiConfig {
 impl Default for ApiConfig {
     fn default() -> Self {
         Self {
+            max_plugin_event_streams: 2048,
+            max_plugin_event_streams_per_workspace: 256,
             max_change_hint_streams: DEFAULT_MAX_CHANGE_HINT_STREAMS,
             max_change_hint_streams_per_workspace: DEFAULT_MAX_CHANGE_HINT_STREAMS_PER_WORKSPACE,
         }

@@ -140,7 +140,7 @@ async fn legacy_raw_typed_packages_refuse_and_explicit_scope_kind_selection_reco
     let state = test_state(db.clone());
     let create_input = |kind: &str| command::CreateObjectInput {
         workspace_id: workspace,
-        credential: api::locks::WriteCredential::Session { user: owner, version: 0, expires_at: i64::MAX },
+        credential: api::locks::WriteCredential::Session { user: owner, version: 0, expires_at: i64::MAX, session: None },
         object_type: kind.into(),
         project_id: None,
         parent_object_id: None,
@@ -792,6 +792,7 @@ async fn personal_forms_conversion_commits_native_target_with_scoped_job_and_rep
         subject: owner.to_string(),
         version: 0,
         expires: None,
+        session: uuid::Uuid::new_v4(),
     }
     .scope(api::routes::flow::post_flow_v2_conversion(
         State(state.clone()),
@@ -902,7 +903,7 @@ async fn workspace_page_converts_into_another_workspace_forms_when_the_switch_is
         &state,
         api::flow::command::CreateObjectInput {
             workspace_id: source_workspace,
-            credential: api::locks::WriteCredential::Session { user: owner, version: 0, expires_at: i64::MAX },
+            credential: api::locks::WriteCredential::Session { user: owner, version: 0, expires_at: i64::MAX, session: None },
             object_type: "page".into(),
             project_id: None,
             parent_object_id: None,

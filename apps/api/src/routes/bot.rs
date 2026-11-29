@@ -582,6 +582,7 @@ mod token_bot_identity_database_tests {
             iat: 0,
             exp: 4_102_444_800,
             sv: 0,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         };
         let response = create_bot(
             State(state_for(db.clone())),

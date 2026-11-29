@@ -45,4 +45,5 @@ until the owning batch adds the real migration.
 | 0167 | relation visitor claims (added: `0167_relation_visitor_claim.sql`; ordered active rows by form, site and visitor) |
 | 0169 | sprint items (added: `0169_sprint_items.sql`; sprint membership history and parallel active cycles) |
 | 0170 | plugin action receipts (added: `0170_extension_action_receipts.sql`; durable key claims, write-ahead effect journal and replay) |
-| 0171 | reserved: plugin event subscriptions (plugin-events card E1) |
+| 0171 | plugin event subscriptions (added: `0171_plugin_event_rules.sql`; plugin event subscriptions and invalidation) |
+| 0172 | console sessions (added: `0172_console_sessions.sql`; per-sign-in console logout and its retention) |

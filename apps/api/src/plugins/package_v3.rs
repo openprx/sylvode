@@ -4,6 +4,8 @@
 //! the binding grant rules and the layout helpers; the shared pieces (capabilities, amount
 //! helpers, limits) live in [`super::package`].
 
+pub mod events;
+
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -49,6 +51,8 @@ pub enum Slot {
     FormListToolbar,
     #[serde(rename = "project.view")]
     ProjectView,
+    #[serde(rename = "workspace.background")]
+    WorkspaceBackground,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -57,6 +61,7 @@ pub enum Kind {
     Panel,
     Action,
     View,
+    Background,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -112,6 +117,10 @@ pub struct ManifestV3 {
     pub wasm: Option<WasmV3>,
     pub contributions: Vec<ContributionV3>,
     pub reads: Vec<ReadV3>,
+    #[serde(default)]
+    pub events: Vec<events::Subscription>,
+    #[serde(default)]
+    pub kinds: Vec<events::EventKind>,
     pub capabilities: Vec<Capability>,
 }
 
@@ -183,6 +192,7 @@ impl ManifestV3 {
         self.validate_profile()?;
         self.validate_contributions()?;
         self.validate_reads()?;
+        events::validate(self)?;
         self.validate_capability_target()
     }
 
@@ -317,6 +327,7 @@ impl ManifestV3 {
                 (Slot::FormRecordDetail, Kind::Panel)
                     | (Slot::FormRecordActions | Slot::FormListToolbar, Kind::Action)
                     | (Slot::ProjectView, Kind::View)
+                    | (Slot::WorkspaceBackground, Kind::Background)
             ) {
                 return Err(contribution_invalid(index, "contribution slot and kind do not match"));
             }
@@ -327,6 +338,10 @@ impl ManifestV3 {
                 return Err(contribution_invalid(index, "contribution view name is invalid"));
             }
             let target = match (item.slot, item.route.as_deref(), item.form_key.as_deref()) {
+                (Slot::WorkspaceBackground, None, None) => "",
+                (Slot::WorkspaceBackground, ..) => {
+                    return Err(contribution_invalid(index, "background requires no route or form"));
+                }
                 (Slot::ProjectView, Some(route), None) if is_key(route, 32) => {
                     views += 1;
                     if !routes.insert(route) {
@@ -429,6 +444,10 @@ pub fn validate_v3_grants(manifest: Option<&ManifestV3>, grants: &mut [String]) 
     };
     let allowed = |grant: &str| {
         grant == UI_DISPLAY
+            || (grant == "ui.notify" && !manifest.events.is_empty())
+            || grant
+                .strip_prefix("events:")
+                .is_some_and(|id| manifest.events.iter().any(|e| e.id == id))
             || grant
                 .strip_prefix(READ_GRANT_PREFIX)
                 .is_some_and(|id| manifest.read(id).is_some())

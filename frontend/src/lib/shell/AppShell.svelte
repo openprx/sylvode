@@ -13,6 +13,7 @@
 	import { clearFeedback, registerTipSink } from '#lib/surface/feedback.svelte.js';
 	import type { StandaloneSurfaceHost } from '#lib/surface/standalone-host.svelte.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
+	import WorkspaceNotices from '../notifications/plugin-events/WorkspaceNotices.svelte';
 	import ConfirmHost from '#lib/ui/dialog/ConfirmHost.svelte';
 	import RegionBoundary from '#lib/ui/state-block/RegionBoundary.svelte';
 	import '#lib/ui/foundations/visually-hidden.css';
@@ -294,6 +295,20 @@
 		}
 	}
 
+	// End the old scope before Svelte's iframe outro completes, including a quick switch back.
+	let noticeScope = $state.raw<{ user: string; ws: string; signal: AbortSignal } | null>(null);
+	$effect(() => {
+		const user = session.userId,
+			ws = session.workspaceId;
+		if (!ready || !user || !ws) {
+			noticeScope = null;
+			return;
+		}
+		const scope = new AbortController();
+		noticeScope = { user, ws, signal: scope.signal };
+		return () => scope.abort();
+	});
+
 	// --- lifecycle ---
 
 	$effect(() => host.setTheme($resolvedTheme));
@@ -440,6 +455,16 @@
 	onaction={runAction}
 	{shortcutHint}
 />
+{#if noticeScope}
+	{#key noticeScope.signal}
+		<WorkspaceNotices
+			user={noticeScope.user}
+			ws={noticeScope.ws}
+			boundary={noticeScope.signal}
+			current={(u, w) => ready && session.userId === u && session.workspaceId === w}
+		/>
+	{/key}
+{/if}
 <ConfirmHost />
 
 <style>

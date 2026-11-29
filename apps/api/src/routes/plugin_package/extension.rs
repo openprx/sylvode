@@ -50,7 +50,7 @@ const BUCKET_PRUNE_THRESHOLD: usize = 4096;
 
 /// Field types a protocol 3 read may return. Media, people, relations and generated summaries
 /// are never exposed to a plugin.
-const READABLE_FIELD_TYPES: [&str; 20] = [
+pub(super) const READABLE_FIELD_TYPES: [&str; 20] = [
     "text",
     "textarea",
     "rich_text",
@@ -125,6 +125,7 @@ pub(crate) async fn project_member(state: &AppState, claims: &JwtClaims, project
 /// Where a discovery or entry request is asking from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Surface<'a> {
+    Background,
     Project,
     Form(&'a str),
     Record(&'a str),
@@ -134,6 +135,7 @@ impl Surface<'_> {
     fn admits(self, contribution: &ContributionV3) -> bool {
         let form_key = contribution.form_key.as_deref();
         match self {
+            Self::Background => contribution.slot == Slot::WorkspaceBackground,
             Self::Project => contribution.slot == Slot::ProjectView,
             Self::Form(key) => contribution.slot == Slot::FormListToolbar && form_key == Some(key),
             Self::Record(key) => {
@@ -153,7 +155,7 @@ enum EntryContext {
 
 fn entry_context(slot: Slot, record_id: Option<Uuid>, form_id: Option<Uuid>) -> Result<EntryContext, ApiError> {
     match (slot, record_id, form_id) {
-        (Slot::ProjectView, None, None) => Ok(EntryContext::Project),
+        (Slot::ProjectView | Slot::WorkspaceBackground, None, None) => Ok(EntryContext::Project),
         (Slot::FormListToolbar, None, Some(form_id)) => Ok(EntryContext::Form(form_id)),
         (Slot::FormRecordDetail | Slot::FormRecordActions, Some(record_id), None) => {
             Ok(EntryContext::Record(record_id))
@@ -255,6 +257,14 @@ pub(crate) fn effective_grants(
         if facts.amount_writable && has(APPLY) {
             grants.push(APPLY.to_owned());
         }
+    }
+    if contribution.slot == Slot::WorkspaceBackground {
+        grants.extend(
+            granted
+                .iter()
+                .filter(|g| g.as_str() == "ui.notify" || g.starts_with("events:"))
+                .cloned(),
+        );
     }
     grants.sort_unstable();
     grants
@@ -385,6 +395,15 @@ async fn readable_forms(
             wanted.insert(read.form_key);
         }
     }
+    readable_form_keys(state, project_id, role, &wanted).await
+}
+
+pub(super) async fn readable_form_keys(
+    state: &AppState,
+    project_id: Uuid,
+    role: &str,
+    wanted: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, ApiError> {
     let mut readable = BTreeSet::new();
     if wanted.is_empty() {
         return Ok(readable);
@@ -594,6 +613,10 @@ pub async fn entry(
     let surface = match (&form, &record) {
         (Some(form), _) => Surface::Form(&form.key),
         (None, Some(record)) => Surface::Record(&record.form.key),
+        (None, None) if slot == Slot::WorkspaceBackground => {
+            super::events::background_entry(&state, &claims, project_id, &key, &contribution_id).await?;
+            Surface::Background
+        }
         (None, None) => Surface::Project,
     };
     let lookup = Lookup {
@@ -1017,6 +1040,13 @@ pub async fn data(
     }
     let schema = parse_fields(&form.schema).map_err(|_| ApiError::Internal)?;
     let denied = denied_read_field_keys(&state, form.id, &role).await?;
+    if manifest
+        .contribution(&contribution_id)
+        .is_some_and(|c| c.slot == Slot::WorkspaceBackground)
+        && !super::events::background_read(&tx, &claims, workspace_id, project_id, &key, &read.id).await?
+    {
+        return Err(read_not_granted());
+    }
     let plan = plan_fields(&read.fields, &schema, &denied);
     let response = match &request.op {
         DataOp::Describe => json!({

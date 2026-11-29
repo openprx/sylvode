@@ -1,3 +1,4 @@
+import type { Subscription, EventKind } from '../notifications/plugin-events/types';
 import { apiClient } from './client';
 
 export const pluginCapabilities = ['amount.preview', 'amount.apply'] as const;
@@ -13,9 +14,15 @@ export type PluginSlotV3 =
 	| 'form.record.detail'
 	| 'form.record.actions'
 	| 'form.list.toolbar'
-	| 'project.view';
-export type PluginKind = 'panel' | 'action' | 'view';
-export type PluginGrant = PluginCapability | 'ui.display' | `read:${string}`;
+	| 'project.view'
+	| 'workspace.background';
+export type PluginKind = 'panel' | 'action' | 'view' | 'background';
+export type PluginGrant =
+	| PluginCapability
+	| 'ui.display'
+	| 'ui.notify'
+	| `events:${string}`
+	| `read:${string}`;
 
 export interface PluginContributionV3 {
 	id: string;
@@ -52,6 +59,8 @@ export interface PluginManifestV3 {
 	};
 	contributions: PluginContributionV3[];
 	reads: PluginReadV3[];
+	events?: Subscription[];
+	kinds?: EventKind[];
 	capabilities: {
 		name: PluginCapability;
 		permission: string;
@@ -260,14 +269,20 @@ export const pluginExtensionsApi = {
 		projectId: string,
 		key: string,
 		contributionId: string,
-		ctx: { recordId?: string; formId?: string }
+		ctx: { recordId?: string; formId?: string },
+		signal?: AbortSignal
 	) => {
 		const q = new URLSearchParams();
 		if (ctx.recordId) q.set('record_id', ctx.recordId);
 		if (ctx.formId) q.set('form_id', ctx.formId);
 		const qs = q.toString();
-		return apiClient.get<{ item: PluginContributionItem; html: string }>(
-			`${contribution(projectId, key, contributionId)}/entry${qs ? `?${qs}` : ''}`
+		return apiClient.request<{ item: PluginContributionItem; html: string }>(
+			'GET',
+			`${contribution(projectId, key, contributionId)}/entry${qs ? `?${qs}` : ''}`,
+			undefined,
+			true,
+			{},
+			signal
 		);
 	},
 	data: (

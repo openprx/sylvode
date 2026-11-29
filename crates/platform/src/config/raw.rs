@@ -169,7 +169,10 @@ struct RawAudit {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_field_names, reason = "names match the public TOML limit keys")]
 struct RawApi {
+    max_plugin_event_streams: Option<u32>,
+    max_plugin_event_streams_per_workspace: Option<u32>,
     max_change_hint_streams: Option<u32>,
     max_change_hint_streams_per_workspace: Option<u32>,
 }
@@ -601,7 +604,26 @@ impl RawApi {
                         DEFAULT_MAX_CHANGE_HINT_STREAMS_PER_WORKSPACE
                     }
                 });
+        let defaults = ApiConfig::default();
+        let mut limit = |value: Option<u32>, default, error| match value {
+            Some(n @ 1..=100_000) => n,
+            Some(_) => {
+                issues.push(error);
+                default
+            }
+            None => default,
+        };
         ApiConfig {
+            max_plugin_event_streams: limit(
+                self.max_plugin_event_streams,
+                defaults.max_plugin_event_streams,
+                "api.max_plugin_event_streams must be between 1 and 100000",
+            ),
+            max_plugin_event_streams_per_workspace: limit(
+                self.max_plugin_event_streams_per_workspace,
+                defaults.max_plugin_event_streams_per_workspace,
+                "api.max_plugin_event_streams_per_workspace must be between 1 and 100000",
+            ),
             max_change_hint_streams,
             max_change_hint_streams_per_workspace,
         }

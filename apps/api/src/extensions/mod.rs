@@ -295,6 +295,7 @@ pub async fn internal_claims(state: &AppState, call: &InternalCall) -> Result<Jw
         iat: 0,
         exp: 0,
         sv: version,
+        sid: None,
     })
 }
 

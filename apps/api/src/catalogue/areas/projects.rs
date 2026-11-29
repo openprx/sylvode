@@ -7,6 +7,12 @@ use crate::catalogue::types::dsl::{
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
+    console("legacy_plugins.background.read", Get, "/api/v1/workspaces/{workspace_id}/plugin-background", Workspace, Read).experimental().no_plugin(),
+    console("legacy_plugins.events.read/stream", Get, "/api/v1/workspaces/{workspace_id}/plugin-events/stream", Workspace, Read).experimental().no_plugin(),
+    console("legacy_plugins.events.read/check", Post, "/api/v1/workspaces/{workspace_id}/plugin-events/check", Workspace, Read).experimental().no_plugin(),
+    console("legacy_plugins.rules.read", Get, "/api/v1/projects/{project_id}/plugin-packages/{key}/event-rules", Project(Find::Project("project_id")), Read).experimental().no_plugin(),
+    console("legacy_plugins.rules.update", Put, "/api/v1/projects/{project_id}/plugin-packages/{key}/event-rules", Project(Find::Project("project_id")), Write).experimental().no_plugin(),
+    console("account.me.update/plugin_sound", Patch, "/api/v1/me/notification-prefs/plugin-sound", Own, Write).no_plugin(),
     bot("governance.decision_domains.read", Get, "/api/v1/decision-domains", Workspace, Read),
     bot("governance.trust_scores.read", Get, "/api/v1/trust-scores/{user_id}", Workspace, Read),
     bot("governance.trust_scores.read/domain", Get, "/api/v1/trust-scores/{user_id}/{domain}", Workspace, Read),
