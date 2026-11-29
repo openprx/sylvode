@@ -2037,6 +2037,8 @@
 		"calendarNoExceptions": "No exceptions",
 		"calendarRemoveException": "Remove exception",
 		"recordsExported": "Records exported",
+		"exportTruncated": "Exported {count} of the matching records. The file stops at {limit}.",
+		"exportStillRunning": "The export is still running. It was not cancelled.",
 		"recordsJsonExported": "Records JSON exported",
 		"exportAttachmentManifest": "Export attachment manifest",
 		"attachmentManifestExported": "Attachment manifest exported",

@@ -767,7 +767,9 @@ export class FormsPageState {
 	 * the page (a caller that ignored `per_page`) are sliced in the browser instead.
 	 */
 	readonly listPagingActive = $derived(
-		this.listLikeView && !this.recordQuery.clientFilter && this.focusedRecordIds.length === 0
+		this.listLikeView &&
+			!this.recordQuery.clientFilter &&
+			this.focusedRecordIds.length <= arrangement.MAX_EXPORT_RECORD_IDS
 	);
 
 	readonly clientSlicesList = $derived(

@@ -61,6 +61,43 @@ pub fn query_filter_expression(
     })
 }
 
+/// How a list or export applies the working filter relative to a saved view.
+pub enum WorkingFilter {
+    /// No `filter` parameter: the saved view's filter stands.
+    Saved,
+    /// The working view has no filter. The saved view's filter must not apply.
+    Cleared,
+    /// The working filter, which replaces the saved view's filter.
+    Replace(RecordFilterExpressionConfig),
+}
+
+/// `None` and a missing parameter keep the saved view. `null` or an empty string clears it.
+///
+/// Any other value is a filter config (`filter_expression` / `filter_groups`) or a bare expression.
+/// A value this parser cannot apply is refused, so the caller does not silently export a wider set.
+pub fn working_filter(raw: Option<&str>) -> Result<WorkingFilter, ApiError> {
+    let Some(raw) = raw.map(str::trim) else {
+        return Ok(WorkingFilter::Saved);
+    };
+    if raw.is_empty() || raw.eq_ignore_ascii_case("null") {
+        return Ok(WorkingFilter::Cleared);
+    }
+    let value: Value =
+        serde_json::from_str(raw).map_err(|_| ApiError::BadRequest("filter must be JSON".to_string()))?;
+    if value.is_null() {
+        return Ok(WorkingFilter::Cleared);
+    }
+    let config = if value.get("filter_expression").is_some() || value.get("filter_groups").is_some() {
+        value
+    } else {
+        serde_json::json!({ "filter_expression": value })
+    };
+    record_filter_expression_from_config(&config).map_or_else(
+        || Err(ApiError::BadRequest("filter cannot be applied".to_string())),
+        |expression| Ok(WorkingFilter::Replace(expression)),
+    )
+}
+
 pub fn record_filter_expression_from_config(config: &Value) -> Option<RecordFilterExpressionConfig> {
     if let Some(value) = config.get("filter_expression") {
         let mut leaf_count = 0;

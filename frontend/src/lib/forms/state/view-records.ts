@@ -231,7 +231,7 @@ export class ViewRecordsController extends FormsController {
 
 	applyViewRecordConfig = (sourceRecords: FormRecord[]): FormRecord[] => {
 		let nextRecords = [...sourceRecords];
-		const filterExpression = this.viewFilterExpression();
+		const filterExpression = this.s.recordQuery.clientFilter ? this.viewFilterExpression() : null;
 
 		if (filterExpression) {
 			nextRecords = nextRecords.filter((record) => {

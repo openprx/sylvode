@@ -103,7 +103,14 @@
 	});
 
 	$effect(() => {
-		const key = JSON.stringify([s.selectedFormId, s.recordQuery, s.listPagingActive]);
+		const key = arrangement.listLoadKey({
+			formId: s.selectedFormId,
+			viewId: s.selectedViewId,
+			query: s.recordQuery,
+			paging: s.listPagingActive,
+			draftConfig: s.draftViewConfig,
+			focusedIds: s.focusedRecordIds
+		});
 		clearTimeout(s.recordQueryTimer);
 		if (!untrack(() => s.loadedRecordQuery) || key === untrack(() => s.loadedRecordQuery)) return;
 		untrack(() => {
@@ -121,11 +128,10 @@
 		const rawPage = page.url.searchParams.get('page');
 		const rawSize = page.url.searchParams.get('per_page');
 		if (!s.formsSessionReady || s.formsSessionActivating || !s.selectedFormId) return;
-		const parsed = rawPage == null || rawPage === '' ? 1 : Number(rawPage);
-		const nextPage = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
 		const nextSize = arrangement.parseListPageSize(rawSize);
 		untrack(() => {
 			const size = nextSize ?? s.listPageSize;
+			const nextPage = arrangement.parseListPage(rawPage, size);
 			if (nextPage === s.recordPage && size === s.listPageSize) return;
 			s.recordPage = nextPage;
 			s.listPageSize = size;

@@ -1,5 +1,6 @@
 import { describeResult } from '#lib/i18n/describe.js';
-import { formsApi } from '#lib/api/forms.js';
+import { formsApi, type FormRecordsExport } from '#lib/api/forms.js';
+import type { ApiResult } from '#lib/api/client.js';
 import { csvDownloadBlob } from '#lib/utils/csv.js';
 import { toast } from '#lib/stores/toast.js';
 import type { AttachmentBundleEntry, AttachmentBundleExport } from '#lib/forms/page-types.js';
@@ -7,6 +8,9 @@ import { attachmentContentType, attachmentFileName } from '#lib/forms/attachment
 import { fieldLabel, fieldType } from '#lib/forms/field-options.js';
 import { currentLocale, translate } from '#lib/forms/i18n.js';
 import { MAX_EXPORT_RECORD_IDS } from '#lib/forms/view-arrangement.js';
+
+const SYNC_EXPORT_ROW_LIMIT = 5000;
+const MAX_EXPORT_ROW_LIMIT = 50000;
 import { isSecretField } from '#lib/forms/secret.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 import { attachmentManifestUrls, createStoredZipBlob, safeZipSegment } from '#lib/forms/zip.js';
@@ -49,73 +53,122 @@ export class ExportController extends FormsController {
 		toast.success(translate('forms.recordsExported'));
 	};
 
-	/** Ids to name on the export, or the view query when the selection is the whole match. */
-	selectionExportIds = (): string[] | 'view' => {
-		if (this.s.selectAllMatching) {
-			if (
-				this.s.recordQuery.clientFilter &&
-				this.s.viewRecords.length > 0 &&
-				this.s.viewRecords.length <= MAX_EXPORT_RECORD_IDS
-			) {
-				return this.s.viewRecords.map((record) => record.id);
-			}
-			if (
-				this.s.serverRecordTotal <= this.s.records.length &&
-				this.s.viewRecords.length > 0 &&
-				this.s.viewRecords.length <= MAX_EXPORT_RECORD_IDS
-			) {
-				return this.s.viewRecords.map((record) => record.id);
-			}
-			return 'view';
+	/**
+	 * True when "all matching" is a server query, or a loaded window small enough to name.
+	 * A filter or focus the server cannot apply does not offer a wider export than that window.
+	 */
+	canExportAllMatching = (): boolean => {
+		if (this.s.pagingTotal <= 0) return false;
+		const focused = this.s.focusedRecordIds.length;
+		const bounded = this.s.recordQuery.clientFilter || focused > MAX_EXPORT_RECORD_IDS;
+		if (!bounded) return true;
+		return (
+			this.s.viewRecords.length > 0 &&
+			this.s.viewRecords.length <= MAX_EXPORT_RECORD_IDS &&
+			this.s.viewRecords.length === this.s.pagingTotal
+		);
+	};
+
+	/**
+	 * Ids to name, or `undefined` when the working view query is the whole match.
+	 * An explicit empty selection stays empty (zero rows), never the view.
+	 */
+	selectionExportIds = (): string[] | undefined => {
+		if (!this.s.selectAllMatching) return this.s.selectedRecordIds;
+		const focused = this.s.focusedRecordIds;
+		const sendFocus =
+			focused.length > 0 &&
+			focused.length <= MAX_EXPORT_RECORD_IDS &&
+			!this.s.recordQuery.clientFilter;
+		if (sendFocus) return focused;
+		if (this.s.recordQuery.clientFilter || focused.length > MAX_EXPORT_RECORD_IDS) {
+			return this.s.viewRecords.length <= MAX_EXPORT_RECORD_IDS
+				? this.s.viewRecords.map((record) => record.id)
+				: [];
 		}
-		if (this.s.selectedRecordIds.length > MAX_EXPORT_RECORD_IDS) return 'view';
-		return this.s.selectedRecordIds;
+		return undefined;
 	};
 
 	exportSelection = async () => {
 		if (!this.s.selectedForm) return;
-		const ids = this.selectionExportIds();
-		if (ids !== 'view' && ids.length === 0) return;
+		const recordIds = this.selectionExportIds();
+		if (recordIds !== undefined && recordIds.length === 0) return;
+		if (recordIds === undefined && this.s.pagingTotal <= 0) return;
 
 		this.s.exportingRecords = true;
 		const locale = currentLocale() || 'en';
+		const query = this.s.recordQuery;
+		const savedId = query.clientFilter ? undefined : this.s.savedView?.id;
+		const matchingCount = this.s.selectAllMatching ? this.s.pagingTotal : (recordIds?.length ?? 0);
 		const params = {
-			view_id: this.s.savedView?.id,
-			columns: this.s.savedView ? undefined : this.exportColumnKeys(),
+			view_id: savedId,
+			columns: savedId ? undefined : this.exportColumnKeys(),
 			format: 'csv' as const,
 			locale,
-			record_ids: ids === 'view' ? undefined : ids
+			record_ids: recordIds,
+			filter:
+				query.filter === undefined
+					? undefined
+					: query.filter === null
+						? 'null'
+						: JSON.stringify(query.filter),
+			limit:
+				recordIds === undefined && matchingCount > SYNC_EXPORT_ROW_LIMIT
+					? Math.min(matchingCount, MAX_EXPORT_ROW_LIMIT)
+					: undefined
 		};
-		const queryTooLong =
-			params.record_ids !== undefined && params.record_ids.join(',').length > 6000;
-		const response = queryTooLong
-			? await this.exportSelectionJob(params)
+		const queryTooLong = recordIds !== undefined && recordIds.join(',').length > 6000;
+		const useJob =
+			queryTooLong || (recordIds === undefined && matchingCount > SYNC_EXPORT_ROW_LIMIT);
+		const response = useJob
+			? await this.exportSelectionJob(params, matchingCount)
 			: await formsApi.exportRecords(this.s.selectedForm.id, params);
 		this.s.exportingRecords = false;
 
+		if ('pending' in response && response.pending) {
+			toast.info(response.message || translate('forms.exportStillRunning'));
+			return;
+		}
 		if (response.code !== 0 || !response.data?.csv) {
 			toast.error(describeResult(response, translate('forms.exportFailed')));
 			return;
 		}
 		this.downloadCsv(response.data.csv, response.data.file_name);
+		const policy = response.data.export_policy;
+		if (policy?.truncated && policy.row_count < matchingCount) {
+			toast.warning(
+				translate('forms.exportTruncated', {
+					values: { count: policy.row_count, limit: policy.row_limit }
+				})
+			);
+			return;
+		}
 		toast.success(translate('forms.recordsExported'));
 	};
 
-	/** Selections whose id list does not fit on a query string use the existing export job. */
-	private exportSelectionJob = async (params: {
-		view_id?: string;
-		columns?: string[];
-		format: 'csv';
-		locale: string;
-		record_ids?: string[];
-	}) => {
+	/** A long id list, or an all-matching export past the synchronous cap, uses the export job. */
+	private exportSelectionJob = async (
+		params: {
+			view_id?: string;
+			columns?: string[];
+			format: 'csv';
+			locale: string;
+			record_ids?: string[];
+			filter?: string;
+			limit?: number;
+		},
+		matchingCount: number
+	): Promise<ApiResult<FormRecordsExport> & { pending?: boolean }> => {
 		if (!this.s.selectedForm) return { code: 1, message: '', data: null };
 		const created = await formsApi.createExportJob(this.s.selectedForm.id, params);
-		if (created.code !== 0 || !created.data) return { ...created, data: null };
-		for (let attempt = 0; attempt < 20; attempt += 1) {
-			await new Promise((resolve) => setTimeout(resolve, 300));
+		if (created.code !== 0 || !created.data) {
+			return { code: created.code, message: created.message, data: null };
+		}
+		const polls = Math.min(90, 30 + Math.ceil(matchingCount / 2000));
+		for (let attempt = 0; attempt < polls; attempt += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 500));
 			const job = await formsApi.getExportJob(created.data.id);
-			if (job.code !== 0 || !job.data) return { ...job, data: null };
+			if (job.code !== 0 || !job.data) return { code: job.code, message: job.message, data: null };
 			if (job.data.status === 'failed') {
 				return { code: 1, message: job.data.error ?? '', data: null };
 			}
@@ -123,7 +176,12 @@ export class ExportController extends FormsController {
 				return { code: 0, message: '', data: job.data.result };
 			}
 		}
-		return { code: 1, message: '', data: null };
+		return {
+			code: 0,
+			message: translate('forms.exportStillRunning'),
+			data: null,
+			pending: true
+		};
 	};
 
 	private downloadCsv = (csv: string, fileName: string) => {

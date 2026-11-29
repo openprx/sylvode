@@ -54,7 +54,7 @@
 	} = fp.views;
 	const { defaultViewColumns, startNewViewDraft } = fp.viewDraft;
 	const { setListPageSize } = fp.loaders;
-	const { exportSelection } = fp.exporter;
+	const { exportSelection, canExportAllMatching } = fp.exporter;
 
 	const listLike = $derived(s.selectedViewType === 'grid' || s.selectedViewType === 'card');
 	const pageIds = $derived(s.paginatedViewRecords.map((record) => record.id));
@@ -204,7 +204,7 @@
 				{$t('forms.selectedCount', { values: { count: selectionCount } })}
 			</span>
 			<div class="flex flex-wrap items-center gap-2">
-				{#if pageFullySelected && !s.selectAllMatching && s.pagingTotal > pageIds.length}
+				{#if pageFullySelected && !s.selectAllMatching && s.pagingTotal > pageIds.length && canExportAllMatching()}
 					<button
 						type="button"
 						class="rounded-control px-2 py-1 text-meta font-medium text-fg hover:bg-raised"

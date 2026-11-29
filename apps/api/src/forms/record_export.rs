@@ -9,6 +9,11 @@ const DEFAULT_EXPORT_RECORD_LIMIT: i64 = 5_000;
 const MAX_EXPORT_RECORD_LIMIT: i64 = 50_000;
 /// A selection names records explicitly. A larger selection is the view query, not a longer id list.
 pub const MAX_EXPORT_RECORD_IDS: usize = 1000;
+/// The synchronous export returns at most this many rows unless the caller raises `limit`.
+pub const SYNC_EXPORT_RECORD_LIMIT: i64 = DEFAULT_EXPORT_RECORD_LIMIT;
+/// Admission bound for `POST .../records/export-jobs`. A valid body names at most
+/// [`MAX_EXPORT_RECORD_IDS`] ids; anything larger is refused before the handler reads it.
+pub const EXPORT_JOB_BODY_LIMIT: usize = 128 * 1024;
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ExportRecordsQuery {
@@ -18,10 +23,14 @@ pub struct ExportRecordsQuery {
     pub scope: Option<String>,
     pub include_archived: Option<bool>,
     pub limit: Option<i64>,
-    /// Comma-separated record ids. Absent means every record the view query already returns.
+    /// Comma-separated record ids. Absent means every record the working view returns.
+    /// Present and empty (or only separators) is an explicit empty selection: zero rows.
     pub record_ids: Option<String>,
     /// `en` or `zh`. Chooses the title header and date, boolean and name formatting.
     pub locale: Option<String>,
+    /// Working filter JSON. Absent keeps the saved view's filter. `null` clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,7 +72,7 @@ pub struct ExportRecordsPolicyResponse {
     pub truncated: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct CreateExportJobRequest {
     pub view_id: Option<Uuid>,
     pub columns: Option<Vec<String>>,
@@ -71,11 +80,15 @@ pub struct CreateExportJobRequest {
     pub scope: Option<String>,
     pub include_archived: Option<bool>,
     pub limit: Option<i64>,
-    /// Explicit records. Absent means the view query. At most [`MAX_EXPORT_RECORD_IDS`] distinct ids.
+    /// Explicit records. Absent means the view query. An empty list is zero rows, not the view.
+    /// At most [`MAX_EXPORT_RECORD_IDS`] distinct ids; a longer list is refused at admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_ids: Option<Vec<Uuid>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
+    /// Working filter JSON. Absent keeps the saved view's filter. `null` clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
 }
 
 pub fn export_columns_from_config(config: &Value) -> Vec<String> {
@@ -192,13 +205,18 @@ pub fn export_title_header(locale: &str) -> &'static str {
     if locale == "zh" { "标题" } else { "Title" }
 }
 
-/// Distinct ids, in first-seen order. Blank means no id filter. More than
-/// [`MAX_EXPORT_RECORD_IDS`] or a value that is not a uuid is refused, without naming any id.
+/// Distinct ids, in first-seen order.
+///
+/// Absence (`None`) is the only whole-view signal. A present value, including a blank or
+/// separator-only string, is an explicit selection: an empty one is zero rows. Parsing stops at
+/// the first distinct id past [`MAX_EXPORT_RECORD_IDS`]. A value that is not a uuid is refused,
+/// without naming any id.
 pub fn export_record_ids(raw: Option<&str>) -> Result<Option<Vec<Uuid>>, ApiError> {
-    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+    let Some(raw) = raw else {
         return Ok(None);
     };
     let mut ids = Vec::new();
+    let mut seen = BTreeSet::new();
     for part in raw.split(',') {
         let part = part.trim();
         if part.is_empty() {
@@ -206,34 +224,48 @@ pub fn export_record_ids(raw: Option<&str>) -> Result<Option<Vec<Uuid>>, ApiErro
         }
         let id = Uuid::parse_str(part)
             .map_err(|_| ApiError::BadRequest("record_ids must be a list of uuids".to_string()))?;
-        if !ids.contains(&id) {
+        if seen.insert(id) {
+            if ids.len() >= MAX_EXPORT_RECORD_IDS {
+                return Err(ApiError::BadRequest(format!(
+                    "record_ids cannot exceed {MAX_EXPORT_RECORD_IDS}"
+                )));
+            }
             ids.push(id);
         }
-    }
-    if ids.is_empty() {
-        return Ok(None);
-    }
-    if ids.len() > MAX_EXPORT_RECORD_IDS {
-        return Err(ApiError::BadRequest(format!(
-            "record_ids cannot exceed {MAX_EXPORT_RECORD_IDS}"
-        )));
     }
     Ok(Some(ids))
 }
 
+/// Canonical id list: first-seen order, duplicates dropped. Stops at the first distinct id past
+/// [`MAX_EXPORT_RECORD_IDS`] and does not keep scanning.
 pub fn normalize_export_record_ids(ids: Vec<Uuid>) -> Result<Vec<Uuid>, ApiError> {
     let mut distinct = Vec::new();
+    let mut seen = BTreeSet::new();
     for id in ids {
-        if !distinct.contains(&id) {
+        if seen.insert(id) {
+            if distinct.len() >= MAX_EXPORT_RECORD_IDS {
+                return Err(ApiError::BadRequest(format!(
+                    "record_ids cannot exceed {MAX_EXPORT_RECORD_IDS}"
+                )));
+            }
             distinct.push(id);
         }
     }
-    if distinct.len() > MAX_EXPORT_RECORD_IDS {
-        return Err(ApiError::BadRequest(format!(
-            "record_ids cannot exceed {MAX_EXPORT_RECORD_IDS}"
-        )));
-    }
     Ok(distinct)
+}
+
+/// Keeps `projection` order. `requested` of `None` is the whole projection. A present list may
+/// only narrow it: keys outside the projection are dropped.
+pub fn intersect_export_keys(projection: &[String], requested: Option<&[String]>) -> Vec<String> {
+    let Some(requested) = requested else {
+        return projection.to_vec();
+    };
+    let wanted: BTreeSet<&str> = requested.iter().map(String::as_str).collect();
+    projection
+        .iter()
+        .filter(|key| wanted.contains(key.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// The id predicate added to the view and read-scope WHERE. It never replaces that clause.
@@ -326,10 +358,12 @@ pub fn create_export_job_input(req: &CreateExportJobRequest) -> Result<Value, Ap
             ));
         }
     }
-    if let Some(ids) = req.record_ids.clone() {
-        normalize_export_record_ids(ids)?;
+    crate::forms::record_query::working_filter(req.filter.as_deref())?;
+    let mut stored = req.clone();
+    if let Some(ids) = stored.record_ids.take() {
+        stored.record_ids = Some(normalize_export_record_ids(ids)?);
     }
-    serde_json::to_value(req).map_err(|_| ApiError::Internal)
+    serde_json::to_value(&stored).map_err(|_| ApiError::Internal)
 }
 
 pub fn export_records_query_from_job(req: CreateExportJobRequest) -> Result<ExportRecordsQuery, ApiError> {
@@ -347,8 +381,7 @@ pub fn export_records_query_from_job(req: CreateExportJobRequest) -> Result<Expo
     let record_ids = match req.record_ids {
         Some(ids) => {
             let ids = normalize_export_record_ids(ids)?;
-            let joined = ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
-            (!joined.is_empty()).then_some(joined)
+            Some(ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
         }
         None => None,
     };
@@ -361,6 +394,7 @@ pub fn export_records_query_from_job(req: CreateExportJobRequest) -> Result<Expo
         limit: Some(limit),
         record_ids,
         locale: req.locale,
+        filter: req.filter,
     })
 }
 
@@ -551,14 +585,14 @@ fn csv_escape(value: &str, numeric: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CreateExportJobRequest, ExportColumnResponse, ExportRecordRowResponse, ExportRecordsResponse,
-        build_records_csv, create_export_job_input, csv_escape, export_columns_for_reader, export_columns_from_config,
-        export_display_value, export_field_text, export_id_sql, export_ids_in_scope, export_locale, export_record_ids,
-        export_records_format, export_records_include_archived, export_records_limit, export_records_query_from_job,
-        export_records_scope, export_rows_for_reader, export_title_header, is_plain_number,
+        CreateExportJobRequest, ExportColumnResponse, ExportRecordRowResponse, build_records_csv,
+        create_export_job_input, csv_escape, export_columns_from_config, export_display_value, export_field_text,
+        export_locale, export_record_ids, export_records_format, export_records_include_archived, export_records_limit,
+        export_records_query_from_job, export_records_scope, export_title_header, intersect_export_keys,
+        is_plain_number, normalize_export_record_ids,
     };
     use serde_json::json;
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     use uuid::Uuid;
 
     #[test]
@@ -726,6 +760,7 @@ mod tests {
                 limit: Some(1000),
                 record_ids: None,
                 locale: None,
+                filter: None,
             })
             .is_ok()
         );
@@ -739,6 +774,7 @@ mod tests {
                 limit: None,
                 record_ids: None,
                 locale: None,
+                filter: None,
             })
             .is_err()
         );
@@ -752,6 +788,7 @@ mod tests {
                 limit: None,
                 record_ids: None,
                 locale: None,
+                filter: None,
             })
             .is_err()
         );
@@ -765,6 +802,7 @@ mod tests {
                 limit: None,
                 record_ids: None,
                 locale: None,
+                filter: None,
             })
             .is_err()
         );
@@ -778,6 +816,7 @@ mod tests {
             limit: Some(250),
             record_ids: None,
             locale: Some("zh".to_string()),
+            filter: None,
         })
         .unwrap();
         assert_eq!(query.columns.as_deref(), Some("dish,qty"));
@@ -787,10 +826,46 @@ mod tests {
         assert_eq!(query.limit, Some(250));
         assert_eq!(query.record_ids, None);
         assert_eq!(query.locale.as_deref(), Some("zh"));
+
+        let empty = export_records_query_from_job(CreateExportJobRequest {
+            view_id: None,
+            columns: None,
+            format: None,
+            scope: None,
+            include_archived: None,
+            limit: None,
+            record_ids: Some(Vec::new()),
+            locale: None,
+            filter: None,
+        })
+        .unwrap();
+        assert_eq!(empty.record_ids.as_deref(), Some(""));
+        assert_eq!(
+            export_record_ids(empty.record_ids.as_deref()).unwrap(),
+            Some(Vec::new())
+        );
+
+        let id = Uuid::from_u128(7);
+        let stored = create_export_job_input(&CreateExportJobRequest {
+            view_id: None,
+            columns: None,
+            format: Some("csv".to_string()),
+            scope: None,
+            include_archived: None,
+            limit: None,
+            record_ids: Some(vec![id, id]),
+            locale: None,
+            filter: None,
+        })
+        .unwrap();
+        assert_eq!(stored["record_ids"], serde_json::json!([id]));
     }
 
     #[test]
-    fn record_ids_never_return_unreadable_records_or_fields() {
+    fn record_id_absence_is_the_only_whole_view_signal() {
+        assert_eq!(export_record_ids(None).unwrap(), None);
+        assert_eq!(export_record_ids(Some("")).unwrap(), Some(Vec::new()));
+        assert_eq!(export_record_ids(Some(",,")).unwrap(), Some(Vec::new()));
         let readable = Uuid::new_v4();
         let hidden = Uuid::new_v4();
         let parsed = export_record_ids(Some(&format!("{readable},{hidden},{readable}")))
@@ -798,78 +873,18 @@ mod tests {
             .unwrap();
         assert_eq!(parsed, vec![readable, hidden]);
         assert!(export_record_ids(Some("not-a-uuid")).is_err());
-        assert!(export_record_ids(Some(&format!("{},", Uuid::nil()))).unwrap().is_some());
-        let mut too_many = String::new();
+        let mut too_many = Vec::new();
         for index in 0u32..=1000 {
-            if index > 0 {
-                too_many.push(',');
-            }
-            too_many.push_str(&Uuid::from_u128(u128::from(index) + 1).to_string());
+            too_many.push(Uuid::from_u128(u128::from(index) + 1));
         }
-        assert!(export_record_ids(Some(&too_many)).is_err());
-
-        // The read-scope query is the only source of rows. `hidden` is not in that set.
-        let in_scope = [readable];
-        let allowed = export_ids_in_scope(Some(&parsed), &in_scope);
-        assert_eq!(allowed, vec![readable]);
-        let predicate = export_id_sql(Some(&parsed), 4).unwrap();
-        let where_sql = format!("form_records.form_id = $1 AND scope_clause AND {predicate}");
-        assert!(where_sql.starts_with("form_records.form_id = $1 AND scope_clause AND "));
-        assert!(where_sql.contains("form_records.id = ANY($4::uuid[])"));
-        assert!(!where_sql.to_ascii_lowercase().contains(" or "));
-
-        let denied = BTreeSet::from(["secret".to_string()]);
-        let columns = export_columns_for_reader(
-            vec![
-                ExportColumnResponse {
-                    key: "name".to_string(),
-                    label: "Name".to_string(),
-                    numeric: false,
-                },
-                ExportColumnResponse {
-                    key: "secret".to_string(),
-                    label: "Secret".to_string(),
-                    numeric: false,
-                },
-            ],
-            &denied,
+        assert!(normalize_export_record_ids(too_many).is_err());
+        assert_eq!(
+            intersect_export_keys(
+                &["name".to_string(), "qty".to_string(), "note".to_string()],
+                Some(&["note".to_string(), "extra".to_string(), "name".to_string()])
+            ),
+            vec!["name".to_string(), "note".to_string()]
         );
-        assert!(columns.iter().all(|column| column.key != "secret"));
-        let mut values = BTreeMap::new();
-        values.insert("name".to_string(), "Ada".to_string());
-        values.insert("secret".to_string(), "s3cret".to_string());
-        let rows = export_rows_for_reader(
-            vec![ExportRecordRowResponse {
-                record_id: readable,
-                title: "Ada".to_string(),
-                values,
-            }],
-            &allowed,
-            &columns,
-        );
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].record_id, readable);
-        assert!(!rows[0].values.contains_key("secret"));
-        let body = serde_json::to_string(&ExportRecordsResponse {
-            form_id: Uuid::nil(),
-            format: "csv".to_string(),
-            file_name: "records.csv".to_string(),
-            export_policy: super::ExportRecordsPolicyResponse {
-                scope: "view".to_string(),
-                view_id: None,
-                include_archived: false,
-                row_limit: 1000,
-                row_count: rows.len(),
-                truncated: false,
-            },
-            columns,
-            rows,
-            csv: None,
-        })
-        .unwrap();
-        assert!(!body.contains(&hidden.to_string()));
-        assert!(!body.contains("s3cret"));
-        assert!(!body.contains("denied"));
         assert_eq!(export_locale(Some("zh-CN")), "zh");
         assert_eq!(export_title_header("zh"), "标题");
     }

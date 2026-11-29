@@ -117,9 +117,7 @@ export class LoadersController extends FormsController {
 		const fromUrl = arrangement.parseListPageSize(params.get('per_page'));
 		const stored = arrangement.readListPageSize(this.s.currentUserId, this.s.selectedFormId);
 		this.s.listPageSize = fromUrl ?? stored ?? arrangement.DEFAULT_LIST_PAGE_SIZE;
-		const raw = params.get('page');
-		const parsed = raw == null || raw === '' ? 1 : Number(raw);
-		this.s.recordPage = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+		this.s.recordPage = arrangement.parseListPage(params.get('page'), this.s.listPageSize);
 	};
 
 	syncListUrl = async (history: 'push' | 'replace') => {
@@ -253,20 +251,37 @@ export class LoadersController extends FormsController {
 		this.s.recordsLoading = true;
 		const query = this.s.recordQuery;
 		const paging = this.s.listPagingActive;
-		const pageNumber = paging ? Math.max(1, this.s.recordPage) : 1;
 		const perPage = paging ? this.s.listPageSize : query.per_page;
-		this.s.loadedRecordQuery = JSON.stringify([
-			this.s.selectedFormId,
+		const pageNumber = paging ? arrangement.parseListPage(String(this.s.recordPage), perPage) : 1;
+		if (paging && pageNumber !== this.s.recordPage) this.s.recordPage = pageNumber;
+		const focused =
+			this.s.focusedRecordIds.length > 0 &&
+			this.s.focusedRecordIds.length <= arrangement.MAX_EXPORT_RECORD_IDS &&
+			!query.clientFilter
+				? this.s.focusedRecordIds
+				: undefined;
+		this.s.loadedRecordQuery = arrangement.listLoadKey({
+			formId: this.s.selectedFormId,
+			viewId: this.s.selectedViewId,
 			query,
-			this.s.listPagingActive
-		]);
+			paging,
+			draftConfig: this.s.draftViewConfig,
+			focusedIds: this.s.focusedRecordIds
+		});
 
 		const [response, previewResponse] = await Promise.all([
 			formsApi.listRecords(this.s.selectedFormId, {
 				page: pageNumber,
 				per_page: perPage,
 				view_id: query.view_id,
-				sort: query.sort
+				sort: query.sort,
+				filter:
+					query.filter === undefined
+						? undefined
+						: query.filter === null
+							? 'null'
+							: JSON.stringify(query.filter),
+				record_ids: focused
 			}),
 			formsApi.listRecords(this.s.selectedFormId, { page: 1, per_page: 100 })
 		]);

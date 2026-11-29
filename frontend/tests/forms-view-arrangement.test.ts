@@ -11,6 +11,7 @@ import {
 	clearArrangement,
 	generateViewKey,
 	normalizedViewConfig,
+	parseListPage,
 	readPanelWidth,
 	readArrangement,
 	serverQueryFor,
@@ -77,7 +78,7 @@ suite.check('a sort-only change keeps view_id and adds sort', () => {
 	);
 });
 
-suite.check('a filter change drops view_id and filters in the browser', () => {
+suite.check('a filter change is applied on the server and does not keep the saved view', () => {
 	const base = { id: 'v1', config: {} };
 	const draft = {
 		filter_groups: [
@@ -85,10 +86,32 @@ suite.check('a filter change drops view_id and filters in the browser', () => {
 		],
 		sort: { field: 'due', direction: 'asc' }
 	};
+	const query = serverQueryFor(base, draft, { modified: true, isServerSortable: sortable });
+	assertEqual(query.view_id, undefined, 'saved view is not reapplied');
+	assertEqual(query.clientFilter, false, 'the server applies the filter');
+	assertEqual(query.sort, 'due:asc', 'sort');
+	assertDeepEqual(
+		query.filter,
+		{
+			filter_groups: [
+				{ logic: 'all', filters: [{ field: 'status', operator: 'equals', value: 'open' }] }
+			]
+		},
+		'working filter'
+	);
+});
+
+suite.check('a filter the server cannot apply stays a bounded browser window', () => {
+	const base = { id: 'v1', config: {} };
+	const draft = {
+		filter_groups: [
+			{ logic: 'all', filters: [{ field: 'status', operator: 'starts_with', value: 'o' }] }
+		]
+	};
 	assertDeepEqual(
 		serverQueryFor(base, draft, { modified: true, isServerSortable: sortable }),
-		{ sort: 'due:asc', per_page: CLIENT_FILTER_PER_PAGE, clientFilter: true },
-		'filter change'
+		{ per_page: CLIENT_FILTER_PER_PAGE, clientFilter: true },
+		'unrepresentable'
 	);
 });
 
@@ -107,6 +130,16 @@ suite.check('the built-in table never sends view_id', () => {
 		{ per_page: CLIENT_FILTER_PER_PAGE, clientFilter: true },
 		'filtered'
 	);
+});
+
+suite.check('a page from the URL is a safe integer whose offset fits', () => {
+	assertEqual(parseListPage(null, 20), 1, 'missing');
+	assertEqual(parseListPage('3', 20), 3, 'plain');
+	assertEqual(parseListPage('0', 20), 1, 'zero');
+	assertEqual(parseListPage('1.5', 20), 1, 'fraction');
+	const clamped = parseListPage('461168601842738790', 200);
+	assertEqual(clamped, Number.MAX_SAFE_INTEGER, 'clamped before the request');
+	assert(BigInt(clamped - 1) * 200n <= 9223372036854775807n, 'offset fits');
 });
 
 suite.check('a sort the server cannot run stays in the browser', () => {

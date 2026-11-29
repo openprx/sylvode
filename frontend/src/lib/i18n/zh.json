@@ -2037,6 +2037,8 @@
 		"calendarNoExceptions": "暂无例外",
 		"calendarRemoveException": "移除例外",
 		"recordsExported": "记录已导出",
+		"exportTruncated": "已导出匹配记录中的 {count} 条，文件在 {limit} 条处截断。",
+		"exportStillRunning": "导出仍在进行，尚未取消。",
 		"recordsJsonExported": "记录 JSON 已导出",
 		"exportAttachmentManifest": "导出附件清单",
 		"attachmentManifestExported": "附件清单已导出",
