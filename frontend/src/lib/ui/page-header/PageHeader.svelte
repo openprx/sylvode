@@ -209,6 +209,8 @@
 	}
 	.ui-page-header.flush {
 		padding-inline: 0;
+		/* A flush header sits inside its parent surface (often a raised card): inherit it. */
+		background: transparent;
 	}
 	.v-compact {
 		height: var(--rf-layout-header-compact);
