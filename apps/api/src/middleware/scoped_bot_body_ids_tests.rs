@@ -546,6 +546,27 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
     ),
     (
         "CreateExportJobRequest",
+        "record_ids",
+        Exempt(
+            "a filter ANDed with form_id = the route's form and the reader's scope: an id of another form matches nothing",
+        ),
+    ),
+    (
+        "ExportRecordsQuery",
+        "record_ids",
+        Exempt(
+            "a filter ANDed with form_id = the route's form and the reader's scope: an id of another form matches nothing",
+        ),
+    ),
+    (
+        "ListRecordsQuery",
+        "record_ids",
+        Exempt(
+            "a filter ANDed with form_id = the route's form and the reader's scope: an id of another form matches nothing",
+        ),
+    ),
+    (
+        "CreateExportJobRequest",
         "view_id",
         Exempt("find_readable_view refuses a view of another form"),
     ),
