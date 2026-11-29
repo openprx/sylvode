@@ -2208,20 +2208,24 @@ pub async fn post_flow_v2_conversion(
     bot: Option<Extension<BotAuthContext>>,
     Json(input): Json<crate::flow::bridge::ConversionCommitInput>,
 ) -> Result<Response, ApiError> {
-    let (_, scoped) = scope_conversion_identity(&state, input.preview_id, false).await?;
-    let actor = if scoped {
-        Some(user_or_absent(&claims, bot.as_ref())?)
-    } else {
-        None
-    };
-    let extensions = super::build_auth_extensions(claims, bot);
-    let origin = super::request_origin(&extensions);
-    let result = if let Some(actor) = actor {
-        crate::flow::bridge::commit_scope_conversion(&state, actor, input, origin).await?
-    } else {
-        crate::flow::bridge::commit_conversion(&state, &extensions, input, origin).await?
-    };
-    Ok(ApiResponse::success(result).into_response())
+    let credential = crate::middleware::write_credential::WriteCredential::presented_for_write()?;
+    Box::pin(credential.scope(async move {
+        let (_, scoped) = scope_conversion_identity(&state, input.preview_id, false).await?;
+        let actor = if scoped {
+            Some(user_or_absent(&claims, bot.as_ref())?)
+        } else {
+            None
+        };
+        let extensions = super::build_auth_extensions(claims, bot);
+        let origin = super::request_origin(&extensions);
+        let result = if let Some(actor) = actor {
+            crate::flow::bridge::commit_scope_conversion(&state, actor, input, origin).await?
+        } else {
+            crate::flow::bridge::commit_conversion(&state, &extensions, input, origin).await?
+        };
+        Ok(ApiResponse::success(result).into_response())
+    }))
+    .await
 }
 pub async fn get_flow_v2_conversion(
     State(state): State<AppState>,
@@ -2250,20 +2254,24 @@ pub async fn post_flow_v2_conversion_retry(
     Path(job): Path<Uuid>,
     Json(input): Json<crate::flow::bridge::ConversionRetryInput>,
 ) -> Result<Response, ApiError> {
-    let (_, scoped) = scope_conversion_identity(&state, job, true).await?;
-    let actor = if scoped {
-        Some(user_or_absent(&claims, bot.as_ref())?)
-    } else {
-        None
-    };
-    let extensions = super::build_auth_extensions(claims, bot);
-    let origin = super::request_origin(&extensions);
-    let result = if let Some(actor) = actor {
-        crate::flow::bridge::retry_scope_conversion(&state, actor, job, input, origin).await?
-    } else {
-        crate::flow::bridge::retry_conversion(&state, &extensions, job, input, origin).await?
-    };
-    Ok(ApiResponse::success(result).into_response())
+    let credential = crate::middleware::write_credential::WriteCredential::presented_for_write()?;
+    Box::pin(credential.scope(async move {
+        let (_, scoped) = scope_conversion_identity(&state, job, true).await?;
+        let actor = if scoped {
+            Some(user_or_absent(&claims, bot.as_ref())?)
+        } else {
+            None
+        };
+        let extensions = super::build_auth_extensions(claims, bot);
+        let origin = super::request_origin(&extensions);
+        let result = if let Some(actor) = actor {
+            crate::flow::bridge::retry_scope_conversion(&state, actor, job, input, origin).await?
+        } else {
+            crate::flow::bridge::retry_conversion(&state, &extensions, job, input, origin).await?
+        };
+        Ok(ApiResponse::success(result).into_response())
+    }))
+    .await
 }
 pub async fn get_flow_v2_conversion_owner(
     State(state): State<AppState>,

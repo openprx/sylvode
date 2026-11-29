@@ -93,11 +93,18 @@ async fn prepare_signatures(
         return Ok(None);
     };
     let form = crate::routes::form::find_form(state, id).await?;
-    if form.workspace_id != run.preview.workspace_id
-        || form.project_id != run.preview.target_project_id
-        || form.schema_version != run.target_schema_version
-    {
+    if form.workspace_id != run.preview.workspace_id || form.project_id != run.preview.target_project_id {
         return Err(ApiError::policy_rejected("target form changed before commit"));
+    }
+    // This unlocked read runs before the locked recheck in `write_conversion`. A schema move
+    // already visible here must use the same `details.reason`, or a retry answers
+    // `policy_rejected` with the reason missing.
+    if form.schema_version != run.target_schema_version {
+        return Err(policy_rejected_reason(
+            "target schema version changed before commit",
+            TARGET_SCHEMA_CHANGED_REASON,
+            None,
+        ));
     }
     let values = run.preview.mapping.get("values").cloned().unwrap_or_else(|| json!({}));
     crate::forms::signature_objects::authorize_write(

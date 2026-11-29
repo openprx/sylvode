@@ -16,4 +16,4 @@ mod scoped_bot_tests;
 pub mod validate_limit;
 
 pub mod auth;
-pub(crate) mod write_credential;
+pub mod write_credential;

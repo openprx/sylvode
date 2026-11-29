@@ -68,7 +68,17 @@ impl WriteCredential {
             .map_err(|_| ApiError::forbidden("missing record write credential"))
     }
 
-    pub(crate) async fn scope<F: Future>(self, future: F) -> F::Output {
+    /// The credential authentication installed for this task.
+    ///
+    /// Conversion commit and retry require it and refuse with
+    /// `missing record write credential` when it is absent. A direct caller presents
+    /// one with [`Self::scope`] before the handler. Bare `JwtClaims` are not a credential:
+    /// they do not record that the token was an access token.
+    pub(crate) fn presented_for_write() -> Result<Self, ApiError> {
+        Self::current()
+    }
+
+    pub async fn scope<F: Future>(self, future: F) -> F::Output {
         if let Self::Plugin {
             actor,
             installation,
