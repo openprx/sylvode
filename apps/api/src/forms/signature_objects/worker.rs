@@ -67,6 +67,11 @@ async fn reconcile(db: &DatabaseConnection) -> Result<usize, ApiError> {
     finished
 }
 
+// Each bounded pass resumes after the last record it visited, including skipped locks.
+// The wraparound retries skipped records without letting them monopolize the first page.
+type Position = (Uuid, Uuid);
+static SWEEP_POSITIONS: parking_lot::Mutex<[Option<Position>; 2]> = parking_lot::Mutex::new([None; 2]);
+
 async fn sweep(db: &DatabaseConnection, store_id: &str) -> Result<(), ApiError> {
     for expiry in [true, false] {
         let condition = if expiry {
@@ -74,18 +79,24 @@ async fn sweep(db: &DatabaseConnection, store_id: &str) -> Result<(), ApiError> 
         } else {
             format!("r.id IS NULL OR ({}) IS NOT TRUE", super::STILL_ATTACHED)
         };
+        let slot = usize::from(expiry);
+        let cursor = SWEEP_POSITIONS.lock()[slot];
         let candidates = Candidate::find_by_statement(sql(
             &format!(
                 "SELECT DISTINCT o.form_id,o.record_id FROM form_signature_objects o
              LEFT JOIN form_records r ON r.id=o.record_id LEFT JOIN project_forms f ON f.id=o.form_id
              WHERE o.state='attached' AND o.store_id=$1 AND (r.id IS NULL OR (r.archived_at IS NULL AND f.archived_at IS NULL))
-             AND ({condition}) ORDER BY o.form_id,o.record_id LIMIT 32"
+             AND ({condition}) AND ($2::uuid IS NULL OR (o.form_id,o.record_id)>($2,$3::uuid)) ORDER BY o.form_id,o.record_id LIMIT 32"
             ),
-            vec![store_id.into()],
+            vec![store_id.into(), cursor.map(|p| p.0).into(), cursor.map(|p| p.1).into()],
         ))
         .all(db)
         .await?;
+        if candidates.is_empty() {
+            SWEEP_POSITIONS.lock()[slot] = None;
+        }
         for candidate in candidates {
+            SWEEP_POSITIONS.lock()[slot] = Some((candidate.form_id, candidate.record_id));
             reconcile_record(db, &candidate, expiry, store_id).await?;
         }
     }
@@ -162,6 +173,7 @@ async fn reconcile_record(
         }
         let mut values: Value = row.try_get("", "values")?;
         let mut entries = Vec::new();
+        let mut cleared = 0;
         if expiry {
             let rows = tx
                 .query_all(sql(
@@ -176,14 +188,14 @@ async fn reconcile_record(
                 let fields = values.as_object_mut().ok_or(ApiError::Internal)?;
                 let key: String = object.try_get("", "field_key")?;
                 let field_id: String = object.try_get("", "field_id")?;
-                if fields.get(&key).and_then(Value::as_str) != Some(url.as_str())
-                    || !schema
+                if fields.get(&key).and_then(Value::as_str) == Some(url.as_str())
+                    && schema
                         .iter()
                         .any(|f| f.field_type == "signature" && f.field_id == field_id && f.key == key)
                 {
-                    continue;
+                    fields.remove(&key);
+                    cleared += 1;
                 }
-                fields.remove(&key);
                 let object_id: Uuid = object.try_get("", "id")?;
                 tx.execute(sql(
                     "UPDATE form_signature_objects SET state='detached',detached_at=now(),due_at=now()
@@ -213,7 +225,7 @@ async fn reconcile_record(
             .await?;
             refresh_record_projection(&tx, form.project_id, form.id, id, &form.schema, &values).await?;
             insert_form_event(&tx,form,Some(id),"form.record.signature.retention_deleted",None,source,
-                json!({"record_id":id,"values":values,"deleted_count":count,"value_deleted_count":count,"replacement_deleted_count":0})).await?;
+                json!({"record_id":id,"values":values,"deleted_count":count,"value_deleted_count":cleared,"replacement_deleted_count":0})).await?;
         }
         sync_attachments(&tx, id, &values, &form.schema).await?;
     } else if row.is_none()

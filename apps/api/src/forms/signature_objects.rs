@@ -206,32 +206,28 @@ impl Staged {
     }
 }
 
-// The record value, field identity and field type must still agree with the attached row.
-// Use the same predicate in the indexed candidate sweep and the locked writer.
-const STILL_ATTACHED: &str = "r.values -> o.field_key = to_jsonb(o.url)
-    AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') def
-        WHERE btrim(def->>'type')='signature' AND btrim(def->>'field_id')=o.field_id
-          AND lower(btrim(def->>'key'))=o.field_key)";
+// Ordinary reconciliation follows the stored top-level values even after a schema edit.
+const STILL_ATTACHED: &str = "EXISTS (SELECT FROM jsonb_each(r.values) v WHERE v.value=to_jsonb(o.url))";
 
 pub async fn sync_attachments(
     tx: &DatabaseTransaction,
     record_id: Uuid,
     values: &Value,
-    locked_schema: &Value,
+    _locked_schema: &Value,
 ) -> Result<(), ApiError> {
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
             "WITH missing AS (
             SELECT o.id FROM form_signature_objects o,
-                (SELECT $2::jsonb AS values) r, (SELECT $3::jsonb AS schema) f
+                (SELECT $2::jsonb AS values) r
             WHERE o.record_id=$1 AND o.state='attached' AND ({STILL_ATTACHED}) IS NOT TRUE
             ORDER BY o.id FOR UPDATE OF o)
          UPDATE form_signature_objects o SET state='detached',detached_at=statement_timestamp(),
              due_at=statement_timestamp()+make_interval(days=>retention_days)
          FROM missing WHERE o.id=missing.id"
         ),
-        [record_id.into(), values.clone().into(), locked_schema.clone().into()],
+        [record_id.into(), values.clone().into()],
     ))
     .await?;
     Ok(())
