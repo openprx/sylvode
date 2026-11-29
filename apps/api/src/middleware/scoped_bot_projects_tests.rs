@@ -317,6 +317,12 @@ fn real_router(db: &DatabaseConnection) -> Router {
     Router::new()
         .route("/api/v1/auth/me", get(auth::me).route_layer(layer()))
         .route(
+            "/api/v1/auth/package-upload-capability",
+            get(auth::package_upload_capability)
+                .route_layer(layer())
+                .route_layer(axum::middleware::map_response(auth::package_upload_status)),
+        )
+        .route(
             "/api/v1/workspaces/{workspace_id}/bots",
             get(bot::list_bots).route_layer(layer()),
         )
@@ -353,7 +359,6 @@ async fn auth_me_describes_a_bot_token() {
             "bot_id": admin_bot,
             "workspace_id": ws,
             "permissions": ["write"],
-            "can_upload_packages": false,
             "project_scope": "projects"
         })
     );
@@ -361,13 +366,23 @@ async fn auth_me_describes_a_bot_token() {
     let plain = call(&app, "GET", "/api/v1/auth/me", &c.plain_token, None).await;
     assert_eq!(plain.1["data"]["bot"]["project_scope"], "workspace");
     assert_eq!(plain.1["data"]["bot"]["workspace_id"], ws.to_string());
-    assert_eq!(plain.1["data"]["bot"]["can_upload_packages"], true);
     assert_eq!(plain.1["data"]["bot"]["permissions"], json!(["read", "write"]));
 
     let runner = call(&app, "GET", "/api/v1/auth/me", &c.token, None).await;
     assert_eq!(runner.1["data"]["bot"]["bot_id"], c.bot.to_string());
     assert_eq!(runner.1["data"]["bot"]["project_scope"], "workspace");
-    assert_eq!(runner.1["data"]["bot"]["can_upload_packages"], false);
+
+    let person = user_token(&c.w.state, c.w.owner);
+    for (token, status) in [
+        (c.plain_token.as_str(), 204),
+        (admin_token.as_str(), 403),
+        (c.token.as_str(), 403),
+        (person.as_str(), 403),
+        ("invalid", 401),
+    ] {
+        let answer = call(&app, "GET", "/api/v1/auth/package-upload-capability", token, None).await;
+        assert_eq!(answer, (status, Value::String(String::new())));
+    }
     scratch.drop_self().await;
 }
 

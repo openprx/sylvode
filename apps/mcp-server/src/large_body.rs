@@ -12,10 +12,10 @@
 //! the API do unbounded work either.
 
 use crate::client::SylvodeClient;
-use crate::client::{ApiErrorClass, classify_api_error, is_backend_failure};
 use crate::listen::{Client, RefusalLimiter};
 use crate::oauth::Caller;
 use parking_lot::Mutex;
+use reqwest::StatusCode;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,26 +77,14 @@ impl LargeBodies {
             return Err(Refusal::Forbidden);
         }
         let attempt = self.limiter.admit(client).ok_or(Refusal::Busy)?;
-        let api = api.acting_as(token.clone());
-        let asked = tokio::time::timeout(VERIFY_TIMEOUT, api.get::<serde_json::Value>("/api/v1/auth/me")).await;
-        match asked {
-            Ok(Ok(me))
-                if me
-                    .pointer("/data/bot/can_upload_packages")
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true) =>
-            {
+        match tokio::time::timeout(VERIFY_TIMEOUT, api.package_upload_status(token)).await {
+            Ok(Ok(StatusCode::NO_CONTENT)) => {
                 attempt.give_back();
                 Ok(())
             }
-            Ok(Ok(_)) => Err(Refusal::Forbidden),
-            Ok(Err(error)) if is_backend_failure(&error) && classify_api_error(&error) == ApiErrorClass::Other => {
-                attempt.give_back();
-                Err(Refusal::Unavailable)
-            }
-            // The credential is refused: the attempt stays counted against the address.
-            Ok(Err(_)) => Err(Refusal::Unauthorized),
-            Err(_) => {
+            Ok(Ok(StatusCode::FORBIDDEN)) => Err(Refusal::Forbidden),
+            Ok(Ok(StatusCode::UNAUTHORIZED)) => Err(Refusal::Unauthorized),
+            _ => {
                 attempt.give_back();
                 Err(Refusal::Unavailable)
             }

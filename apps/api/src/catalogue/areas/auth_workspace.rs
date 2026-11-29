@@ -7,6 +7,7 @@ use crate::catalogue::types::dsl::{
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
+    bot("account.package_upload_capability.read", Get, "/api/v1/auth/package-upload-capability", Own, Read).no_plugin(),
     bot("account.me.read", Get, "/api/v1/auth/me", Own, Read),
     bot("account.me.read/preferences", Get, "/api/v1/auth/me/preferences", Own, Read),
     bot("account.me.update", Put, "/api/v1/auth/me/profile", Workspace, Write),
@@ -49,7 +50,7 @@ mod tests {
     fn the_classes_of_the_area() {
         assert_eq!(
             bot_class_counts(ENTRIES),
-            BTreeMap::from([("admin", 10), ("own resource", 3), ("refused", 3)]),
+            BTreeMap::from([("admin", 10), ("own resource", 4), ("refused", 3)]),
             "the classes of the auth_workspace routes changed"
         );
     }

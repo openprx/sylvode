@@ -22,6 +22,15 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
             )),
         )
         .route(
+            "/api/v1/auth/package-upload-capability",
+            get(routes::auth::package_upload_capability)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                ))
+                .route_layer(axum_middleware::map_response(routes::auth::package_upload_status)),
+        )
+        .route(
             "/api/v1/auth/me",
             get(routes::auth::me).route_layer(axum_middleware::from_fn_with_state(
                 auth_state.clone(),

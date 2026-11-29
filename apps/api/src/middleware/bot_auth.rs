@@ -701,6 +701,7 @@ pub async fn bot_or_user_auth_middleware(
         }
         operation_context = Some(authenticated_operation);
 
+        req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
         req.extensions_mut().insert(JwtClaims {
             sub: bot.id.to_string(),

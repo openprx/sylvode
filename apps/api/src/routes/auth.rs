@@ -4,7 +4,7 @@
 use axum::{
     Extension, Json,
     extract::{ConnectInfo, State},
-    http::{HeaderMap, HeaderValue, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use bcrypt::{DEFAULT_COST, hash, verify};
@@ -18,7 +18,10 @@ use std::net::SocketAddr;
 
 use crate::{
     error::ApiError,
-    middleware::bot_auth::{BotPermission, bot_permissions_allow},
+    middleware::{
+        bot_auth::{BotAuthContext, BotPermission, bot_permissions_allow},
+        scoped_bot::BotAccess,
+    },
     oauth::rate::{self, RateBucket, RateError, RateKey},
     response::ApiResponse,
     services::notifications::NotificationPreferences,
@@ -152,8 +155,6 @@ pub struct MeBot {
     bot_id: uuid::Uuid,
     workspace_id: uuid::Uuid,
     permissions: Vec<String>,
-    /// Whether this bot may submit a package for review.
-    can_upload_packages: bool,
     /// `workspace` or `projects`.
     project_scope: String,
 }
@@ -425,6 +426,32 @@ pub async fn logout(State(state): State<AppState>) -> Result<Response, ApiError>
     Ok(resp)
 }
 
+/// Only a bot of the whole workspace with write permission may submit a package draft.
+pub async fn package_upload_capability(
+    bot: Option<Extension<BotAuthContext>>,
+    access: Option<Extension<BotAccess>>,
+) -> StatusCode {
+    if matches!(access, Some(Extension(BotAccess::Workspace)))
+        && bot.is_some_and(|Extension(bot)| bot_permissions_allow(&bot.permissions, BotPermission::Write))
+    {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::FORBIDDEN
+    }
+}
+
+/// Authentication middleware uses an envelope for its errors. This route exposes only the status.
+pub async fn package_upload_status(response: Response) -> StatusCode {
+    if let Some(meta) = response.extensions().get::<crate::response::OperationResponseMeta>() {
+        return match meta.business_code {
+            401 => StatusCode::UNAUTHORIZED,
+            403 => StatusCode::FORBIDDEN,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        };
+    }
+    response.status()
+}
+
 pub async fn me(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
@@ -449,22 +476,18 @@ pub async fn me(
                 .db
                 .query_one(Statement::from_sql_and_values(
                     DbBackend::Postgres,
-                    "SELECT project_scope, EXISTS (SELECT 1 FROM bot_runners WHERE bot_id = $1) AS runner \
-                     FROM workspace_bots WHERE id = $1",
+                    "SELECT project_scope FROM workspace_bots WHERE id = $1".to_string(),
                     vec![context.bot_id.into()],
                 ))
                 .await?
                 .ok_or_else(|| ApiError::Unauthorized("invalid bot token".to_string()))?;
-            let project_scope: String = scope.try_get("", "project_scope")?;
-            let runner: bool = scope.try_get("", "runner")?;
             Some(MeBot {
-                can_upload_packages: project_scope == "workspace"
-                    && !runner
-                    && bot_permissions_allow(&context.permissions, BotPermission::Write),
                 bot_id: context.bot_id,
                 workspace_id: context.workspace_id,
                 permissions: context.permissions,
-                project_scope,
+                project_scope: scope
+                    .try_get::<String>("", "project_scope")
+                    .map_err(|_| ApiError::Internal)?,
             })
         }
         None => None,
