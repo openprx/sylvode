@@ -29,7 +29,7 @@ use sylvode_prereq::{Checker, InstallKind, Peer, Status};
 const BIN: &str = env!("CARGO_BIN_EXE_mcp-server");
 const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 /// Built from halves so no token-like literal sits in the source.
-const TOKEN: &str = concat!("svb_", "doctor_test_bot_token");
+const TOKEN: &str = sv_credential::test_support::shaped(21);
 
 /// A temporary directory with a `bin` directory that is the child's whole `PATH`.
 struct Sandbox {

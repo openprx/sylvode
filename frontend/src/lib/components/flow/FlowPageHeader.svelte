@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { t } from 'svelte-i18n';
@@ -15,6 +17,7 @@
 	import { flowErrorFromResult } from '#lib/flow/command-service.js';
 	import { flowErrorDetailKey } from '#lib/flow/errors.js';
 	import FlowObjectIcon from './FlowObjectIcon.svelte';
+	import { focusFromKeyboard, notePointerModality, noteTabKey } from './flow-page-tools.js';
 
 	interface Crumb {
 		id: string;
@@ -46,6 +49,8 @@
 	}: Props = $props();
 
 	let titleInput = $state<HTMLTextAreaElement | null>(null);
+	/** Pointer focus on the title: Chromium still matches `:focus-visible`, so the ring stays off. */
+	let titlePointer = $state(false);
 	function resizeTitle(): void {
 		if (!titleInput) return;
 		titleInput.style.height = 'auto';
@@ -196,7 +201,7 @@
 	}
 </script>
 
-<svelte:window onresize={resizeTitle} />
+<svelte:window onresize={resizeTitle} onkeydown={noteTabKey} />
 
 <header class="flow-page-header bg-canvas" data-testid="flow-page-header" data-scope-id={scopeId}>
 	{#if cover}
@@ -266,7 +271,7 @@
 		</div>
 	{/if}
 
-	<div class="mx-auto w-full max-w-3xl px-6 pt-6 sm:px-8 2xl:px-16">
+	<div class="flow-page-measure pt-6">
 		{#if crumbs.length > 0}
 			<nav
 				class="mb-3 flex flex-wrap items-center gap-1 text-support text-fg-muted"
@@ -285,55 +290,11 @@
 			</nav>
 		{/if}
 
-		<div class="relative mb-2">
-			{#if appearance?.icon}
+		{#if appearance?.icon}
+			<div class="mb-2">
 				<FlowObjectIcon {appearance} {objectId} size="lg" />
-			{/if}
-			{#if !readOnly}
-				<button
-					type="button"
-					class="appearance-action mt-1 text-label text-fg-muted hover:text-fg"
-					onclick={() => (menu = menu === 'icon' ? null : 'icon')}
-				>
-					{appearance?.icon ? $t('flow.header.changeIcon') : $t('flow.header.addIcon')}
-				</button>
-			{/if}
-			{#if menu === 'icon' && !readOnly}
-				<div
-					class="absolute z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
-				>
-					<div class="grid grid-cols-8 gap-1">
-						{#each PAGE_EMOJIS as emoji (emoji)}
-							<button
-								type="button"
-								class="rounded p-1 text-title hover:bg-surface"
-								onclick={() => save(withAppearance({ icon: { kind: 'emoji', emoji } }))}
-							>
-								{emoji}
-							</button>
-						{/each}
-					</div>
-					<label class="mt-2 block text-meta text-fg-muted">
-						{$t('flow.header.uploadIcon')}
-						<input
-							class="mt-1 block w-full text-label"
-							type="file"
-							accept="image/png,image/jpeg,image/webp,image/gif"
-							onchange={(event) => onUpload(event, 'icon')}
-						/>
-					</label>
-					{#if appearance?.icon}
-						<button
-							type="button"
-							class="mt-2 text-meta text-fg-muted"
-							onclick={() => save(withAppearance({ icon: null }))}
-						>
-							{$t('flow.header.removeIcon')}
-						</button>
-					{/if}
-				</div>
-			{/if}
-		</div>
+			</div>
+		{/if}
 
 		<div class="flex flex-col items-start gap-2">
 			<textarea
@@ -353,6 +314,13 @@
 						event.currentTarget.blur();
 					}
 				}}
+				onpointerdown={() => {
+					notePointerModality();
+					titlePointer = true;
+				}}
+				onfocus={() => (titlePointer = !focusFromKeyboard())}
+				onfocusout={() => (titlePointer = false)}
+				data-pointer-focus={titlePointer ? 'true' : undefined}
 				readonly={readOnly}
 				placeholder={$t('flow.titlePlaceholder')}
 				aria-label={$t('flow.personal.pageTitle')}
@@ -361,55 +329,103 @@
 		</div>
 
 		{#if !readOnly}
-			<div class="relative mt-2">
-				<button
-					type="button"
-					class="appearance-action text-label text-fg-muted hover:text-fg"
-					onclick={() => (menu = menu === 'cover' ? null : 'cover')}
-				>
-					{cover ? $t('flow.header.changeCover') : $t('flow.header.addCover')}
-				</button>
-				{#if menu === 'cover'}
-					<div
-						class="absolute z-20 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
+			<div class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
+				<div class="relative">
+					<button
+						type="button"
+						class="appearance-action text-label text-fg-muted hover:text-fg"
+						data-testid="flow-add-icon"
+						onclick={() => (menu = menu === 'icon' ? null : 'icon')}
 					>
-						<p class="mb-2 text-meta text-fg-muted">{$t('flow.header.gallery')}</p>
-						<div class="grid grid-cols-3 gap-2">
-							{#each COVER_GALLERIES as entry (entry.id)}
+						{appearance?.icon ? $t('flow.header.changeIcon') : $t('flow.header.addIcon')}
+					</button>
+					{#if menu === 'icon'}
+						<div
+							class="absolute z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
+						>
+							<div class="grid grid-cols-8 gap-1">
+								{#each PAGE_EMOJIS as emoji (emoji)}
+									<button
+										type="button"
+										class="rounded p-1 text-title hover:bg-surface"
+										onclick={() => save(withAppearance({ icon: { kind: 'emoji', emoji } }))}
+									>
+										{emoji}
+									</button>
+								{/each}
+							</div>
+							<label class="mt-2 block text-meta text-fg-muted">
+								{$t('flow.header.uploadIcon')}
+								<input
+									class="mt-1 block w-full text-label"
+									type="file"
+									accept="image/png,image/jpeg,image/webp,image/gif"
+									onchange={(event) => onUpload(event, 'icon')}
+								/>
+							</label>
+							{#if appearance?.icon}
 								<button
 									type="button"
-									class="h-12 rounded"
-									style:background={entry.background}
-									aria-label={$t('flow.header.gallery')}
-									onclick={() =>
-										save(
-											withAppearance({
-												cover: { kind: 'gallery', gallery_id: entry.id, position: 0.5 }
-											})
-										)}
-								></button>
-							{/each}
+									class="mt-2 text-meta text-fg-muted"
+									onclick={() => save(withAppearance({ icon: null }))}
+								>
+									{$t('flow.header.removeIcon')}
+								</button>
+							{/if}
 						</div>
-						<label class="mt-2 block text-meta text-fg-muted">
-							{$t('flow.header.uploadCover')}
-							<input
-								class="mt-1 block w-full text-label"
-								type="file"
-								accept="image/png,image/jpeg,image/webp,image/gif"
-								onchange={(event) => onUpload(event, 'cover')}
-							/>
-						</label>
-						{#if cover}
-							<button
-								type="button"
-								class="mt-2 text-meta text-fg-muted"
-								onclick={() => save(withAppearance({ cover: null }))}
-							>
-								{$t('flow.header.removeCover')}
-							</button>
-						{/if}
-					</div>
-				{/if}
+					{/if}
+				</div>
+				<div class="relative">
+					<button
+						type="button"
+						class="appearance-action text-label text-fg-muted hover:text-fg"
+						data-testid="flow-add-cover"
+						onclick={() => (menu = menu === 'cover' ? null : 'cover')}
+					>
+						{cover ? $t('flow.header.changeCover') : $t('flow.header.addCover')}
+					</button>
+					{#if menu === 'cover'}
+						<div
+							class="absolute z-20 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-float border border-overlay-line bg-overlay p-3 shadow-overlay"
+						>
+							<p class="mb-2 text-meta text-fg-muted">{$t('flow.header.gallery')}</p>
+							<div class="grid grid-cols-3 gap-2">
+								{#each COVER_GALLERIES as entry (entry.id)}
+									<button
+										type="button"
+										class="h-12 rounded"
+										style:background={entry.background}
+										aria-label={$t('flow.header.gallery')}
+										onclick={() =>
+											save(
+												withAppearance({
+													cover: { kind: 'gallery', gallery_id: entry.id, position: 0.5 }
+												})
+											)}
+									></button>
+								{/each}
+							</div>
+							<label class="mt-2 block text-meta text-fg-muted">
+								{$t('flow.header.uploadCover')}
+								<input
+									class="mt-1 block w-full text-label"
+									type="file"
+									accept="image/png,image/jpeg,image/webp,image/gif"
+									onchange={(event) => onUpload(event, 'cover')}
+								/>
+							</label>
+							{#if cover}
+								<button
+									type="button"
+									class="mt-2 text-meta text-fg-muted"
+									onclick={() => save(withAppearance({ cover: null }))}
+								>
+									{$t('flow.header.removeCover')}
+								</button>
+							{/if}
+						</div>
+					{/if}
+				</div>
 			</div>
 		{/if}
 		{#if failureKey}
@@ -419,7 +435,16 @@
 </header>
 
 <style>
-	/* Keyboard ring on the title, outside its edge so the text is not covered (the global rule draws it inside). */
+	/* Rest and pointer focus draw nothing. Chromium matches :focus-visible on a textarea click, so
+	   the pointer flag suppresses that ring; Tab still gets the token ring, outside the text. */
+	.page-title,
+	.page-title:focus,
+	.page-title[data-pointer-focus='true']:focus,
+	.page-title[data-pointer-focus='true']:focus-visible {
+		outline: none;
+		border: none;
+		box-shadow: none;
+	}
 	.page-title:focus-visible {
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);
 		outline-offset: 2px;

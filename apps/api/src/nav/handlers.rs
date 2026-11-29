@@ -5,6 +5,8 @@
 //! menus only hide what the viewer cannot read. Configuration reads are limited to people who may
 //! write it because a raw document names objects the viewer may not see.
 
+pub mod watching;
+
 use std::collections::HashSet;
 
 use axum::{

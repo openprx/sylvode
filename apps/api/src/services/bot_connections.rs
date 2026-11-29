@@ -929,7 +929,7 @@ pub async fn connect(
     let tx = locks.tx();
 
     let settings = execution_settings::validate(tx, project, &valid.settings).await?;
-    let mut fresh: Option<(String, String, String, Timestamp)> = None;
+    let mut fresh: Option<(sv_credential::BotToken, String, String, Timestamp)> = None;
     let (runner, bot_name, new_bot) = match valid.bot {
         BotChoice::New { name } => {
             let taken = one::<Count>(
@@ -990,7 +990,7 @@ pub async fn connect(
             .await?
             .ok_or(ApiError::Internal)?;
             fresh = Some((
-                created.token.clone(),
+                created.token,
                 created.token_prefix.clone(),
                 hook.secret.clone(),
                 runner.credentials_issued_at,

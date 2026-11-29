@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import { watchDrag } from '#lib/nav/watching.svelte.js';
 	import { t } from 'svelte-i18n';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
 	import Search from '@lucide/svelte/icons/search';
@@ -23,6 +26,7 @@
 
 	interface Props {
 		destination: Destination;
+		watchWorkspace?: string | null;
 		ctx: RouteContext;
 		url: RouteUrl;
 		/** SvelteKit route id of the current page (decides the Flow canvas default). */
@@ -43,6 +47,7 @@
 
 	let {
 		destination,
+		watchWorkspace,
 		ctx,
 		url,
 		routeId = null,
@@ -57,8 +62,12 @@
 	}: Props = $props();
 
 	const narrow = $derived(isNarrowWindow(windowWidth));
+	// Keep the source page mounted while the dragged item's Flow column is exposed.
+	const preview = $derived(watchDrag.item && !watchDrag.item.entry ? watchDrag.item.ws : null);
 	const collapsed = $derived(
-		!narrow && shell.isCollapsed(destination, { flowCanvas: isFlowCanvasRoute(routeId) })
+		!preview &&
+			!narrow &&
+			shell.isCollapsed(destination, { flowCanvas: isFlowCanvasRoute(routeId) })
 	);
 	const scope = $derived<ScopeKey>(shell.scope);
 	const label = $derived($t(DESTINATIONS[destination].labelKey));
@@ -121,12 +130,21 @@
 			data-shell-list
 			use:roving={{ selector: '[data-nav-row]', orientation: 'vertical', loop: false }}
 		>
-			{#if destination === 'home'}
+			{#if preview}
+				<FlowColumn
+					scope={preview}
+					watchWorkspace={preview}
+					{url}
+					{viewer}
+					{data}
+					onfollow={follow}
+				/>
+			{:else if destination === 'home'}
 				<HomeColumn {shell} {url} unread={viewer.unread} flow={viewer.flow} onfollow={follow} />
 			{:else if destination === 'projects'}
 				<ProjectsColumn {shell} {scope} {url} {ctx} {viewer} {data} {onpin} onfollow={follow} />
 			{:else if destination === 'flow'}
-				<FlowColumn {scope} {url} {viewer} {data} onfollow={follow} />
+				<FlowColumn {watchWorkspace} {scope} {url} {viewer} {data} onfollow={follow} />
 			{:else}
 				<GovernanceColumn {url} instanceAdmin={viewer.instanceAdmin} onfollow={follow} />
 			{/if}

@@ -77,9 +77,30 @@ pub async fn load_task_with_protocol<C: ConnectionTrait>(
     db: &C,
     task_id: Uuid,
 ) -> Result<AiTaskWithProtocol, ApiError> {
+    load_task_with_protocol_sql(db, task_id, false).await
+}
+
+/// Loads one task and locks its row until the caller's transaction ends, or answers 404.
+///
+/// Complete and fail take this lock while the task is still active, before they write the reply.
+/// Two endings then queue on this row instead of inserting two comments and deadlocking on the
+/// issue those comments reference.
+pub async fn load_task_with_protocol_for_update<C: ConnectionTrait>(
+    db: &C,
+    task_id: Uuid,
+) -> Result<AiTaskWithProtocol, ApiError> {
+    load_task_with_protocol_sql(db, task_id, true).await
+}
+
+async fn load_task_with_protocol_sql<C: ConnectionTrait>(
+    db: &C,
+    task_id: Uuid,
+    lock: bool,
+) -> Result<AiTaskWithProtocol, ApiError> {
+    let lock = if lock { " FOR UPDATE" } else { "" };
     AiTaskWithProtocol::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        format!("SELECT {TASK_WITH_PROTOCOL_COLUMNS} FROM ai_tasks WHERE id = $1"),
+        format!("SELECT {TASK_WITH_PROTOCOL_COLUMNS} FROM ai_tasks WHERE id = $1{lock}"),
         vec![task_id.into()],
     ))
     .one(db)
@@ -560,6 +581,43 @@ struct ActingTask {
     chain_depth: i32,
 }
 
+/// The chain parent of `input`.
+///
+/// With no `cause`, this is the actor's deepest active task. With a `cause`, that ended task stays
+/// in the same ordering (`chain_depth`, then `started_at`, then `id`), so an equal-depth tie is
+/// the same row the in-transaction selection would have returned. An inbound alert and a caller
+/// with no actor start a chain.
+async fn chain_parent<C: ConnectionTrait>(
+    db: &C,
+    input: &CreateAiTaskInput,
+    cause: Option<Uuid>,
+) -> Result<Option<ActingTask>, ApiError> {
+    if matches!(input.origin, DispatchOrigin::InboundRule { .. }) {
+        return Ok(None);
+    }
+    let Some(actor_id) = input.actor_id else {
+        return Ok(None);
+    };
+    let Some(cause_id) = cause else {
+        return acting_task(db, input).await;
+    };
+    Ok(ActingTask::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        format!(
+            "SELECT t.id, COALESCE(t.chain_root_id, t.id) AS chain_root_id, t.chain_depth \
+             FROM ai_tasks t \
+             INNER JOIN users u ON u.id = t.ai_participant_id AND u.entity_type = 'bot' \
+             WHERE t.ai_participant_id = $1 \
+               AND (t.status IN {ACTIVE_TASK_STATUSES_SQL} OR t.id = $2) \
+             ORDER BY t.chain_depth DESC, t.started_at DESC NULLS LAST, t.id \
+             LIMIT 1"
+        ),
+        vec![actor_id.into(), cause_id.into()],
+    ))
+    .one(db)
+    .await?)
+}
+
 /// The task whose action `input` is, when a bot acts: the bot's active task of the deepest chain.
 ///
 /// The actor is the authenticated identity of the request (a bot's token resolves to the bot's
@@ -713,6 +771,27 @@ pub async fn dispatch_ai_task<C: ConnectionTrait>(
     db: &C,
     input: CreateAiTaskInput,
 ) -> Result<DispatchOutcome, ApiError> {
+    dispatch_in_chain(db, input, None).await
+}
+
+/// [`dispatch_ai_task`] chained off `cause`, including after that task has left the active set.
+///
+/// A reply dispatches once the ending has committed. `cause` stays in the same ordering as an
+/// active task (`chain_depth`, then `started_at`, then `id`), so the parent is the one the chain
+/// rules would have chosen while the ending was still active.
+pub async fn dispatch_ai_task_caused_by<C: ConnectionTrait>(
+    db: &C,
+    input: CreateAiTaskInput,
+    cause: Uuid,
+) -> Result<DispatchOutcome, ApiError> {
+    dispatch_in_chain(db, input, Some(cause)).await
+}
+
+async fn dispatch_in_chain<C: ConnectionTrait>(
+    db: &C,
+    input: CreateAiTaskInput,
+    cause: Option<Uuid>,
+) -> Result<DispatchOutcome, ApiError> {
     match input.origin {
         DispatchOrigin::Request | DispatchOrigin::InboundRule { .. } => crate::oauth::delegated::refuse_agent_task()?,
         DispatchOrigin::Delegated => return Err(crate::oauth::delegated::agent_task_refused()),
@@ -732,7 +811,7 @@ pub async fn dispatch_ai_task<C: ConnectionTrait>(
     )
     .await?;
     let task_id = Uuid::new_v4();
-    let parent = acting_task(db, &input).await?;
+    let parent = chain_parent(db, &input, cause).await?;
     let (chain_root_id, chain_parent_id, chain_depth) = match &parent {
         Some(parent) => {
             let depth = parent.chain_depth.saturating_add(1);

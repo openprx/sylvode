@@ -26,7 +26,8 @@ fresh_copy() {
   local dir="$WORK/$1"
   mkdir -p "$dir/scripts/lib" "$dir/config"
   cp "$ROOT_DIR/scripts/start.sh" "$dir/scripts/start.sh"
-  cp "$ROOT_DIR"/scripts/lib/sylvode_env.sh "$ROOT_DIR"/scripts/lib/sylvode_config_schema.json "$dir/scripts/lib/"
+  cp "$ROOT_DIR"/scripts/lib/sylvode_env.sh "$ROOT_DIR"/scripts/lib/sylvode_config_schema.json \
+    "$ROOT_DIR"/scripts/lib/bot_token.sh "$dir/scripts/lib/"
   cp "$ROOT_DIR/.env.example" "$dir/.env.example"
   printf '%s' "$dir"
 }

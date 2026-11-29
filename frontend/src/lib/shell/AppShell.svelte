@@ -1,9 +1,13 @@
+<svelte:options runes />
+
 <script lang="ts">
 	/* eslint-disable svelte/no-navigation-without-resolve -- every href here is a full in-app path built by the shell */
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import { locale, t } from 'svelte-i18n';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import WatchingGroup from '#lib/nav/WatchingGroup.svelte';
+	import { watchDrag } from '#lib/nav/watching.svelte.js';
 	import { isFlowCanvasRoute } from '#lib/flow/page-layout.js';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { clearFeedback, registerTipSink } from '#lib/surface/feedback.svelte.js';
@@ -100,6 +104,13 @@
 	const flowCanvas = $derived(isFlowCanvasRoute(page.route.id));
 	const projects = $derived($projectOptionsStore.items);
 	const workspaces = $derived(data.workspaces.items);
+	const watchWorkspace = $derived(
+		session.ready
+			? (session.workspaceId ??
+					workspaces.find((workspace) => workspace.id === shell.lastWorkspaceId)?.id ??
+					(workspaces.length === 1 ? workspaces[0].id : null))
+			: null
+	);
 	const flow = $derived<FlowAvailability>({
 		personal: session.personalFlow,
 		workspaces: session.flowWorkspaces
@@ -379,6 +390,11 @@
 		</div>
 	{/if}
 
+	{#if narrow && !showList && watchDrag.item && !watchDrag.item.entry}
+		<div class="watch-drop">
+			<div class="watch-drop-surface"><WatchingGroup ws={watchDrag.item.ws} /></div>
+		</div>
+	{/if}
 	{#if showList}
 		{#if settingsMode}
 			<div class="list-slot" class:fill={narrow}>
@@ -391,6 +407,7 @@
 				<RegionBoundary region="secondary column">
 					<SecondaryColumn
 						destination={columnDestination}
+						{watchWorkspace}
 						{ctx}
 						{url}
 						routeId={page.route.id}
@@ -433,6 +450,19 @@
 		background: var(--rf-bg);
 		color: var(--rf-text);
 		font-family: var(--rf-font-sans-stack);
+	}
+	.watch-drop {
+		position: relative;
+		z-index: var(--rf-z-overlay);
+	}
+	.watch-drop-surface {
+		position: absolute;
+		inset: 0 0 auto;
+		box-shadow: var(--rf-shadow-overlay);
+		max-height: 40dvh;
+		overflow-y: auto;
+		padding-inline: var(--rf-space-5);
+		background: var(--rf-nav);
 	}
 	.app.narrow {
 		flex-direction: column;

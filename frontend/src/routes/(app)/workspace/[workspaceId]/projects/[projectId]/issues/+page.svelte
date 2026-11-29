@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
@@ -538,6 +541,12 @@
 								<td class="px-4 py-3">
 									<div class="space-y-1">
 										<p class="text-support font-medium text-fg">
+											<WatchControl
+												ws={workspaceId}
+												kind="work_item"
+												id={issue.id}
+												title={issue.title}
+											/>
 											<a
 												href={resolve(
 													'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
@@ -612,67 +621,70 @@
 
 			<div class="divide-y divide-line md:hidden">
 				{#each issues as issue (issue.id)}
-					<button
-						class="w-full space-y-2 p-4 text-left hover:bg-surface"
-						onclick={() => goToIssue(issue.id)}
-					>
-						<div class="flex items-start justify-between gap-3">
-							<div>
-								<p class="text-support font-medium text-fg">{issue.title}</p>
-								<p class="font-mono text-meta text-fg-muted">
-									{formatIssueCode(issue)}
-								</p>
-								{#if issue.labels?.length}
-									<div class="mt-1 flex flex-wrap gap-1">
-										{#each issue.labels as label, idx (idx)}
-											<Tag label={label.name} color={label.color} />
-										{/each}
-									</div>
-								{/if}
-								{#if issue.sprint_id}
-									<span
-										class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
-									>
-										<svg
-											class="mr-1 h-3.5 w-3.5"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
+					<div class="flex items-start">
+						<WatchControl ws={workspaceId} kind="work_item" id={issue.id} title={issue.title} />
+						<button
+							class="w-full space-y-2 p-4 text-left hover:bg-surface"
+							onclick={() => goToIssue(issue.id)}
+						>
+							<div class="flex items-start justify-between gap-3">
+								<div>
+									<p class="text-support font-medium text-fg">{issue.title}</p>
+									<p class="font-mono text-meta text-fg-muted">
+										{formatIssueCode(issue)}
+									</p>
+									{#if issue.labels?.length}
+										<div class="mt-1 flex flex-wrap gap-1">
+											{#each issue.labels as label, idx (idx)}
+												<Tag label={label.name} color={label.color} />
+											{/each}
+										</div>
+									{/if}
+									{#if issue.sprint_id}
+										<span
+											class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 										>
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												stroke-width="2"
-												d="M5 4v16m0-14h10l-2 4 2 4H5"
-											></path>
-										</svg>
-										{sprintNameMap[issue.sprint_id] ?? $t('issue.sprint')}
-									</span>
+											<svg
+												class="mr-1 h-3.5 w-3.5"
+												fill="none"
+												stroke="currentColor"
+												viewBox="0 0 24 24"
+											>
+												<path
+													stroke-linecap="round"
+													stroke-linejoin="round"
+													stroke-width="2"
+													d="M5 4v16m0-14h10l-2 4 2 4H5"
+												></path>
+											</svg>
+											{sprintNameMap[issue.sprint_id] ?? $t('issue.sprint')}
+										</span>
+									{/if}
+								</div>
+								<Badge kind="priority" value={issue.priority} />
+							</div>
+							<div class="flex items-center justify-between">
+								<Badge value={issue.status} />
+								{#if issue.assignee_id}
+									<div class="flex items-center gap-2">
+										<Avatar name={memberNameMap[issue.assignee_id]} />
+										{#if isBotAssignee(issue.assignee_id)}
+											<BotIcon class="h-3.5 w-3.5 text-fg-muted" title={$t('admin.botBadge')} />
+										{/if}
+										<span class="text-meta text-fg-muted"
+											>{memberNameMap[issue.assignee_id] || $t('people.someone')}</span
+										>
+									</div>
+								{:else}
+									<span class="text-meta text-fg-muted">{$t('common.unassigned')}</span>
 								{/if}
 							</div>
-							<Badge kind="priority" value={issue.priority} />
-						</div>
-						<div class="flex items-center justify-between">
-							<Badge value={issue.status} />
-							{#if issue.assignee_id}
-								<div class="flex items-center gap-2">
-									<Avatar name={memberNameMap[issue.assignee_id]} />
-									{#if isBotAssignee(issue.assignee_id)}
-										<BotIcon class="h-3.5 w-3.5 text-fg-muted" title={$t('admin.botBadge')} />
-									{/if}
-									<span class="text-meta text-fg-muted"
-										>{memberNameMap[issue.assignee_id] || $t('people.someone')}</span
-									>
-								</div>
-							{:else}
-								<span class="text-meta text-fg-muted">{$t('common.unassigned')}</span>
-							{/if}
-						</div>
-						<p class="text-meta text-fg-muted">
-							{$t('project.updatedAt')}
-							{formatDate(issue.updated_at)}
-						</p>
-					</button>
+							<p class="text-meta text-fg-muted">
+								{$t('project.updatedAt')}
+								{formatDate(issue.updated_at)}
+							</p>
+						</button>
+					</div>
 				{/each}
 			</div>
 		</div>

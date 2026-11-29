@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::sv_client::{SvClient, SvError, token_refused};
 
-const TOKEN: &str = concat!("svb", "_", "efefefefefefefefefefefefefefefefefef");
+const TOKEN: &str = sv_credential::test_support::shaped(53);
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn bind() -> (tokio::net::TcpListener, SocketAddr) {
@@ -32,14 +32,27 @@ fn client(addr: SocketAddr, surface: &str) -> SvClient {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .expect("client");
-    SvClient::new(http, &format!("http://{addr}/"), TOKEN, surface)
+    SvClient::new(
+        http,
+        &format!("http://{addr}/"),
+        &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
+        surface,
+    )
 }
 
 #[test]
 fn debug_and_errors_never_show_the_token() {
-    let c = SvClient::new(reqwest::Client::new(), "http://127.0.0.1:9", TOKEN, "mcp_stdio");
+    let c = SvClient::new(
+        reqwest::Client::new(),
+        "http://127.0.0.1:9",
+        &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
+        "mcp_stdio",
+    );
     let shown = format!("{c:?}");
-    assert!(!shown.contains(TOKEN) && !shown.contains("svb_"), "{shown}");
+    assert!(
+        !shown.contains(TOKEN) && !shown.contains(sv_credential::BOT_TOKEN_PREFIX),
+        "{shown}"
+    );
     assert!(shown.contains("<redacted>"));
     for error in [
         SvError::Timeout,
@@ -48,7 +61,10 @@ fn debug_and_errors_never_show_the_token() {
         SvError::Status(503),
     ] {
         let text = error.to_string();
-        assert!(!text.contains("svb_") && !text.contains("http"), "{text}");
+        assert!(
+            !text.contains(sv_credential::BOT_TOKEN_PREFIX) && !text.contains("http"),
+            "{text}"
+        );
     }
     assert!(
         SvError::Timeout.is_transient() && SvError::Transport.is_transient() && SvError::Status(502).is_transient()
@@ -165,7 +181,7 @@ async fn a_redirect_is_not_followed_so_the_token_never_leaves_the_configured_hos
     let shared = SvClient::new(
         runtime.http.expect("the shared client builds"),
         &format!("http://{addr}"),
-        TOKEN,
+        &sv_credential::BotToken::parse(TOKEN).expect("fixture bot token"),
         "rest",
     );
     assert_eq!(shared.protocol(WAIT).await.expect_err("redirect"), SvError::Status(307));

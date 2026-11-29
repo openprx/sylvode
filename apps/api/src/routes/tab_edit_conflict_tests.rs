@@ -86,15 +86,16 @@ async fn fixture() -> Fixture {
         },
         flow_permission_cache: FlowPermissionCacheSlot::default(),
     };
-    // Principal extraction is mocked; the real handlers still resolve the resource and policy.
+    // Mirror the claims and scoped credential installed by authentication for each request.
     let claims = JwtClaims {
         sub: user.to_string(),
         email: format!("{user}@example.test"),
         token_type: TokenType::Access,
         iat: 0,
-        exp: 4_102_444_800,
+        exp: usize::try_from(platform::timestamp::Timestamp::now().unix_timestamp() + 900).unwrap(),
         sv: 0,
     };
+    let credential = crate::middleware::write_credential::WriteCredential::session(&claims).unwrap();
     let router = Router::new()
         .route("/projects/{id}", patch(project::update_project))
         .route("/forms/{id}", patch(form::update_form))
@@ -105,6 +106,9 @@ async fn fixture() -> Fixture {
             patch(project_type::update_project_resource),
         )
         .layer(Extension(claims))
+        .layer(axum::middleware::from_fn(move |req, next: axum::middleware::Next| {
+            credential.clone().scope(next.run(req))
+        }))
         .with_state(state);
     Fixture {
         scratch,

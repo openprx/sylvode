@@ -269,6 +269,7 @@ async fn a_system_reply_comment_creates_nothing() {
             artifacts: Vec::new(),
             vote: None,
             vote_reason: None,
+            mentions: Vec::new(),
         },
     )
     .await

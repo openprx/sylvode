@@ -69,6 +69,9 @@ impl WorkspaceFences {
     pub(crate) const fn tx(&self) -> &DatabaseTransaction {
         &self.tx
     }
+    pub(crate) fn into_transaction(self) -> DatabaseTransaction {
+        self.tx
+    }
     pub(crate) async fn commit(self) -> Result<(), ApiError> {
         Ok(self.tx.commit().await?)
     }
@@ -86,26 +89,33 @@ pub struct IndexPublication {
 }
 
 impl IndexPublication {
-    pub(crate) async fn try_begin(db: &DatabaseConnection, source: &str) -> Result<Option<Self>, ApiError> {
+    pub(crate) async fn begin(db: &DatabaseConnection, source: &str) -> Result<Self, ApiError> {
         let tx = db.begin().await?;
-        let locked: bool = tx
-            .query_one(sql(
-                "SELECT pg_try_advisory_xact_lock($1, hashtext($2)) AS locked",
-                vec![INDEX_NAMESPACE.into(), source.into()],
-            ))
-            .await?
-            .ok_or(ApiError::Internal)?
-            .try_get("", "locked")?;
-        Ok(locked.then(|| Self {
+        tx.execute(sql(
+            "SELECT pg_advisory_xact_lock($1, hashtext($2))",
+            vec![INDEX_NAMESPACE.into(), source.into()],
+        ))
+        .await?;
+        Ok(Self {
             tx,
             source: source.to_owned(),
-        }))
+        })
+    }
+    pub(crate) async fn owns_claim(&self, token: Uuid) -> Result<bool, ApiError> {
+        Ok(self
+            .tx
+            .query_one(sql(
+                "SELECT 1 FROM package_index_refresh_claims WHERE source_id = $1 AND token = $2 FOR UPDATE",
+                vec![self.source.as_str().into(), token.into()],
+            ))
+            .await?
+            .is_some())
     }
     pub(crate) const fn tx(&self) -> &DatabaseTransaction {
         &self.tx
     }
-    pub(crate) async fn commit(self) -> Result<(), ApiError> {
-        Ok(self.tx.commit().await?)
+    pub(crate) fn into_transaction(self) -> DatabaseTransaction {
+        self.tx
     }
     pub(crate) async fn workspaces(self, keys: Vec<String>, digests: Vec<String>) -> Result<WorkspaceFences, ApiError> {
         WorkspaceFences::for_index(self, keys, digests).await

@@ -57,7 +57,7 @@ const COLLECTION: &str = "22222222-2222-4222-8222-222222222222";
 const PAGE: &str = "33333333-3333-4333-8333-333333333333";
 const RECORD: &str = "44444444-4444-4444-8444-444444444444";
 const FIELD: &str = "55555555-5555-4555-8555-555555555555";
-const TOKEN: &str = "svb_flow_v06_collection_e2e";
+const TOKEN: &str = sv_credential::test_support::shaped(23);
 
 #[derive(Debug, Clone, PartialEq)]
 struct CapturedCall {
@@ -310,7 +310,7 @@ async fn mcp_cli_create_equivalence() -> TestResult {
     let schema_file = write_json(cwd, "equivalent-schema.json", &schema)?;
     let client = SylvodeClient::new(ClientConfig {
         base_url: api_url,
-        credential: Some(Secret::new(TOKEN)),
+        credential: Some(mcp_server::client::OutboundCredential::classify(TOKEN).expect("fixture credential")),
         workspace_id: Some(WORKSPACE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;
@@ -410,7 +410,7 @@ async fn mcp_objects_create_forwards_after_block_id_only_for_an_embed() -> TestR
     let (api_url, calls) = api().await?;
     let client = SylvodeClient::new(ClientConfig {
         base_url: api_url,
-        credential: Some(Secret::new(TOKEN)),
+        credential: Some(mcp_server::client::OutboundCredential::classify(TOKEN).expect("fixture credential")),
         workspace_id: Some(WORKSPACE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;
@@ -477,7 +477,7 @@ async fn cli_objects_create_after_block_matches_mcp_and_requires_embed_page() ->
     let config = config(&api_url)?;
     let client = SylvodeClient::new(ClientConfig {
         base_url: api_url,
-        credential: Some(Secret::new(TOKEN)),
+        credential: Some(mcp_server::client::OutboundCredential::classify(TOKEN).expect("fixture credential")),
         workspace_id: Some(WORKSPACE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;
@@ -555,8 +555,8 @@ async fn cli_objects_create_after_block_matches_mcp_and_requires_embed_page() ->
 // -------------------------------------------------------------------------------------------------
 
 const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
-const MCP_BOT_TOKEN: &str = "svb_embed_after_block_mcp_token";
-const CLI_BOT_TOKEN: &str = "svb_embed_after_block_cli_token";
+const MCP_BOT_TOKEN: &str = sv_credential::test_support::shaped(24);
+const CLI_BOT_TOKEN: &str = sv_credential::test_support::shaped(25);
 
 struct Scratch {
     db: DatabaseConnection,
@@ -844,7 +844,9 @@ async fn mcp_and_cli_embed_a_collection_after_the_named_block_of_a_real_page() -
     let server = McpServer::new(
         SylvodeClient::new(ClientConfig {
             base_url: api_url.clone(),
-            credential: Some(Secret::new(MCP_BOT_TOKEN)),
+            credential: Some(
+                mcp_server::client::OutboundCredential::classify(MCP_BOT_TOKEN).expect("fixture credential"),
+            ),
             workspace_id: Some(workspace_id.to_string()),
             transport_label: TRANSPORT_LABEL_STDIO,
         })?,

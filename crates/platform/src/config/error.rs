@@ -31,18 +31,13 @@ pub enum ConfigError {
 }
 
 impl ConfigError {
-    /// Builds the [`ConfigError::Malformed`] variant from a TOML deserialization failure.
-    ///
-    /// The parser's own `Display` renders the offending source line under a caret. That line can
-    /// be `jwt_secret = "..."`, so it is deliberately dropped here: only the parser's message and
-    /// the position it points at survive into the error.
-    pub fn from_toml(path: &Path, source: &str, error: &toml::de::Error) -> Self {
-        let (line, column) = error.span().map_or((0, 0), |span| line_and_column(source, span.start));
+    /// Builds the [`ConfigError::Malformed`] variant from a redacted TOML diagnostic.
+    pub fn from_toml(path: &Path, error: &sv_credential::RedactedTomlError) -> Self {
         Self::Malformed {
             path: path.to_path_buf(),
-            line,
-            column,
-            reason: error.message().trim().to_string(),
+            line: error.line,
+            column: error.column,
+            reason: error.to_string(),
         }
     }
 
@@ -55,15 +50,6 @@ impl ConfigError {
             | Self::Invalid { path, .. } => path.as_path(),
         }
     }
-}
-
-/// Translates a byte offset into a 1-based line and column.
-fn line_and_column(source: &str, offset: usize) -> (usize, usize) {
-    let offset = offset.min(source.len());
-    let consumed = source.get(..offset).unwrap_or(source);
-    let line = consumed.matches('\n').count() + 1;
-    let column = consumed.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1);
-    (line, column)
 }
 
 impl fmt::Display for ConfigError {
@@ -81,14 +67,9 @@ impl fmt::Display for ConfigError {
             Self::Unreadable { path, reason } => {
                 write!(f, "configuration file {} could not be read: {reason}", path.display())
             }
-            Self::Malformed {
-                path,
-                line,
-                column,
-                reason,
-            } => write!(
+            Self::Malformed { path, reason, .. } => write!(
                 f,
-                "configuration file {} is malformed at line {line}, column {column}: {reason} (the offending \
+                "configuration file {} is malformed: {reason} (the offending \
                  line is not reproduced here because it may hold a secret)",
                 path.display()
             ),
@@ -129,7 +110,7 @@ impl From<ConfigError> for AppError {
     clippy::nursery
 )]
 mod tests {
-    use super::{ConfigError, line_and_column};
+    use super::ConfigError;
     use crate::error::AppError;
     use std::path::PathBuf;
 
@@ -159,10 +140,10 @@ mod tests {
 
     #[test]
     fn malformed_message_keeps_the_position_but_not_the_source_line() {
-        let source = "[auth]\njwt_secret = \"top-secret-value\"\n";
-        let error = toml::from_str::<toml::Value>("[auth]\njwt_secret = \n").expect_err("should fail");
-        let rendered = ConfigError::from_toml(&PathBuf::from("sylvode.toml"), source, &error).to_string();
-        assert!(!rendered.contains("top-secret-value"), "{rendered}");
+        let source = "[auth]\njwt_secret = [\nconfidential==\n]\n";
+        let error = sv_credential::parse_toml_config::<toml::Value>(source).expect_err("should fail");
+        let rendered = ConfigError::from_toml(&PathBuf::from("sylvode.toml"), &error).to_string();
+        assert!(!rendered.contains("confidential"), "{rendered}");
         assert!(rendered.contains("line"), "{rendered}");
     }
 
@@ -174,13 +155,5 @@ mod tests {
         .into();
         assert!(matches!(error, AppError::Config(_)));
         assert!(error.to_string().contains("sylvode.toml"));
-    }
-
-    #[test]
-    fn byte_offsets_translate_to_one_based_positions() {
-        assert_eq!(line_and_column("abc", 0), (1, 1));
-        assert_eq!(line_and_column("abc", 2), (1, 3));
-        assert_eq!(line_and_column("ab\ncd", 3), (2, 1));
-        assert_eq!(line_and_column("ab\ncd", 99), (2, 3));
     }
 }

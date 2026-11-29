@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub const BOT: &str = "00000000-0000-4000-8000-000000000001";
-pub const TOKEN: &str = concat!("svb", "_", "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd");
+pub const TOKEN: &str = sv_credential::test_support::shaped(56);
 
 /// A `runner` agent for [`BOT`], connected to `api`, reporting every second.
 pub fn config(api: &str, state: &TempDir, root: &str) -> String {
@@ -150,7 +150,10 @@ async fn a_matching_protocol_is_reported_at_start_and_again_after_the_interval()
 
     // The token is never in the log, not even at trace level.
     let log = server.stdout().join("\n");
-    assert!(!log.contains(TOKEN) && !log.contains("svb_"), "{log}");
+    assert!(
+        !log.contains(TOKEN) && !log.contains(sv_credential::BOT_TOKEN_PREFIX),
+        "{log}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -222,7 +225,9 @@ async fn a_refused_token_is_logged_without_the_token_and_once() {
         "{lines:?}"
     );
     assert!(
-        lines.iter().all(|l| !l.contains(TOKEN) && !l.contains("svb_")),
+        lines
+            .iter()
+            .all(|l| !l.contains(TOKEN) && !l.contains(sv_credential::BOT_TOKEN_PREFIX)),
         "{lines:?}"
     );
     assert_eq!(health(&server.url("/health")).await["protocol"]["state"], "unreachable");

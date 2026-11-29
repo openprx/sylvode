@@ -120,6 +120,22 @@
 			"empty": "Nothing to customise here.",
 			"expand": "Expand",
 			"collapse": "Collapse"
+		},
+		"watch": {
+			"group": "Watching",
+			"add": "Watch",
+			"stop": "Stop watching",
+			"actions": "Actions for {title}",
+			"unavailable": "Unavailable item",
+			"updated": "Updated since last opened",
+			"drop": "Drag a work item or record here, or choose “Watch” from its menu.",
+			"dragHelp": "Drag to Watching",
+			"out": "Drop outside to stop watching.",
+			"retry": "Retry loading Watching",
+			"limit": "You can watch up to 50 items.",
+			"failed": "Could not update Watching.",
+			"active": "Active",
+			"archived": "Archived"
 		}
 	}
 }

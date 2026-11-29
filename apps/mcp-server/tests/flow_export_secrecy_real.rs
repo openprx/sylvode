@@ -42,7 +42,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
-const BOT_TOKEN: &str = "svb_export_secrecy_mcp_token";
+const BOT_TOKEN: &str = sv_credential::test_support::shaped(26);
 
 struct Scratch {
     db: DatabaseConnection,
@@ -302,7 +302,7 @@ async fn mcp_object_export_of_a_secret_record_is_redacted_and_its_package_refuse
     let server = McpServer::new(
         SylvodeClient::new(ClientConfig {
             base_url: format!("http://{address}"),
-            credential: Some(Secret::new(BOT_TOKEN)),
+            credential: Some(mcp_server::client::OutboundCredential::classify(BOT_TOKEN).expect("fixture credential")),
             workspace_id: Some(workspace_id.to_string()),
             transport_label: TRANSPORT_LABEL_STDIO,
         })?,

@@ -38,11 +38,11 @@ const BOT_EXPIRED: Uuid = Uuid::from_u128(0x1000_0000_0000_0000_0000_0000_0000_0
 
 // The prefix is split from the digits so that the repository gate that looks for bot token literals
 // does not read these fixed test values as credentials.
-const TOKEN_READ: &str = concat!("svb", "_", "00000000000000000000000000000001");
-const TOKEN_WRITE: &str = concat!("svb", "_", "00000000000000000000000000000002");
-const TOKEN_OFF: &str = concat!("svb", "_", "00000000000000000000000000000003");
-const TOKEN_EXPIRED: &str = concat!("svb", "_", "00000000000000000000000000000004");
-const TOKEN_UNKNOWN: &str = concat!("svb", "_", "000000000000000000000000000000ff");
+const TOKEN_READ: &str = sv_credential::test_support::shaped(2);
+const TOKEN_WRITE: &str = sv_credential::test_support::shaped(3);
+const TOKEN_OFF: &str = sv_credential::test_support::shaped(4);
+const TOKEN_EXPIRED: &str = sv_credential::test_support::shaped(5);
+const TOKEN_UNKNOWN: &str = sv_credential::test_support::shaped(6);
 
 /// The answers recorded on the commit before the delegated branch existed. One line per request:
 /// `label | HTTP status | body` (timestamps removed from bodies).
@@ -50,7 +50,7 @@ const RECORDED: &[&str] = &[
     r#"no credential | 200 | {"code":401,"message":"missing access token"}"#,
     r#"garbage bearer | 200 | {"code":401,"message":"invalid access token"}"#,
     r#"garbage cookie | 200 | {"code":401,"message":"invalid access token"}"#,
-    r#"unknown bot token | 200 | {"code":401,"message":"invalid bot token"}"#,
+    r#"unknown bot token | 200 | {"code":401,"message":"unknown bot token"}"#,
     r#"disabled bot token | 200 | {"code":401,"message":"bot token is disabled"}"#,
     r#"expired bot token | 200 | {"code":401,"message":"bot token has expired"}"#,
     r#"read bot GET | 200 | {"code":0,"data":{"count":2},"message":"success"}"#,

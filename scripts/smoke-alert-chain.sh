@@ -28,6 +28,10 @@ set -euo pipefail
 #   1  a check failed
 #   2  local usage or tool error
 
+source "$(dirname "${BASH_SOURCE[0]}")/lib/bot_token.sh"
+WRONG_SURFACE_TOKEN="$(sv_random_bot_token)"
+sv_require_bot_token WRONG_SURFACE_TOKEN
+
 API="${SV_API_URL:-http://localhost:8081}"
 EXPECT_COMPLETION="${SV_EXPECT_COMPLETION:-0}"
 COMPLETION_WAIT="${SV_COMPLETION_WAIT_SECS:-300}"
@@ -287,7 +291,7 @@ answer="$(post_event "$MAIN_TOKEN" "svs_$(openssl rand -hex 32)" "$(now)" "$EVEN
 expect_equal "a wrong signature is refused (401)" 401 "$(status_of "$answer")"
 answer="$(post_event "$MAIN_TOKEN" "$MAIN_SECRET" "$(($(now) - 400))" "$EVENT3")"
 expect_equal "an expired timestamp is refused (401)" 401 "$(status_of "$answer")"
-answer="$(post_event "svb_$(openssl rand -hex 32)" "$MAIN_SECRET" "$(now)" "$EVENT3")"
+answer="$(post_event "$WRONG_SURFACE_TOKEN" "$MAIN_SECRET" "$(now)" "$EVENT3")"
 expect_equal "a bot token shape is refused (401)" 401 "$(status_of "$answer")"
 answer="$(post_event "svi_$(openssl rand -hex 32)" "$MAIN_SECRET" "$(now)" "$EVENT3")"
 expect_equal "an unknown source token is refused (401)" 401 "$(status_of "$answer")"

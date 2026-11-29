@@ -175,8 +175,8 @@ pub async fn create_bot(
     Ok(ApiResponse::success(CreateBotResponse {
         id: created.id,
         workspace_id,
+        token: created.issued_token().to_owned(),
         name: created.name,
-        token: created.token,
         token_prefix: created.token_prefix,
         permissions: created.permissions,
         transport_surface: created.transport_surface,

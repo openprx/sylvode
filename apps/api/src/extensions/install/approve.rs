@@ -410,6 +410,7 @@ async fn write(
         checked,
         digest,
         active_generation,
+        ..
     } = prepared;
     ensure_key_active(tx, installation.workspace_id, stored).await?;
     if installation.status == "revoked" {

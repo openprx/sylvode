@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/scripts/lib/bot_token.sh"
 POSTGRES_PORT="${SYLVODE_SMOKE_PG_PORT:-5366}"
 PG_SUPERUSER="${SYLVODE_SMOKE_PG_SUPERUSER:-postgres}"
 DB_NAME="sylvode_phase1_smoke_$$_$(date +%s)"
@@ -18,8 +19,10 @@ WORKSPACE_ID="33333333-3333-4333-8333-333333333333"
 OTHER_WORKSPACE_ID="44444444-4444-4444-8444-444444444444"
 BOT_A_ID="55555555-5555-4555-8555-555555555555"
 BOT_B_ID="66666666-6666-4666-8666-666666666666"
-BOT_A_TOKEN="svb_phase1_workspace_a_$$_$(date +%s)"
-BOT_B_TOKEN="svb_phase1_workspace_b_$$_$(date +%s)"
+BOT_A_TOKEN="$(sv_random_bot_token)"
+sv_require_bot_token BOT_A_TOKEN
+BOT_B_TOKEN="$(sv_random_bot_token)"
+sv_require_bot_token BOT_B_TOKEN
 
 api_pid=""
 

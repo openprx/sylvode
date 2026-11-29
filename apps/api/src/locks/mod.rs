@@ -95,6 +95,28 @@ pub(crate) async fn flow_order_guard(conn: &impl ConnectionTrait, workspace: Uui
     Ok(())
 }
 
+/// Acquire the workspace authority guard and the human actor lock before any binding or form lock.
+pub async fn guard_writer(tx: &DatabaseTransaction, workspace: Uuid, human: Option<Uuid>) -> Result<(), ApiError> {
+    let denied = || ApiError::forbidden("record write permission changed");
+    tx.query_one(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+        [workspace.into()],
+    ))
+    .await?
+    .ok_or_else(denied)?;
+    if let Some(id) = human {
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM users WHERE id=$1 AND is_active FOR SHARE",
+            [id.into()],
+        ))
+        .await?
+        .ok_or_else(denied)?;
+    }
+    Ok(())
+}
+
 pub async fn begin(db: &DatabaseConnection, workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
     lock_workspace(db.begin().await?, workspace, mode).await
 }
@@ -434,18 +456,41 @@ impl<L: Before<R>> Locks<L> {
     }
 }
 
+pub(crate) async fn lock_form_policy(tx: &DatabaseTransaction, id: Uuid) -> Result<(), ApiError> {
+    tx.execute(sql(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
+        vec![id.to_string().into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn lock_form_rows(tx: &DatabaseTransaction, ids: &[Uuid], exclusive: bool) -> Result<(), ApiError> {
+    let mode = if exclusive { "FOR UPDATE" } else { "FOR SHARE" };
+    tx.query_all(sql(
+        format!("SELECT id FROM project_forms WHERE id=ANY($1) ORDER BY id {mode}"),
+        vec![ids.to_vec().into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn lock_record_rows(tx: &DatabaseTransaction, ids: &[Uuid]) -> Result<(), ApiError> {
+    tx.query_all(sql(
+        "SELECT id FROM form_records WHERE id=ANY($1) ORDER BY id FOR UPDATE",
+        vec![ids.to_vec().into()],
+    ))
+    .await?;
+    Ok(())
+}
+
 impl<L: Before<F>> Locks<L> {
     pub async fn forms(self, ids: &[Uuid], autonumber: bool, exclusive: bool) -> Result<Locks<F>, ApiError> {
         let mut ids = ids.to_vec();
         ids.sort_unstable();
         ids.dedup();
         for id in &ids {
-            self.tx
-                .execute(sql(
-                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
-                    vec![id.to_string().into()],
-                ))
-                .await?;
+            lock_form_policy(&self.tx, *id).await?;
             if autonumber {
                 self.tx
                     .execute(sql(
@@ -455,13 +500,7 @@ impl<L: Before<F>> Locks<L> {
                     .await?;
             }
         }
-        let mode = if exclusive { "FOR UPDATE" } else { "FOR SHARE" };
-        self.tx
-            .query_all(sql(
-                format!("SELECT id FROM project_forms WHERE id=ANY($1) ORDER BY id {mode}"),
-                vec![ids.into()],
-            ))
-            .await?;
+        lock_form_rows(&self.tx, &ids, exclusive).await?;
         Ok(self.next())
     }
 }
@@ -542,12 +581,7 @@ impl Locks<D> {
         if self.last_item.is_some() || self.last_record.is_some_and(|last| ids.iter().any(|id| *id <= last)) {
             return Err(order_error());
         }
-        self.tx
-            .query_all(sql(
-                "SELECT id FROM form_records WHERE id=ANY($1) ORDER BY id FOR UPDATE",
-                vec![ids.to_vec().into()],
-            ))
-            .await?;
+        lock_record_rows(&self.tx, ids).await?;
         if let Some(last) = ids.iter().max() {
             self.last_record = Some(*last);
         }

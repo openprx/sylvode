@@ -37,6 +37,10 @@ use crate::flow::collab::limits::SUBSCRIBERS_PER_WORKSPACE_MAX;
 
 const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 
+fn event_client() -> super::EventDeliveryClient {
+    super::EventDeliveryClient::new().expect("event delivery client")
+}
+
 fn frozen_delivery_fixture(name: &str) -> Value {
     let root = std::env::var_os("SYLVODE_TEST_FLOW_EVENT_FIXTURE_DIR").map_or_else(
         || {
@@ -400,7 +404,7 @@ async fn drain_expand_one(db: &DatabaseConnection) -> u32 {
 
 /// [`drain_expand_one`]'s sibling for the send side.
 async fn drain_send_one(state: AppState) -> u32 {
-    let client = reqwest::Client::new();
+    let client = event_client();
     let mut sent = 0u32;
     while let Ok(Some(_)) = send_one(&state, &client).await {
         sent += 1;
@@ -482,7 +486,7 @@ fn dispatcher_liveness_pure_boundary_via_virtual_clock() {
 async fn dispatcher_reports_live_immediately_after_a_real_tick() {
     let scratch = scratch_or_skip!("liveness-integration");
     let state = state_for(scratch.db.clone());
-    run_tick(&state, &reqwest::Client::new(), 1).await;
+    run_tick(&state, &event_client(), 1).await;
     assert!(
         dispatcher_is_live(Timestamp::now(), DISPATCHER_LIVENESS_MAX_SILENCE_MS),
         "the process-global wrapper must report live immediately after any run_tick call in \
@@ -730,7 +734,7 @@ async fn delivery_lease_expiry_is_reclaimed_by_its_own_reaper_content_to_sealed_
 
     // The plain lease-claim query (`status IN ('pending','sealed')`) cannot reach either row
     // while they sit at `leased` -- only the dedicated reclaim reaper can.
-    let claimed_before_reclaim = send_one(&state_for(scratch.db.clone()), &reqwest::Client::new())
+    let claimed_before_reclaim = send_one(&state_for(scratch.db.clone()), &event_client())
         .await
         .expect("send_one runs");
     assert_eq!(

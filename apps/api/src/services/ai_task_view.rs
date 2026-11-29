@@ -14,6 +14,7 @@ use crate::{
     services::{
         ai_task_service::{AiTaskProtocolRow, AiTaskRow, is_active_status, trigger_kind_for_task},
         execution_settings::{self, ExecutionSettings},
+        mentions::{self, ReadableItem},
     },
 };
 
@@ -197,6 +198,151 @@ async fn proposal_view<C: ConnectionTrait>(
     Ok(Some(json!({ "id": id, "title": title })))
 }
 
+#[derive(FromQueryResult)]
+struct NamedUser {
+    id: Uuid,
+    name: String,
+}
+
+/// The name a runner may show: no control characters, at most 80, never an id.
+fn display_name(name: &str) -> String {
+    name.chars()
+        .filter(|ch| !ch.is_control())
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+async fn named_user<C: ConnectionTrait>(
+    db: &C,
+    sql: &str,
+    values: Vec<sea_orm::Value>,
+) -> Result<Option<NamedUser>, ApiError> {
+    Ok(
+        NamedUser::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+            .one(db)
+            .await?,
+    )
+}
+
+#[derive(FromQueryResult)]
+struct Located {
+    workspace_id: Uuid,
+    project_id: Uuid,
+}
+
+/// A comment or a work item this bot can read now. Every other source, including a proposal and a
+/// manual task, is not: those tasks post no reply comment, so they have no requester.
+async fn source_is_readable<C: ConnectionTrait>(db: &C, task: &AiTaskRow) -> Result<bool, ApiError> {
+    let bot = task.ai_participant_id;
+    match task.reference_type.as_deref() {
+        Some("comment") => located_is_readable(db, bot, comment_location(db, task.reference_id).await?).await,
+        Some("work_item") => located_is_readable(db, bot, work_item_location(db, task.reference_id).await?).await,
+        _ => Ok(false),
+    }
+}
+
+async fn located_is_readable<C: ConnectionTrait>(
+    db: &C,
+    bot: Uuid,
+    located: Option<Located>,
+) -> Result<bool, ApiError> {
+    let Some(located) = located else {
+        return Ok(false);
+    };
+    mentions::can_read_item_now(
+        db,
+        bot,
+        ReadableItem::Project {
+            workspace_id: located.workspace_id,
+            project_id: located.project_id,
+        },
+    )
+    .await
+}
+
+async fn comment_location<C: ConnectionTrait>(db: &C, comment_id: Option<Uuid>) -> Result<Option<Located>, ApiError> {
+    let Some(comment_id) = comment_id else {
+        return Ok(None);
+    };
+    Ok(Located::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT p.workspace_id, wi.project_id FROM comments c \
+         INNER JOIN work_items wi ON wi.id = c.work_item_id \
+         INNER JOIN projects p ON p.id = wi.project_id WHERE c.id = $1",
+        vec![comment_id.into()],
+    ))
+    .one(db)
+    .await?)
+}
+
+async fn work_item_location<C: ConnectionTrait>(db: &C, item_id: Option<Uuid>) -> Result<Option<Located>, ApiError> {
+    let Some(item_id) = item_id else {
+        return Ok(None);
+    };
+    Ok(Located::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT p.workspace_id, wi.project_id FROM work_items wi \
+         INNER JOIN projects p ON p.id = wi.project_id WHERE wi.id = $1",
+        vec![item_id.into()],
+    ))
+    .one(db)
+    .await?)
+}
+
+/// The person who asked for the task, when the source is a comment or a work item this bot can
+/// still read and that account still exists. The actor of `ai_task.created` is that person (a
+/// review of someone else's comment was asked for by the actor, not by the comment's author). A
+/// comment or review task with no such actor uses the comment's author. Null for every other
+/// source, including a proposal or a manual task, and null when the source is gone, this bot
+/// cannot read it, or neither account is known.
+async fn requester_view<C: ConnectionTrait>(db: &C, task: &AiTaskRow, project: &ProjectRow) -> Result<Value, ApiError> {
+    if !source_is_readable(db, task).await? {
+        return Ok(Value::Null);
+    }
+    let kind = SourceKind::of(task);
+    let from_event = named_user(
+        db,
+        "SELECT u.id, COALESCE(u.name, '') AS name \
+         FROM business_events e \
+         INNER JOIN users u ON u.id = e.actor_id \
+         WHERE e.event_type = 'ai_task.created' \
+           AND e.aggregate_type = 'ai_task' \
+           AND e.aggregate_id = $1 \
+           AND e.workspace_id = $2 \
+         ORDER BY e.created_at ASC \
+         LIMIT 1",
+        vec![task.id.to_string().into(), project.workspace_id.into()],
+    )
+    .await?;
+    let row = match from_event {
+        Some(row) => Some(row),
+        None if matches!(kind, SourceKind::CommentMention | SourceKind::ReviewRequest) => match task.reference_id {
+            Some(comment_id) => {
+                named_user(
+                    db,
+                    "SELECT u.id, COALESCE(u.name, '') AS name \
+                     FROM comments c \
+                     INNER JOIN users u ON u.id = c.author_id \
+                     INNER JOIN work_items wi ON wi.id = c.work_item_id \
+                     WHERE c.id = $1 AND wi.project_id = $2",
+                    vec![comment_id.into(), project.id.into()],
+                )
+                .await?
+            }
+            None => None,
+        },
+        None => None,
+    };
+    Ok(row.map_or(Value::Null, |row| {
+        json!({
+            "user_id": row.id,
+            "display_name": display_name(&row.name),
+        })
+    }))
+}
+
 /// What the server does for the agent when the task ends, as text for the agent to read.
 fn reply_policy(kind: SourceKind, settings: Option<&ExecutionSettings>) -> Value {
     let (on_complete, on_fail) = match kind {
@@ -289,6 +435,7 @@ pub async fn build_task_view<C: ConnectionTrait>(
         "runner_phase": protocol.runner_phase,
         "reply_policy": reply_policy(kind, settings.as_ref()),
         "procedure": PROCEDURE,
+        "requester": requester_view(db, task, &project).await?,
     }))
 }
 

@@ -2,11 +2,48 @@
 //! preferences.
 
 use api::{middleware, nav};
-use axum::{Router, middleware as axum_middleware, routing::get};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    middleware as axum_middleware,
+    routing::{delete, get, post, put},
+};
 use platform::app::AppState;
 
 pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/v1/workspaces/{workspace_id}/watching",
+            get(nav::handlers::watching::list)
+                .put(nav::handlers::watching::add)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::auth::jwt_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/watching/order",
+            put(nav::handlers::watching::order)
+                .layer(DefaultBodyLimit::max(8 * 1024))
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::auth::jwt_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/watching/{kind}/{id}",
+            delete(nav::handlers::watching::remove).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/watching/{kind}/{id}/seen",
+            post(nav::handlers::watching::seen).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
+        )
         .route(
             "/api/v1/workspaces/{workspace_id}/nav",
             get(nav::handlers::get_workspace_menu).route_layer(axum_middleware::from_fn_with_state(

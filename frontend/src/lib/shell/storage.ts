@@ -105,6 +105,7 @@ export interface ShellFile {
 	version: 1;
 	/** 'personal' or a workspace id. */
 	scope: string;
+	lastWorkspaceId?: string;
 	collapsed: Partial<Record<Destination, boolean>>;
 	expanded: Record<string, string[]>;
 	last: Partial<Record<LastKey, Record<string, string>>>;
@@ -129,6 +130,14 @@ export function parseShellFile(raw: unknown): ShellFile {
 
 	if (typeof raw.scope === 'string' && raw.scope.length > 0 && raw.scope.length <= 100)
 		file.scope = raw.scope;
+
+	if (
+		typeof raw.lastWorkspaceId === 'string' &&
+		raw.lastWorkspaceId.length <= 100 &&
+		raw.lastWorkspaceId &&
+		raw.lastWorkspaceId !== 'personal'
+	)
+		file.lastWorkspaceId = raw.lastWorkspaceId;
 
 	if (isRecord(raw.collapsed))
 		for (const id of DESTINATION_IDS) {

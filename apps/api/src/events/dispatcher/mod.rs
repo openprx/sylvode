@@ -94,15 +94,13 @@ fn delivery_backoff_ms(attempts: i64) -> i64 {
     (attempts * DELIVERY_BACKOFF_STEP_MS).min(DELIVERY_BACKOFF_CAP_MS)
 }
 
-/// `webhook_request_timeout_ms`. Matches the worker's existing outbound `reqwest::Client` (built
-/// in `apps/worker/src/main.rs` with `timeout(10s)`) so this dispatcher's requests are governed by
-/// the same budget as the AI-task webhook dispatch that client already serves.
-const WEBHOOK_REQUEST_TIMEOUT_MS: i64 = 10_000;
+/// Maximum time the worker spends on an event delivery request.
+const WEBHOOK_REQUEST_TIMEOUT_MS: u32 = 10_000;
 
 /// `delivery_lease_ttl_ms`. Rule: "≥ webhook 请求超时 + 一个安全余量" — three times the request
 /// timeout comfortably covers TCP/TLS setup plus the request itself before a still-in-flight send
 /// is mistaken for a dead worker and reclaimed into a concurrent second send.
-const DELIVERY_LEASE_TTL_MS: i64 = WEBHOOK_REQUEST_TIMEOUT_MS * 3;
+const DELIVERY_LEASE_TTL_MS: i64 = WEBHOOK_REQUEST_TIMEOUT_MS as i64 * 3;
 
 /// `content_delivery_debounce_ms`, frozen at 2,000 by `limits-v1.md`.
 const CONTENT_DELIVERY_DEBOUNCE_MS: i64 = 2_000;
@@ -345,7 +343,7 @@ pub fn backlog_alert(report: &DispatchTickReport, threshold_ms: i64) -> bool {
 /// other process needing to notice.
 static LAST_TICK_STARTED_AT_UNIX_MS: AtomicI64 = AtomicI64::new(0);
 
-pub async fn run_tick(state: &AppState, client: &reqwest::Client, batch: usize) -> DispatchTickReport {
+pub async fn run_tick(state: &AppState, client: &EventDeliveryClient, batch: usize) -> DispatchTickReport {
     let batch = batch.max(1);
     let now = Timestamp::now();
     LAST_TICK_STARTED_AT_UNIX_MS.store(
@@ -544,6 +542,7 @@ use deliver::send_one;
 use expand::{CountRow, ExpansionOutcome, expand_independent_source, expand_one};
 use retention::{reap_delivery_retention, reap_delivery_source_tombstones, reap_dispatch_retention};
 
+pub use deliver::EventDeliveryClient;
 pub use replay::{ReplayMode, ReplayRequest, ReplayResult, ReplayWindow, replay_deliveries, requeue_failed};
 
 #[cfg(test)]

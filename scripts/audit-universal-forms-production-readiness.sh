@@ -331,7 +331,7 @@ contains "start script builds release binaries before compose" "$START_SCRIPT" "
 contains "start script uses docker compose build" "$START_SCRIPT" "docker compose up -d --build"
 contains "start script generates local PostgreSQL password" "$START_SCRIPT" "POSTGRES_PASSWORD"
 contains "start script generates a local JWT secret" "$START_SCRIPT" 'jwt_secret = "$(random_hex 32)"'
-contains "start script generates a bootstrap MCP bot token" "$START_SCRIPT" 'bot_token = "svb_local_$(random_hex 24)"'
+contains "start script generates a bootstrap MCP bot token" "$START_SCRIPT" 'bot_token = "$(sv_bootstrap_bot_token)"'
 not_contains "start script writes no MCP workspace id: http takes it from the caller's token" "$START_SCRIPT" 'workspace_id = "$(random_uuid)"'
 contains "start script derives the API probe from the compatible port" "$START_SCRIPT" 'api_probe="http://${probe_host}:${SYLVODE_API_PORT}/health"'
 contains "start script supports config-only validation" "$START_SCRIPT" "--check-config"

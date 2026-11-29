@@ -42,7 +42,7 @@ async fn event_deliveries_are_created_only_by_a_dispatcher_tick_never_by_the_dom
     // Now, and only now, run the dispatcher tick — a step entirely separate from (and later
     // than) the commit above.
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     let report = run_tick(&state, &client, 4).await;
     assert_eq!(report.expanded, 1, "{report:?}");
 
@@ -81,7 +81,7 @@ async fn zero_subscribers_terminalizes_the_work_and_creates_zero_deliveries() {
     let event_id = commit_dispatch_work(&scratch.db, workspace_id, "flow.object.archived", None, None, json!({})).await;
 
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     let report = run_tick(&state, &client, 4).await;
     assert_eq!(report.no_subscribers, 1, "{report:?}");
     assert_eq!(report.expanded, 0, "{report:?}");
@@ -671,7 +671,7 @@ async fn dispatch_expansion_delivers_to_exactly_the_subscribers_active_at_expans
     .await;
 
     let event_id = commit_dispatch_work(&scratch.db, workspace_id, "flow.object.created", None, None, json!({})).await;
-    let report = run_tick(&state_for(scratch.db.clone()), &reqwest::Client::new(), 4).await;
+    let report = run_tick(&state_for(scratch.db.clone()), &event_client(), 4).await;
     assert_eq!(report.expanded, 1, "{report:?}");
     assert_eq!(
         count(
@@ -703,7 +703,7 @@ async fn no_subscribers_work_does_not_block_a_later_work_item_in_the_same_batch(
     commit_dispatch_work(&scratch.db, workspace_id, "flow.object.archived", None, None, json!({})).await;
     let event_id = commit_dispatch_work(&scratch.db, workspace_id, "flow.object.created", None, None, json!({})).await;
 
-    let report = run_tick(&state_for(scratch.db.clone()), &reqwest::Client::new(), 8).await;
+    let report = run_tick(&state_for(scratch.db.clone()), &event_client(), 8).await;
     assert_eq!(report.no_subscribers, 1, "{report:?}");
     assert_eq!(report.expanded, 1, "{report:?}");
     assert_eq!(
@@ -756,7 +756,7 @@ async fn killed_dispatcher_backlog_is_drained_after_restart_with_zero_duplicate_
         .expect("reclaim runs");
     assert_eq!(reclaimed, 5, "every abandoned lease must be reclaimed on restart");
 
-    let report = run_tick(&state_for(scratch.db.clone()), &reqwest::Client::new(), 16).await;
+    let report = run_tick(&state_for(scratch.db.clone()), &event_client(), 16).await;
     assert_eq!(report.expanded, 5, "{report:?}");
 
     for event_id in &event_ids {
@@ -875,7 +875,7 @@ async fn a_true_mid_expansion_crash_via_injected_failure_recovers_cleanly_on_the
 
     // "Restart": the next tick, with the fault no longer armed, must expand cleanly with no
     // leftover from the crashed attempt.
-    let report = run_tick(&state_for(scratch.db.clone()), &reqwest::Client::new(), 4).await;
+    let report = run_tick(&state_for(scratch.db.clone()), &event_client(), 4).await;
     assert_eq!(report.expanded, 1, "{report:?}");
     assert_eq!(
         count(

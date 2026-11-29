@@ -8,7 +8,7 @@
 
 use super::error::CliError;
 use crate::client::{ClientConfig, SylvodeClient, TRANSPORT_LABEL_CLI};
-use platform::config::{Secret, SylvodeConfig};
+use platform::config::SylvodeConfig;
 use std::path::PathBuf;
 
 /// The global flags every `sylvode` subcommand accepts, resolved from `clap` before dispatch.
@@ -45,7 +45,7 @@ pub fn build_client(global: &GlobalArgs) -> Result<SylvodeClient, CliError> {
 
     SylvodeClient::new(ClientConfig {
         base_url: api_url,
-        credential: Some(bot_token),
+        credential: Some(crate::client::OutboundCredential::bot(bot_token)),
         workspace_id: mcp.workspace_id.map(|id| id.to_string()),
         transport_label: TRANSPORT_LABEL_CLI,
     })
@@ -73,16 +73,6 @@ fn checked_api_url(value: &str) -> Result<String, CliError> {
 }
 
 /// Mirrors `mcp-server`'s `checked_bot_token`. The token itself is never echoed.
-fn checked_bot_token(value: &str) -> Result<Secret, CliError> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains("replace_with") {
-        return Err(CliError::usage("--bot-token must be a concrete bot token"));
-    }
-    if !trimmed.starts_with(platform::BOT_TOKEN_PREFIX) {
-        return Err(CliError::usage(format!(
-            "--bot-token must use the {} token prefix",
-            platform::BOT_TOKEN_PREFIX
-        )));
-    }
-    Ok(Secret::new(trimmed))
+fn checked_bot_token(value: &str) -> Result<sv_credential::BotToken, CliError> {
+    sv_credential::BotToken::parse(value.trim()).map_err(|e| CliError::usage(format!("--bot-token: {e}")))
 }

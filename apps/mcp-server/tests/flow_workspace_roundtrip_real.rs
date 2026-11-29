@@ -325,8 +325,8 @@ async fn full_workspace_roundtrip_compares_every_document_graph_lineage_and_repo
         return Ok(());
     };
     let state = state_for(scratch.db.clone());
-    let source_token = "svb_v09_source_roundtrip_token";
-    let target_token = "svb_v09_target_roundtrip_token";
+    let source_token = sv_credential::test_support::shaped(32);
+    let target_token = sv_credential::test_support::shaped(33);
     let (source_workspace, source_owner) = seed_workspace(&state, "source", source_token).await?;
     let (target_workspace, _) = seed_workspace(&state, "target", target_token).await?;
     seed_source_graph(&state, source_workspace, source_owner).await?;
@@ -339,7 +339,9 @@ async fn full_workspace_roundtrip_compares_every_document_graph_lineage_and_repo
     let source = McpServer::new(
         SylvodeClient::new(ClientConfig {
             base_url: format!("http://{address}"),
-            credential: Some(Secret::new(source_token)),
+            credential: Some(
+                mcp_server::client::OutboundCredential::classify(source_token).expect("fixture credential"),
+            ),
             workspace_id: Some(source_workspace.to_string()),
             transport_label: TRANSPORT_LABEL_STDIO,
         })?,
@@ -348,7 +350,9 @@ async fn full_workspace_roundtrip_compares_every_document_graph_lineage_and_repo
     let target = McpServer::new(
         SylvodeClient::new(ClientConfig {
             base_url: format!("http://{address}"),
-            credential: Some(Secret::new(target_token)),
+            credential: Some(
+                mcp_server::client::OutboundCredential::classify(target_token).expect("fixture credential"),
+            ),
             workspace_id: Some(target_workspace.to_string()),
             transport_label: TRANSPORT_LABEL_STDIO,
         })?,

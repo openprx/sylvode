@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import WatchingGroup from '#lib/nav/WatchingGroup.svelte';
 	import { t } from 'svelte-i18n';
 	import { projectOptionsStore as appOptionsStore } from '#lib/stores/project-options.js';
 	import type { ColumnData } from './column-data.svelte';
@@ -11,6 +14,7 @@
 
 	interface Props {
 		scope: ScopeKey;
+		watchWorkspace?: string | null;
 		url: RouteUrl;
 		viewer: ColumnViewer;
 		data: ColumnData;
@@ -18,7 +22,15 @@
 		/** Project option source; the app's store by default. */
 		optionsStore?: ProjectOptionsSource;
 	}
-	let { scope, url, viewer, data, onfollow, optionsStore = appOptionsStore }: Props = $props();
+	let {
+		scope,
+		watchWorkspace,
+		url,
+		viewer,
+		data,
+		onfollow,
+		optionsStore = appOptionsStore
+	}: Props = $props();
 
 	const tr: Translate = (key, values) => $t(key, values ? { values } : undefined);
 	const workspaceName = $derived(
@@ -58,6 +70,8 @@
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	{/if}
 {/if}
+
+{#if watchWorkspace}<WatchingGroup ws={watchWorkspace} {onfollow} />{/if}
 
 <style>
 	.note {

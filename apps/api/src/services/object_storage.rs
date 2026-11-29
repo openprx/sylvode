@@ -61,7 +61,9 @@ impl ObjectStorage {
     /// name and validated the S3 section.
     pub fn from_config(storage: &StorageConfig) -> Result<Self, ApiError> {
         match storage.backend {
-            StorageBackend::Local => Ok(Self::local(storage.dir.clone())),
+            StorageBackend::Local => Ok(Self::local(
+                std::path::absolute(&storage.dir).map_err(|_| ApiError::Internal)?,
+            )),
             StorageBackend::S3 => {
                 let s3 = storage.s3.as_ref().ok_or_else(|| {
                     ApiError::BadRequest("storage.backend is s3 but the [storage.s3] section is missing".to_string())
@@ -100,9 +102,25 @@ impl ObjectStorage {
                 access_key_id: s3.access_key_id.clone(),
                 secret_access_key: s3.secret_access_key.clone(),
                 session_token: s3.session_token.clone(),
-                client: Client::new(),
+                client: Client::builder()
+                    .connect_timeout(std::time::Duration::from_secs(10))
+                    .timeout(std::time::Duration::from_mins(2))
+                    .build()
+                    .map_err(|_| ApiError::Internal)?,
             }),
         })
+    }
+
+    pub fn store_id(&self) -> String {
+        match &self.backend {
+            ObjectStorageBackend::Local(local) => {
+                let mut hash = Sha256::new();
+                hash.update(b"local\n");
+                hash.update(local.root.as_os_str().as_encoded_bytes());
+                hex::encode(hash.finalize())
+            }
+            ObjectStorageBackend::S3(s3) => hex_sha256(format!("s3\n{}\n{}", s3.endpoint, s3.bucket).as_bytes()),
+        }
     }
 
     pub fn reference(&self, key: impl Into<String>) -> ObjectReference {
@@ -221,12 +239,12 @@ impl LocalObjectStorage {
             // write, which is what a bind mount owned by another uid produces -- reaches the
             // operator as a 500 with nothing in the log to act on.
             fs::create_dir_all(parent).await.map_err(|error| {
-                tracing::error!(%error, path = %parent.display(), "local object directory create failed");
+                tracing::error!(kind = ?error.kind(), "local object directory create failed");
                 ApiError::Internal
             })?;
         }
         fs::write(&path, data).await.map_err(|error| {
-            tracing::error!(%error, path = %path.display(), "local object put failed");
+            tracing::error!(kind = ?error.kind(), "local object put failed");
             ApiError::Internal
         })
     }
@@ -244,7 +262,7 @@ impl LocalObjectStorage {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => {
-                tracing::error!(%error, path = %path.display(), "local object delete failed");
+                tracing::error!(kind = ?error.kind(), "local object delete failed");
                 Err(ApiError::Internal)
             }
         }
@@ -277,7 +295,7 @@ impl S3ObjectStorage {
             return Err(ApiError::Internal);
         }
         response.bytes().await.map(|bytes| bytes.to_vec()).map_err(|error| {
-            tracing::error!(%error, "s3 object get body failed");
+            log_transport_error(&Method::GET, error);
             ApiError::Internal
         })
     }
@@ -344,14 +362,14 @@ impl S3ObjectStorage {
         }
         headers.insert("authorization", authorization.parse().map_err(|_| ApiError::Internal)?);
 
-        let request = self.client.request(method, url).headers(headers);
+        let request = self.client.request(method.clone(), url).headers(headers);
         let request = if body.is_empty() {
             request
         } else {
             request.body(body.to_vec())
         };
         request.send().await.map_err(|error| {
-            tracing::error!(%error, "s3 object request failed");
+            log_transport_error(&method, error);
             ApiError::Internal
         })
     }
@@ -368,6 +386,20 @@ impl S3ObjectStorage {
             Err(ApiError::Internal)
         }
     }
+}
+
+fn log_transport_error(method: &Method, error: reqwest::Error) {
+    let error = error.without_url();
+    let class = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_body() || error.is_decode() {
+        "body"
+    } else {
+        "request"
+    };
+    tracing::error!(operation = %method, class, "s3 object operation failed");
 }
 
 pub fn validate_object_key(key: &str) -> Result<(), ApiError> {

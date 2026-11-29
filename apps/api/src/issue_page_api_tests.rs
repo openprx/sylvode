@@ -681,7 +681,7 @@ async fn a_project_scoped_bot_reads_with_read_and_links_with_write() {
     .await;
     let call = |method: Method, uri: String, body: Option<Value>| {
         let router = api.router.clone();
-        let token = bot.token.clone();
+        let token = bot.issued_token().to_owned();
         async move {
             use axum::body::Body;
             use axum::http::{Request, header};

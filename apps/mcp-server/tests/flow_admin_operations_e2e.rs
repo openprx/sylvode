@@ -16,7 +16,6 @@ use mcp_server::{
         compact_flow_document, compact_flow_document_tool, rebuild_flow_projection, rebuild_flow_projection_tool,
     },
 };
-use platform::config::Secret;
 use serde_json::{Value, json};
 
 const OBJECT: &str = "11111111-1111-4111-8111-111111111111";
@@ -103,7 +102,9 @@ async fn api_fixture(State(fixture): State<Fixture>, request: Request) -> Respon
 fn client(base_url: &str, credential: Option<&str>) -> Result<SylvodeClient, Box<dyn Error>> {
     Ok(SylvodeClient::new(ClientConfig {
         base_url: base_url.to_string(),
-        credential: credential.map(|value| Secret::new(value.to_string())),
+        credential: credential
+            .map(mcp_server::client::OutboundCredential::classify)
+            .transpose()?,
         workspace_id: Some("55555555-5555-4555-8555-555555555555".to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?)

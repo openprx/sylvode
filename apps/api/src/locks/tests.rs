@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 const ALLOWLIST: &str = include_str!("allowlist.txt");
 const RETIRED: &str = include_str!("retired.txt");
-const FROZEN_DIGEST: &str = "31e52afc28c8d2102b1736d39290e9985db39dae79248a43a42b022d219c56f0";
+const FROZEN_DIGEST: &str = "ad942912eb6a2886abcc720a558e1e008a1375bf3effd2ddc5f26d0f28ca1e76";
 
 #[allow(clippy::expect_used)]
 static LOCK: LazyLock<Regex> = LazyLock::new(|| {

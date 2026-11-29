@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	// Center canvas: mounts `EditorAdapter` (dynamic import, engine chunk only loads here) into a
 	// host div, renders the slash menu overlay, and exposes nest/outdent via a per-block hover
@@ -8,7 +10,12 @@
 	// is ProseMirror's own render of that doc via `LoroSyncPlugin` -- there is no second copy of
 	// block text sitting in this component's `$state`.
 
-	import type { FlowCanvasTools } from './flow-page-tools.js';
+	import {
+		focusFromKeyboard,
+		notePointerModality,
+		noteTabKey,
+		type FlowCanvasTools
+	} from './flow-page-tools.js';
 	import { rememberEditorSelection, recalledEditorSelection } from '#lib/flow/editor-session.js';
 	import type { FlowMark } from '#lib/flow/editor-schema.js';
 	import { onDestroy, onMount, getContext, tick } from 'svelte';
@@ -38,6 +45,8 @@
 		ChevronDown,
 		ChevronUp,
 		Code,
+		Copy,
+		GripVertical,
 		Italic,
 		MessageSquare,
 		Plus,
@@ -237,8 +246,16 @@
 			findOpen,
 			hasOutline: headings.length > 0,
 			outlineOpen,
+			canAdd: bodyReady && !readOnly,
+			addOpen: addingAtEnd && addTarget !== null,
+			recoveringEdits,
 			toggleFind: () => (findOpen ? closeFind() : void openFind()),
 			toggleOutline: () => void toggleOutline(),
+			toggleAdd: (anchor) => {
+				if (recoveringEdits || readOnly) return;
+				const trigger = anchor instanceof HTMLButtonElement ? anchor : undefined;
+				void openInsert(adapter?.endBookmark() ?? null, anchor, trigger, true);
+			},
 			setToolbar: (node) => (toolbar = node),
 			setButton: (kind, node) => {
 				if (kind === 'find') findButton = node;
@@ -286,6 +303,11 @@
 		emptyPage = adapter?.isEmptyPage() ?? false;
 		if (findOpen) found = adapter?.refreshFind() ?? { current: 0, total: 0 };
 	}
+
+	$effect(() => {
+		const text = $t('flow.canvas.placeholder');
+		host?.style.setProperty('--flow-empty-placeholder', JSON.stringify(text));
+	});
 
 	async function placeMenu(trigger: HTMLButtonElement): Promise<void> {
 		menuTrigger = trigger;
@@ -344,7 +366,8 @@
 	async function openInsert(
 		target: BodyInsertionBookmark | null,
 		anchor: HTMLElement,
-		trigger?: HTMLButtonElement
+		trigger?: HTMLButtonElement,
+		atEnd = false
 	): Promise<void> {
 		if (readOnly || !target) return;
 		if (trigger && trigger === insertTrigger) {
@@ -357,7 +380,7 @@
 		adapter?.dismissSlash();
 		slashMenu = { active: false, query: '', coords: null };
 		insertTrigger = trigger;
-		addingAtEnd = trigger?.dataset.testid === 'flow-add-content';
+		addingAtEnd = atEnd || trigger?.dataset.testid === 'flow-add-content';
 		const rect = anchor.getBoundingClientRect();
 		insertAnchor = { left: rect.left, top: rect.bottom };
 		activeOption = 0;
@@ -365,12 +388,6 @@
 		addTarget = target;
 		await tick();
 		if (addTarget) insertSearch?.focus({ preventScroll: true });
-	}
-
-	function toggleAddMenu(event: MouseEvent): void {
-		if (recoveringEdits) return;
-		const trigger = event.currentTarget as HTMLButtonElement;
-		void openInsert(adapter?.endBookmark() ?? null, trigger, trigger);
 	}
 
 	function currentInsertTarget(): BodyInsertionBookmark | null {
@@ -393,7 +410,7 @@
 	let linkError = $state('');
 	let hoverBlockId = $state<string | null>(null),
 		blockMenuId = $state<string | null>(null);
-	let hoverHandle = $state<{ top: number; left: number; pos: number } | null>(null);
+	let hoverHandle = $state<{ top: number; pos: number } | null>(null);
 	let canvas: HTMLDivElement | undefined = $state();
 
 	const SLASH_OPTIONS: ReadonlyArray<{ type: FlowBlockType; level?: number; labelKey: string }> = [
@@ -729,7 +746,14 @@
 	function showBlockHandle(pos: number, element: HTMLElement | null, fallbackTop: number): void {
 		if (!adapter || !canvas || !host) return;
 		const canvasRect = canvas.getBoundingClientRect();
-		const blockRect = element?.getBoundingClientRect();
+		const block = element ?? host.querySelector('.ProseMirror');
+		if (!block) return;
+		const style = getComputedStyle(block);
+		const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize);
+		const firstLineTop =
+			(element?.getBoundingClientRect().top ?? fallbackTop) +
+			parseFloat(style.borderTopWidth) +
+			parseFloat(style.paddingTop);
 		hoverBlockId = element?.dataset.blockId ?? adapter.blockIdAtPos(pos);
 		if (!hoverBlockId && !adapter.bodyBookmark(true)) {
 			hoverHandle = null;
@@ -737,11 +761,7 @@
 		}
 		hoverHandle = {
 			pos,
-			left: Math.max(
-				4,
-				(blockRect?.left ?? host.getBoundingClientRect().left) - canvasRect.left - 76
-			),
-			top: Math.max(0, (blockRect?.top ?? fallbackTop) - canvasRect.top)
+			top: firstLineTop - canvasRect.top + lineHeight / 2
 		};
 	}
 
@@ -778,6 +798,7 @@
 
 <svelte:window
 	onkeydown={(event) => {
+		noteTabKey(event);
 		if (pointerDrag && (event.key === 'Escape' || event.key === 'Tab')) {
 			if (event.key === 'Escape') event.preventDefault();
 			cancelPointerDrag();
@@ -801,7 +822,12 @@
 		if (addTarget) closeInsert(true);
 	}}
 	onpointerdown={(event) => {
+		notePointerModality();
 		const target = event.target as Node | null;
+		const surface = host?.querySelector('.ProseMirror');
+		if (surface instanceof HTMLElement && target && surface.contains(target)) {
+			surface.dataset.pointerFocus = 'true';
+		}
 		if (target && outlineOpen && !inTools(target)) closeOutline();
 		if (target && menuTrigger && !menuTrigger.contains(target) && !menuElement?.contains(target))
 			closeMenu();
@@ -817,13 +843,30 @@
 
 <div
 	bind:this={canvas}
-	class="relative min-h-[40vh] shrink-0 py-2 pb-16 pr-4 pl-[5rem] sm:pr-8 2xl:pr-16"
+	class="flow-page-measure relative min-h-[40vh] shrink-0 py-2 pb-16"
 	role="presentation"
 	onmousemove={onHostMouseMove}
 	onmouseleave={onHostMouseLeave}
 	data-testid="flow-canvas"
 	data-block-dragging={pointerDrag?.active ? 'true' : 'false'}
 	data-read-only={readOnly ? 'true' : 'false'}
+	onfocusin={(event) => {
+		const surface = host?.querySelector('.ProseMirror');
+		if (
+			!(surface instanceof HTMLElement) ||
+			!(event.target instanceof Node) ||
+			!surface.contains(event.target)
+		)
+			return;
+		if (focusFromKeyboard()) delete surface.dataset.pointerFocus;
+		else surface.dataset.pointerFocus = 'true';
+	}}
+	onfocusout={(event) => {
+		const surface = host?.querySelector('.ProseMirror');
+		if (!(surface instanceof HTMLElement)) return;
+		const next = event.relatedTarget;
+		if (!(next instanceof Node) || !surface.contains(next)) delete surface.dataset.pointerFocus;
+	}}
 >
 	<span id={`flow-block-drag-help-${objectId}`} class="sr-only"
 		>{$t('flow.canvas.blockDragHelp')}</span
@@ -861,11 +904,7 @@
 			{/each}
 		</ol>
 	{/snippet}
-	<div
-		bind:this={panels}
-		class="sticky top-0 z-40 mx-auto h-0 max-w-3xl"
-		data-testid="flow-page-tool-panels"
-	>
+	<div bind:this={panels} class="sticky top-0 z-40 mx-auto h-0" data-testid="flow-page-tool-panels">
 		{#if findOpen}
 			<form
 				role="search"
@@ -978,7 +1017,7 @@
 	</div>
 	{#if plainPasteArmed}<div
 			role="status"
-			class="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-meta text-fg-muted"
+			class="mx-auto mb-2 flex items-center gap-2 text-meta text-fg-muted"
 		>
 			<span>{$t('flow.canvas.plainPasteHint')}</span><button
 				type="button"
@@ -989,7 +1028,7 @@
 
 	{#if inputError}<div
 			role="alert"
-			class="mx-auto mb-3 flex max-w-3xl items-center gap-2 rounded border border-line bg-warning-soft p-2 text-support text-fg"
+			class="mx-auto mb-3 flex items-center gap-2 rounded border border-line bg-warning-soft p-2 text-support text-fg"
 		>
 			<span class="flex-1">{$t('flow.canvas.editNotApplied')}</span><button
 				type="button"
@@ -1000,7 +1039,7 @@
 	{#if dropMessage}<p role="status" class="sr-only">{dropMessage}</p>{/if}
 	{#if peers.length > 0}
 		<ul
-			class="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 text-meta text-fg-muted"
+			class="mx-auto mb-3 flex flex-wrap items-center gap-2 text-meta text-fg-muted"
 			aria-label={$t('flow.presence.listLabel')}
 			data-testid="flow-presence-list"
 		>
@@ -1020,15 +1059,15 @@
 		</ul>
 	{/if}
 	{#if readOnly}
-		<p class="mx-auto mb-3 max-w-3xl text-meta text-fg-muted" data-testid="flow-canvas-read-only">
+		<p class="mx-auto mb-3 text-meta text-fg-muted" data-testid="flow-canvas-read-only">
 			{$t('flow.canvas.readOnlyNotice')}
 		</p>
 	{/if}
 	{#if hoverHandle && (!readOnly || onCommentBlock || onTransferBlock)}
 		<div
 			data-flow-block-controls
-			class="absolute z-20 flex items-center gap-0.5 rounded bg-overlay"
-			style={`top: ${hoverHandle.top}px;left:${hoverHandle.left}px`}
+			class="block-controls absolute z-20 flex items-center gap-0.5 rounded bg-overlay"
+			style:top={`${hoverHandle.top}px`}
 		>
 			{#if !readOnly}
 				<button
@@ -1047,6 +1086,7 @@
 				<button
 					type="button"
 					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface hover:text-fg pointer-coarse:size-11"
+					data-flow-comment
 					onclick={commentOnHover}
 					aria-label={$t('flow.comments.onBlock')}
 					title={$t('flow.comments.onBlock')}
@@ -1057,19 +1097,22 @@
 			{#if readOnly && onTransferBlock}
 				<button
 					type="button"
-					class="rounded p-1 text-meta underline"
+					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface pointer-coarse:size-11"
+					aria-label={$t('flow.transfer.copyToPage')}
+					title={$t('flow.transfer.copyToPage')}
 					onclick={() => {
 						if (hoverBlockId) onTransferBlock?.(hoverBlockId, 'copy');
-					}}>{$t('flow.transfer.copyToPage')}</button
+					}}><Copy size={16} aria-hidden="true" /></button
 				>
 			{/if}
 			{#if !readOnly}
 				<button
 					type="button"
-					class="rounded p-1 text-fg-muted hover:bg-surface"
+					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface pointer-coarse:size-11"
 					draggable="false"
 					style="touch-action:none"
 					ondragstart={(event) => event.preventDefault()}
+					data-flow-grip
 					onpointerdown={startPointerDrag}
 					onpointermove={updatePointerDrag}
 					onpointerup={finishPointerDrag}
@@ -1092,7 +1135,7 @@
 						blockMenu = { pos: hoverHandle.pos };
 						blockMenuId = hoverBlockId;
 						void placeMenu(event.currentTarget as HTMLButtonElement);
-					}}>⋮⋮</button
+					}}><GripVertical size={16} aria-hidden="true" /></button
 				>
 			{/if}
 		</div>
@@ -1239,26 +1282,11 @@
 	{/if}
 	<div
 		bind:this={host}
-		class="flow-canvas prose prose-slate mx-auto max-w-[70ch]"
+		class="flow-canvas prose prose-slate"
 		data-placeholder={$t('flow.canvas.placeholder')}
+		data-empty={!readOnly && emptyPage ? 'true' : undefined}
+		data-testid="flow-canvas-body"
 	></div>
-
-	{#if !readOnly && bodyReady}
-		<div class="mx-auto max-w-[70ch]" class:mt-1={emptyPage} class:mt-3={!emptyPage}>
-			<button
-				type="button"
-				class={toolButton}
-				aria-haspopup="listbox"
-				aria-expanded={!!addTarget && insertTrigger?.dataset.testid === 'flow-add-content'}
-				data-testid="flow-add-content"
-				disabled={recoveringEdits}
-				onclick={toggleAddMenu}
-			>
-				<Plus size={16} aria-hidden="true" />
-				{$t(recoveringEdits ? 'flow.canvas.restoringEdits' : 'flow.body.addContent')}
-			</button>
-		</div>
-	{/if}
 	{#if bodyJobs}<FlowBodyInsert
 			bind:this={bodyInsert}
 			jobs={bodyJobs}
@@ -1280,7 +1308,7 @@
 					{$t(
 						addTarget.blockId == null
 							? 'flow.body.addContent'
-							: insertTrigger?.dataset.testid === 'flow-add-content'
+							: addingAtEnd
 								? 'flow.canvas.slashMenu.insertAtEnd'
 								: addTarget.side === 'before'
 									? 'flow.canvas.slashMenu.insertAbove'
@@ -1370,6 +1398,32 @@
 </div>
 
 <style>
+	.block-controls {
+		inset-inline-end: calc(100% - var(--flow-page-start) + var(--rf-space-5));
+		transform: translateY(-50%);
+	}
+	@media (max-width: 600px) {
+		.block-controls {
+			inset-inline: var(--rf-space-2);
+			height: var(--flow-control-size);
+			justify-content: space-between;
+			pointer-events: none;
+			background: transparent;
+		}
+		.block-controls button {
+			pointer-events: auto;
+			background-color: var(--rf-bg);
+		}
+		.block-controls [data-flow-comment] {
+			position: absolute;
+			inset-inline-end: 0;
+		}
+		.block-controls [data-flow-grip] {
+			position: absolute;
+			inset-inline-start: 0;
+			top: calc(100% + var(--rf-space-1));
+		}
+	}
 	.flow-canvas :global(.flow-find-match) {
 		background-color: var(--rf-warning-bg);
 		color: var(--rf-text);
@@ -1384,16 +1438,27 @@
 	:global(.flow-canvas .ProseMirror) {
 		min-height: 60vh;
 		outline: none;
+		border: none;
+		box-shadow: none;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	/* Keyboard focus ring around the whole editing region, outside its edge so no text is covered. */
+	/* Pointer focus matches :focus-visible on contenteditable. The flag keeps that ring off;
+	   Tab still draws the token ring, outside the text. Blur clears the flag and the ring. */
+	:global(.flow-canvas .ProseMirror:focus),
+	:global(.flow-canvas .ProseMirror[data-pointer-focus='true']:focus),
+	:global(.flow-canvas .ProseMirror[data-pointer-focus='true']:focus-visible) {
+		outline: none;
+		border: none;
+		box-shadow: none;
+	}
 	:global(.flow-canvas .ProseMirror:focus-visible) {
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);
 		outline-offset: 4px;
 	}
-	:global(.flow-canvas .ProseMirror p:first-child:last-child:empty::before) {
-		content: attr(data-placeholder);
+	:global(.flow-canvas[data-empty='true'] .ProseMirror > p:first-child:last-child::before) {
+		content: var(--flow-empty-placeholder);
+		position: absolute;
 		color: var(--rf-secondary);
 		pointer-events: none;
 	}

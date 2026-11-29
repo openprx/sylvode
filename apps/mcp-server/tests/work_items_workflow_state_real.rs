@@ -35,7 +35,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
-const TOKEN: &str = "svb_work_items_workflow_state_cli";
+const TOKEN: &str = sv_credential::test_support::shaped(51);
 
 type TestResult = Result<(), Box<dyn Error>>;
 

@@ -117,7 +117,7 @@ async fn a_site_editor_and_a_bot_cannot_change_the_slug_and_rights_come_before_s
     let request = Request::builder()
         .method(Method::PATCH)
         .uri(format!("/api/v1/sites/{id}"))
-        .header(header::AUTHORIZATION, format!("Bearer {}", bot.token))
+        .header(header::AUTHORIZATION, format!("Bearer {}", bot.issued_token()))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({"slug": "bot-name"}).to_string()))
         .expect("request");

@@ -26,7 +26,7 @@ fn registry_len() -> usize {
 }
 
 const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-const BOT_TOKEN: &str = "svb_tool_mode_bot_token";
+const BOT_TOKEN: &str = sv_credential::test_support::shaped(50);
 const API_URL: &str = "http://127.0.0.1:1";
 
 fn names(response: &Value) -> Vec<String> {

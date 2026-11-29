@@ -55,6 +55,10 @@ require_cmd() {
   }
 }
 
+source "$ROOT_DIR/scripts/lib/bot_token.sh"
+if [[ -n ${SYLVODE_MCP_BOT_TOKEN+x} ]]; then
+  sv_require_bot_token SYLVODE_MCP_BOT_TOKEN
+fi
 require_cmd node
 
 # The MCP server reads its settings from the TOML file compose mounts. This helper and its
@@ -88,7 +92,7 @@ for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
         raise SystemExit(0)
     node = node[part]
 if isinstance(node, str):
-    sys.stdout.write(node)
+    sys.stdout.write(node.strip())
 '
 }
 
@@ -102,6 +106,9 @@ MCP_CALLER_BOT_TOKEN="${SYLVODE_MCP_BOT_TOKEN:-}"
 # Credentials already in the file. When they still address the demo workspace the bootstrap keeps
 # them instead of minting a second bot on every run.
 EXISTING_BOT_TOKEN="$(read_config_value mcp.bot_token "$DEMO_CONFIG_PATH")"
+if [[ -n "$EXISTING_BOT_TOKEN" ]]; then
+  sv_require_bot_token EXISTING_BOT_TOKEN mcp.bot_token
+fi
 EXISTING_WORKSPACE_ID="$(read_config_value mcp.workspace_id "$DEMO_CONFIG_PATH")"
 
 DEMO_STATE_FILE="$(mktemp "${TMPDIR:-/tmp}/sylvode-restaurant-demo.XXXXXX.json")"
@@ -120,7 +127,7 @@ case "$API_URL" in
     ;;
 esac
 
-SYLVODE_API_URL="$API_URL" \
+SV_BOT_TOKEN_PATTERN="$SV_BOT_TOKEN_PATTERN" SYLVODE_API_URL="$API_URL" \
 SYLVODE_DEMO_EMAIL="${SYLVODE_DEMO_EMAIL:-demo@sylvode.local}" \
 SYLVODE_DEMO_PASSWORD="${SYLVODE_DEMO_PASSWORD:-SylvodeDemo123!}" \
 SYLVODE_DEMO_NAME="${SYLVODE_DEMO_NAME:-Sylvode Demo}" \
@@ -237,7 +244,7 @@ async function ensureProject(token, workspaceId) {
 }
 
 async function tokenCanAccessWorkspace(botToken, workspaceId) {
-  if (!botToken || !botToken.startsWith('svb_')) return false;
+  if (typeof botToken !== 'string' || !new RegExp(process.env.SV_BOT_TOKEN_PATTERN).test(botToken)) return false;
   const result = await rawRequest(
     'GET',
     `/api/v1/workspaces/${workspaceId}/projects`,
@@ -535,7 +542,7 @@ SYLVODE_DEMO_STATE_FILE="$DEMO_STATE_FILE" \
 SYLVODE_DEMO_VERIFY_MCP_HTTP="${SYLVODE_DEMO_VERIFY_MCP_HTTP:-auto}" \
 SYLVODE_DEMO_MCP_URL="${SYLVODE_DEMO_MCP_URL:-http://localhost:8090/mcp/rpc}" \
 SYLVODE_DEMO_CONFIG_PATH="$DEMO_CONFIG_PATH" \
-SYLVODE_MCP_BOT_TOKEN="$MCP_CALLER_BOT_TOKEN" \
+SV_BOT_TOKEN_PATTERN="$SV_BOT_TOKEN_PATTERN" SYLVODE_MCP_BOT_TOKEN="$MCP_CALLER_BOT_TOKEN" \
 node --input-type=commonjs <<'NODE'
 const fs = require('fs');
 
@@ -616,6 +623,7 @@ async function verify() {
     return;
   }
 
+  if (!new RegExp(process.env.SV_BOT_TOKEN_PATTERN).test(callerBotToken)) throw new Error("Invalid MCP caller bot token");
   const healthUrl = healthUrlFromRpcUrl(mcpUrl);
   const reachable = await waitForHealth(healthUrl);
   if (!reachable) {

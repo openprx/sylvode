@@ -1960,6 +1960,27 @@ mod flow_database_tests {
         })
     }
 
+    /// A direct handler call has no auth middleware, so it presents the same session credential
+    /// the record-link database tests use. `expires: None` skips the JWT deadline; `version: 0`
+    /// matches the seeded `users.session_version`.
+    fn record_writer(user_id: Uuid) -> crate::middleware::write_credential::WriteCredential {
+        crate::middleware::write_credential::WriteCredential::Session {
+            subject: user_id.to_string(),
+            version: 0,
+            expires: None,
+        }
+    }
+
+    fn scoped_record_write<F>(
+        user_id: Uuid,
+        future: F,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = F::Output> + Send>>
+    where
+        F: std::future::Future + Send + 'static,
+    {
+        Box::pin(record_writer(user_id).scope(future))
+    }
+
     /// Normalizes a handler's `Result<impl IntoResponse, ApiError>` into a plain `Response`
     /// exactly as axum's own dispatch does, so tests observe precisely what a real HTTP client
     /// would receive.
@@ -3847,13 +3868,14 @@ mod flow_database_tests {
         .await;
         assert_eq!(policy["code"], 0, "{policy}");
 
+        let validator_id = Uuid::new_v4();
         exec(
             &state,
             "INSERT INTO plugins \
              (id, workspace_id, project_id, key, name, version, manifest, wasm_bytes, status, installed_by) \
              VALUES ($1,$2,$3,'bridge_validator','Bridge validator','1.0.0',$4,$5,'active',$6)",
             vec![
-                Uuid::new_v4().into(),
+                validator_id.into(),
                 workspace_id.into(),
                 project_id.into(),
                 json!({
@@ -3908,17 +3930,20 @@ mod flow_database_tests {
         let denied_preview_id =
             Uuid::parse_str(denied_preview["data"]["preview_id"].as_str().expect("preview id")).expect("UUID");
         let field_denied = body_json(to_response(
-            post_flow_conversion(
-                State(state.clone()),
-                claims_for(owner_id),
-                None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id: denied_preview_id,
-                    source_frontier: frontier.clone(),
-                    target_schema_version: 1,
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                owner_id,
+                post_flow_conversion(
+                    State(state.clone()),
+                    claims_for(owner_id),
+                    None,
+                    Json(crate::flow::bridge::ConversionCommitInput {
+                        preview_id: denied_preview_id,
+                        source_frontier: frontier.clone(),
+                        target_schema_version: 1,
+                        idempotency_key: Uuid::new_v4().to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))
@@ -3965,17 +3990,20 @@ mod flow_database_tests {
         assert_eq!(preview["code"], 0, "{preview}");
         let preview_id = Uuid::parse_str(preview["data"]["preview_id"].as_str().expect("preview id")).expect("UUID");
         let committed = body_json(to_response(
-            post_flow_conversion(
-                State(state.clone()),
-                claims_for(owner_id),
-                None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id,
-                    source_frontier: frontier.clone(),
-                    target_schema_version: 1,
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                owner_id,
+                post_flow_conversion(
+                    State(state.clone()),
+                    claims_for(owner_id),
+                    None,
+                    Json(crate::flow::bridge::ConversionCommitInput {
+                        preview_id,
+                        source_frontier: frontier.clone(),
+                        target_schema_version: 1,
+                        idempotency_key: Uuid::new_v4().to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))
@@ -3987,15 +4015,16 @@ mod flow_database_tests {
                 .expect("created target id"),
         )
         .expect("UUID");
+        crate::routes::plugin::wait_for_invocation(&state.db, validator_id).await;
         let proof = state
             .db
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT r.values->>'ticket_no' AS ticket_no, r.title, \
-                    (SELECT count(*) FROM plugin_invocations i WHERE i.project_id=$2 \
+                    (SELECT count(*) FROM plugin_invocations i WHERE i.plugin_id=$2 \
                      AND i.hook_kind='field_validator' AND i.status='completed') AS validator_calls \
                  FROM form_records r WHERE r.id=$1",
-                vec![target_id.into(), project_id.into()],
+                vec![target_id.into(), validator_id.into()],
             ))
             .await
             .expect("native pipeline proof query")
@@ -4071,7 +4100,7 @@ mod flow_database_tests {
         crate::routes::proposal::governance_tick(&state)
             .await
             .expect("worker governance tick");
-        let worker_client = reqwest::Client::builder().build().expect("worker client");
+        let worker_client = crate::events::dispatcher::EventDeliveryClient::new().expect("worker client");
         let _dispatch_report = crate::events::dispatcher::run_tick(&state, &worker_client, 4).await;
         tokio::time::sleep(Duration::from_millis(250)).await;
         let after_poll = counts(state.clone()).await;
@@ -4198,17 +4227,20 @@ mod flow_database_tests {
         .await;
         assert_eq!(demoted["code"], 0, "{demoted}");
         let rejected = body_json(to_response(
-            post_flow_conversion(
-                State(state.clone()),
-                claims_for(member_id),
-                None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id,
-                    source_frontier: frontier,
-                    target_schema_version: 0,
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                member_id,
+                post_flow_conversion(
+                    State(state.clone()),
+                    claims_for(member_id),
+                    None,
+                    Json(crate::flow::bridge::ConversionCommitInput {
+                        preview_id,
+                        source_frontier: frontier,
+                        target_schema_version: 0,
+                        idempotency_key: Uuid::new_v4().to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))
@@ -4356,17 +4388,20 @@ mod flow_database_tests {
         .await;
         assert_eq!(narrowed["code"], 0, "{narrowed}");
         let rejected = body_json(to_response(
-            post_flow_conversion(
-                State(state.clone()),
-                claims_for(member_id),
-                None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id,
-                    source_frontier: frontier.clone(),
-                    target_schema_version: 1,
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                member_id,
+                post_flow_conversion(
+                    State(state.clone()),
+                    claims_for(member_id),
+                    None,
+                    Json(crate::flow::bridge::ConversionCommitInput {
+                        preview_id,
+                        source_frontier: frontier.clone(),
+                        target_schema_version: 1,
+                        idempotency_key: Uuid::new_v4().to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))
@@ -6488,7 +6523,7 @@ mod flow_database_tests {
         let (workspace_id, _owner_id) = seed_workspace(&state, true).await;
 
         let bot_id = Uuid::new_v4();
-        let raw_token = format!("svb_{}", Uuid::new_v4().simple());
+        let raw_token = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest as _, Sha256};
             let mut hasher = Sha256::new();
@@ -6623,7 +6658,7 @@ mod flow_database_tests {
 
         // A real bot token, hashed exactly the way the middleware hashes it.
         let bot_id = Uuid::new_v4();
-        let raw_token = format!("svb_{}", Uuid::new_v4().simple());
+        let raw_token = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest as _, Sha256};
             let mut hasher = Sha256::new();
@@ -6764,7 +6799,7 @@ mod flow_database_tests {
         let state = state_for(scratch.db.clone());
         let (workspace_id, _owner_id) = seed_workspace(&state, true).await;
 
-        let raw_token = format!("svb_{}", Uuid::new_v4().simple());
+        let raw_token = sv_credential::test_support::shaped(1).to_owned();
         let token_hash = {
             use sha2::{Digest as _, Sha256};
             let mut hasher = Sha256::new();
@@ -9808,17 +9843,20 @@ mod flow_database_tests {
         key: &str,
     ) -> Value {
         body_json(to_response(
-            post_flow_conversion(
-                State(state.clone()),
-                claims_for(fx.owner_id),
-                None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id,
-                    source_frontier: fx.frontier.clone(),
-                    target_schema_version: schema_version,
-                    idempotency_key: key.to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                fx.owner_id,
+                post_flow_conversion(
+                    State(state.clone()),
+                    claims_for(fx.owner_id),
+                    None,
+                    Json(crate::flow::bridge::ConversionCommitInput {
+                        preview_id,
+                        source_frontier: fx.frontier.clone(),
+                        target_schema_version: schema_version,
+                        idempotency_key: key.to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))
@@ -10299,7 +10337,9 @@ mod flow_database_tests {
                 body.map_or_else(Vec::new, |value| value.to_string().into_bytes()),
             ))
             .expect("the request builds");
-        let response = app.oneshot(request).await.expect("the router answers");
+        let response = scoped_record_write(user_id, app.oneshot(request))
+            .await
+            .expect("the router answers");
         let bytes = to_bytes(response.into_body(), usize::MAX)
             .await
             .expect("response body reads");
@@ -10330,15 +10370,18 @@ mod flow_database_tests {
         .await;
         assert_typed(&body, "not_found", 404);
         let body = body_json(to_response(
-            post_flow_conversion_retry(
-                State(state.clone()),
-                claims_for(owner_id),
-                None,
-                Path(missing),
-                Json(crate::flow::bridge::ConversionRetryInput {
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
+            scoped_record_write(
+                owner_id,
+                post_flow_conversion_retry(
+                    State(state.clone()),
+                    claims_for(owner_id),
+                    None,
+                    Path(missing),
+                    Json(crate::flow::bridge::ConversionRetryInput {
+                        idempotency_key: Uuid::new_v4().to_string(),
+                        confirm: true,
+                    }),
+                ),
             )
             .await,
         ))
@@ -10956,19 +10999,36 @@ mod flow_database_tests {
         let preview_id = Uuid::parse_str(preview["data"]["preview_id"].as_str().expect("preview id")).expect("UUID");
 
         assert_eq!(body_json(to_response(set_policy(false).await)).await["code"], 0);
-        let rejected = body_json(to_response(
-            post_flow_conversion(
+        let credential = || crate::middleware::write_credential::WriteCredential::Session {
+            subject: owner_id.to_string(),
+            version: 0,
+            expires: None,
+        };
+        let commit = |input| {
+            credential().scope(Box::pin(post_flow_conversion(
                 State(state.clone()),
                 claims_for(owner_id),
                 None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id,
-                    source_frontier: frontier.clone(),
-                    target_schema_version: 1,
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
-            )
+                Json(input),
+            )))
+        };
+        let retry = |job_id, input| {
+            credential().scope(Box::pin(post_flow_conversion_retry(
+                State(state.clone()),
+                claims_for(owner_id),
+                None,
+                Path(job_id),
+                Json(input),
+            )))
+        };
+        let rejected = body_json(to_response(
+            commit(crate::flow::bridge::ConversionCommitInput {
+                preview_id,
+                source_frontier: frontier.clone(),
+                target_schema_version: 1,
+                idempotency_key: Uuid::new_v4().to_string(),
+                confirm: true,
+            })
             .await,
         ))
         .await;
@@ -11044,8 +11104,7 @@ mod flow_database_tests {
             idempotency_key: commit_key.clone(),
             confirm: true,
         };
-        let committed_result =
-            post_flow_conversion(State(state.clone()), claims_for(owner_id), None, Json(commit_input())).await;
+        let committed_result = commit(commit_input()).await;
         if let Err(error) = &committed_result {
             panic!("conversion commit failed: {error:?}");
         }
@@ -11063,10 +11122,7 @@ mod flow_database_tests {
         .await;
         assert_eq!(status["code"], 0, "{status}");
         assert_eq!(status["data"]["status"], "completed");
-        let replay = body_json(to_response(
-            post_flow_conversion(State(state.clone()), claims_for(owner_id), None, Json(commit_input())).await,
-        ))
-        .await;
+        let replay = body_json(to_response(commit(commit_input()).await)).await;
         assert_eq!(replay["data"]["job_id"], committed["data"]["job_id"]);
         assert_eq!(
             replay["data"]["created_target_ids"],
@@ -11100,18 +11156,13 @@ mod flow_database_tests {
                 Uuid::parse_str(preview["data"]["preview_id"].as_str().expect("preview id")).expect("UUID");
             crate::flow::bridge::set_conversion_fault_for_test(fault_preview_id, fault);
             let failed = body_json(to_response(
-                post_flow_conversion(
-                    State(state.clone()),
-                    claims_for(owner_id),
-                    None,
-                    Json(crate::flow::bridge::ConversionCommitInput {
-                        preview_id: fault_preview_id,
-                        source_frontier: frontier.clone(),
-                        target_schema_version: 1,
-                        idempotency_key: Uuid::new_v4().to_string(),
-                        confirm: true,
-                    }),
-                )
+                commit(crate::flow::bridge::ConversionCommitInput {
+                    preview_id: fault_preview_id,
+                    source_frontier: frontier.clone(),
+                    target_schema_version: 1,
+                    idempotency_key: Uuid::new_v4().to_string(),
+                    confirm: true,
+                })
                 .await,
             ))
             .await;
@@ -11120,18 +11171,13 @@ mod flow_database_tests {
             assert_eq!(failed["error_code"], "server_rejected", "fault {fault}: {failed}");
             assert!(failed["data"].is_null(), "fault {fault}: {failed}");
             let failed = body_json(to_response(
-                post_flow_conversion(
-                    State(state.clone()),
-                    claims_for(owner_id),
-                    None,
-                    Json(crate::flow::bridge::ConversionCommitInput {
-                        preview_id: fault_preview_id,
-                        source_frontier: frontier.clone(),
-                        target_schema_version: 1,
-                        idempotency_key: Uuid::new_v4().to_string(),
-                        confirm: true,
-                    }),
-                )
+                commit(crate::flow::bridge::ConversionCommitInput {
+                    preview_id: fault_preview_id,
+                    source_frontier: frontier.clone(),
+                    target_schema_version: 1,
+                    idempotency_key: Uuid::new_v4().to_string(),
+                    confirm: true,
+                })
                 .await,
             ))
             .await;
@@ -11140,15 +11186,12 @@ mod flow_database_tests {
             assert_eq!(failed["data"]["error"], "server_rejected", "fault {fault}: {failed}");
             let failed_job_id = Uuid::parse_str(failed["data"]["job_id"].as_str().expect("job id")).expect("UUID");
             let retried = body_json(to_response(
-                post_flow_conversion_retry(
-                    State(state.clone()),
-                    claims_for(owner_id),
-                    None,
-                    Path(failed_job_id),
-                    Json(crate::flow::bridge::ConversionRetryInput {
+                retry(
+                    failed_job_id,
+                    crate::flow::bridge::ConversionRetryInput {
                         idempotency_key: Uuid::new_v4().to_string(),
                         confirm: true,
-                    }),
+                    },
                 )
                 .await,
             ))
@@ -11172,18 +11215,13 @@ mod flow_database_tests {
             Uuid::parse_str(expiring_preview["data"]["preview_id"].as_str().expect("preview id")).expect("UUID");
         crate::flow::bridge::set_conversion_fault_for_test(expiring_preview_id, 1);
         let expired_failed = body_json(to_response(
-            post_flow_conversion(
-                State(state.clone()),
-                claims_for(owner_id),
-                None,
-                Json(crate::flow::bridge::ConversionCommitInput {
-                    preview_id: expiring_preview_id,
-                    source_frontier: frontier.clone(),
-                    target_schema_version: 1,
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    confirm: true,
-                }),
-            )
+            commit(crate::flow::bridge::ConversionCommitInput {
+                preview_id: expiring_preview_id,
+                source_frontier: frontier.clone(),
+                target_schema_version: 1,
+                idempotency_key: Uuid::new_v4().to_string(),
+                confirm: true,
+            })
             .await,
         ))
         .await;
@@ -11208,15 +11246,12 @@ mod flow_database_tests {
         )
         .await;
         let expired_retry = body_json(to_response(
-            post_flow_conversion_retry(
-                State(state.clone()),
-                claims_for(owner_id),
-                None,
-                Path(expired_job_id),
-                Json(crate::flow::bridge::ConversionRetryInput {
+            retry(
+                expired_job_id,
+                crate::flow::bridge::ConversionRetryInput {
                     idempotency_key: Uuid::new_v4().to_string(),
                     confirm: true,
-                }),
+                },
             )
             .await,
         ))
@@ -11246,17 +11281,13 @@ mod flow_database_tests {
             confirm: true,
         };
         crate::flow::bridge::set_conversion_fault_for_test(last_preview_id, 3);
-        let lost_response =
-            post_flow_conversion(State(state.clone()), claims_for(owner_id), None, Json(last_input())).await;
+        let lost_response = commit(last_input()).await;
         crate::flow::bridge::set_conversion_fault_for_test(last_preview_id, 0);
         assert!(
             lost_response.is_err(),
             "post-commit response injection must surface an error"
         );
-        let recovered = body_json(to_response(
-            post_flow_conversion(State(state.clone()), claims_for(owner_id), None, Json(last_input())).await,
-        ))
-        .await;
+        let recovered = body_json(to_response(commit(last_input()).await)).await;
         assert_eq!(recovered["code"], 0, "{recovered}");
         assert_eq!(recovered["data"]["status"], "completed");
 

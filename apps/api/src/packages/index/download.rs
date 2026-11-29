@@ -86,7 +86,7 @@ async fn run(url: &str, size: u64, hosts: &ExactHosts, deadline: Instant) -> Res
     let mut redirects = 0_usize;
     loop {
         let target = resolve_outbound_target(current.as_str()).await.map_err(|error| {
-            tracing::warn!(%error, "plugin download target refused");
+            tracing::warn!(error = error.to_string(), "plugin download target refused");
             DownloadError::UrlRefused
         })?;
         if target.url.scheme() != "https" {

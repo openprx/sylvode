@@ -5,6 +5,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import ListTree from '@lucide/svelte/icons/list-tree';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import Plus from '@lucide/svelte/icons/plus';
 	import type { FlowObjectView } from '#lib/api/flow.js';
 	import type { SyncState } from '#lib/flow/types.js';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
@@ -26,13 +27,13 @@
 		object: FlowObjectView;
 		syncState?: SyncState;
 		pending?: number;
-		/** Find and outline of the open canvas; absent while no canvas is mounted. */
+		/** Add content, find and outline of the open canvas; absent while no canvas is mounted. */
 		canvasTools?: FlowCanvasTools | null;
 		onManageSharedBlocks?: () => void;
 		permittedActions?: readonly string[] | null;
 		activeTool?: 'info' | 'comments' | 'relations' | 'history' | null;
 	} = $props();
-	/** Below this width find, outline and comments move into the More menu. */
+	/** Below this width add content, find, outline and comments move into the More menu. */
 	const NARROW = 640;
 	let innerWidth = $state(1024);
 	const narrow = $derived(innerWidth < NARROW);
@@ -64,12 +65,29 @@
 <svelte:window bind:innerWidth />
 
 <div
-	class="flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas px-3 py-1"
+	class="flow-page-toolbar flow-page-measure flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas py-1"
 	data-testid="flow-page-tools"
 	use:toolbarNode
 >
 	{#if syncState}<FlowSyncIndicator state={syncState} {pending} />{/if}
 	{#if canvasTools && !narrow}
+		{#if canvasTools.canAdd}
+			<button
+				type="button"
+				class={button}
+				data-testid="flow-add-content"
+				disabled={canvasTools.recoveringEdits}
+				aria-haspopup="listbox"
+				aria-expanded={canvasTools.addOpen}
+				onclick={(event) => {
+					const anchor = event.currentTarget;
+					if (anchor instanceof HTMLElement) canvasTools?.toggleAdd(anchor);
+				}}
+			>
+				<Plus size={14} aria-hidden="true" />
+				{$t(canvasTools.recoveringEdits ? 'flow.canvas.restoringEdits' : 'flow.body.addContent')}
+			</button>
+		{/if}
 		<button
 			type="button"
 			class={button}
@@ -140,6 +158,18 @@
 >
 	{#if narrow}
 		{#if canvasTools}
+			{#if canvasTools.canAdd}
+				<MenuItem
+					data-testid="flow-add-content"
+					disabled={canvasTools.recoveringEdits}
+					onselect={() => {
+						if (moreButton) canvasTools?.toggleAdd(moreButton);
+					}}
+					>{$t(
+						canvasTools.recoveringEdits ? 'flow.canvas.restoringEdits' : 'flow.body.addContent'
+					)}</MenuItem
+				>
+			{/if}
 			<MenuItem
 				data-testid="flow-menu-find"
 				disabled={!canvasTools.ready}

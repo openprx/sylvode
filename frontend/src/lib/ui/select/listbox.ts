@@ -15,9 +15,22 @@ export interface SelectOption<V extends string = string> {
 	label: string;
 	meta?: string;
 	color?: CategoryColor;
+	/**
+	 * Optional `#rrggbb` drawn as a dot before the label. Anything else is ignored
+	 * and never written into a style.
+	 */
+	swatch?: string;
 	disabled?: boolean;
 	/** Part of the option's accessible name while it is disabled. */
 	disabledReason?: string;
+}
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** A `#rrggbb` colour safe to put in a style, or null. */
+export function swatchColor(value: string | null | undefined): string | null {
+	if (!value || !HEX_COLOR.test(value)) return null;
+	return value;
 }
 
 /** Above this many options a search field is shown (`searchable: 'auto'`). */

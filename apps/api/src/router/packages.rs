@@ -8,7 +8,7 @@
 use api::{middleware, packages, packages::index};
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, Request},
     middleware as axum_middleware,
     routing::{delete, get, post, put},
 };
@@ -123,10 +123,16 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/market/index/sources/{source}/refresh",
-            post(index::admin::refresh_now).route_layer(axum_middleware::from_fn_with_state(
-                auth_state.clone(),
-                middleware::auth::jwt_auth_middleware,
-            )),
+            post(index::admin::refresh_now)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::auth::jwt_auth_middleware,
+                ))
+                .route_layer(axum_middleware::map_request(|mut request: Request| async move {
+                    // Session and owner checks can queue behind an in-flight refresh.
+                    request.extensions_mut().insert(std::time::Instant::now());
+                    request
+                })),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/market/index/sources/{source}/hidden",

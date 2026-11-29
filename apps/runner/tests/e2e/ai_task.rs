@@ -6,7 +6,8 @@ use crate::support::{RUNNER, SECRET, Server, StubApi, TempDir, post_signed, writ
 use std::path::Path;
 use std::time::Duration;
 
-const BOT_TOKEN: &str = "e2e-bot-token";
+const BOT_TOKEN: &str = sv_credential::test_support::shaped(10);
+const BOT_B_TOKEN: &str = sv_credential::test_support::shaped(11);
 
 /// A `custom` (forwarding) agent for bot `bot-1` that runs `command`. Every request the stub API
 /// receives is a report of the runner.
@@ -158,9 +159,9 @@ const BOT_C: &str = "9d3c6f0e-1b2a-4c5d-8e7f-0a1b2c3d4e5f";
 fn two_bot_config(api: &StubApi, command: &Path) -> String {
     format!(
         "[server]\nlisten = \"127.0.0.1:0\"\n\n[security]\nwebhook_secrets = [\"{SECRET}\"]\n\n\
-         [ai_task_callback]\nenabled = true\napi_url = \"{}\"\ntoken = \"bot-a-token\"\nbot_id = \"{BOT_A}\"\n\
+         [ai_task_callback]\nenabled = true\napi_url = \"{}\"\ntoken = \"{BOT_TOKEN}\"\nbot_id = \"{BOT_A}\"\n\
          retry_delay_ms = 10\n\n\
-         [[ai_task_callback.bots]]\nbot_id = \"{BOT_B}\"\ntoken = \"bot-b-token\"\n\n\
+         [[ai_task_callback.bots]]\nbot_id = \"{BOT_B}\"\ntoken = \"{BOT_B_TOKEN}\"\n\n\
          [[agents]]\nid = \"bot-a\"\nname = \"Fixer\"\nagent_type = \"custom\"\n\n\
          [agents.route]\nbot_ids = [\"{BOT_A}\"]\n\n\
          [agents.custom]\ncommand = \"{}\"\n",
@@ -188,7 +189,7 @@ async fn each_bots_unmatched_task_uses_its_own_token_or_none() {
     let call = api.next(Duration::from_secs(10)).await.expect("fail call");
     assert_eq!(call.path, format!("/api/v1/ai/tasks/{task_b}/fail"));
     assert_eq!(call.query.as_deref(), Some("attempt=2"));
-    assert_eq!(bearer(&call), Some("Bearer bot-b-token"));
+    assert_eq!(bearer(&call), Some(format!("Bearer {BOT_B_TOKEN}").as_str()));
 
     let task_c = uuid::Uuid::new_v4().to_string();
     let (status, answer) = post_signed(&server.url("/webhook"), &worker_task(&task_c, BOT_C).to_string()).await;

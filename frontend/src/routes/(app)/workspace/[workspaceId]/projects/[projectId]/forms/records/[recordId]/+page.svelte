@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import RecordWatchHeader from '#lib/nav/RecordWatchHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
@@ -95,7 +98,7 @@
 	const recordEvents = $derived(
 		events.filter(
 			(event) =>
-				event.aggregate_type === 'form_record' &&
+				(event.aggregate_type === 'form_record' || event.aggregate_type === `form.${form?.key}`) &&
 				event.aggregate_id === record?.id &&
 				event.project_id === projectId
 		)
@@ -108,6 +111,16 @@
 		)
 	);
 	const pageWidgetKeys = $derived(detailPageWidgetKeysFromLayout(form?.detail_layout));
+	const displayedComments = $derived(
+		pageWidgetKeys.includes('comments')
+			? comments.slice(0, detailPageWidgetLimit('comments', 5))
+			: []
+	);
+	const displayedEvents = $derived(
+		pageWidgetKeys.includes('events')
+			? recordEvents.slice(0, detailPageWidgetLimit('events', 5))
+			: []
+	);
 	const pageWidgetRegion = $derived(detailPageWidgetRegionFromLayout(form?.detail_layout));
 	const pageFieldColumns = $derived(detailPageFieldColumnsFromLayout(form?.detail_layout));
 	const detailHeader = $derived(headerFields(form, fields));
@@ -480,19 +493,19 @@
 				record_id: recordResponse.data.id,
 				per_page: 100
 			}),
-			formsApi.listEvents(formResponse.data.id)
+			formsApi.listRecordEvents(recordResponse.data.id, 50)
 		]);
 
 		if (permissionResponse.code === 0 && permissionResponse.data)
 			permissions = permissionResponse.data;
 		if (linkResponse.code === 0 && linkResponse.data) links = linkResponse.data;
 		if (childResponse.code === 0 && childResponse.data) children = childResponse.data.items;
-		if (commentResponse.code === 0 && commentResponse.data) comments = commentResponse.data.items;
+		comments = commentResponse.data?.items ?? [];
 		if (attachmentResponse.code === 0 && attachmentResponse.data) {
 			attachments = attachmentResponse.data.items;
 			await loadAttachmentSignedUrls(attachments);
 		}
-		if (eventResponse.code === 0 && eventResponse.data) events = eventResponse.data.items;
+		events = eventResponse.data?.items ?? [];
 
 		const childFormIds = [...new Set(children.map((child) => child.record.form_id))].filter(
 			(formId) => formId !== formResponse.data?.id
@@ -621,6 +634,13 @@
 						<p class="mt-1 font-mono text-meta text-fg-muted">{record.id}</p>
 					</div>
 					<div class="grid gap-2 text-right text-meta text-fg-muted">
+						<RecordWatchHeader
+							{record}
+							formKey={form.key}
+							{comments}
+							events={recordEvents}
+							{formatDate}
+						/>
 						{#if detailHeaderBadgeField}
 							<div
 								class="flex justify-end"
@@ -1051,7 +1071,7 @@
 										</div>
 									</summary>
 									<div class={detailPageWidgetBodyClass('comments')}>
-										{#each comments.slice(0, detailPageWidgetLimit('comments', 5)) as comment (comment.id)}
+										{#each displayedComments as comment (comment.id)}
 											<div
 												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-comment={comment.id}
@@ -1323,7 +1343,7 @@
 										</div>
 									</summary>
 									<div class={detailPageWidgetBodyClass('events')}>
-										{#each recordEvents.slice(0, detailPageWidgetLimit('events', 5)) as event (event.id)}
+										{#each displayedEvents as event (event.id)}
 											<details
 												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-event={event.id}

@@ -111,7 +111,7 @@ async fn send_one_leases_a_delivery_and_retries_it_when_the_endpoint_is_rejected
     let event_id = commit_dispatch_work(&scratch.db, workspace_id, "flow.object.created", None, None, json!({})).await;
 
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     expand_one(&scratch.db).await.expect("expansion runs");
 
     let outcome = send_one(&state, &client).await.expect("send_one runs");
@@ -270,7 +270,7 @@ async fn delivery_attempts_one_through_ten_write_the_frozen_database_backoff_and
         "replay rows bypass event_dispatch and cannot enter live document coalescing"
     );
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
 
     #[derive(FromQueryResult)]
     struct RetryRow {
@@ -365,7 +365,7 @@ async fn flow_delivery_failure_then_fresh_dispatcher_delivers_once_with_the_same
             .await
             .expect("child connects to scratch database");
         let result = TEST_ALLOW_PRIVATE_DELIVERY_TARGET
-            .scope(true, send_one(&state_for(db.clone()), &reqwest::Client::new()))
+            .scope(true, send_one(&state_for(db.clone()), &event_client()))
             .await
             .expect("child dispatcher attempt runs");
         assert!(result.is_some(), "child must lease one delivery");
@@ -609,7 +609,7 @@ async fn flow_delivery_v08_reads_the_current_endpoint_and_rotated_secret_only_at
     )
     .await;
     let outcome = TEST_ALLOW_PRIVATE_DELIVERY_TARGET
-        .scope(true, send_one(&state_for(scratch.db.clone()), &reqwest::Client::new()))
+        .scope(true, send_one(&state_for(scratch.db.clone()), &event_client()))
         .await
         .expect("send runs");
     assert_eq!(outcome, Some(true), "the old expansion-time endpoint was not retained");
@@ -731,7 +731,7 @@ async fn subscriber_deleted_mid_flight_cancels_the_delivery_as_a_terminal_state_
     delete_webhook(&scratch.db, webhook_id).await;
 
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     let outcome = send_one(&state, &client).await.expect("send_one runs");
     assert_eq!(outcome, Some(false));
 
@@ -783,7 +783,7 @@ async fn flow_delivery_v08_deleting_a_subscriber_cancels_its_entire_backlog_with
     }
     delete_webhook(&scratch.db, webhook_id).await;
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     for _ in 0..3 {
         assert_eq!(
             send_one(&state, &client).await.expect("cancellation attempt runs"),
@@ -840,7 +840,7 @@ async fn delivery_dead_letter_row_is_visible_immediately_and_survives_until_its_
     expand_one(&scratch.db).await.expect("expansion runs");
 
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
 
     // Drive it through all 10 attempts (`delivery_max_attempts`) by repeatedly clearing the
     // backoff and sending again -- clock-advancement via backdating `next_attempt_at`, not
@@ -998,7 +998,7 @@ async fn golden_wire_fixture_coalesced_delivery_body_matches_the_frozen_shape() 
     )
     .await;
     let state = state_for(scratch.db.clone());
-    run_tick(&state, &reqwest::Client::new(), 8).await;
+    run_tick(&state, &event_client(), 8).await;
 
     #[derive(sea_orm::FromQueryResult)]
     struct Row {

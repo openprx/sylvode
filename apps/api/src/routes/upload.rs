@@ -37,8 +37,6 @@ const SUPPORTED_FILE_TYPES_MESSAGE: &str =
 const UPLOAD_PATH_PREFIXES: [&str; 2] = ["/api/v1/uploads/", "/uploads/"];
 const UPLOAD_DERIVATIVE_PREFIXES: [&str; 4] = ["thumbnails/", "previews/", "variants/", "signatures/"];
 const UPLOAD_NOT_FOUND_MESSAGE: &str = "file not found";
-const SIGNATURE_FILE_NAME_PREFIX: &str = "signature-";
-const UUID_TEXT_LENGTH: usize = 36;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImageDerivativeFormat {
@@ -130,13 +128,16 @@ impl UploadAccess {
 
     /// Reject the request unless the caller may read `object_key`.
     ///
-    /// Signed URLs are trusted as-is: they are only minted after a workspace check and are bound
-    /// to a single object key with an expiry, which is what keeps anonymous `<img src>` rendering
-    /// working. Session requests are additionally scoped to the workspace that owns the object
-    /// whenever that ownership is recorded in the database.
+    /// Signed URLs are bound to one object and expiry. Signature URLs also require a live
+    /// attachment on every download. Sessions additionally require access to the owning workspace.
     async fn authorize(&self, state: &AppState, object_key: &str) -> Result<(), ApiError> {
         let claims = match self.mode()? {
-            UploadAccessMode::SignedUrl => return Ok(()),
+            UploadAccessMode::SignedUrl => {
+                if object_key.starts_with("signatures/") {
+                    require_attached_signature(state, object_key).await?;
+                }
+                return Ok(());
+            }
             UploadAccessMode::Session(claims) => claims,
         };
         let workspace_id = match resolve_upload_object_owner(state, object_key).await? {
@@ -414,6 +415,7 @@ pub async fn download_signed_uploaded_signature(
             "invalid signature download signature".to_string(),
         ));
     }
+    require_attached_signature(&state, &format!("signatures/{file_name}")).await?;
     let data = read_signature_object(&file_name).await?;
 
     Ok((
@@ -840,8 +842,8 @@ pub(crate) async fn resolve_upload_object_owner_with_conn<C: ConnectionTrait>(
     db: &C,
     object_key: &str,
 ) -> Result<UploadObjectOwner, ApiError> {
-    if let Some(file_name) = object_key.strip_prefix("signatures/") {
-        return resolve_signature_object_owner(db, file_name).await;
+    if object_key.starts_with("signatures/") {
+        return resolve_signature_object_owner(db, object_key).await;
     }
     resolve_attachment_object_owner(db, object_key).await
 }
@@ -888,72 +890,30 @@ async fn resolve_attachment_object_owner<C: ConnectionTrait>(
     ))
 }
 
-/// Look up the owning workspace of a materialized signature image.
-///
-/// Signature values are stored on the record itself, so the record that currently references the
-/// image identifies the tenant. The lookup rides the `gin(values jsonb_path_ops)` index.
+async fn require_attached_signature(state: &AppState, key: &str) -> Result<(), ApiError> {
+    match resolve_signature_object_owner(&state.db, key).await? {
+        UploadObjectOwner::Owned(_) => Ok(()),
+        _ => Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE)),
+    }
+}
+
+/// Only attached objects in the configured store have a session download owner.
 async fn resolve_signature_object_owner<C: ConnectionTrait>(
     db: &C,
-    file_name: &str,
+    object_key: &str,
 ) -> Result<UploadObjectOwner, ApiError> {
-    let Some(field_key) = signature_field_key_from_file_name(file_name) else {
-        return Ok(UploadObjectOwner::Unowned);
-    };
-    let value_match = json!({ field_key: format!("/api/v1/uploads/signatures/{file_name}") }).to_string();
-    let rows = WorkspaceIdRow::find_by_statement(Statement::from_sql_and_values(
+    let row = WorkspaceIdRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        r#"SELECT DISTINCT workspace_id
-             FROM form_records
-            WHERE form_records."values" @> $1::text::jsonb
-            LIMIT 2"#,
-        vec![value_match.into()],
+        "SELECT o.workspace_id FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
+         WHERE o.object_key=$1 AND o.state='attached' AND o.store_id=$2",
+        [
+            object_key.into(),
+            ObjectStorage::from_runtime_config()?.store_id().into(),
+        ],
     ))
-    .all(db)
+    .one(db)
     .await?;
-    Ok(UploadObjectOwner::from_workspace_ids(
-        rows.into_iter().map(|row| row.workspace_id).collect(),
-    ))
-}
-
-/// Extract the form field key from a materialized signature file name
-/// (`signature-{field_key}-{uuid}.png`). Field keys never contain `-`, so the split is exact.
-fn signature_field_key_from_file_name(file_name: &str) -> Option<&str> {
-    let rest = file_name
-        .strip_suffix(".png")?
-        .strip_prefix(SIGNATURE_FILE_NAME_PREFIX)?;
-    let separator_index = rest.len().checked_sub(UUID_TEXT_LENGTH + 1)?;
-    if rest.get(separator_index..=separator_index) != Some("-") {
-        return None;
-    }
-    let field_key = rest.get(..separator_index)?;
-    Uuid::parse_str(rest.get(separator_index + 1..)?).ok()?;
-    if field_key.is_empty()
-        || !field_key
-            .chars()
-            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
-    {
-        return None;
-    }
-    Some(field_key)
-}
-
-/// The signature object a record value would claim ownership of, if any.
-///
-/// `resolve_signature_object_owner` decides who owns a materialized signature by looking for records
-/// whose `values` contain `{field_key: "/api/v1/uploads/signatures/{file}"}`, with `field_key`
-/// derived from the file name. Storing that exact pair therefore rewrites the object's ownership,
-/// which is why record writes have to be screened the same way attachment registrations are. The
-/// match is deliberately as narrow as the lookup: a different field key, the legacy `/uploads/`
-/// spelling or any surrounding text cannot influence ownership and must not be rejected.
-pub(crate) fn signature_object_key_claimed_by_record_value(field_key: &str, value: &str) -> Option<String> {
-    let file_name = value.strip_prefix("/api/v1/uploads/signatures/")?;
-    if !is_safe_upload_file_name(file_name) {
-        return None;
-    }
-    if signature_field_key_from_file_name(file_name)? != field_key {
-        return None;
-    }
-    Some(format!("signatures/{file_name}"))
+    Ok(row.map_or(UploadObjectOwner::Unowned, |r| UploadObjectOwner::Owned(r.workspace_id)))
 }
 
 type HmacSha256 = Hmac<Sha256>;
@@ -1242,31 +1202,6 @@ mod tests {
     }
 
     #[test]
-    fn signature_field_key_is_parsed_from_materialized_file_names() {
-        let signature_id = Uuid::new_v4();
-        assert_eq!(
-            signature_field_key_from_file_name(&format!("signature-approval_sign-{signature_id}.png")),
-            Some("approval_sign")
-        );
-        assert_eq!(
-            signature_field_key_from_file_name(&format!("signature-{signature_id}.png")),
-            None
-        );
-        assert_eq!(
-            signature_field_key_from_file_name("signature-approval-not-a-uuid.png"),
-            None
-        );
-        assert_eq!(
-            signature_field_key_from_file_name(&format!("thumb-approval-{signature_id}.png")),
-            None
-        );
-        assert_eq!(
-            signature_field_key_from_file_name(&format!("signature-approval-{signature_id}.jpg")),
-            None
-        );
-    }
-
-    #[test]
     fn upload_file_name_guard_rejects_traversal() {
         assert!(ensure_upload_file_name("9f1a.png").is_ok());
         assert!(ensure_upload_file_name("").is_err());
@@ -1549,42 +1484,5 @@ mod tests {
         body.extend_from_slice(data);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         body
-    }
-
-    #[test]
-    fn a_record_value_holding_a_signature_url_claims_that_object() {
-        let file_name = format!("signature-approval-{}.png", Uuid::new_v4());
-
-        assert_eq!(
-            signature_object_key_claimed_by_record_value(
-                "approval",
-                &format!("/api/v1/uploads/signatures/{file_name}")
-            ),
-            Some(format!("signatures/{file_name}"))
-        );
-    }
-
-    #[test]
-    fn only_values_the_ownership_lookup_matches_count_as_a_claim() {
-        let file_name = format!("signature-approval-{}.png", Uuid::new_v4());
-        let url = format!("/api/v1/uploads/signatures/{file_name}");
-
-        // A different field key cannot influence the lookup, which keys off the file name.
-        assert_eq!(signature_object_key_claimed_by_record_value("notes", &url), None);
-        // The legacy spelling is not what the lookup matches on.
-        assert_eq!(
-            signature_object_key_claimed_by_record_value("approval", &format!("/uploads/signatures/{file_name}")),
-            None
-        );
-        // Free text that merely mentions the URL is not an exact value match either.
-        assert_eq!(
-            signature_object_key_claimed_by_record_value("approval", &format!("see {url}")),
-            None
-        );
-        assert_eq!(
-            signature_object_key_claimed_by_record_value("approval", "/api/v1/uploads/signatures/../../etc/passwd"),
-            None
-        );
-        assert_eq!(signature_object_key_claimed_by_record_value("approval", "Ada"), None);
     }
 }

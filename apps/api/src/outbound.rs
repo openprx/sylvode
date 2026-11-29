@@ -27,6 +27,21 @@ fn outbound_private_targets_allowed() -> bool {
     crate::config::runtime().outbound.allow_private
 }
 
+/// A name lookup that does not answer is a failure. The bound matches an index fetch's connect
+/// timeout: a lookup that outlasts a connection is not useful, and it must not sit inside a
+/// database transaction.
+const DNS_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn lookup_host_bounded(host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    match tokio::time::timeout(DNS_LOOKUP_TIMEOUT, tokio::net::lookup_host((host, port))).await {
+        Ok(found) => found.map(std::iter::Iterator::collect),
+        Err(_elapsed) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "dns lookup timed out",
+        )),
+    }
+}
+
 /// Matches a host, optionally including its port, against a comma-separated allowlist.
 pub fn host_is_allowlisted(host: &str, port: Option<u16>, allowlist: &str) -> bool {
     let host = normalize_host(host);
@@ -173,6 +188,7 @@ pub async fn validate_outbound_url_with(
     resolve_outbound_target_with(raw, allowlist, allow_private)
         .await
         .map(|target| target.url)
+        .map_err(|error| error.to_string())
 }
 
 /// A validated outbound URL, with the addresses its check saw for a resolved host name.
@@ -183,13 +199,39 @@ pub async fn validate_outbound_url_with(
 #[derive(Debug, Clone)]
 pub struct OutboundTarget {
     pub url: reqwest::Url,
-    /// The host name and the checked addresses, or `None` when no resolution was needed (an
-    /// allow-listed host, a literal address, or private targets switched on).
+    /// The host name and the addresses resolved for it. `None` only for a literal address, which
+    /// needs no lookup. An allow-listed name and a name accepted because private targets are on
+    /// are still resolved and pinned; the pin is what keeps that lookup out of a later connection.
+    /// Those names skip the blocked-address filter.
     pub pin: Option<(String, Vec<std::net::SocketAddr>)>,
 }
 
+/// The category used to classify an outbound target resolution failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolveErrorKind {
+    Timeout,
+    Refused,
+}
+
+/// A target resolution failure with a diagnostic for delivery logs.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct ResolveError {
+    pub kind: ResolveErrorKind,
+    message: String,
+}
+
+impl ResolveError {
+    const fn refused(message: String) -> Self {
+        Self {
+            kind: ResolveErrorKind::Refused,
+            message,
+        }
+    }
+}
+
 /// [`validate_outbound_url`], returning the checked addresses as well.
-pub async fn resolve_outbound_target(raw: &str) -> Result<OutboundTarget, String> {
+pub async fn resolve_outbound_target(raw: &str) -> Result<OutboundTarget, ResolveError> {
     resolve_outbound_target_with(raw, &outbound_allowlist(), outbound_private_targets_allowed()).await
 }
 
@@ -198,21 +240,37 @@ pub async fn resolve_outbound_target_with(
     raw: &str,
     allowlist: &str,
     allow_private: bool,
-) -> Result<OutboundTarget, String> {
-    let url = parse_outbound_url_with(raw, allowlist, allow_private)?;
-    if allow_private {
-        return Ok(OutboundTarget { url, pin: None });
-    }
+) -> Result<OutboundTarget, ResolveError> {
+    let url = parse_outbound_url_with(raw, allowlist, allow_private).map_err(ResolveError::refused)?;
     let host = url.host_str().unwrap_or_default().to_string();
     let port = url.port_or_known_default();
-    if host_is_allowlisted(&host, port, allowlist) || literal_host_ip(&host).is_some() {
+    // A literal address is already the address the client connects to. It is not looked up.
+    if literal_host_ip(&host).is_some() {
         return Ok(OutboundTarget { url, pin: None });
     }
-    let addresses = tokio::net::lookup_host((host.as_str(), port.unwrap_or(443)))
+    // Every host name is resolved here, including one the address filter exempts. The caller
+    // pins these addresses, so a later connection (including one that holds a database
+    // transaction) does not look the name up again. Exemption skips the filter only.
+    let exempt = allow_private || host_is_allowlisted(&host, port, allowlist);
+    let addresses = lookup_host_bounded(host.as_str(), port.unwrap_or(443))
         .await
-        .map_err(|error| format!("endpoint host {host} could not be resolved: {error}"))?
-        .collect::<Vec<_>>();
-    let addresses = checked_addresses(&host, addresses)?;
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::TimedOut => ResolveError {
+                kind: ResolveErrorKind::Timeout,
+                message: format!("endpoint host {host} could not be resolved: timed out"),
+            },
+            _ => ResolveError::refused(format!("endpoint host {host} could not be resolved: {error}")),
+        })?;
+    let addresses = if exempt {
+        if addresses.is_empty() {
+            return Err(ResolveError::refused(format!(
+                "endpoint host {host} could not be resolved"
+            )));
+        }
+        addresses
+    } else {
+        checked_addresses(&host, addresses).map_err(ResolveError::refused)?
+    };
     Ok(OutboundTarget {
         url,
         pin: Some((host, addresses)),
@@ -255,10 +313,9 @@ pub async fn resolve_outbound_host(
     let addresses = if let Some(ip) = literal_host_ip(host) {
         vec![std::net::SocketAddr::new(ip, port)]
     } else {
-        tokio::net::lookup_host((normalize_host(host).as_str(), port))
+        lookup_host_bounded(normalize_host(host).as_str(), port)
             .await
             .map_err(|_| OutboundHostError::Unresolved)?
-            .collect()
     };
     if addresses.is_empty() {
         return Err(OutboundHostError::Unresolved);
@@ -271,6 +328,11 @@ pub async fn resolve_outbound_host(
 
 /// The client for one delivery: no redirects, the given timeouts, and, for a host name that was
 /// resolved and checked, connecting only to the addresses the check saw (see [`OutboundTarget`]).
+///
+/// Automatic proxies are off. A proxy would open its own connection and resolve the name itself,
+/// so the pin (and the address check that produced it) would not apply. Every pinned caller uses
+/// this builder: index fetch, index download, webhook delivery and event delivery. `sv-index`
+/// builds its own client and disables proxies the same way.
 pub fn delivery_client(
     pin: Option<&(String, Vec<std::net::SocketAddr>)>,
     timeout: std::time::Duration,
@@ -279,7 +341,8 @@ pub fn delivery_client(
     let mut builder = reqwest::Client::builder()
         .timeout(timeout)
         .connect_timeout(connect_timeout)
-        .redirect(reqwest::redirect::Policy::none());
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy();
     if let Some((host, addresses)) = pin {
         builder = builder.resolve_to_addrs(host, addresses);
     }
@@ -364,8 +427,8 @@ pub struct SystemLookup;
 impl Lookup for SystemLookup {
     fn lookup<'a>(&'a self, host: &'a str) -> Pin<Box<dyn Future<Output = std::io::Result<Vec<IpAddr>>> + Send + 'a>> {
         Box::pin(async move {
-            let addresses = tokio::net::lookup_host((host, 0)).await?;
-            Ok(addresses.map(|address| address.ip()).collect())
+            let addresses = lookup_host_bounded(host, 0).await?;
+            Ok(addresses.into_iter().map(|address| address.ip()).collect())
         })
     }
 }

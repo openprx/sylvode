@@ -29,6 +29,7 @@ const MAX_ARTIFACT_REF_CHARS: usize = 500;
 const MAX_ARTIFACT_LABEL_CHARS: usize = 200;
 const MAX_VOTE_REASON_CHARS: usize = 4000;
 const MAX_FAIL_REASON_CHARS: usize = 2000;
+const MAX_REPLY_MENTIONS: usize = 10;
 
 /// Whether `name` is one of the five task tools.
 pub fn is_task_tool(name: &str) -> bool {
@@ -43,12 +44,23 @@ fn attempt_property() -> Value {
     json!({ "type": "integer", "minimum": 1 })
 }
 
+fn mentions_property() -> Value {
+    json!({
+        "type": "array",
+        "description": "Distinct user ids to store on the reply comment, at most 10. Notifies them, except you. Only when the reply is a comment: not for a vote or when nothing is posted, and on fail only when the failure is not requeued. The last attempt posts the comment if the reply comment is posted, even when retryable is true. Typed @names are not mentions.",
+        "items": { "type": "string", "format": "uuid" }
+    })
+}
+
 pub fn tool_definitions() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition {
             name: TASK_GET.to_string(),
             description: "Read a Sylvode task: source issue, comment or proposal, project, execution settings, \
-                          status. Call it first."
+                          status, and requester (the user id and display name of the person who asked) when the \
+                          source is a comment or a work item, that account still exists, and this bot can still \
+                          read the source. Otherwise requester is null. A vote or a manual task has no requester. \
+                          Call it first."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -96,7 +108,11 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: TASK_COMPLETE.to_string(),
             description: "Finish the task. Read `reply_policy` in the task: Sylvode posts the reply where the task \
-                          came from (`comment`, `comment+state:...`, `vote`); do not post it yourself."
+                          came from (`comment`, `comment+state:...`, `vote`); do not post it yourself. When the reply \
+                          is a comment, the summary is that comment. To notify someone, pass their user id in \
+                          `mentions` (for example the task's `requester.user_id`). A vote or `none` posts no comment \
+                          and refuses mentions. Typed @names are not mentions. A mention of yourself is stored and \
+                          not delivered. Read the comment's `mentions` back to confirm who was stored."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -128,15 +144,22 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
                     "vote_reason": {
                         "type": "string", "minLength": 1, "maxLength": MAX_VOTE_REASON_CHARS,
                         "description": "At least 50 characters unless the project sets another minimum."
-                    }
+                    },
+                    "mentions": mentions_property()
                 }
             }),
             annotations: Some(json!({ "readOnlyHint": false })),
         },
         ToolDefinition {
             name: TASK_FAIL.to_string(),
-            description: "End the task as failed with the reason. Use when you cannot do it; Sylvode reports it \
-                          where the task came from."
+            description: "End the task as failed with the reason. Use when you cannot do it; Sylvode posts the reply \
+                          where the task came from; do not post it yourself. Mentions are delivered only when the \
+                          failure posts a comment. A requeued failure posts no comment, so mentions on it are not \
+                          delivered. The last attempt posts the comment and delivers its mentions if the reply \
+                          comment is posted, even when retryable is true. To notify someone, pass their user id in \
+                          `mentions` (for example the \
+                          task's `requester.user_id`). Typed @names are not mentions. A mention of yourself is \
+                          stored and not delivered. Read the comment's `mentions` back to confirm who was stored."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -149,7 +172,8 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
                     "retryable": {
                         "type": "boolean", "default": false,
                         "description": "true only for a temporary cause (service down)."
-                    }
+                    },
+                    "mentions": mentions_property()
                 }
             }),
             annotations: Some(json!({ "readOnlyHint": false })),
@@ -205,6 +229,35 @@ fn optional_text(object: &Map<String, Value>, key: &str, max: usize) -> Result<O
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => bounded(key, value, max).map(Some),
         Some(_) => Err(format!("Invalid input: {key} must be a string")),
+    }
+}
+
+/// Explicit mention ids, canonical and distinct, in first-seen order. Absent is none.
+fn mention_ids(object: &Map<String, Value>) -> Result<Vec<String>, String> {
+    match object.get("mentions") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut ids = Vec::with_capacity(items.len().min(MAX_REPLY_MENTIONS));
+            for item in items {
+                let text = item
+                    .as_str()
+                    .ok_or("Invalid input: mentions must be an array of user ids")?;
+                let id = Uuid::parse_str(text)
+                    .map_err(|_| "Invalid input: mentions must be an array of user ids".to_string())?;
+                let canonical = id.to_string();
+                if ids.contains(&canonical) {
+                    continue;
+                }
+                if ids.len() == MAX_REPLY_MENTIONS {
+                    return Err(format!(
+                        "Invalid input: mentions must have at most {MAX_REPLY_MENTIONS} distinct user ids"
+                    ));
+                }
+                ids.push(canonical);
+            }
+            Ok(ids)
+        }
+        Some(_) => Err("Invalid input: mentions must be an array of user ids".to_string()),
     }
 }
 
@@ -285,6 +338,7 @@ fn complete_body(args: &Value) -> Result<Value, String> {
         "artifacts",
         "vote",
         "vote_reason",
+        "mentions",
     ];
     let object = object(args, &allowed)?;
     let outcome = one_of(object, "outcome", &["done", "needs_review", "no_change"], true)?;
@@ -327,6 +381,10 @@ fn complete_body(args: &Value) -> Result<Value, String> {
     }
     if let Some(reason) = optional_text(object, "vote_reason", MAX_VOTE_REASON_CHARS)? {
         body.insert("vote_reason".to_string(), json!(reason));
+    }
+    let mentions = mention_ids(object)?;
+    if !mentions.is_empty() {
+        body.insert("mentions".to_string(), json!(mentions));
     }
     Ok(Value::Object(body))
 }
@@ -381,14 +439,21 @@ pub async fn complete(client: &SylvodeClient, args: Value) -> CallToolResult {
 }
 
 pub async fn fail(client: &SylvodeClient, args: Value) -> CallToolResult {
-    let parsed = object(&args, &["task_id", "attempt", "reason", "retryable"]).and_then(|object| {
+    let parsed = object(&args, &["task_id", "attempt", "reason", "retryable", "mentions"]).and_then(|object| {
         let reason = text(object, "reason", MAX_FAIL_REASON_CHARS)?;
         let retryable = match object.get("retryable") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(value)) => *value,
             Some(_) => return Err("Invalid input: retryable must be a boolean".to_string()),
         };
-        Ok(json!({ "reason": reason, "retryable": retryable }))
+        let mut body = json!({ "reason": reason, "retryable": retryable });
+        let mentions = mention_ids(object)?;
+        if !mentions.is_empty()
+            && let Some(map) = body.as_object_mut()
+        {
+            map.insert("mentions".to_string(), json!(mentions));
+        }
+        Ok(body)
     });
     let ((task_id, attempt), body) = match parsed.and_then(|body| task_target(&args).map(|target| (target, body))) {
         Ok(parsed) => parsed,
@@ -672,7 +737,8 @@ mod tests {
                 json!({
                     "task_id": TASK, "attempt": 2, "outcome": "done", "summary": "fixed",
                     "artifacts": [{ "kind": "commit", "ref": "abc123", "label": "fix" }, { "kind": "url", "ref": "https://x" }],
-                    "vote": "yes", "vote_reason": "because"
+                    "vote": "yes", "vote_reason": "because",
+                    "mentions": ["22222222-2222-4222-8222-222222222222", "22222222-2222-4222-8222-222222222222"]
                 }),
             )
             .await;
@@ -688,7 +754,8 @@ mod tests {
             json!({
                 "outcome": "done", "summary": "fixed",
                 "artifacts": [{ "kind": "commit", "ref": "abc123", "label": "fix" }, { "kind": "url", "ref": "https://x" }],
-                "vote": "yes", "vote_reason": "because"
+                "vote": "yes", "vote_reason": "because",
+                "mentions": ["22222222-2222-4222-8222-222222222222"]
             })
         );
         assert_eq!(seen[0].surface.as_deref(), Some("mcp_stdio"));
@@ -933,6 +1000,14 @@ mod tests {
             (
                 TASK_FAIL,
                 json!({ "task_id": TASK, "attempt": 1, "reason": "r", "retryable": "yes" }),
+            ),
+            (
+                TASK_COMPLETE,
+                json!({ "task_id": TASK, "attempt": 1, "outcome": "done", "summary": "s", "mentions": ["not-a-uuid"] }),
+            ),
+            (
+                TASK_FAIL,
+                json!({ "task_id": TASK, "attempt": 1, "reason": "r", "mentions": ["not-a-uuid"] }),
             ),
             (TASK_FAIL, json!([])),
         ];

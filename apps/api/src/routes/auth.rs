@@ -855,15 +855,26 @@ fn clear_cookie_header(name: &str, allow_insecure_cookies: bool) -> HeaderValue 
 
 pub fn extract_bearer_token(headers: &HeaderMap) -> Option<String> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    value.strip_prefix("Bearer ").map(|token| token.trim().to_string())
+    let token = value.strip_prefix("Bearer ")?;
+    Some(normalize_non_bot_token(token, token.trim()).to_owned())
 }
 
 pub fn extract_cookie_token(headers: &HeaderMap, key: &str) -> Option<String> {
     let cookie_header = headers.get(header::COOKIE)?.to_str().ok()?;
     cookie_header.split(';').find_map(|cookie| {
-        let (k, v) = cookie.trim().split_once('=')?;
-        if k == key { Some(v.to_string()) } else { None }
+        let (k, v) = cookie.trim_start().split_once('=')?;
+        (k == key).then(|| normalize_non_bot_token(v, v.trim_end()).to_owned())
     })
+}
+
+/// Preserve bot claims for strict wire parsing. Other credentials keep the separator handling
+/// of their transport (both ends for a bearer, trailing whitespace for a cookie).
+fn normalize_non_bot_token<'a>(raw: &'a str, normalized: &'a str) -> &'a str {
+    if normalized.len() != raw.len() && matches!(sv_credential::BotToken::classify(raw), Ok(None)) {
+        normalized
+    } else {
+        raw
+    }
 }
 
 pub(crate) struct LiveUserSession {
@@ -966,9 +977,12 @@ mod tests {
     }
 
     #[test]
-    fn bearer_token_trims_trailing_space() {
+    fn bearer_token_trims_only_non_bot_credentials() {
         let headers = make_headers(header::AUTHORIZATION, "Bearer   mytoken  ");
-        assert_eq!(extract_bearer_token(&headers), Some("mytoken".to_string()));
+        assert_eq!(extract_bearer_token(&headers).as_deref(), Some("mytoken"));
+        let padded_bot = format!(" {} ", sv_credential::test_support::shaped(1));
+        let headers = make_headers(header::AUTHORIZATION, &format!("Bearer {padded_bot}"));
+        assert_eq!(extract_bearer_token(&headers).as_deref(), Some(padded_bot.as_str()));
     }
 
     #[test]

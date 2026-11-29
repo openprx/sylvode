@@ -1007,7 +1007,11 @@ impl Execution {
         ]
     }
 
-    async fn transaction(&self, db: &DatabaseConnection) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
+    async fn transaction(
+        &self,
+        db: &DatabaseConnection,
+        forms: &[Uuid],
+    ) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
         let (locks, role) = crate::locks::begin(db, self.workspace_id, crate::locks::WsMode::Guard)
             .await?
             .writer(&self.claims, None, crate::locks::WriterScope::Project)
@@ -1049,7 +1053,7 @@ impl Execution {
         {
             return Err(contribution_unavailable());
         }
-        let locks = locks.forms(&[self.form_id], self.capability == APPLY, false).await?;
+        let locks = locks.forms(forms, self.capability == APPLY, false).await?;
         let tx = locks.tx();
         if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));
@@ -1176,14 +1180,17 @@ impl ApplyCommit {
     pub(crate) async fn begin(
         &self,
         db: &DatabaseConnection,
-    ) -> Result<Option<crate::locks::Locks<crate::locks::F>>, ApiError> {
-        let locks = self.execution.transaction(db).await?;
-        if let Some(receipt) = self.execution.replay(locks.tx()).await? {
+        forms: &[Uuid],
+    ) -> Result<crate::locks::Locks<crate::locks::F>, ApiError> {
+        self.execution.transaction(db, forms).await
+    }
+
+    pub(crate) async fn should_apply(&self, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
+        if let Some(receipt) = self.execution.replay(tx).await? {
             receipt_result(&receipt)?;
-            locks.commit().await?;
-            return Ok(None);
+            return Ok(false);
         }
-        Ok(Some(locks))
+        Ok(true)
     }
 
     pub(crate) async fn finish(
@@ -1268,7 +1275,7 @@ async fn execute(
         request_id,
     };
     let _capacity = reserve_execution(&EXECUTIONS)?;
-    let locks = execution.transaction(&state.db).await?;
+    let locks = execution.transaction(&state.db, &[execution.form_id]).await?;
     let tx = locks.tx();
     let replay = execution.replay(tx).await?;
     locks.commit().await?;
@@ -1358,7 +1365,7 @@ async fn execute(
             Err(error) => return Err(error),
         }
     } else {
-        let locks = execution.transaction(&state.db).await?;
+        let locks = execution.transaction(&state.db, &[execution.form_id]).await?;
         let tx = locks.tx();
         if let Some(receipt) = execution.replay(tx).await? {
             let amount = receipt_result(&receipt)?;
@@ -1410,7 +1417,7 @@ async fn failure(
     duration_ms: Option<i64>,
     fuel_consumed: Option<i64>,
 ) -> Result<i64, ApiError> {
-    let locks = execution.transaction(&state.db).await?;
+    let locks = execution.transaction(&state.db, &[execution.form_id]).await?;
     let tx = locks.tx();
     if let Some(receipt) = execution.replay(tx).await? {
         let amount = receipt_result(&receipt)?;

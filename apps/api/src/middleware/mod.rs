@@ -16,3 +16,4 @@ mod scoped_bot_tests;
 pub mod validate_limit;
 
 pub mod auth;
+pub mod write_credential;

@@ -710,7 +710,7 @@ pub fn prepare_runtime(global: &GlobalArgs, serve: Option<&ServeArgs>) -> anyhow
 ///
 /// Reported here rather than at load time because an `http`/`sse` deployment is *expected*
 /// to have no `mcp.bot_token`: it never speaks to the API as itself.
-pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<Secret> {
+pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<sv_credential::BotToken> {
     mcp.bot_token
         .clone()
         .ok_or_else(|| anyhow::anyhow!("{MCP_BOT_TOKEN_REQUIRED} (missing {BOT_TOKEN_KEY})"))
@@ -722,10 +722,10 @@ pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<Secret> {
 /// invariant this server rests on: there is no server-side identity in the process for a
 /// networked request to fall back to, so a request that somehow reached a tool without a
 /// caller credential fails closed instead of quietly acting as a workspace bot.
-pub fn build_client(mcp: &McpRuntime, credential: Option<Secret>) -> anyhow::Result<SylvodeClient> {
+pub fn build_client(mcp: &McpRuntime, credential: Option<sv_credential::BotToken>) -> anyhow::Result<SylvodeClient> {
     SylvodeClient::new(ClientConfig {
         base_url: mcp.api_url.clone(),
-        credential,
+        credential: credential.map(crate::client::OutboundCredential::bot),
         workspace_id: mcp.workspace_id.map(|id| id.to_string()),
         transport_label: transport_label(mcp.transport),
     })
@@ -787,15 +787,8 @@ fn checked_api_url(value: &str) -> anyhow::Result<String> {
 /// Validates a `--bot-token`, mirroring the rules `mcp.bot_token` is held to.
 ///
 /// The token itself is never echoed, not even its prefix.
-fn checked_bot_token(value: &str) -> anyhow::Result<Secret> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains("replace_with") {
-        anyhow::bail!("--bot-token must be a concrete bot token");
-    }
-    if !trimmed.starts_with(platform::BOT_TOKEN_PREFIX) {
-        anyhow::bail!("--bot-token must use the {} token prefix", platform::BOT_TOKEN_PREFIX);
-    }
-    Ok(Secret::new(trimmed))
+fn checked_bot_token(value: &str) -> anyhow::Result<sv_credential::BotToken> {
+    sv_credential::BotToken::parse(value.trim()).map_err(|e| anyhow::anyhow!("--bot-token: {e}"))
 }
 
 /// Validates a `--workspace-id`, mirroring the rules `mcp.workspace_id` is held to.
@@ -1478,8 +1471,8 @@ mod tests {
     fn accepts_concrete_cli_overrides() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(checked_api_url(" http://api:8080 ")?, "http://api:8080");
         assert_eq!(
-            checked_bot_token("svb_forms_mcp_test_token")?.expose(),
-            "svb_forms_mcp_test_token"
+            checked_bot_token(sv_credential::test_support::shaped(7))?,
+            sv_credential::BotToken::parse(sv_credential::test_support::shaped(7))?
         );
         assert_eq!(
             checked_workspace_id("550e8400-e29b-41d4-a716-446655440000")?.to_string(),
@@ -1508,7 +1501,13 @@ mod tests {
 
     #[test]
     fn rejects_placeholder_token_and_nil_workspace_on_the_command_line() {
-        assert!(checked_bot_token("svb_replace_with_workspace_bot_token").is_err());
+        assert!(
+            checked_bot_token(&format!(
+                "{}replace_with_workspace_bot_token",
+                sv_credential::BOT_TOKEN_PREFIX
+            ))
+            .is_err()
+        );
         assert!(checked_bot_token("some_other_prefix_token").is_err());
         assert!(checked_bot_token("").is_err());
         assert!(checked_workspace_id("00000000-0000-0000-0000-000000000000").is_err());

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use api::config::RuntimeConfig;
+use api::{config::RuntimeConfig, routes::form::MAX_WORKER_CONCURRENCY};
 use clap::Parser;
 use platform::{
     app::{AppState, FlowPermissionCacheSlot, connect_db},
@@ -25,8 +25,8 @@ struct WorkerArgs {
     /// directory. The worker reads no environment variables, so this file is its only input.
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
-    #[arg(long, default_value_t = 4)]
-    concurrency: usize,
+    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u16).range(1..=i64::from(MAX_WORKER_CONCURRENCY)))]
+    concurrency: u16,
 }
 
 /// Publishes the configuration file to the API library this binary links, and hands back the
@@ -53,6 +53,7 @@ fn install_runtime_config(config: &SylvodeConfig) -> anyhow::Result<&'static Run
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = WorkerArgs::parse();
+    let concurrency = usize::from(args.concurrency);
     let config = SylvodeConfig::load(args.config.as_deref())?;
     let operation_log_retention_days = i32::try_from(config.audit.operation_log_retention_days)
         .map_err(|_| anyhow::anyhow!("audit.operation_log_retention_days exceeds the worker range"))?;
@@ -81,24 +82,16 @@ async fn main() -> anyhow::Result<()> {
         db: db.clone(),
         flow_permission_cache: FlowPermissionCacheSlot::default(),
     };
-    // Redirects are disabled so a validated public endpoint cannot bounce the request into the
-    // internal network after the target checks have already passed.
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+    let client = api::events::dispatcher::EventDeliveryClient::new()?;
     // The storage settings are logged because the form jobs below write through them and there is
     // otherwise no way to tell from outside which of the two processes reads which directory.
-    // Only the backend name and the local root are logged; the S3 section carries credentials.
     let ai_task_processing_timeout_secs = config.ai_tasks.processing_timeout_secs;
     tracing::info!(
-        concurrency = args.concurrency,
+        concurrency,
         ai_task_processing_timeout_secs,
         ai_task_delivery_concurrency = config.ai_tasks.delivery_concurrency,
         app = %cfg.app_name,
         storage_backend = ?runtime.storage.backend,
-        storage_dir = %runtime.storage.dir.display(),
         "worker started"
     );
 
@@ -114,7 +107,7 @@ async fn main() -> anyhow::Result<()> {
     // Deliveries run on a loop of their own, so no other job of this loop delays them.
     let delivery = tokio::spawn(ai_tasks::run_delivery_loop(
         state.clone(),
-        args.concurrency,
+        concurrency,
         config.ai_tasks,
         deliverer,
         stop.clone(),
@@ -137,7 +130,7 @@ async fn main() -> anyhow::Result<()> {
         // Attempts nobody ended within the processing timeout are taken back first: re-queued
         // tasks are picked up again once their retry delay has passed, exhausted ones are failed.
         // `FOR UPDATE SKIP LOCKED` makes this safe to run from several worker replicas at once.
-        match ai_tasks::end_stalled_tasks(&state, args.concurrency).await {
+        match ai_tasks::end_stalled_tasks(&state, concurrency).await {
             Ok(0) => {}
             Ok(ended) => tracing::info!(ended, "stalled AI task attempts ended"),
             Err(err) => tracing::warn!(error = %err, "stalled AI task sweep failed"),
@@ -148,9 +141,7 @@ async fn main() -> anyhow::Result<()> {
             break;
         }
 
-        if let Err(err) =
-            api::routes::form::process_pending_form_jobs_from_worker(state.clone(), args.concurrency).await
-        {
+        if let Err(err) = api::routes::form::process_pending_form_jobs_from_worker(state.clone(), concurrency).await {
             tracing::warn!(error = %err, "form job polling failed");
         }
 
@@ -166,7 +157,7 @@ async fn main() -> anyhow::Result<()> {
         // into `event_deliveries`, then sends what is ready. `--concurrency` is the batch
         // multiplier every job on this loop treats it as, not parallelism. `FOR UPDATE SKIP LOCKED` throughout makes this safe to
         // run from several worker replicas at once, matching every other job here.
-        let dispatch_report = api::events::dispatcher::run_tick(&state, &client, args.concurrency).await;
+        let dispatch_report = api::events::dispatcher::run_tick(&state, &client, concurrency).await;
         tracing::debug!(?dispatch_report, "flow event dispatcher tick");
         if api::events::dispatcher::backlog_alert(
             &dispatch_report,
@@ -182,40 +173,40 @@ async fn main() -> anyhow::Result<()> {
         // ADR-0009 search projection: content is copied only from the accepted projection table.
         // This is intentionally independent from the event dispatcher; a lost/duplicated event
         // cannot make the rebuildable search index diverge permanently from accepted state.
-        match flow::search::run_tick(&db, args.concurrency.saturating_mul(10)).await {
+        match flow::search::run_tick(&db, concurrency.saturating_mul(10)).await {
             Ok(changed) => tracing::debug!(changed, "flow projection index tick"),
             Err(error) => tracing::warn!(error = %error, "flow projection index tick failed"),
         }
 
-        match flow::search::run_rebuild_jobs(&db, args.concurrency.saturating_mul(4)).await {
+        match flow::search::run_rebuild_jobs(&db, concurrency.saturating_mul(4)).await {
             Ok(completed) => tracing::debug!(completed, "flow search rebuild job tick"),
             Err(error) => tracing::warn!(error = %error, "flow search rebuild job tick failed"),
         }
 
-        match api::flow::scope_operations::run_quarantine_jobs(&db, args.concurrency.saturating_mul(4)).await {
+        match api::flow::scope_operations::run_quarantine_jobs(&db, concurrency.saturating_mul(4)).await {
             Ok(completed) => tracing::debug!(completed, "scoped quarantine queue tick"),
             Err(error) => tracing::warn!(%error,"scoped quarantine queue tick failed"),
         }
-        match api::flow::scope_operations::run_compaction_jobs(&db, args.concurrency.saturating_mul(4)).await {
+        match api::flow::scope_operations::run_compaction_jobs(&db, concurrency.saturating_mul(4)).await {
             Ok(completed) => tracing::debug!(completed, "scoped compaction queue tick"),
             Err(error) => tracing::warn!(%error,"scoped compaction queue tick failed"),
         }
-        match flow::compaction::run_tick(&db, args.concurrency.saturating_mul(4)).await {
+        match flow::compaction::run_tick(&db, concurrency.saturating_mul(4)).await {
             Ok(report) => tracing::debug!(?report, "flow compaction tick"),
             Err(error) => tracing::warn!(error = %error, "flow compaction tick failed"),
         }
 
-        match flow::projection::run_tick(&db, args.concurrency.saturating_mul(4)).await {
+        match flow::projection::run_tick(&db, concurrency.saturating_mul(4)).await {
             Ok(report) => tracing::debug!(?report, "flow projection rebuild tick"),
             Err(error) => tracing::warn!(error = %error, "flow projection rebuild tick failed"),
         }
 
-        match flow::integrity::run_tick(&db, args.concurrency.saturating_mul(4)).await {
+        match flow::integrity::run_tick(&db, concurrency.saturating_mul(4)).await {
             Ok(report) => tracing::debug!(?report, "flow integrity scan tick"),
             Err(error) => tracing::warn!(error = %error, "flow integrity scan tick failed"),
         }
 
-        match flow::retention::run_tick(&db, args.concurrency.saturating_mul(4)).await {
+        match flow::retention::run_tick(&db, concurrency.saturating_mul(4)).await {
             Ok(report) => tracing::debug!(?report, "flow irreversible object retention tick"),
             Err(error) => tracing::warn!(error = %error, "flow irreversible object retention tick failed"),
         }

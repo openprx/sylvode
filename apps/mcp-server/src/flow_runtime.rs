@@ -1,5 +1,5 @@
 //! Explicit Flow-only process settings. Workspace-bot MCP configuration validation is unchanged.
-use crate::client::{ClientConfig, SylvodeClient, transport_label};
+use crate::client::{ClientConfig, OutboundCredential, SylvodeClient, transport_label};
 use platform::config::{McpTransport, Secret, SylvodeConfig};
 use std::path::Path;
 
@@ -9,7 +9,7 @@ pub struct FlowRuntime {
     pub workspace_id: Option<uuid::Uuid>,
     pub transport: McpTransport,
     pub bind_addr: String,
-    pub credential: Option<Secret>,
+    pub credential: Option<OutboundCredential>,
     /// `[mcp] allow_write_call` of the configuration file; `true` without one.
     pub allow_write_call: bool,
 }
@@ -19,17 +19,17 @@ pub fn parse_access_token(value: &str) -> Result<Secret, std::convert::Infallibl
     Ok(Secret::new(value))
 }
 
-pub fn access_token(value: &str) -> Result<Secret, String> {
+pub fn access_token(value: &str) -> Result<OutboundCredential, String> {
     let value = value.trim();
     if value.is_empty() || value.len() > 8192 || value.chars().any(char::is_whitespace) || !value.is_ascii() {
         return Err("Flow access token must be a concrete bearer credential of at most 8192 ASCII bytes".into());
     }
-    if value.starts_with(platform::BOT_TOKEN_PREFIX) {
+    if !matches!(sv_credential::BotToken::classify(value), Ok(None)) {
         return Err(
             "--access-token is for the current global user; workspace bot tokens keep the bot configuration".into(),
         );
     }
-    Ok(Secret::new(value))
+    OutboundCredential::classify(value).map_err(|e| e.to_string())
 }
 
 impl FlowRuntime {

@@ -15,7 +15,6 @@ use mcp_server::{
         import_flow_commit_tool, import_flow_preview, import_flow_preview_tool, import_flow_status,
     },
 };
-use platform::config::Secret;
 use serde_json::{Value, json};
 
 #[derive(Clone, Debug)]
@@ -78,7 +77,10 @@ async fn package_tools_follow_artifact_preview_commit_status_with_exact_contract
     });
     let client = SylvodeClient::new(ClientConfig {
         base_url: format!("http://{address}"),
-        credential: Some(Secret::new("svb_flow_package_e2e")),
+        credential: Some(
+            mcp_server::client::OutboundCredential::classify(sv_credential::test_support::shaped(27))
+                .expect("fixture credential"),
+        ),
         workspace_id: Some(WORKSPACE.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;

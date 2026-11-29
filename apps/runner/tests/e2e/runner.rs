@@ -165,7 +165,10 @@ async fn a_headless_task_runs_in_the_canonical_directory_and_is_failed_when_left
     assert!(fx.api.requests().iter().all(|r| !r.path().contains("/callbacks/")));
     // The token is in no log line.
     let log = server.stdout().join("\n");
-    assert!(!log.contains(TOKEN) && !log.contains("svb_"), "{log}");
+    assert!(
+        !log.contains(TOKEN) && !log.contains(sv_credential::BOT_TOKEN_PREFIX),
+        "{log}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -377,10 +380,17 @@ async fn the_headless_cli_gets_the_runners_mcp_file_and_tool_list_and_nothing_st
         "{allowed:?}"
     );
     // The files hold the token once, with private modes, and no argument holds it.
-    assert!(argv.iter().all(|a| !a.contains("svb_")), "{argv:?}");
+    assert!(
+        argv.iter().all(|a| !a.contains(sv_credential::BOT_TOKEN_PREFIX)),
+        "{argv:?}"
+    );
     let toml = std::fs::read_to_string(state.join("mcp").join(format!("{BOT}.toml"))).expect("toml");
     assert!(toml.contains(TOKEN));
-    assert!(!std::fs::read_to_string(&json).expect("json").contains("svb_"));
+    assert!(
+        !std::fs::read_to_string(&json)
+            .expect("json")
+            .contains(sv_credential::BOT_TOKEN_PREFIX)
+    );
     for (path, mode) in [
         (&json, 0o600),
         (&state.join("mcp").join(format!("{BOT}.toml")), 0o600),
@@ -563,7 +573,7 @@ async fn each_bots_deliveries_verify_only_with_its_own_secret() {
             "\n[[agents]]",
             &format!(
                 "\n[[ai_task_callback.bots]]\nbot_id = \"{OTHER_BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-of-bot-two-xx\"\n\n[[agents]]\nid = \"{OTHER_BOT}\"\nname = \"Two\"\nagent_type = \"runner\"\nallowed_roots = [\"{}\"]\n[agents.route]\nbot_ids = [\"{OTHER_BOT}\"]\n\n[[agents]]",
-                concat!("svb", "_", "ef01ef01ef01ef01ef01ef01ef01ef01ef01"),
+                sv_credential::test_support::shaped(57),
                 other_root_path.display()
             ),
         )

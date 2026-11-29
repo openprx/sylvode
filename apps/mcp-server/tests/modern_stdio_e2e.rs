@@ -41,7 +41,7 @@ impl Pipe {
         let config = write_config_with_extra_mcp_keys(
             &McpSettings {
                 api_url: &api_url,
-                bot_token: Some("svb_modern_stdio_bot_token"),
+                bot_token: Some(sv_credential::test_support::shaped(41)),
                 workspace_id: Some("11111111-1111-4111-8111-111111111111"),
                 transport: Some("stdio"),
                 bind_addr: None,

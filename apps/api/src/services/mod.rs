@@ -1,4 +1,5 @@
 pub mod ai_task_reply;
+pub mod ai_task_reply_mentions;
 pub mod ai_task_service;
 pub mod ai_task_view;
 pub mod bot_connection_status;

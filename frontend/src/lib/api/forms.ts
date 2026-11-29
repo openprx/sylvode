@@ -1223,6 +1223,15 @@ export const formsApi = {
 		return apiClient.get<PaginatedData<BusinessEvent>>(`/api/v1/forms/${formId}/events`);
 	},
 
+	listRecordEvents(
+		recordId: string,
+		perPage: number
+	): Promise<ApiResult<PaginatedData<BusinessEvent>>> {
+		return apiClient.get<PaginatedData<BusinessEvent>>(
+			`/api/v1/form-records/${recordId}/events?per_page=${perPage}`
+		);
+	},
+
 	listRecordComments(
 		recordId: string,
 		params?: { page?: number; per_page?: number }

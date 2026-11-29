@@ -33,21 +33,26 @@ fn config(extra: &str) -> Config {
     Config::from_toml(&format!(
         "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
          [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\n\
-         [[ai_task_callback.bots]]\nbot_id = \"{BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{}\"\nsurface = \"mcp_stdio\"\n\
+         [[ai_task_callback.bots]]\nbot_id = \"{BOT}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{}\"\nsurface = \"mcp_stdio\"\n\
          [runner]\nallowed_roots = [\"/\"]\n{extra}\n",
-        "k9".repeat(14)
+        sv_credential::test_support::shaped(9)
     ))
     .expect("config")
 }
 
 fn accepted(cli: &str, dir: &Path, key: &str, program: &Path) -> Accepted {
     Accepted {
-        client: SvClient::new(reqwest::Client::new(), "http://127.0.0.1:2", "svb_x", "mcp_stdio"),
+        client: SvClient::new(
+            reqwest::Client::new(),
+            "http://127.0.0.1:2",
+            &sv_credential::BotToken::parse(sv_credential::test_support::shaped(9)).expect("fixture bot token"),
+            "mcp_stdio",
+        ),
         bot: BotCreds {
             bot_id: BOT.to_string(),
             api_url: "http://127.0.0.1:2".to_string(),
             workspace_id: "11111111-1111-4111-8111-111111111111".to_string(),
-            token: format!("svb_{}", "k9".repeat(14)),
+            token: sv_credential::BotToken::parse(sv_credential::test_support::shaped(9)).expect("fixture bot token"),
         },
         task_id: "11111111-1111-4111-8111-111111111111".to_string(),
         attempt: 1,
@@ -183,14 +188,25 @@ fn prepare_writes_private_files_and_an_argv_without_the_token() {
         Path::new("/opt/mcp-server"),
     )
     .expect("prepared");
-    assert!(prepared.args.iter().all(|a| !a.contains("svb_")), "{:?}", prepared.args);
+    assert!(
+        prepared
+            .args
+            .iter()
+            .all(|a| !a.contains(sv_credential::BOT_TOKEN_PREFIX)),
+        "{:?}",
+        prepared.args
+    );
     let toml = state.mcp_toml(BOT);
     assert_eq!(fs::metadata(&toml).expect("meta").permissions().mode() & 0o777, 0o600);
-    assert!(fs::read_to_string(&toml).expect("toml").contains("svb_"));
+    assert!(
+        fs::read_to_string(&toml)
+            .expect("toml")
+            .contains(sv_credential::BOT_TOKEN_PREFIX)
+    );
     assert!(
         !fs::read_to_string(state.claude_mcp_json(BOT))
             .expect("json")
-            .contains("svb_")
+            .contains(sv_credential::BOT_TOKEN_PREFIX)
     );
     // The runner forces no configuration directory of its own.
     assert!(!state.root().join("claude").exists());

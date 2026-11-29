@@ -9,6 +9,7 @@ members = [
   "crates/platform",
   "crates/collab-core",
   "crates/sylvode-prereq",
+  "crates/sv-credential",
   "crates/sv-rules",
   "crates/sv-layout",
   "crates/sv-package",

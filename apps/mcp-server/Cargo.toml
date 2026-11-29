@@ -25,6 +25,7 @@ name = "sylvode-skillgen"
 path = "src/bin/skillgen.rs"
 
 [dependencies]
+sv-credential = { path = "../../crates/sv-credential" }
 anyhow.workspace = true
 api = { path = "../api" }
 axum.workspace = true
@@ -48,6 +49,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+sv-credential = { path = "../../crates/sv-credential", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 collab-core = { path = "../../crates/collab-core" }
 hex = "0.4"
