@@ -13,6 +13,7 @@ import {
 	recordFieldHiddenByCondition,
 	recordFieldReadOnlyByCondition
 } from '#lib/forms/field-conditions.js';
+import { isRecord } from '#lib/forms/record-format.js';
 import { carriedSummary } from '#lib/forms/field-errors.js';
 import { currentLocale, translate } from '#lib/forms/i18n.js';
 import { FormsController } from '#lib/forms/state/controller.js';
@@ -143,6 +144,33 @@ export class RecordPanelController extends FormsController {
 
 		if (summary) toast.warning(summary);
 		else toast.info(translate('lowcode.forms.recalculated'));
+	};
+
+	loadMoreReverse = async (key: string, offset: number) => {
+		const record = this.s.selectedRecord;
+		const current = record?.values[key];
+		if (
+			!record ||
+			!isRecord(current) ||
+			current.next_reverse_offset !== offset ||
+			!Array.isArray(current.items)
+		)
+			return;
+		const response = await formsApi.getRecord(record.id, offset);
+		if (this.s.selectedRecord !== record || record.values[key] !== current) return;
+		if (response.code !== 0 || !response.data) {
+			toast.error(describeResult(response));
+			return;
+		}
+		const next = response.data.values[key];
+		if (!isRecord(next) || !Array.isArray(next.items)) {
+			delete record.values[key];
+			return;
+		}
+		const items = new Map(
+			[...current.items, ...next.items].filter(isRecord).map((item) => [item.id, item])
+		);
+		record.values[key] = { ...next, items: [...items.values()] };
 	};
 
 	reloadSelectedRecord = async () => {

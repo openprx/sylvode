@@ -45,6 +45,8 @@
 					key,
 					label: typeof value.label === 'string' ? value.label : key,
 					display: value.display,
+					nextOffset:
+						typeof value.next_reverse_offset === 'number' ? value.next_reverse_offset : null,
 					items: value.items.filter(isRecord)
 				}
 			];
@@ -416,6 +418,15 @@
 								{/if}
 							</li>{/each}
 					</ol>
+				{/if}
+				{#if reverse.nextOffset !== null}
+					{@const offset = reverse.nextOffset}
+					<button
+						type="button"
+						class="mt-2 text-support underline"
+						onclick={() => fp.recordPanel.loadMoreReverse(reverse.key, offset)}
+						>{$t('common.loadMore')}</button
+					>
 				{/if}
 			</section>
 		{/each}

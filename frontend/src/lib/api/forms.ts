@@ -1045,8 +1045,9 @@ export const formsApi = {
 		);
 	},
 
-	getRecord(recordId: string): Promise<ApiResult<FormRecordDetail>> {
-		return apiClient.get<FormRecordDetail>(`/api/v1/form-records/${recordId}`);
+	getRecord(recordId: string, reverseOffset = 0): Promise<ApiResult<FormRecordDetail>> {
+		const query = reverseOffset ? `?reverse_offset=${reverseOffset}` : '';
+		return apiClient.get<FormRecordDetail>(`/api/v1/form-records/${recordId}${query}`);
 	},
 
 	updateRecord(
