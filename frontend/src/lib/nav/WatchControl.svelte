@@ -21,7 +21,7 @@
 		entry = false
 	}: WatchTarget & { ws: string; title: string; header?: boolean; entry?: boolean } = $props();
 	const list = useWatchList(() => ws);
-	const watched = $derived(list()?.entries.some((e) => sameWatch(e, { kind, id })) ?? false);
+	const watched = $derived(list()?.entries.find((e) => sameWatch(e, { kind, id })));
 	const action = $derived($t(watched || entry ? 'nav.watch.stop' : 'nav.watch.add'));
 	let anchor = $state<HTMLButtonElement | null>(null);
 	let open = $state(false);
@@ -34,10 +34,17 @@
 	}
 	$effect(() => {
 		const current = list();
-		if (header && current) {
-			const target = { kind, id };
-			untrack(() => void current.opened(target));
-		}
+		if (!header || !current) return;
+		const target = { kind, id };
+		let seen = false;
+		// Each mounted header acknowledges this opening once, after a current list read succeeds.
+		$effect(() => {
+			if (seen || !current.ready) return;
+			if (current.entries.some((e) => e.accessible !== false && sameWatch(e, target))) {
+				seen = true;
+				untrack(() => void current.seen(target));
+			}
+		});
 	});
 </script>
 
@@ -45,12 +52,14 @@
 	type="button"
 	bind:this={anchor}
 	class="inline-flex min-h-8 shrink-0 cursor-grab items-center gap-1 rounded-control px-1.5 text-support text-fg-muted hover:bg-surface hover:text-fg active:cursor-grabbing"
-	draggable={!entry}
-	ondragstart={(e) => startWatchDrag(e, ws, { kind, id }, title)}
+	draggable={!entry && watched?.accessible !== false}
+	ondragstart={(e) => {
+		if (!entry && watched?.accessible !== false) startWatchDrag(e, ws, { kind, id }, title);
+	}}
 	ondragend={() => (watchDrag.item = null)}
 	aria-label={header ? action : $t('nav.watch.actions', { values: { title } })}
 	aria-expanded={header ? undefined : open}
-	aria-pressed={header ? watched : undefined}
+	aria-pressed={header ? !!watched : undefined}
 	aria-haspopup={header ? undefined : 'dialog'}
 	title={header ? action : $t('nav.watch.actions', { values: { title } })}
 	onclick={(e) => {

@@ -10,7 +10,12 @@
 	const list = useWatchList(() => ws);
 	let root = $state<HTMLElement>();
 	let over = $state<string | null>(null);
-	const drag = $derived(watchDrag.item?.ws === ws ? watchDrag.item : null);
+	const drag = $derived.by(() => {
+		const item = watchDrag.item;
+		if (!item || item.ws !== ws) return null;
+		const watched = list()?.entries.find((e) => e.kind === item.kind && e.id === item.id);
+		return watched?.accessible === false ? null : item;
+	});
 	const key = (entry: WatchEntry) => entry.kind + ':' + entry.id;
 	function location(event: DragEvent) {
 		const row =
@@ -21,7 +26,8 @@
 		const i = entries.findIndex((e) => key(e) === row?.dataset.watchKey);
 		if (!row || i < 0) return undefined;
 		const rect = row.getBoundingClientRect();
-		return entries[event.clientY < rect.top + rect.height / 2 ? i : i + 1];
+		const first = event.clientY < rect.top + rect.height / 2 ? i : i + 1;
+		return entries.slice(first).find((entry) => entry.accessible !== false);
 	}
 	function dragging(event: DragEvent) {
 		if (!drag || !event.dataTransfer) return;
@@ -80,8 +86,11 @@
 			class="watch-row"
 			data-watch-key={key(item)}
 			class:before={!!drag && over === key(item)}
-			draggable="true"
-			ondragstart={(e) => startWatchDrag(e, ws, item, label, true)}
+			draggable={item.accessible !== false}
+			ondragstart={(e) => {
+				if (item.accessible !== false) startWatchDrag(e, ws, item, label, true);
+				else e.preventDefault();
+			}}
 			ondragend={() => (watchDrag.item = null)}
 		>
 			{#if item.accessible === false}<span class="unavailable">{label}</span>

@@ -23,8 +23,10 @@ use crate::{
 
 #[derive(Serialize)]
 pub(super) struct Entry {
-    kind: String,
-    id: Uuid,
+    #[serde(skip)]
+    pub(super) position: i32,
+    pub(super) kind: String,
+    pub(super) id: Uuid,
     #[serde(flatten)]
     view: View,
 }
@@ -52,6 +54,7 @@ impl Entry {
 
 #[derive(FromQueryResult)]
 struct Row {
+    position: i32,
     id: Uuid,
     kind: String,
     project_id: Option<Uuid>,
@@ -106,6 +109,7 @@ impl Row {
     fn present(mut self, user: Uuid, workspace: Uuid) -> Entry {
         let kind = std::mem::take(&mut self.kind);
         Entry {
+            position: self.position,
             kind,
             id: self.id,
             view: self.view(user, workspace),
@@ -215,6 +219,7 @@ mod tests {
     fn watched_record_now_scoped_to_another_owner_has_no_metadata() {
         let id = Uuid::from_u128(1);
         let row = Row {
+            position: 0,
             id,
             kind: "record".into(),
             project_id: Some(Uuid::from_u128(2)),

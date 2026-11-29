@@ -156,16 +156,23 @@ pub async fn order(
     Path(ws): Path<Uuid>,
     Json(order): Json<Order>,
 ) -> Result<impl IntoResponse, ApiError> {
+    if order.ids.len() > LIMIT {
+        return Err(ApiError::bad_request_coded("watch_limit", "at most 50 watched items"));
+    }
     let (tx, user) = edit(&state, &claims, ws).await?;
-    let existing = items(&tx, user, ws).await?;
+    let readable: Vec<_> = watch_view::resolve(&tx, user, ws, None)
+        .await?
+        .into_iter()
+        .filter(watch_view::Entry::readable)
+        .collect();
     let invalid = || ApiError::conflict_coded("watch_order_changed", "reload the watching list", None);
-    if order.ids.len() != existing.len() {
+    if order.ids.len() != readable.len() {
         return Err(invalid());
     }
     let mut matched = HashSet::new();
-    let mut positions = Vec::with_capacity(existing.len());
-    for (position, entry) in order.ids.iter().enumerate() {
-        let mut matching = existing.iter().filter(|s| match entry {
+    let mut positions = Vec::with_capacity(readable.len());
+    for (slot, entry) in readable.iter().zip(&order.ids) {
+        let mut matching = readable.iter().filter(|s| match entry {
             OrderId::Id(id) => s.id == *id,
             OrderId::Target(t) => s.id == t.id && s.kind == t.kind.as_str(),
         });
@@ -173,7 +180,7 @@ pub async fn order(
         if matching.next().is_some() || !matched.insert((&found.kind, found.id)) {
             return Err(invalid());
         }
-        positions.push(json!({"kind":found.kind,"id":found.id,"position":position}));
+        positions.push(json!({"kind":found.kind,"id":found.id,"position":slot.position}));
     }
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,

@@ -29,16 +29,15 @@ const targetPath = (ws: string, target: WatchTarget) =>
 class WatchList {
 	entries = $state.raw<WatchEntry[]>([]);
 	failed = $state(false);
+	ready = $state(false);
 	#generation = 0;
 
 	constructor(
 		readonly ws: string,
 		private readonly cacheKey: string
 	) {
-		this.initial = this.refresh();
+		void this.refresh();
 	}
-
-	private readonly initial: Promise<void>;
 
 	readonly refreshBound = () => {
 		void this.refresh();
@@ -46,10 +45,12 @@ class WatchList {
 
 	async refresh() {
 		const mine = ++this.#generation;
+		this.ready = false;
 		const result = await apiClient.get<WatchEntry[]>(path(this.ws));
 		if (mine !== this.#generation) return;
 		this.failed = result.code !== 0 || !Array.isArray(result.data);
 		this.entries = this.failed ? [] : (result.data ?? []);
+		this.ready = !this.failed;
 	}
 
 	async mutate(result: Promise<ApiResult<unknown>>) {
@@ -68,21 +69,14 @@ class WatchList {
 	remove(target: WatchTarget) {
 		return this.mutate(apiClient.delete(targetPath(this.ws, target)));
 	}
-	async opened(target: WatchTarget) {
-		await this.initial;
-		if (lists.get(this.cacheKey)?.list === this && this.entries.some((e) => sameWatch(e, target))) {
-			await this.seen(target);
-		}
-	}
 	seen(target: WatchTarget) {
 		return this.mutate(apiClient.post(`${targetPath(this.ws, target)}/seen`, {}));
 	}
 	move(target: WatchTarget, before?: WatchTarget) {
 		if (before && sameWatch(target, before)) return;
-		const ids = this.entries
-			.filter((e) => !sameWatch(e, target))
-			.map(({ kind, id }) => ({ kind, id }));
-		if (ids.length === this.entries.length) return;
+		const readable = this.entries.filter((e) => e.accessible !== false);
+		const ids = readable.filter((e) => !sameWatch(e, target)).map(({ kind, id }) => ({ kind, id }));
+		if (ids.length === readable.length) return;
 		const index = before ? ids.findIndex((e) => sameWatch(e, before)) : ids.length;
 		if (index < 0) return;
 		ids.splice(index, 0, { kind: target.kind, id: target.id });
@@ -142,10 +136,7 @@ export function startWatchDrag(
 	const dt = event.dataTransfer;
 	if (!dt) return;
 	dt.effectAllowed = entry ? 'move' : 'copy';
-	dt.setData(
-		'application/x-sylvode-watch',
-		JSON.stringify({ ws, kind: target.kind, id: target.id })
-	);
+	dt.setData('application/x-sylvode-watch', 'watch');
 	const ghost = document.createElement('span');
 	ghost.className =
 		'fixed left-[-10000px] rounded-control border border-line bg-raised px-3 py-2 text-label text-fg shadow-overlay';

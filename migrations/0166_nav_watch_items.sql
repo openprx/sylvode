@@ -15,5 +15,5 @@ CREATE INDEX nav_watch_issue_comment_time ON comments (work_item_id, updated_at)
 CREATE INDEX nav_watch_issue_activity_time ON activities (issue_id, created_at);
 CREATE INDEX nav_watch_record_comment_time ON form_record_comments (record_id, updated_at)
     WHERE archived_at IS NULL;
-CREATE INDEX nav_watch_business_event_time ON business_events (workspace_id, aggregate_id, created_at)
-    WHERE aggregate_type = 'form_record';
+CREATE INDEX nav_watch_business_event_time ON business_events (workspace_id, aggregate_type, aggregate_id, created_at)
+    WHERE aggregate_type LIKE 'form.%';

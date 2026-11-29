@@ -3,7 +3,9 @@
 
 use api::{middleware, nav};
 use axum::{
-    Router, middleware as axum_middleware,
+    Router,
+    extract::DefaultBodyLimit,
+    middleware as axum_middleware,
     routing::{delete, get, post, put},
 };
 use platform::app::AppState;
@@ -21,10 +23,12 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/watching/order",
-            put(nav::handlers::watching::order).route_layer(axum_middleware::from_fn_with_state(
-                auth_state.clone(),
-                middleware::auth::jwt_auth_middleware,
-            )),
+            put(nav::handlers::watching::order)
+                .layer(DefaultBodyLimit::max(8 * 1024))
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::auth::jwt_auth_middleware,
+                )),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/watching/{kind}/{id}",
