@@ -1014,6 +1014,7 @@ mod invocation_record_database_tests {
             iat: 0,
             exp: 0,
             sv: 0,
+            sid: None,
         }
     }
 

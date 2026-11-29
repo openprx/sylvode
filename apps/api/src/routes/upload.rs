@@ -1013,6 +1013,7 @@ mod tests {
             iat: 0,
             exp: 0,
             sv: 0,
+            sid: None,
         }
     }
 

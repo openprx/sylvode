@@ -43,6 +43,21 @@ interface Options {
 	now?: () => number;
 }
 
+const active = (items: Binding[]) =>
+	items.filter(
+		(b) =>
+			!b.preference.hidden &&
+			b.contribution.kind === 'background' &&
+			b.contribution.slot === 'workspace.background'
+	);
+// Every field of every active binding, in key order: any difference counts as a change.
+const authorizationOf = (items: Binding[]) =>
+	JSON.stringify(
+		active(items)
+			.map((b) => [bindingKey(b), b] as const)
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+	);
+
 export class BackgroundRuntime {
 	private bindings = new Map<string, Binding>();
 	private frames = new Map<string, Frame>();
@@ -52,6 +67,7 @@ export class BackgroundRuntime {
 	private rates = new Map<string, { shown: number[]; moreUntil: number }>();
 	private paused = true;
 	private epoch = 0;
+	private authorization = '';
 	private now: () => number;
 	constructor(private options: Options) {
 		this.now = options.now ?? Date.now;
@@ -83,18 +99,26 @@ export class BackgroundRuntime {
 		this.resume(reply.data.items);
 		return true;
 	}
+	/**
+	 * Whether a routine safety rediscovery returned exactly the authorization this runtime runs
+	 * on. Then nothing needs pausing: notices, frames and handles stay as they are.
+	 */
+	unchanged(
+		ws: string,
+		reply: { code: number; data: { workspace_id: string; items: Binding[] } | null }
+	) {
+		return (
+			!this.paused &&
+			this.options.current() &&
+			reply.code === 0 &&
+			reply.data?.workspace_id === ws &&
+			authorizationOf(reply.data.items) === this.authorization
+		);
+	}
 	resume(items: Binding[]) {
 		if (!this.options.current()) return;
-		this.bindings = new Map(
-			items
-				.filter(
-					(b) =>
-						!b.preference.hidden &&
-						b.contribution.kind === 'background' &&
-						b.contribution.slot === 'workspace.background'
-				)
-				.map((b) => [bindingKey(b), b])
-		);
+		this.bindings = new Map(active(items).map((b) => [bindingKey(b), b]));
+		this.authorization = authorizationOf(items);
 		for (const key of this.rates.keys()) if (!this.bindings.has(key)) this.rates.delete(key);
 		for (const [key, frame] of this.frames) {
 			const next = this.bindings.get(key),
@@ -163,6 +187,7 @@ export class BackgroundRuntime {
 	}
 	dispose() {
 		this.pause();
+		this.authorization = '';
 		this.queues.clear();
 		this.resets.clear();
 		this.bindings.clear();

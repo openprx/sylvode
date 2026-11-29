@@ -21,6 +21,10 @@ pub struct JwtClaims {
     /// existed) deserialize as 0, which matches the column default.
     #[serde(default)]
     pub sv: i64,
+    /// The console sign-in this token belongs to. Login mints it; refresh carries it forward;
+    /// sign-out revokes exactly this session. Tokens minted elsewhere have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -60,7 +64,14 @@ impl JwtManager {
     }
 
     pub fn issue_access_token_at_session(&self, sub: &str, email: &str, session_version: i64) -> AuthResult<String> {
-        self.issue_token(sub, email, session_version, TokenType::Access, self.access_ttl_seconds)
+        self.issue_token(
+            sub,
+            email,
+            session_version,
+            None,
+            TokenType::Access,
+            self.access_ttl_seconds,
+        )
     }
 
     pub fn issue_refresh_token_at_session(&self, sub: &str, email: &str, session_version: i64) -> AuthResult<String> {
@@ -68,9 +79,37 @@ impl JwtManager {
             sub,
             email,
             session_version,
+            None,
             TokenType::Refresh,
             self.refresh_ttl_seconds,
         )
+    }
+
+    /// An access and a refresh token of one console sign-in `session_id`.
+    pub fn issue_console_session(
+        &self,
+        sub: &str,
+        email: &str,
+        session_version: i64,
+        session_id: &str,
+    ) -> AuthResult<(String, String)> {
+        let access = self.issue_token(
+            sub,
+            email,
+            session_version,
+            Some(session_id),
+            TokenType::Access,
+            self.access_ttl_seconds,
+        )?;
+        let refresh = self.issue_token(
+            sub,
+            email,
+            session_version,
+            Some(session_id),
+            TokenType::Refresh,
+            self.refresh_ttl_seconds,
+        )?;
+        Ok((access, refresh))
     }
 
     pub fn verify_access_token(&self, token: &str) -> AuthResult<JwtClaims> {
@@ -86,6 +125,7 @@ impl JwtManager {
         sub: &str,
         email: &str,
         session_version: i64,
+        session_id: Option<&str>,
         token_type: TokenType,
         ttl_seconds: i64,
     ) -> AuthResult<String> {
@@ -99,6 +139,7 @@ impl JwtManager {
             iat,
             exp,
             sv: session_version,
+            sid: session_id.map(str::to_owned),
         };
 
         Ok(encode(&Header::default(), &claims, &self.encoding_key)?)

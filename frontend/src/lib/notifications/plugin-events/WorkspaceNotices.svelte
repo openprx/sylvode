@@ -170,6 +170,21 @@
 			suspendedTimer = undefined;
 			needsDiscovery = !runtime.applyDiscovery(ws, r, tabs);
 		}
+		// The 60 s safety net: an unchanged authorization keeps notices, frames and handles; a
+		// change or a refusal takes the full pause-and-apply path.
+		async function recheck() {
+			const v = version;
+			if (!online || !live()) return;
+			const request = new AbortController();
+			discovery = request;
+			const r = await eventsApi.discover(ws, request.signal);
+			if (!live() || v !== version) return;
+			if (runtime.unchanged(ws, r)) return;
+			pause();
+			clearTimeout(suspendedTimer);
+			suspendedTimer = undefined;
+			needsDiscovery = !runtime.applyDiscovery(ws, r, tabs);
+		}
 		let sweep: ReturnType<typeof setInterval>, safety: ReturnType<typeof setInterval>;
 		const stopped = new Promise<void>((done) =>
 			signal.addEventListener(
@@ -204,7 +219,9 @@
 					tabs.elected();
 					sweep = setInterval(() => runtime.sweep(), 1000);
 					safety = setInterval(() => {
-						if (online && (runtime.mounted || needsDiscovery)) void discover();
+						if (!online) return;
+						if (needsDiscovery) void discover();
+						else if (runtime.mounted) void recheck();
 					}, 60000);
 					void stream(ws, signal, {
 						connected: () => {

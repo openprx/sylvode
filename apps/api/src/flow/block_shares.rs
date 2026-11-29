@@ -1315,6 +1315,7 @@ mod sql_tests {
             iat: 0,
             exp: usize::MAX,
             sv: 0,
+            sid: None,
         };
         // Axum resolves these path placeholders when routing requests.
         #[allow(clippy::literal_string_with_formatting_args)]

@@ -94,6 +94,7 @@ async fn fixture() -> Fixture {
         iat: 0,
         exp: usize::try_from(platform::timestamp::Timestamp::now().unix_timestamp() + 900).unwrap(),
         sv: 0,
+        sid: None,
     };
     let credential = crate::middleware::write_credential::WriteCredential::session(&claims).unwrap();
     let router = Router::new()

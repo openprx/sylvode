@@ -290,7 +290,7 @@ pub async fn register(
     tx.commit().await?;
 
     let jwt = jwt_manager(&state);
-    let (tokens, cookies) = build_auth_response(&jwt, &state, &user, session_version)?;
+    let (tokens, cookies) = build_auth_response(&jwt, &state, &user, session_version, &new_session_id())?;
     let mut resp = ApiResponse::success(AuthResponse { user, tokens }).into_response();
     resp.headers_mut().append(header::SET_COOKIE, cookies.0);
     resp.headers_mut().append(header::SET_COOKIE, cookies.1);
@@ -357,7 +357,7 @@ pub async fn login(
     let user = user_response_from_row(&row)?;
 
     let jwt = jwt_manager(&state);
-    let (tokens, response) = build_auth_response(&jwt, &state, &user, session_version)?;
+    let (tokens, response) = build_auth_response(&jwt, &state, &user, session_version, &new_session_id())?;
 
     let mut resp = ApiResponse::success(AuthResponse { user, tokens }).into_response();
     resp.headers_mut().append(header::SET_COOKIE, response.0);
@@ -389,38 +389,62 @@ pub async fn refresh(
         .db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT id::text as id, email, name, role, is_active, session_version, avatar_url, created_at, updated_at FROM users WHERE id = $1::uuid"
+            "SELECT id::text as id, email, name, role, is_active, session_version, avatar_url, created_at, updated_at,
+                    EXISTS (SELECT 1 FROM console_session_revocations r WHERE r.session_id = $2::uuid) AS revoked
+             FROM users WHERE id = $1::uuid"
                 .to_string(),
-            vec![claims.sub.clone().into()],
+            vec![claims.sub.clone().into(), session_id(&claims)?.into()],
         ))
         .await?
         .ok_or_else(|| ApiError::Unauthorized("user not found".to_string()))?;
 
     let is_active = row.try_get::<bool>("", "is_active").map_err(|_| ApiError::Internal)?;
+    let revoked = row.try_get::<bool>("", "revoked").map_err(|_| ApiError::Internal)?;
     let session_version = row
         .try_get::<i64>("", "session_version")
         .map_err(|_| ApiError::Internal)?;
-    if !is_active || session_version != claims.sv {
+    if !is_active || revoked || session_version != claims.sv {
         return Err(ApiError::Unauthorized("invalid refresh token".to_string()));
     }
 
     let user = user_response_from_row(&row)?;
 
-    let (tokens, cookies) = build_auth_response(&jwt, &state, &user, session_version)?;
+    // A refresh continues the same sign-in; a token from before session ids starts one.
+    let sid = claims.sid.clone().unwrap_or_else(new_session_id);
+    let (tokens, cookies) = build_auth_response(&jwt, &state, &user, session_version, &sid)?;
     let mut resp = ApiResponse::success(AuthResponse { user, tokens }).into_response();
     resp.headers_mut().append(header::SET_COOKIE, cookies.0);
     resp.headers_mut().append(header::SET_COOKIE, cookies.1);
     Ok(resp)
 }
 
-pub async fn logout(State(state): State<AppState>) -> Result<Response, ApiError> {
-    // Console access and refresh tokens share the account's session version.
+/// Ends the presented console sign-in only.
+///
+/// Its access and refresh tokens and the streams opened with them stop working. Other console
+/// sign-ins, delegated grants and site operator sessions of the account share
+/// `users.session_version` and therefore must not see it change.
+pub async fn logout(State(state): State<AppState>, claims: Option<Extension<JwtClaims>>) -> Result<Response, ApiError> {
     use crate::middleware::write_credential::WriteCredential;
-    if let WriteCredential::Session { subject, version, .. } = WriteCredential::current()? {
-        state.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-            "UPDATE users SET session_version=session_version+1 WHERE id=$1::uuid AND session_version=$2 AND entity_type='human'",
-            [subject.into(), version.into()],
-        )).await?;
+    if let (WriteCredential::Session { .. }, Some(Extension(claims))) = (WriteCredential::current()?, claims)
+        && let Some(session) = session_id(&claims)?
+    {
+        // Every token of the session expires before the row: none outlives the longer TTL.
+        let lifetime = state
+            .cfg
+            .jwt_refresh_ttl_seconds
+            .max(state.cfg.jwt_access_ttl_seconds)
+            .saturating_add(60);
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "WITH pruned AS (DELETE FROM console_session_revocations WHERE expires_at < now())
+                 INSERT INTO console_session_revocations (session_id, user_id, expires_at)
+                 VALUES ($1, $2::uuid, now() + $3::bigint * interval '1 second')
+                 ON CONFLICT (session_id) DO NOTHING",
+                vec![session.into(), claims.sub.clone().into(), lifetime.into()],
+            ))
+            .await?;
     }
     let mut resp = ApiResponse::ok().into_response();
     resp.headers_mut().append(
@@ -802,12 +826,10 @@ fn build_auth_response(
     state: &AppState,
     user: &UserResponse,
     session_version: i64,
+    session_id: &str,
 ) -> Result<(AuthTokens, (HeaderValue, HeaderValue)), ApiError> {
-    let access_token = jwt
-        .issue_access_token_at_session(&user.id, &user.email, session_version)
-        .map_err(|_| ApiError::Internal)?;
-    let refresh_token = jwt
-        .issue_refresh_token_at_session(&user.id, &user.email, session_version)
+    let (access_token, refresh_token) = jwt
+        .issue_console_session(&user.id, &user.email, session_version, session_id)
         .map_err(|_| ApiError::Internal)?;
 
     let tokens = AuthTokens {
@@ -883,6 +905,21 @@ fn normalize_non_bot_token<'a>(raw: &'a str, normalized: &'a str) -> &'a str {
     }
 }
 
+/// A fresh console sign-in id.
+fn new_session_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// The console sign-in of `claims`, if the token carries one. A malformed id is refused.
+pub(crate) fn session_id(claims: &JwtClaims) -> Result<Option<uuid::Uuid>, ApiError> {
+    claims
+        .sid
+        .as_deref()
+        .map(uuid::Uuid::parse_str)
+        .transpose()
+        .map_err(|_| ApiError::Unauthorized("invalid access token".to_string()))
+}
+
 pub(crate) struct LiveUserSession {
     pub role: String,
 }
@@ -891,7 +928,8 @@ pub(crate) struct LiveUserSession {
 ///
 /// `sv` is the `users.session_version` baked into the token. Deactivation and password changes
 /// increment that column, so a still-unexpired refresh token cannot mint a new access token and
-/// an access token cannot keep calling the API.
+/// an access token cannot keep calling the API. A signed-out console session (`sid` recorded in
+/// `console_session_revocations`) is refused the same way.
 pub(crate) async fn load_live_user_session(state: &AppState, claims: &JwtClaims) -> Result<LiveUserSession, ApiError> {
     live_user_session_on(&state.db, claims).await
 }
@@ -903,18 +941,22 @@ pub(crate) async fn live_user_session_on(
     let row = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT role, is_active, session_version FROM users WHERE id = $1::uuid".to_string(),
-            vec![claims.sub.clone().into()],
+            "SELECT role, is_active, session_version,
+                    EXISTS (SELECT 1 FROM console_session_revocations r WHERE r.session_id = $2::uuid) AS revoked
+             FROM users WHERE id = $1::uuid"
+                .to_string(),
+            vec![claims.sub.clone().into(), session_id(claims)?.into()],
         ))
         .await?
         .ok_or_else(|| ApiError::Unauthorized("invalid access token".to_string()))?;
 
     let role = row.try_get::<String>("", "role").map_err(|_| ApiError::Internal)?;
     let is_active = row.try_get::<bool>("", "is_active").map_err(|_| ApiError::Internal)?;
+    let revoked = row.try_get::<bool>("", "revoked").map_err(|_| ApiError::Internal)?;
     let session_version = row
         .try_get::<i64>("", "session_version")
         .map_err(|_| ApiError::Internal)?;
-    if !is_active || session_version != claims.sv {
+    if !is_active || revoked || session_version != claims.sv {
         return Err(ApiError::Unauthorized("invalid access token".to_string()));
     }
     Ok(LiveUserSession { role })

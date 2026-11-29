@@ -198,14 +198,17 @@ impl End {
     }
 }
 
-// The row version changes even when a user is removed and re-added between polls.
+// The row version changes even when a user is removed and re-added between polls. A signed-out
+// console session has no membership here, so its stream ends as `revoked`.
 async fn membership(state: &AppState, claims: &JwtClaims, ws: Uuid, user: Uuid) -> Result<Option<String>, ApiError> {
+    let session = crate::routes::auth::session_id(claims)?;
     let row = state
         .db
         .query_one(statement(
             "SELECT m.xmin::text AS version FROM workspace_members m JOIN users u ON u.id=m.user_id
-         WHERE m.workspace_id=$1 AND u.id=$2 AND u.is_active AND u.entity_type='human' AND u.session_version=$3",
-            vec![ws.into(), user.into(), claims.sv.into()],
+         WHERE m.workspace_id=$1 AND u.id=$2 AND u.is_active AND u.entity_type='human' AND u.session_version=$3
+           AND NOT EXISTS (SELECT 1 FROM console_session_revocations r WHERE r.session_id=$4::uuid)",
+            vec![ws.into(), user.into(), claims.sv.into(), session.into()],
         ))
         .await?;
     row.map(|r| r.try_get("", "version")).transpose().map_err(Into::into)

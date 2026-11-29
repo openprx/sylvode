@@ -45,3 +45,4 @@ until the owning batch adds the real migration.
 | 0169 | sprint items (added: `0169_sprint_items.sql`; sprint membership history and parallel active cycles) |
 | 0170 | plugin action receipts (added: `0170_extension_action_receipts.sql`; durable key claims, write-ahead effect journal and replay) |
 | 0171 | plugin event subscriptions (added: `0171_plugin_event_rules.sql`; plugin event subscriptions and invalidation) |
+| 0172 | console session revocations (added: `0172_console_session_revocations.sql`; per-sign-in console logout) |

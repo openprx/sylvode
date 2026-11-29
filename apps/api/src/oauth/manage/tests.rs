@@ -134,6 +134,21 @@ fn full_router(state: &AppState) -> Router {
     Router::new()
         .merge(authorize::routes(Some(&cfg)))
         .merge(routes(Some(&cfg)))
+        .route("/api/v1/auth/login", axum::routing::post(crate::routes::auth::login))
+        .route(
+            "/api/v1/auth/refresh",
+            axum::routing::post(crate::routes::auth::refresh),
+        )
+        .route(
+            "/api/v1/auth/logout",
+            axum::routing::post(crate::routes::auth::logout)
+                .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
+        )
+        .route(
+            "/api/v1/auth/me",
+            axum::routing::get(crate::routes::auth::me)
+                .route_layer(from_fn_with_state(state.clone(), bot_or_user_auth_middleware)),
+        )
         .route(
             "/api/v1/auth/me/password",
             put(crate::routes::auth::update_password)
@@ -1927,5 +1942,130 @@ async fn no_log_line_audit_row_or_response_contains_a_token() {
     }
     assert!(!logs.contains(&h.member().bearer), "the session token was not logged");
     drop(guard);
+    h.finish().await;
+}
+
+/// One console sign-in: (access token, refresh token).
+async fn console_login(h: &Harness, user: Uuid) -> (String, String) {
+    let reply = h
+        .call(
+            Method::POST,
+            "/api/v1/auth/login",
+            None,
+            &[],
+            Some(&json!({"email": format!("{user}@tenant.test"), "password": "console-password-1"})),
+        )
+        .await;
+    reply.assert_ok();
+    let tokens = &reply.data()["tokens"];
+    (
+        tokens["access_token"].as_str().expect("access").to_owned(),
+        tokens["refresh_token"].as_str().expect("refresh").to_owned(),
+    )
+}
+
+async fn console_refresh(h: &Harness, refresh: &str) -> Reply {
+    h.call(
+        Method::POST,
+        "/api/v1/auth/refresh",
+        None,
+        &[],
+        Some(&json!({"refresh_token": refresh})),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn console_logout_ends_only_that_sign_in() {
+    let scratch = oauth_scratch_or_skip!("pe_logout_scope", Start::Complete);
+    let h = Harness::new(scratch).await;
+    let user = h.user_in_both().await;
+    set_password(&h, user.id, "console-password-1").await;
+    let grant = h.grant(user.id, h.tenant.workspace_id, "all").await;
+    let oauth_refresh = seed_refresh_token(h.db(), grant).await;
+    let (_, delegated) = seed_access_token(h.db(), grant, "api", &["projects:read"]).await;
+    // A site operator session of the same account, pinned to the current session version.
+    let site = Uuid::new_v4();
+    exec(
+        h.db(),
+        "INSERT INTO sites (id, workspace_id, project_id, slug, title, status) \
+         VALUES ($1, $2, $3, $4, '{\"en\":\"Shop\"}', 'published')",
+        vec![
+            site.into(),
+            h.tenant.workspace_id.into(),
+            h.tenant.project_id.into(),
+            format!("shop-{}", &site.simple().to_string()[..8]).into(),
+        ],
+    )
+    .await;
+    exec(
+        h.db(),
+        "INSERT INTO site_roles (site_id, user_id, role) VALUES ($1, $2, 'site_operator')",
+        vec![site.into(), user.id.into()],
+    )
+    .await;
+    let site_token = [7_u8; 32];
+    crate::site::store::insert_session(h.db(), &site_token, site, user.id, 0, 3600)
+        .await
+        .expect("site session");
+    let site_live = || crate::site::store::live_session(h.db(), site, h.tenant.workspace_id, &site_token, 3600);
+    assert!(site_live().await.expect("site check").is_some());
+
+    let (gone_access, gone_refresh) = console_login(&h, user.id).await;
+    let (kept_access, kept_refresh) = console_login(&h, user.id).await;
+    h.call(Method::GET, "/api/v1/auth/me", Some(&gone_access), &[], None)
+        .await
+        .assert_ok();
+    h.call(Method::POST, "/api/v1/auth/logout", Some(&gone_access), &[], None)
+        .await
+        .assert_ok();
+
+    // The signed-out sign-in is over: its access token and its refresh token are refused.
+    h.call(Method::GET, "/api/v1/auth/me", Some(&gone_access), &[], None)
+        .await
+        .assert_failed();
+    console_refresh(&h, &gone_refresh).await.assert_failed();
+
+    // The other console sign-in keeps working and refreshes.
+    h.call(Method::GET, "/api/v1/auth/me", Some(&kept_access), &[], None)
+        .await
+        .assert_ok();
+    let renewed = console_refresh(&h, &kept_refresh).await;
+    renewed.assert_ok();
+    let next = renewed.data()["tokens"]["access_token"]
+        .as_str()
+        .expect("access")
+        .to_owned();
+    h.call(Method::GET, "/api/v1/auth/me", Some(&next), &[], None)
+        .await
+        .assert_ok();
+
+    // The account version is untouched, so the delegated grant and the site session survive.
+    assert_eq!(
+        count(
+            h.db(),
+            "SELECT session_version AS n FROM users WHERE id = $1",
+            vec![user.id.into()]
+        )
+        .await,
+        0
+    );
+    validate_access_token(h.db(), &delegated, AudienceRule::Api(ForwardCredential::absent()))
+        .await
+        .expect("the delegated access token still validates");
+    let rotated = h
+        .send(form_request(
+            "/api/v1/oauth/token",
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &oauth_refresh),
+                ("client_id", "ramflux"),
+                ("resource", API_RES),
+            ],
+        ))
+        .await;
+    assert_eq!(rotated.status, StatusCode::OK, "{}", rotated.text());
+    h.assert_active(grant).await;
+    assert!(site_live().await.expect("site check").is_some());
     h.finish().await;
 }

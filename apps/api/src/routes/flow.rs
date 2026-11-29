@@ -1957,6 +1957,7 @@ mod flow_database_tests {
             iat: 0,
             exp: 4_102_444_800,
             sv: 0,
+            sid: None,
         })
     }
 

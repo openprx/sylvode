@@ -506,6 +506,7 @@ mod sql_tests {
             iat: 0,
             exp: usize::MAX,
             sv: 0,
+            sid: None,
         };
         #[allow(clippy::literal_string_with_formatting_args, reason = "Axum path placeholders")]
         let app = Router::new()

@@ -779,6 +779,7 @@ pub async fn bot_or_user_auth_middleware(
             iat: 0,
             exp: 0,
             sv: 0,
+            sid: None,
         });
     } else if token.starts_with(TokenKind::Access.prefix()) {
         // ── Delegated path: an `sva_` access token issued to a connected application. Reached

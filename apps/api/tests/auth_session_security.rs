@@ -367,6 +367,7 @@ async fn search(state: &AppState, user_id: Uuid, workspace_id: Uuid, term: Optio
                 iat: 0,
                 exp: 0,
                 sv: 0,
+                sid: None,
             }),
             Path(workspace_id),
             Query(SearchUsersQuery {

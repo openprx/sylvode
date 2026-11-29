@@ -671,6 +671,7 @@ mod reference_scope_database_tests {
             iat: 0,
             exp: 0,
             sv: 0,
+            sid: None,
         };
         let request = |reference_id| CreateAiTaskRequest {
             ai_participant_id: Uuid::new_v4(),
@@ -728,6 +729,7 @@ mod list_filter_database_tests {
             iat: 0,
             exp: 0,
             sv: 0,
+            sid: None,
         }
     }
 

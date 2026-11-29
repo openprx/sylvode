@@ -189,10 +189,14 @@ async fn resolve_session(state: &AppState, headers: &HeaderMap) -> Result<Sessio
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return Ok(SessionState::Anonymous);
     };
+    let Ok(session) = crate::routes::auth::session_id(&claims) else {
+        return Ok(SessionState::Anonymous);
+    };
     let row = UserRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT name, email, is_active, entity_type, session_version FROM users WHERE id = $1",
-        vec![user_id.into()],
+        "SELECT name, email, is_active, entity_type, session_version FROM users WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM console_session_revocations r WHERE r.session_id = $2::uuid)",
+        vec![user_id.into(), session.into()],
     ))
     .one(&state.db)
     .await?;

@@ -366,6 +366,26 @@ test('a pending frame read is canceled across same-generation rediscovery', asyn
 	assert.deepEqual(await reply, { ok: false, code: 'canceled' });
 });
 
+test('an unchanged safety rediscovery keeps the frame and its live handle', async () => {
+	const f = fixture();
+	f.receive();
+	const frame = f.ready();
+	await Promise.resolve();
+	const { handle } = f.messages[0].data;
+	const same = { code: 0, data: { workspace_id: 'w', items: [{ ...binding }] } };
+	assert.equal(f.runtime.unchanged('w', same), true);
+	assert.equal(f.frames()[0], frame);
+	assert.deepEqual(await frame.notify({ handle }), { ok: true, result: { shown: true } });
+	assert.equal(f.notices.length, 1);
+	const changed = { code: 0, data: { workspace_id: 'w', items: [{ ...binding, generation: 8 }] } };
+	assert.equal(f.runtime.unchanged('w', changed), false);
+	assert.equal(f.runtime.unchanged('w', { ...same, data: { ...same.data, items: [] } }), false);
+	assert.equal(f.runtime.unchanged('other', same), false);
+	assert.equal(f.runtime.unchanged('w', { code: 403, data: null }), false);
+	f.runtime.pause();
+	assert.equal(f.runtime.unchanged('w', same), false);
+});
+
 test('a refused discovery clears queued records before same-generation reentry', async () => {
 	const f = fixture();
 	f.receive();

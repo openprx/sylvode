@@ -561,6 +561,97 @@ async fn membership_replacement_ends_the_old_stream_before_queued_delivery() {
 }
 
 #[tokio::test]
+async fn atomic_membership_replacement_is_caught_by_the_version_comparison() {
+    let Some(r) = Rig::new("pe1_replace").await else { return };
+    let mut stream = r.stream(r.api.bob).await;
+    // Removal and re-entry commit together, so no poll can observe the absence: only the
+    // membership row version tells the replacement apart.
+    let tx = r.api.db.begin().await.expect("begin");
+    for (sql, values) in [
+        (
+            "DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
+            vec![r.api.ws.into(), r.api.bob.into()],
+        ),
+        (
+            "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member')",
+            vec![r.api.ws.into(), r.api.bob.into()],
+        ),
+    ] {
+        tx.execute(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+            .await
+            .expect("replace");
+    }
+    tx.commit().await.expect("commit");
+    let terminal = loop {
+        let bytes = tokio::time::timeout(Duration::from_secs(4), stream.next())
+            .await
+            .expect("terminal deadline")
+            .expect("terminal event")
+            .expect("body");
+        let text = std::str::from_utf8(&bytes).expect("utf8").to_owned();
+        if !text.starts_with("event: resync\n") && !text.starts_with("event: reset\n") {
+            break text;
+        }
+    };
+    assert!(terminal.starts_with("event: lagged\n"), "{terminal}");
+    assert!(stream.next().await.is_none());
+    r.api.finish().await;
+}
+
+#[tokio::test]
+async fn a_version_change_after_the_snapshot_discards_the_whole_batch() {
+    let Some(r) = Rig::new("pe1_discard").await else { return };
+    assert_eq!(r.check().await.data()["items"][0]["allowed"], true);
+    // The writer changes the record (not its authorization) and holds `form_permissions`, which
+    // the batch reads only after its snapshot query; it commits once the batch waits on it, so
+    // the snapshot predates the change and the fresh comparison sees it.
+    let writer = r.api.db.begin().await.expect("begin");
+    for sql in [
+        "UPDATE form_records SET title='Table 7b' WHERE id=$1",
+        "LOCK TABLE form_permissions IN ACCESS EXCLUSIVE MODE",
+    ] {
+        let values = if sql.contains("$1") {
+            vec![r.record.into()]
+        } else {
+            vec![]
+        };
+        writer
+            .execute(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+            .await
+            .expect("writer");
+    }
+    let release = async {
+        for _ in 0..400 {
+            let waiting = r
+                .api
+                .db
+                .query_one(Statement::from_string(
+                    DbBackend::Postgres,
+                    "SELECT count(*)::bigint AS n FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+                     WHERE c.relname='form_permissions' AND NOT l.granted",
+                ))
+                .await
+                .expect("locks")
+                .expect("row")
+                .try_get::<i64>("", "n")
+                .expect("n");
+            if waiting > 0 {
+                writer.commit().await.expect("commit");
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        writer.rollback().await.expect("rollback");
+        false
+    };
+    let (answer, released) = tokio::join!(r.check(), release);
+    assert!(released, "the batch never reached the held table");
+    assert_eq!(answer.data()["items"], json!([{"allowed":false}]), "{}", answer.body);
+    assert_eq!(r.check().await.data()["items"][0]["allowed"], true);
+    r.api.finish().await;
+}
+
+#[tokio::test]
 async fn last_binding_withdrawn_at_full_queue_ends_the_stream() {
     let Some(r) = Rig::new("pe1_queue_full").await else {
         return;
@@ -588,19 +679,105 @@ async fn last_binding_withdrawn_at_full_queue_ends_the_stream() {
     r.api.finish().await;
 }
 
+/// A request with an explicit bearer and JSON body; the envelope or `null`.
+async fn send(r: &Rig, method: &str, uri: &str, bearer: Option<&str>, body: Value) -> Value {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(token) = bearer {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
+    let response = r
+        .api
+        .router
+        .clone()
+        .oneshot(builder.body(Body::from(body.to_string())).expect("request"))
+        .await
+        .expect("response");
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+    serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+}
+/// One console sign-in of bob through the real login route: (access, refresh).
+async fn console_login(r: &Rig) -> (String, String) {
+    let email = format!("bob-{}@items.test", r.api.bob);
+    let reply = send(
+        r,
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        json!({"email": email, "password": "console-password-1"}),
+    )
+    .await;
+    assert_eq!(reply["code"], 0, "{reply}");
+    let tokens = &reply["data"]["tokens"];
+    (
+        tokens["access_token"].as_str().expect("access").to_owned(),
+        tokens["refresh_token"].as_str().expect("refresh").to_owned(),
+    )
+}
+async fn stream_as(r: &Rig, access: &str) -> BodyDataStream {
+    let response = r.raw(Some(("authorization", format!("Bearer {access}")))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    response.into_body().into_data_stream()
+}
+
 #[tokio::test]
-async fn ordinary_logout_ends_open_stream_and_refuses_the_old_token() {
+async fn ordinary_logout_ends_only_that_sessions_stream_and_refresh() {
     let Some(r) = Rig::new("pe1_logout").await else { return };
-    let mut stream = r.stream(r.api.bob).await;
-    r.status("paid").await;
-    let reply = r.api.post("/api/v1/auth/logout", r.api.bob, json!({})).await;
-    assert_eq!(reply.code(), Some(0), "{}", reply.body);
-    assert_eq!(next(&mut stream, "revoked").await, json!({"reason":"session"}));
-    assert!(stream.next().await.is_none());
-    let fresh = r
-        .raw(Some(("authorization", format!("Bearer {}", Api::token(r.api.bob)))))
-        .await;
-    assert_eq!(fresh.status(), StatusCode::UNAUTHORIZED);
+    let hash = bcrypt::hash("console-password-1", 4).expect("hash");
+    exec(
+        &r.api.db,
+        "UPDATE users SET password_hash=$1 WHERE id=$2",
+        vec![hash.into(), r.api.bob.into()],
+    )
+    .await;
+    let (gone, gone_refresh) = console_login(&r).await;
+    let (kept, kept_refresh) = console_login(&r).await;
+    let mut ended = stream_as(&r, &gone).await;
+    let mut open = stream_as(&r, &kept).await;
+    let reply = send(&r, "POST", "/api/v1/auth/logout", Some(&gone), json!({})).await;
+    assert_eq!(reply["code"], 0, "{reply}");
+    assert_eq!(next(&mut ended, "revoked").await, json!({"reason":"session"}));
+    assert!(ended.next().await.is_none());
+    let again = r.raw(Some(("authorization", format!("Bearer {gone}")))).await;
+    assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+    let refused = send(
+        &r,
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        json!({"refresh_token": gone_refresh}),
+    )
+    .await;
+    assert_ne!(refused["code"], 0, "{refused}");
+    // The other sign-in outlives at least one 2 s boundary check and still refreshes.
+    if let Ok(Some(chunk)) = tokio::time::timeout(Duration::from_millis(2500), open.next()).await {
+        let bytes = chunk.expect("bytes");
+        let text = std::str::from_utf8(&bytes).expect("utf8");
+        assert!(
+            !text.starts_with("event: revoked") && !text.starts_with("event: lagged"),
+            "{text}"
+        );
+    }
+    let renewed = send(
+        &r,
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        json!({"refresh_token": kept_refresh}),
+    )
+    .await;
+    assert_eq!(renewed["code"], 0, "{renewed}");
+    let access = renewed["data"]["tokens"]["access_token"].as_str().expect("access");
+    drop(stream_as(&r, access).await);
+    assert_eq!(
+        r.api
+            .db_count("SELECT session_version AS n FROM users WHERE id=$1", r.api.bob)
+            .await,
+        0
+    );
+    drop(open);
     r.api.finish().await;
 }
 

@@ -143,6 +143,7 @@ pub(super) fn claims_for(user_id: Uuid) -> JwtClaims {
         iat: 0,
         exp: 4_102_444_800,
         sv: 0,
+        sid: None,
     }
 }
 
