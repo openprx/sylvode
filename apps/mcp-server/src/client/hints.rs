@@ -23,6 +23,9 @@ pub const RECONNECT_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest SSE line or event payload accepted; a longer one ends the stream.
 const MAX_EVENT_BYTES: usize = 16 * 1024;
 
+/// No byte from the upstream for this long (the API sends a keep-alive every 15 s) is a drop.
+const UPSTREAM_IDLE: Duration = Duration::from_secs(45);
+
 /// Why the stream could not be opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HintOpenError {
@@ -87,10 +90,11 @@ impl HintStream {
             if let Some(frame) = self.ready.pop_front() {
                 return Ok(Some(frame.event()));
             }
-            match self.response.chunk().await {
-                Ok(Some(chunk)) => self.parser.push(&chunk, &mut self.ready)?,
-                Ok(None) => return Ok(None),
-                Err(_) => return Err(HintReadError::Transport),
+            // Keep-alive comments also prove the connection is live.
+            match tokio::time::timeout(UPSTREAM_IDLE, self.response.chunk()).await {
+                Ok(Ok(Some(chunk))) => self.parser.push(&chunk, &mut self.ready)?,
+                Ok(Ok(None)) => return Ok(None),
+                Ok(Err(_)) | Err(_) => return Err(HintReadError::Transport),
             }
         }
     }
@@ -158,10 +162,15 @@ impl SylvodeClient {
             .is_some_and(|value| value.starts_with("text/event-stream"));
         if !is_stream {
             // The envelope of an error before the stream starts; anything else is not ours.
-            let body = response.chunk().await.ok().flatten().unwrap_or_default();
-            let code = body
-                .get(..body.len().min(MAX_EVENT_BYTES))
-                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| HintOpenError::Unavailable)? {
+                if chunk.len() > MAX_EVENT_BYTES.saturating_sub(body.len()) {
+                    return Err(HintOpenError::Unavailable);
+                }
+                body.extend_from_slice(&chunk);
+            }
+            let code = serde_json::from_slice::<Value>(&body)
+                .ok()
                 .and_then(|envelope| envelope.get("code").and_then(Value::as_i64));
             return Err(code.map_or(HintOpenError::Unavailable, classify_code));
         }
@@ -356,6 +365,23 @@ mod tests {
             };
             assert_eq!(frame.event(), event, "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn mcp1_error_envelope_accepts_the_limit_and_rejects_one_more_byte() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use axum::{Router, routing::get};
+        for (size, expected) in [
+            (MAX_EVENT_BYTES, HintOpenError::TooMany),
+            (MAX_EVENT_BYTES + 1, HintOpenError::Unavailable),
+        ] {
+            let mut body = String::from(r#"{"code":429}"#);
+            body.extend(std::iter::repeat_n(' ', size - body.len()));
+            let router = Router::new().route(HINTS_PATH, get(move || std::future::ready(body.clone())));
+            let client = crate::client::test_api::client(crate::client::test_api::spawn(router).await?)?;
+            assert_eq!(client.open_change_hints(FIRST_OPEN_TIMEOUT).await.err(), Some(expected));
+        }
+        Ok(())
     }
 
     #[test]

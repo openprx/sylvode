@@ -38,7 +38,7 @@ pub enum SubKey {
 }
 
 /// The kind of object a hint without a valid id may concern.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyKind {
     Task,
     Issue,

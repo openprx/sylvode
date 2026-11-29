@@ -3,7 +3,7 @@ use crate::client::{
 };
 use crate::era::{self, CachePolicy, CacheScope, Era};
 use crate::guides;
-use crate::listen::{SubKey, Subscribable, Verdict};
+mod subscriptions;
 use crate::oauth::{DelegatedGrant, ToolRefusal, gate_tool_call, is_static_guide_resource};
 use crate::protocol::{CallToolParams, CallToolResult, JsonRpcError, JsonRpcRequest, JsonRpcResponse, ListToolsResult};
 use crate::tools;
@@ -1782,47 +1782,6 @@ impl McpServer {
         Ok(own.is_some_and(|own| own.to_string() == agent_id))
     }
 
-    /// Decides one subscription of a listen request as the caller: the read policy of the URI must
-    /// pass and the object must be one the caller may read now. A refusal, an unknown object and
-    /// another bot's object all come out as [`Verdict::Denied`], so a caller learns nothing it
-    /// could not learn by reading. Only a failure of the API itself is [`Verdict::Unavailable`].
-    pub async fn subscription_verdict(&self, uri: &str, subscribable: &Subscribable) -> Verdict {
-        // Defence in depth: a Flow-only server offers no resources, so it decides no subscription.
-        if self.delegated.is_some() || self.client.is_flow_only() {
-            return Verdict::Denied;
-        }
-        if let Err(error) = self.enforce_resource_read_policy(uri).await {
-            return verdict_of_error(&error);
-        }
-        match subscribable {
-            Subscribable::Task(task_id) => match self.client.get_ai_task_current(&task_id.to_string()).await {
-                Ok(_) => Verdict::Granted(SubKey::Task(*task_id)),
-                Err(error) => verdict_of_error(&ResourceError::from_backend(
-                    "Failed to check a task subscription",
-                    &error,
-                )),
-            },
-            Subscribable::Issue(identifier) => match self.client.get_work_item_by_identifier(identifier).await {
-                Ok(item) => item
-                    .get("data")
-                    .unwrap_or(&item)
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|raw| Uuid::parse_str(raw).ok())
-                    .map_or(Verdict::Denied, |id| Verdict::Granted(SubKey::Issue(id))),
-                Err(error) => verdict_of_error(&ResourceError::from_backend(
-                    "Failed to check an issue subscription",
-                    &error,
-                )),
-            },
-            Subscribable::Inbox(agent_id) => match self.is_own_bot(&agent_id.to_string()).await {
-                Ok(true) => Verdict::Granted(SubKey::Inbox),
-                Ok(false) => Verdict::Denied,
-                Err(error) => verdict_of_error(&error),
-            },
-        }
-    }
-
     /// Applies the project agent policy to one `resources/read`.
     ///
     /// The resource is mapped to the tool whose policy already governs the same payload
@@ -1833,10 +1792,14 @@ impl McpServer {
     async fn enforce_resource_read_policy(&self, uri: &str) -> Result<(), ResourceError> {
         match resource_policy_subject(uri).map_err(ResourceError::Invalid)? {
             ResourceSubject::Ungoverned => Ok(()),
-            ResourceSubject::Tool { tool, args } => self
-                .enforce_project_tool_policy(tool, &args)
-                .await
-                .map_err(|error| ResourceError::from_policy(&error)),
+            ResourceSubject::Tool { tool, args } => {
+                self.enforce_project_tool_policy(tool, &args).await.map_err(|error| {
+                    match (tool_policy_scope(tool), ResourceError::from_policy(&error)) {
+                        (PolicyScope::OwnedBy(_), ResourceError::Refused("policy")) => ResourceError::NotFound,
+                        (_, error) => error,
+                    }
+                })
+            }
         }
     }
 
@@ -2369,14 +2332,6 @@ impl McpServer {
     }
 }
 
-/// How a failed check counts as a verdict: only a backend failure leaves the question open.
-const fn verdict_of_error(error: &ResourceError) -> Verdict {
-    match error {
-        ResourceError::Backend(_) => Verdict::Unavailable,
-        ResourceError::NotFound | ResourceError::Refused(_) | ResourceError::Invalid(_) => Verdict::Denied,
-    }
-}
-
 /// `data.reason` of a refusal for a delegated caller that asks for anything but a static guide.
 const REFUSED_NOT_AVAILABLE: &str = "not_available_to_connected_applications";
 
@@ -2420,17 +2375,22 @@ enum ResourceError {
     Invalid(String),
     /// The backend failed; the text is the message of a `-32603` answer.
     Backend(String),
+    /// The API rejected the caller's credential (`401`). A read answers it like [`Self::Backend`];
+    /// a subscription check takes it as final, because a retry with the same credential cannot pass.
+    Rejected(String),
 }
 
 impl ResourceError {
-    /// A failure of an API read: a missing object is not found, a refusal is a refusal, anything
-    /// else is a backend failure. The answer names only what was being read; the detail (an
-    /// internal address, the requested identifier) goes to the log, never to the caller.
+    /// Hidden and missing objects have the same wire error. The detail of other backend
+    /// failures goes to the log. The response names only the operation that failed.
     fn from_backend(context: &str, error: &str) -> Self {
         match classify_api_error(error) {
-            ApiErrorClass::NotFound => Self::NotFound,
-            ApiErrorClass::Forbidden => Self::Refused("forbidden"),
-            ApiErrorClass::Unauthorized | ApiErrorClass::Other => {
+            ApiErrorClass::NotFound | ApiErrorClass::Forbidden => Self::NotFound,
+            ApiErrorClass::Unauthorized => {
+                tracing::info!(context, "The API rejected the credential of a resource read");
+                Self::Rejected(context.to_string())
+            }
+            ApiErrorClass::Other => {
                 tracing::warn!(context, detail = %sanitize_for_error(error), "A resource read failed in the backend");
                 Self::Backend(context.to_string())
             }
@@ -2441,9 +2401,11 @@ impl ResourceError {
     /// that is no API failure is the policy's own refusal.
     fn from_policy(error: &str) -> Self {
         match classify_api_error(error) {
-            ApiErrorClass::NotFound => Self::NotFound,
-            ApiErrorClass::Forbidden => Self::Refused("forbidden"),
-            ApiErrorClass::Unauthorized | ApiErrorClass::Other if is_backend_failure(error) => {
+            ApiErrorClass::NotFound | ApiErrorClass::Forbidden => Self::NotFound,
+            ApiErrorClass::Unauthorized if is_backend_failure(error) => {
+                Self::Rejected("Failed to check the access policy of the resource".to_string())
+            }
+            ApiErrorClass::Other if is_backend_failure(error) => {
                 tracing::warn!(detail = %sanitize_for_error(error), "The resource access check failed in the backend");
                 Self::Backend("Failed to check the access policy of the resource".to_string())
             }
@@ -2459,7 +2421,7 @@ impl ResourceError {
             Self::NotFound => JsonRpcError::resource_not_found_legacy(uri),
             Self::Refused(reason) => JsonRpcError::resource_refused(uri, reason),
             Self::Invalid(message) => JsonRpcError::invalid_params(message),
-            Self::Backend(message) => JsonRpcError::internal_error(message),
+            Self::Backend(message) | Self::Rejected(message) => JsonRpcError::internal_error(message),
         }
     }
 }
