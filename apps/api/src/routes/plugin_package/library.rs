@@ -481,6 +481,7 @@ pub async fn revoke(
             "only the release owner or project administrators can revoke a plugin link",
         ));
     }
+    // Lock order I2: project FOR UPDATE before the binding update and lock.
     lock_project(&tx, project).await?;
     tx.query_one(statement(
         "UPDATE form_plugin_library_requests SET status='revoked',decided_by=$3,decided_at=clock_timestamp()
