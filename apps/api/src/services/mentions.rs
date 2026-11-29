@@ -26,7 +26,7 @@ use crate::{
         stored_policy,
     },
     middleware::{
-        bot_auth::{bot_role_from_permissions, effective_bot_permissions},
+        bot_auth::{BotPermission, bot_permissions_allow, bot_role_from_permissions, effective_bot_permissions},
         scoped_bot::{self, BotAccess, Level, Secondary},
     },
 };
@@ -291,9 +291,10 @@ const CANDIDATE_SQL: &str = "SELECT u.id, COALESCE(u.name, '') AS name, u.entity
 ///
 /// The account is active, the person still has a seat in the item's workspace, and the read rule
 /// of the item passes. A person reads a project by that seat. A bot also needs a current
-/// credential for that same workspace (a seat in some other workspace does not count) and project
-/// read there. A form or a record then applies that form's view rule and, for a record, its
-/// record scope. A missing item, a disabled account and a failed rule are all `false`.
+/// credential for that same workspace (a seat in some other workspace does not count), an effective
+/// Read permission, and project read there. A form or a record then applies that form's view rule
+/// and, for a record, its record scope. A missing item, a disabled account and a failed rule are
+/// all `false`.
 ///
 /// # Errors
 /// A database failure.
@@ -416,8 +417,9 @@ async fn allows(db: &impl ConnectionTrait, gate: &Gate, candidate: &Candidate) -
 }
 
 /// A person with a seat reads the project. A bot reads it only with a current credential for this
-/// workspace and the project's read rule. `ensure_bot_level` grants a workspace-wide credential
-/// before it compares workspaces, so that comparison is made here first.
+/// workspace, an effective Read permission, and the project's read rule. The Read check runs
+/// before a workspace-wide credential is accepted. `ensure_bot_level` grants a workspace-wide
+/// credential before it compares workspaces, so that comparison is made here first.
 async fn reads_project(
     db: &impl ConnectionTrait,
     candidate: &Candidate,
@@ -428,6 +430,9 @@ async fn reads_project(
         return Ok(true);
     }
     if !candidate.bot_current || candidate.bot_workspace != Some(workspace_id) {
+        return Ok(false);
+    }
+    if !bot_permissions_allow(&effective_permissions(candidate), BotPermission::Read) {
         return Ok(false);
     }
     let Some(scope) = candidate.project_scope.as_deref() else {
@@ -444,18 +449,21 @@ async fn reads_project(
     }
 }
 
+/// The token permissions this bot acts with. The same list decides Read in [`reads_project`] and
+/// the role in [`reader_role`].
+fn effective_permissions(candidate: &Candidate) -> Vec<String> {
+    let empty = Value::Array(Vec::new());
+    let stored = candidate.permissions.as_ref().unwrap_or(&empty);
+    let scope = candidate.project_scope.as_deref().unwrap_or("workspace");
+    let default = candidate.default_project_level.as_deref().unwrap_or("none");
+    effective_bot_permissions(stored, candidate.runner, scope, default)
+}
+
 fn reader_role(candidate: &Candidate) -> String {
     if candidate.entity_type != "bot" {
         return candidate.role.clone();
     }
-    let stored = candidate
-        .permissions
-        .clone()
-        .unwrap_or_else(|| Value::Array(Vec::new()));
-    let scope = candidate.project_scope.as_deref().unwrap_or("workspace");
-    let default = candidate.default_project_level.as_deref().unwrap_or("none");
-    let permissions = effective_bot_permissions(&stored, candidate.runner, scope, default);
-    bot_role_from_permissions(&permissions)
+    bot_role_from_permissions(&effective_permissions(candidate))
 }
 
 async fn form_allows(db: &impl ConnectionTrait, candidate: &Candidate, form: &FormGate) -> Result<bool, ApiError> {
@@ -512,46 +520,6 @@ pub async fn who_may_read_item(
         return Ok(Vec::new());
     };
     readers(db, &gate, Some(ids)).await
-}
-
-/// The mentions of a comment on a project item.
-///
-/// Typed names are matched only against people who can read the item, and the comment cap counts
-/// only those people. An explicit id that cannot read the item — unknown, disabled, or not allowed
-/// — is [`MENTION_REFUSED`], the same answer for each.
-///
-/// # Errors
-/// [`MENTION_REFUSED`], more than [`MENTION_CAP`] readable people, or a database failure.
-pub async fn resolve_on_item<C: ConnectionTrait>(
-    db: &C,
-    workspace_id: Uuid,
-    project_id: Uuid,
-    body: &str,
-    explicit: &[Uuid],
-) -> Result<Vec<Mention>, ApiError> {
-    if explicit.is_empty() && !body.contains('@') {
-        return Ok(Vec::new());
-    }
-    let Some(gate) = gate_of(
-        db,
-        ReadableItem::Project {
-            workspace_id,
-            project_id,
-        },
-    )
-    .await?
-    else {
-        return if explicit.is_empty() {
-            Ok(Vec::new())
-        } else {
-            Err(ApiError::BadRequest(MENTION_REFUSED.to_string()))
-        };
-    };
-    let members = readers(db, &gate, None).await?;
-    if explicit.iter().any(|id| !members.iter().any(|member| member.id == *id)) {
-        return Err(ApiError::BadRequest(MENTION_REFUSED.to_string()));
-    }
-    resolve(body, explicit, &members)
 }
 
 /// The accounts behind `ids` that exist, by id, for a caller that picks people outside a

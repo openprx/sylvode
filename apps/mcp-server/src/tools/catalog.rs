@@ -1328,7 +1328,7 @@ pub static CATALOG: &[ToolMeta] = &[
         name: "sylvode_task_get",
         category: "tasks",
         access: Access::Read,
-        summary: "Read a task, including requester when this bot can still read the source",
+        summary: "Read a task, including requester for a comment or work item this bot can still read",
         keywords: &["task", "assignment", "work order", "job"],
     },
     ToolMeta {

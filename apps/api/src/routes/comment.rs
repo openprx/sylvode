@@ -163,10 +163,9 @@ pub async fn create_comment(
 
     let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
 
-    let resolved = mentions::resolve_on_item(
+    let resolved = mentions::resolve_in_workspace(
         &state.db,
         issue_context.workspace_id,
-        issue_context.project_id,
         &content,
         &req.mentions.unwrap_or_default(),
     )
@@ -189,9 +188,9 @@ pub async fn create_comment(
     tx.commit().await?;
 
     // Dispatch after the comment and the inbox rows commit. A failure leaves them in place.
-    // Bots that cannot read the item were refused or were not a typed mention, so they are not
-    // stored. A chain refusal still stores the mention and starts no task; that bot is listed so
-    // the comment webhook does not start a second one.
+    // The audience is the workspace membership. Dispatch still starts no task for a runner this
+    // project has not enabled, or a bot that cannot read the project. A chain refusal stores the
+    // mention and starts no task; that bot is listed so the comment webhook does not start a second one.
     let task_bots = if mention_user_ids.is_empty() {
         Vec::new()
     } else {
@@ -507,10 +506,9 @@ pub async fn update_comment(
 
     let actor_name = mentions::actor_display_name(&state.db, user_id).await?;
 
-    let resolved = mentions::resolve_on_item(
+    let resolved = mentions::resolve_in_workspace(
         &state.db,
         comment.workspace_id,
-        comment.project_id,
         &content,
         &req.mentions.unwrap_or_default(),
     )

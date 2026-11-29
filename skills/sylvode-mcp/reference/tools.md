@@ -260,7 +260,7 @@ The protocol of tasks assigned to a bot: get, acknowledge, report progress, comp
 
 Call these directly by name; they are not called through `sylvode_read` or `sylvode_write`.
 
-- `sylvode_task_get` (read) — Read a task, including requester when this bot can still read the source
+- `sylvode_task_get` (read) — Read a task, including requester for a comment or work item this bot can still read
 - `sylvode_task_ack` (write) — Take a task and state a short plan
 - `sylvode_task_progress` (write) — Report progress of a task and keep it alive
 - `sylvode_task_complete` (write) — Finish a task and post the reply; mentions apply only when that reply is a comment

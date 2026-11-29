@@ -581,34 +581,41 @@ struct ActingTask {
     chain_depth: i32,
 }
 
-/// The chain parent of `input`: the actor's deepest active task, or `cause` when that ended task
-/// is deeper. Equal depth keeps the active task, which is what the active-task ordering returns
-/// once `cause` has left the set.
+/// The chain parent of `input`.
+///
+/// With no `cause`, this is the actor's deepest active task. With a `cause`, that ended task stays
+/// in the same ordering (`chain_depth`, then `started_at`, then `id`), so an equal-depth tie is
+/// the same row the in-transaction selection would have returned. An inbound alert and a caller
+/// with no actor start a chain.
 async fn chain_parent<C: ConnectionTrait>(
     db: &C,
     input: &CreateAiTaskInput,
     cause: Option<Uuid>,
 ) -> Result<Option<ActingTask>, ApiError> {
-    let active = acting_task(db, input).await?;
-    let Some(cause_id) = cause else {
-        return Ok(active);
-    };
+    if matches!(input.origin, DispatchOrigin::InboundRule { .. }) {
+        return Ok(None);
+    }
     let Some(actor_id) = input.actor_id else {
-        return Ok(active);
+        return Ok(None);
     };
-    let caused = ActingTask::find_by_statement(Statement::from_sql_and_values(
+    let Some(cause_id) = cause else {
+        return acting_task(db, input).await;
+    };
+    Ok(ActingTask::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT id, COALESCE(chain_root_id, id) AS chain_root_id, chain_depth \
-         FROM ai_tasks WHERE id = $1 AND ai_participant_id = $2",
-        vec![cause_id.into(), actor_id.into()],
+        format!(
+            "SELECT t.id, COALESCE(t.chain_root_id, t.id) AS chain_root_id, t.chain_depth \
+             FROM ai_tasks t \
+             INNER JOIN users u ON u.id = t.ai_participant_id AND u.entity_type = 'bot' \
+             WHERE t.ai_participant_id = $1 \
+               AND (t.status IN {ACTIVE_TASK_STATUSES_SQL} OR t.id = $2) \
+             ORDER BY t.chain_depth DESC, t.started_at DESC NULLS LAST, t.id \
+             LIMIT 1"
+        ),
+        vec![actor_id.into(), cause_id.into()],
     ))
     .one(db)
-    .await?;
-    Ok(match (active, caused) {
-        (Some(active), Some(caused)) if active.chain_depth >= caused.chain_depth => Some(active),
-        (_, Some(caused)) => Some(caused),
-        (active, _) => active,
-    })
+    .await?)
 }
 
 /// The task whose action `input` is, when a bot acts: the bot's active task of the deepest chain.
@@ -769,9 +776,9 @@ pub async fn dispatch_ai_task<C: ConnectionTrait>(
 
 /// [`dispatch_ai_task`] chained off `cause`, including after that task has left the active set.
 ///
-/// A reply dispatches once the ending has committed. `cause` is still the parent when it is at
-/// least as deep as any task the actor still has open: that is the parent the chain rules used
-/// while the ending was in progress.
+/// A reply dispatches once the ending has committed. `cause` stays in the same ordering as an
+/// active task (`chain_depth`, then `started_at`, then `id`), so the parent is the one the chain
+/// rules would have chosen while the ending was still active.
 pub async fn dispatch_ai_task_caused_by<C: ConnectionTrait>(
     db: &C,
     input: CreateAiTaskInput,

@@ -1466,6 +1466,14 @@ mod tests {
             vec![limited.into()],
         )
         .await;
+        // Workspace-wide, but the token grants no permission, so it cannot read the item.
+        let empty = seed_bot_user(db, &w.tenant).await;
+        exec(
+            db,
+            "UPDATE workspace_bots SET project_scope = 'workspace', permissions = '[]'::jsonb WHERE id = $1",
+            vec![empty.into()],
+        )
+        .await;
         let issue = seed_work_item(db, &w.tenant, "Mention me").await;
         let task = seed_task_for(
             db,
@@ -1483,13 +1491,21 @@ mod tests {
         let unknown_answer = complete_mentioning(db, &w, task, vec![unknown]).await;
         let outsider_answer = complete_mentioning(db, &w, task, vec![outsider]).await;
         let limited_answer = complete_mentioning(db, &w, task, mentions).await;
-        let mixed_answer = complete_mentioning(db, &w, task, vec![w.member, outsider, limited]).await;
-        for answer in [&unknown_answer, &outsider_answer, &limited_answer, &mixed_answer] {
+        let empty_answer = complete_mentioning(db, &w, task, vec![empty]).await;
+        let mixed_answer = complete_mentioning(db, &w, task, vec![w.member, outsider, limited, empty]).await;
+        for answer in [
+            &unknown_answer,
+            &outsider_answer,
+            &limited_answer,
+            &empty_answer,
+            &mixed_answer,
+        ] {
             let message = bad_request(answer);
             assert_eq!(message, MENTION_REFUSED, "{message}");
             assert!(!message.contains(&unknown.to_string()), "{message}");
             assert!(!message.contains(&outsider.to_string()), "{message}");
             assert!(!message.contains(&limited.to_string()), "{message}");
+            assert!(!message.contains(&empty.to_string()), "{message}");
             assert!(!message.contains(&w.member.to_string()), "{message}");
         }
 

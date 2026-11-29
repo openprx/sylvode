@@ -198,10 +198,10 @@ struct TypeRow {
 
 /// Queues a task for each mentioned bot. The comment and the inbox rows are already committed.
 ///
-/// Everyone in `told` was accepted by [`mentions::can_read_item_now`]. A runner that has since lost
-/// its connection, or a bot that has since lost project read, keeps that stored mention and starts
-/// no task. A chain refusal does the same, and the bot is still listed so the comment webhook does
-/// not start a second task. A reply passes `cause_task` so the chain is the task that just ended.
+/// A runner this project has not enabled, or a bot that cannot read the project, keeps the stored
+/// mention and starts no task. A chain refusal does the same, and the bot is still listed so the
+/// comment webhook does not start a second task. A reply passes `cause_task` so the chain is the
+/// task that just ended.
 ///
 /// # Errors
 /// A database failure. The comment stays committed, as it does for an ordinary comment.

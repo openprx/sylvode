@@ -222,8 +222,9 @@ const NO_REPLY_COMMENT: &str = "this task posts no reply comment";
 /// Stores `body` on `issue` with `explicit` mentions and, when anyone else was named, notifies
 /// them and queues their tasks.
 ///
-/// Explicit mentions need the sender's current comment permission on the project. Ending the task
-/// with no mentions does not: complete and fail stay open to the task's bot.
+/// Explicit mentions need the sender to read the item now, then the sender's current comment
+/// permission on the project. Either refusal is 403 and the task stays active. Ending the task
+/// with no mentions checks neither: complete and fail stay open to the task's bot.
 async fn write_reply_comment<C: ConnectionTrait>(
     txn: &C,
     issue: &IssueRef,
@@ -235,6 +236,18 @@ async fn write_reply_comment<C: ConnectionTrait>(
 ) -> Result<(), ApiError> {
     let explicit = super::ai_task_reply_mentions::bounded_distinct(explicit)?;
     if !explicit.is_empty() {
+        let readable = crate::services::mentions::can_read_item_now(
+            txn,
+            bot_id,
+            crate::services::mentions::ReadableItem::Project {
+                workspace_id: issue.workspace_id,
+                project_id: issue.project_id,
+            },
+        )
+        .await?;
+        if !readable {
+            return Err(ApiError::Forbidden(crate::middleware::scoped_bot::REFUSAL.to_string()));
+        }
         crate::middleware::scoped_bot::ensure_bot_level(
             txn,
             Some(bot_id),
