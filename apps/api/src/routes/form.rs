@@ -3963,7 +3963,7 @@ async fn update_record_for_form_internal(
     let previous_values = record.values.clone();
     let tx = state.db.begin().await?;
     if let Some(plugin) = plugin
-        && !plugin.begin(state, &tx).await?
+        && !plugin.begin(&tx).await?
     {
         tx.commit().await?;
         return Ok((record, Vec::new()));

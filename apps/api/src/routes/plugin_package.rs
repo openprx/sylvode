@@ -24,8 +24,10 @@ use crate::{
     error::{ApiError, ApiErrorKind},
     forms::{
         permissions::{
-            ensure_field_read_policy_allows, ensure_field_write_policy_allows, ensure_record_scope_allows_created_by,
-            form_action_allowed, role_is_form_admin,
+            ensure_field_read_policy_allows, ensure_field_read_policy_allows_with_conn,
+            ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn,
+            ensure_record_scope_allows_created_by, ensure_record_scope_allows_created_by_with_conn,
+            form_action_allowed, form_action_allowed_with_conn, role_is_form_admin,
         },
         schema::parse_fields,
     },
@@ -995,7 +997,7 @@ impl Execution {
         ]
     }
 
-    async fn check_binding(&self, state: &AppState, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+    async fn check_binding(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
         let binding = lock_binding(tx, self.project_id, &self.key).await?;
         if binding.package_id != Some(self.package_id) || binding.generation != self.generation {
             return Err(stale_binding());
@@ -1041,18 +1043,19 @@ impl Execution {
             vec![self.form_id.to_string().into()],
         ))
         .await?;
-        if !form_action_allowed(state, self.form_id, &self.role, "form.view").await? {
+        if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));
         }
-        ensure_record_scope_allows_created_by(state, self.form_id, &self.role, self.actor_id, self.created_by).await?;
+        ensure_record_scope_allows_created_by_with_conn(tx, self.form_id, &self.role, self.actor_id, self.created_by)
+            .await?;
         for field in ["quantity", "unit_price"] {
-            ensure_field_read_policy_allows(state, self.form_id, &self.role, field).await?;
+            ensure_field_read_policy_allows_with_conn(tx, self.form_id, &self.role, field).await?;
         }
         if self.capability == APPLY {
-            if !form_action_allowed(state, self.form_id, &self.role, "record.update").await? {
+            if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "record.update").await? {
                 return Err(ApiError::forbidden("form permission denied: record.update"));
             }
-            ensure_field_write_policy_allows(state, self.form_id, &self.role, &output_patch(0)).await?;
+            ensure_field_write_policy_allows_with_conn(tx, self.form_id, &self.role, &output_patch(0)).await?;
         }
         Ok(())
     }
@@ -1140,8 +1143,8 @@ pub(crate) struct ApplyCommit {
 }
 
 impl ApplyCommit {
-    pub(crate) async fn begin(&self, state: &AppState, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
-        self.execution.check_binding(state, tx).await?;
+    pub(crate) async fn begin(&self, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
+        self.execution.check_binding(tx).await?;
         if let Some(row) = self.execution.replay(tx).await? {
             receipt_result(&row)?;
             return Ok(false);
@@ -1232,7 +1235,7 @@ async fn execute(
     };
     let _capacity = reserve_execution(&EXECUTIONS)?;
     let tx = state.db.begin().await?;
-    execution.check_binding(state, &tx).await?;
+    execution.check_binding(&tx).await?;
     let replay = execution.replay(&tx).await?;
     tx.commit().await?;
     if let Some(receipt) = replay {
@@ -1322,7 +1325,7 @@ async fn execute(
         }
     } else {
         let tx = state.db.begin().await?;
-        execution.check_binding(state, &tx).await?;
+        execution.check_binding(&tx).await?;
         if let Some(receipt) = execution.replay(&tx).await? {
             let amount = receipt_result(&receipt)?;
             tx.commit().await?;
@@ -1372,7 +1375,7 @@ async fn failure(
     fuel_consumed: Option<i64>,
 ) -> Result<i64, ApiError> {
     let tx = state.db.begin().await?;
-    execution.check_binding(state, &tx).await?;
+    execution.check_binding(&tx).await?;
     if let Some(receipt) = execution.replay(&tx).await? {
         let amount = receipt_result(&receipt)?;
         tx.commit().await?;
