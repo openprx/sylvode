@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use super::{
     handlers::{source_not_found, source_status},
-    refresh::{RefreshOutcome, refresh_source},
+    refresh::{RefreshOutcome, refresh_source_since},
     store,
 };
 use crate::{
@@ -79,6 +79,7 @@ const fn outcome_name(outcome: RefreshOutcome) -> &'static str {
 /// (`skipped` when another process held the source).
 pub async fn refresh_now(
     State(state): State<AppState>,
+    Extension(started): Extension<Instant>,
     Extension(claims): Extension<JwtClaims>,
     Path((workspace_id, source_id)): Path<(Uuid, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -97,7 +98,7 @@ pub async fn refresh_now(
             details: Some(json!({ "retry_after_secs": wait.as_secs().saturating_add(1) })),
         });
     }
-    let outcome = refresh_source(&state, &source, true).await?;
+    let outcome = refresh_source_since(&state, &source, true, started).await?;
     let mut status = source_status(&state, workspace_id, &source).await?;
     if let Some(object) = status.as_object_mut() {
         object.insert("outcome".into(), json!(outcome_name(outcome)));

@@ -81,13 +81,7 @@ async fn main() -> anyhow::Result<()> {
         db: db.clone(),
         flow_permission_cache: FlowPermissionCacheSlot::default(),
     };
-    // Redirects are disabled so a validated public endpoint cannot bounce the request into the
-    // internal network after the target checks have already passed.
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+    let client = api::events::dispatcher::EventDeliveryClient::new()?;
     // The storage settings are logged because the form jobs below write through them and there is
     // otherwise no way to tell from outside which of the two processes reads which directory.
     // Only the backend name and the local root are logged; the S3 section carries credentials.

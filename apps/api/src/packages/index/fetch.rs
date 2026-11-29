@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use reqwest::header::{ACCEPT, ETAG, IF_NONE_MATCH, USER_AGENT};
 
-use crate::outbound::{delivery_client, resolve_outbound_target};
+use crate::outbound::{OutboundTarget, ResolveError, ResolveErrorKind, delivery_client, resolve_outbound_target};
 
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -52,12 +52,30 @@ pub(super) enum Answer {
     },
 }
 
+/// Maps a target resolution failure to the error recorded for an index fetch.
+pub(super) fn refusal(error: &ResolveError) -> FetchError {
+    match error.kind {
+        ResolveErrorKind::Timeout => FetchError::Timeout,
+        ResolveErrorKind::Refused => {
+            tracing::warn!(%error, "plugin index target refused");
+            FetchError::UrlRefused
+        }
+    }
+}
+
 /// Fetches `url`: at most `limit` body bytes, with `If-None-Match` when `etag` is given.
 pub(super) async fn get(url: &str, limit: u64, etag: Option<&str>, accept: &str) -> Result<Answer, FetchError> {
-    let target = resolve_outbound_target(url).await.map_err(|error| {
-        tracing::warn!(%error, "plugin index target refused");
-        FetchError::UrlRefused
-    })?;
+    let target = resolve_outbound_target(url).await.map_err(|error| refusal(&error))?;
+    get_resolved(&target, limit, etag, accept).await
+}
+
+/// [`get`] for a target that was already resolved, so the caller can resolve outside a transaction.
+pub(super) async fn get_resolved(
+    target: &OutboundTarget,
+    limit: u64,
+    etag: Option<&str>,
+    accept: &str,
+) -> Result<Answer, FetchError> {
     if target.url.scheme() != "https" {
         return Err(FetchError::UrlRefused);
     }
@@ -66,7 +84,7 @@ pub(super) async fn get(url: &str, limit: u64, etag: Option<&str>, accept: &str)
         FetchError::Transport
     })?;
     let mut request = client
-        .get(target.url)
+        .get(target.url.clone())
         .header(USER_AGENT, CLIENT_NAME)
         .header(ACCEPT, accept);
     if let Some(etag) = etag {
