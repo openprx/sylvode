@@ -544,7 +544,7 @@ async fn run_with_body(
 /// look up an ordinary bearer token before the handler, so a body is read up to 2 MiB within 30 s
 /// without trusting the caller. A larger one is admitted only when its `Content-Length` (at most
 /// [`RPC_BODY_LIMIT`]) is declared, its client address holds no other large body, its credential is
-/// verified (a delegated token already was; any other is asked of the API, see [`large_body`]) and a
+/// authorized by the API to submit packages (see [`large_body`]) and a
 /// permit of the small process-wide pool is free, all before a byte of it is read; it then has 120 s
 /// in total. The permit and the address slot are held until the request is answered, so a body that
 /// does not arrive in time frees both. A body without a length (chunked) stays capped at 2 MiB,
@@ -597,6 +597,9 @@ async fn body_gate(
                         StatusCode::UNAUTHORIZED,
                         "the credential is not valid for a large request",
                     );
+                }
+                Err(large_body::Refusal::Forbidden) => {
+                    return large_body_refusal(StatusCode::FORBIDDEN, "the credential cannot submit packages");
                 }
                 Err(large_body::Refusal::Unavailable) => {
                     return large_body_refusal(
