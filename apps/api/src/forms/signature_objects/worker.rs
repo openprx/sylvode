@@ -70,17 +70,17 @@ async fn reconcile(db: &DatabaseConnection) -> Result<usize, ApiError> {
 // Each bounded pass resumes after the last record it visited, including skipped locks.
 // The wraparound retries skipped records without letting them monopolize the first page.
 type Position = (Uuid, Uuid);
-static SWEEP_POSITIONS: parking_lot::Mutex<[Option<Position>; 2]> = parking_lot::Mutex::new([None; 2]);
+static EXPIRY_AFTER: parking_lot::Mutex<Option<Position>> = parking_lot::Mutex::new(None);
+static MISSING_AFTER: parking_lot::Mutex<Option<Position>> = parking_lot::Mutex::new(None);
 
 async fn sweep(db: &DatabaseConnection, store_id: &str) -> Result<(), ApiError> {
-    for expiry in [true, false] {
+    for (expiry, position) in [(true, &EXPIRY_AFTER), (false, &MISSING_AFTER)] {
         let condition = if expiry {
             "o.expires_at<=now() AND r.id IS NOT NULL AND f.id IS NOT NULL".to_owned()
         } else {
             format!("r.id IS NULL OR ({}) IS NOT TRUE", super::STILL_ATTACHED)
         };
-        let slot = usize::from(expiry);
-        let cursor = SWEEP_POSITIONS.lock()[slot];
+        let cursor = *position.lock();
         let candidates = Candidate::find_by_statement(sql(
             &format!(
                 "SELECT DISTINCT o.form_id,o.record_id FROM form_signature_objects o
@@ -93,10 +93,10 @@ async fn sweep(db: &DatabaseConnection, store_id: &str) -> Result<(), ApiError> 
         .all(db)
         .await?;
         if candidates.is_empty() {
-            SWEEP_POSITIONS.lock()[slot] = None;
+            *position.lock() = None;
         }
         for candidate in candidates {
-            SWEEP_POSITIONS.lock()[slot] = Some((candidate.form_id, candidate.record_id));
+            *position.lock() = Some((candidate.form_id, candidate.record_id));
             reconcile_record(db, &candidate, expiry, store_id).await?;
         }
     }
