@@ -27,7 +27,7 @@ use uuid::Uuid;
 use super::access::Who;
 use super::admin::{check_page_layout, check_page_values, check_text, save_site_layout};
 use super::layouts::{binding_of, validate_site_layout_for, validate_site_layout_for_audiences};
-use super::projection::{Audience, Projection, effective_read, effective_write, site_fields};
+use super::projection::{Audience, Projection, SiteField, effective_read, effective_write, schema_site_fields};
 use super::store::{self, ExposedBinding, PageRow, PageValues, SiteRow};
 use crate::error::{ApiError, ApiErrorKind};
 use crate::response::ApiResponse;
@@ -691,20 +691,17 @@ pub fn layout_bindings(spec: &Value) -> BTreeSet<String> {
 }
 
 /// The visitor read and submit fields of a binding under `schema`, after the read-time checks.
-fn visitor_fields(binding: &ExposedBinding, schema: &Value) -> (Vec<String>, Vec<String>) {
-    let Ok(fields) = site_fields(schema) else {
-        return (Vec::new(), Vec::new());
-    };
+fn visitor_fields(binding: &ExposedBinding, fields: &[SiteField]) -> (Vec<String>, Vec<String>) {
     let projection = Projection::stored(&binding.projection);
     let read = projection
         .read(Audience::Visitor)
-        .map(|read| effective_read(read, &fields, &binding.title_template, &BTreeSet::new()).fields)
+        .map(|read| effective_read(read, fields, &binding.title_template, &BTreeSet::new()).fields)
         .unwrap_or_default();
     let submit = projection
         .visitor
         .submit
         .as_ref()
-        .map(|submit| effective_write(&submit.fields, &fields, &BTreeSet::new()))
+        .map(|submit| effective_write(&submit.fields, fields, &BTreeSet::new()))
         .unwrap_or_default();
     (read, submit)
 }
@@ -733,7 +730,10 @@ async fn page_items(
     let mut items = Vec::new();
     for binding in store::exposed_bindings_of_site(db, site.id).await? {
         if reads.contains(&binding.binding_key) {
-            let (read, submit) = visitor_fields(&binding, &binding.schema);
+            let (read, submit) = visitor_fields(
+                &binding,
+                &schema_site_fields(db, binding.form_id, &binding.schema).await?,
+            );
             items.push(item(site, Some(route), Some(&binding.binding_key), &read, &submit));
         }
     }
@@ -834,7 +834,7 @@ async fn shared_layout_items(
 pub async fn form_exposure(db: &impl ConnectionTrait, form_id: Uuid, schema: &Value) -> Result<Vec<Value>, ApiError> {
     let mut items = Vec::new();
     for binding in store::bindings_of_form(db, form_id, true).await? {
-        let (read, submit) = visitor_fields(&binding, schema);
+        let (read, submit) = visitor_fields(&binding, &schema_site_fields(db, binding.form_id, schema).await?);
         if read.is_empty() && submit.is_empty() {
             continue;
         }
@@ -1010,6 +1010,7 @@ mod tests {
     #[test]
     fn visitor_fields_follow_the_proposed_schema() {
         let binding = ExposedBinding {
+            form_id: Uuid::nil(),
             site_id: Uuid::nil(),
             binding_key: "requests".to_string(),
             projection: json!({"visitor": {"read": {"fields": ["title", "status"], "scope": "own"},
@@ -1020,12 +1021,12 @@ mod tests {
         let both = json!({"version": "sv.form.schema.v2", "fields": [
             {"field_id": "f_000001", "key": "title", "label": "Title", "type": "text"},
             {"field_id": "f_000002", "key": "status", "label": "Status", "type": "text"}]});
-        let (read, submit) = visitor_fields(&binding, &both);
+        let (read, submit) = visitor_fields(&binding, &crate::site::projection::site_fields(&both).unwrap());
         assert_eq!(read, vec!["title".to_string(), "status".to_string()]);
         assert_eq!(submit, vec!["title".to_string()]);
         let only_title = json!({"version": "sv.form.schema.v2", "fields": [
             {"field_id": "f_000001", "key": "title", "label": "Title", "type": "text"}]});
-        let (read, _) = visitor_fields(&binding, &only_title);
+        let (read, _) = visitor_fields(&binding, &crate::site::projection::site_fields(&only_title).unwrap());
         assert_eq!(read, vec!["title".to_string()]);
     }
 }

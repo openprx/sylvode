@@ -110,7 +110,7 @@ pub fn normalize_record_values_report(
     let mut unmet_required_fields = Vec::new();
     let mut errors = FieldErrors::default();
 
-    let relation_keys: BTreeSet<_> = super::relation_v2::fields(schema)
+    let relation_keys: BTreeSet<_> = super::relation_v2::virtual_fields(schema)
         .filter_map(|f| f["key"].as_str())
         .collect();
     for field in &fields {
@@ -140,7 +140,11 @@ pub fn normalize_record_values_report(
             if caller_addressed_field {
                 // The caller explicitly sent an empty/null value: treat it as an explicit
                 // clear and drop any seeded existing value for this field.
-                normalized.remove(&field.key);
+                if field.field_type == "lookup" && raw.is_some_and(Value::is_null) {
+                    normalized.insert(field.key.clone(), Value::Null);
+                } else {
+                    normalized.remove(&field.key);
+                }
             }
             // Otherwise the caller simply did not mention this field; whatever was seeded
             // from `existing_values` for it (if anything) is left untouched.

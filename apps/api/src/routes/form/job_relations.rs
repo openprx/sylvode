@@ -126,7 +126,7 @@ pub(super) async fn export(
         .map(|col| (col.key.as_str(), field_types.get(col.key.as_str()).copied()))
         .collect();
     let ids = result.rows.iter().map(|row| row.record_id).collect();
-    let link_columns = relation_v2::fields(&form.schema).any(|f| {
+    let link_columns = relation_v2::virtual_fields(&form.schema).any(|f| {
         f.get("key")
             .and_then(Value::as_str)
             .is_some_and(|k| keys.iter().any(|(key, _)| *key == k))

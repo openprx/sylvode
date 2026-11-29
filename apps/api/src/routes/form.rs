@@ -117,7 +117,7 @@ pub use records::{
 };
 pub(crate) use records::{
     apply_autonumber_values, autonumber_keys, calculate_values, calculate_values_with_existing,
-    update_record_for_plugin, update_record_for_site,
+    calculate_with_declarations, update_record_for_plugin, update_record_for_site,
 };
 mod job_relations;
 mod jobs;
@@ -581,7 +581,7 @@ pub async fn list_project_forms(
     Query(query): Query<ListFormsQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let project = find_project_workspace(&state, project_id).await?;
-    let (_, role, _) =
+    let (actor, role, is_bot) =
         require_workspace_access_from_auth(&state, &claims, bot.as_ref().map(|b| &b.0), project.workspace_id).await?;
     let can_bypass_form_view = role_is_form_admin(&role);
     let permission_subject_id = normalize_permission_subject_id(&role)?;
@@ -650,8 +650,13 @@ pub async fn list_project_forms(
     .all(&state.db)
     .await?;
 
+    let mut details = Vec::with_capacity(items.len());
+    let reader = crate::forms::relation_v2::Reader::console(&role, actor, is_bot)?;
+    for item in items {
+        details.push(form_detail(&state.db, item, &reader).await?);
+    }
     Ok(ApiResponse::success(PaginatedData {
-        items,
+        items: details,
         total,
         page,
         per_page,
@@ -799,6 +804,39 @@ pub async fn duplicate_form(
     Ok(ApiResponse::success(duplicated_form))
 }
 
+#[derive(Serialize)]
+struct FormDetail {
+    #[serde(flatten)]
+    form: FormResponse,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    lookup_types: BTreeMap<String, String>,
+}
+
+async fn form_detail(
+    db: &impl ConnectionTrait,
+    form: FormResponse,
+    reader: &crate::forms::relation_v2::Reader<'_>,
+) -> Result<FormDetail, ApiError> {
+    let lookup_types = if form
+        .schema
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|f| f.get("type").and_then(Value::as_str) == Some("lookup"))
+        && let Some(scope) = crate::forms::relation_v2::relation_read_scope(db, reader, &form, &form.key).await?
+    {
+        crate::forms::relation_v2::reader_definitions(db, reader, &form, &scope.denied)
+            .await?
+            .into_iter()
+            .filter_map(|(k, def)| Some((k, def.get("type")?.as_str()?.to_owned())))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    Ok(FormDetail { form, lookup_types })
+}
+
 pub async fn get_form(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
@@ -806,8 +844,16 @@ pub async fn get_form(
     Path(form_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let form = find_form(&state, form_id).await?;
-    require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    Ok(ApiResponse::success(form))
+    let (actor, role, is_bot) =
+        require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
+    Ok(ApiResponse::success(
+        form_detail(
+            &state.db,
+            form,
+            &crate::forms::relation_v2::Reader::console(&role, actor, is_bot)?,
+        )
+        .await?,
+    ))
 }
 
 pub async fn update_form(

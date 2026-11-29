@@ -85,6 +85,14 @@ pub fn evaluate_calculated_values(schema: &Value, values: Value) -> Result<Value
         .cloned()
         .unwrap_or_default();
 
+    // A cart line can exist before checkout inserts its snapshot trigger.
+    let mut pending: BTreeSet<String> = schema_fields
+        .iter()
+        .filter(|f| f.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot"))
+        .filter_map(|f| f["key"].as_str())
+        .filter(|k| output.get(*k).is_none_or(Value::is_null))
+        .map(str::to_owned)
+        .collect();
     for field in fields {
         let Some(field_schema) = schema_fields
             .iter()
@@ -98,8 +106,20 @@ pub fn evaluate_calculated_values(schema: &Value, values: Value) -> Result<Value
         if formula
             .get("op")
             .and_then(Value::as_str)
-            .is_some_and(|op| op.starts_with("child_"))
+            .is_some_and(|op| op.starts_with("child_") || op.starts_with("rollup_"))
         {
+            continue;
+        }
+        if formula
+            .get("args")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a.as_str().or_else(|| a["field"].as_str()))
+            .any(|arg| pending.contains(arg))
+        {
+            output.remove(&field.key);
+            pending.insert(field.key.clone());
             continue;
         }
         let calculated = evaluate_formula(formula, &output)?;

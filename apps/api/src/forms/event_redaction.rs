@@ -233,13 +233,13 @@ pub(crate) async fn historical_relation_keys(
 ) -> Result<BTreeSet<String>, crate::error::ApiError> {
     use sea_orm::{DbBackend, Statement};
     let rows=db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
-        "SELECT DISTINCT d->>'key' AS key FROM form_schema_versions v CROSS JOIN LATERAL jsonb_array_elements(v.schema->'fields') d WHERE v.form_id=$1 AND d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child' AND d->>'key' IS NOT NULL",
+        "SELECT DISTINCT d->>'key' AS key FROM form_schema_versions v CROSS JOIN LATERAL jsonb_array_elements(v.schema->'fields') d WHERE v.form_id=$1 AND ((d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child') OR (d->>'type'='lookup' AND d#>>'{lookup,mode}'='live')) AND d->>'key' IS NOT NULL",
         [form.id.into()])).await?;
     let mut keys = rows
         .iter()
         .map(|r| r.try_get("", "key"))
         .collect::<Result<BTreeSet<_>, _>>()?;
-    keys.extend(super::relation_v2::fields(&form.schema).filter_map(|f| f["key"].as_str().map(str::to_owned)));
+    keys.extend(super::relation_v2::virtual_fields(&form.schema).filter_map(|f| f["key"].as_str().map(str::to_owned)));
     Ok(keys)
 }
 

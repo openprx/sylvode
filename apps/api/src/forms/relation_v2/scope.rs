@@ -7,7 +7,7 @@ use crate::{
         read_policy::render_record_title,
     },
     routes::form::{FormResponse, RecordResponse},
-    site::projection::{Audience, Projection, ReadProjection, effective_read, site_fields},
+    site::projection::{Audience, Projection, ReadProjection, effective_read, typed_site_fields},
 };
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde_json::Value;
@@ -60,7 +60,7 @@ impl<'a> Reader<'a> {
             Self::ConsoleUser { role, user }
         })
     }
-    const fn role(&self) -> Option<&str> {
+    pub(super) const fn role(&self) -> Option<&str> {
         match self {
             Self::ConsoleUser { role, .. }
             | Self::Bot { role, .. }
@@ -69,7 +69,7 @@ impl<'a> Reader<'a> {
             _ => None,
         }
     }
-    const fn user(&self) -> Option<Uuid> {
+    pub(super) const fn user(&self) -> Option<Uuid> {
         match self {
             Self::ConsoleUser { user, .. } | Self::Plugin { user, .. } | Self::SiteOperator { user, .. } => Some(*user),
             Self::Bot { id, .. } => Some(*id),
@@ -221,7 +221,7 @@ pub async fn relation_read_scope(
         if site.reads.is_empty() {
             return Ok(None);
         }
-        let fields = site_fields(&form.schema)?;
+        let fields = typed_site_fields(db, &form).await?;
         let mut visible = BTreeSet::new();
         allow_title = false;
         for read in &site.reads {
@@ -233,6 +233,7 @@ pub async fn relation_read_scope(
                     .all(|k| !form.title_template.contains(&format!("{{{k}}}")));
             visible.extend(effective.fields.into_iter().filter(|k| !effective.masked.contains(k)));
         }
+        denied.extend(readable.difference(&visible).cloned());
         readable.retain(|k| visible.contains(k));
     }
 
@@ -253,6 +254,41 @@ pub async fn relation_read_scope(
 }
 
 impl ReadScope {
+    pub(super) async fn unclaimed(
+        &self,
+        db: &impl ConnectionTrait,
+        reader: &Reader<'_>,
+        field_id: &str,
+        new_id: Uuid,
+        max: i64,
+    ) -> Result<Vec<Uuid>, ApiError> {
+        let owner = match reader {
+            Reader::SiteVisitor { visitor: Some(_), .. } => {
+                "r.source->>'kind'='site' AND r.source->>'site_id'=$7::uuid::text AND r.source->>'site_visitor_id'=($8::jsonb->>'visitor')"
+            }
+            Reader::ConsoleUser { .. } | Reader::SiteOperator { .. } | Reader::Plugin { .. } | Reader::Bot { .. } => {
+                "r.created_by=$5"
+            }
+            _ => return Ok(Vec::new()),
+        };
+        let sql = format!(
+            "SELECT r.id {FROM} AND r.archived_at IS NULL AND r.form_id=$9 AND r.id<>$12 AND {owner}
+            AND NOT EXISTS (SELECT FROM form_record_links l WHERE l.source_record_id=r.id AND l.field_id=$10)
+            ORDER BY r.id LIMIT $11"
+        );
+        let mut args = self.params.clone();
+        args.extend([
+            self.form.id.into(),
+            field_id.into(),
+            max.checked_add(1).ok_or(ApiError::Internal)?.into(),
+            new_id.into(),
+        ]);
+        db.query_all(Statement::from_sql_and_values(DbBackend::Postgres, sql, args))
+            .await?
+            .iter()
+            .map(|r| Ok(r.try_get("", "id")?))
+            .collect()
+    }
     pub const fn search_stored_title(&self) -> bool {
         self.allow_title && !self.render_title
     }

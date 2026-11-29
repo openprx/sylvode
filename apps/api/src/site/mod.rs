@@ -18,7 +18,7 @@ mod session;
 pub mod static_assets;
 pub(crate) mod store;
 
-pub(crate) use records::BindingWrite;
+pub(crate) use records::{BindingWrite, site_write_fields};
 pub(crate) use session::scope_writer;
 pub use store::SiteRow;
 
@@ -50,7 +50,10 @@ pub async fn projection_affected(
     if bindings.is_empty() {
         return Ok(Vec::new());
     }
-    let (Ok(old), Ok(new)) = (projection::site_fields(old_schema), projection::site_fields(new_schema)) else {
+    let (Ok(old), Ok(new)) = (
+        projection::schema_site_fields(db, form_id, old_schema).await,
+        projection::schema_site_fields(db, form_id, new_schema).await,
+    ) else {
         return Ok(Vec::new());
     };
     Ok(bindings
@@ -93,8 +96,8 @@ pub async fn public_site_text_changes(
     if bindings.is_empty() {
         return Ok(false);
     }
-    let old = projection::site_fields(old_schema)?;
-    let new = projection::site_fields(new_schema)?;
+    let old = projection::schema_site_fields(tx, form_id, old_schema).await?;
+    let new = projection::schema_site_fields(tx, form_id, new_schema).await?;
     Ok(bindings.iter().any(|binding| {
         let projection = projection::Projection::stored(&binding.projection);
         projection::visitor_output(&projection, &old, old_title)

@@ -209,6 +209,12 @@ const CASES: Record<FormFieldType, Case> = {
 		kind: 'children',
 		copy: null
 	},
+	lookup: {
+		field: field('price', 'lookup'),
+		value: { decimal: '4.50' },
+		kind: 'number',
+		copy: '4.50'
+	},
 	formula: {
 		field: field('calc', 'formula'),
 		value: { type: 'decimal', decimal: '3.00' },
@@ -241,7 +247,7 @@ suite.check('every field type the product defines has a presentation', () => {
 		[...FORM_FIELD_TYPES].sort(),
 		'renderer table matches FORM_FIELD_TYPES'
 	);
-	assertEqual(FORM_FIELD_TYPES.length, 28, 'the union has 28 members');
+	assertEqual(FORM_FIELD_TYPES.length, 29, 'the union has 29 members');
 });
 
 for (const type of FORM_FIELD_TYPES) {

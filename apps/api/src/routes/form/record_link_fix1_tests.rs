@@ -108,17 +108,19 @@ async fn read_only_one_refuses_clear_and_keeps_membership() {
         BTreeSet::new(),
     );
     let tx = state.db.begin().await.expect("transaction");
-    let result = relation_v2::write(
-        &tx,
-        &Reader::System,
-        &form,
-        &ctx,
-        Some(&json!({})),
-        &json!({"customer":null}),
-        json!({}),
-        &BTreeSet::new(),
-    )
-    .await;
+    let result = WriteCredential::session(&claims_for(user))
+        .expect("session")
+        .scope(relation_v2::write(
+            &tx,
+            &Reader::System,
+            &form,
+            &ctx,
+            relation_v2::WriteMode::Update(&json!({})),
+            &json!({"customer":null}),
+            json!({}),
+            &BTreeSet::new(),
+        ))
+        .await;
     assert!(matches!(
         result,
         Err(ApiError::Coded {
@@ -163,7 +165,19 @@ async fn required_relation_uses_final_scalar_in_create_and_preview() {
     let input = json!({"status":"DRAFT"});
     let tx = state.db.begin().await.expect("transaction");
     let checked = BTreeSet::new();
-    let result = relation_v2::write(&tx, &Reader::System, &form, &ctx, None, &input, input.clone(), &checked).await;
+    let result = WriteCredential::session(&claims_for(user))
+        .expect("session")
+        .scope(relation_v2::write(
+            &tx,
+            &Reader::System,
+            &form,
+            &ctx,
+            relation_v2::WriteMode::Create(relation_v2::Claims::default()),
+            &input,
+            input.clone(),
+            &checked,
+        ))
+        .await;
     assert!(matches!(
         result,
         Err(ApiError::Coded {
