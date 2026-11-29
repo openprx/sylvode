@@ -193,16 +193,29 @@ pub async fn approver_is_admin(
 ///
 /// # Errors
 /// [`LoadError::Unavailable`] for a database failure.
-pub async fn disable_for_lost_approver(db: &impl ConnectionTrait, installation_id: Uuid) -> Result<(), LoadError> {
-    db.execute(Statement::from_sql_and_values(
+pub async fn disable_for_lost_approver(
+    db: &sea_orm::DatabaseConnection,
+    workspace_id: Uuid,
+    installation_id: Uuid,
+    approver: Uuid,
+) -> Result<(), LoadError> {
+    use sea_orm::TransactionTrait;
+    let tx = db.begin().await.map_err(|_| LoadError::Unavailable)?;
+    super::store::fence_workspace(&tx, workspace_id)
+        .await
+        .map_err(|_| LoadError::Unavailable)?;
+    if approver_is_admin(&tx, workspace_id, approver).await? {
+        return Ok(());
+    }
+    tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE installations SET status = 'disabled', disabled_reason = 'approver_lost', updated_at = now() \
-         WHERE id = $1 AND status = 'active'",
-        vec![installation_id.into()],
+         WHERE id = $1 AND status = 'active' AND EXISTS (SELECT FROM installation_generations g WHERE g.installation_id=$1 AND g.generation=installations.active_generation AND g.reviewed_by=$2)",
+        vec![installation_id.into(), approver.into()],
     ))
     .await
     .map_err(|_| LoadError::Unavailable)?;
-    Ok(())
+    tx.commit().await.map_err(|_| LoadError::Unavailable)
 }
 
 #[cfg(test)]

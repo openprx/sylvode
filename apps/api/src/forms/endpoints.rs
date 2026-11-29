@@ -139,7 +139,8 @@ pub async fn validate_form_record(
             })
             .unwrap_or_default();
         let calculated =
-            calculate_values_with_existing(&state, &form_for_rules, req.record_id, Some(existing), submitted).await?;
+            calculate_values_with_existing(&state.db, &form_for_rules, req.record_id, Some(existing), submitted)
+                .await?;
         rules
             .scope(validate_update_report(
                 &schema,

@@ -264,7 +264,9 @@ async function main() {
 		replacementField.previous_objects?.some((item) => item.object_key === `signatures/${firstDownload.fileName}`),
 		`replacement lifecycle missing previous object: ${JSON.stringify(replacementField)}`
 	);
-	const materializeEvent = replacementAudit.signature_lifecycle.events?.find((event) => event.action === 'materialize');
+	const materializeEvent = replacementAudit.signature_lifecycle.events?.find(
+		(event) => event.action === 'materialize' && event.object_key === replacementField.current_object_key
+	);
 	assert(materializeEvent?.reason_present === true, `replacement lifecycle missing reason presence: ${JSON.stringify(materializeEvent)}`);
 	assert(materializeEvent?.consent_statement_present === true, `replacement lifecycle missing consent presence: ${JSON.stringify(materializeEvent)}`);
 	assert(materializeEvent?.operation === 'record.update', `replacement lifecycle operation mismatch: ${JSON.stringify(materializeEvent)}`);

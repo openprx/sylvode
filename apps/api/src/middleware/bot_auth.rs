@@ -561,6 +561,7 @@ pub async fn bot_or_user_auth_middleware(
         .or_else(|| extract_cookie_token(req.headers(), "access_token"))
         .ok_or_else(|| ApiError::Unauthorized("missing access token".to_string()))?;
 
+    let credential;
     if token.starts_with(platform::BOT_TOKEN_PREFIX) {
         // ── Bot Token path ──
         let token_hash = sha256_hex(&token);
@@ -594,7 +595,7 @@ pub async fn bot_or_user_auth_middleware(
                       COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS user_active
                FROM workspace_bots
                WHERE token_hash = $1",
-            vec![token_hash.into()],
+            vec![token_hash.clone().into()],
         ))
         .one(&state.db)
         .await
@@ -701,6 +702,10 @@ pub async fn bot_or_user_auth_middleware(
         }
         operation_context = Some(authenticated_operation);
 
+        credential = crate::middleware::write_credential::WriteCredential::Bot {
+            fingerprint: sha256_hex(&token_hash),
+            transport: bot.transport_surface,
+        };
         req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
         req.extensions_mut().insert(JwtClaims {
@@ -728,10 +733,11 @@ pub async fn bot_or_user_auth_middleware(
             .map_err(|_| ApiError::Unauthorized("invalid access token".to_string()))?;
         crate::routes::auth::load_live_user_session(&state, &claims).await?;
 
+        credential = crate::middleware::write_credential::WriteCredential::session(&claims)?;
         req.extensions_mut().insert(claims);
     }
 
-    let response = next.run(req).await;
+    let response = credential.scope(next.run(req)).await;
     if let Some(context) = operation_context {
         let meta = response.extensions().get::<OperationResponseMeta>().copied();
         let (business_code, error_message) = meta.map_or_else(

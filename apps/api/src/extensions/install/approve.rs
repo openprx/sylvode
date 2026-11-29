@@ -185,6 +185,7 @@ async fn form_in_scope(
 
 /// What an approval needs before it writes: the stored package, its verified bytes and the checks.
 struct Prepared {
+    workspace_id: Uuid,
     stored: open::StoredPackage,
     opened: open::Opened,
     checked: Check,
@@ -248,6 +249,7 @@ async fn prepare(
         &existing.view,
     )?;
     Ok(Prepared {
+        workspace_id: tx_probe.workspace_id,
         stored,
         opened,
         checked,
@@ -280,6 +282,7 @@ pub async fn approve(
     let outcome = async {
         let prepared = prepare(state, &state.db, installation_id, request).await?;
         let tx = state.db.begin().await?;
+        store::fence_workspace(&tx, prepared.workspace_id).await?;
         write(&tx, admin, installation_id, request, &prepared, Some(preview_digest)).await?;
         tx.commit().await?;
         Ok(())
@@ -363,6 +366,7 @@ async fn write(
         checked,
         digest,
         active_generation,
+        ..
     } = prepared;
     // Lock order: the publisher key first, then the installation (see `store::lock_installation`).
     // The key was checked before the (slow) verification; check it again under a lock that makes a

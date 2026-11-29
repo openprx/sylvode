@@ -211,22 +211,50 @@ pub async fn run_formula_hooks(
     role: &str,
     values: Value,
 ) -> Result<Value, ApiError> {
-    run_formula_hooks_with_conn(
-        &state.db,
-        state,
-        workspace_id,
-        project_id,
-        form_id,
-        form_key,
-        role,
-        values,
+    Ok(
+        prepare_formula_hooks(state, workspace_id, project_id, form_id, form_key, role, values)
+            .await?
+            .values,
     )
-    .await
 }
 
-/// Runs formula hooks with metadata, component and patch-policy reads on the caller's connection.
-pub async fn run_formula_hooks_with_conn<C: ConnectionTrait>(
-    db: &C,
+/// The exact formula output staged for this request, and the authority needed to use it.
+pub(crate) struct PreparedFormula {
+    pub(crate) values: Value,
+    versions: Vec<(Uuid, String)>,
+    patched_keys: serde_json::Map<String, Value>,
+}
+
+impl PreparedFormula {
+    pub(crate) async fn recheck(
+        &self,
+        tx: &sea_orm::DatabaseTransaction,
+        form: &crate::routes::form::FormResponse,
+        role: &str,
+    ) -> Result<(), ApiError> {
+        let plugins = active_plugin_metadata(tx, form.workspace_id, form.project_id).await?;
+        let mut versions = Vec::new();
+        for plugin in plugins {
+            if parse_manifest(&plugin.manifest)?
+                .capabilities
+                .hooks
+                .iter()
+                .any(|hook| hook.kind == "formula" && hook_matches_form(hook, &form.key))
+            {
+                versions.push((plugin.id, plugin.version));
+            }
+        }
+        if versions != self.versions {
+            return Err(ApiError::VersionConflict("record_version_conflict"));
+        }
+        if !self.patched_keys.is_empty() {
+            ensure_patch_allowed_with_conn(tx, form.id, role, None, &Value::Object(self.patched_keys.clone())).await?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) async fn prepare_formula_hooks(
     state: &AppState,
     workspace_id: Uuid,
     project_id: Uuid,
@@ -234,10 +262,17 @@ pub async fn run_formula_hooks_with_conn<C: ConnectionTrait>(
     form_key: &str,
     role: &str,
     values: Value,
-) -> Result<Value, ApiError> {
+) -> Result<PreparedFormula, ApiError> {
+    let db = &state.db;
+    let mut versions = Vec::new();
+    let mut patched_keys = serde_json::Map::new();
     let mut values = values;
     if !values.is_object() {
-        return Ok(values);
+        return Ok(PreparedFormula {
+            values,
+            versions,
+            patched_keys,
+        });
     }
     let plugins = load_active_plugins_with_conn(db, workspace_id, project_id).await?;
 
@@ -253,6 +288,7 @@ pub async fn run_formula_hooks_with_conn<C: ConnectionTrait>(
         if matching_hooks.is_empty() {
             continue;
         }
+        versions.push((plugin.id, plugin.version.clone()));
         let Some(wasm_bytes) = plugin.wasm_bytes.clone() else {
             continue;
         };
@@ -284,6 +320,9 @@ pub async fn run_formula_hooks_with_conn<C: ConnectionTrait>(
                 Ok((output, _)) => {
                     let patch = formula_patch_from_output(&output.output, hook.field_key.as_deref())?;
                     ensure_patch_allowed_with_conn(db, form_id, role, hook.field_key.as_deref(), &patch).await?;
+                    if let Some(object) = patch.as_object() {
+                        patched_keys.extend(object.keys().map(|key| (key.clone(), Value::Null)));
+                    }
                     merge_patch(&mut values, patch)?;
                 }
                 Err(_) => {
@@ -293,7 +332,11 @@ pub async fn run_formula_hooks_with_conn<C: ConnectionTrait>(
         }
     }
 
-    Ok(values)
+    Ok(PreparedFormula {
+        values,
+        versions,
+        patched_keys,
+    })
 }
 
 pub async fn run_event_handler_hooks(
@@ -638,7 +681,21 @@ async fn load_active_plugins_with_conn<C: ConnectionTrait>(
     workspace_id: Uuid,
     project_id: Uuid,
 ) -> Result<Vec<PluginHookRow>, ApiError> {
-    let mut rows = PluginHookRow::find_by_statement(Statement::from_sql_and_values(
+    let mut rows = active_plugin_metadata(db, workspace_id, project_id).await?;
+    for row in &mut rows {
+        row.wasm_bytes = wasm_of_with_conn(db, row.id, &row.version)
+            .await?
+            .map(|bytes| bytes.as_ref().clone());
+    }
+    Ok(rows)
+}
+
+async fn active_plugin_metadata(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> Result<Vec<PluginHookRow>, ApiError> {
+    Ok(PluginHookRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"SELECT id, workspace_id, project_id, key, manifest, NULL::bytea AS wasm_bytes, updated_at::text AS version
              FROM plugins
@@ -650,13 +707,7 @@ async fn load_active_plugins_with_conn<C: ConnectionTrait>(
         vec![workspace_id.into(), project_id.into()],
     ))
     .all(db)
-    .await?;
-    for row in &mut rows {
-        row.wasm_bytes = wasm_of_with_conn(db, row.id, &row.version)
-            .await?
-            .map(|bytes| bytes.as_ref().clone());
-    }
-    Ok(rows)
+    .await?)
 }
 
 async fn insert_hook_invocation(

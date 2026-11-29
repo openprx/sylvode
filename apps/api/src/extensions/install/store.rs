@@ -402,3 +402,15 @@ pub async fn disable_for_index_revoked(
     .all(db)
     .await?)
 }
+
+/// Serialize changes to an installation's decision inputs with authority-dependent workspace writers.
+pub(crate) async fn fence_workspace(tx: &impl ConnectionTrait, workspace: Uuid) -> Result<(), ApiError> {
+    tx.query_one(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE",
+        [workspace.into()],
+    ))
+    .await?
+    .ok_or_else(|| ApiError::not_found("workspace not found"))?;
+    Ok(())
+}

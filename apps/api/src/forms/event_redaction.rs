@@ -608,7 +608,17 @@ mod tests {
     /// one that no policy declares, so a new payload key can never be added unnoticed.
     #[test]
     fn every_emitted_form_event_type_declares_a_payload_policy() {
-        let source = include_str!("../routes/form.rs");
+        let source = concat!(
+            include_str!("../routes/form.rs"),
+            "\n",
+            include_str!("../routes/form/records.rs"),
+            "\n",
+            include_str!("../routes/form/jobs.rs"),
+            "\n",
+            include_str!("../routes/form/attachments.rs"),
+            "\n",
+            include_str!("signature_objects/worker.rs")
+        );
         let literals = event_type_literals(source);
         assert!(
             literals.len() > 20,

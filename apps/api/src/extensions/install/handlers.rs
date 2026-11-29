@@ -576,8 +576,9 @@ async fn change_status(
     installation_id: Uuid,
     change: Change,
 ) -> Result<Value, ApiError> {
-    let (_, admin) = access::installation_for_admin(state, claims, installation_id).await?;
+    let (installation, admin) = access::installation_for_admin(state, claims, installation_id).await?;
     let tx = state.db.begin().await?;
+    store::fence_workspace(&tx, installation.workspace_id).await?;
     // Lock order (see `store::lock_installation`): the publisher key before the installation.
     let locked_key = if matches!(change, Change::Enable) {
         lock_key_of_active_generation(&tx, installation_id).await?
