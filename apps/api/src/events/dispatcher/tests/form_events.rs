@@ -180,7 +180,7 @@ async fn the_four_form_record_events_reach_a_subscriber_with_ids_and_field_keys_
     for _ in 0..4 {
         expand_one(&scratch.db).await.expect("expansion runs");
     }
-    let client = reqwest::Client::new();
+    let client = event_client();
     for _ in 0..4 {
         let outcome = TEST_ALLOW_PRIVATE_DELIVERY_TARGET
             .scope(true, send_one(&state_for(scratch.db.clone()), &client))

@@ -35,7 +35,7 @@ async fn content_events_on_the_same_document_coalesce_into_one_pending_delivery(
     .await;
 
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     // Two work items to expand, head-of-queue ordered (seq 1 before seq 2).
     let report = run_tick(&state, &client, 8).await;
     assert_eq!(report.expanded, 2, "{report:?}");
@@ -216,7 +216,7 @@ async fn coalescing_freezes_the_range_and_source_set_the_instant_the_row_is_leas
     )
     .await;
     let state = state_for(scratch.db.clone());
-    let client = reqwest::Client::new();
+    let client = event_client();
     let report = run_tick(&state, &client, 8).await;
     assert_eq!(report.expanded, 2, "{report:?}");
 
@@ -828,7 +828,7 @@ async fn re_expanding_a_coalesced_delivery_after_a_simulated_crash_does_not_dupl
         )
         .await;
     }
-    let report = run_tick(&state_for(scratch.db.clone()), &reqwest::Client::new(), 8).await;
+    let report = run_tick(&state_for(scratch.db.clone()), &event_client(), 8).await;
     assert_eq!(report.expanded, 3, "{report:?}");
 
     let delivery_id: Uuid = get_col(
@@ -859,7 +859,7 @@ async fn re_expanding_a_coalesced_delivery_after_a_simulated_crash_does_not_dupl
         vec![document_id.into()],
     )
     .await;
-    let report2 = run_tick(&state_for(scratch.db.clone()), &reqwest::Client::new(), 8).await;
+    let report2 = run_tick(&state_for(scratch.db.clone()), &event_client(), 8).await;
     assert_eq!(report2.expanded, 3, "{report2:?}");
 
     assert_eq!(
