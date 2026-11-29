@@ -39,7 +39,7 @@
 	import Select from '#lib/components/Select.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import DatePicker from '#lib/ui/date/DatePicker.svelte';
-	import { sprintChoices } from '#lib/sprints/rules.js';
+	import IssueCycles from '#lib/project/issue-detail/IssueCycles.svelte';
 	import {
 		loadAllMilestones,
 		milestoneActivityText,
@@ -141,12 +141,11 @@
 	let statusValue = $state<IssueStatus>('backlog');
 	let priorityValue = $state<IssuePriority>('medium');
 	let assigneeValue = $state('');
-	let sprintValue = $state('');
+	let cycleBusy = $state(false);
+	let cycleReadError = $state('');
 	let milestoneValue = $state('');
 	let dueValue = $state<string | null>(null);
-	let updatingField = $state<
-		'status' | 'priority' | 'assignee' | 'sprint' | 'milestone' | 'due' | null
-	>(null);
+	let updatingField = $state<'status' | 'priority' | 'assignee' | 'milestone' | 'due' | null>(null);
 
 	let selectedLabelId = $state('');
 	let labelSaving = $state(false);
@@ -197,15 +196,6 @@
 			.filter((item) => !selected.has(item.id))
 			.map((item) => ({ label: item.name, value: item.id, swatch: item.color }));
 	});
-
-	// "No sprint" and the sprints the issue can be moved into: planned and active ones. A completed
-	// or cancelled sprint is listed only while the issue is still in it, and cannot be chosen.
-	const sprintSelectOptions = $derived.by<SelectOption[]>(() =>
-		sprintChoices(sprints, issue?.sprint_id ?? null, {
-			none: get(t)('issue.noSprint'),
-			status: (status) => get(t)(`cycles.status.${status}`)
-		})
-	);
 
 	// "No milestone" and the open milestones of the workspace; a closed milestone is listed only
 	// while the item is still in it, and cannot be chosen.
@@ -293,7 +283,6 @@
 			statusValue = issueResponse.data.status;
 			priorityValue = issueResponse.data.priority;
 			assigneeValue = issueResponse.data.assignee_id ?? '';
-			sprintValue = issueResponse.data.sprint_id ?? '';
 			milestoneValue = issueResponse.data.milestone_id ?? '';
 			dueValue = timestampToDueDate(issueResponse.data.due_at);
 			issueLabels = extractIssueLabels(issueResponse.data);
@@ -325,7 +314,7 @@
 		}
 
 		if (sprintsResponse.code !== 0) {
-			toast.error(describeResult(sprintsResponse));
+			cycleReadError = describeResult(sprintsResponse);
 		} else if (sprintsResponse.data) {
 			sprints = sprintsResponse.data.items ?? [];
 		}
@@ -422,7 +411,6 @@
 		status?: IssueStatus;
 		priority?: IssuePriority;
 		assignee_id?: string | null;
-		sprint_id?: string | null;
 		milestone_id?: string | null;
 		due_at?: string | null;
 	}): Promise<boolean> {
@@ -446,7 +434,6 @@
 			statusValue = response.data.status;
 			priorityValue = response.data.priority;
 			assigneeValue = response.data.assignee_id ?? '';
-			sprintValue = response.data.sprint_id ?? '';
 			milestoneValue = response.data.milestone_id ?? '';
 			dueValue = timestampToDueDate(response.data.due_at);
 		}
@@ -457,7 +444,7 @@
 	}
 
 	async function saveIssueEdit() {
-		if (!issue || savingIssue) {
+		if (!issue || savingIssue || cycleBusy) {
 			return;
 		}
 		const title = issueForm.title.trim();
@@ -489,7 +476,7 @@
 	}
 
 	async function handleStatusChange() {
-		if (!issue || updatingField) {
+		if (!issue || updatingField || cycleBusy) {
 			return;
 		}
 		if (issue.status === statusValue) {
@@ -508,7 +495,7 @@
 	}
 
 	async function handlePriorityChange() {
-		if (!issue || updatingField) {
+		if (!issue || updatingField || cycleBusy) {
 			return;
 		}
 		if (issue.priority === priorityValue) {
@@ -527,7 +514,7 @@
 	}
 
 	async function handleAssigneeChange() {
-		if (!issue || updatingField) {
+		if (!issue || updatingField || cycleBusy) {
 			return;
 		}
 		if ((issue.assignee_id ?? '') === assigneeValue) {
@@ -545,27 +532,30 @@
 		updatingField = null;
 	}
 
-	async function handleSprintChange() {
-		if (!issue || updatingField) {
-			return;
-		}
-		if ((issue.sprint_id ?? '') === sprintValue) {
-			return;
-		}
+	const viewerIsAdmin = $derived(
+		isWorkspaceAdminRole(workspaceMembers.find((m) => m.user_id === currentUserId)?.role)
+	);
+	const itemState = $derived(workflowStates.find((state) => state.key === issue?.status));
 
-		updatingField = 'sprint';
-		const previous = issue.sprint_id ?? '';
-		const success = await updateIssue({ sprint_id: sprintValue || null });
-		if (!success) {
-			sprintValue = previous;
-		} else {
-			toast.success(get(t)('issue.sprintUpdated'));
-		}
-		updatingField = null;
+	async function refreshCycles() {
+		if (!issue) return false;
+		const id = issue.id;
+		const [detail, catalog] = await Promise.all([issuesApi.get(id), sprintsApi.list(projectId)]);
+		if (issue?.id !== id || issueId !== id) return false;
+		if (detail.code === 0 && detail.data) issue.sprints = detail.data.sprints;
+		if (catalog.code === 0 && catalog.data) sprints = catalog.data.items;
+		cycleReadError =
+			detail.code !== 0 || !detail.data
+				? describeResult(detail)
+				: catalog.code !== 0 || !catalog.data
+					? describeResult(catalog)
+					: '';
+		if (!cycleReadError) void reloadActivities();
+		return !cycleReadError;
 	}
 
 	async function handleMilestoneChange() {
-		if (!issue || updatingField) {
+		if (!issue || updatingField || cycleBusy) {
 			return;
 		}
 		if ((issue.milestone_id ?? '') === milestoneValue) {
@@ -584,7 +574,7 @@
 	}
 
 	async function handleDueChange(next: string | null) {
-		if (!issue || updatingField) {
+		if (!issue || updatingField || cycleBusy) {
 			return;
 		}
 		const previous = timestampToDueDate(issue.due_at);
@@ -1126,6 +1116,19 @@
 				return get(t)('activity.priorityChanged', {
 					values: { from: formatPriority(from), to: formatPriority(to) }
 				});
+			case 'sprint_added':
+			case 'sprint_removed':
+			case 'sprint_carried':
+				return get(t)(`issueCycles.activity.${activity.action}`, {
+					values: {
+						name: getSprintDisplay(
+							typeof detail.sprint_id === 'string' ? detail.sprint_id : undefined
+						),
+						target: getSprintDisplay(
+							typeof detail.carried_to === 'string' ? detail.carried_to : undefined
+						)
+					}
+				});
 			case 'sprint_changed':
 				if (to) {
 					return get(t)('activity.sprintChanged', {
@@ -1338,9 +1341,7 @@
 						{issueId}
 						{workspaceId}
 						{projectId}
-						isAdmin={isWorkspaceAdminRole(
-							workspaceMembers.find((member) => member.user_id === currentUserId)?.role
-						)}
+						isAdmin={viewerIsAdmin}
 						refreshKey={agentTasksRefresh}
 					/>
 
@@ -1455,42 +1456,56 @@
 							options={statusOptions}
 							bind:value={statusValue}
 							onchange={handleStatusChange}
-							disabled={updatingField !== null}
+							disabled={updatingField !== null || cycleBusy}
 						/>
 						<Select
 							label={$t('common.priority')}
 							options={priorityOptions}
 							bind:value={priorityValue}
 							onchange={handlePriorityChange}
-							disabled={updatingField !== null}
+							disabled={updatingField !== null || cycleBusy}
 						/>
 						<Select
 							label={$t('common.assignee')}
 							options={assigneeOptions}
 							bind:value={assigneeValue}
 							onchange={handleAssigneeChange}
-							disabled={updatingField !== null}
+							disabled={updatingField !== null || cycleBusy}
 						/>
-						<Select
-							label={$t('issue.sprint')}
-							options={sprintSelectOptions}
-							bind:value={sprintValue}
-							onchange={handleSprintChange}
-							disabled={updatingField !== null}
-						/>
+						{#key issue.id}
+							<IssueCycles
+								{workspaceId}
+								{projectId}
+								issueId={issue.id}
+								item={{
+									label: issue.identifier,
+									finished: itemState
+										? itemState.is_terminal || ['done', 'completed'].includes(itemState.category)
+										: null
+								}}
+								rows={issue.sprints}
+								cycles={sprints}
+								isAdmin={viewerIsAdmin}
+								bind:busy={cycleBusy}
+								disabled={updatingField !== null || savingIssue}
+								refreshError={cycleReadError}
+								onrefresh={refreshCycles}
+								oncreated={(cycle) => (sprints = [...sprints, cycle])}
+							/>
+						{/key}
 						<Select
 							label={$t('milestones.field.label')}
 							options={milestoneSelectOptions}
 							bind:value={milestoneValue}
 							onchange={handleMilestoneChange}
-							disabled={updatingField !== null}
+							disabled={updatingField !== null || cycleBusy}
 						/>
 						<DatePicker
 							label={$t('issue.dueDate')}
 							helper={$t('issue.dueDateHelper')}
 							value={dueValue}
 							onchange={handleDueChange}
-							disabled={updatingField !== null}
+							disabled={updatingField !== null || cycleBusy}
 						/>
 
 						<div class="space-y-2">
