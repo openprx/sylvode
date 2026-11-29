@@ -547,6 +547,21 @@ async fn lock_project(tx: &DatabaseTransaction, project_id: Uuid) -> Result<(), 
     Ok(())
 }
 
+/// Lock order I2: share the project row before locking its binding.
+///
+/// A binding change locks this row `FOR UPDATE` and then the binding. Apply and the
+/// other receipt writers hold the binding while they insert rows that reference
+/// `projects` (form events, field index, invocation receipts), and those inserts
+/// take `FOR KEY SHARE` on the project. Taking the share first is the same order.
+async fn share_project(tx: &DatabaseTransaction, project_id: Uuid) -> Result<(), ApiError> {
+    tx.execute(statement(
+        "SELECT 1 FROM projects WHERE id = $1 FOR KEY SHARE",
+        vec![project_id.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
 async fn lock_admin(tx: &DatabaseTransaction, workspace_id: Uuid, actor_id: Uuid) -> Result<(), ApiError> {
     let row = tx
         .query_one(statement(
@@ -648,6 +663,8 @@ async fn bind_key(
             error
         }
     })?;
+    // Lock order I2: project FOR UPDATE, then the binding below. Package apply
+    // takes FOR KEY SHARE on this row before its own binding lock.
     lock_project(&tx, project_id).await.map_err(|error| {
         if error.kind() == ApiErrorKind::NotFound {
             stale_binding()
@@ -996,6 +1013,9 @@ impl Execution {
     }
 
     async fn check_binding(&self, state: &AppState, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+        // Lock order I2: project FOR KEY SHARE before the binding. The receipt
+        // insert below, and the form-event insert on apply, both reference projects.
+        share_project(tx, self.project_id).await?;
         let binding = lock_binding(tx, self.project_id, &self.key).await?;
         if binding.package_id != Some(self.package_id) || binding.generation != self.generation {
             return Err(stale_binding());
@@ -1141,6 +1161,9 @@ pub(crate) struct ApplyCommit {
 
 impl ApplyCommit {
     pub(crate) async fn begin(&self, state: &AppState, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
+        // Lock order I2: project FOR KEY SHARE before check_binding locks the binding.
+        // The form-event insert in this transaction references projects.
+        share_project(tx, self.execution.project_id).await?;
         self.execution.check_binding(state, tx).await?;
         if let Some(row) = self.execution.replay(tx).await? {
             receipt_result(&row)?;

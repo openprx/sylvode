@@ -1244,6 +1244,7 @@ pub async fn reset_configuration(
     }
     let tx = state.db.begin().await?;
     lock_admin(&tx, workspace_id, actor_id).await?;
+    // Lock order I2: project FOR UPDATE before the binding.
     lock_project(&tx, project_id).await?;
     let current = lock_binding(&tx, project_id, &key).await?;
     let payload = json!({
