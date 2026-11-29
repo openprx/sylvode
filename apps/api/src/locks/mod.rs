@@ -83,8 +83,9 @@ fn sql(query: impl Into<String>, values: Vec<Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Postgres, query, values)
 }
 
-/// Flow transactions that own their transaction and need the workspace FK through commit.
-pub(crate) async fn flow_workspace_guard(conn: &impl ConnectionTrait, workspace: Uuid) -> Result<(), ApiError> {
+/// Flow transactions that own their connection must call this as their first statement
+/// to lock W before the authorization epoch. It gives no authority guarantee.
+pub(crate) async fn flow_order_guard(conn: &impl ConnectionTrait, workspace: Uuid) -> Result<(), ApiError> {
     conn.query_one(sql(
         "SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
         vec![workspace.into()],

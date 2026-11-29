@@ -313,11 +313,9 @@ const PARENT_NOT_FOUND: &str = "parent_object_id not found";
 /// [`AcceptedChange`] a replay of that creation must return — the *canonical* object named by
 /// `business_events.aggregate_id`, never a caller- or attempt-local id.
 ///
-/// Used twice by [`create_object`], on purpose: once as the ordinary pre-transaction replay guard,
-/// and once after the transaction's own `business_events` insert loses the unique-index race. Both
-/// are the same question ("has this key already created an object?") asked at the only two points
-/// where it can be answered, so they must produce the same answer rather than two near-copies that
-/// can drift.
+/// After checking authority in the transaction, [`create_object`] checks for a replay before
+/// staging any rows. If a concurrent create wins the event insert, it reads the winner on the
+/// same connection before rolling back its own staged rows.
 ///
 /// `Ok(None)` means the key is unused and the caller should go ahead and create.
 ///
@@ -750,19 +748,8 @@ async fn create_object_inner(
     )
     .await?;
 
-    // Race lost. `insert_flow_event` resolves its `ON CONFLICT ... DO NOTHING` by *reading back*
-    // the winner's row rather than erroring, so `was_new == false` means a concurrent request
-    // with this same key already committed the whole aggregate — and the object/document/
-    // projection rows staged above are now a second, unreferenced aggregate for one logical
-    // creation. Committing them would answer the caller with a `object_id` that no
-    // `business_events` row names and that no replay of this key will ever return again: a
-    // phantom success. The pre-transaction guard above cannot cover this, because it necessarily
-    // runs before the winner commits; the database's own unique index is the only point at which
-    // the race is decided, so the answer has to be recovered here.
-    //
-    // Roll back, then re-read the winner's committed aggregate and return *that*. This is not a
-    // retry: the caller's create already happened (under the other request), so the correct
-    // response for this request is the canonical object, produced inside this same call.
+    // A concurrent create can commit after the replay check. If its event wins the unique
+    // insert, read its canonical result on this transaction, then roll back our staged rows.
     if !outcome.was_new {
         let winner = replay_created_object(&tx, input.workspace_id, &input.idempotency_key, &idempotency_body).await?;
         tx.rollback().await?;

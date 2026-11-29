@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::artefacts::{PlacementScope, create_layouts, create_pages};
 use super::review;
 use super::store::{self, GenerationRow, InstallationRow};
-use super::validate::{self, Check, Resolution};
+use super::validate::{self, Check, Problem, Resolution};
 use crate::catalogue::{Refusal, RefusalCode};
 use crate::error::ApiError;
 use crate::extensions::rules;
@@ -203,17 +203,19 @@ async fn prepare<'a>(
     request: &ApproveRequest,
     stored: &'a open::StoredPackage,
     opened: &'a open::Opened,
+    package_problems: &[Problem],
 ) -> Result<Prepared<'a>, ApiError> {
     let generation = store::generation(conn, installation.id, request.generation)
         .await?
         .filter(|generation| generation.package_row_id == stored.id)
         .ok_or_else(|| refuse(RefusalCode::InstallationGenerationStale))?;
-    let checked: Check = validate::check(
+    let checked = validate::check_scope(
         conn,
         installation.workspace_id,
         installation.project_id,
         opened,
         &generation.bind_map,
+        package_problems,
     )
     .await?;
     if !checked.valid() {
@@ -293,6 +295,7 @@ pub async fn approve(
             return Err(refuse(RefusalCode::InstallationPackageRevoked));
         }
         let opened = open::open(&state.db, workspace, &stored).await?;
+        let package_problems = validate::check_package(&opened).await;
         let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
             .await?
             .manager(admin, claims)
@@ -301,7 +304,7 @@ pub async fn approve(
         lock_key(locks.tx(), &stored).await?;
         let (locks, installation) = locks.installation(installation_id).await?;
         let installation = installation.ok_or_else(|| ApiError::not_found("installation not found"))?;
-        let prepared = prepare(locks.tx(), &installation, request, &stored, &opened).await?;
+        let prepared = prepare(locks.tx(), &installation, request, &stored, &opened, &package_problems).await?;
         write(
             &locks.fence()?,
             admin,
@@ -334,8 +337,9 @@ pub(super) async fn approve_in(
     request: &ApproveRequest,
     stored: &open::StoredPackage,
     opened: &open::Opened,
+    package_problems: &[Problem],
 ) -> Result<(), ApiError> {
-    let prepared = prepare(fence.tx(), installation, request, stored, opened).await?;
+    let prepared = prepare(fence.tx(), installation, request, stored, opened, package_problems).await?;
     write(fence, admin, installation, request, &prepared, None).await
 }
 

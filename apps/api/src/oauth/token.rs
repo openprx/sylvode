@@ -833,8 +833,10 @@ impl GrantRef {
         locks
             .lock_redemption(self.grant_id, artifact)
             .await
-            .map_err(|err| db_error(&err))?;
-        Ok(locks.into_transaction())
+            .map_err(|err| match err {
+                crate::error::ApiError::Database(err) => db_error(&err),
+                _ => OAuthError::server_error(),
+            })
     }
 }
 

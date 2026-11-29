@@ -953,7 +953,7 @@ pub async fn scope_inheritance_chain<C: ConnectionTrait>(
 /// `NotFound` if the workspace has no `flow_workspace_settings` row. Propagates a database read
 /// failure otherwise.
 pub async fn lock_epoch_for_update<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Result<i64, ApiError> {
-    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
+    crate::locks::flow_order_guard(conn, workspace_id).await?;
     #[derive(FromQueryResult)]
     struct Row {
         authz_epoch: i64,
@@ -999,7 +999,7 @@ pub async fn read_epoch<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Res
 /// # Errors
 /// `NotFound` if the workspace has no Flow settings. Propagates database failures otherwise.
 pub async fn lock_epoch_for_share<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Result<i64, ApiError> {
-    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
+    crate::locks::flow_order_guard(conn, workspace_id).await?;
     #[derive(FromQueryResult)]
     struct Row {
         authz_epoch: i64,
@@ -1039,7 +1039,7 @@ pub async fn fence_epoch_for_share<C: ConnectionTrait>(
     workspace_id: Uuid,
     checked_epoch: i64,
 ) -> Result<(), ApiError> {
-    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
+    crate::locks::flow_order_guard(conn, workspace_id).await?;
     #[derive(FromQueryResult)]
     struct Row {
         authz_epoch: i64,

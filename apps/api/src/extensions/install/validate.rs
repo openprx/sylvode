@@ -121,13 +121,31 @@ pub async fn check(
     opened: &Opened,
     bind_map: &Value,
 ) -> Result<Check, ApiError> {
-    let manifest = &opened.package.manifest;
+    let problems = check_package(opened).await;
+    check_scope(conn, workspace_id, project_id, opened, bind_map, &problems).await
+}
+
+/// Findings determined entirely by the immutable package bytes.
+pub(super) async fn check_package(opened: &Opened) -> Vec<Problem> {
+    let mut out = Check::default();
+    check_components(opened, &mut out).await;
+    check_requests(&opened.package.manifest, &mut out);
+    check_layout_slots(opened, &mut out);
+    out.problems
+}
+
+pub(super) async fn check_scope(
+    conn: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Option<Uuid>,
+    opened: &Opened,
+    bind_map: &Value,
+    package_problems: &[Problem],
+) -> Result<Check, ApiError> {
     let mut out = Check::default();
     check_binds(conn, workspace_id, project_id, opened, bind_map, &mut out).await?;
-    check_components(opened, &mut out).await;
-    check_requests(manifest, &mut out);
-    check_layout_slots(opened, &mut out);
-    if project_id.is_none() && !manifest.pages.is_empty() {
+    out.problems.extend_from_slice(package_problems);
+    if project_id.is_none() && !opened.package.manifest.pages.is_empty() {
         out.problems.push(Problem::new(
             "pages_need_project",
             "/pages",

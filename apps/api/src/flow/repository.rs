@@ -793,7 +793,7 @@ pub async fn fetch_flow_settings_for_update<C: ConnectionTrait>(
     conn: &C,
     workspace_id: Uuid,
 ) -> Result<Option<FlowSettingsRow>, ApiError> {
-    crate::locks::flow_workspace_guard(conn, workspace_id).await?;
+    crate::locks::flow_order_guard(conn, workspace_id).await?;
     Ok(FlowSettingsRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT flow_enabled, default_member_level, bridge_enabled, authz_epoch, updated_at, updated_by \

@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::approve::{ApproveRequest, approve_in, refresh_rules};
-use super::store;
+use super::{store, validate};
 use crate::error::ApiError;
 use crate::packages::open;
 
@@ -81,6 +81,7 @@ pub struct Prepared {
     stored: open::StoredPackage,
     opened: open::Opened,
     bind_map: Value,
+    package_problems: Vec<validate::Problem>,
 }
 
 impl Prepared {
@@ -123,10 +124,12 @@ pub async fn prepare(state: &AppState, workspace_id: Uuid, package_key: &str) ->
     }
     // Every bind creates its form: a template is installed into a project that has nothing to bind to.
     let bind_map = create_all(manifest.binds.keys().cloned());
+    let package_problems = validate::check_package(&opened).await;
     Ok(Prepared {
         stored,
         opened,
         bind_map,
+        package_problems,
     })
 }
 
@@ -173,6 +176,7 @@ pub async fn install_prepared_in(
         },
         &prepared.stored,
         &prepared.opened,
+        &prepared.package_problems,
     )
     .await?;
 
