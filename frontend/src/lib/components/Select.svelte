@@ -3,6 +3,8 @@
 		label: string;
 		value: string;
 		disabled?: boolean;
+		/** Optional `#rrggbb` drawn as a dot; the select ignores any other value. */
+		swatch?: string;
 	}
 
 	/**

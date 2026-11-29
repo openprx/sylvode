@@ -5,7 +5,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Search from '@lucide/svelte/icons/search';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import { optionId, type SelectOption } from './listbox';
+	import { optionId, swatchColor, type SelectOption } from './listbox';
 
 	type Status = 'ready' | 'loading' | 'failed';
 
@@ -95,6 +95,7 @@
 		>
 			{#each options as option, index (option.value)}
 				{@const selected = isSelected(option)}
+				{@const swatch = swatchColor(option.swatch)}
 				<!-- svelte-ignore a11y_click_events_have_key_events -->
 				<div
 					id={optionId(id, index)}
@@ -119,7 +120,10 @@
 							{#if selected}<Check size={16} />{/if}
 						</span>
 					{/if}
-					{#if option.color}<span class="dot" style:background="var(--rf-{option.color})"
+					{#if swatch}<span class="dot" style:background={swatch}
+						></span>{:else if option.color}<span
+							class="dot token"
+							style:background="var(--rf-{option.color})"
 						></span>{/if}
 					<span class="text" title={option.label}>{option.label}</span>
 					{#if option.meta}<span class="meta">{option.meta}</span>{/if}
@@ -266,6 +270,10 @@
 		width: 8px;
 		height: 8px;
 		border-radius: var(--rf-radius-full);
+		box-shadow: inset 0 0 0 var(--rf-border-width) var(--rf-line-strong);
+	}
+	.dot.token {
+		box-shadow: none;
 	}
 	.text {
 		flex: 1;

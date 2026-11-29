@@ -21,16 +21,20 @@ export function backspace<V>(values: readonly V[], marked: V | null): BackspaceR
 	return { values: [...values], marked: last, removed: null };
 }
 
+export interface ChipItem {
+	value: string;
+	label: string;
+	/** A validated `#rrggbb`, when the option carries a swatch. */
+	swatch?: string;
+}
+
 export interface ChipView {
-	chips: Array<{ value: string; label: string }>;
-	hidden: Array<{ value: string; label: string }>;
+	chips: ChipItem[];
+	hidden: ChipItem[];
 }
 
 /** At most `max` chips, the rest hidden behind "+n". */
-export function chipView(
-	items: ReadonlyArray<{ value: string; label: string }>,
-	max: number
-): ChipView {
+export function chipView(items: readonly ChipItem[], max: number): ChipView {
 	const limit = Math.max(0, max);
 	return { chips: items.slice(0, limit), hidden: items.slice(limit) };
 }
