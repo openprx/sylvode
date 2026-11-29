@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sv-credential = { path = "../sv-credential", features = ["toml"] }
 time.workspace = true
 sea-orm.workspace = true
 serde.workspace = true

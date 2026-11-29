@@ -42,7 +42,7 @@ impl ConfigError {
             path: path.to_path_buf(),
             line,
             column,
-            reason: error.message().trim().to_string(),
+            reason: sv_credential::redacted_toml_error(source, error),
         }
     }
 
@@ -81,14 +81,9 @@ impl fmt::Display for ConfigError {
             Self::Unreadable { path, reason } => {
                 write!(f, "configuration file {} could not be read: {reason}", path.display())
             }
-            Self::Malformed {
-                path,
-                line,
-                column,
-                reason,
-            } => write!(
+            Self::Malformed { path, reason, .. } => write!(
                 f,
-                "configuration file {} is malformed at line {line}, column {column}: {reason} (the offending \
+                "configuration file {} is malformed: {reason} (the offending \
                  line is not reproduced here because it may hold a secret)",
                 path.display()
             ),

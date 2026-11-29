@@ -784,7 +784,7 @@ pub struct McpConfig {
     /// A `stdio` process is launched by one person's MCP client and speaks for one bot account,
     /// so the configuration file is where its identity belongs. The networked transports do not
     /// use this at all: they act as whoever called them.
-    pub bot_token: Option<Secret>,
+    pub bot_token: Option<crate::BotToken>,
     pub workspace_id: Option<Uuid>,
     pub transport: McpTransport,
     pub bind_addr: Option<String>,
@@ -948,7 +948,7 @@ pub struct McpRuntime {
     pub api_url: String,
     /// The configured identity. `None` is normal for an `http`/`sse` deployment, which never
     /// speaks to the API as itself; a command that does need one says so by name.
-    pub bot_token: Option<Secret>,
+    pub bot_token: Option<crate::BotToken>,
     /// The configured workspace. Required by `stdio`; `http` and `sse` ignore it, because every
     /// networked call acts in the workspace its caller's bot token belongs to.
     pub workspace_id: Option<Uuid>,
