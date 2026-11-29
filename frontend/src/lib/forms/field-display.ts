@@ -65,6 +65,7 @@ export type FieldDisplay =
 	| { kind: 'json'; text: string };
 
 export interface FieldDisplayContext {
+	lookupTypes?: Record<string, FormFieldType>;
 	/** Active app locale (`en`, `zh`, or a BCP 47 tag). */
 	locale: string;
 	/** Key of the form the record belongs to (decides same-form relations). */
@@ -706,6 +707,7 @@ const RENDERERS = {
 	amount: (f, v, c) => amountDisplay(f, v, c),
 	rating: (f, v) => ratingDisplay(f, v),
 	progress: (_f, v, c) => progressDisplay(v, c),
+	lookup: (f, v, c) => formulaDisplay(f, v, c),
 	formula: (f, v, c) => formulaDisplay(f, v, c),
 	date: (_f, v, c) => dateDisplay(v, c),
 	datetime: (_f, v, c) => datetimeDisplay(v, c),
@@ -732,7 +734,8 @@ export function fieldDisplay(
 	value: unknown,
 	ctx: FieldDisplayContext
 ): FieldDisplay {
-	const type = (field.type ?? 'text') as string;
+	const type =
+		field.type === 'lookup' ? (ctx.lookupTypes?.[field.key] ?? 'lookup') : (field.type ?? 'text');
 	const renderer = (RENDERERS as Record<string, Renderer>)[type];
 	try {
 		return renderer ? renderer(field, value, ctx) : fallback(value);

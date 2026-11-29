@@ -757,3 +757,6 @@ mod fix1;
 
 #[path = "record_link_fix2_tests.rs"]
 mod fix2;
+
+#[path = "record_link_commerce_tests.rs"]
+mod commerce;

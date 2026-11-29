@@ -28,7 +28,7 @@ pub fn list_comments_tool() -> ToolDefinition {
                     "description": "Read oldest first (asc) or newest first (desc). A cursor carries its order."
                 },
                 "created_after": {
-                    "type": "string", "format": "date-time",
+                    "type": "string", "minLength": 1, "maxLength": 64,
                     "description": "Exclusive RFC 3339 timestamp in the chosen order (older for desc)."
                 },
                 "after": {

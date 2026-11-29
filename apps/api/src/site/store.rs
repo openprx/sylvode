@@ -593,6 +593,7 @@ pub async fn layout_slots(db: &impl ConnectionTrait, layout_id: Uuid) -> Result<
 /// A binding with the schema and title template of its form, as the exposure lists read it.
 #[derive(Debug, Clone, FromQueryResult)]
 pub struct ExposedBinding {
+    pub(crate) form_id: Uuid,
     pub(crate) site_id: Uuid,
     pub(crate) binding_key: String,
     pub(crate) projection: Value,
@@ -600,7 +601,7 @@ pub struct ExposedBinding {
     pub(crate) title_template: String,
 }
 
-const EXPOSED_BINDING_SQL: &str = "SELECT b.site_id, b.binding_key, b.projection, f.schema, f.title_template \
+const EXPOSED_BINDING_SQL: &str = "SELECT b.form_id, b.site_id, b.binding_key, b.projection, f.schema, f.title_template \
      FROM site_bindings b JOIN sites s ON s.id = b.site_id JOIN project_forms f ON f.id = b.form_id \
      WHERE f.project_id = s.project_id AND f.archived_at IS NULL";
 
@@ -626,7 +627,7 @@ pub async fn published_bindings_of_form_locked(
     form_id: Uuid,
 ) -> Result<Vec<ExposedBinding>, ApiError> {
     Ok(ExposedBinding::find_by_statement(statement(
-        "SELECT b.site_id, b.binding_key, b.projection, f.schema, f.title_template \
+        "SELECT b.form_id, b.site_id, b.binding_key, b.projection, f.schema, f.title_template \
          FROM site_bindings b JOIN sites s ON s.id = b.site_id JOIN project_forms f ON f.id = b.form_id \
          WHERE f.project_id = s.project_id AND b.form_id = $1 AND s.status = 'published' \
          ORDER BY b.site_id, b.binding_key FOR SHARE OF s",

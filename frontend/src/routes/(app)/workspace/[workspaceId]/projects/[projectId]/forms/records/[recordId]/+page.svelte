@@ -138,6 +138,7 @@
 	const fieldCtx = $derived<FieldDisplayContext>({
 		locale: $locale ?? 'en',
 		formKey: form?.key ?? '',
+		lookupTypes: form?.lookup_types,
 		members: new Map(),
 		attachmentsByField: activeAttachments.reduce<Record<string, FormAttachment[]>>(
 			(groups, item) => {

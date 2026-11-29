@@ -26,6 +26,7 @@ export type FormFieldType =
 	| 'image'
 	| 'relation'
 	| 'child_table'
+	| 'lookup'
 	| 'formula'
 	| 'ai_summary'
 	| 'secret';
@@ -76,7 +77,16 @@ export interface FormField {
 		hidden_when?: FormFieldCondition | FormFieldConditionGroup;
 		read_only_when?: FormFieldCondition | FormFieldConditionGroup;
 	};
+	lookup?: {
+		via: string;
+		field: string;
+		mode: 'live' | 'snapshot';
+		snapshot_on?: 'link' | 'create';
+		link_via?: string;
+	};
 	formula?: {
+		reverse?: string;
+		where?: string;
 		op?: string;
 		args?: unknown[];
 		scale?: number;
@@ -84,6 +94,7 @@ export interface FormField {
 		field?: string;
 	};
 	relation?: {
+		claim?: { form_key: string; match: string; scope: 'own'; min: number; max: number };
 		cardinality?: 'one' | 'many';
 		reverse?: {
 			key: string;
@@ -219,6 +230,7 @@ export interface FormSchemaValidation {
 }
 
 export interface UniversalForm {
+	lookup_types?: Record<string, FormFieldType>;
 	id: string;
 	workspace_id: string;
 	project_id: string;

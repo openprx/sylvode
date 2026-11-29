@@ -500,6 +500,24 @@ impl<L: Before<R>> Locks<L> {
     }
 }
 
+/// Pin the site grants used for generated checkout patches at C, before the relation fence.
+pub(crate) async fn lock_claim_bindings(
+    tx: &DatabaseTransaction,
+    site: Uuid,
+    order_key: &str,
+) -> Result<Vec<crate::site::store::BindingRow>, ApiError> {
+    use sea_orm::FromQueryResult;
+    Ok(crate::site::store::BindingRow::find_by_statement(sql(
+        "SELECT b.* FROM site_bindings b JOIN project_forms f ON f.id=b.form_id
+         WHERE b.site_id=$1 AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d
+            WHERE d#>>'{relation,form_key}'=$2 AND d#>'{relation,claim}' IS NOT NULL)
+         ORDER BY b.binding_key FOR SHARE OF b",
+        vec![site.into(), order_key.into()],
+    ))
+    .all(tx)
+    .await?)
+}
+
 pub(crate) async fn lock_form_policy(tx: &DatabaseTransaction, id: Uuid) -> Result<(), ApiError> {
     tx.execute(sql(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
@@ -552,9 +570,24 @@ pub(crate) async fn lock_relation_forms(tx: &DatabaseTransaction, ids: &[Uuid]) 
 }
 
 async fn lock_forms(tx: &DatabaseTransaction, ids: &[Uuid], autonumber: bool, exclusive: bool) -> Result<(), ApiError> {
-    let mut ids = ids.to_vec();
-    ids.sort_unstable();
-    ids.dedup();
+    // Discover both endpoints before F. Claims change the reverse source, rollups the target.
+    let family = "WITH RECURSIVE family(id) AS (
+        SELECT unnest($1::uuid[]) UNION SELECT adjacent.id FROM family
+        JOIN project_forms here ON here.id=family.id
+        JOIN project_forms adjacent ON adjacent.project_id=here.project_id AND adjacent.archived_at IS NULL
+        WHERE EXISTS (SELECT FROM jsonb_array_elements(here.schema->'fields') d
+            WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=adjacent.key AND EXISTS (
+                SELECT FROM jsonb_array_elements(adjacent.schema->'fields') agg
+                WHERE agg#>>'{formula,op}' LIKE 'rollup!_%' ESCAPE '!'
+                  AND agg#>>'{formula,reverse}'=d#>>'{relation,reverse,key}'))
+        OR EXISTS (SELECT FROM jsonb_array_elements(adjacent.schema->'fields') d
+            WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=here.key AND d#>'{relation,claim}' IS NOT NULL)
+        ) SELECT id FROM family ORDER BY id";
+    let rows = tx.query_all(sql(family, vec![ids.to_vec().into()])).await?;
+    let ids = rows
+        .iter()
+        .map(|r| r.try_get::<Uuid>("", "id"))
+        .collect::<Result<Vec<_>, _>>()?;
     for id in &ids {
         lock_form_policy(tx, *id).await?;
         if autonumber {

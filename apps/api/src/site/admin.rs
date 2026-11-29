@@ -832,7 +832,7 @@ async fn checked_binding(
     // Defence in depth: the caller may bind only a form they may view.
     crate::routes::form::require_form_action(state, claims, None, &form, "form.view").await?;
     let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
-    let fields = super::projection::bound_fields(&form.schema, &reverse)?;
+    let fields = super::projection::bound_fields(&state.db, &form, &reverse).await?;
     let projection = Projection::parse_fields(&req.projection, &fields)?;
     let stored = serde_json::to_value(&projection).map_err(|_| ApiError::internal())?;
     Ok((form.id, stored))

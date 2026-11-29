@@ -5,30 +5,89 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// Discover the declarations once for the source form, including reverse declarations on other forms.
+type ByTarget = std::collections::BTreeMap<String, Vec<(String, Value)>>;
+
+#[derive(Debug, Default)]
+pub struct ReverseDeclarations(tokio::sync::OnceCell<ByTarget>);
+
+impl ReverseDeclarations {
+    pub(crate) async fn for_form<'a>(
+        &'a self,
+        db: &impl ConnectionTrait,
+        form: &FormResponse,
+    ) -> Result<&'a [(String, Value)], ApiError> {
+        let by_target = self.0.get_or_try_init(|| load_declarations(db, form, None)).await?;
+        Ok(by_target.get(&form.key).map_or(&[], Vec::as_slice))
+    }
+}
+
+async fn load_declarations(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    target: Option<&str>,
+) -> Result<ByTarget, ApiError> {
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT f.key, d AS field, d#>>'{relation,form_key}' AS target FROM project_forms f
+                 CROSS JOIN LATERAL jsonb_array_elements(f.schema->'fields') d
+                 WHERE f.workspace_id=$1 AND f.project_id=$2 AND f.archived_at IS NULL AND d->>'type'='relation'
+                 AND ($3::text IS NULL OR d#>>'{relation,form_key}'=$3)
+                 AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child' AND d->'relation' ? 'reverse'
+                 ORDER BY f.id,d->>'field_id'",
+            [form.workspace_id.into(), form.project_id.into(), target.into()],
+        ))
+        .await?;
+    let mut map = ByTarget::new();
+    for row in rows {
+        map.entry(row.try_get("", "target")?)
+            .or_default()
+            .push((row.try_get("", "key")?, row.try_get("", "field")?));
+    }
+    Ok(map)
+}
+
 pub async fn reverses(db: &impl ConnectionTrait, form: &FormResponse) -> Result<Vec<(String, Value)>, ApiError> {
-    db.query_all(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT f.key, d AS field FROM project_forms f CROSS JOIN LATERAL jsonb_array_elements(f.schema->'fields') d
-        WHERE f.workspace_id=$1 AND f.project_id=$2 AND f.archived_at IS NULL AND d->>'type'='relation'
-        AND d#>>'{relation,form_key}'=$3 AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
-        AND d->'relation' ? 'reverse' ORDER BY f.id,d->>'field_id'",
-        [
-            form.workspace_id.into(),
-            form.project_id.into(),
-            form.key.clone().into(),
-        ],
-    ))
-    .await?
-    .into_iter()
-    .map(|r| Ok((r.try_get("", "key")?, r.try_get("", "field")?)))
-    .collect()
+    Ok(load_declarations(db, form, Some(&form.key))
+        .await?
+        .remove(&form.key)
+        .unwrap_or_default())
 }
 
 #[derive(Default, serde::Deserialize)]
 pub struct ReversePage {
     #[serde(default)]
     pub reverse_offset: u32,
+}
+
+pub(super) async fn forward_value(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    form: &FormResponse,
+    record: Uuid,
+    field: &Value,
+) -> Result<Value, ApiError> {
+    let mut items = Vec::new();
+    if let Some(scope) = relation_read_scope(db, reader, form, key(&field["relation"], "form_key")?).await? {
+        let predicate = "EXISTS (SELECT FROM form_record_links l WHERE l.source_record_id=$9
+                AND l.field_id=$10 AND l.target_id=r.id::text)";
+        let rows = scope
+            .records(
+                db,
+                predicate,
+                vec![record.into(), key(field, "field_id")?.into()],
+                "ORDER BY r.id LIMIT 200",
+            )
+            .await?;
+        items.extend(rows.iter().map(|r| json!({"id":r.id,"title":scope.title(r)})));
+    }
+    Ok(
+        if field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {
+            Value::Array(items)
+        } else {
+            items.pop().unwrap_or(Value::Null)
+        },
+    )
 }
 
 pub async fn present(
@@ -70,28 +129,19 @@ pub async fn present_page(
             map.remove(name);
             continue;
         }
-        let mut items = Vec::new();
-        if let Some(scope) = relation_read_scope(db, reader, form, key(&f["relation"], "form_key")?).await? {
-            let predicate = "EXISTS (SELECT FROM form_record_links l WHERE l.source_record_id=$9
-                AND l.field_id=$10 AND l.target_id=r.id::text)";
-            let rows = scope
-                .records(
-                    db,
-                    predicate,
-                    vec![record.into(), key(f, "field_id")?.into()],
-                    "ORDER BY r.id LIMIT 200",
-                )
-                .await?;
-            items.extend(rows.iter().map(|r| json!({"id":r.id,"title":scope.title(r)})));
+        map.insert(name.into(), forward_value(db, reader, form, record, f).await?);
+    }
+    for field in super::lookup::definitions(&form.schema)
+        .filter(|f| f.pointer("/lookup/mode").and_then(Value::as_str) == Some("live"))
+    {
+        let name = key(field, "key")?;
+        map.remove(name);
+        if !denied.contains(name) {
+            map.insert(
+                name.to_owned(),
+                super::lookup::value(db, reader, form, record, field, denied).await?,
+            );
         }
-        map.insert(
-            name.into(),
-            if f.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {
-                Value::Array(items)
-            } else {
-                items.pop().unwrap_or(Value::Null)
-            },
-        );
     }
     for (source, f) in reverse {
         let Some(decl) = f.pointer("/relation/reverse") else {
