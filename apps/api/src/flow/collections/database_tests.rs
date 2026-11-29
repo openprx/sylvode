@@ -219,7 +219,7 @@ async fn command(
             }
         }
     }
-    Err(ApiError::Internal)
+    Err(ApiError::internal())
 }
 
 #[tokio::test]

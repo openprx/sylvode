@@ -3864,13 +3864,14 @@ mod flow_database_tests {
         .await;
         assert_eq!(policy["code"], 0, "{policy}");
 
+        let validator_id = Uuid::new_v4();
         exec(
             &state,
             "INSERT INTO plugins \
              (id, workspace_id, project_id, key, name, version, manifest, wasm_bytes, status, installed_by) \
              VALUES ($1,$2,$3,'bridge_validator','Bridge validator','1.0.0',$4,$5,'active',$6)",
             vec![
-                Uuid::new_v4().into(),
+                validator_id.into(),
                 workspace_id.into(),
                 project_id.into(),
                 json!({
@@ -4010,15 +4011,16 @@ mod flow_database_tests {
                 .expect("created target id"),
         )
         .expect("UUID");
+        crate::routes::plugin::wait_for_invocation(&state.db, validator_id).await;
         let proof = state
             .db
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT r.values->>'ticket_no' AS ticket_no, r.title, \
-                    (SELECT count(*) FROM plugin_invocations i WHERE i.project_id=$2 \
+                    (SELECT count(*) FROM plugin_invocations i WHERE i.plugin_id=$2 \
                      AND i.hook_kind='field_validator' AND i.status='completed') AS validator_calls \
                  FROM form_records r WHERE r.id=$1",
-                vec![target_id.into(), project_id.into()],
+                vec![target_id.into(), validator_id.into()],
             ))
             .await
             .expect("native pipeline proof query")
