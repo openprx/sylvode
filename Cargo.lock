@@ -4523,6 +4523,7 @@ name = "sv-credential"
 version = "0.5.0"
 dependencies = [
  "serde",
+ "serde_path_to_error",
  "sha2",
  "toml",
 ]

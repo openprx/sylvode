@@ -269,7 +269,8 @@ impl SylvodeConfig {
 
     /// Validates configuration already held in memory. `origin` only labels diagnostics.
     pub fn parse(source: &str, origin: &Path) -> Result<Self, ConfigError> {
-        let raw: raw::RawConfig = toml::from_str(source).map_err(|err| ConfigError::from_toml(origin, source, &err))?;
+        let raw: raw::RawConfig =
+            sv_credential::parse_toml_config(source).map_err(|err| ConfigError::from_toml(origin, &err))?;
         raw.validate(origin)
     }
 

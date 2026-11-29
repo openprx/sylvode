@@ -569,12 +569,8 @@ impl Config {
 
     /// Parses and validates a configuration.
     pub fn from_toml(content: &str) -> Result<Self, String> {
-        let config: Self = toml::from_str(content).map_err(|e| {
-            format!(
-                "failed to parse config: {}",
-                sv_credential::redacted_toml_error(content, &e)
-            )
-        })?;
+        let config: Self =
+            sv_credential::parse_toml_config(content).map_err(|e| format!("failed to parse config: {e}"))?;
         config.validate_commands()?;
         config.validate()?;
         config.validate_runner_agents()?;
@@ -1595,7 +1591,7 @@ url = "http://127.0.0.1:9000/hook"
             &format!("[agents.ai_task_callback]\ntoken = \"{token_a}\"\n"),
         ))
         .expect_err("no agent-level token");
-        assert!(err.contains("unknown field `ai_task_callback`"), "{err}");
+        assert!(err.contains("unknown field `agents[0].ai_task_callback`"), "{err}");
 
         // Without bot_id the global token is used for every bot, and the log says it works only
         // for its owner.
@@ -2216,7 +2212,7 @@ url = "http://127.0.0.1:9000/hook"
             sv_credential::test_support::shaped(1)
         ))
         .expect_err("agent-level token");
-        assert!(error.contains("unknown field `ai_task_callback`"), "{error}");
+        assert!(error.contains("unknown field `agents[0].ai_task_callback`"), "{error}");
     }
 
     #[test]

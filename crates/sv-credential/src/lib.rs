@@ -106,38 +106,10 @@ impl TryFrom<String> for BotToken {
     }
 }
 
-/// Parser diagnostics can quote input even in the message (e.g. an invalid enum value).
 #[cfg(feature = "toml")]
-pub fn redacted_toml_error(source: &str, error: &toml::de::Error) -> String {
-    let reason = match error.message() {
-        "missing bot token" | "placeholder bot token" | "invalid bot token" => error.message(),
-        msg if msg.starts_with("unknown field") => "unknown field",
-        msg if msg.starts_with("missing field") => "missing field",
-        _ => "invalid configuration value or TOML syntax",
-    };
-    let Some(before) = error.span().and_then(|span| source.get(..span.start)) else {
-        return reason.to_owned();
-    };
-    let line = before.bytes().filter(|b| *b == b'\n').count() + 1;
-    let col = before.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1);
-    let source_line = source.lines().nth(line - 1).unwrap_or_default();
-    let key = error
-        .message()
-        .strip_prefix("unknown field `")
-        .and_then(|s| s.split_once('`').map(|(key, _)| key))
-        .or_else(|| source_line.split_once('=').map(|(lhs, _)| lhs.trim()));
-    // Only a bare field identifier may be shown. Quoted keys can contain arbitrary source text.
-    key.filter(|key| {
-        !key.is_empty()
-            && key.len() <= 48
-            && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-            && !key.contains(BOT_TOKEN_PREFIX)
-    })
-    .map_or_else(
-        || format!("{reason} at line {line}, column {col}"),
-        |key| format!("{reason} `{key}` at line {line}, column {col}"),
-    )
-}
+mod config_error;
+#[cfg(feature = "toml")]
+pub use config_error::{RedactedTomlError, parse_toml_config, redacted_toml_error};
 
 #[cfg(feature = "test-support")]
 pub mod test_support {
