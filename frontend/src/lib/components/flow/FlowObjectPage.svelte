@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import './flow-page-measure.css';
 	import { copyText } from '#lib/clipboard.js';
 	import { randomUuid } from '#lib/utils/uuid.js';
 	// The Flow object route. Opens exactly one `FlowObjectRepository` entry for this `objectId`
@@ -863,31 +866,34 @@
 		{@render typedContextPane(unsupportedObject)}
 	</div>
 {:else if !entry}
-	<div class="mx-auto w-full max-w-[70ch] space-y-3 p-8">
+	<div class="flow-page-measure space-y-3 py-8">
 		<Skeleton width="45%" height="28px" label={$t('common.loading')} />
 		<Skeleton width="100%" height="14px" />
 		<Skeleton width="90%" height="14px" />
 		<Skeleton width="70%" height="14px" />
 	</div>
 {:else}
-	<FlowPageToolbar
-		onManageSharedBlocks={sharedBlocksReady &&
-		(permittedActions ?? (objectMetadata ?? entry.handle.object).permitted_actions ?? []).includes(
-			'manage'
-		)
-			? () => {
-					sourceShareRoot = null;
-					sourceShareOpen = true;
-				}
-			: undefined}
-		object={objectMetadata ?? entry.handle.object}
-		{permittedActions}
-		{syncState}
-		{pending}
-		{canvasTools}
-		bind:activeTool
-	/>
-	<div class="relative flex min-h-0 flex-1 overflow-hidden">
+	<div class="page-layout relative min-h-0 flex-1 overflow-hidden">
+		<FlowPageToolbar
+			onManageSharedBlocks={sharedBlocksReady &&
+			(
+				permittedActions ??
+				(objectMetadata ?? entry.handle.object).permitted_actions ??
+				[]
+			).includes('manage')
+				? () => {
+						sourceShareRoot = null;
+						sourceShareOpen = true;
+					}
+				: undefined}
+			object={objectMetadata ?? entry.handle.object}
+			{permittedActions}
+			{syncState}
+			{pending}
+			{canvasTools}
+			bind:activeTool
+		/>
+
 		<div
 			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-canvas"
 			data-testid="flow-body-scroll"
@@ -976,7 +982,7 @@
 			{#if canvasRenderer}
 				{#if upgradingRichEditor}<p
 						role="status"
-						class="mx-auto mb-2 max-w-3xl text-meta text-fg-muted"
+						class="flow-page-measure mb-2 text-meta text-fg-muted"
 					>
 						{$t('flow.canvas.upgrading')}
 					</p>{/if}
@@ -1026,6 +1032,19 @@
 {/if}
 
 <style>
+	.page-layout {
+		display: grid;
+		grid-template: 'tools .' auto 'body panel' minmax(0, 1fr) / minmax(0, 1fr) auto;
+	}
+	.page-layout :global(.flow-page-toolbar) {
+		grid-area: tools;
+	}
+	.page-layout > [data-flow-scroll-owner] {
+		grid-area: body;
+	}
+	.page-layout > .flow-tool-pane {
+		grid-area: panel;
+	}
 	.flow-tool-pane[hidden] {
 		display: none;
 	}
@@ -1035,6 +1054,9 @@
 		flex-shrink: 0;
 	}
 	@container flowworkspace (max-width: 899px) {
+		.page-layout > .flow-tool-pane {
+			grid-area: 2 / 1 / 3 / -1;
+		}
 		.flow-tool-pane[hidden] {
 			display: none;
 		}

@@ -28,6 +28,7 @@
 	$effect(() => list.connect());
 	const watched = $derived(list()?.entries.find((e) => sameWatch(e, { kind, id })));
 	const action = $derived($t(watched || entry ? 'nav.watch.stop' : 'nav.watch.add'));
+	const label = $derived(header ? action : $t('nav.watch.actions', { values: { title } }));
 	let anchor = $state<HTMLButtonElement | null>(null);
 	let open = $state(false);
 	function toggle() {
@@ -66,24 +67,25 @@
 <button
 	type="button"
 	bind:this={anchor}
-	class="inline-flex min-h-8 shrink-0 cursor-grab items-center gap-1 rounded-control px-1.5 text-support text-fg-muted hover:bg-surface hover:text-fg active:cursor-grabbing"
+	class="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-control px-1.5 text-support text-fg-muted hover:bg-surface hover:text-fg"
+	class:grip={!entry && watched?.accessible !== false}
 	draggable={!entry && watched?.accessible !== false}
 	ondragstart={(e) => {
 		if (!entry && watched?.accessible !== false) startWatchDrag(e, ws, { kind, id }, title);
 	}}
 	ondragend={() => (watchDrag.item = null)}
-	aria-label={header ? action : $t('nav.watch.actions', { values: { title } })}
+	aria-label={label}
 	aria-expanded={header ? undefined : open}
 	aria-pressed={header ? !!watched : undefined}
 	aria-haspopup={header ? undefined : 'dialog'}
-	title={header ? action : $t('nav.watch.actions', { values: { title } })}
+	title={entry ? label : `${label} · ${$t('nav.watch.dragHelp')}`}
 	onclick={(e) => {
 		e.stopPropagation();
 		if (header) toggle();
 		else open = !open;
 	}}
 >
-	{#if entry}<Ellipsis size={16} />{:else}<GripVertical size={14} />{/if}
+	{#if entry}<Ellipsis size={16} />{:else}<GripVertical size={16} />{/if}
 	{#if header}{action}{/if}
 </button>
 <Popover
@@ -102,3 +104,28 @@
 		{#if watched || entry}<EyeOff size={16} />{:else}<Eye size={16} />{/if}{action}
 	</button>
 </Popover>
+
+<style>
+	.grip {
+		cursor: grab;
+	}
+	.grip:active {
+		cursor: grabbing;
+	}
+	@media (hover: hover) {
+		.grip :global(svg) {
+			opacity: 0.55;
+		}
+		:global(tr:hover) .grip,
+		.grip:hover,
+		.grip:focus-visible {
+			background: var(--rf-hover-nav);
+			color: var(--rf-text);
+		}
+		:global(tr:hover) .grip :global(svg),
+		.grip:hover :global(svg),
+		.grip:focus-visible :global(svg) {
+			opacity: 1;
+		}
+	}
+</style>

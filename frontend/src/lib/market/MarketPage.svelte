@@ -147,7 +147,7 @@
 		}}
 	>
 		{#if tab === 'discover'}
-			<div class="flex flex-wrap items-end gap-3">
+			<div class="mb-6 flex flex-wrap items-end gap-3">
 				<div class="min-w-64 flex-1">
 					<TextField label={$t('market.searchLabel')} bind:value={query} spellcheck={false} />
 				</div>

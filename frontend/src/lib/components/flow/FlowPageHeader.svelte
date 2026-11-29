@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { t } from 'svelte-i18n';
@@ -269,7 +271,7 @@
 		</div>
 	{/if}
 
-	<div class="mx-auto w-full max-w-3xl px-6 pt-6 sm:px-8 2xl:px-16">
+	<div class="flow-page-measure pt-6">
 		{#if crumbs.length > 0}
 			<nav
 				class="mb-3 flex flex-wrap items-center gap-1 text-support text-fg-muted"
