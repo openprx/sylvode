@@ -51,16 +51,17 @@ fn diagnostic(source: &str, error: &toml::de::Error, path: Option<&Path>) -> Red
 
 fn reason(message: &str, path: Option<&Path>) -> String {
     // Serde supplies a schema-defined missing field in this exact message. Other messages may
-    // include input values, and free-form TOML maps may even have data for keys.
+    // quote the rejected source, so they are never copied. A type mismatch still keeps the
+    // schema path. A syntax error has no Serde path and stays location-only.
     let missing = message
         .strip_prefix("missing field `")
         .and_then(|s| s.strip_suffix('`'))
         .filter(|key| field_name(key));
-    let summary = match message {
-        "missing bot token" | "placeholder bot token" | "invalid bot token" => message,
-        msg if msg.starts_with("unknown field `") => "unknown field",
-        _ if missing.is_some() => "missing field",
-        _ => return "invalid configuration value or TOML syntax".to_owned(),
+    let (summary, value_error) = match message {
+        "missing bot token" | "placeholder bot token" | "invalid bot token" => (message, false),
+        msg if msg.starts_with("unknown field `") => ("unknown field", false),
+        _ if missing.is_some() => ("missing field", false),
+        _ => ("invalid configuration value", true),
     };
     let path = path.filter(|path| {
         path.iter().len() != 0
@@ -74,6 +75,7 @@ fn reason(message: &str, path: Option<&Path>) -> String {
         (Some(parent), Some(field)) => format!("{summary} `{parent}.{field}`"),
         (Some(field), None) => format!("{summary} `{field}`"),
         (None, Some(field)) => format!("{summary} `{field}`"),
+        (None, None) if value_error => "invalid configuration value or TOML syntax".to_owned(),
         (None, None) => summary.to_owned(),
     }
 }
