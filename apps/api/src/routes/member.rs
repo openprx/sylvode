@@ -7,7 +7,7 @@ use axum::{
     response::IntoResponse,
 };
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -94,12 +94,16 @@ pub async fn add_member(
     .await?
     .ok_or_else(|| ApiError::NotFound("user not found".to_string()))?;
 
-    let tx = state.db.begin().await?;
-    let advanced_epoch = crate::flow::collab::authz::advance_epoch_if_present(&tx, workspace_id).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(user_id, claims.sv)
+        .await?;
+    let tx = locks.tx();
+    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
 
     // Recheck the operator after taking the epoch's conflicting lock, so a concurrent demotion
     // cannot commit first and leave this mutation authorized by a stale pre-transaction read.
-    let operator_role = get_workspace_role(&tx, workspace_id, user_id).await?;
+    let operator_role = get_workspace_role(tx, workspace_id, user_id).await?;
     if operator_role == "member" {
         return Err(ApiError::Forbidden(
             "only owners and admins can add members".to_string(),
@@ -135,7 +139,7 @@ pub async fn add_member(
         ],
     ))
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     if let Some(committed_epoch) = advanced_epoch {
         crate::flow::collab::permission_cache::invalidate_workspace_after_commit(&state, workspace_id);
         let revocation_stats =
@@ -202,9 +206,13 @@ pub async fn update_member_role(
         ));
     }
 
-    let tx = state.db.begin().await?;
-    let advanced_epoch = crate::flow::collab::authz::advance_epoch_if_present(&tx, workspace_id).await?;
-    let operator_role = get_workspace_role(&tx, workspace_id, user_id).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(user_id, claims.sv)
+        .await?;
+    let tx = locks.tx();
+    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
+    let operator_role = get_workspace_role(tx, workspace_id, user_id).await?;
     if operator_role == "member" {
         return Err(ApiError::Forbidden(
             "only owners and admins can update member roles".to_string(),
@@ -218,10 +226,10 @@ pub async fn update_member_role(
 
     let target_role = RoleRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
         vec![workspace_id.into(), target_user_id.into()],
     ))
-    .one(&tx)
+    .one(tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("member not found in workspace".to_string()))?;
 
@@ -231,11 +239,11 @@ pub async fn update_member_role(
 
     // A bot made by a project bot connection keeps the seat it was given: its token must never
     // pass a workspace-admin check.
-    crate::services::bots::ensure_editable(&tx, target_user_id, crate::services::bots::ManagedPolicy::Refuse).await?;
+    crate::services::bots::ensure_editable(tx, target_user_id, crate::services::bots::ManagedPolicy::Refuse).await?;
 
     // A bot's role is its token's permissions and scope: a seat edited here would be a second source of
     // truth that disagrees with the token.
-    if crate::services::bot_identity::is_bot_user(&tx, target_user_id).await? {
+    if crate::services::bot_identity::is_bot_user(tx, target_user_id).await? {
         return Err(ApiError::Forbidden(
             "a bot's role follows its token permissions; change them through the bot".to_string(),
         ));
@@ -253,7 +261,7 @@ pub async fn update_member_role(
         vec![workspace_id.into(), target_user_id.into(), req.role.into()],
     ))
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     if let Some(committed_epoch) = advanced_epoch {
         crate::flow::collab::permission_cache::invalidate_workspace_after_commit(&state, workspace_id);
         let revocation_stats =
@@ -362,11 +370,15 @@ pub async fn remove_member(
         ));
     }
 
-    let tx = state.db.begin().await?;
-    let advanced_epoch = crate::flow::collab::authz::advance_epoch_if_present(&tx, workspace_id).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(user_id, claims.sv)
+        .await?;
+    let tx = locks.tx();
+    let advanced_epoch = crate::locks::advance_epoch(&locks.fence()?).await?;
 
     // Check permission after taking the epoch's conflicting lock.
-    let remover_role = get_workspace_role(&tx, workspace_id, user_id).await?;
+    let remover_role = get_workspace_role(tx, workspace_id, user_id).await?;
     if remover_role == "member" {
         return Err(ApiError::Forbidden(
             "only owners and admins can remove members".to_string(),
@@ -381,10 +393,10 @@ pub async fn remove_member(
 
     let target_role = RoleRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
         vec![workspace_id.into(), target_user_id.into()],
     ))
-    .one(&tx)
+    .one(tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("member not found in workspace".to_string()))?;
 
@@ -400,7 +412,7 @@ pub async fn remove_member(
 
     // A bot made by a project bot connection leaves the workspace only when its last connection
     // is removed.
-    crate::services::bots::ensure_editable(&tx, target_user_id, crate::services::bots::ManagedPolicy::Refuse).await?;
+    crate::services::bots::ensure_editable(tx, target_user_id, crate::services::bots::ManagedPolicy::Refuse).await?;
 
     // Remove member
     tx.execute(Statement::from_sql_and_values(
@@ -411,7 +423,7 @@ pub async fn remove_member(
     .await?;
 
     crate::oauth::manage::revoke_user_workspace_grants(
-        &tx,
+        tx,
         target_user_id,
         workspace_id,
         crate::oauth::grants::RevokeReason::MembershipRemoved,
@@ -421,10 +433,10 @@ pub async fn remove_member(
 
     // Personal form views are visible to their creator alone; nobody could see or clean them up
     // once the creator has left.
-    crate::routes::form::archive_departed_member_private_views(&tx, workspace_id, target_user_id).await?;
+    crate::routes::form::archive_departed_member_private_views(tx, workspace_id, target_user_id).await?;
     // A departed member keeps no site role and no operator session at the workspace's sites.
-    crate::site::remove_member_site_access(&tx, workspace_id, target_user_id).await?;
-    tx.commit().await?;
+    crate::site::remove_member_site_access(tx, workspace_id, target_user_id).await?;
+    locks.commit().await?;
     if let Some(committed_epoch) = advanced_epoch {
         crate::flow::collab::permission_cache::invalidate_workspace_after_commit(&state, workspace_id);
         let revocation_stats =

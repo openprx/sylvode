@@ -1,8 +1,7 @@
 //! Private plugin releases and explicit project admission.
 use super::{
-    ActivePackage, EXECUTIONS, InstallRequest, Package, admin, audited_error, bad, enabled, guest_input, lock_admin,
-    lock_binding, lock_project, require_extensions, reserve_execution, runtime_policy, sha256, statement,
-    validate_install,
+    ActivePackage, EXECUTIONS, InstallRequest, Package, admin, audited_error, bad, check_admin, enabled, guest_input,
+    read_binding, require_extensions, reserve_execution, runtime_policy, sha256, statement, validate_install,
 };
 use crate::{
     error::{ApiError, ApiErrorKind},
@@ -269,7 +268,7 @@ pub async fn preview(
 async fn member_role(tx: &DatabaseTransaction, project: Uuid, actor: Uuid) -> Result<String, ApiError> {
     tx.query_one(statement(
         "SELECT m.role FROM projects p JOIN workspace_members m ON m.workspace_id=p.workspace_id
-          WHERE p.id=$1 AND m.user_id=$2 FOR SHARE OF m",
+          WHERE p.id=$1 AND m.user_id=$2",
         vec![project.into(), actor.into()],
     ))
     .await?
@@ -351,9 +350,15 @@ pub async fn attach(
 ) -> Result<impl IntoResponse, ApiError> {
     enabled()?;
     let actor = user(&claims)?;
-    let tx = state.db.begin().await?;
-    let role = member_role(&tx, project, actor).await?;
-    lock_project(&tx, project).await?;
+    let workspace = crate::locks::project_workspace(&state.db, project).await?;
+    let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
+        .await?
+        .actor(actor, claims.sv)
+        .await?
+        .projects(&[project], crate::locks::ProjMode::Update)
+        .await?;
+    let tx = locks.tx();
+    let role = member_role(tx, project, actor).await?;
     tx.query_one(statement(
         "SELECT 1 FROM form_plugin_library
               WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL FOR SHARE",
@@ -363,7 +368,7 @@ pub async fn attach(
     .ok_or_else(package_missing)?;
     require_extensions()?;
     let response = if role_is_form_admin(&role) {
-        let package = install_projection(&tx, project, source, actor).await?;
+        let package = install_projection(tx, project, source, actor).await?;
         json!({"status":"attached","package":package})
     } else if tx
         .query_one(statement(
@@ -375,10 +380,10 @@ pub async fn attach(
     {
         json!({"status":"attached"})
     } else {
-        set_status(&tx, project, source, "pending", actor).await?;
+        set_status(tx, project, source, "pending", actor).await?;
         json!({"status":"pending"})
     };
-    tx.commit().await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(response))
 }
 
@@ -422,9 +427,14 @@ pub async fn decide(
     Json(decision): Json<Decision>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (workspace, actor) = admin(&state, &claims, project).await?;
-    let tx = state.db.begin().await?;
-    lock_admin(&tx, workspace, actor).await?;
-    lock_project(&tx, project).await?;
+    let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
+        .await?
+        .actor(actor, claims.sv)
+        .await?
+        .projects(&[project], crate::locks::ProjMode::Update)
+        .await?;
+    let tx = locks.tx();
+    check_admin(tx, workspace, actor).await?;
     let row = tx
         .query_one(statement(
             "SELECT s.owner_id
@@ -440,7 +450,7 @@ pub async fn decide(
         let owner = row.try_get::<Uuid>("", "owner_id")?;
         if tx
             .query_one(statement(
-                "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
+                "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2",
                 vec![workspace.into(), owner.into()],
             ))
             .await?
@@ -450,13 +460,13 @@ pub async fn decide(
                 "submitting owner is no longer a project member".into(),
             ));
         }
-        let package = install_projection(&tx, project, source, actor).await?;
+        let package = install_projection(tx, project, source, actor).await?;
         json!({"status":"attached","package":package})
     } else {
-        set_status(&tx, project, source, "rejected", actor).await?;
+        set_status(tx, project, source, "rejected", actor).await?;
         json!({"status":"rejected"})
     };
-    tx.commit().await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(response))
 }
 
@@ -467,7 +477,14 @@ pub async fn revoke(
 ) -> Result<impl IntoResponse, ApiError> {
     enabled()?;
     let actor = user(&claims)?;
-    let tx = state.db.begin().await?;
+    let workspace = crate::locks::project_workspace(&state.db, project).await?;
+    let locks = crate::locks::begin(&state.db, workspace, crate::locks::WsMode::Fence)
+        .await?
+        .actor(actor, claims.sv)
+        .await?
+        .projects(&[project], crate::locks::ProjMode::Update)
+        .await?;
+    let tx = locks.tx();
     let owns_link = tx
         .query_one(statement(
             "SELECT 1 FROM form_plugin_library_requests r JOIN form_plugin_library s ON s.id=r.source_id
@@ -476,13 +493,11 @@ pub async fn revoke(
         ))
         .await?
         .is_some();
-    if !owns_link && !role_is_form_admin(&member_role(&tx, project, actor).await?) {
+    if !owns_link && !role_is_form_admin(&member_role(tx, project, actor).await?) {
         return Err(ApiError::forbidden(
             "only the release owner or project administrators can revoke a plugin link",
         ));
     }
-    // Lock order I2: project FOR UPDATE before the binding update and lock.
-    lock_project(&tx, project).await?;
     tx.query_one(statement(
         "UPDATE form_plugin_library_requests SET status='revoked',decided_by=$3,decided_at=clock_timestamp()
           WHERE project_id=$1 AND source_id=$2
@@ -509,7 +524,7 @@ pub async fn revoke(
             ))
             .await?;
         if disabled.is_some() {
-            let binding = lock_binding(&tx, project, &key).await?;
+            let binding = read_binding(tx, project, &key).await?;
             let response = serde_json::to_value(binding).map_err(|_| ApiError::Internal)?;
             tx.execute(statement(
                 "INSERT INTO form_plugin_binding_changes (project_id,key,request_id,actor_id,request,response)
@@ -526,6 +541,6 @@ pub async fn revoke(
             .await?;
         }
     }
-    tx.commit().await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(json!({"revoked":true})))
 }

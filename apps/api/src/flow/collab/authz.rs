@@ -9,7 +9,7 @@
 //! barrier so that whenever *something* advances `flow_workspace_settings.authz_epoch` (the v0.5
 //! `grant/membership/parent_id` write path), an in-flight content write cannot straddle that change
 //! and land after the revocation. [`advance_epoch`] is the strict primitive for Flow-native
-//! authorization changes, while [`advance_epoch_if_present`] lets general workspace-member routes
+//! authorization changes, while [`crate::locks::advance_epoch`] lets general workspace-member routes
 //! participate without creating Flow settings for workspaces that have never enabled Flow.
 
 #![allow(clippy::items_after_statements, clippy::too_long_first_doc_paragraph)]
@@ -1109,52 +1109,6 @@ pub async fn advance_epoch_for_roots<C: ConnectionTrait>(
     .await?;
     row.map(|r| r.authz_epoch)
         .ok_or_else(|| ApiError::not_found("flow workspace settings not found".to_string()))
-}
-
-/// Advances `authz_epoch` when this workspace already has Flow settings.
-///
-/// General workspace membership routes are not Flow provisioning routes. They call this as the
-/// first statement in the same transaction as their membership mutation: an existing settings row
-/// is locked and advanced before any member row is touched, while an absent row is a successful
-/// `None` and is never created as a side effect.
-///
-/// # Errors
-/// Propagates a database write failure.
-pub async fn advance_epoch_if_present<C: ConnectionTrait>(
-    conn: &C,
-    workspace_id: Uuid,
-) -> Result<Option<i64>, ApiError> {
-    // This audience fence exists even before Flow settings are provisioned. Mount creation
-    // takes it FOR SHARE before installing settings and reading publishing membership.
-    conn.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE",
-        vec![workspace_id.into()],
-    ))
-    .await?;
-    #[derive(FromQueryResult)]
-    struct Row {
-        authz_epoch: i64,
-    }
-    let row = Row::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "WITH advanced AS (\
-             UPDATE flow_workspace_settings SET authz_epoch = authz_epoch + 1 \
-              WHERE workspace_id = $1 RETURNING workspace_id, authz_epoch\
-         ), logged AS (\
-             INSERT INTO flow_authz_revocations (workspace_id, authz_epoch, subtree_root_ids) \
-             SELECT workspace_id, authz_epoch, '{}'::uuid[] FROM advanced \
-             RETURNING workspace_id, authz_epoch\
-         ) \
-         SELECT authz_epoch, pg_notify(\
-             'sylvode_flow_authz',\
-             json_build_object('workspace_id', workspace_id, 'authz_epoch', authz_epoch)::text\
-         ) AS notified FROM logged",
-        vec![workspace_id.into()],
-    ))
-    .one(conn)
-    .await?;
-    Ok(row.map(|row| row.authz_epoch))
 }
 
 #[cfg(test)]

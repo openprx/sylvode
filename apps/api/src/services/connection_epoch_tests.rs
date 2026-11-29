@@ -4,7 +4,6 @@
 #![cfg(test)]
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use sea_orm::TransactionTrait;
 use uuid::Uuid;
 
 use super::bot_connection_tests::{
@@ -96,11 +95,18 @@ async fn removing_the_last_connection_and_deleting_the_last_project_advance_the_
     let p2 = second_project(db, &w, "EE2").await;
     expect_connect(&w, p2, new_bot("Second epoch bot")).await;
     let before = epoch(db, &w).await;
-    let tx = db.begin().await.expect("begin");
-    let released = crate::services::teardown::delete_project_content(&tx, p2)
+    let locks = crate::services::bot_connections::lock_project_teardown(
+        crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("workspace fence"),
+        p2,
+    )
+    .await
+    .expect("begin");
+    let released = crate::services::teardown::delete_project_content(&locks, p2)
         .await
         .expect("teardown");
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     assert_eq!(released, Some((w.tenant.workspace_id, before + 1)));
     let _ = Uuid::nil();
     scratch.drop_self().await;

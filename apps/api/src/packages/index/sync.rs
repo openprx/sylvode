@@ -57,20 +57,27 @@ fn origin(source_id: &str) -> String {
     format!("index:{source_id}")
 }
 
-pub(super) async fn apply(db: &impl ConnectionTrait, source_id: &str, doc: &IndexDoc) -> Result<SyncReport, ApiError> {
+pub(super) async fn apply(
+    fences: &crate::locks::WorkspaceFences,
+    source_id: &str,
+    doc: &IndexDoc,
+) -> Result<SyncReport, ApiError> {
     let mut report = SyncReport::default();
-    sync_keys(db, source_id, doc, &mut report).await?;
-    sync_versions(db, source_id, doc, &mut report).await?;
-    warn_missing(db, source_id, doc, &mut report).await?;
+    for fence in fences.iter() {
+        sync_keys(&fence, source_id, doc, &mut report).await?;
+        sync_versions(&fence, source_id, doc, &mut report).await?;
+    }
+    warn_missing(fences.tx(), source_id, doc, &mut report).await?;
     Ok(report)
 }
 
 async fn sync_keys(
-    db: &impl ConnectionTrait,
+    fence: &crate::locks::AuthorityFence<'_>,
     source_id: &str,
     doc: &IndexDoc,
     report: &mut SyncReport,
 ) -> Result<(), ApiError> {
+    let db = fence.tx();
     // key_id to the publisher the index lists it under.
     let revoked: BTreeMap<&str, &str> = doc
         .publishers
@@ -90,9 +97,9 @@ async fn sync_keys(
     let pinned = Pinned::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT id, workspace_id, publisher, key_id FROM publisher_keys \
-         WHERE origin = $1 AND status = 'active' AND workspace_id IS NOT NULL AND key_id = ANY($2) \
+         WHERE origin = $1 AND status = 'active' AND workspace_id=$3 AND key_id = ANY($2) \
          ORDER BY created_at, id",
-        vec![origin(source_id).into(), ids.into()],
+        vec![origin(source_id).into(), ids.into(), fence.workspace().into()],
     ))
     .all(db)
     .await?;
@@ -105,7 +112,7 @@ async fn sync_keys(
             continue;
         };
         keys::revoke_key(db, &row).await?;
-        let stopped = disable_for_revoked_key(db, key.id).await?;
+        let stopped = disable_for_revoked_key(fence, key.id).await?;
         store::insert_event(
             db,
             Some(key.workspace_id),
@@ -125,11 +132,12 @@ async fn sync_keys(
 }
 
 async fn sync_versions(
-    db: &impl ConnectionTrait,
+    fence: &crate::locks::AuthorityFence<'_>,
     source_id: &str,
     doc: &IndexDoc,
     report: &mut SyncReport,
 ) -> Result<(), ApiError> {
+    let db = fence.tx();
     let digests: Vec<String> = doc
         .plugins
         .iter()
@@ -140,16 +148,16 @@ async fn sync_versions(
     if digests.is_empty() {
         return Ok(());
     }
-    lock_affected(db, source_id, &digests).await?;
+    lock_affected(fence, source_id, &digests).await?;
     // Installations first, then packages: the order of the package delete (installations, package),
     // so the two cannot wait for each other.
-    let stopped = disable_for_index_revoked(db, source_id, &digests).await?;
+    let stopped = disable_for_index_revoked(fence, source_id, &digests).await?;
     let changed = Changed::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE packages SET installable = false \
-         WHERE origin ->> 'source' = $1 AND digest = ANY($2) AND installable AND workspace_id IS NOT NULL \
+         WHERE origin ->> 'source' = $1 AND digest = ANY($2) AND installable AND workspace_id=$3 \
          RETURNING workspace_id, digest, package_key, version",
-        vec![source_id.into(), digests.into()],
+        vec![source_id.into(), digests.into(), fence.workspace().into()],
     ))
     .all(db)
     .await?;
@@ -193,24 +201,32 @@ async fn sync_versions(
 /// the package rows are then locked by the `UPDATE` that clears `installable`. An approve or enable
 /// holds the installation lock when it reads `installable` under a share lock on the package row,
 /// so it either sees the flag cleared or commits before this sync takes the installation lock.
-async fn lock_affected(db: &impl ConnectionTrait, source_id: &str, digests: &[String]) -> Result<(), ApiError> {
-    db.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT k.id FROM publisher_keys k WHERE k.id IN (SELECT p.publisher_key_id FROM packages p \
-         WHERE p.origin ->> 'source' = $1 AND p.digest = ANY($2) AND p.workspace_id IS NOT NULL) \
+async fn lock_affected(
+    fence: &crate::locks::AuthorityFence<'_>,
+    source_id: &str,
+    digests: &[String],
+) -> Result<(), ApiError> {
+    fence
+        .tx()
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT k.id FROM publisher_keys k WHERE k.id IN (SELECT p.publisher_key_id FROM packages p \
+         WHERE p.origin ->> 'source' = $1 AND p.digest = ANY($2) AND p.workspace_id=$3) \
          ORDER BY k.id FOR SHARE OF k",
-        vec![source_id.into(), digests.to_vec().into()],
-    ))
-    .await?;
-    db.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT i.id FROM installations i WHERE EXISTS (SELECT 1 FROM installation_generations g \
+            vec![source_id.into(), digests.to_vec().into(), fence.workspace().into()],
+        ))
+        .await?;
+    fence
+        .tx()
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT i.id FROM installations i WHERE EXISTS (SELECT 1 FROM installation_generations g \
          JOIN packages p ON p.id = g.package_row_id WHERE g.installation_id = i.id \
-         AND p.origin ->> 'source' = $1 AND p.digest = ANY($2) AND p.workspace_id IS NOT NULL) \
+         AND p.origin ->> 'source' = $1 AND p.digest = ANY($2) AND p.workspace_id=$3) \
          ORDER BY i.id FOR UPDATE OF i",
-        vec![source_id.into(), digests.to_vec().into()],
-    ))
-    .await?;
+            vec![source_id.into(), digests.to_vec().into(), fence.workspace().into()],
+        ))
+        .await?;
     Ok(())
 }
 

@@ -392,11 +392,12 @@ pub async fn remove(db: &DatabaseConnection, user: Uuid, object: Uuid, mount: Uu
 /// General destination deletion follows the same audience -> source-scope order as mount writes.
 /// The caller deletes the destination in this transaction; canonical source rows are never touched.
 pub async fn fence_destination_delete(
-    tx: &sea_orm::DatabaseTransaction,
-    workspace: Uuid,
+    fence: &crate::locks::AuthorityFence<'_>,
     project: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    authz::advance_epoch_if_present(tx, workspace).await?;
+    let tx = fence.tx();
+    let workspace = fence.workspace();
+    crate::locks::advance_epoch(fence).await?;
     let scopes=tx.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
         "SELECT DISTINCT o.scope_id FROM flow_mounts m JOIN flow_objects o ON o.id=m.source_object_id WHERE m.destination_workspace_id=$1 AND ($2::uuid IS NULL OR m.destination_project_id=$2) ORDER BY o.scope_id",
         vec![workspace.into(),project.into()])).await?;

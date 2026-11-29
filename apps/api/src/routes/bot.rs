@@ -7,7 +7,7 @@ use axum::{
     response::IntoResponse,
 };
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -122,7 +122,7 @@ pub async fn create_bot(
     Json(req): Json<CreateBotRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
+    let extensions = build_auth_extensions(claims.clone(), bot.clone());
 
     if req.name.trim().is_empty() {
         return Err(ApiError::BadRequest("name is required".to_string()));
@@ -147,9 +147,14 @@ pub async fn create_bot(
         None => None,
     };
 
-    let tx = state.db.begin().await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
+    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    if !matches!(role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden("workspace administrator access required"));
+    }
+
     let created = bots::create(
-        &tx,
+        &locks.fence()?,
         NewBot {
             workspace_id,
             created_by: user_id,
@@ -160,7 +165,7 @@ pub async fn create_bot(
         },
     )
     .await?;
-    tx.commit().await?;
+    locks.commit().await?;
     if created.epoch_advanced {
         crate::flow::collab::permission_cache::invalidate_workspace_after_commit(&state, workspace_id);
     }
@@ -270,7 +275,7 @@ pub async fn revoke_bot(
     Path((workspace_id, bot_id)): Path<(Uuid, Uuid)>,
 ) -> Result<impl IntoResponse, ApiError> {
     let _user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
+    let extensions = build_auth_extensions(claims.clone(), bot.clone());
 
     let (_, role, _) = require_workspace_access(&state, &extensions, workspace_id).await?;
     if role != "owner" && role != "admin" {
@@ -279,7 +284,13 @@ pub async fn revoke_bot(
         ));
     }
 
-    bots::revoke(&state.db, workspace_id, bot_id, ManagedPolicy::Refuse).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
+    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    if !matches!(role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden("workspace administrator access required"));
+    }
+    bots::revoke(&locks.fence()?, bot_id, ManagedPolicy::Refuse).await?;
+    locks.commit().await?;
 
     Ok(ApiResponse::ok())
 }
@@ -405,23 +416,28 @@ pub async fn put_project_access(
     Json(request): Json<ProjectAccess>,
 ) -> Result<impl IntoResponse, ApiError> {
     let actor = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let extensions = build_auth_extensions(claims, bot);
+    let extensions = build_auth_extensions(claims.clone(), bot.clone());
     authorize_access_admin(&state, &extensions, workspace_id, bot_id).await?;
     validate_project_access(&request)?;
 
-    let tx = state.db.begin().await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence).await?;
+    let (locks, role) = locks.writer(&claims, bot.as_deref()).await?;
+    if !matches!(role.as_str(), "owner" | "admin") {
+        return Err(ApiError::forbidden("workspace administrator access required"));
+    }
+    let tx = locks.tx();
     // Serialises two replacements of one bot and re-checks the bot inside the transaction.
     let locked = tx
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 FROM workspace_bots WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
+            "SELECT 1 FROM workspace_bots WHERE id = $1 AND workspace_id = $2",
             vec![bot_id.into(), workspace_id.into()],
         ))
         .await?;
     if locked.is_none() {
         return Err(ApiError::NotFound("bot not found".to_string()));
     }
-    bots::ensure_editable(&tx, bot_id, ManagedPolicy::Refuse).await?;
+    bots::ensure_editable(tx, bot_id, ManagedPolicy::Refuse).await?;
 
     if !request.grants.is_empty() {
         let ids: Vec<Uuid> = request.grants.iter().map(|grant| grant.project_id).collect();
@@ -481,7 +497,7 @@ pub async fn put_project_access(
         .await?;
     }
     insert_business_event(
-        &tx,
+        tx,
         BusinessEventInput {
             workspace_id,
             project_id: None,
@@ -503,8 +519,8 @@ pub async fn put_project_access(
         },
     )
     .await?;
-    let saved = load_project_access(&tx, bot_id).await?;
-    tx.commit().await?;
+    let saved = load_project_access(tx, bot_id).await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(saved))
 }
 

@@ -230,7 +230,11 @@ impl std::fmt::Debug for CreatedBot {
 
 /// Creates the bot user, its workspace seat and its `workspace_bots` row on `tx`. The caller owns
 /// the transaction and the commit.
-pub async fn create(tx: &impl ConnectionTrait, input: NewBot<'_>) -> Result<CreatedBot, ApiError> {
+pub async fn create(fence: &crate::locks::AuthorityFence<'_>, input: NewBot<'_>) -> Result<CreatedBot, ApiError> {
+    let tx = fence.tx();
+    if input.workspace_id != fence.workspace() {
+        return Err(ApiError::Internal);
+    }
     let raw_token = generate_token();
     let token_hash = sha256_hex(&raw_token);
     let token_prefix = token_prefix_of(&raw_token);
@@ -241,7 +245,7 @@ pub async fn create(tx: &impl ConnectionTrait, input: NewBot<'_>) -> Result<Crea
     let workspace_role = workspace_role_from_permissions(&input.permissions);
     let bot_email = format!("{bot_id}@bot.sylvode.local");
 
-    let advanced_epoch = crate::flow::collab::authz::advance_epoch_if_present(tx, input.workspace_id).await?;
+    let advanced_epoch = crate::locks::advance_epoch(fence).await?;
 
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -312,33 +316,44 @@ pub async fn create(tx: &impl ConnectionTrait, input: NewBot<'_>) -> Result<Crea
 /// Revokes the token of a bot of `workspace_id` (`is_active = false`). 404 when the workspace has
 /// no such bot; 409 for a managed bot unless `policy` allows it.
 pub async fn revoke(
-    db: &impl ConnectionTrait,
-    workspace_id: Uuid,
+    fence: &crate::locks::AuthorityFence<'_>,
     bot_id: Uuid,
     policy: ManagedPolicy,
 ) -> Result<(), ApiError> {
+    let db = fence.tx();
     let exists = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT 1 FROM workspace_bots WHERE id = $1 AND workspace_id = $2",
-            vec![bot_id.into(), workspace_id.into()],
+            vec![bot_id.into(), fence.workspace().into()],
         ))
         .await?;
     if exists.is_none() {
         return Err(ApiError::NotFound("bot not found".to_string()));
     }
     ensure_editable(db, bot_id, policy).await?;
-    set_token_active(db, bot_id, false).await
+    set_token_active(fence, bot_id, false).await
 }
 
 /// Switches a bot's token on or off without touching anything else.
-pub async fn set_token_active(db: &impl ConnectionTrait, bot_id: Uuid, active: bool) -> Result<(), ApiError> {
-    db.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "UPDATE workspace_bots SET is_active = $1, updated_at = $2 WHERE id = $3",
-        vec![active.into(), Timestamp::now().into(), bot_id.into()],
-    ))
-    .await?;
+pub async fn set_token_active(
+    fence: &crate::locks::AuthorityFence<'_>,
+    bot_id: Uuid,
+    active: bool,
+) -> Result<(), ApiError> {
+    fence
+        .tx()
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE workspace_bots SET is_active = $1, updated_at = $2 WHERE id = $3 AND workspace_id=$4",
+            vec![
+                active.into(),
+                Timestamp::now().into(),
+                bot_id.into(),
+                fence.workspace().into(),
+            ],
+        ))
+        .await?;
     Ok(())
 }
 
@@ -361,33 +376,35 @@ impl std::fmt::Debug for RotatedToken {
 
 /// Replaces a bot's token. The old token stops working with the surrounding commit. 404 when the
 /// bot has no `workspace_bots` row.
-pub async fn rotate_token(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<RotatedToken, ApiError> {
+pub async fn rotate_token(fence: &crate::locks::AuthorityFence<'_>, bot_id: Uuid) -> Result<RotatedToken, ApiError> {
     #[derive(FromQueryResult)]
     struct PrefixRow {
         token_prefix: String,
     }
     let previous = PrefixRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT token_prefix FROM workspace_bots WHERE id = $1 FOR UPDATE",
-        vec![bot_id.into()],
+        "SELECT token_prefix FROM workspace_bots WHERE id = $1 AND workspace_id=$2",
+        vec![bot_id.into(), fence.workspace().into()],
     ))
-    .one(db)
+    .one(fence.tx())
     .await?
     .ok_or_else(|| ApiError::NotFound("bot not found".to_string()))?;
 
     let raw_token = generate_token();
     let token_prefix = token_prefix_of(&raw_token);
-    db.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "UPDATE workspace_bots SET token_hash = $1, token_prefix = $2, updated_at = $3 WHERE id = $4",
-        vec![
-            sha256_hex(&raw_token).into(),
-            token_prefix.clone().into(),
-            Timestamp::now().into(),
-            bot_id.into(),
-        ],
-    ))
-    .await?;
+    fence
+        .tx()
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE workspace_bots SET token_hash = $1, token_prefix = $2, updated_at = $3 WHERE id = $4",
+            vec![
+                sha256_hex(&raw_token).into(),
+                token_prefix.clone().into(),
+                Timestamp::now().into(),
+                bot_id.into(),
+            ],
+        ))
+        .await?;
     Ok(RotatedToken {
         token: raw_token,
         token_prefix,

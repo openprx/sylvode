@@ -63,6 +63,7 @@ pub fn current() -> Option<PluginCall> {
 /// in a body or query and filtered lists are held to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginCover {
+    capability: String,
     workspace_id: Uuid,
     /// The project of a project installation; `None` for a workspace installation.
     pinned: Option<Uuid>,
@@ -75,6 +76,7 @@ impl PluginCover {
     #[must_use]
     pub fn new(installation: &InstallationView, capability: &str) -> Self {
         Self {
+            capability: capability.to_owned(),
             workspace_id: installation.workspace_id,
             pinned: installation.project_id,
             grants: installation
@@ -84,6 +86,14 @@ impl PluginCover {
                 .map(|grant| (grant.project, grant.form))
                 .collect(),
         }
+    }
+
+    pub(crate) fn still_granted(&self, installation: &InstallationView) -> bool {
+        let fresh = Self::new(installation, &self.capability);
+        fresh.workspace_id == self.workspace_id
+            && fresh.pinned == self.pinned
+            && !self.grants.is_empty()
+            && self.grants.iter().all(|grant| fresh.grants.contains(grant))
     }
 
     /// The workspace of the installation: the only workspace a plugin call may work in.

@@ -37,9 +37,12 @@ pub(super) async fn scoped_bot(
     default_level: &str,
     grants: &[(Uuid, &str)],
 ) -> (String, Uuid) {
-    let tx = sea_orm::TransactionTrait::begin(db).await.expect("begin");
+    let locks = crate::locks::begin(db, c.w.tenant.workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .expect("begin");
+    let fence = locks.fence().expect("fence");
     let bot = bots::create(
-        &tx,
+        &fence,
         NewBot {
             workspace_id: c.w.tenant.workspace_id,
             created_by: c.w.owner,
@@ -51,7 +54,7 @@ pub(super) async fn scoped_bot(
     )
     .await
     .expect("scoped bot");
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     exec(
         db,
         "UPDATE workspace_bots SET project_scope = 'projects', default_project_level = $2 WHERE id = $1",

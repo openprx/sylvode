@@ -536,6 +536,15 @@ fn required_bot_permission(method: &axum::http::Method, matched_path: Option<&st
     }
 }
 
+tokio::task_local! {
+    /// Credential fingerprint available while handling this authenticated bot request.
+    static PRESENTED_BOT_HASH: String;
+}
+
+pub(crate) fn presented_bot_hash() -> Option<String> {
+    PRESENTED_BOT_HASH.try_with(Clone::clone).ok()
+}
+
 /// Middleware: authenticate as bot (svb_ token) or fall through to JWT.
 ///
 /// Injects `JwtClaims` for both paths to keep existing handlers compatible.
@@ -551,6 +560,7 @@ pub async fn bot_or_user_auth_middleware(
     }
     let started = Instant::now();
     let mut operation_context = None;
+    let mut presented_bot_hash = None;
     let header_token = extract_bearer_token(req.headers());
     let token_source = if header_token.is_some() {
         TokenSource::Header
@@ -594,7 +604,7 @@ pub async fn bot_or_user_auth_middleware(
                       COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS user_active
                FROM workspace_bots
                WHERE token_hash = $1",
-            vec![token_hash.into()],
+            vec![token_hash.clone().into()],
         ))
         .one(&state.db)
         .await
@@ -700,6 +710,7 @@ pub async fn bot_or_user_auth_middleware(
             }
         }
         operation_context = Some(authenticated_operation);
+        presented_bot_hash = Some(token_hash);
 
         req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
@@ -731,7 +742,11 @@ pub async fn bot_or_user_auth_middleware(
         req.extensions_mut().insert(claims);
     }
 
-    let response = next.run(req).await;
+    let response = if let Some(hash) = presented_bot_hash {
+        PRESENTED_BOT_HASH.scope(hash, next.run(req)).await
+    } else {
+        next.run(req).await
+    };
     if let Some(context) = operation_context {
         let meta = response.extensions().get::<OperationResponseMeta>().copied();
         let (business_code, error_message) = meta.map_or_else(

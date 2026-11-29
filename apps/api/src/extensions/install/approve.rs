@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use platform::app::AppState;
-use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -185,6 +185,7 @@ async fn form_in_scope(
 
 /// What an approval needs before it writes: the stored package, its verified bytes and the checks.
 struct Prepared {
+    workspace_id: Uuid,
     stored: open::StoredPackage,
     opened: open::Opened,
     checked: Check,
@@ -248,6 +249,7 @@ async fn prepare(
         &existing.view,
     )?;
     Ok(Prepared {
+        workspace_id: tx_probe.workspace_id,
         stored,
         opened,
         checked,
@@ -273,15 +275,31 @@ pub async fn refresh_rules(state: &AppState) {
 pub async fn approve(
     state: &AppState,
     admin: Uuid,
+    session_version: i64,
     installation_id: Uuid,
     request: &ApproveRequest,
     preview_digest: &str,
 ) -> Result<(), ApiError> {
     let outcome = async {
         let prepared = prepare(state, &state.db, installation_id, request).await?;
-        let tx = state.db.begin().await?;
-        write(&tx, admin, installation_id, request, &prepared, Some(preview_digest)).await?;
-        tx.commit().await?;
+        let locks = crate::locks::begin(&state.db, prepared.workspace_id, crate::locks::WsMode::Fence)
+            .await?
+            .manager(admin, session_version)
+            .await?;
+
+        lock_key(locks.tx(), &prepared.stored).await?;
+        let (locks, installation) = locks.installation(installation_id).await?;
+        let installation = installation.ok_or_else(|| ApiError::not_found("installation not found"))?;
+        write(
+            &locks.fence()?,
+            admin,
+            &installation,
+            request,
+            &prepared,
+            Some(preview_digest),
+        )
+        .await?;
+        locks.commit().await?;
         Ok(())
     }
     .await;
@@ -297,21 +315,21 @@ pub async fn approve(
 ///
 /// # Errors
 /// As [`approve`].
-pub async fn approve_in(
+pub(super) async fn approve_in(
     state: &AppState,
-    tx: &DatabaseTransaction,
+    fence: &crate::locks::AuthorityFence<'_>,
     admin: Uuid,
-    installation_id: Uuid,
+    installation: &InstallationRow,
     request: &ApproveRequest,
 ) -> Result<(), ApiError> {
-    let prepared = prepare(state, tx, installation_id, request).await?;
-    write(tx, admin, installation_id, request, &prepared, None).await
+    let prepared = prepare(state, fence.tx(), installation.id, request).await?;
+    write(fence, admin, installation, request, &prepared, None).await
 }
 
 /// Takes the share lock on the package's publisher key.
 ///
 /// Refuses `installation_package_revoked` when the key is no longer active. This is the first lock of every writer that also locks the
-/// installation (see [`store::lock_installation`] for the global order).
+/// installation.
 ///
 /// # Errors
 /// `installation_package_revoked`, or a database failure.
@@ -350,27 +368,32 @@ pub async fn ensure_key_active(
 }
 
 async fn write(
-    tx: &DatabaseTransaction,
+    fence: &crate::locks::AuthorityFence<'_>,
     admin: Uuid,
-    installation_id: Uuid,
+    installation: &InstallationRow,
     request: &ApproveRequest,
     prepared: &Prepared,
     approved_digest: Option<&str>,
 ) -> Result<(), ApiError> {
+    let tx = fence.tx();
+    let installation_id = installation.id;
+    if !super::live::approver_is_admin(tx, fence.workspace(), admin)
+        .await
+        .map_err(|_| ApiError::Internal)?
+    {
+        return Err(refuse(RefusalCode::InstallationAdminOnly));
+    }
+    if prepared.workspace_id != fence.workspace() {
+        return Err(ApiError::Internal);
+    }
     let Prepared {
+        workspace_id: _,
         stored,
         opened,
         checked,
         digest,
         active_generation,
     } = prepared;
-    // Lock order: the publisher key first, then the installation (see `store::lock_installation`).
-    // The key was checked before the (slow) verification; check it again under a lock that makes a
-    // concurrent revocation wait, so a revoked key never ends up with an active installation.
-    lock_key(tx, stored).await?;
-    let installation = store::lock_installation(tx, installation_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("installation not found"))?;
     ensure_key_active(tx, installation.workspace_id, stored).await?;
     if installation.status == "revoked" {
         return Err(refuse(RefusalCode::InstallationRevoked));
@@ -457,7 +480,7 @@ async fn write(
             }
         }
     }
-    let grants = validate_grants(tx, &installation, &generation, &request.grants, &forms_of_binds).await?;
+    let grants = validate_grants(tx, installation, &generation, &request.grants, &forms_of_binds).await?;
     ensure_confirmed(&grants, &request.confirm)?;
 
     if !reapproval {
@@ -488,7 +511,7 @@ async fn write(
         vec![installation_id.into(), generation.generation.into()],
     ))
     .await?;
-    store::replace_grants(tx, generation.id, &grants, admin).await?;
+    store::replace_grants(fence, generation.id, &grants, admin).await?;
     if !reapproval {
         let scope = PlacementScope {
             workspace_id: installation.workspace_id,

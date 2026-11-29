@@ -8,7 +8,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::TransactionTrait;
+use sea_orm::{ConnectionTrait, DbBackend, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sv_package::{Kind, Limits, Manifest};
@@ -614,14 +614,29 @@ pub async fn revoke_publisher_key(
 ) -> Result<impl IntoResponse, ApiError> {
     let caller = Caller::resolve(&state, &claims, None, workspace_id).await?;
     caller.require_owner()?;
-    let tx = state.db.begin().await?;
-    let row = keys::find_workspace_key(&tx, workspace_id, key_row_id)
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(caller.user_id, claims.sv)
+        .await?;
+    let tx = locks.tx();
+    if tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role='owner'",
+            [workspace_id.into(), caller.user_id.into()],
+        ))
+        .await?
+        .is_none()
+    {
+        return Err(ApiError::forbidden("workspace owner access required"));
+    }
+    let row = keys::find_workspace_key(tx, workspace_id, key_row_id)
         .await?
         .ok_or_else(|| ApiError::not_found("publisher key not found"))?;
-    let revoked = keys::revoke_key(&tx, &row).await?;
+    let revoked = keys::revoke_key(tx, &row).await?;
     // Installations that run a package signed by this key stop (contract C3-7).
-    let stopped = crate::extensions::install::store::disable_for_revoked_key(&tx, row.id).await?;
-    tx.commit().await?;
+    let stopped = crate::extensions::install::store::disable_for_revoked_key(&locks.fence()?, row.id).await?;
+    locks.commit().await?;
     if !stopped.is_empty() {
         tracing::info!(%workspace_id, count = stopped.len(), "installations disabled: their package key was revoked");
         if let Err(error) = crate::extensions::rules::refresh(&state.db).await {

@@ -512,9 +512,12 @@ mod tests {
 
     /// A workspace-scoped bot of `workspace_id`.
     async fn insert_bot(db: &DatabaseConnection, workspace_id: Uuid, owner: Uuid, name: &str) -> Uuid {
-        let tx = sea_orm::TransactionTrait::begin(db).await.expect("begin");
+        let locks = crate::locks::begin(db, workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("begin");
+        let fence = locks.fence().expect("fence");
         let bot = crate::services::bots::create(
-            &tx,
+            &fence,
             crate::services::bots::NewBot {
                 workspace_id,
                 created_by: owner,
@@ -526,7 +529,7 @@ mod tests {
         )
         .await
         .expect("bot");
-        tx.commit().await.expect("commit");
+        locks.commit().await.expect("commit");
         bot.id
     }
 

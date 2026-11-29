@@ -22,10 +22,10 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use super::{
-    APPLY, ActivePackage, ContributionTarget, Execution, PREVIEW, RecordContext, admin, binding_receipt,
-    contribution_unavailable, enabled, execute, insert_binding_receipt, lock_admin, lock_binding, lock_project,
-    read_allowed, record_context, require_extensions, stale_binding, statement, stored_layouts, stored_manifest_v3,
-    supports_form, v3_record_target, write_allowed,
+    APPLY, ActivePackage, ContributionTarget, Execution, PREVIEW, RecordContext, admin, binding_receipt, check_admin,
+    contribution_unavailable, enabled, execute, insert_binding_receipt, read_allowed, read_binding, record_context,
+    require_extensions, stale_binding, statement, stored_layouts, stored_manifest_v3, supports_form, v3_record_target,
+    write_allowed,
 };
 use crate::{
     error::{ApiError, ApiErrorKind},
@@ -1198,6 +1198,7 @@ pub async fn invoke(
     .await?
     .ok_or_else(contribution_unavailable)?;
     let execution = Execution {
+        session_version: claims.sv,
         workspace_id: context.form.workspace_id,
         project_id: context.form.project_id,
         key,
@@ -1242,18 +1243,24 @@ pub async fn reset_configuration(
     if request.request_id.is_nil() {
         return Err(bad("invalid binding request ID"));
     }
-    let tx = state.db.begin().await?;
-    lock_admin(&tx, workspace_id, actor_id).await?;
-    // Lock order I2: project FOR UPDATE before the binding.
-    lock_project(&tx, project_id).await?;
-    let current = lock_binding(&tx, project_id, &key).await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await?
+        .actor(actor_id, claims.sv)
+        .await?
+        .projects(&[project_id], crate::locks::ProjMode::Update)
+        .await?
+        .binding(project_id, &key)
+        .await?;
+    let tx = locks.tx();
+    check_admin(tx, workspace_id, actor_id).await?;
+    let current = read_binding(tx, project_id, &key).await?;
     let payload = json!({
         "reason": "configuration_reset",
         "expected_generation": request.expected_generation,
         "request_id": request.request_id,
     });
-    if let Some(response) = binding_receipt(&tx, project_id, &key, request.request_id, actor_id, &payload).await? {
-        tx.commit().await?;
+    if let Some(response) = binding_receipt(tx, project_id, &key, request.request_id, actor_id, &payload).await? {
+        locks.commit().await?;
         return Ok(ApiResponse::success(response));
     }
     if current.generation != request.expected_generation {
@@ -1277,10 +1284,10 @@ pub async fn reset_configuration(
         vec![project_id.into(), key.clone().into()],
     ))
     .await?;
-    let binding = lock_binding(&tx, project_id, &key).await?;
+    let binding = read_binding(tx, project_id, &key).await?;
     let response = serde_json::to_value(binding).map_err(|_| ApiError::Internal)?;
-    insert_binding_receipt(&tx, project_id, &key, request.request_id, actor_id, payload, &response).await?;
-    tx.commit().await?;
+    insert_binding_receipt(tx, project_id, &key, request.request_id, actor_id, payload, &response).await?;
+    locks.commit().await?;
     Ok(ApiResponse::success(response))
 }
 

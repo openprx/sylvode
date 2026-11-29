@@ -1,0 +1,291 @@
+catalogue/boot.rs	sync_ids	"SELECT pg_advisory_xact_lock($1)",
+drafts/prepare.rs	check_form_unchanged	FROM project_forms WHERE id = $1 FOR UPDATE",
+drafts/store.rs	load	let suffix = if lock { " FOR UPDATE OF d" } else { "" };
+drafts/store.rs	lock_author	"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+events/dispatcher/deliver.rs	send_one	LIMIT 1 FOR UPDATE SKIP LOCKED)
+events/dispatcher/expand.rs	bind_content_delivery	FOR UPDATE
+events/dispatcher/expand.rs	expand_independent_source	"SELECT d.id,d.event_id,d.source_flow_scope_id,d.event_type,d.document_id,d.accepted_seq,COALESCE(e.payload->>'object_id',e.aggregate_id) AS object_id,e.payload->>'target_object_id' AS target_object_id FROM event_dispatch d JOIN business_events e ON e.id=d.event_id WHERE d.source_flow_scope_id IS NOT NULL AND d.status='pending' AND d.next_attempt_at<=now() AND NOT EXISTS(SELECT 1 FROM event_dispatch p WHERE p.document_id=d.document_id AND p.status='pending' AND p.accepted_seq<d.accepted_seq) ORDER BY d.created_at,d.id FOR UPDATE OF d SKIP LOCKED LIMIT 1".to_string())).one(&tx).await?;
+events/dispatcher/expand.rs	expand_independent_source	"SELECT scope_id FROM flow_scope_settings WHERE scope_id=$1 FOR SHARE",
+events/dispatcher/expand.rs	expand_one	FOR UPDATE SKIP LOCKED
+events/dispatcher/mod.rs	reclaim_expired_delivery_leases	FOR UPDATE SKIP LOCKED
+events/dispatcher/mod.rs	reclaim_expired_dispatch_leases	FOR UPDATE SKIP LOCKED
+extensions/install/artefacts.rs	place	"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+extensions/install/artefacts.rs	site_of_installation	"SELECT site_id AS id FROM installations WHERE id = $1 AND site_id IS NOT NULL FOR UPDATE",
+flow/block_anchors.rs	bind_new	let row=db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT p.id,p.logical_id,p.generation FROM flow_block_placements p JOIN flow_block_checkpoints c ON c.page_id=p.page_id AND c.scope_id=p.scope_id JOIN collab_documents d ON d.object_id=p.page_id AND d.head_seq=c.accepted_head WHERE p.page_id=$1 AND p.physical_cid=$2 AND p.state='active' FOR SHARE OF p,c,d",vec![page.into(),block.to_string().into()])).await?;
+flow/block_anchors.rs	ensure	"SELECT head_seq,head_frontier FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/block_anchors.rs	registration_step	"SELECT head_seq,head_frontier FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/block_anchors.rs	registration_step	"SELECT id FROM flow_objects WHERE id=$1 FOR KEY SHARE",
+flow/block_anchors.rs	registration_step	"SELECT id FROM flow_scopes WHERE id=$1 FOR KEY SHARE",
+flow/block_anchors.rs	registration_step	"SELECT id FROM workspaces WHERE id=$1 FOR KEY SHARE",
+flow/block_registry.rs	carry_tree_block_identities	let old=tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT id,logical_id,generation FROM flow_block_placements WHERE scope_id=$1 AND page_id=$2 AND physical_cid=$3 AND state='active' FOR UPDATE",vec![scope.into(),page.into(),alias.clone().into()])).await?;
+flow/block_registry.rs	reconcile_in_mode	"SELECT accepted_head,pending_registrations,registry_digest FROM flow_block_checkpoints WHERE scope_id=$1 AND page_id=$2 FOR UPDATE",
+flow/block_registry.rs	reconcile_in_mode	"SELECT id,projection_hash FROM flow_block_shares WHERE source_scope_id=$1 AND source_page_id=$2 AND state<>'revoked' ORDER BY id FOR UPDATE",
+flow/block_registry.rs	reconcile_in_mode	"SELECT p.id,p.physical_cid,p.logical_id,p.generation,p.state,p.content_hash,f.first_logical_id AS fence_first_logical_id,f.ever_retired AS fence_ever_retired FROM flow_block_placements p LEFT JOIN flow_block_alias_fences f ON f.scope_id=p.scope_id AND f.page_id=p.page_id AND f.physical_cid=p.physical_cid WHERE p.id IN (SELECT DISTINCT ON (h.physical_cid) h.id FROM flow_block_placements h WHERE h.scope_id=$1 AND h.page_id=$2 AND h.physical_cid=ANY($3::text[]) ORDER BY h.physical_cid,h.alias_order DESC) ORDER BY p.id FOR UPDATE OF p",
+flow/block_registry.rs	reconcile_reference	"SELECT accepted_head FROM flow_block_checkpoints WHERE scope_id=$1 AND page_id=$2 FOR UPDATE",
+flow/block_registry.rs	reconcile_reference	"SELECT id,logical_id,generation,state FROM flow_block_placements WHERE scope_id=$1 AND page_id=$2 AND physical_cid=$3 ORDER BY alias_order DESC LIMIT 1 FOR UPDATE",
+flow/block_registry.rs	reconcile_reference	"SELECT id,projection_hash FROM flow_block_shares WHERE source_scope_id=$1 AND source_page_id=$2 AND state<>'revoked' ORDER BY id FOR UPDATE",
+flow/block_shares.rs	confirm_completed	"SELECT id FROM flow_block_shares WHERE id=$1 AND source_page_id=$2 FOR SHARE",
+flow/block_shares.rs	confirm_completed	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	fence	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	list_source_page	"SELECT id FROM collab_documents WHERE object_id=$1 FOR SHARE",
+flow/block_shares.rs	list_source_page	ORDER BY s.id LIMIT 256 FOR SHARE OF s",
+flow/block_shares.rs	list_target_placements	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	lock_after_head	"SELECT id FROM flow_block_shares WHERE id=$1 FOR UPDATE",
+flow/block_shares.rs	publish	"SELECT head_seq,head_frontier FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/block_shares.rs	publish	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	publish	"SELECT source_page_id,state,root_logical_id FROM flow_block_shares WHERE id=$1 FOR UPDATE",
+flow/block_shares.rs	read	"SELECT id FROM flow_block_shares WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	read	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	read	let head=tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT d.head_frontier,d.head_seq,c.accepted_head FROM collab_documents d JOIN flow_block_checkpoints c ON c.page_id=d.object_id AND c.scope_id=$2 WHERE d.id=$1 FOR SHARE OF d,c",vec![document.into(),share.source_scope_id.into()])).await?.ok_or_else(unavailable)?;
+flow/block_shares.rs	remove_placement	"SELECT id FROM flow_block_shares WHERE id=$1 FOR UPDATE",
+flow/block_shares.rs	remove_placement	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/block_shares.rs	stop_delegation	"SELECT id FROM collab_documents WHERE object_id=$1 FOR SHARE",
+flow/block_shares.rs	stop_delegation	)) FOR UPDATE OF s",
+flow/body_assets.rs	copy_into	"SELECT head_seq FROM collab_documents WHERE object_id=$1 FOR SHARE",
+flow/body_assets.rs	copy_into	// this same document row FOR UPDATE. Blob bytes remain outside the locked-phase CPU work.
+flow/body_assets.rs	copy_into	let source_lock=tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT state,created_by,EXISTS(SELECT 1 FROM flow_page_asset_refs r WHERE r.asset_id=a.id AND r.active) AS referenced FROM flow_page_assets a WHERE id=$1 AND object_id=$2 AND scope_id=$3 FOR SHARE",vec![asset.into(),source.into(),source_proof.scope_id.into()])).await?.ok_or_else(||ApiError::not_found("source Page asset not found"))?;
+flow/body_assets.rs	reap_rows	let outcome=db.execute(Statement::from_sql_and_values(DbBackend::Postgres,"DELETE FROM flow_page_assets WHERE id IN (SELECT a.id FROM flow_page_assets a WHERE a.state IN ('staged','discarded') AND a.first_referenced_seq IS NULL AND a.created_at<$1 AND NOT EXISTS(SELECT 1 FROM flow_page_asset_refs r WHERE r.asset_id=a.id) ORDER BY a.created_at,a.id LIMIT $2 FOR UPDATE SKIP LOCKED)",vec![older_than.into(),i64::from(batch).into()])).await?;
+flow/body_assets.rs	sync_reference_rows	let assets=LockedAsset::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT id,kind,state FROM flow_page_assets WHERE scope_id=$1 AND object_id=$2 AND id=ANY($3) ORDER BY id FOR UPDATE",vec![scope_id.into(),object.into(),ids.clone().into()])).all(tx).await?;
+flow/bridge.rs	create_scope_reference	"SELECT pg_advisory_xact_lock(hashtextextended($1,19019))",
+flow/bridge.rs	list_scope_references	"SELECT pg_advisory_xact_lock(hashtextextended($1,19019))",
+flow/bridge.rs	lock_and_reauthorize_reference	"SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
+flow/bridge.rs	lock_and_reauthorize_source	WHERE workspace_id = $1 AND flow_enabled = true FOR SHARE",
+flow/bridge.rs	preview_scope_conversion	"SELECT pg_advisory_xact_lock(hashtextextended($1,19019))",
+flow/bridge.rs	reap_stale_conversion_jobs	ORDER BY started_at, id FOR UPDATE SKIP LOCKED",
+flow/bridge.rs	remove_reference	FROM flow_bridge_references WHERE id = $1 AND workspace_id = $2 AND source_object_id = $3 FOR UPDATE",
+flow/bridge.rs	run_scope_conversion	"SELECT d.head_seq,d.head_frontier,p.title FROM flow_objects o JOIN collab_documents d ON d.object_id=o.id JOIN flow_object_projections p ON p.object_id=o.id WHERE o.id=$1 FOR SHARE OF d",
+flow/bridge.rs	write_conversion	"SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
+flow/child_pages.rs	reservation_row	let suffix = if lock { " FOR UPDATE" } else { "" };
+flow/collab/authz.rs	fence_epoch_for_share	"SELECT authz_epoch FROM flow_workspace_settings WHERE workspace_id = $1 FOR SHARE",
+flow/collab/authz.rs	fence_epoch_for_share	/// (FOR UPDATE) 推进 epoch").
+flow/collab/authz.rs	fence_epoch_for_share	/// takes the same row-exclusive lock `FOR UPDATE` would — `ADR-0012` §3.1: "授权类变更... 取冲突锁
+flow/collab/authz.rs	lock_epoch_for_share	"SELECT authz_epoch FROM flow_workspace_settings WHERE workspace_id = $1 FOR SHARE",
+flow/collab/authz.rs	lock_epoch_for_share	/// 7): takes `SELECT ... FOR SHARE` on the workspace's `authz_epoch` row — held to the caller's
+flow/collab/authz.rs	lock_epoch_for_share	/// This is not a pre-insert check: the `FOR SHARE` blocks until any concurrent authorization
+flow/collab/authz.rs	lock_epoch_for_share	/// change (which takes `FOR UPDATE` on the same row, see [`advance_epoch`]) either
+flow/collab/authz.rs	lock_epoch_for_update	"SELECT authz_epoch FROM flow_workspace_settings WHERE workspace_id = $1 FOR UPDATE",
+flow/collab/authz.rs	read_epoch	/// Reads the current authorization epoch under `FOR SHARE`, held until the caller's transaction
+flow/collab/authz.rs	scope_inheritance_chain	/// Takes the conflicting (`FOR UPDATE`) lock on the workspace's `authz_epoch` row, held to the
+flow/collab/authz.rs	scope_inheritance_chain	/// content write takes `FOR SHARE` on, "两者因此不可能交叉成功". Taking it as the *first* statement
+flow/collab/cache.rs	new	/// re-verifies it under `SELECT ... FOR UPDATE`, so an entry that went stale can at worst cost
+flow/collab/compaction.rs	compact_audited	"SELECT head_seq, head_frontier FROM collab_documents WHERE id = $1 FOR UPDATE",
+flow/collab/session.rs	a_genuine_lock_timeout_stays_retryable_contention_and_is_never_server_rejected	"SELECT authz_epoch FROM flow_workspace_settings WHERE workspace_id = $1 FOR UPDATE",
+flow/collab/session.rs	a_schema_level_refusal_arriving_as_an_error_is_also_permanent_and_streaks	/// A real writer holding `FOR UPDATE` on this workspace's `flow_workspace_settings` row
+flow/collab/session.rs	a_schema_level_refusal_arriving_as_an_error_is_also_permanent_and_streaks	/// blocks the locked phase's `authz_epoch` `FOR SHARE` fence until `lock_timeout`
+flow/collab/snapshot.rs		//! a `SELECT ... FOR UPDATE` boundary/head recheck and, if it still matches, one fixed `UPDATE` —
+flow/collab/snapshot.rs	build_candidate	/// The short, fixed transaction: `SELECT ... FOR UPDATE` the document row, recheck the boundary
+flow/collab/snapshot.rs	commit_candidate	"SELECT snapshot_seq, head_seq, head_frontier FROM collab_documents WHERE id = $1 FOR UPDATE",
+flow/collab/write.rs		//!   -> SELECT collab_documents ... FOR UPDATE
+flow/collab/write.rs		//!   -> [layer 1] SELECT authz_epoch ... FOR SHARE, held to commit; CAS against checked_epoch
+flow/collab/write.rs	export_base_snapshot	/// head re-read in [`hydrate_and_apply`] and under the locked phase's `FOR UPDATE` comparison.
+flow/collab/write.rs	set_locked_phase_statement_budgets	/// transaction: `SELECT ... FOR UPDATE` the `collab_documents` row, re-verify the head this update
+flow/collab/write.rs	stage_locked_writes	// waiting on the `FOR SHARE`, a dropped connection, ...) says nothing about authorization at
+flow/collab/write.rs	stage_one_document	"SELECT head_seq, byte_count, update_count FROM collab_documents WHERE id = $1 FOR UPDATE",
+flow/collections.rs	rebuild_typed_projections	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR UPDATE",
+flow/collections.rs	rebuild_typed_projections	"SELECT id,head_seq FROM collab_documents WHERE id=ANY($1) ORDER BY id FOR SHARE",
+flow/command.rs	execute_command_authorized	// read got *baked into* `checked_epoch`, so the commit-time `FOR SHARE` compared the new
+flow/command.rs	execute_lifecycle_command	// `lock_timeout` hit while waiting on the `FOR SHARE`, a dropped connection, ...) says
+flow/command.rs	flow_collection_container_archive_tier_holds_current_authz_epoch_to_commit	"SELECT id FROM flow_objects WHERE id = $1 FOR UPDATE",
+flow/command.rs	flow_collection_container_archive_tier_holds_current_authz_epoch_to_commit	"archive must hold the epoch FOR SHARE through commit"
+flow/command.rs	flow_collection_container_archive_tier_revalidates_object_type_and_impact_set	"SELECT id FROM flow_objects WHERE id = $1 FOR UPDATE",
+flow/command.rs	lifecycle_descendant_growth_does_not_turn_a_plain_archive_into_a_cascade	"SELECT id FROM flow_objects WHERE id = $1 FOR UPDATE",
+flow/command.rs	lifecycle_descendant_growth_does_not_turn_a_plain_archive_into_a_cascade	/// The lifecycle transaction's epoch `FOR SHARE` is held through commit. A revocation that
+flow/command.rs	lifecycle_holds_the_current_authz_epoch_fence_until_its_commit	"SELECT id FROM flow_objects WHERE id = $1 FOR UPDATE",
+flow/command.rs	lifecycle_holds_the_current_authz_epoch_fence_until_its_commit	"the revocation must be blocked by archive's held epoch FOR SHARE"
+flow/comments.rs	load_parent	FROM flow_comments WHERE id = $1 FOR SHARE",
+flow/comments.rs	load_visible	FROM flow_comments WHERE id = $1 AND object_id = $2 AND deleted_at IS NULL FOR UPDATE",
+flow/export.rs	lock_authorization_epoch	"SELECT authz_epoch FROM flow_workspace_settings WHERE workspace_id=$1 AND flow_enabled=true FOR SHARE",
+flow/export.rs	validate_workspace_snapshot	let rows=db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT collection_id,schema_seq FROM flow_collection_projections WHERE collection_id=ANY($1) ORDER BY collection_id FOR SHARE",vec![expected.keys().copied().collect::<Vec<_>>().into()])).await?;
+flow/grants.rs	a_dry_run_returns_the_same_summary_and_writes_nothing	/// ★ `ADR-0012` §3.1 point 2: "授权类变更取**冲突锁**（`FOR UPDATE`）推进 epoch"，
+flow/grants.rs	a_dry_run_returns_the_same_summary_and_writes_nothing	/// 与内容写的 `FOR SHARE` "不可能交叉成功".
+flow/grants.rs	lock_inherit_flag	"SELECT inherit_from_parent FROM flow_objects WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
+flow/grants.rs	set_inheritance	///    any in-flight content write holding `FOR SHARE` on it has either committed or is blocked
+flow/grants.rs	set_inheritance	/// 1. `FOR UPDATE` on the workspace's `authz_epoch` row — the conflicting lock, taken first, so
+flow/maintenance.rs	rebuild_projection_audited	"SELECT head_seq, head_frontier FROM collab_documents WHERE id = $1 FOR UPDATE",
+flow/maintenance.rs	rebuild_search	"SELECT head_seq, head_frontier FROM collab_documents WHERE id = $1 FOR UPDATE",
+flow/move_object.rs		//! ## Why layer 1 is `FOR UPDATE`, and why the barrier is re-verification rather than a fence
+flow/move_object.rs		//! A content write fences with `FOR SHARE` (`authz::fence_epoch_for_share`) so writes do not
+flow/move_object.rs		//! before committing — and `FOR SHARE` followed by an `UPDATE` of the same row is a lock upgrade
+flow/move_object.rs		//! layer 1 (in transaction): flow_workspace_settings.authz_epoch          FOR UPDATE
+flow/move_object.rs		//! layer 2 (in transaction): flow_objects (moved object + target chain)   FOR UPDATE, ascending id
+flow/move_object.rs		//! layer 3 (in transaction): collab_documents (the contended set)         FOR UPDATE, ascending id
+flow/move_object.rs	ensure_subtree_is_single_scoped	/// query) and the locked path (the rows it already holds `FOR UPDATE`) decide it with the *same*
+flow/move_object.rs	lock_document_head	"SELECT head_seq FROM collab_documents WHERE id = $1 FOR UPDATE",
+flow/move_object.rs	run_locked_phase	// Taken *before* the re-derivation below and not after: `FOR UPDATE` on a row conflicts with
+flow/move_object.rs	run_locked_phase	// The set was locked `FOR UPDATE` above, so this cannot happen; refused rather than
+flow/move_object.rs	run_locked_phase	// [layer 3] the contended documents, ascending `document_id`, one explicit `FOR UPDATE` per
+flow/move_object.rs	run_locked_phase	// id. A single `WHERE id = ANY(..) ORDER BY id FOR UPDATE` would also lock in sorted order,
+flow/move_object.rs	run_locked_phase	// its own `FOR SHARE` fence.
+flow/move_object.rs	run_locked_phase	// the `FOR KEY SHARE` a concurrent `create_object` takes on its parent through the foreign
+flow/move_object.rs	run_locked_phase	// write holding `FOR SHARE` on this row has either committed or is blocked before this
+flow/move_object.rs	run_locked_phase	/// One contended document's head, under `FOR UPDATE`.
+flow/operations.rs	repair_candidates	let lock_clause = if lock { " FOR UPDATE OF ir" } else { "" };
+flow/package_import.rs	confirm_artifact_tx	FROM flow_package_artifacts WHERE id=$1 AND workspace_id=$2 AND purpose='import' FOR SHARE",
+flow/package_import.rs	load_preview	FROM flow_import_previews WHERE id=$1 AND workspace_id=$2 FOR UPDATE",
+flow/package_import.rs	lock_authorization_epoch	"SELECT authz_epoch FROM flow_workspace_settings WHERE workspace_id=$1 AND flow_enabled FOR SHARE",
+flow/page_transfers.rs	cancel	"SELECT id FROM flow_page_block_transfers WHERE id=$1 AND actor_id=$2 FOR UPDATE",
+flow/page_transfers.rs	commit_once	"SELECT head_frontier FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/page_transfers.rs	commit_once	"SELECT id FROM flow_page_block_transfers WHERE id=$1 FOR UPDATE",
+flow/page_transfers.rs	copied_placements	ORDER BY logical_id FOR UPDATE",
+flow/page_transfers.rs	lock_affected_shares	"SELECT s.id FROM flow_block_shares s WHERE EXISTS(SELECT 1 FROM flow_block_share_members m WHERE m.share_id=s.id AND m.logical_id=ANY($1::uuid[])) ORDER BY s.id FOR UPDATE",
+flow/page_transfers.rs	lock_transfer_objects	"SELECT lifecycle_status FROM flow_objects WHERE id=$1 FOR UPDATE",
+flow/page_transfers.rs	materialize_assets	FOR SHARE OF a",
+flow/page_transfers.rs	move_registry	let current=tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT id,generation FROM flow_block_placements WHERE logical_id=$1 AND page_id=$2 AND physical_cid=$3 AND state='active' FOR UPDATE",vec![selected.logical_id.into(),source.id.into(),selected.cid.clone().into()])).await?.ok_or_else(||error("transfer_identity_changed"))?;
+flow/page_transfers.rs	move_registry	let shares=tx.query_all(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT s.id,s.root_logical_id,NOT EXISTS(SELECT 1 FROM flow_block_share_members outside WHERE outside.share_id=s.id AND NOT(outside.logical_id=ANY($1::uuid[]))) AS all_members FROM flow_block_shares s WHERE s.state<>'revoked' AND EXISTS(SELECT 1 FROM flow_block_share_members affected WHERE affected.share_id=s.id AND affected.logical_id=ANY($1::uuid[])) ORDER BY s.id FOR UPDATE",vec![logical_ids.clone().into()])).await?;
+flow/page_transfers.rs	undo_once	"SELECT head_frontier FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/page_transfers.rs	undo_once	"SELECT id FROM flow_page_block_transfers WHERE id=$1 FOR UPDATE",
+flow/portable_graph_package.rs	destination_forms	"SELECT id FROM projects WHERE id=$1 AND workspace_id=$2 FOR SHARE",
+flow/portable_graph_package.rs	export	"SELECT id FROM collab_documents WHERE object_id=ANY($1) ORDER BY id FOR SHARE",
+flow/portable_graph_package.rs	export	"SELECT id FROM flow_objects WHERE id=ANY($1) ORDER BY id FOR SHARE",
+flow/portable_graph_package.rs	export	FROM project_forms WHERE id=ANY($1) AND archived_at IS NULL ORDER BY id FOR SHARE",
+flow/portable_graph_package.rs	export	WHERE id=$1 AND object_id=$2 AND scope_id=$3 AND kind=$4 AND state IN ('active','retained') AND first_referenced_seq IS NOT NULL FOR SHARE",
+flow/portable_graph_package.rs	import	"SELECT id FROM flow_objects WHERE id=$1 FOR UPDATE",
+flow/portable_page_package.rs	export	"SELECT head_seq,head_frontier FROM collab_documents WHERE id=$1 AND object_id=$2 FOR SHARE",
+flow/portable_page_package.rs	export	AND r.block_cid=$5 AND r.active AND r.last_seen_seq=$6 FOR SHARE OF a",
+flow/relations.rs		//! workspace epoch `FOR SHARE` fence, closing the authorization TOCTOU window.
+flow/relations.rs	execute_unlink	FROM flow_relations WHERE id = $1 AND workspace_id = $2 AND source_object_id = $3 FOR UPDATE",
+flow/relations.rs	lock_participants	ORDER BY id FOR SHARE"
+flow/repository.rs	fetch_flow_settings	/// (`flow_enabled=true`, `default_member_level='edit'`), so the subsequent `FOR UPDATE` read in
+flow/repository.rs	fetch_flow_settings_for_update	FROM flow_workspace_settings WHERE workspace_id = $1 FOR UPDATE",
+flow/repository.rs	fetch_movable_object	/// The same columns under `FOR UPDATE` — `ADR-0013` §2.1's "object / ancestor 行" lock-rank layer,
+flow/repository.rs	lock_movable_object	format!("SELECT {MOVABLE_OBJECT_COLUMNS} FROM flow_objects WHERE id = $1 FOR UPDATE"),
+flow/repository.rs	lock_objects_for_update	WHERE id = ANY(string_to_array($1, ',')::uuid[]) ORDER BY id FOR UPDATE",
+flow/repository.rs	subtree_nodes	/// The governance columns of a set of objects under `FOR UPDATE`, ascending `id`.
+flow/repository.rs	subtree_nodes	/// `WHERE id = ANY(..) ORDER BY id FOR UPDATE` — and this is the second one, chosen here for a
+flow/scope.rs	create_personal	"SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+flow/scope.rs	fence	"SELECT authz_revision FROM flow_scope_settings WHERE scope_id=$1 AND writes_enabled FOR SHARE",
+flow/scope.rs	fence_many_with_workspaces	"SELECT authz_revision FROM flow_scope_settings WHERE scope_id=$1 FOR SHARE",
+flow/scope.rs	lock_change	"SELECT authz_revision FROM flow_scope_settings WHERE scope_id=$1 FOR UPDATE",
+flow/scope.rs	personal_home	"SELECT id FROM users WHERE id=$1 FOR UPDATE",
+flow/scope_collections.rs	create_record	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR SHARE",
+flow/scope_collections.rs	execute_inner	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR SHARE",
+flow/scope_collections.rs	execute_inner	"SELECT head_seq,head_frontier FROM collab_documents WHERE object_id=$1 FOR UPDATE",
+flow/scope_collections.rs	lock_projection	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR SHARE"
+flow/scope_collections.rs	lock_projection	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR UPDATE"
+flow/scope_commands.rs	lock_and_replay	"SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+flow/scope_editor.rs	initialize	"SELECT head_frontier FROM collab_documents WHERE id=$1 FOR SHARE",
+flow/scope_export.rs	create_inner	"SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+flow/scope_export.rs	render_typed_export	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR SHARE",
+flow/scope_export.rs	render_typed_export	"SELECT id FROM collab_documents WHERE id=ANY($1) ORDER BY id FOR SHARE",
+flow/scope_history.rs	restore_page	"SELECT head_frontier FROM collab_documents WHERE id=$1 FOR SHARE",
+flow/scope_import.rs	commit	"SELECT committed_import_id,expires_at FROM flow_import_previews WHERE id=$1 AND scope_id=$2 FOR UPDATE",
+flow/scope_import.rs	commit	let head=tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT d.head_seq,d.head_frontier FROM collab_documents d JOIN flow_objects o ON o.id=d.object_id WHERE d.id=$1 AND o.id=$2 AND o.scope_id=$3 FOR SHARE OF d",vec![document.into(),target.into(),scope_id.into()])).await?.ok_or_else(||ApiError::stale_frontier("import lineage target was removed",None,None))?;
+flow/scope_mounts.rs	change	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/scope_mounts.rs	change	"SELECT scope_id FROM flow_scope_settings WHERE scope_id=$1 FOR UPDATE",
+flow/scope_mounts.rs	create	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/scope_mounts.rs	create	"SELECT scope_id FROM flow_scope_settings WHERE scope_id=$1 FOR UPDATE",
+flow/scope_mounts.rs	fence_destination_delete	"SELECT scope_id FROM flow_scope_settings WHERE scope_id=$1 FOR UPDATE",
+flow/scope_mounts.rs	remove	"SELECT id FROM workspaces WHERE id=$1 FOR SHARE",
+flow/scope_mounts.rs	remove	"SELECT scope_id FROM flow_scope_settings WHERE scope_id=$1 FOR UPDATE",
+flow/scope_move.rs	execute	"SELECT head_seq FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/scope_move.rs	execute	tx.query_all(Statement::from_sql_and_values(DbBackend::Postgres,"WITH RECURSIVE chain AS (SELECT id,parent_id,0 AS depth FROM flow_objects WHERE id=$2 UNION ALL SELECT o.id,o.parent_id,c.depth+1 FROM flow_objects o JOIN chain c ON o.id=c.parent_id WHERE c.depth<33) SELECT id FROM flow_objects WHERE id=$1 OR id IN (SELECT id FROM chain) ORDER BY id FOR UPDATE",vec![object.into(),input.target_object_id.into()])).await?;
+flow/scope_operations.rs	enqueue	"SELECT id,head_seq FROM collab_documents WHERE object_id=$1 FOR SHARE",
+flow/scope_operations.rs	run_compaction_jobs	"UPDATE flow_operation_runs SET status='running' WHERE id=(SELECT id FROM flow_operation_runs WHERE operation='compact' AND status='planned' ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id,scope_id,dry_run,expected_head_seq".to_owned())).await? else {break;};
+flow/scope_operations.rs	run_quarantine_jobs	"SELECT id FROM flow_integrity_records WHERE scope_id=$1 AND status='open' AND ((subject_kind='collab_document' AND subject_id=$2) OR(subject_kind='flow_object' AND subject_id=$3)) ORDER BY id FOR UPDATE",vec![owner.into(),document.to_string().into(),object.to_string().into()])).await?;
+flow/scope_operations.rs	run_quarantine_jobs	"SELECT object_id,head_seq FROM collab_documents WHERE id=$1 FOR SHARE",vec![document.into()])).await?.ok_or_else(||ApiError::not_found("Flow document not found"))?;
+flow/scope_operations.rs	run_quarantine_jobs	"UPDATE flow_operation_runs SET status='running' WHERE id=(SELECT id FROM flow_operation_runs WHERE operation='repair_quarantine' AND status='planned' ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id,owner_flow_scope_id,scope_id,dry_run,principal_id,expected_head_seq".to_owned())).await? else{break;};
+flow/scope_package.rs	render	"SELECT id FROM collab_documents WHERE object_id=ANY($1) ORDER BY id FOR SHARE",
+flow/scope_purge.rs	purge	"SELECT id FROM flow_objects WHERE id=ANY($1) ORDER BY id FOR UPDATE",
+flow/scope_purge.rs	retention_leaf	"SELECT id FROM flow_objects o WHERE o.id=$1 AND o.scope_id=$2 AND o.lifecycle_status='archived' AND o.permanent_cleanup_after<$3 AND NOT flow_is_system_navigator_root(o.object_type,o.parent_id,o.governance_metadata) AND NOT EXISTS(SELECT 1 FROM flow_objects c WHERE c.parent_id=o.id) AND NOT EXISTS(SELECT 1 FROM flow_object_lineage l WHERE l.source_object_id=o.id) AND NOT EXISTS(SELECT 1 FROM flow_conversion_previews p WHERE p.source_object_id=o.id) AND NOT EXISTS(SELECT 1 FROM flow_conversion_jobs j WHERE j.source_object_id=o.id) FOR UPDATE OF o",
+flow/scope_purge.rs	retention_leaf	"SELECT scope_id FROM flow_scope_settings WHERE scope_id=$1 FOR UPDATE",
+flow/scope_record_context.rs	binding	if lock { " FOR SHARE OF r" } else { "" }
+flow/scope_record_context.rs	read_for_export	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR SHARE",
+flow/scope_record_context.rs	read_for_export	"SELECT id FROM collab_documents WHERE id=$1 AND object_id=$2 FOR SHARE",
+flow/scope_record_context.rs	stale_schema_and_hidden_fields_refuse_before_any_record_update	"SELECT collection_id FROM flow_collection_projections WHERE collection_id=$1 FOR SHARE",
+flow/scope_relations.rs	execute	"SELECT id FROM flow_objects WHERE id=ANY($1) AND scope_id=$2 ORDER BY id FOR UPDATE",
+flow/scope_write.rs	accept_inner	"SELECT head_seq FROM collab_documents WHERE id=$1 FOR UPDATE",
+flow/scope_write.rs	accept_inner	"SELECT lifecycle_status FROM flow_objects WHERE id=$1 FOR UPDATE",
+flow/trash.rs	purge_archived	FOR UPDATE",
+forms/native_create.rs	create_record_as	"SELECT schema_version FROM project_forms WHERE id = $1 FOR SHARE",
+forms/native_create.rs	create_record_as	// Schema saves lock this row FOR UPDATE before checking/removing stored secrets. Keep the
+forms/secrets/reveal.rs	reveal_secret	FROM project_forms WHERE id = $1 FOR SHARE",
+forms/secrets/schema.rs	follow_reveal_grants	WHERE form_id = $1 AND subject_type = 'role' FOR UPDATE",
+inbound/followup.rs	announce_one	"SELECT a.id FROM inbound_alerts a WHERE a.id = $1 FOR UPDATE SKIP LOCKED",
+inbound/followup.rs	close_finished_alerts	LIMIT $1 FOR UPDATE OF a SKIP LOCKED",
+inbound/ingest.rs	find_open_alert	if lock { " FOR UPDATE OF a" } else { "" }
+inbound/ingest.rs	lock_rule	"SELECT {} FROM alert_rules WHERE id = $1 AND enabled FOR UPDATE",
+inbound/queue.rs		//!   workers can run the tick together (`FOR UPDATE SKIP LOCKED` on the alert, a row lock on the
+inbound/queue.rs	load_rule	if lock { " FOR UPDATE" } else { "" }
+inbound/queue.rs	lock_waiting	WHERE a.id = $1 FOR UPDATE OF a SKIP LOCKED",
+layouts/store.rs	lock_slot_scope	"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+migrate/mod.rs	lock_migration_runner	"SELECT pg_advisory_xact_lock($1, $2)",
+oauth/authorize.rs	allow	"SELECT id FROM workspaces WHERE id = $1 FOR KEY SHARE",
+oauth/authorize.rs	allow	"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+oauth/authorize.rs	allow	"SELECT session_version FROM users WHERE id = $1 AND is_active AND entity_type = 'human' FOR SHARE",
+oauth/authorize.rs	allow	"SELECT user_id AS id FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR SHARE",
+oauth/authorize.rs	allow	// workspace's authorization epoch (a `FOR UPDATE` on this row) before it locks the member
+oauth/authorize.rs	allow	WHERE workspace_id = $1 FOR SHARE",
+oauth/authorize.rs	load_stored	if lock { " FOR UPDATE" } else { "" }
+oauth/grants.rs		//! | 1 | `oauth_authorization_requests` row, `FOR UPDATE` | the consent decision |
+oauth/grants.rs		//! | 10 | `oauth_tokens` not revoked and not expired for over a day, by `id`, `FOR UPDATE` | every revocation; the token endpoint (the refresh token it rotates) |
+oauth/grants.rs		//! | 2 | `oauth_clients` row | consent (`FOR SHARE`); disabling the client (`FOR NO KEY UPDATE`) |
+oauth/grants.rs		//! | 3 | `users` row | consent (`FOR SHARE`); password change and account disable (the update) |
+oauth/grants.rs		//! | 4 | `workspaces` row | consent (`FOR KEY SHARE`); member removal (`FOR UPDATE`, which fences the authorization epoch) |
+oauth/grants.rs		//! | 5 | `workspace_members` row | consent (`FOR SHARE`); member removal (`FOR UPDATE`, then the `DELETE`) |
+oauth/grants.rs		//! | 6 | `workspace_delegation_settings` row | consent (`FOR SHARE`, the default row is inserted if absent); the workspace switch (the upsert) |
+oauth/grants.rs		//! | 8 | `oauth_grants` rows, by `id`, `FOR NO KEY UPDATE` | every revocation; the token endpoint (its one grant, first) |
+oauth/grants.rs		//! | 9 | unredeemed `oauth_authorization_codes`, by `code_hash`, `FOR UPDATE` | every revocation; the token endpoint (the code it redeems) |
+oauth/grants.rs	user_id	" ORDER BY g.id FOR NO KEY UPDATE"
+oauth/grants.rs	user_id	") ORDER BY c.code_hash FOR UPDATE"
+oauth/grants.rs	user_id	") ORDER BY t.id FOR UPDATE"
+oauth/manage.rs	patch_client	"SELECT status FROM oauth_clients WHERE client_id = $1 FOR NO KEY UPDATE",
+oauth/token.rs	load_grant_state	FOR NO KEY UPDATE OF g",
+oauth/token.rs	redeem_code	FROM oauth_authorization_codes WHERE code_hash = $1 FOR UPDATE",
+oauth/token.rs	redeem_refresh	FROM oauth_tokens WHERE token_hash = $1 AND kind = 'refresh' FOR UPDATE",
+oauth/token.rs	resource_of	allowed_resources FROM oauth_clients WHERE client_id = $1 FOR SHARE";
+oauth/token.rs	scopes	/// Locks the grant row (`FOR NO KEY UPDATE`) and reads its live state. This is the first lock a
+packages/index/sync.rs	lock_affected	ORDER BY i.id FOR UPDATE OF i",
+packages/index/sync.rs	lock_affected	ORDER BY k.id FOR SHARE OF k",
+packages/index/sync.rs	sync_versions	/// 1. the publisher keys of the affected packages, `FOR SHARE`, so a key revocation waits or is
+packages/index/sync.rs	sync_versions	/// 2. the installations that have a generation of an affected package, `ORDER BY id FOR UPDATE`, in
+packages/keys.rs	lock_active	"SELECT 1 FROM publisher_keys WHERE id = $1 AND status = 'active' FOR SHARE",
+packages/open.rs	installable_locked	"SELECT installable FROM packages WHERE id = $1 AND (tier = 'builtin' OR workspace_id = $2) FOR SHARE",
+packages/store.rs	delete_history_generations	WHERE g.installation_id = i.id AND g.package_row_id = $1) ORDER BY i.id FOR UPDATE OF i",
+packages/store.rs	has_live_generation	/// Takes the publisher key row of the package `FOR SHARE`, with no status filter. A key revocation
+packages/store.rs	lock_package_key	"SELECT 1 FROM publisher_keys WHERE id = (SELECT publisher_key_id FROM packages WHERE id = $1) FOR SHARE",
+packages/store.rs	lock_workspace_uploads	"SELECT pg_advisory_xact_lock(hashtextextended('package_upload:' || $1::text, 0))",
+routes/admin.rs	delete_user	"SELECT id FROM users WHERE id=$1 FOR UPDATE",
+routes/appeal.rs	update_appeal	FOR UPDATE
+routes/auth.rs	register	"SELECT pg_advisory_xact_lock($1)",
+routes/form.rs	apply_autonumber_values	"SELECT pg_advisory_xact_lock(hashtext($1::text))",
+routes/form.rs	find_form_for_update	find_form_with_lock(db, form_id, " FOR UPDATE").await
+routes/form.rs	update_form_permissions	"SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
+routes/form.rs	update_record_for_form_internal	"SELECT schema_version,archived_at FROM project_forms WHERE id=$1 FOR SHARE",
+routes/form.rs	update_record_for_form_internal	"SELECT source->'signature_media' AS media FROM form_records WHERE id = $1 FOR UPDATE",
+routes/inbound_admin.rs	reorder_rules	"SELECT id FROM alert_rules WHERE project_id = $1 ORDER BY position, id FOR UPDATE",
+routes/issue_pages.rs	link_issue_page	"SELECT id FROM work_items WHERE id = $1 FOR UPDATE",
+routes/issue_pages.rs	link_issue_page	"SELECT id, workspace_id, object_type FROM flow_objects WHERE id = $1 FOR SHARE",
+routes/label.rs	delete_label	"SELECT name, color FROM labels WHERE id = $1 FOR UPDATE",
+routes/milestone.rs	ensure_open_milestone	"SELECT 1 FROM milestones WHERE id = $1 AND workspace_id = $2 AND status = 'open' FOR SHARE",
+routes/plugin.rs	update_plugin	AND role IN ('owner','admin') FOR SHARE",
+routes/plugin.rs	update_plugin	AND updated_at=$4 FOR UPDATE",
+routes/plugin_package/extension.rs	data	"SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 19019))",
+routes/plugin_package/extension.rs	lock_data_binding	"SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
+routes/plugin_package/extension.rs	lock_data_binding	WHERE b.project_id=$1 AND b.key=$2 FOR SHARE OF b",
+routes/plugin_package/library.rs	attach	WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL FOR SHARE",
+routes/plugin_package/library.rs	decide	WHERE r.project_id=$1 AND r.source_id=$2 AND r.status='pending' AND s.archived_at IS NULL FOR SHARE OF s",
+routes/plugin_package/library.rs	save	"SELECT id FROM users WHERE id=$1 FOR UPDATE",
+routes/plugin_package/preferences.rs	put	"SELECT pg_advisory_xact_lock(hashtextextended($1, 19103))",
+routes/plugin_package/preferences.rs	put	WHERE b.project_id=$1 AND b.key=$2 FOR SHARE OF b",
+routes/proposal.rs	ensure_voting_window_open	/// `pg_advisory_xact_lock` takes two 32-bit keys; the first one identifies the subsystem so a
+routes/sprint.rs	ensure_no_other_active_sprint	"SELECT id, name FROM sprints WHERE project_id = $1 AND status = 'active' AND ($2::uuid IS NULL OR id <> $2) FOR UPDATE",
+routes/sprint.rs	update_sprint	"SELECT id FROM sprints WHERE id = $1 AND project_id = $2 AND status = 'planned' AND id <> $3 FOR UPDATE",
+routes/sprint.rs	update_sprint	FOR UPDATE OF s
+services/ai_task_service.rs	acknowledge_task	format!("SELECT {TASK_WITH_PROTOCOL_COLUMNS} FROM ai_tasks WHERE id = $1 FOR UPDATE"),
+services/ai_task_service.rs	cas_end_attempt	/// Rows are claimed with `FOR UPDATE SKIP LOCKED` and the update re-checks `status`, so several
+services/ai_task_service.rs	cas_end_attempt	FOR UPDATE
+services/ai_task_service.rs	complete_active_attempt	FOR UPDATE
+services/ai_task_service.rs	end_stalled_attempts	FOR UPDATE SKIP LOCKED
+services/ai_task_service.rs	fail_tasks_without_connection	FOR UPDATE OF t SKIP LOCKED
+services/impact_review_service.rs	complete_review	FOR UPDATE
+services/issues.rs	set_state	"SELECT state FROM work_items WHERE id = $1 FOR UPDATE",
+services/notifications.rs	queue_due_digests	WHERE u.id = $3 AND {DIGEST_DUE_FILTER} FOR UPDATE OF u SKIP LOCKED) due"
+services/sprint_moves.rs	lock_unfinished_items	FOR UPDATE
+services/trust_score_service.rs	get_or_create_score	FOR UPDATE
+services/trust_score_service.rs	get_or_create_score	FOR UPDATE
+site/store.rs	delete_site	"SELECT id FROM installations WHERE site_id = $1 ORDER BY id FOR UPDATE",
+site/store.rs	lock_layout_version	"SELECT version FROM layouts WHERE id = $1 FOR UPDATE",
+site/store.rs	lock_page	&format!("SELECT {PAGE_COLUMNS} FROM site_pages p WHERE p.id = $1 AND p.installation_id IS NULL FOR UPDATE"),
+site/store.rs	published_bindings_of_form_locked	ORDER BY b.site_id, b.binding_key FOR SHARE OF s",
+site/store.rs	published_pages_with_layout	let suffix = if lock { " FOR SHARE OF s" } else { "" };
+site/store.rs	site_status_for_share	"SELECT status FROM sites WHERE id = $1 FOR SHARE",

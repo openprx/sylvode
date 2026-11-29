@@ -11,7 +11,7 @@
 //! A template never writes form permissions, project agent policy or roles (contract C3 §5.3).
 
 use platform::app::AppState;
-use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -140,13 +140,15 @@ pub async fn prepare(state: &AppState, workspace_id: Uuid, package_key: &str) ->
 /// `page_route_taken` from the installation flow; a database failure.
 pub async fn install_prepared_in(
     state: &AppState,
-    tx: &DatabaseTransaction,
+    fence: &crate::locks::AuthorityFence<'_>,
     admin: Uuid,
-    workspace_id: Uuid,
     project_id: Uuid,
     prepared: &Prepared,
 ) -> Result<Installed, ApiError> {
+    let tx = fence.tx();
+    let workspace_id = fence.workspace();
     let manifest = &prepared.opened.package.manifest;
+    super::approve::lock_key(tx, &prepared.stored).await?;
     let installation =
         store::insert_installation(tx, workspace_id, Some(project_id), &manifest.id, "user", admin).await?;
     store::insert_generation(
@@ -163,9 +165,9 @@ pub async fn install_prepared_in(
     .await?;
     approve_in(
         state,
-        tx,
+        fence,
         admin,
-        installation.id,
+        &installation,
         &ApproveRequest {
             generation: 1,
             grants: Vec::new(),
@@ -204,14 +206,19 @@ pub async fn install_prepared_in(
 pub async fn install_prepared(
     state: &AppState,
     admin: Uuid,
+    session_version: i64,
     workspace_id: Uuid,
     project_id: Uuid,
     prepared: Prepared,
 ) -> Result<Installed, ApiError> {
     let outcome = async {
-        let tx = state.db.begin().await?;
-        let installed = install_prepared_in(state, &tx, admin, workspace_id, project_id, &prepared).await?;
-        tx.commit().await?;
+        let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+            .await?
+            .manager(admin, session_version)
+            .await?;
+
+        let installed = install_prepared_in(state, &locks.fence()?, admin, project_id, &prepared).await?;
+        locks.commit().await?;
         Ok(installed)
     }
     .await;
@@ -441,12 +448,13 @@ pub async fn preview_create(
 pub async fn install_builtin(
     state: &AppState,
     admin: Uuid,
+    session_version: i64,
     workspace_id: Uuid,
     project_id: Uuid,
     package_key: &str,
 ) -> Result<Installed, ApiError> {
     let prepared = prepare(state, workspace_id, package_key).await?;
-    install_prepared(state, admin, workspace_id, project_id, prepared).await
+    install_prepared(state, admin, session_version, workspace_id, project_id, prepared).await
 }
 
 #[cfg(test)]

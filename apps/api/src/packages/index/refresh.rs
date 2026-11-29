@@ -117,20 +117,26 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
     let answer = fetch::get(&source.url, MAX_INDEX_BYTES, etag.as_deref(), "application/json").await;
     let (outcome, disabled) = match answer {
         Ok(Answer::NotModified) => {
-            store::save_unchanged(&tx, &source.id).await?;
             // The copy is current, but the sync runs again on it: a revocation that raced an approve
             // or enable when the document first arrived is closed here, without waiting for the
             // index to change. The sync is idempotent.
-            let disabled = match cache::load(&tx, source).await? {
-                Some(doc) => apply_sync(&tx, source, &doc).await?,
-                None => 0,
+            let disabled = if let Some(doc) = cache::load(&tx, source).await? {
+                let fences = index_fences(&tx, source, &doc).await?;
+                store::save_unchanged(fences.tx(), &source.id).await?;
+                let stopped = apply_sync(&fences, source, &doc).await?;
+                fences.commit().await?;
+                stopped
+            } else {
+                store::save_unchanged(&tx, &source.id).await?;
+                0
             };
             (RefreshOutcome::Unchanged, disabled)
         }
         Ok(Answer::Body { bytes, etag }) => match cache::parse_body(bytes.clone()).await {
             Ok(doc) => {
+                let fences = index_fences(&tx, source, &doc).await?;
                 store::save_fetched(
-                    &tx,
+                    fences.tx(),
                     &store::Fetched {
                         source_id: &source.id,
                         url: &source.url,
@@ -143,7 +149,9 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
                     },
                 )
                 .await?;
-                (RefreshOutcome::Updated, apply_sync(&tx, source, &doc).await?)
+                let stopped = apply_sync(&fences, source, &doc).await?;
+                fences.commit().await?;
+                (RefreshOutcome::Updated, stopped)
             }
             Err(issues) => {
                 record_failure(&tx, source, prior.as_ref(), &format!("invalid_document: {issues}")).await?;
@@ -164,15 +172,37 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
     Ok(outcome)
 }
 
+async fn index_fences(
+    coordination: &sea_orm::DatabaseTransaction,
+    source: &IndexSource,
+    doc: &sv_index::IndexDoc,
+) -> Result<crate::locks::WorkspaceFences, ApiError> {
+    let keys = doc
+        .publishers
+        .values()
+        .flat_map(|p| &p.keys)
+        .filter(|k| k.status == sv_index::KeyStatus::Revoked)
+        .map(|k| k.key_id.clone())
+        .collect();
+    let digests = doc
+        .plugins
+        .iter()
+        .flat_map(|p| &p.versions)
+        .filter(|v| v.status == sv_index::VersionStatus::Revoked)
+        .map(|v| v.digest.clone())
+        .collect();
+    crate::locks::WorkspaceFences::for_index(coordination, &source.id, keys, digests).await
+}
+
 /// Applies what `doc` revokes and records the sync's warnings; returns how many installations it
 /// disabled.
 async fn apply_sync(
-    tx: &impl ConnectionTrait,
+    fences: &crate::locks::WorkspaceFences,
     source: &IndexSource,
     doc: &sv_index::IndexDoc,
 ) -> Result<usize, ApiError> {
-    let report = sync::apply(tx, &source.id, doc).await?;
-    store::save_warnings(tx, &source.id, &report.warnings).await?;
+    let report = sync::apply(fences, &source.id, doc).await?;
+    store::save_warnings(fences.tx(), &source.id, &report.warnings).await?;
     if report.keys_revoked > 0 || report.installations_disabled > 0 {
         tracing::warn!(
             source = %source.id,

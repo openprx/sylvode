@@ -164,6 +164,7 @@ fn success(data: &Value) -> Response {
 /// session that predates a password change, or an account that is not a person (401).
 #[derive(Clone, Debug)]
 pub struct Session {
+    version: i64,
     pub user_id: Uuid,
     /// `users.role`, normalised: the instance-level role, not a workspace role.
     instance_role: String,
@@ -280,6 +281,7 @@ impl FromRequestParts<AppState> for Session {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         Ok(Self {
             user_id,
+            version: claims.sv,
             instance_role: account.role.trim().to_lowercase(),
             ip: rate::client_address(&parts.headers, peer),
             user_agent: user_agent(&parts.headers),
@@ -758,7 +760,21 @@ async fn put_settings(
     require_workspace_admin(&state.db, &session, workspace_id).await?;
     let body: SettingsBody = json_body(&headers, &body)?;
     let allow = body.allow_connected_apps;
-    let revoked = in_tx(&state.db, async |tx| {
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+        .await
+        .map_err(|err| match err {
+            ApiError::NotFound(_) => ManageError::not_found(),
+            _ => ManageError::internal(),
+        })?;
+    let locks = locks
+        .actor(session.user_id, session.version)
+        .await
+        .map_err(|err| match err {
+            ApiError::Unauthorized(_) => ManageError::unauthorized(),
+            _ => ManageError::internal(),
+        })?;
+    let tx = locks.tx();
+    let revoked = {
         // The role is checked again under the transaction, so a demotion that committed
         // after the first check is honoured.
         require_workspace_admin(tx, &session, workspace_id).await?;
@@ -794,9 +810,9 @@ async fn put_settings(
                 ),
         )
         .await?;
-        Ok(revoked.len())
-    })
-    .await?;
+        revoked.len()
+    };
+    locks.commit().await.map_err(|_| ManageError::internal())?;
     Ok(success(
         &json!({"allow_connected_apps": allow, "revoked_grants": revoked}),
     ))

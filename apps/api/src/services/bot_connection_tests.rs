@@ -22,7 +22,7 @@ use axum::{
     routing::get,
 };
 use platform::app::AppState;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -105,7 +105,7 @@ pub fn existing_bot(id: Uuid) -> Value {
 
 pub async fn connect(w: &W, project: Uuid, body: Value) -> Result<Connected, ApiError> {
     let project = project_ref(&w.state.db, project).await?;
-    bot_connections::connect(&w.state, &project, w.owner, request(body), None).await
+    bot_connections::connect(&w.state, &project, w.owner, claims_for(w.owner).sv, request(body), None).await
 }
 
 pub async fn expect_connect(w: &W, project: Uuid, body: Value) -> Connected {
@@ -135,7 +135,15 @@ pub async fn update(w: &W, project: Uuid, body: Value) -> Result<Outcome<Connect
 
 pub async fn update_for(w: &W, project: Uuid, bot: Uuid, body: Value) -> Result<Outcome<ConnectionView>, ApiError> {
     let project = project_ref(&w.state.db, project).await?;
-    bot_connections::update(&w.state, &project, bot, w.owner, update_request(body)).await
+    bot_connections::update(
+        &w.state,
+        &project,
+        bot,
+        w.owner,
+        claims_for(w.owner).sv,
+        update_request(body),
+    )
+    .await
 }
 
 #[allow(
@@ -167,13 +175,22 @@ pub async fn set_enabled_for(
     enabled: bool,
 ) -> Result<Outcome<ConnectionView>, ApiError> {
     let project = project_ref(&w.state.db, project).await?;
-    bot_connections::set_enabled(&w.state, &project, bot, w.owner, version, enabled).await
+    bot_connections::set_enabled(
+        &w.state,
+        &project,
+        bot,
+        w.owner,
+        claims_for(w.owner).sv,
+        version,
+        enabled,
+    )
+    .await
 }
 
 pub async fn rotate(w: &W, project: Uuid, version: i32) -> Result<Outcome<Rotated>, ApiError> {
     let bot = sole_bot(&w.state.db, project).await?;
     let project = project_ref(&w.state.db, project).await?;
-    bot_connections::rotate(&w.state, &project, bot, w.owner, version, None).await
+    bot_connections::rotate(&w.state, &project, bot, w.owner, claims_for(w.owner).sv, version, None).await
 }
 
 pub async fn remove(w: &W, project: Uuid, version: i32) -> Result<Outcome<Removed>, ApiError> {
@@ -183,7 +200,7 @@ pub async fn remove(w: &W, project: Uuid, version: i32) -> Result<Outcome<Remove
 
 pub async fn remove_for(w: &W, project: Uuid, bot: Uuid, version: i32) -> Result<Outcome<Removed>, ApiError> {
     let project = project_ref(&w.state.db, project).await?;
-    bot_connections::remove(&w.state, &project, bot, w.owner, version).await
+    bot_connections::remove(&w.state, &project, bot, w.owner, claims_for(w.owner).sv, version).await
 }
 
 pub fn bad_request(result: Result<impl std::fmt::Debug, ApiError>) -> String {
@@ -1224,18 +1241,27 @@ async fn deleting_a_project_releases_its_bot() {
     let bot = connected.connection.bot.id;
     let token = block_token(connected.config_block.as_ref().expect("block"));
 
-    let tx = db.begin().await.expect("begin");
-    crate::services::teardown::delete_project_content(&tx, w.tenant.project_id)
+    let locks = crate::services::bot_connections::lock_project_teardown(
+        crate::locks::begin(db, w.tenant.workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("workspace fence"),
+        w.tenant.project_id,
+    )
+    .await
+    .expect("begin");
+    crate::services::teardown::delete_project_content(&locks, w.tenant.project_id)
         .await
         .expect("teardown");
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "DELETE FROM projects WHERE id = $1",
-        vec![w.tenant.project_id.into()],
-    ))
-    .await
-    .expect("delete");
-    tx.commit().await.expect("commit");
+    locks
+        .tx()
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM projects WHERE id = $1",
+            vec![w.tenant.project_id.into()],
+        ))
+        .await
+        .expect("delete");
+    locks.commit().await.expect("commit");
 
     assert_eq!(n(db, "SELECT 1 FROM bot_runners", vec![]).await, 0);
     assert_eq!(

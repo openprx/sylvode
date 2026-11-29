@@ -106,7 +106,9 @@ pub async fn delete_layouts_of_scopes(tx: &DatabaseTransaction, scopes: &Project
 
 /// Deletes everything that blocks the removal of `workspace_id`, then the workspace, then its
 /// legacy Flow scope. The caller owns the transaction and commits it.
-pub async fn delete_workspace_content(tx: &DatabaseTransaction, workspace_id: Uuid) -> Result<(), ApiError> {
+pub async fn delete_workspace_content(locks: &crate::locks::Locks<crate::locks::P>) -> Result<(), ApiError> {
+    let tx = locks.tx();
+    let workspace_id = locks.deleting_workspace()?;
     let scopes: Vec<Uuid> = ScopeId::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT scope_id FROM flow_workspace_scope_bindings WHERE workspace_id = $1",
@@ -193,12 +195,13 @@ pub async fn delete_workspace_content(tx: &DatabaseTransaction, workspace_id: Uu
 /// Returns the workspace and authorization epoch when a connected bot's seat left with the project,
 /// for the caller to settle (`bot_connections::settle_epoch`) once its transaction commits.
 pub async fn delete_project_content(
-    tx: &DatabaseTransaction,
+    locks: &crate::locks::Locks<crate::locks::P>,
     project_id: Uuid,
 ) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let tx = locks.tx();
     // A connected bot's token, webhook and seat go with its last project, so a deleted project never
     // leaves a live credential or an orphaned managed webhook behind.
-    let released = crate::services::bot_connections::release_for_project(tx, project_id).await?;
+    let released = crate::services::bot_connections::release_for_project(locks, project_id).await?;
     let pr = || vec![project_id.into()];
     let in_project = "(SELECT id FROM flow_objects WHERE project_id = $1)";
     run(

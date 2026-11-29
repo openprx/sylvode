@@ -8,7 +8,6 @@ use super::item_api_tests::{Answer, Api};
 use api::services::bots::{self, NewBot};
 use axum::body::Body;
 use axum::http::{Method, Request, header};
-use sea_orm::TransactionTrait as _;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -97,9 +96,12 @@ async fn a_site_editor_and_a_bot_cannot_change_the_slug_and_rights_come_before_s
     assert_eq!(editor.code(), Some(403), "{}", editor.body);
 
     // A bot with write access is refused the slug as well.
-    let tx = api.db.begin().await.expect("begin");
+    let locks = api::locks::begin(&api.db, api.ws, api::locks::WsMode::Fence)
+        .await
+        .expect("begin");
+    let fence = locks.fence().expect("fence");
     let bot = bots::create(
-        &tx,
+        &fence,
         NewBot {
             workspace_id: api.ws,
             created_by: api.alice,
@@ -111,7 +113,7 @@ async fn a_site_editor_and_a_bot_cannot_change_the_slug_and_rights_come_before_s
     )
     .await
     .expect("bot");
-    tx.commit().await.expect("commit");
+    locks.commit().await.expect("commit");
     let request = Request::builder()
         .method(Method::PATCH)
         .uri(format!("/api/v1/sites/{id}"))
