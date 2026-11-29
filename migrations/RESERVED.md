@@ -42,3 +42,6 @@ until the owning batch adds the real migration.
 | 0164 | form_signature_objects (added: `0164_form_signature_objects.sql`; signature ownership, retention and storage cleanup) |
 | 0168 | package index refresh claims (added: `0168_package_index_refresh_claims.sql`; per-source fetch lease and completion time) |
 | 0166 | personal Watching navigation (`0166_nav_watch_items.sql`) |
+| 0169 | reserved: cy1 sprint items (parallel sprints, `0169_sprint_items.sql`) |
+| 0170 | reserved: pa1 plugin action receipts |
+| 0171 | reserved: plugin event subscriptions (plugin-events card E1) |
