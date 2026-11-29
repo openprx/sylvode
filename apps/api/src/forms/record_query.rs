@@ -214,6 +214,40 @@ fn record_filter_config_from_json(filter: &serde_json::Map<String, Value>) -> Op
     })
 }
 
+/// Check every relation operand, including saved views and nested groups, before counting source rows.
+pub(crate) async fn verify_relation_filters(
+    db: &impl sea_orm::ConnectionTrait,
+    reader: &super::relation_v2::Reader<'_>,
+    form: &crate::routes::form::FormResponse,
+    guard: QueryReadGuard<'_>,
+    expr: Option<&RecordFilterExpressionConfig>,
+) -> Result<(), ApiError> {
+    let mut remaining: Vec<_> = expr.into_iter().collect();
+    while let Some(expr) = remaining.pop() {
+        match expr {
+            RecordFilterExpressionConfig::Group { children, .. } => remaining.extend(children),
+            RecordFilterExpressionConfig::Condition(f) => {
+                if let Some(field) = form
+                    .schema
+                    .get("fields")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .find(|d| d["type"] == "relation" && d["key"] == f.field)
+                {
+                    guard.ensure_field_readable(&f.field)?;
+                    if !super::relation_v2::is_relation(field) || f.op != "eq" {
+                        return Err(super::relation_v2::refused("relation_not_filterable"));
+                    }
+                    super::relation_v2::verify_filter(db, reader, form, field, f.value.as_deref().unwrap_or_default())
+                        .await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn indexed_value_kind(field_type_name: &str) -> Option<QueryKind> {
     field_type(field_type_name).and_then(FieldType::query_kind)
 }
@@ -270,6 +304,22 @@ fn record_filter_expression_sql(
                 return Err(ApiError::BadRequest(
                     "filter_value is required when filter_field is set".to_string(),
                 ));
+            }
+            if field.field_type == "relation" {
+                if op != "eq" {
+                    return Err(super::relation_v2::refused("relation_not_filterable"));
+                }
+                let id = filter_value
+                    .as_deref()
+                    .and_then(|s| s.parse::<uuid::Uuid>().ok())
+                    .ok_or_else(|| super::relation_v2::refused("relation_not_readable"))?;
+                let idx = *next_idx;
+                *next_idx += 2;
+                values.extend([field.field_id.clone().into(), id.to_string().into()]);
+                return Ok(Some(format!(
+                    "EXISTS (SELECT FROM form_record_links l WHERE l.project_id=form_records.project_id AND l.source_record_id=form_records.id AND l.field_id=${idx} AND l.target_id=${})",
+                    idx + 1
+                )));
             }
             let kind = indexed_value_kind(&field.field_type)
                 .ok_or_else(|| ApiError::BadRequest("filter_field is not queryable".to_string()))?;

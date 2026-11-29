@@ -11,7 +11,7 @@ pub mod layouts;
 mod link;
 #[cfg(test)]
 mod package_pages_tests;
-mod projection;
+pub(crate) mod projection;
 pub mod public;
 mod records;
 mod session;

@@ -393,7 +393,7 @@ pub async fn submit_record(
             )
             .await?;
             let locked_operator = guard.lock(tx).await?;
-            crate::routes::form::lock_autonumbers(tx, &[&binding.form]).await?;
+            crate::forms::locks::for_forms(tx, &[binding.form.id]).await?;
             let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
             if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
                 return Err(SiteError::not_found());
@@ -445,6 +445,7 @@ pub async fn submit_record(
                     audit_id: visitor_id,
                 };
             }
+            let visitor = (actor.audit_kind == "site_visitor").then_some(actor.audit_id);
             let creation = rules
                 .scope(session::scope_writer(
                     locked_operator.as_ref(),
@@ -464,7 +465,9 @@ pub async fn submit_record(
                 ))
                 .await
                 .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-            let mut visible = records::project_values(&binding, &allowed, &creation.values, None);
+            let mut visible = guard
+                .project_write_values(tx, creation.record_id, creation.values.clone(), &allowed, visitor, None)
+                .await?;
             if let Some(operator) = &caller.operator {
                 let policy = crate::forms::reader_context::ReaderContext::new(&operator.workspace_role)
                     .policy(tx, (&locked).into())

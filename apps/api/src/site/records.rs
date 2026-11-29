@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::http::SiteError;
 use super::projection::{
-    Audience, EffectiveRead, Projection, RECORD_COLUMNS, SiteField, effective_read, effective_write, site_fields,
+    Audience, EffectiveRead, Projection, RECORD_COLUMNS, SiteField, effective_read, effective_write,
 };
 use super::session::{Caller, Operator};
 use super::store::{self, BindingRow};
@@ -34,6 +34,7 @@ pub struct Binding {
     pub(crate) projection: Projection,
     pub(crate) form: FormResponse,
     pub(crate) fields: Vec<SiteField>,
+    reverse: Vec<(String, Value)>,
 }
 
 impl Binding {
@@ -49,8 +50,10 @@ impl Binding {
         if form.project_id != caller.site.project_id || form.archived_at.is_some() {
             return Err(SiteError::not_found());
         }
-        let fields = site_fields(&form.schema)?;
+        let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
+        let fields = super::projection::bound_fields(&form.schema, &reverse)?;
         Ok(Self {
+            reverse,
             projection: Projection::stored(&row.projection),
             row,
             form,
@@ -163,11 +166,11 @@ impl Sql {
 }
 
 /// `form_id`, not archived, inside the caller's scope.
-fn scoped_where(sql: &mut Sql, binding: &Binding, site_id: Uuid, scope: &Scope) -> Option<String> {
+fn scoped_where(sql: &mut Sql, binding: &Binding, site_id: Uuid, scope: &Scope) -> String {
     let form = sql.bind(binding.form.id);
     let mut clause = format!("form_id = {form} AND archived_at IS NULL");
     match scope {
-        Scope::Visitor(None) => return None,
+        Scope::Visitor(None) => clause.push_str(" AND FALSE"),
         Scope::Visitor(Some(visitor)) => {
             let site = sql.bind(site_id.to_string());
             let visitor = sql.bind(visitor.to_string());
@@ -183,7 +186,7 @@ fn scoped_where(sql: &mut Sql, binding: &Binding, site_id: Uuid, scope: &Scope) 
             }
         }
     }
-    Some(clause)
+    clause
 }
 
 /// A list request: equality filters and one sort key, already parsed.
@@ -225,10 +228,24 @@ pub async fn list(
         text: String::new(),
         values: Vec::new(),
     };
-    let Some(mut clause) = scoped_where(&mut sql, binding, caller.site.id, &access.scope) else {
-        return Ok((Vec::new(), 0));
-    };
+    let mut clause = scoped_where(&mut sql, binding, caller.site.id, &access.scope);
     for (key, value) in &request.filters {
+        if let Some(f) = crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f["key"] == key.as_str()) {
+            let id =
+                crate::forms::relation_v2::verify_filter(&state.db, &reader(caller), &binding.form, f, value).await?;
+            let id = sql.bind(id.to_string());
+            let field = sql.bind(
+                f["field_id"]
+                    .as_str()
+                    .ok_or(crate::error::ApiError::Internal)?
+                    .to_owned(),
+            );
+            let _ = write!(
+                clause,
+                " AND EXISTS (SELECT FROM form_record_links l WHERE l.source_record_id=form_records.id AND l.project_id=form_records.project_id AND l.field_id={field} AND l.target_id={id})"
+            );
+            continue;
+        }
         let key = sql.bind(key.clone());
         let value = sql.bind(value.clone());
         let _ = write!(
@@ -280,10 +297,10 @@ pub async fn list(
     ))
     .all(&state.db)
     .await?;
-    let shown = rows
-        .into_iter()
-        .map(|row| present(binding, &access.read, &row))
-        .collect();
+    let mut shown = Vec::with_capacity(rows.len());
+    for row in rows {
+        shown.push(present_scoped(state, caller, binding, &access.read, row).await?);
+    }
     Ok((shown, total))
 }
 
@@ -295,10 +312,51 @@ pub async fn get(
     access: &ReadAccess,
     id: Uuid,
 ) -> Result<SiteRecord, SiteError> {
-    load_scoped(state, caller, binding, &access.scope, id)
+    let row = load_scoped(state, caller, binding, &access.scope, id)
         .await?
-        .map(|row| present(binding, &access.read, &row))
-        .ok_or_else(SiteError::not_found)
+        .ok_or_else(SiteError::not_found)?;
+    present_scoped(state, caller, binding, &access.read, row).await
+}
+
+fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
+    use crate::forms::relation_v2::Reader;
+    caller.operator.as_ref().map_or(
+        Reader::SiteVisitor {
+            site: caller.site.id,
+            visitor: caller.visitor_id,
+        },
+        |op| Reader::SiteOperator {
+            site: caller.site.id,
+            role: &op.workspace_role,
+            user: op.user_id,
+        },
+    )
+}
+
+async fn present_scoped(
+    state: &AppState,
+    caller: &Caller,
+    binding: &Binding,
+    read: &EffectiveRead,
+    mut row: RecordRow,
+) -> Result<SiteRecord, SiteError> {
+    let denied = binding
+        .fields
+        .iter()
+        .filter(|f| !read.allows(&f.key))
+        .map(|f| f.key.clone())
+        .collect();
+    crate::forms::relation_v2::present(
+        &state.db,
+        &reader(caller),
+        &binding.form,
+        row.id,
+        &mut row.values,
+        &denied,
+        &binding.reverse,
+    )
+    .await?;
+    Ok(present(binding, read, &row))
 }
 
 async fn load_scoped(
@@ -312,9 +370,7 @@ async fn load_scoped(
         text: String::new(),
         values: Vec::new(),
     };
-    let Some(clause) = scoped_where(&mut sql, binding, caller.site.id, scope) else {
-        return Ok(None);
-    };
+    let clause = scoped_where(&mut sql, binding, caller.site.id, scope);
     let id = sql.bind(id);
     sql.text = format!("SELECT id, values, created_at, updated_at FROM form_records WHERE {clause} AND id = {id}");
     Ok(RecordRow::find_by_statement(Statement::from_sql_and_values(
@@ -533,17 +589,44 @@ impl BindingWrite<'_> {
         Ok(None)
     }
 
-    pub(crate) fn project_updated_values(
+    pub(crate) async fn project_write_values(
         &self,
-        record: &crate::routes::form::RecordResponse,
+        tx: &sea_orm::DatabaseTransaction,
+        record: Uuid,
+        mut stored: Value,
         keys: &[String],
-    ) -> Value {
-        project_values(
-            self.binding,
-            keys,
-            &record.values,
-            Some((record.created_at, record.updated_at)),
+        visitor: Option<Uuid>,
+        timestamps: Option<(Timestamp, Timestamp)>,
+    ) -> Result<Value, crate::error::ApiError> {
+        let reader = self.caller.operator.as_ref().map_or(
+            crate::forms::relation_v2::Reader::SiteVisitor {
+                site: self.caller.site.id,
+                visitor,
+            },
+            |op| crate::forms::relation_v2::Reader::SiteOperator {
+                site: self.caller.site.id,
+                role: &op.workspace_role,
+                user: op.user_id,
+            },
+        );
+        let denied = self
+            .binding
+            .fields
+            .iter()
+            .filter(|f| !keys.contains(&f.key))
+            .map(|f| f.key.clone())
+            .collect();
+        crate::forms::relation_v2::present(
+            tx,
+            &reader,
+            &self.binding.form,
+            record,
+            &mut stored,
+            &denied,
+            &self.binding.reverse,
         )
+        .await?;
+        Ok(project_values(self.binding, keys, &stored, timestamps))
     }
 
     pub(crate) fn check_submit_fields(&self, submitted: &Value) -> Result<(), crate::error::ApiError> {

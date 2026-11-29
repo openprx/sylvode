@@ -997,7 +997,7 @@ impl Execution {
         ]
     }
 
-    async fn check_binding(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+    async fn lock_configuration(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
         tx.query_one(statement(
             "SELECT id FROM projects WHERE id=$1 FOR KEY SHARE",
             vec![self.project_id.into()],
@@ -1042,13 +1042,16 @@ impl Execution {
         if member.try_get::<String>("", "role")? != self.role {
             return Err(ApiError::forbidden("workspace permission changed"));
         }
-        // Same lock used by Form permission changes. A revoked scope or field grant cannot
-        // race the final check and commit, even when the relevant policy row was absent.
-        tx.execute(statement(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
-            vec![self.form_id.to_string().into()],
-        ))
-        .await?;
+        Ok(())
+    }
+
+    async fn check_binding(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+        self.lock_configuration(tx).await?;
+        crate::forms::locks::for_forms(tx, &[self.form_id]).await?;
+        self.check_form_policy(tx).await
+    }
+
+    async fn check_form_policy(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
         if !form_action_allowed_with_conn(tx, self.form_id, &self.role, "form.view").await? {
             return Err(ApiError::forbidden("form permission denied: form.view"));
         }
@@ -1149,8 +1152,12 @@ pub(crate) struct ApplyCommit {
 }
 
 impl ApplyCommit {
+    pub(crate) async fn lock_configuration(&self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+        self.execution.lock_configuration(tx).await
+    }
+
     pub(crate) async fn begin(&self, tx: &DatabaseTransaction) -> Result<bool, ApiError> {
-        self.execution.check_binding(tx).await?;
+        self.execution.check_form_policy(tx).await?;
         if let Some(row) = self.execution.replay(tx).await? {
             receipt_result(&row)?;
             return Ok(false);

@@ -164,6 +164,17 @@ pub async fn validate_form_record(
             ))
             .await?
     };
+    if let Ok(output) = &outcome {
+        super::relation_v2::plan(
+            &state.db,
+            &super::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &form_for_rules,
+            ctx.record_id,
+            &condition_input,
+            &output.values,
+        )
+        .await?;
+    }
     let secret_input = outcome.as_ref().map_or(&condition_input, |output| &output.values);
     errors.extend(secret_writes.check(&schema, secret_input, existing.as_ref())?);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;

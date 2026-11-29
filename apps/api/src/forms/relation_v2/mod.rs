@@ -1,0 +1,100 @@
+//! Field-owned relation links and their caller-scoped presentation.
+mod members;
+mod projection;
+mod scope;
+mod write;
+
+pub use projection::{present, reverses};
+pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
+pub use write::{emit, plan, retire, write};
+
+use crate::error::ApiError;
+use serde_json::Value;
+
+pub fn fields(schema: &Value) -> impl Iterator<Item = &Value> {
+    schema["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| is_relation(f))
+}
+
+pub fn is_relation(f: &Value) -> bool {
+    f["type"] == "relation" && f.pointer("/relation/relation_type").and_then(Value::as_str) != Some("parent_child")
+}
+
+pub fn refused(code: &'static str) -> ApiError {
+    ApiError::Coded {
+        status: 422,
+        code,
+        message: code.replace('_', " "),
+        details: None,
+    }
+}
+
+fn key<'a>(obj: &'a Value, name: &str) -> Result<&'a str, ApiError> {
+    obj[name]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| refused("relation_configuration"))
+}
+
+pub fn check_field(field: &Value) -> Result<(), super::types::DefError> {
+    if !is_relation(field) {
+        return Ok(());
+    }
+    let valid = |v: &Value| {
+        v.as_str()
+            .is_some_and(|s| super::schema::normalize_key(s).is_ok_and(|k| k == s))
+    };
+    let rel = &field["relation"];
+    let bad = |path| super::types::DefError::invalid(path, "invalid relation configuration");
+    if !valid(&rel["form_key"])
+        || rel.get("relation_type").is_some()
+        || rel.get("claim").is_some()
+        || rel.get("cardinality").is_some_and(|v| v != "one" && v != "many")
+        || field.get("default").is_some()
+        || field.get("formula").is_some()
+        || ["normalize", "transform"].iter().any(|k| {
+            field
+                .get("rules")
+                .and_then(|r| r.get(*k))
+                .and_then(Value::as_array)
+                .is_some_and(|s| !s.is_empty())
+        })
+    {
+        return Err(bad("/relation"));
+    }
+    if let Some(reverse) = rel.get("reverse") {
+        if !valid(&reverse["key"])
+            || !matches!(reverse["display"].as_str(), Some("list" | "table" | "timeline"))
+            || reverse.get("claim").is_some()
+        {
+            return Err(bad("/relation/reverse"));
+        }
+        if let Some(sort) = reverse.get("sort") {
+            sort_order(sort).ok_or_else(|| bad("/relation/reverse/sort"))?;
+        }
+    }
+    Ok(())
+}
+
+fn sort_order(value: &Value) -> Option<(&str, bool)> {
+    let (field, dir) = if let Some(s) = value.as_str() {
+        s.split_once(':').unwrap_or((s, "asc"))
+    } else {
+        (value["field"].as_str()?, value["direction"].as_str().unwrap_or("asc"))
+    };
+    (super::schema::normalize_key(field).is_ok() && matches!(dir, "asc" | "desc")).then_some((field, dir == "desc"))
+}
+
+/// Projection and formula plugins receive only scalar values.
+pub fn strip(schema: &Value, values: &mut Value) {
+    if let Some(m) = values.as_object_mut() {
+        for f in fields(schema) {
+            if let Some(key) = f["key"].as_str() {
+                m.remove(key);
+            }
+        }
+    }
+}

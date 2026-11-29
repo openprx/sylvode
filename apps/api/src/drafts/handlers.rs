@@ -826,8 +826,18 @@ pub async fn approve_draft(
         ));
     }
     let tx = state.db.begin().await?;
+    let draft = store::load(&tx, id, false).await?.ok_or_else(draft_not_found)?;
+    let (approver, _) = reviewer(&state, &claims, &draft).await?;
+    if draft.kind == KIND_FORM_SCHEMA {
+        crate::forms::signature_objects::guard_writer(&tx, draft.workspace_id, Some(approver)).await?;
+        if let Some(form) = guarded_form(&draft)? {
+            crate::forms::locks::for_forms(&tx, &[form]).await?;
+        } else {
+            crate::forms::locks::LockGuard::projects(&tx, &[draft.project()?]).await?;
+        }
+    }
     let row = store::load(&tx, id, true).await?.ok_or_else(draft_not_found)?;
-    let (approver, role) = reviewer(&state, &claims, &row).await?;
+    let (_, role) = reviewer(&state, &claims, &row).await?;
     ensure_pending(&row)?;
     let (prepared, plan) = prepare::recompute(&tx, &row).await?;
     let digest = prepared.digest()?;

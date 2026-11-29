@@ -159,9 +159,9 @@ macro_rules! opaque_type {
     };
 }
 
-/// A relation renders its target's label in titles (FIX-L0.1); every other opaque outlet is refused.
+/// Cardinality and the caller scope further narrow the relation outlets.
 fn relation_outlet(outlet: Outlet) -> OutletRule {
-    if outlet == Outlet::TitleTemplate {
+    if matches!(outlet, Outlet::Filter | Outlet::SiteRead | Outlet::SiteSubmit) {
         OutletRule::Value
     } else {
         opaque_outlet(outlet)

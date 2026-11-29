@@ -130,14 +130,20 @@ fn evaluate_formula(formula: &Map<String, Value>, values: &Map<String, Value>) -
         .collect::<Result<Vec<_>, _>>()?;
 
     match op {
-        "add" | "sum" => Ok(operands.into_iter().sum()),
-        "subtract" => fold_binary(operands, |left, right| Ok(left - right)),
-        "multiply" => fold_binary(operands, |left, right| Ok(left * right)),
+        "add" | "sum" => fold_binary(operands, |l, r| {
+            l.checked_add(r).ok_or_else(|| "decimal overflow".to_owned())
+        }),
+        "subtract" => fold_binary(operands, |left, right| {
+            left.checked_sub(right).ok_or_else(|| "decimal overflow".to_owned())
+        }),
+        "multiply" => fold_binary(operands, |left, right| {
+            left.checked_mul(right).ok_or_else(|| "decimal overflow".to_owned())
+        }),
         "divide" => fold_binary(operands, |left, right| {
             if right.is_zero() {
                 Err("formula divide by zero".to_string())
             } else {
-                Ok(left / right)
+                left.checked_div(right).ok_or_else(|| "decimal overflow".to_owned())
             }
         }),
         "min" => operands

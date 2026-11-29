@@ -194,6 +194,16 @@ pub fn ensure_title_template(template: &str, schema: &Value) -> Result<(), ApiEr
     let Ok(fields) = parse_fields(schema) else {
         return Ok(());
     };
+    if template_keys(template).into_iter().any(|k| {
+        fields.iter().any(|f| f.key == k && f.field_type == "relation")
+            || schema["fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|f| f["key"] == k && f.pointer("/lookup/mode").is_some_and(|m| m == "live"))
+    }) {
+        return Err(crate::forms::relation_v2::refused("title_template_relation"));
+    }
     let errors = title_template_issues(template, &fields);
     if errors.is_empty() {
         return Ok(());

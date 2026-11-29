@@ -234,15 +234,7 @@ async fn write_conversion(
     let origin = &run.origin;
     let started_event = run.started_event;
     let (schema, permission) = if let Some(form_id) = preview.target_form_id {
-        tx.execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
-            vec![form_id.to_string().into()],
-        ))
-        .await?;
-        let form = crate::routes::form::find_form_with_conn(tx, form_id).await?;
-        crate::routes::form::lock_autonumbers(tx, &[&form]).await?;
-        crate::routes::form::find_form_with_lock(tx, form_id, " FOR SHARE").await?;
+        crate::forms::locks::for_forms(tx, &[form_id]).await?;
         let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?
             .ok_or_else(|| ApiError::policy_rejected("target form changed before commit"))?;

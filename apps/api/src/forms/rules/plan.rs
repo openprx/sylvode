@@ -183,6 +183,13 @@ fn parse_plan(schema: &Value, mode: Mode, issues: &mut SchemaIssues) -> Result<F
     let mut objects = Vec::with_capacity(raw_fields.len());
     let mut structure_failed = false;
     for (index, raw) in raw_fields.iter().enumerate() {
+        if matches!(mode, Mode::Strict(_))
+            && let Err(e) = crate::forms::relation_v2::check_field(raw)
+        {
+            issues
+                .errors
+                .push(SchemaIssue::new(format!("/fields/{index}{}", e.path), e.code, e.detail));
+        }
         match parse_field_at(raw) {
             Ok(field) => {
                 fields.push(field);

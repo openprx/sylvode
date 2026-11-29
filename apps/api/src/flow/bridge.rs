@@ -638,12 +638,7 @@ async fn lock_and_reauthorize_reference(
             ));
         }
     };
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 19019))",
-        vec![form_id.to_string().into()],
-    ))
-    .await?;
+    crate::forms::locks::for_forms(tx, &[form_id]).await?;
     let target = target_view(tx, source.workspace_id, target_type, target_id)
         .await?
         .ok_or_else(|| ApiError::not_found("bridge target not found".to_string()))?;
@@ -2304,16 +2299,7 @@ pub async fn list_scope_references(
             forms.push(target.form_id);
         }
     }
-    forms.sort_unstable();
-    forms.dedup();
-    for form in forms {
-        tx.execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT pg_advisory_xact_lock(hashtextextended($1,19019))",
-            vec![form.to_string().into()],
-        ))
-        .await?;
-    }
+    crate::forms::locks::for_forms(&tx, &forms).await?;
     let mut items = Vec::new();
     let mut reader_contexts: BTreeMap<String, crate::forms::reader_context::ReaderContext> = BTreeMap::new();
     for row in rows {
@@ -2363,7 +2349,21 @@ pub async fn list_scope_references(
                 base.restricted_relation_fields().clone(),
             );
             let title = policy.title(row.target_id, target.title, &target.summary);
-            (title, policy.values(target.summary))
+            {
+                let form = crate::routes::form::find_form_with_conn(&tx, target.form_id).await?;
+                let mut values = policy.values(target.summary);
+                crate::forms::relation_v2::present(
+                    &tx,
+                    &crate::forms::relation_v2::Reader::console(&actor.role, user, false)?,
+                    &form,
+                    row.target_id,
+                    &mut values,
+                    policy.denied_read_fields(),
+                    &[],
+                )
+                .await?;
+                (title, values)
+            }
         } else {
             (target.title, target.summary)
         };
@@ -2444,12 +2444,7 @@ pub async fn create_scope_reference(
         .await?
         .ok_or_else(|| ApiError::not_found("bridge target not found"))?
         .try_get::<String>("", "role")?;
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1,19019))",
-        vec![form.to_string().into()],
-    ))
-    .await?;
+    crate::forms::locks::for_forms(&tx, &[form]).await?;
     let target = target_view(&tx, destination, &input.target_type, input.target_id)
         .await?
         .ok_or_else(|| ApiError::not_found("bridge target not found"))?;
@@ -2639,12 +2634,7 @@ pub async fn preview_scope_conversion(
         }
         "form_record" => {
             let form = mapping_uuid(&input.mapping, "target_form_id")?;
-            tx.execute(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT pg_advisory_xact_lock(hashtextextended($1,19019))",
-                vec![form.to_string().into()],
-            ))
-            .await?;
+            crate::forms::locks::for_forms(&tx, &[form]).await?;
             let target = target_view(&tx, destination, "form", form)
                 .await?
                 .ok_or_else(|| ApiError::not_found("conversion target not found"))?;

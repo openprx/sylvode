@@ -9,7 +9,6 @@
 //! producer adds - is withheld, and `every_emitted_form_event_type_declares_a_payload_policy`
 //! fails the build when a producer emits an event type that has no declaration at all.
 
-#[cfg(test)]
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
@@ -133,6 +132,7 @@ pub const FORM_EVENT_PAYLOAD_POLICIES: &[(&str, EventPayloadPolicy)] = &[
     // `title` is rendered from every field of the record, so it never survives a read denial.
     ("form.record.archived", public_payload(&["record_id"])),
     ("form.record.restored", public_payload(&["record_id"])),
+    ("form.record.relation_changed", public_payload(&["record_id"])),
     ("form.record.linked", public_payload(&["link_id"])),
     (
         "form.record.child_created",
@@ -226,6 +226,73 @@ pub fn event_payload_policy(event_type: &str) -> Option<&'static EventPayloadPol
         .map(|(_, policy)| policy)
 }
 
+/// Historical values may predate link-only storage or the removal of a field.
+pub(crate) async fn historical_relation_keys(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &crate::routes::form::FormResponse,
+) -> Result<BTreeSet<String>, crate::error::ApiError> {
+    use sea_orm::{DbBackend, Statement};
+    let rows=db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT DISTINCT d->>'key' AS key FROM form_schema_versions v CROSS JOIN LATERAL jsonb_array_elements(v.schema->'fields') d WHERE v.form_id=$1 AND d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child' AND d->>'key' IS NOT NULL",
+        [form.id.into()])).await?;
+    let mut keys = rows
+        .iter()
+        .map(|r| r.try_get("", "key"))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    keys.extend(super::relation_v2::fields(&form.schema).filter_map(|f| f["key"].as_str().map(str::to_owned)));
+    Ok(keys)
+}
+
+pub(crate) async fn filter_relation_history(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &crate::routes::form::FormResponse,
+    reader: &super::relation_v2::Reader<'_>,
+    keys: &BTreeSet<String>,
+    kind: &str,
+    payload: &mut Value,
+) -> Result<(), crate::error::ApiError> {
+    let Some(data) = payload.as_object_mut() else {
+        return Ok(());
+    };
+    if let Some(values) = data.get_mut("values").and_then(Value::as_object_mut) {
+        values.retain(|k, _| {
+            !keys.contains(k)
+                && form
+                    .schema
+                    .get("fields")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .any(|f| f["key"] == k.as_str())
+        });
+    }
+    if !keys.is_empty() {
+        data.remove("title");
+        if keys.contains("table_id") {
+            data.remove("table_id");
+            data.remove("previous_table_id");
+        }
+    }
+    if kind == "form.record.child_created"
+        && let Some(id) = data
+            .get("child_record_id")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+    {
+        match super::relation_v2::resolve_record(db, reader, form, id).await {
+            Ok(_) => {}
+            Err(crate::error::ApiError::Coded {
+                code: "relation_not_readable",
+                ..
+            }) => {
+                data.remove("child_record_id");
+                data.remove("link_id");
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
 /// Strip everything the `reader` policy hides from an event payload.
 ///
 /// An unrestricted reader gets it unchanged; otherwise only declared keys survive (a payload `title` is never declared), denied keys are
@@ -612,6 +679,8 @@ mod tests {
             include_str!("../routes/form.rs"),
             "\n",
             include_str!("../routes/form/records.rs"),
+            include_str!("../routes/form/relations.rs"),
+            include_str!("relation_v2/write.rs"),
             "\n",
             include_str!("../routes/form/jobs.rs"),
             "\n",
