@@ -122,9 +122,20 @@ export function refreshWatchedTarget(ws: string, target: WatchTarget) {
 	}
 }
 
-export function useWatchList(scope: () => string) {
+export interface WatchListBinding {
+	(): WatchList | undefined;
+	/**
+	 * Join the shared list for the current scope and signed-in user.
+	 * Call from the component's own `$effect`: it re-runs when either changes
+	 * and the returned cleanup drops the ref. An effect created in this helper
+	 * is orphaned during server rendering.
+	 */
+	connect(): (() => void) | void;
+}
+
+export function useWatchList(scope: () => string): WatchListBinding {
 	let list = $state<WatchList>();
-	$effect(() => {
+	function connect() {
 		const ws = scope();
 		const user = viewer.current;
 		if (!user || !ws) {
@@ -136,7 +147,6 @@ export function useWatchList(scope: () => string) {
 		if (!entry) {
 			entry = { list: untrack(() => new WatchList(ws, key)), refs: 0 };
 			lists.set(key, entry);
-
 			window.addEventListener('focus', entry.list.refreshBound);
 		}
 		const active = entry;
@@ -148,8 +158,8 @@ export function useWatchList(scope: () => string) {
 				lists.delete(key);
 			}
 		};
-	});
-	return () => list;
+	}
+	return Object.assign(() => list, { connect });
 }
 
 export const watchDrag = $state<{ item: (WatchTarget & { ws: string; entry: boolean }) | null }>({
