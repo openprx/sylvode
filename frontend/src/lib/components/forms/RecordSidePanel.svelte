@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts" module>
 	import { copyText as copyToClipboard } from '#lib/clipboard.js';
 	export type PanelStatus = 'loading' | 'ready' | 'error' | 'forbidden' | 'missing';
@@ -203,7 +205,7 @@
 				? 'sheet fixed inset-0 z-50'
 				: mode === 'overlay'
 					? 'overlay fixed end-4 top-4 bottom-4 z-40 rounded-float border shadow-overlay'
-					: 'docked sticky top-4 max-h-[calc(100dvh-2rem)] shrink-0 self-start rounded-card border'
+					: 'docked sticky top-4 shrink-0 self-start rounded-card border'
 	);
 	const intl = $derived(intlLocale($locale ?? 'en'));
 	const panelId = 'record-panel';
@@ -234,6 +236,35 @@
 			window.removeEventListener('resize', onWindowResize);
 			window.removeEventListener('online', onOnline);
 			window.removeEventListener('offline', onOnline);
+		};
+	});
+
+	// The dock starts below the forms controls, and moves when the shell scrolls.
+	// Bound it by the space below its actual sticky position.
+	$effect(() => {
+		if (!root || hosted || mode !== 'docked') return;
+		const panel = root;
+		let frame = 0;
+		function measure() {
+			frame = 0;
+			panel.style.setProperty('--dock-top', `${Math.max(0, panel.getBoundingClientRect().top)}px`);
+		}
+		function schedule() {
+			if (!frame) frame = requestAnimationFrame(measure);
+		}
+		const observer = new ResizeObserver(schedule);
+		const listeners = new AbortController();
+		for (let ancestor = panel.parentElement; ancestor; ancestor = ancestor.parentElement) {
+			observer.observe(ancestor);
+			ancestor.addEventListener('scroll', schedule, { passive: true, signal: listeners.signal });
+		}
+		window.addEventListener('resize', schedule, { signal: listeners.signal });
+		window.addEventListener('scroll', schedule, { passive: true, signal: listeners.signal });
+		measure();
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+			listeners.abort();
 		};
 	});
 
@@ -496,7 +527,7 @@
 	{inert}
 	tabindex="-1"
 	class="record-panel flex flex-col border-line bg-raised text-fg {rootClass}"
-	style={mode === 'sheet' || hosted ? undefined : `width:${effectiveWidth}px;`}
+	style:width={mode === 'sheet' || hosted ? undefined : `${effectiveWidth}px`}
 	data-record-panel={record?.id ?? ''}
 	data-record-panel-mode={hosted ? 'hosted' : mode}
 	data-record-panel-status={status}
@@ -528,7 +559,7 @@
 
 	{#if !hosted}
 		<div
-			class="flex min-h-12 flex-wrap items-center gap-1 border-b border-line px-3 py-2"
+			class="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-line px-3 py-2"
 			data-record-panel-toolbar
 		>
 			<button
@@ -792,7 +823,7 @@
 		{:else if record}
 			{#key record.id}
 				<div class="record-content">
-					<header class="space-y-1.5 px-4 pt-4 pb-3">
+					<header class="sticky top-0 z-10 space-y-1.5 bg-raised px-4 pt-4 pb-3">
 						<h2
 							id={headingId}
 							tabindex="-1"
@@ -1236,6 +1267,11 @@
 {/if}
 
 <style>
+	.record-panel.docked {
+		/* Keep a usable body even when the controls initially extend below the fold. */
+		max-height: max(14rem, calc(100dvh - var(--dock-top, 1rem) - 1rem));
+	}
+
 	.record-panel.docked,
 	.record-panel.overlay {
 		animation: panel-in 180ms cubic-bezier(0.2, 0, 0, 1);
