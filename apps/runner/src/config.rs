@@ -126,7 +126,7 @@ pub struct AiTaskCallbackConfig {
     /// lets the assigned participant, or a system administrator, end a task). It works only for
     /// the tasks of the bot that owns it. An agent can override it with
     /// `[agents.ai_task_callback].token`, and `bots` gives other bots their own token.
-    pub token: Option<String>,
+    pub token: Option<sv_credential::BotToken>,
     /// The id of the bot that owns `token`. When set, `token` is used only for that bot's tasks;
     /// when not set, it is used for every task no other token covers (and the API refuses it for
     /// the tasks of any other bot).
@@ -178,7 +178,7 @@ pub struct AiTaskCallbackBotConfig {
     /// server the runner starts for the CLI needs it, so a runner bot's entry must carry it.
     pub workspace_id: Option<String>,
     /// The bot's `svb_` token.
-    pub token: String,
+    pub token: sv_credential::BotToken,
     /// The transport the token is registered with; defaults to `ai_task_callback.surface`.
     pub surface: Option<String>,
     /// The secret that signs this bot's deliveries. A delivery for the bot is verified with this
@@ -200,7 +200,7 @@ impl std::fmt::Debug for AiTaskCallbackConfig {
         f.debug_struct("AiTaskCallbackConfig")
             .field("enabled", &self.enabled)
             .field("api_url", &self.api_url)
-            .field("token", &redacted(self.token.as_deref()))
+            .field("token", &self.token)
             .field("bot_id", &self.bot_id)
             .field("bots", &self.bots)
             .field("surface", &self.surface)
@@ -270,7 +270,7 @@ pub const AI_TASK_SURFACES: [&str; 6] = ["rest", "mcp_http", "mcp_sse", "mcp_std
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiTaskCallbackTarget<'a> {
     pub api_url: &'a str,
-    pub token: &'a str,
+    pub token: &'a sv_credential::BotToken,
     pub surface: &'a str,
     /// The bot's workspace, from its `[[ai_task_callback.bots]]` entry.
     pub workspace_id: Option<&'a str>,
@@ -501,11 +501,6 @@ pub fn same_bot(bot_id: &str, task_bot: &str) -> bool {
     }
 }
 
-/// Whether `token` is filled in: not blank and not a placeholder.
-fn usable_token(token: &str) -> bool {
-    !token.trim().is_empty() && !is_placeholder(token)
-}
-
 /// Refuses an `ai_task_callback.api_url` that is not an absolute `http(s)` URL without
 /// credentials, a query or a fragment (the endpoint paths are appended to it).
 fn validate_api_url(api_url: &str) -> Result<(), String> {
@@ -575,7 +570,7 @@ impl Config {
 
     /// Parses and validates a configuration.
     pub fn from_toml(content: &str) -> Result<Self, String> {
-        let config: Self = toml::from_str(content).map_err(|e| format!("failed to parse config: {e}"))?;
+        let config: Self = toml::from_str(content).map_err(|e| sv_credential::redacted_toml_error(content, &e))?;
         config.validate_commands()?;
         config.validate()?;
         config.validate_runner_agents()?;
@@ -940,22 +935,15 @@ impl Config {
                     bot.bot_id.trim()
                 ));
             }
-            if !usable_token(&bot.token) {
-                return Err(format!(
-                    "ai_task_callback is enabled but [[ai_task_callback.bots]] entry for bot {} has no usable \
-                     token: set it to that bot's svb_ token",
-                    bot.bot_id.trim()
-                ));
-            }
         }
-        if cfg.bot_id.is_some() && !cfg.token.as_deref().is_some_and(usable_token) {
+        if cfg.bot_id.is_some() && cfg.token.is_none() {
             return Err(
                 "ai_task_callback.bot_id is set but ai_task_callback.token is not: set the token of that bot, \
                  or remove bot_id"
                     .to_string(),
             );
         }
-        if cfg.bots.is_empty() && !cfg.token.as_deref().is_some_and(usable_token) {
+        if cfg.bots.is_empty() && cfg.token.is_none() {
             return Err(
                 "ai_task_callback is enabled but has no usable token: set ai_task_callback.token or add a \
                  [[ai_task_callback.bots]] entry with the svb_ token of the bot that is the task's AI \
@@ -977,7 +965,7 @@ impl Config {
         let Some(api_url) = cfg.api_url.as_deref() else {
             return AiTaskCallback::Off;
         };
-        let target = |token: &'a str, surface: Option<&'a str>, workspace_id: Option<&'a str>| {
+        let target = |token: &'a sv_credential::BotToken, surface: Option<&'a str>, workspace_id: Option<&'a str>| {
             AiTaskCallback::Report(AiTaskCallbackTarget {
                 api_url,
                 token,
@@ -985,15 +973,11 @@ impl Config {
                 workspace_id,
             })
         };
-        if let Some(bot) = cfg
-            .bots
-            .iter()
-            .find(|bot| same_bot(&bot.bot_id, task_bot) && usable_token(&bot.token))
-        {
+        if let Some(bot) = cfg.bots.iter().find(|bot| same_bot(&bot.bot_id, task_bot)) {
             return target(&bot.token, bot.surface.as_deref(), bot.workspace_id.as_deref());
         }
         let owner_matches = cfg.bot_id.as_deref().is_none_or(|owner| same_bot(owner, task_bot));
-        match cfg.token.as_deref().filter(|token| usable_token(token)) {
+        match cfg.token.as_ref() {
             Some(token) if owner_matches => target(token, None, None),
             _ => AiTaskCallback::NoToken,
         }
@@ -1056,7 +1040,7 @@ impl Config {
                     .to_string(),
             );
         }
-        if callback.enabled && callback.bot_id.is_none() && callback.token.as_deref().is_some_and(usable_token) {
+        if callback.enabled && callback.bot_id.is_none() && callback.token.is_some() {
             warnings.push(
                 "ai_task_callback.token works only for the tasks of the bot that owns it, and it is used for \
                  every task no agent token or [[ai_task_callback.bots]] entry covers: the Sylvode API refuses \

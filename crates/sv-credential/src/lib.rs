@@ -120,7 +120,23 @@ pub fn redacted_toml_error(source: &str, error: &toml::de::Error) -> String {
     };
     let line = before.bytes().filter(|b| *b == b'\n').count() + 1;
     let col = before.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1);
-    format!("{reason} at line {line}, column {col}")
+    let source_line = source.lines().nth(line - 1).unwrap_or_default();
+    let key = error
+        .message()
+        .strip_prefix("unknown field `")
+        .and_then(|s| s.split_once('`').map(|(key, _)| key))
+        .or_else(|| source_line.split_once('=').map(|(lhs, _)| lhs.trim()));
+    // Only a bare field identifier may be shown. Quoted keys can contain arbitrary source text.
+    if let Some(key) = key.filter(|key| {
+        !key.is_empty()
+            && key.len() <= 48
+            && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            && !key.contains(BOT_TOKEN_PREFIX)
+    }) {
+        format!("{reason} `{key}` at line {line}, column {col}")
+    } else {
+        format!("{reason} at line {line}, column {col}")
+    }
 }
 
 #[cfg(feature = "test-support")]

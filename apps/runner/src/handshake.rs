@@ -120,7 +120,7 @@ impl Handshake {
 pub struct Target {
     pub bot_id: String,
     pub api_url: String,
-    pub token: String,
+    pub token: sv_credential::BotToken,
     pub surface: String,
     /// The bot's workspace; the config check guarantees a runner bot has one.
     pub workspace_id: String,
@@ -151,7 +151,7 @@ pub fn targets(config: &Config) -> Vec<Target> {
                 out.push(Target {
                     bot_id: id,
                     api_url: t.api_url.to_string(),
-                    token: t.token.to_string(),
+                    token: t.token.clone(),
                     surface: t.surface.to_string(),
                     workspace_id: workspace_id.to_string(),
                 });

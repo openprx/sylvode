@@ -16,6 +16,7 @@ name = "sylvode-runner"
 path = "src/bin/sylvode-runner.rs"
 
 [dependencies]
+sv-credential = { path = "../../crates/sv-credential", features = ["serde", "toml"] }
 axum.workspace = true
 tokio.workspace = true
 serde.workspace = true

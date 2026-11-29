@@ -30,7 +30,7 @@ pub struct BotCreds {
     pub api_url: String,
     /// The workspace the bot belongs to: the MCP server needs it to start.
     pub workspace_id: String,
-    pub token: String,
+    pub token: sv_credential::BotToken,
 }
 
 impl BotCreds {
@@ -42,7 +42,7 @@ impl BotCreds {
             bot_id: bot.to_string(),
             api_url: target.api_url.to_string(),
             workspace_id: target.workspace_id?.to_string(),
-            token: target.token.to_string(),
+            token: target.token.clone(),
         })
     }
 
