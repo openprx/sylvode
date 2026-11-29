@@ -8,7 +8,12 @@
 	// is ProseMirror's own render of that doc via `LoroSyncPlugin` -- there is no second copy of
 	// block text sitting in this component's `$state`.
 
-	import type { FlowCanvasTools } from './flow-page-tools.js';
+	import {
+		focusFromKeyboard,
+		notePointerModality,
+		noteTabKey,
+		type FlowCanvasTools
+	} from './flow-page-tools.js';
 	import { rememberEditorSelection, recalledEditorSelection } from '#lib/flow/editor-session.js';
 	import type { FlowMark } from '#lib/flow/editor-schema.js';
 	import { onDestroy, onMount, getContext, tick } from 'svelte';
@@ -237,8 +242,16 @@
 			findOpen,
 			hasOutline: headings.length > 0,
 			outlineOpen,
+			canAdd: bodyReady && !readOnly,
+			addOpen: addingAtEnd && addTarget !== null,
+			recoveringEdits,
 			toggleFind: () => (findOpen ? closeFind() : void openFind()),
 			toggleOutline: () => void toggleOutline(),
+			toggleAdd: (anchor) => {
+				if (recoveringEdits || readOnly) return;
+				const trigger = anchor instanceof HTMLButtonElement ? anchor : undefined;
+				void openInsert(adapter?.endBookmark() ?? null, anchor, trigger, true);
+			},
 			setToolbar: (node) => (toolbar = node),
 			setButton: (kind, node) => {
 				if (kind === 'find') findButton = node;
@@ -286,6 +299,11 @@
 		emptyPage = adapter?.isEmptyPage() ?? false;
 		if (findOpen) found = adapter?.refreshFind() ?? { current: 0, total: 0 };
 	}
+
+	$effect(() => {
+		const text = $t('flow.canvas.placeholder');
+		host?.style.setProperty('--flow-empty-placeholder', JSON.stringify(text));
+	});
 
 	async function placeMenu(trigger: HTMLButtonElement): Promise<void> {
 		menuTrigger = trigger;
@@ -344,7 +362,8 @@
 	async function openInsert(
 		target: BodyInsertionBookmark | null,
 		anchor: HTMLElement,
-		trigger?: HTMLButtonElement
+		trigger?: HTMLButtonElement,
+		atEnd = false
 	): Promise<void> {
 		if (readOnly || !target) return;
 		if (trigger && trigger === insertTrigger) {
@@ -357,7 +376,7 @@
 		adapter?.dismissSlash();
 		slashMenu = { active: false, query: '', coords: null };
 		insertTrigger = trigger;
-		addingAtEnd = trigger?.dataset.testid === 'flow-add-content';
+		addingAtEnd = atEnd || trigger?.dataset.testid === 'flow-add-content';
 		const rect = anchor.getBoundingClientRect();
 		insertAnchor = { left: rect.left, top: rect.bottom };
 		activeOption = 0;
@@ -365,12 +384,6 @@
 		addTarget = target;
 		await tick();
 		if (addTarget) insertSearch?.focus({ preventScroll: true });
-	}
-
-	function toggleAddMenu(event: MouseEvent): void {
-		if (recoveringEdits) return;
-		const trigger = event.currentTarget as HTMLButtonElement;
-		void openInsert(adapter?.endBookmark() ?? null, trigger, trigger);
 	}
 
 	function currentInsertTarget(): BodyInsertionBookmark | null {
@@ -778,6 +791,7 @@
 
 <svelte:window
 	onkeydown={(event) => {
+		noteTabKey(event);
 		if (pointerDrag && (event.key === 'Escape' || event.key === 'Tab')) {
 			if (event.key === 'Escape') event.preventDefault();
 			cancelPointerDrag();
@@ -801,7 +815,12 @@
 		if (addTarget) closeInsert(true);
 	}}
 	onpointerdown={(event) => {
+		notePointerModality();
 		const target = event.target as Node | null;
+		const surface = host?.querySelector('.ProseMirror');
+		if (surface instanceof HTMLElement && target && surface.contains(target)) {
+			surface.dataset.pointerFocus = 'true';
+		}
 		if (target && outlineOpen && !inTools(target)) closeOutline();
 		if (target && menuTrigger && !menuTrigger.contains(target) && !menuElement?.contains(target))
 			closeMenu();
@@ -824,6 +843,23 @@
 	data-testid="flow-canvas"
 	data-block-dragging={pointerDrag?.active ? 'true' : 'false'}
 	data-read-only={readOnly ? 'true' : 'false'}
+	onfocusin={(event) => {
+		const surface = host?.querySelector('.ProseMirror');
+		if (
+			!(surface instanceof HTMLElement) ||
+			!(event.target instanceof Node) ||
+			!surface.contains(event.target)
+		)
+			return;
+		if (focusFromKeyboard()) delete surface.dataset.pointerFocus;
+		else surface.dataset.pointerFocus = 'true';
+	}}
+	onfocusout={(event) => {
+		const surface = host?.querySelector('.ProseMirror');
+		if (!(surface instanceof HTMLElement)) return;
+		const next = event.relatedTarget;
+		if (!(next instanceof Node) || !surface.contains(next)) delete surface.dataset.pointerFocus;
+	}}
 >
 	<span id={`flow-block-drag-help-${objectId}`} class="sr-only"
 		>{$t('flow.canvas.blockDragHelp')}</span
@@ -1241,24 +1277,9 @@
 		bind:this={host}
 		class="flow-canvas prose prose-slate mx-auto max-w-[70ch]"
 		data-placeholder={$t('flow.canvas.placeholder')}
+		data-empty={!readOnly && emptyPage ? 'true' : undefined}
+		data-testid="flow-canvas-body"
 	></div>
-
-	{#if !readOnly && bodyReady}
-		<div class="mx-auto max-w-[70ch]" class:mt-1={emptyPage} class:mt-3={!emptyPage}>
-			<button
-				type="button"
-				class={toolButton}
-				aria-haspopup="listbox"
-				aria-expanded={!!addTarget && insertTrigger?.dataset.testid === 'flow-add-content'}
-				data-testid="flow-add-content"
-				disabled={recoveringEdits}
-				onclick={toggleAddMenu}
-			>
-				<Plus size={16} aria-hidden="true" />
-				{$t(recoveringEdits ? 'flow.canvas.restoringEdits' : 'flow.body.addContent')}
-			</button>
-		</div>
-	{/if}
 	{#if bodyJobs}<FlowBodyInsert
 			bind:this={bodyInsert}
 			jobs={bodyJobs}
@@ -1280,7 +1301,7 @@
 					{$t(
 						addTarget.blockId == null
 							? 'flow.body.addContent'
-							: insertTrigger?.dataset.testid === 'flow-add-content'
+							: addingAtEnd
 								? 'flow.canvas.slashMenu.insertAtEnd'
 								: addTarget.side === 'before'
 									? 'flow.canvas.slashMenu.insertAbove'
@@ -1384,16 +1405,27 @@
 	:global(.flow-canvas .ProseMirror) {
 		min-height: 60vh;
 		outline: none;
+		border: none;
+		box-shadow: none;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	/* Keyboard focus ring around the whole editing region, outside its edge so no text is covered. */
+	/* Pointer focus matches :focus-visible on contenteditable. The flag keeps that ring off;
+	   Tab still draws the token ring, outside the text. Blur clears the flag and the ring. */
+	:global(.flow-canvas .ProseMirror:focus),
+	:global(.flow-canvas .ProseMirror[data-pointer-focus='true']:focus),
+	:global(.flow-canvas .ProseMirror[data-pointer-focus='true']:focus-visible) {
+		outline: none;
+		border: none;
+		box-shadow: none;
+	}
 	:global(.flow-canvas .ProseMirror:focus-visible) {
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);
 		outline-offset: 4px;
 	}
-	:global(.flow-canvas .ProseMirror p:first-child:last-child:empty::before) {
-		content: attr(data-placeholder);
+	:global(.flow-canvas[data-empty='true'] .ProseMirror > p:first-child:last-child::before) {
+		content: var(--flow-empty-placeholder);
+		position: absolute;
 		color: var(--rf-secondary);
 		pointer-events: none;
 	}
