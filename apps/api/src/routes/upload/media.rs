@@ -72,41 +72,151 @@ pub(super) fn matches(ext: &str, data: &[u8]) -> bool {
                         line.trim_start().starts_with('{') && serde_json::from_str::<CastHeader>(line).is_ok()
                     })
                 }
-                "xml" | "csv" | "txt" | "log" => !active_markup(s),
+                "xml" => data_xml(s),
+                "csv" => plain_text(s) && csv_records(s),
+                "txt" | "log" => plain_text(s),
                 _ => false,
             }
         }
     }
 }
 
-fn active_markup(s: &str) -> bool {
-    let mut start = s.trim_start_matches('\u{feff}').trim_start();
-    loop {
-        let end = if start.starts_with("<?") {
-            "?>"
-        } else if start.starts_with("<!--") {
-            "-->"
-        } else {
-            break;
-        };
-        let Some((_, tail)) = start.split_once(end) else { break };
-        start = tail.trim_start();
-    }
-    let Some(tag) = start.strip_prefix('<') else {
-        return false;
-    };
-    let mut root = tag_word(tag);
-    if root.eq_ignore_ascii_case("!doctype") {
-        root = tag_word(tag.get(root.len()..).unwrap_or("").trim_start());
-    }
-    let name = root.rsplit(':').next().unwrap_or(root);
-    ["html", "svg", "script", "body", "head", "iframe"]
-        .iter()
-        .any(|kind| name.eq_ignore_ascii_case(kind))
+// A literal comparison such as "2 < 3" is text. A tag, declaration, comment
+// or processing instruction anywhere in a log or CSV field is markup.
+fn plain_text(s: &str) -> bool {
+    s.chars().all(|c| !c.is_control() || matches!(c, '\t' | '\r' | '\n'))
+        && s.split('<').skip(1).all(|tail| {
+            tail.chars()
+                .next()
+                .is_none_or(|c| !c.is_alphabetic() && !matches!(c, '!' | '?' | '/' | '_' | ':'))
+        })
 }
 
-fn tag_word(text: &str) -> &str {
-    text.split([' ', '\t', '\n', '\r', '/', '>']).next().unwrap_or("")
+// Unqualified data elements have an explicit vocabulary. Custom field names use
+// namespace prefixes, which distinguish them from HTML fragment tags.
+fn data_element(name: &xml::name::OwnedName) -> bool {
+    let local = name.local_name.as_str();
+    if name.prefix.is_some() {
+        return !local.eq_ignore_ascii_case("html") && !local.eq_ignore_ascii_case("svg");
+    }
+    matches!(
+        local,
+        "root"
+            | "document"
+            | "record"
+            | "records"
+            | "field"
+            | "fields"
+            | "value"
+            | "values"
+            | "item"
+            | "items"
+            | "entry"
+            | "entries"
+            | "name"
+            | "message"
+            | "note"
+            | "report"
+            | "row"
+            | "rows"
+            | "catalog"
+            | "book"
+            | "invoice"
+            | "amount"
+            | "id"
+    )
+}
+
+fn data_xml(s: &str) -> bool {
+    use xml::reader::{ParserConfig, XmlEvent};
+    // Exclude the declaration before the parser can expand a DTD or its internal subset.
+    if s.contains("<!DOCTYPE") {
+        return false;
+    }
+    let reader = ParserConfig::new()
+        .ignore_comments(false)
+        .allow_multiple_root_elements(false)
+        .max_attributes(128)
+        .max_name_length(1024)
+        .create_reader(s.as_bytes());
+    let mut depth = 0_u16;
+    for event in reader {
+        match event {
+            Ok(XmlEvent::StartDocument { encoding, .. }) if encoding.eq_ignore_ascii_case("utf-8") => {}
+            Ok(XmlEvent::StartElement {
+                name,
+                attributes,
+                namespace,
+            }) => {
+                if depth >= 128
+                    || !data_element(&name)
+                    || namespace
+                        .iter()
+                        .any(|(_, uri)| matches!(uri, "http://www.w3.org/1999/xhtml" | "http://www.w3.org/2000/svg"))
+                    || !attributes.iter().all(|attr| {
+                        !attr
+                            .name
+                            .local_name
+                            .get(..2)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("on"))
+                            && plain_text(&attr.value)
+                    })
+                {
+                    return false;
+                }
+                depth += 1;
+            }
+            Ok(XmlEvent::EndElement { .. }) => depth = depth.saturating_sub(1),
+            Ok(XmlEvent::Characters(text) | XmlEvent::Comment(text) | XmlEvent::CData(text)) if plain_text(&text) => {}
+            Ok(XmlEvent::Whitespace(_)) => {}
+            Ok(XmlEvent::EndDocument) => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+// Validate quoting and row width in place, including escaped quotes and
+// newlines inside fields. A large CSV never needs a second copy of its cells.
+fn csv_records(mut input: &str) -> bool {
+    let mut width = None;
+    let mut fields = 1_usize;
+    loop {
+        if let Some(mut quoted) = input.strip_prefix('"') {
+            loop {
+                let Some((_, after)) = quoted.split_once('"') else {
+                    return false;
+                };
+                if let Some(rest) = after.strip_prefix('"') {
+                    quoted = rest;
+                } else {
+                    input = after;
+                    break;
+                }
+            }
+        } else {
+            input = input.trim_start_matches(|c| !matches!(c, ',' | '"' | '\n' | '\r'));
+        }
+        if let Some(rest) = input.strip_prefix(',') {
+            fields += 1;
+            input = rest;
+            continue;
+        }
+        if width.get_or_insert(fields) != &fields {
+            return false;
+        }
+        if input.is_empty() {
+            return true;
+        }
+        let Some(rest) = input.strip_prefix("\r\n").or_else(|| input.strip_prefix(['\r', '\n'])) else {
+            return false;
+        };
+        if rest.is_empty() {
+            return true;
+        }
+        input = rest;
+        fields = 1;
+    }
 }
 
 fn mp4_header(data: &[u8]) -> bool {

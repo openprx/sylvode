@@ -462,6 +462,37 @@ impl<L: Before<C>> Locks<L> {
     }
 }
 
+// Issuance and claim both change how many live slots an actor has. Serialize those
+// decisions across their workspaces, after the workspace guard and before any slot row.
+impl<L: Before<R>> Locks<L> {
+    pub(crate) async fn upload_quota(self, actor: Uuid) -> Result<Locks<R>, ApiError> {
+        self.tx
+            .execute(sql(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                vec![format!("upload-quota:{actor}").into()],
+            ))
+            .await?;
+        Ok(self.next())
+    }
+}
+
+impl Locks<R> {
+    /// Lock only immediately available local rows so concurrent sweeps can share the workspace.
+    pub(crate) async fn expired_uploads(&self) -> Result<Vec<QueryResult>, ApiError> {
+        Ok(self
+            .tx
+            .query_all(sql(
+                "DELETE FROM upload_slots WHERE id IN (
+                 SELECT id FROM upload_slots WHERE workspace_id=$1 AND state<>'complete'
+                     AND expires_at < statement_timestamp()-interval '1 hour'
+                 ORDER BY expires_at, id LIMIT 20 FOR UPDATE SKIP LOCKED
+             ) RETURNING object_key, thumbnail_key",
+                vec![self.workspace.into()],
+            ))
+            .await?)
+    }
+}
+
 impl<L: Before<R>> Locks<L> {
     pub async fn relations(self, project: Uuid) -> Result<Locks<R>, ApiError> {
         lock_relation_project(&self.tx, project).await?;

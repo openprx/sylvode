@@ -42,7 +42,7 @@ pub(super) fn refusal(status: StatusCode, code: &'static str) -> ApiError {
 }
 
 // The raw PUT client (including curl --fail-with-body) consumes HTTP status as well as the envelope.
-fn response(error: ApiError) -> Response {
+pub(super) fn response(error: ApiError) -> Response {
     let mut out = error.into_response();
     let status = out
         .extensions()
@@ -165,26 +165,8 @@ async fn issue(
     )
     .await?;
     let store = ObjectStorage::from_runtime_config()?;
-    let expired = locks
-        .tx()
-        .query_all(sql(
-            "DELETE FROM upload_slots WHERE id IN (
-            SELECT id FROM upload_slots WHERE workspace_id=$1 AND state<>'complete'
-                AND expires_at < now()-interval '1 hour' ORDER BY expires_at, id LIMIT 20
-         ) AND state<>'complete' RETURNING object_key, thumbnail_key",
-            vec![ws.into()],
-        ))
-        .await?;
-    locks
-        .tx()
-        .execute(sql(
-            "UPDATE upload_slots SET state='failed' WHERE actor_id=$1 AND (
-            (state='issued' AND expires_at<=now()) OR
-            (state='receiving' AND expires_at < now()-interval '1 hour')
-         )",
-            vec![actor.into()],
-        ))
-        .await?;
+    let locks = locks.upload_quota(actor).await?;
+    let expired = locks.expired_uploads().await?;
     let mut secret = [0u8; 32];
     OsRng.try_fill_bytes(&mut secret).map_err(|_| ApiError::Internal)?;
     let token = format!("svu_{}", URL_SAFE_NO_PAD.encode(secret));
@@ -194,40 +176,37 @@ async fn issue(
     let object = format!("{id}.{ext}");
     let thumb = is_image_extension(ext).then(|| format!("thumbnails/{}", thumbnail_file_name(&object)));
     let fingerprint = serde_json::to_value(&credential).map_err(|_| ApiError::Internal)?;
-    let mut expires: Option<Timestamp> = None;
-    for position in 1_i16..=8 {
-        let row = locks
-            .tx()
-            .query_one(sql(
-                "INSERT INTO upload_slots(id, token_hash, workspace_id, project_id, actor_kind, actor_id,
-                credential_fingerprint, original_name, ext, content_type, size_bytes, quota_position,
-                object_key, thumbnail_key)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-             ON CONFLICT(actor_id,quota_position) WHERE state IN ('issued','receiving')
-             DO NOTHING RETURNING expires_at",
-                vec![
-                    id.into(),
-                    digest.clone().into(),
-                    ws.into(),
-                    project.into(),
-                    kind.into(),
-                    actor.into(),
-                    fingerprint.clone().into(),
-                    name.into(),
-                    ext.into(),
-                    ct.into(),
-                    size.into(),
-                    position.into(),
-                    object.clone().into(),
-                    thumb.clone().into(),
-                ],
-            ))
-            .await?;
-        if let Some(row) = row {
-            expires = Some(row.try_get("", "expires_at")?);
-            break;
-        }
-    }
+    // Expired slots stop counting even when their workspace is idle. Reading another
+    // workspace's slots never takes row locks or modifies them.
+    let allocated = locks
+        .tx()
+        .query_one(sql(
+            "WITH issuance AS MATERIALIZED (SELECT clock_timestamp() AS at)
+         INSERT INTO upload_slots(id, token_hash, workspace_id, project_id, actor_kind, actor_id,
+             credential_fingerprint, original_name, ext, content_type, size_bytes, object_key,
+             thumbnail_key, created_at, expires_at)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,at,at + interval '15 minutes'
+         FROM issuance WHERE (SELECT count(*) FROM upload_slots
+             WHERE actor_id=$6 AND ((state='issued' AND expires_at > at)
+                 OR (state='receiving' AND expires_at >= at - interval '1 hour'))) < 8
+         RETURNING expires_at",
+            vec![
+                id.into(),
+                digest.into(),
+                ws.into(),
+                project.into(),
+                kind.into(),
+                actor.into(),
+                fingerprint.into(),
+                name.into(),
+                ext.into(),
+                ct.into(),
+                size.into(),
+                object.into(),
+                thumb.into(),
+            ],
+        ))
+        .await?;
     locks.commit().await?;
     let cleanup = async {
         for row in expired {
@@ -242,7 +221,9 @@ async fn issue(
     } else {
         tracing::warn!("expired upload object cleanup timed out");
     }
-    let expires = expires.ok_or_else(|| refusal(StatusCode::TOO_MANY_REQUESTS, "upload_slots_exhausted"))?;
+    let expires: Timestamp = allocated
+        .ok_or_else(|| refusal(StatusCode::TOO_MANY_REQUESTS, "upload_slots_exhausted"))?
+        .try_get("", "expires_at")?;
     let url = format!("{origin}/api/v1/upload-slots/{id}");
     let quoted_url = url.replace('\'', "'\\''");
     let curl = format!(
@@ -303,11 +284,15 @@ pub(super) fn is_slot_key(key: &str) -> bool {
         .is_some_and(|id| id.get_version_num() == 8)
 }
 
-pub(super) async fn download(db: &impl ConnectionTrait, key: &str) -> Result<Download, ApiError> {
+pub(super) async fn download(
+    db: &impl ConnectionTrait,
+    key: &str,
+    project: Option<Uuid>,
+) -> Result<Download, ApiError> {
     use sea_orm::FromQueryResult;
     Download::find_by_statement(sql(
-        "SELECT original_name,ext FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1)",
-        vec![key.into()],
+        "SELECT original_name,ext FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1) AND ($2::uuid IS NULL OR project_id=$2)",
+        vec![key.into(), project.into()],
     ))
     .one(db)
     .await?

@@ -53,6 +53,7 @@ url = "2"
 wasmtime.workspace = true
 unicode-casefold.workspace = true
 unicode-normalization.workspace = true
+xml-rs = "0.8"
 zip.workspace = true
 
 [dev-dependencies]

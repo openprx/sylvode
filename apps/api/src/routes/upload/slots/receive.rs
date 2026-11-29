@@ -21,6 +21,7 @@ struct Slot {
     workspace_id: Uuid,
     project_id: Uuid,
     actor_id: Uuid,
+    actor_kind: String,
     credential_fingerprint: Value,
     original_name: String,
     ext: String,
@@ -102,6 +103,7 @@ async fn claim_and_write(
     store: &ObjectStorage,
 ) -> Result<Value, ApiError> {
     let locks = locks::begin(&state.db, slot.workspace_id, WsMode::Guard).await?;
+    let locks = locks.upload_quota(slot.actor_id).await?;
     let claimed = locks
         .tx()
         .execute(sql(
@@ -118,12 +120,20 @@ async fn claim_and_write(
         discard(state, id, slot, store).await?;
         return Err(error);
     }
+    let download_url = |key: &str| {
+        if slot.actor_kind == "bot" {
+            let name = key.strip_prefix("thumbnails/").unwrap_or(key);
+            format!("/api/v1/projects/{}/uploads/{name}", slot.project_id)
+        } else {
+            format!("/api/v1/uploads/{key}")
+        }
+    };
     let mut result = json!({
-        "file_id": id, "url": format!("/api/v1/uploads/{}", slot.object_key), "filename": slot.original_name,
+        "file_id": id, "url": download_url(&slot.object_key), "filename": slot.original_name,
         "size": slot.size_bytes, "content_type": slot.content_type, "inline": media::inline(&slot.ext)
     });
     if let (Some(key), Some(object)) = (&slot.thumbnail_key, result.as_object_mut()) {
-        object.insert("thumbnail_url".into(), json!(format!("/api/v1/uploads/{key}")));
+        object.insert("thumbnail_url".into(), json!(download_url(key)));
     }
     Ok(result)
 }
@@ -190,9 +200,11 @@ async fn write(
     if bytes.len() != expected {
         return Err(mismatch());
     }
-    if !media::matches(&slot.ext, &bytes) {
-        return Err(wrong_type());
-    }
+    let ext = slot.ext.clone();
+    let bytes =
+        tokio::task::spawn_blocking(move || media::matches(&ext, &bytes).then_some(bytes).ok_or_else(wrong_type))
+            .await
+            .map_err(|_| ApiError::Internal)??;
     if let Some(key) = &slot.thumbnail_key {
         let thumb = super::super::build_thumbnail_derivative(bytes.to_vec())
             .await

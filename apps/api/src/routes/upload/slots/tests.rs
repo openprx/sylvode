@@ -14,6 +14,7 @@ use axum::{
     routing::{get, post, put},
 };
 use platform::{app::AppState, auth::JwtManager};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tower::ServiceExt;
@@ -25,6 +26,10 @@ fn router(state: &AppState) -> Router {
         .route(
             "/api/v1/projects/{project_id}/upload-slots",
             post(super::create).route_layer(auth()),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/uploads/{file_name}",
+            get(upload::get_project_upload).route_layer(auth()),
         )
         .route("/api/v1/upload-slots/{file_id}", put(super::put))
         .route(
@@ -122,6 +127,14 @@ async fn read(app: &Router, path: &str, token: &str) -> Answer {
     .await
 }
 
+fn sample_gif() -> Vec<u8> {
+    let mut gif = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(1, 1)
+        .write_to(&mut gif, image::ImageFormat::Gif)
+        .unwrap();
+    gif.into_inner()
+}
+
 #[tokio::test]
 async fn slot_upload_and_attachment_boundaries() {
     let scratch = crate::scratch_or_skip!("upload_slot_attachments");
@@ -150,11 +163,7 @@ async fn slot_upload_and_attachment_boundaries() {
         .refused(404, "upload_slot_unavailable");
 
     // The same slot may be claimed by only one of two simultaneous requests.
-    let mut gif = std::io::Cursor::new(Vec::new());
-    image::RgbaImage::new(1, 1)
-        .write_to(&mut gif, image::ImageFormat::Gif)
-        .unwrap();
-    let gif = gif.into_inner();
+    let gif = sample_gif();
     let gif_slot = new_slot(&app, a.project_id, &token, "preview_[1].gif", gif.len()).await;
     let (left, right) = tokio::join!(
         transfer(&app, &gif_slot, Some(gif.len()), gif.clone()),
@@ -337,6 +346,61 @@ async fn slot_length_type_expiry_quota_and_revocation() {
     let bot = seed_bot_user(&state.db, &a).await;
     let raw = sv_credential::BotToken::from_random_bytes(&[45; 32]);
     exec(&state.db,"UPDATE workspace_bots SET token_hash=$2,transport_surface='rest', permissions='[\"read\",\"write\"]'::jsonb WHERE id=$1",vec![bot.into(),raw.lookup_hash_hex().into()]).await;
+    exec(
+        &state.db,
+        "UPDATE workspace_bots SET project_scope='projects',default_project_level='none' WHERE id=$1",
+        vec![bot.into()],
+    )
+    .await;
+    exec(
+        &state.db,
+        "INSERT INTO bot_project_grants(bot_id,project_id,level) VALUES($1,$2,'write')",
+        vec![bot.into(), a.project_id.into()],
+    )
+    .await;
+    let gif = sample_gif();
+    let own = new_slot(&app, a.project_id, raw.expose_secret(), "own.gif", gif.len()).await;
+    let done = transfer(&app, &own, Some(gif.len()), gif.clone()).await;
+    assert_eq!(done.status, 201, "{}", done.json());
+    let data = done.json();
+    let path = data["url"].as_str().unwrap();
+    let thumb_path = data["thumbnail_url"].as_str().unwrap();
+    assert_eq!(read(&app, path, raw.expose_secret()).await.bytes.as_ref(), gif);
+    assert_eq!(
+        read(&app, thumb_path, raw.expose_secret()).await.headers["content-type"],
+        "image/png"
+    );
+    let wrong_project = path.replace(&a.project_id.to_string(), &Uuid::new_v4().to_string());
+    assert_eq!(read(&app, &wrong_project, &token).await.status, 404);
+    exec(
+        &state.db,
+        "DELETE FROM bot_project_grants WHERE bot_id=$1",
+        vec![bot.into()],
+    )
+    .await;
+    for url in [path, thumb_path] {
+        assert_eq!(read(&app, url, raw.expose_secret()).await.json()["code"], 403);
+    }
+    exec(
+        &state.db,
+        "INSERT INTO bot_project_grants(bot_id,project_id,level) VALUES($1,$2,'write')",
+        vec![bot.into(), a.project_id.into()],
+    )
+    .await;
+    let key = format!("{}.gif", own["file_id"].as_str().unwrap());
+    let store = ObjectStorage::from_runtime_config().unwrap();
+    store
+        .delete(&format!("thumbnails/{}", super::thumbnail_file_name(&key)))
+        .await
+        .unwrap();
+    store.delete(&key).await.unwrap();
+    assert_eq!(read(&app, path, raw.expose_secret()).await.status, 404);
+    // An unreadable local object must take the same server-error path as a failed S3 GET.
+    let unreadable = crate::config::runtime().storage.dir.join(&key);
+    tokio::fs::create_dir(&unreadable).await.unwrap();
+    let failed_read = read(&app, path, raw.expose_secret()).await;
+    tokio::fs::remove_dir(unreadable).await.unwrap();
+    assert_eq!(failed_read.status, 500);
     let slot = new_slot(&app, a.project_id, raw.expose_secret(), "revoked.txt", 1).await;
     exec(
         &state.db,
@@ -352,5 +416,116 @@ async fn slot_length_type_expiry_quota_and_revocation() {
     transfer(&app, &slot, Some(1), "a")
         .await
         .refused(404, "upload_slot_unavailable");
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn text_slot_accepts_declared_data_and_refuses_markup() {
+    let scratch = crate::scratch_or_skip!("upload_slot_text");
+    let state = state_for(scratch.db.clone());
+    let app = router(&state);
+    let a = seed_tenant(&state.db, "text").await;
+    let token = jwt(&state, a.member_id);
+    for (name, text) in [
+        ("summary.xml", "<p>summary</p>"),
+        ("summary.txt", "summary: <p>paragraph</p>"),
+        ("summary.log", "entry 1\n<entry>2</entry>"),
+        ("summary.csv", "name,value\na,<p>two</p>"),
+        (
+            "drawing.xml",
+            "<!DOCTYPE drawing [<!ELEMENT drawing ANY>]><drawing><svg/></drawing>",
+        ),
+        ("nested.xml", "<root><item><html/></item></root>"),
+        ("broken.xml", "<root>"),
+        ("plain.xml", "just text"),
+        ("broken.csv", "name,value\na,\"unfinished"),
+    ] {
+        let slot = new_slot(&app, a.project_id, &token, name, text.len()).await;
+        transfer(&app, &slot, Some(text.len()), text)
+            .await
+            .refused(415, "upload_type_mismatch");
+    }
+    for (name, text) in [
+        (
+            "summary.xml",
+            "<?xml version=\"1.0\"?><root><record id=\"1\">ok</record></root>",
+        ),
+        ("summary.txt", "ordinary text"),
+        ("summary.log", "duration 2 < 3 ms\nfinished"),
+        ("summary.csv", "name,value\r\nitem,\"two, three\"\r\n"),
+    ] {
+        let slot = new_slot(&app, a.project_id, &token, name, text.len()).await;
+        let done = transfer(&app, &slot, Some(text.len()), text).await;
+        assert_eq!(done.status, 201, "{name}: {}", done.json());
+        let data = done.json();
+        let url = data["url"].as_str().unwrap();
+        let answer = read(&app, url, &token).await;
+        assert_eq!(answer.bytes.as_ref(), text.as_bytes());
+        assert_eq!(answer.headers["x-content-type-options"], "nosniff");
+        assert!(
+            answer.headers["content-disposition"]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment;")
+        );
+        ObjectStorage::from_runtime_config()
+            .unwrap()
+            .delete(url.strip_prefix("/api/v1/uploads/").unwrap())
+            .await
+            .unwrap();
+    }
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn simultaneous_issuance_reclaims_only_in_guarded_workspace() {
+    let scratch = crate::scratch_or_skip!("upload_slot_concurrency");
+    let state = state_for(scratch.db.clone());
+    let app = router(&state);
+    let a = seed_tenant(&state.db, "quotaA").await;
+    let b = seed_tenant(&state.db, "quotaB").await;
+    exec(
+        &state.db,
+        "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member')",
+        vec![b.workspace_id.into(), a.member_id.into()],
+    )
+    .await;
+    let token = jwt(&state, a.member_id);
+    for _ in 0..8 {
+        new_slot(&app, b.project_id, &token, "old.txt", 1).await;
+    }
+    exec(
+        &state.db,
+        "UPDATE upload_slots SET expires_at=now()-interval '2 hours' WHERE workspace_id=$1",
+        vec![b.workspace_id.into()],
+    )
+    .await;
+    new_slot(&app, a.project_id, &token, "fresh.txt", 1).await;
+    let foreign = state
+        .db
+        .query_one(super::sql(
+            "SELECT count(*) AS count FROM upload_slots WHERE workspace_id=$1 AND state='issued'",
+            vec![b.workspace_id.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(foreign.try_get::<i64>("", "count").unwrap(), 8);
+    for _ in 0..5 {
+        new_slot(&app, a.project_id, &token, "fresh.txt", 1).await;
+    }
+    let (left, right) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            issue(&app, a.project_id, &token, "left.txt", 1),
+            issue(&app, b.project_id, &token, "right.txt", 1),
+        )
+    })
+    .await
+    .expect("both workspaces must issue within five seconds");
+    assert_eq!(left.status, 201, "{}", left.json());
+    assert_eq!(right.status, 201, "{}", right.json());
+    issue(&app, b.project_id, &token, "ninth.txt", 1)
+        .await
+        .refused(429, "upload_slots_exhausted");
     scratch.drop_self().await;
 }

@@ -280,7 +280,7 @@ pub async fn get_uploaded_file(
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     if slots::is_slot_key(&file_name) {
-        return Ok(slot_download(&state, &access, &file_name, false).await);
+        return Ok(slot_download(&state, &access, &file_name, false, None).await);
     }
     ensure_upload_file_name(&file_name)?;
     access.authorize(&state, &file_name).await?;
@@ -337,7 +337,7 @@ pub async fn get_uploaded_thumbnail(
 ) -> Result<impl IntoResponse, ApiError> {
     let key = format!("thumbnails/{file_name}");
     if slots::is_slot_key(&key) {
-        return Ok(slot_download(&state, &access, &key, true).await);
+        return Ok(slot_download(&state, &access, &key, true, None).await);
     }
     let data = read_derivative_object(&state, &access, "thumbnails", &file_name).await?;
     Ok((
@@ -347,23 +347,46 @@ pub async fn get_uploaded_thumbnail(
         .into_response())
 }
 
-async fn slot_download(state: &AppState, access: &UploadAccess, key: &str, thumbnail: bool) -> Response {
+pub async fn get_project_upload(
+    State(state): State<AppState>,
+    access: UploadAccess,
+    Path((project, file_name)): Path<(Uuid, String)>,
+) -> Response {
+    if !is_safe_upload_file_name(&file_name) {
+        return slots::response(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE));
+    }
+    let thumbnail = file_name.starts_with("thumb-");
+    let key = if thumbnail {
+        format!("thumbnails/{file_name}")
+    } else {
+        file_name
+    };
+    slot_download(&state, &access, &key, thumbnail, Some(project)).await
+}
+
+async fn slot_download(
+    state: &AppState,
+    access: &UploadAccess,
+    key: &str,
+    thumbnail: bool,
+    project: Option<Uuid>,
+) -> Response {
     let result: Result<_, ApiError> = async {
-        let file = slots::download(&state.db, key).await?;
+        let file = slots::download(&state.db, key, project).await?;
         access.authorize(state, key).await?;
-        let data = ObjectStorage::from_runtime_config()?
-            .get(key)
-            .await
-            .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
+        let data = ObjectStorage::from_runtime_config()?.get(key).await.map_err(|error| {
+            if error.kind() == crate::error::ApiErrorKind::NotFound {
+                ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE)
+            } else {
+                error
+            }
+        })?;
         Ok((file.headers(thumbnail)?, data))
     }
     .await;
     match result {
         Ok(file) => file.into_response(),
-        Err(error) if error.kind() == crate::error::ApiErrorKind::NotFound => {
-            (axum::http::StatusCode::NOT_FOUND, error).into_response()
-        }
-        Err(error) => error.into_response(),
+        Err(error) => slots::response(error),
     }
 }
 

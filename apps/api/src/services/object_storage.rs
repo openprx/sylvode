@@ -251,9 +251,14 @@ impl LocalObjectStorage {
 
     async fn get(&self, key: &str) -> Result<Vec<u8>, ApiError> {
         let path = self.object_path(key)?;
-        fs::read(path)
-            .await
-            .map_err(|_| ApiError::NotFound("object not found".to_string()))
+        fs::read(path).await.map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                ApiError::NotFound("object not found".into())
+            } else {
+                tracing::error!(kind = ?error.kind(), "local object get failed");
+                ApiError::Internal
+            }
+        })
     }
 
     async fn delete(&self, key: &str) -> Result<(), ApiError> {
