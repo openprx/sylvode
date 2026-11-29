@@ -240,3 +240,130 @@ async fn fresh_archived_export_keeps_source_title_and_only_projects_active_membe
     }
     scratch.drop_self().await;
 }
+
+async fn waiter_behind(state: &AppState, blocker: i32) -> i32 {
+    loop {
+        let row = state
+            .db
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",
+                [blocker.into()],
+            ))
+            .await
+            .expect("lock wait graph");
+        if let Some(row) = row {
+            return row.try_get("", "pid").expect("waiting backend");
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn form_graph_import_and_workspace_reference_take_project_fence_before_page() {
+    use crate::flow::{
+        bridge, command,
+        event_origin::{CommandOrigin, EventSurface},
+        portable_graph_package as graph,
+    };
+    use sea_orm::TransactionTrait;
+    let scratch = scratch_or_skip!("import_reference");
+    let state = state_for(&scratch);
+    let user = create_user(&state, "owner").await;
+    let (workspace, project) = create_tenant(&state, "graph", user, "owner").await;
+    state
+        .db
+        .execute_unprepared("UPDATE flow_runtime_capabilities SET portable_graph_packages_enabled=true WHERE singleton")
+        .await
+        .expect("enable graph");
+    let origin = || CommandOrigin::first_request_from(EventSurface::Rest);
+    let page = command::create_object_with_editor_model(
+        &state,
+        command::CreateObjectInput {
+            workspace_id: workspace,
+            project_id: Some(project),
+            actor_id: user,
+            actor_is_bot: false,
+            object_type: "page".into(),
+            parent_object_id: None,
+            title: "Destination".into(),
+            idempotency_key: "page".into(),
+            message: None,
+            origin: origin(),
+        },
+        5,
+    )
+    .await
+    .expect("managed page")
+    .object
+    .id;
+    let form = create_form(
+        &state,
+        (workspace, project),
+        "orders",
+        json!({"version":"sv.form.schema.v2","fields":[
+        {"key":"title","field_id":"fld_title","type":"text"}]}),
+    )
+    .await;
+    let package = graph::export(
+        &state.db,
+        user,
+        page,
+        serde_json::from_value(json!({"page_ids":[page],"form_ids":[form],"include_history":false}))
+            .expect("selection"),
+    )
+    .await
+    .expect("export form graph");
+    let review = graph::preview(&state.db, user, page, &package, false)
+        .await
+        .expect("package review");
+    let digest = review["package_sha256"].as_str().expect("digest");
+
+    // Pause the importer at its Page lock. The reference must queue behind the import's
+    // project fence, while this key-share lock allows a reference FK insert to proceed.
+    let gate = state.db.begin().await.expect("page gate");
+    let blocker = gate
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT pg_backend_pid() AS pid FROM flow_objects WHERE id=$1 FOR KEY SHARE",
+            [page.into()],
+        ))
+        .await
+        .expect("lock")
+        .expect("page")
+        .try_get("", "pid")
+        .expect("backend");
+    let mut extensions = axum::http::Extensions::new();
+    extensions.insert(claims_for(user));
+    let reference = bridge::CreateReferenceInput {
+        target_type: "form".into(),
+        target_id: form,
+        display: json!({}),
+        idempotency_key: "reference".into(),
+    };
+    let concurrent = async {
+        tokio::try_join!(
+            graph::import(&state.db, user, page, &package, digest, "import"),
+            async {
+                let importer = waiter_behind(&state, blocker).await;
+                let (receipt, ()) = tokio::try_join!(
+                    bridge::create_reference(&state, &extensions, page, reference, origin()),
+                    async {
+                        waiter_behind(&state, importer).await;
+                        gate.commit().await?;
+                        Ok::<(), ApiError>(())
+                    }
+                )?;
+                Ok(receipt)
+            }
+        )
+    };
+    let (import, receipt) = tokio::time::timeout(std::time::Duration::from_secs(5), Box::pin(concurrent))
+        .await
+        .expect("both writers complete in lock order")
+        .expect("both writes accepted");
+    assert_eq!(import["forms"][0]["source_form_id"], json!(form));
+    assert_eq!(receipt.source_object_id, page);
+    assert_eq!(receipt.target_id, form);
+    scratch.drop_self().await;
+}
