@@ -1446,7 +1446,7 @@ async fn work_item_hint_trigger_fires_only_for_a_changed_row_and_reruns() {
 }
 
 #[tokio::test]
-async fn cy1_monday_close_tuesday_assignment_wednesday_rename() {
+async fn cy1_legacy_closed_sprints_never_credit_completion() {
     use serde_json::{Value, json};
     tokio::time::timeout(std::time::Duration::from_mins(1), async {
         let scratch = scratch_or_skip!("cy1_legacy_close");
@@ -1467,32 +1467,29 @@ async fn cy1_monday_close_tuesday_assignment_wednesday_rename() {
             ))
             .await
             .expect("read history");
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 7);
         for row in rows {
             let scenario: String = row.try_get("", "title").expect("scenario");
             let sprint: uuid::Uuid = row.try_get("", "sprint_id").expect("sprint");
-            let retained = matches!(scenario.as_str(), "retained" | "reopened");
-            assert!(row.try_get::<bool>("", "closed").expect("closed interval"));
+            // Only a sprint still open at migration counts completions; legacy closures never do.
+            let open = scenario == "open";
+            assert_eq!(row.try_get::<bool>("", "closed").expect("interval"), !open);
             assert_eq!(
                 row.try_get::<Value>("", "current").expect("history membership"),
-                json!(false)
+                json!(open)
             );
+            let witnessed = matches!(scenario.as_str(), "observed" | "retained" | "reopened" | "created_late");
             assert_eq!(
-                row.try_get::<bool>("", "witnessed_monday").expect("close bound"),
-                matches!(scenario.as_str(), "observed" | "retained" | "reopened")
+                row.try_get::<Option<bool>>("", "witnessed_monday")
+                    .expect("close bound"),
+                (!open).then_some(witnessed)
             );
             let outcome: Option<String> = row.try_get("", "outcome").expect("outcome");
-            assert_eq!(
-                outcome.as_deref(),
-                match scenario.as_str() {
-                    "retained" | "reopened" => Some("completed"),
-                    "observed" => Some("removed"),
-                    _ => None,
-                }
-            );
+            assert_eq!(outcome, None, "{scenario}");
             assert_eq!(
                 row.try_get::<Option<bool>>("", "finished_at_close").expect("decision"),
-                retained.then_some(true)
+                None,
+                "{scenario}"
             );
             for (name, sql) in [
                 ("stats", include_str!("../routes/sprint/stats.sql")),
@@ -1511,7 +1508,7 @@ async fn cy1_monday_close_tuesday_assignment_wednesday_rename() {
                     .expect("json");
                 assert_eq!(
                     result.get("completed"),
-                    Some(&json!(i32::from(retained))),
+                    Some(&json!(i32::from(open))),
                     "{scenario} {name}: {result}"
                 );
                 if name == "retro" {
@@ -1521,7 +1518,7 @@ async fn cy1_monday_close_tuesday_assignment_wednesday_rename() {
                             .and_then(Value::as_array)
                             .expect("completed list")
                             .len(),
-                        usize::from(retained)
+                        usize::from(open)
                     );
                 }
             }

@@ -12,8 +12,8 @@ END $$;
 
 ALTER TABLE sprints ADD COLUMN started_at timestamptz, ADD COLUMN ended_at timestamptz,
     ADD COLUMN closing_finished_states text[], ADD COLUMN legacy_closed_by timestamptz;
--- Legacy webhooks read the sprint row asynchronously after commit. A snapshot
--- can bound the transition, but even a close webhook can observe a later rename.
+-- Legacy webhooks read the sprint row asynchronously after commit. The earliest
+-- closed snapshot bounds the end of the sprint for display only.
 CREATE TEMP TABLE legacy_sprint_bounds ON COMMIT DROP AS
 WITH snapshots AS (
     SELECT h.workspace_id, d.payload #>> '{project,id}' AS project_id,
@@ -23,8 +23,7 @@ WITH snapshots AS (
     FROM webhook_deliveries d JOIN webhooks h ON h.id=d.webhook_id
     WHERE d.event_type IN ('sprint.created','sprint.started','sprint.updated','sprint.completed','sprint.cancelled')
 )
-SELECT s.id, s.status, max(e.edited_at) FILTER (WHERE e.status IN ('planned','active')) AS open_at,
-       least(s.updated_at, min(e.edited_at) FILTER (WHERE e.status=s.status)) AS closed_by
+SELECT s.id, least(s.updated_at, min(e.edited_at) FILTER (WHERE e.status=s.status)) AS closed_by
 FROM sprints s JOIN projects p ON p.id=s.project_id
 LEFT JOIN snapshots e ON e.workspace_id=p.workspace_id AND e.project_id=p.id::text AND e.sprint_id=s.id::text
     AND e.edited_at BETWEEN s.created_at AND s.updated_at
@@ -63,35 +62,22 @@ CREATE INDEX sprint_items_open_item ON sprint_items (work_item_id, sprint_id) WH
 CREATE INDEX sprint_items_history ON sprint_items (work_item_id, added_at DESC);
 CREATE INDEX sprint_items_scope ON sprint_items (sprint_id, added_at);
 
--- Legacy closure moved every unfinished item out. A retained assignment
--- witnessed before an open sprint edit therefore survived closure. Use the
--- last assignment change, or the last item edit when only the column remains.
--- Item creation alone cannot date the assignment. Without a witness, preserve
--- a closed history row without claiming time in scope or a closing decision.
-WITH memberships AS (
-    SELECT wi.sprint_id, wi.id AS work_item_id,
-           coalesce(assignment.created_at, wi.created_at) AS added_at,
-           CASE WHEN assignment.created_at IS NULL THEN wi.created_by ELSE assignment.user_id END AS added_by,
-           b.status, b.closed_by,
-           coalesce(assignment.created_at, greatest(wi.created_at,wi.updated_at)) < b.open_at
-               AND b.open_at <= b.closed_by AS survived_close
-    FROM work_items wi
-    LEFT JOIN legacy_sprint_bounds b ON b.id=wi.sprint_id
-    LEFT JOIN LATERAL (
-        SELECT a.created_at, a.user_id, a.detail->>'to' AS target FROM activities a
-        WHERE a.issue_id=wi.id AND a.action='sprint_changed'
-        ORDER BY a.created_at DESC, a.id DESC LIMIT 1
-    ) assignment ON assignment.target=wi.sprint_id::text
-    WHERE wi.sprint_id IS NOT NULL
-)
-INSERT INTO sprint_items (sprint_id,work_item_id,added_at,added_by,added_via,removed_at,finished_at_close,outcome)
-SELECT sprint_id,work_item_id,added_at,added_by,'manual',
-       CASE WHEN survived_close THEN closed_by WHEN closed_by IS NOT NULL THEN added_at END,
-       CASE WHEN survived_close THEN true END,
-       CASE WHEN survived_close AND status='cancelled' THEN 'cancelled'
-            WHEN survived_close THEN 'completed'
-            WHEN added_at > closed_by THEN 'removed' END
-FROM memberships;
+-- Legacy writes stamped assignments and closures with request-time clocks
+-- taken before their locks, so no legacy record proves an item was in a sprint
+-- when it closed. A closed sprint's links become zero-length history rows with
+-- an unknown outcome and never count as completed, remaining or in scope.
+INSERT INTO sprint_items (sprint_id,work_item_id,added_at,added_by,added_via,removed_at)
+SELECT wi.sprint_id, wi.id, coalesce(assignment.created_at, wi.created_at),
+       CASE WHEN assignment.created_at IS NULL THEN wi.created_by ELSE assignment.user_id END, 'manual',
+       CASE WHEN b.id IS NOT NULL THEN coalesce(assignment.created_at, wi.created_at) END
+FROM work_items wi
+LEFT JOIN legacy_sprint_bounds b ON b.id=wi.sprint_id
+LEFT JOIN LATERAL (
+    SELECT a.created_at, a.user_id, a.detail->>'to' AS target FROM activities a
+    WHERE a.issue_id=wi.id AND a.action='sprint_changed'
+    ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+) assignment ON assignment.target=wi.sprint_id::text
+WHERE wi.sprint_id IS NOT NULL;
 ALTER TABLE work_items DROP COLUMN sprint_id;
 DROP INDEX sprints_one_active_per_project;
 
