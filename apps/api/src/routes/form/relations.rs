@@ -28,7 +28,7 @@ pub async fn create_record_link(
         && crate::forms::relation_v2::fields(&form.schema)
             .any(|f| f["key"] == relation_key || metadata.get("relation_field") == f.get("key"))
     {
-        return Err(crate::forms::relation_v2::refused("relation_not_writable"));
+        return Err(crate::forms::relation_v2::Refusal::NotWritable.error());
     }
     let mut child_target = None;
     let target_id = if target_type == "form_record" {
@@ -36,7 +36,7 @@ pub async fn create_record_link(
             if relation_type == "parent_child" {
                 ApiError::BadRequest("target_id must be a form record id".into())
             } else {
-                crate::forms::relation_v2::refused("relation_not_readable")
+                crate::forms::relation_v2::Refusal::NotReadable.error()
             }
         })?;
         if relation_type == "parent_child" {
@@ -103,7 +103,7 @@ pub async fn create_record_link(
         if target_type == "form_record" {
             let id = target_id
                 .parse()
-                .map_err(|_| crate::forms::relation_v2::refused("relation_not_readable"))?;
+                .map_err(|_| crate::forms::relation_v2::Refusal::NotReadable.error())?;
             crate::forms::relation_v2::resolve_record(
                 tx,
                 &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,

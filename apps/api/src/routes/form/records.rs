@@ -318,6 +318,7 @@ pub async fn get_form_record(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(record_id): Path<Uuid>,
+    Query(page): Query<crate::forms::relation_v2::ReversePage>,
 ) -> Result<impl IntoResponse, ApiError> {
     let record = find_record(&state, record_id).await?;
     let form = find_form(&state, record.form_id).await?;
@@ -338,13 +339,16 @@ pub async fn get_form_record(
         crate::flow::bridge::record_flow_lineage(&state, &extensions, record.workspace_id, record.id).await?
     };
     Ok(ApiResponse::success(RecordDetailResponse {
-        record: present_record(
+        record: super::present_records_page(
             crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
             &state,
-            record,
+            vec![record],
             &read_policy,
+            page.reverse_offset,
         )
-        .await?,
+        .await?
+        .pop()
+        .ok_or(ApiError::Internal)?,
         flow_lineage,
     }))
 }
@@ -1858,8 +1862,8 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
 ) -> Result<Value, ApiError> {
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
     let calculated = evaluate_calculated_values(&form.schema, seeded.clone()).map_err(|e| match e.as_str() {
-        "decimal overflow" => crate::forms::relation_v2::refused("decimal_overflow"),
-        "formula divide by zero" => crate::forms::relation_v2::refused("decimal_divide_by_zero"),
+        "decimal overflow" => crate::forms::relation_v2::Refusal::DecimalOverflow.error(),
+        "formula divide by zero" => crate::forms::relation_v2::Refusal::DecimalDivideByZero.error(),
         _ => ApiError::BadRequest(e),
     })?;
     let calculated = apply_child_aggregates(db, form, record_id, calculated).await?;

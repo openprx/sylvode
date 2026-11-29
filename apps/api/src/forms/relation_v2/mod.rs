@@ -4,7 +4,7 @@ mod projection;
 mod scope;
 mod write;
 
-pub use projection::{present, reverses};
+pub use projection::{ReversePage, present, present_page, reverses};
 pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
 pub use write::{emit, plan, retire, write};
 
@@ -23,12 +23,35 @@ pub fn is_relation(f: &Value) -> bool {
     f["type"] == "relation" && f.pointer("/relation/relation_type").and_then(Value::as_str) != Some("parent_child")
 }
 
-pub fn refused(code: &'static str) -> ApiError {
-    ApiError::Coded {
-        status: 422,
-        code,
-        message: code.replace('_', " "),
-        details: None,
+pub enum Refusal {
+    Cardinality,
+    Configuration,
+    NotFilterable,
+    NotReadable,
+    NotWritable,
+    TitleTemplate,
+    DecimalOverflow,
+    DecimalDivideByZero,
+}
+
+impl Refusal {
+    pub fn error(self) -> ApiError {
+        let code = match self {
+            Self::Cardinality => "relation_cardinality",
+            Self::Configuration => "relation_configuration",
+            Self::NotFilterable => "relation_not_filterable",
+            Self::NotReadable => "relation_not_readable",
+            Self::NotWritable => "relation_not_writable",
+            Self::TitleTemplate => "title_template_relation",
+            Self::DecimalOverflow => "decimal_overflow",
+            Self::DecimalDivideByZero => "decimal_divide_by_zero",
+        };
+        ApiError::Coded {
+            status: i32::from(axum::http::StatusCode::UNPROCESSABLE_ENTITY.as_u16()),
+            code,
+            message: code.replace('_', " "),
+            details: None,
+        }
     }
 }
 
@@ -36,7 +59,7 @@ fn key<'a>(obj: &'a Value, name: &str) -> Result<&'a str, ApiError> {
     obj[name]
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| refused("relation_configuration"))
+        .ok_or_else(|| Refusal::Configuration.error())
 }
 
 pub fn check_field(field: &Value) -> Result<(), super::types::DefError> {
@@ -97,4 +120,41 @@ pub fn strip(schema: &Value, values: &mut Value) {
             }
         }
     }
+}
+
+/// Check the proposed form in place of its previous schema while holding the project relation fence.
+pub async fn check_reverse_keys(
+    tx: &sea_orm::DatabaseTransaction,
+    project: uuid::Uuid,
+    form: uuid::Uuid,
+    key: &str,
+    schema: &Value,
+) -> Result<(), ApiError> {
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    let sql = "WITH forms AS (
+        SELECT key, schema, false AS proposed FROM project_forms
+        WHERE project_id=$1 AND archived_at IS NULL AND id<>$2
+        UNION ALL SELECT $3::text,$4::jsonb,true
+    ), fields AS (
+        SELECT key AS form_key, proposed, d FROM forms CROSS JOIN LATERAL jsonb_array_elements(schema->'fields') d
+    ), names AS (
+        SELECT form_key, lower(btrim(d->>'key')) AS name, proposed, false AS is_reverse FROM fields
+        UNION ALL
+        SELECT d#>>'{relation,form_key}', d#>>'{relation,reverse,key}', proposed, true FROM fields
+        WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
+          AND d#>>'{relation,reverse,key}' IS NOT NULL
+    ) SELECT 1 FROM names GROUP BY form_key,name
+      HAVING count(*)>1 AND bool_or(is_reverse) AND bool_or(proposed) LIMIT 1";
+    if tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            sql,
+            [project.into(), form.into(), key.into(), schema.clone().into()],
+        ))
+        .await?
+        .is_some()
+    {
+        return Err(Refusal::Configuration.error());
+    }
+    Ok(())
 }

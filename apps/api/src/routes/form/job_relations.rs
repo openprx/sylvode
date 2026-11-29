@@ -7,8 +7,8 @@ async fn projected(
     form: &FormResponse,
     reader: &relation_v2::Reader<'_>,
     ids: Vec<Uuid>,
-    reverse: &[(String, Value)],
-) -> Result<HashMap<Uuid, Value>, ApiError> {
+    reverse: Option<&[(String, Value)]>,
+) -> Result<HashMap<Uuid, (String, Value)>, ApiError> {
     let mut out = HashMap::new();
     if ids.is_empty() {
         return Ok(out);
@@ -17,12 +17,15 @@ async fn projected(
         return Ok(out);
     };
     for row in scope.records(&state.db, "r.id=ANY($9)", vec![ids.into()], "").await? {
+        let title = scope.title(&row).unwrap_or_default();
         let mut values = row.values;
         if let Some(map) = values.as_object_mut() {
             map.retain(|key, _| scope.readable.contains(key));
         }
-        relation_v2::present(&state.db, reader, form, row.id, &mut values, &scope.denied, reverse).await?;
-        out.insert(row.id, values);
+        if let Some(reverse) = reverse {
+            relation_v2::present(&state.db, reader, form, row.id, &mut values, &scope.denied, reverse).await?;
+        }
+        out.insert(row.id, (title, values));
     }
     Ok(out)
 }
@@ -48,6 +51,15 @@ pub(super) async fn import_result(
     remove_keys(input.get_mut("rows"), "values", &historical);
     let Some(result) = result else { return Ok(()) };
     remove_keys(result.get_mut("rows"), "normalized_values", &historical);
+    if !historical.is_empty()
+        && let Some(rows) = result.get_mut("rows").and_then(Value::as_array_mut)
+    {
+        for row in rows {
+            if let Some(title) = row.get_mut("title") {
+                *title = Value::Null;
+            }
+        }
+    }
     remove_keys(result.get_mut("records"), "values", &historical);
     let Some(rows) = result.get_mut("records").and_then(Value::as_array_mut) else {
         return Ok(());
@@ -64,13 +76,21 @@ pub(super) async fn import_result(
         .iter()
         .filter_map(|(_, f)| f.pointer("/relation/reverse/key")?.as_str())
         .collect();
-    let mut live = projected(state, form, reader, ids, &reverse).await?;
+    let mut live = projected(state, form, reader, ids, Some(&reverse)).await?;
     for row in rows {
-        if let Some(id) = row
+        let id = row
             .get("id")
             .and_then(Value::as_str)
-            .and_then(|s| s.parse::<Uuid>().ok())
-            && let Some(Value::Object(fields)) = live.remove(&id)
+            .and_then(|s| s.parse::<Uuid>().ok());
+        let projected = id.and_then(|id| live.remove(&id));
+        if !historical.is_empty()
+            && let Some(title) = row.get_mut("title")
+        {
+            *title = projected
+                .as_ref()
+                .map_or(Value::Null, |(title, _)| Value::String(title.clone()));
+        }
+        if let Some((_, Value::Object(fields))) = projected
             && let Some(values) = row.get_mut("values").and_then(Value::as_object_mut)
         {
             values.extend(
@@ -96,16 +116,22 @@ pub(super) async fn export(
         .filter(|col| historical.contains(&col.key))
         .map(|c| c.key.as_str())
         .collect();
-    if keys.is_empty() {
+    if historical.is_empty() {
         return Ok(());
     }
     let ids = result.rows.iter().map(|row| row.record_id).collect();
-    let live = projected(state, form, reader, ids, &[]).await?;
+    let link_columns = relation_v2::fields(&form.schema)
+        .any(|f| f.get("key").and_then(Value::as_str).is_some_and(|k| keys.contains(&k)));
+    let live = projected(state, form, reader, ids, link_columns.then_some([].as_slice())).await?;
     for row in &mut result.rows {
+        row.title = live
+            .get(&row.record_id)
+            .map(|(title, _)| title.clone())
+            .unwrap_or_default();
         for &key in &keys {
             let value = live
                 .get(&row.record_id)
-                .and_then(|v| v.get(key))
+                .and_then(|(_, v)| v.get(key))
                 .map(super::export_display_value)
                 .unwrap_or_default();
             row.values.insert(key.into(), value);

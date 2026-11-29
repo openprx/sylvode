@@ -79,16 +79,31 @@ BEGIN
 
     -- A removed relation can still occur in untouched rows and in a stored title.
     CREATE TEMP TABLE relation_history ON COMMIT DROP AS
-    SELECT form_id,key FROM relation_fields UNION
-    SELECT v.form_id,d->>'key' FROM form_schema_versions v CROSS JOIN LATERAL jsonb_array_elements(
+    SELECT r.form_id,f.schema_version AS version,r.key FROM relation_fields r JOIN project_forms f ON f.id=r.form_id UNION
+    SELECT v.form_id,v.version,d->>'key' FROM form_schema_versions v CROSS JOIN LATERAL jsonb_array_elements(
         CASE jsonb_typeof(v.schema->'fields') WHEN 'array' THEN v.schema->'fields' ELSE '[]'::jsonb END) d
     WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
         AND d->>'key' IS NOT NULL;
+    -- A reused key is scalar only if both schemas identify it as such. A missing
+    -- version cannot establish provenance. Keep independent parent-child fields.
+    CREATE TEMP TABLE retired_record_keys ON COMMIT DROP AS
+    SELECT r.id, h.key
+    FROM form_records r JOIN project_forms f ON f.id=r.form_id
+    JOIN (SELECT DISTINCT form_id,key FROM relation_history) h ON h.form_id=r.form_id
+    LEFT JOIN form_schema_versions v ON v.form_id=r.form_id AND v.version=r.schema_version
+    CROSS JOIN LATERAL (SELECT CASE WHEN f.schema_version=r.schema_version THEN f.schema ELSE v.schema END AS schema) written
+    WHERE NOT EXISTS (
+        SELECT FROM jsonb_array_elements(CASE jsonb_typeof(written.schema->'fields')
+            WHEN 'array' THEN written.schema->'fields' ELSE '[]'::jsonb END) d
+        WHERE d->>'key'=h.key AND (d->>'type'<>'relation' OR d#>>'{relation,relation_type}'='parent_child')
+    ) OR NOT EXISTS (
+        SELECT FROM jsonb_array_elements(CASE jsonb_typeof(f.schema->'fields')
+            WHEN 'array' THEN f.schema->'fields' ELSE '[]'::jsonb END) d WHERE d->>'key'=h.key
+    );
     UPDATE form_records r SET values=r.values - removed.keys FROM (
-        SELECT h.form_id,array_agg(h.key) AS keys FROM relation_history h JOIN project_forms f ON f.id=h.form_id
-        WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(CASE jsonb_typeof(f.schema->'fields')
-            WHEN 'array' THEN f.schema->'fields' ELSE '[]'::jsonb END) d WHERE d->>'key'=h.key)
-        GROUP BY h.form_id) removed WHERE r.form_id=removed.form_id AND r.values ?| removed.keys;
+        SELECT id,array_agg(key) AS keys FROM retired_record_keys GROUP BY id
+    ) removed WHERE r.id=removed.id AND r.values ?| removed.keys;
+    DELETE FROM form_record_field_index i USING retired_record_keys k WHERE i.record_id=k.id AND i.field_key=k.key;
     CREATE TEMP TABLE relation_title_forms ON COMMIT DROP AS
     SELECT DISTINCT f.id FROM project_forms f JOIN relation_history h ON h.form_id=f.id
     WHERE strpos(f.title_template,'{' || h.key || '}')>0 AND NOT EXISTS (
@@ -96,7 +111,17 @@ BEGIN
             WHEN 'array' THEN f.schema->'fields' ELSE '[]'::jsonb END) d
         WHERE d->>'key'=h.key AND (d->>'type' <> 'relation' OR d#>>'{relation,relation_type}'='parent_child'));
     UPDATE project_forms f SET title_template='{id}' FROM relation_title_forms t WHERE f.id=t.id;
-    UPDATE form_records r SET title=r.id::text FROM relation_title_forms t WHERE r.form_id=t.id;
+    -- Templates were never versioned. A title written under a relation-bearing
+    -- schema (or an unknown version) cannot be proven safe from the current template.
+    UPDATE form_records r SET title=r.id::text
+    FROM project_forms f WHERE r.form_id=f.id AND (
+        EXISTS (SELECT FROM relation_title_forms t WHERE t.id=r.form_id) OR
+        EXISTS (SELECT FROM relation_history h WHERE h.form_id=r.form_id AND (
+            h.version=r.schema_version OR (r.schema_version IS DISTINCT FROM f.schema_version AND NOT EXISTS (
+                SELECT FROM form_schema_versions v WHERE v.form_id=r.form_id AND v.version=r.schema_version
+            ))
+        ))
+    );
 
     CREATE UNIQUE INDEX form_record_field_relation_member ON form_record_links(source_record_id, field_id, target_id)
         WHERE field_id IS NOT NULL;

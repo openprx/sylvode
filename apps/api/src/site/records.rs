@@ -299,7 +299,7 @@ pub async fn list(
     .await?;
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
-        shown.push(present_scoped(state, caller, binding, &access.read, row).await?);
+        shown.push(present_scoped(state, caller, binding, &access.read, row, 0).await?);
     }
     Ok((shown, total))
 }
@@ -311,11 +311,12 @@ pub async fn get(
     binding: &Binding,
     access: &ReadAccess,
     id: Uuid,
+    reverse_offset: u32,
 ) -> Result<SiteRecord, SiteError> {
     let row = load_scoped(state, caller, binding, &access.scope, id)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    present_scoped(state, caller, binding, &access.read, row).await
+    present_scoped(state, caller, binding, &access.read, row, reverse_offset).await
 }
 
 fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
@@ -339,6 +340,7 @@ async fn present_scoped(
     binding: &Binding,
     read: &EffectiveRead,
     mut row: RecordRow,
+    reverse_offset: u32,
 ) -> Result<SiteRecord, SiteError> {
     let denied = binding
         .fields
@@ -346,7 +348,7 @@ async fn present_scoped(
         .filter(|f| !read.allows(&f.key))
         .map(|f| f.key.clone())
         .collect();
-    crate::forms::relation_v2::present(
+    crate::forms::relation_v2::present_page(
         &state.db,
         &reader(caller),
         &binding.form,
@@ -354,6 +356,7 @@ async fn present_scoped(
         &mut row.values,
         &denied,
         &binding.reverse,
+        reverse_offset,
     )
     .await?;
     Ok(present(binding, read, &row))

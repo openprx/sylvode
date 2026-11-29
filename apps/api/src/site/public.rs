@@ -271,6 +271,7 @@ pub async fn get_record(
     State(state): State<AppState>,
     Extension(site): Extension<SiteRow>,
     headers: HeaderMap,
+    Query(page): Query<crate::forms::relation_v2::ReversePage>,
     Path((_slug, key, id)): Path<(String, String, Uuid)>,
 ) -> Result<Response, SiteError> {
     let caller = caller(&state, site, &headers, "site.records.read").await?;
@@ -278,7 +279,7 @@ pub async fn get_record(
     let access = records::read_access(&state, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    let record = records::get(&state, &caller, &binding, &access, id).await?;
+    let record = records::get(&state, &caller, &binding, &access, id, page.reverse_offset).await?;
     Ok(ok(StatusCode::OK, record))
 }
 

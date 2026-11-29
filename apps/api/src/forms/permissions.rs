@@ -372,7 +372,7 @@ pub async fn ensure_field_write_policy_allows_with_conn<C: ConnectionTrait>(
                 .await?
                 .ok_or(ApiError::Internal)?;
             if super::relation_v2::fields(&row.try_get("", "schema")?).any(|f| f["key"] == field_key.as_str()) {
-                return Err(super::relation_v2::refused("relation_not_writable"));
+                return Err(super::relation_v2::Refusal::NotWritable.error());
             }
             return Err(ApiError::Forbidden(format!(
                 "form field write permission denied: {field_key}"

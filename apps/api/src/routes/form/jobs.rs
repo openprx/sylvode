@@ -281,22 +281,20 @@ async fn export_records_for_form(
     .await?;
     let read_policy = ReaderContext::new(role).policy(&state.db, form.into()).await?;
     let read_guard = read_policy.query_guard();
-    crate::forms::record_query::verify_relation_filters(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
-        form,
-        read_guard,
-        view_query.filter_expression.as_ref(),
-    )
-    .await?;
     append_record_filter_expression_sql(
+        crate::forms::record_query::relation_filter_authorizer(
+            &state.db,
+            crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
+            form,
+        ),
         &fields,
         read_guard,
         view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
-    )?;
+    )
+    .await?;
     let (sort_join, order_by, sort_value) = record_sort_sql(view_query.sort.as_deref(), &fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
         joins.push(join);
@@ -1511,22 +1509,20 @@ async fn visible_form_record_ids_for_export(
     )
     .await?;
     let read_guard = read_policy.query_guard();
-    crate::forms::record_query::verify_relation_filters(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(role, actor_id, false)?,
-        form,
-        read_guard,
-        view_query.filter_expression.as_ref(),
-    )
-    .await?;
     append_record_filter_expression_sql(
+        crate::forms::record_query::relation_filter_authorizer(
+            &state.db,
+            crate::forms::relation_v2::Reader::console(role, actor_id, false)?,
+            form,
+        ),
         fields,
         read_guard,
         view_query.filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
-    )?;
+    )
+    .await?;
     let (sort_join, order_by, sort_value) = record_sort_sql(view_query.sort.as_deref(), fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
         joins.push(join);

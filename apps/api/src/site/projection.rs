@@ -254,7 +254,7 @@ pub(super) fn bound_fields(schema: &Value, reverse: &[(String, Value)]) -> Resul
         };
         let Some(key) = decl["key"].as_str() else { continue };
         if fields.iter().any(|f| f.key == key) {
-            return Err(crate::forms::relation_v2::refused("relation_configuration"));
+            return Err(crate::forms::relation_v2::Refusal::Configuration.error());
         }
         fields.push(SiteField {
             key: key.to_owned(),

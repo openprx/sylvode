@@ -96,11 +96,20 @@ impl PluginCover {
     /// form's child, is covered. Same rule as the host's check of the primary target.
     #[must_use]
     pub fn allows(&self, workspace_id: Uuid, project_id: Uuid, form_id: Option<Uuid>) -> bool {
-        workspace_id == self.workspace_id
-            && self.pinned.is_none_or(|pinned| pinned == project_id)
-            && self.grants.iter().any(|(project, form)| {
-                project.is_none_or(|project| project == project_id) && form.is_none_or(|form| form_id == Some(form))
-            })
+        self.form_selectors(workspace_id, project_id)
+            .any(|form| form.is_none() || form == form_id)
+    }
+
+    fn form_selectors(&self, workspace: Uuid, project: Uuid) -> impl Iterator<Item = Option<Uuid>> + '_ {
+        let in_project = workspace == self.workspace_id && self.pinned.is_none_or(|id| id == project);
+        self.grants.iter().filter_map(move |(selected, form)| {
+            (in_project && selected.is_none_or(|id| id == project)).then_some(*form)
+        })
+    }
+
+    /// A wildcard selector covers all forms. Otherwise only the listed form IDs are in scope.
+    pub(crate) fn forms_in_project(&self, workspace: Uuid, project: Uuid) -> Option<std::collections::BTreeSet<Uuid>> {
+        self.form_selectors(workspace, project).collect()
     }
 
     /// The projects a list may show: a form-selector grant adds none (fails closed).

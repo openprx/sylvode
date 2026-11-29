@@ -202,7 +202,7 @@ pub fn ensure_title_template(template: &str, schema: &Value) -> Result<(), ApiEr
                 .flatten()
                 .any(|f| f["key"] == k && f.pointer("/lookup/mode").is_some_and(|m| m == "live"))
     }) {
-        return Err(crate::forms::relation_v2::refused("title_template_relation"));
+        return Err(crate::forms::relation_v2::Refusal::TitleTemplate.error());
     }
     let errors = title_template_issues(template, &fields);
     if errors.is_empty() {

@@ -42,6 +42,10 @@ impl Scratch {
 /// name order, which is the order the runner uses. Returns `None` when the environment does not
 /// offer a server, so the suite stays runnable without one.
 pub(super) async fn scratch(label: &str) -> Option<Scratch> {
+    scratch_before(label, None).await
+}
+
+async fn scratch_before(label: &str, stop: Option<&str>) -> Option<Scratch> {
     let admin_url = std::env::var(TEST_DATABASE_URL_ENV).ok()?;
     let admin = Database::connect(&admin_url)
         .await
@@ -64,7 +68,7 @@ pub(super) async fn scratch(label: &str) -> Option<Scratch> {
         .await
         .unwrap_or_else(|err| panic!("could not connect to scratch database {name}: {err}"));
 
-    migrate(&db).await;
+    migrate(&db, stop).await;
 
     Some(Scratch {
         db,
@@ -76,7 +80,7 @@ pub(super) async fn scratch(label: &str) -> Option<Scratch> {
 
 /// Applies `migrations/*.sql` in name order. The files are read from disk rather than copied
 /// here so a new migration cannot leave this schema behind.
-async fn migrate(db: &DatabaseConnection) {
+async fn migrate(db: &DatabaseConnection, stop: Option<&str>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations");
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .expect("migrations directory is readable")
@@ -88,6 +92,13 @@ async fn migrate(db: &DatabaseConnection) {
     assert!(!files.is_empty(), "no migration file was found in {dir}");
 
     for path in files {
+        if stop.is_some_and(|stop| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| name >= stop)
+        }) {
+            break;
+        }
         let sql = std::fs::read_to_string(&path).expect("a migration file is readable");
         db.execute_unprepared(&sql)
             .await
@@ -737,5 +748,9 @@ async fn relation_projection_intersects_user_and_installation_form_grant() {
     .await
     .expect("plugin projection");
     assert_eq!(values["customer"], Value::Null);
+    fix1::assert_filter_counts(&state, &source, customer, &plugin, user).await;
     scratch.drop_self().await;
 }
+
+#[path = "record_link_fix1_tests.rs"]
+mod fix1;

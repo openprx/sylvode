@@ -214,40 +214,6 @@ fn record_filter_config_from_json(filter: &serde_json::Map<String, Value>) -> Op
     })
 }
 
-/// Check every relation operand, including saved views and nested groups, before counting source rows.
-pub(crate) async fn verify_relation_filters(
-    db: &impl sea_orm::ConnectionTrait,
-    reader: &super::relation_v2::Reader<'_>,
-    form: &crate::routes::form::FormResponse,
-    guard: QueryReadGuard<'_>,
-    expr: Option<&RecordFilterExpressionConfig>,
-) -> Result<(), ApiError> {
-    let mut remaining: Vec<_> = expr.into_iter().collect();
-    while let Some(expr) = remaining.pop() {
-        match expr {
-            RecordFilterExpressionConfig::Group { children, .. } => remaining.extend(children),
-            RecordFilterExpressionConfig::Condition(f) => {
-                if let Some(field) = form
-                    .schema
-                    .get("fields")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .find(|d| d["type"] == "relation" && d["key"] == f.field)
-                {
-                    guard.ensure_field_readable(&f.field)?;
-                    if !super::relation_v2::is_relation(field) || f.op != "eq" {
-                        return Err(super::relation_v2::refused("relation_not_filterable"));
-                    }
-                    super::relation_v2::verify_filter(db, reader, form, field, f.value.as_deref().unwrap_or_default())
-                        .await?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 pub fn indexed_value_kind(field_type_name: &str) -> Option<QueryKind> {
     field_type(field_type_name).and_then(FieldType::query_kind)
 }
@@ -262,9 +228,28 @@ fn normalize_filter_op(raw: &str) -> Result<String, ApiError> {
     }
 }
 
+type AuthFuture<'a> = std::pin::Pin<Box<dyn Future<Output = Result<uuid::Uuid, ApiError>> + Send + 'a>>;
+
+pub(crate) fn relation_filter_authorizer<'a>(
+    db: &'a impl sea_orm::ConnectionTrait,
+    reader: super::relation_v2::Reader<'a>,
+    form: &'a crate::routes::form::FormResponse,
+) -> impl Fn(&FormField, String) -> AuthFuture<'a> + Sync + 'a {
+    move |field, value| {
+        let raw = super::relation_v2::fields(&form.schema)
+            .find(|f| f.get("field_id").and_then(Value::as_str) == Some(field.field_id.as_str()));
+        let reader = reader.clone();
+        Box::pin(async move {
+            let field = raw.ok_or_else(|| super::relation_v2::Refusal::NotFilterable.error())?;
+            super::relation_v2::verify_filter(db, &reader, form, field, &value).await
+        })
+    }
+}
+
 /// Appends the filter expression as SQL. A condition on a field `guard` marks read-denied is
 /// refused (`field_read_denied`): its match count would reveal the hidden value.
-pub fn append_record_filter_expression_sql(
+pub(crate) async fn append_record_filter_expression_sql<'a>(
+    authorize: impl Fn(&FormField, String) -> AuthFuture<'a> + Sync,
     fields: &[FormField],
     guard: QueryReadGuard<'_>,
     filter_expression: Option<&RecordFilterExpressionConfig>,
@@ -273,14 +258,16 @@ pub fn append_record_filter_expression_sql(
     next_idx: &mut usize,
 ) -> Result<(), ApiError> {
     if let Some(expression) = filter_expression
-        && let Some(condition) = record_filter_expression_sql(fields, guard, expression, values, next_idx, &mut 0)?
+        && let Some(condition) =
+            record_filter_expression_sql(&authorize, fields, guard, expression, values, next_idx, &mut 0).await?
     {
         where_parts.push(condition);
     }
     Ok(())
 }
 
-fn record_filter_expression_sql(
+async fn record_filter_expression_sql<'a>(
+    authorize: &(impl Fn(&FormField, String) -> AuthFuture<'a> + Sync),
     fields: &[FormField],
     guard: QueryReadGuard<'_>,
     expression: &RecordFilterExpressionConfig,
@@ -300,52 +287,52 @@ fn record_filter_expression_sql(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
+            if field.field_type == "relation" {
+                if op != "eq" {
+                    return Err(super::relation_v2::Refusal::NotFilterable.error());
+                }
+                let id = authorize(field, filter_value.unwrap_or_default()).await?;
+                let idx = *next_idx;
+                let target_idx = idx.checked_add(1).ok_or(ApiError::Internal)?;
+                *next_idx = target_idx.checked_add(1).ok_or(ApiError::Internal)?;
+                values.extend([field.field_id.clone().into(), id.to_string().into()]);
+                return Ok(Some(format!(
+                    "EXISTS (SELECT FROM form_record_links l WHERE l.project_id=form_records.project_id AND l.source_record_id=form_records.id AND l.field_id=${idx} AND l.target_id=${target_idx})"
+                )));
+            }
             if op != "not_empty" && filter_value.is_none() {
                 return Err(ApiError::BadRequest(
                     "filter_value is required when filter_field is set".to_string(),
                 ));
             }
-            if field.field_type == "relation" {
-                if op != "eq" {
-                    return Err(super::relation_v2::refused("relation_not_filterable"));
-                }
-                let id = filter_value
-                    .as_deref()
-                    .and_then(|s| s.parse::<uuid::Uuid>().ok())
-                    .ok_or_else(|| super::relation_v2::refused("relation_not_readable"))?;
-                let idx = *next_idx;
-                *next_idx += 2;
-                values.extend([field.field_id.clone().into(), id.to_string().into()]);
-                return Ok(Some(format!(
-                    "EXISTS (SELECT FROM form_record_links l WHERE l.project_id=form_records.project_id AND l.source_record_id=form_records.id AND l.field_id=${idx} AND l.target_id=${})",
-                    idx + 1
-                )));
-            }
             let kind = indexed_value_kind(&field.field_type)
                 .ok_or_else(|| ApiError::BadRequest("filter_field is not queryable".to_string()))?;
             let alias = format!("filter_idx_{}", *alias_idx);
-            *alias_idx += 1;
+            *alias_idx = alias_idx.checked_add(1).ok_or(ApiError::Internal)?;
             let field_key_idx = *next_idx;
             values.push(field.key.clone().into());
-            *next_idx += 1;
+            *next_idx = next_idx.checked_add(1).ok_or(ApiError::Internal)?;
             let value_idx = *next_idx;
             let condition = filter_condition_sql(kind, &op, &alias, value_idx)?;
             if let Some(filter_value) = filter_value {
                 values.push(filter_value.into());
-                *next_idx += 1;
+                *next_idx = next_idx.checked_add(1).ok_or(ApiError::Internal)?;
             }
             Ok(Some(format!(
                 "EXISTS (SELECT 1 FROM form_record_field_index {alias} WHERE {alias}.record_id = form_records.id AND {alias}.form_id = form_records.form_id AND {alias}.field_key = ${field_key_idx} AND {condition})"
             )))
         }
         RecordFilterExpressionConfig::Group { logic, children } => {
-            let child_conditions = children
-                .iter()
-                .map(|child| record_filter_expression_sql(fields, guard, child, values, next_idx, alias_idx))
-                .collect::<Result<Vec<_>, _>>()?
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>();
+            let mut child_conditions = Vec::new();
+            for child in children {
+                if let Some(condition) = Box::pin(record_filter_expression_sql(
+                    authorize, fields, guard, child, values, next_idx, alias_idx,
+                ))
+                .await?
+                {
+                    child_conditions.push(condition);
+                }
+            }
             if child_conditions.is_empty() {
                 return Ok(None);
             }
@@ -464,8 +451,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn filters_and_sorts_on_read_denied_fields_are_refused() {
+    #[tokio::test]
+    async fn filters_and_sorts_on_read_denied_fields_are_refused() {
         let fields = vec![
             test_field("name", "Name", "text"),
             test_field("salary", "Salary", "number"),
@@ -479,6 +466,7 @@ mod tests {
 
         assert!(
             append_record_filter_expression_sql(
+                |_, _| Box::pin(async { Err(crate::error::ApiError::Internal) }),
                 &fields,
                 guard,
                 expression.as_ref(),
@@ -486,6 +474,7 @@ mod tests {
                 &mut values,
                 &mut next_idx,
             )
+            .await
             .is_err()
         );
         assert!(where_parts.is_empty());
@@ -494,8 +483,8 @@ mod tests {
         assert!(record_sort_sql(Some("name:asc"), &fields, guard, 2).is_ok());
     }
 
-    #[test]
-    fn parses_nested_filter_expression_and_appends_sql() {
+    #[tokio::test]
+    async fn parses_nested_filter_expression_and_appends_sql() {
         let expression = record_filter_expression_from_config(&json!({
             "filter_expression": {
                 "logic": "any",
@@ -517,6 +506,7 @@ mod tests {
         let no_denied = BTreeSet::new();
 
         append_record_filter_expression_sql(
+            |_, _| Box::pin(async { Err(crate::error::ApiError::Internal) }),
             &fields,
             open_guard(&no_denied),
             expression.as_ref(),
@@ -524,6 +514,7 @@ mod tests {
             &mut values,
             &mut next_idx,
         )
+        .await
         .unwrap();
 
         assert_eq!(where_parts.len(), 1);
@@ -544,8 +535,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn builds_sql_for_a_single_filter_group_without_panicking() {
+    #[tokio::test]
+    async fn builds_sql_for_a_single_filter_group_without_panicking() {
         let expression = record_filter_expression_from_config(&json!({
             "filter_groups": [{
                 "logic": "any",
@@ -559,6 +550,7 @@ mod tests {
         let no_denied = BTreeSet::new();
 
         append_record_filter_expression_sql(
+            |_, _| Box::pin(async { Err(crate::error::ApiError::Internal) }),
             &fields,
             open_guard(&no_denied),
             expression.as_ref(),
@@ -566,6 +558,7 @@ mod tests {
             &mut values,
             &mut next_idx,
         )
+        .await
         .unwrap();
 
         assert_eq!(where_parts.len(), 1);
@@ -573,8 +566,8 @@ mod tests {
         assert_eq!(values.len(), 2);
     }
 
-    #[test]
-    fn builds_query_filter_expression_from_request_params() {
+    #[tokio::test]
+    async fn builds_query_filter_expression_from_request_params() {
         let expression = query_filter_expression(
             Some("status"),
             Some("not_equals".to_string()),
@@ -587,6 +580,7 @@ mod tests {
         let no_denied = BTreeSet::new();
 
         append_record_filter_expression_sql(
+            |_, _| Box::pin(async { Err(crate::error::ApiError::Internal) }),
             &fields,
             open_guard(&no_denied),
             expression.as_ref(),
@@ -594,6 +588,7 @@ mod tests {
             &mut values,
             &mut next_idx,
         )
+        .await
         .unwrap();
 
         assert!(where_parts[0].contains("filter_idx_0.value_text <> $2"));

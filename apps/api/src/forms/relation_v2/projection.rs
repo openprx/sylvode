@@ -25,6 +25,12 @@ pub async fn reverses(db: &impl ConnectionTrait, form: &FormResponse) -> Result<
     .collect()
 }
 
+#[derive(Default, serde::Deserialize)]
+pub struct ReversePage {
+    #[serde(default)]
+    pub reverse_offset: u32,
+}
+
 pub async fn present(
     db: &impl ConnectionTrait,
     reader: &Reader<'_>,
@@ -33,6 +39,19 @@ pub async fn present(
     values: &mut Value,
     denied: &BTreeSet<String>,
     reverse: &[(String, Value)],
+) -> Result<(), ApiError> {
+    present_page(db, reader, form, record, values, denied, reverse, 0).await
+}
+
+pub async fn present_page(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    form: &FormResponse,
+    record: Uuid,
+    values: &mut Value,
+    denied: &BTreeSet<String>,
+    reverse: &[(String, Value)],
+    reverse_offset: u32,
 ) -> Result<(), ApiError> {
     let Some(map) = values.as_object_mut() else {
         return Ok(());
@@ -121,7 +140,14 @@ pub async fn present(
         };
         let predicate = "EXISTS (SELECT FROM form_record_links l WHERE l.project_id=f.project_id
             AND l.target_id=$9 AND l.field_id=$10 AND l.source_record_id=r.id)";
-        let rows = scope.records(db, predicate, params, &order).await?;
+        let order = format!("{order} LIMIT 201 OFFSET {reverse_offset}");
+        let mut rows = scope.records(db, predicate, params, &order).await?;
+        let next_reverse_offset = if rows.len() > 200 {
+            rows.truncate(200);
+            Some(reverse_offset.checked_add(200).ok_or(ApiError::Internal)?)
+        } else {
+            None
+        };
         let display = key(decl, "display")?;
         let items = rows
             .iter()
@@ -152,7 +178,7 @@ pub async fn present(
             .collect::<Vec<_>>();
         map.insert(
             name.into(),
-            json!({"type":"reverse","display":display,"label":decl["label"],"items":items}),
+            json!({"type":"reverse","display":display,"label":decl["label"],"items":items,"next_reverse_offset":next_reverse_offset}),
         );
     }
     Ok(())

@@ -1,8 +1,8 @@
-use super::{Reader, fields, key, members::Delta, refused, relation_read_scope};
+use super::{Reader, Refusal, fields, key, members::Delta, relation_read_scope};
 use crate::{
     error::ApiError,
     forms::{
-        schema::parse_field_at,
+        schema::{FormField, parse_field_at},
         values::{field_hidden_by_condition, field_read_only_by_condition},
     },
     routes::form::{FormResponse, insert_form_event_with_idempotency},
@@ -32,23 +32,17 @@ pub async fn write<'a>(
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
     let record = ctx.record_id.ok_or(ApiError::Internal)?;
     check_reverse_input(tx, form, input).await?;
-    let mut conditional = Vec::new();
-    let changes = if fields(&form.schema).next().is_some() {
+    let (changes, final_checks) = if fields(&form.schema).next().is_some() {
         let mut schema = form.schema.clone();
         if let Some(defs) = schema.get_mut("fields").and_then(Value::as_array_mut) {
             defs.retain(|f| f.get("formula").is_none() && f["type"] != "autonumber");
         }
         let normalized = normalize_record_values_with_existing(&schema, scalars.clone(), prior)
             .map_err(crate::forms::rules::FieldErrors::into_api_error)?;
-        let ops = plan(tx, reader, form, prior.map(|_| record), input, &normalized).await?;
-        for (name, _, _) in &ops {
-            if let Some(raw) = fields(&form.schema).find(|f| f["key"] == *name && f.get("conditional").is_some()) {
-                conditional.push(parse_field_at(raw).map_err(|e| ApiError::BadRequest(e.detail))?);
-            }
-        }
-        sync(tx, form, record, ops, actor).await?
+        let (ops, checks) = plan_operations(tx, reader, form, prior.map(|_| record), input, &normalized).await?;
+        (sync(tx, form, record, ops, actor).await?, checks)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let calculated = calculate_values_with_existing(tx, form, prior.map(|_| record), prior, scalars).await?;
     let values = apply_autonumber_values(tx, form, prior, calculated).await?;
@@ -60,14 +54,7 @@ pub async fn write<'a>(
             unmet_required_fields: Vec::new(),
         }
     };
-    // A scalar rule can transform a condition source. A relation forbidden by its final value
-    // rolls the entire edit back, including operations that were idempotent.
-    let scalar = out.values.as_object().ok_or(ApiError::Internal)?;
-    for field in &conditional {
-        if field_hidden_by_condition(field, scalar, None) || field_read_only_by_condition(field, scalar, None) {
-            return Err(refused("relation_not_writable"));
-        }
-    }
+    validate_final(&final_checks, &out.values)?;
     Ok((out, changes))
 }
 
@@ -109,7 +96,7 @@ async fn sync<'a>(
             .execute(Statement::from_sql_and_values(DbBackend::Postgres, insert, args))
             .await?
             .rows_affected();
-        if added + removed > 0 {
+        if added != 0 || removed != 0 {
             changed.push(name);
         }
     }
@@ -135,39 +122,73 @@ async fn check_reverse_input(db: &impl ConnectionTrait, form: &FormResponse, inp
             .and_then(Value::as_str)
             .is_some_and(|key| input.contains_key(key))
     }) {
-        return Err(refused("relation_not_writable"));
+        return Err(Refusal::NotWritable.error());
     }
     Ok(())
 }
 
 /// Preview and commit use the same normalized conditions, target authorization and resulting cardinality.
-pub async fn plan<'a>(
+pub async fn plan(
+    db: &impl ConnectionTrait,
+    reader: &Reader<'_>,
+    form: &FormResponse,
+    record: Option<Uuid>,
+    input: &Value,
+    normalized: &Value,
+) -> Result<(), ApiError> {
+    check_reverse_input(db, form, input).await?;
+    let (_, checks) = plan_operations(db, reader, form, record, input, normalized).await?;
+    validate_final(&checks, normalized)
+}
+
+struct FinalCheck {
+    field: FormField,
+    submitted: bool,
+    empty: bool,
+}
+
+fn validate_final(checks: &[FinalCheck], normalized: &Value) -> Result<(), ApiError> {
+    let scalar = normalized.as_object().ok_or(ApiError::Internal)?;
+    for check in checks {
+        let hidden = field_hidden_by_condition(&check.field, scalar, None);
+        if check.submitted && (hidden || field_read_only_by_condition(&check.field, scalar, None)) {
+            return Err(Refusal::NotWritable.error());
+        }
+        if !hidden && check.field.required && check.empty {
+            return Err(Refusal::Cardinality.error());
+        }
+    }
+    Ok(())
+}
+
+async fn plan_operations<'a>(
     db: &impl ConnectionTrait,
     reader: &Reader<'_>,
     form: &'a FormResponse,
     record: Option<Uuid>,
     input: &Value,
     normalized: &Value,
-) -> Result<Vec<(&'a str, &'a str, Delta)>, ApiError> {
+) -> Result<(Vec<(&'a str, &'a str, Delta)>, Vec<FinalCheck>), ApiError> {
     let mut ops = Vec::new();
+    let mut checks = Vec::new();
     for field in fields(&form.schema) {
         let name = key(field, "key")?;
         let definition = parse_field_at(field).map_err(|e| ApiError::BadRequest(e.detail))?;
         let scalar = normalized.as_object().ok_or(ApiError::Internal)?;
         let hidden = field_hidden_by_condition(&definition, scalar, None);
-        let Some(op) = input.get(name) else {
-            if record.is_none() && !hidden && definition.required {
-                return Err(refused("relation_cardinality"));
-            }
+        let op = input.get(name);
+        if op.is_none() && !definition.required {
             continue;
-        };
-        if hidden || field_read_only_by_condition(&definition, scalar, None) {
-            return Err(refused("relation_not_writable"));
+        }
+        if op.is_some()
+            && (field["read_only"] == true || hidden || field_read_only_by_condition(&definition, scalar, None))
+        {
+            return Err(Refusal::NotWritable.error());
         }
         let field_id = key(field, "field_id")?;
         let many = field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many");
-        let current: BTreeSet<Uuid> = db
-            .query_all(Statement::from_sql_and_values(
+        let current: BTreeSet<Uuid> = if let Some(record) = record {
+            db.query_all(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT target_id::uuid AS target FROM form_record_links WHERE source_record_id=$1 AND field_id=$2",
                 [record.into(), field_id.into()],
@@ -175,21 +196,41 @@ pub async fn plan<'a>(
             .await?
             .iter()
             .map(|r| r.try_get("", "target"))
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<_, _>>()?
+        } else {
+            BTreeSet::new()
+        };
+        let Some(op) = op else {
+            checks.push(FinalCheck {
+                field: definition,
+                submitted: false,
+                empty: current.is_empty(),
+            });
+            continue;
+        };
         let delta = Delta::parse(op, many, record.is_none(), &current)?;
         if !delta.check.is_empty() {
             let scope = relation_read_scope(db, reader, form, key(&field["relation"], "form_key")?)
                 .await?
-                .ok_or_else(|| refused("relation_not_readable"))?;
+                .ok_or_else(|| Refusal::NotReadable.error())?;
             scope.authorize(db, &delta.check).await?;
         }
-        let remaining = current.len() - delta.remove.len() + delta.add.len();
-        if remaining > if many { 200 } else { 1 } || (remaining == 0 && definition.required) {
-            return Err(refused("relation_cardinality"));
+        let remaining = current
+            .len()
+            .checked_sub(delta.remove.len())
+            .and_then(|n| n.checked_add(delta.add.len()))
+            .ok_or(ApiError::Internal)?;
+        if remaining > if many { 200 } else { 1 } {
+            return Err(Refusal::Cardinality.error());
         }
+        checks.push(FinalCheck {
+            field: definition,
+            submitted: true,
+            empty: remaining == 0,
+        });
         ops.push((name, field_id, delta));
     }
-    Ok(ops)
+    Ok((ops, checks))
 }
 
 pub async fn emit(

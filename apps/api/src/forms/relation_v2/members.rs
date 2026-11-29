@@ -1,4 +1,4 @@
-use super::refused;
+use super::Refusal;
 use crate::error::ApiError;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -14,16 +14,16 @@ fn id(input: &Value) -> Result<Uuid, ApiError> {
     input
         .as_str()
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| refused("relation_not_readable"))
+        .ok_or_else(|| Refusal::NotReadable.error())
 }
 fn ids(input: &Value) -> Result<BTreeSet<Uuid>, ApiError> {
     let items = input
         .as_array()
         .filter(|v| v.len() <= 200)
-        .ok_or_else(|| refused("relation_cardinality"))?;
+        .ok_or_else(|| Refusal::Cardinality.error())?;
     let ids = items.iter().map(id).collect::<Result<BTreeSet<_>, _>>()?;
     if ids.len() != items.len() {
-        return Err(refused("relation_cardinality"));
+        return Err(Refusal::Cardinality.error());
     }
     Ok(ids)
 }
@@ -43,14 +43,14 @@ impl Delta {
             let ops = input
                 .as_object()
                 .filter(|o| !o.is_empty() && o.keys().all(|k| matches!(k.as_str(), "add" | "remove")))
-                .ok_or_else(|| refused("relation_cardinality"))?;
+                .ok_or_else(|| Refusal::Cardinality.error())?;
             (
                 ops.get("add").map(ids).transpose()?.unwrap_or_default(),
                 ops.get("remove").map(ids).transpose()?.unwrap_or_default(),
             )
         };
         if !add.is_disjoint(&remove) {
-            return Err(refused("relation_cardinality"));
+            return Err(Refusal::Cardinality.error());
         }
         Ok(Self {
             check: add.union(&remove).copied().collect(),

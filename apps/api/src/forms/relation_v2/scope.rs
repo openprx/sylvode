@@ -7,7 +7,7 @@ use crate::{
         read_policy::render_record_title,
     },
     routes::form::{FormResponse, RecordResponse},
-    site::projection::{Audience, Projection, effective_read, site_fields},
+    site::projection::{Audience, Projection, ReadProjection, effective_read, site_fields},
 };
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde_json::Value;
@@ -52,7 +52,7 @@ impl<'a> Reader<'a> {
             });
         }
         if crate::extensions::current().is_some() {
-            return Err(super::refused("relation_not_readable"));
+            return Err(super::Refusal::NotReadable.error());
         }
         Ok(if bot {
             Self::Bot { role, id: user }
@@ -93,16 +93,79 @@ pub struct ReadScope {
     render_title: bool,
 }
 
-const FROM: &str = "FROM form_records r JOIN project_forms f ON f.id=r.form_id
-    AND f.workspace_id=r.workspace_id AND f.project_id=r.project_id
+const FROM: &str = "FROM form_records stored JOIN project_forms f ON f.id=stored.form_id
+    AND f.workspace_id=stored.workspace_id AND f.project_id=stored.project_id
+    LEFT JOIN form_schema_versions written ON written.form_id=f.id AND written.version=stored.schema_version
+        AND stored.schema_version<>f.schema_version
+    CROSS JOIN LATERAL (
+        SELECT stored.id,stored.workspace_id,stored.project_id,stored.form_id,stored.title,
+            stored.source,stored.schema_version,stored.created_by,stored.updated_by,stored.archived_at,
+            stored.created_at,stored.updated_at,
+            stored.values - ARRAY(
+                SELECT d->>'key' FROM jsonb_path_query(CASE WHEN stored.schema_version=f.schema_version
+                    THEN f.schema ELSE written.schema END, '$.fields[*]') d
+                WHERE d->>'type'='relation' AND d#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
+                  AND d->>'key' IS NOT NULL
+                UNION ALL
+                SELECT h->>'key' FROM form_schema_versions v CROSS JOIN LATERAL jsonb_path_query(v.schema, '$.fields[*]') h
+                WHERE written.id IS NULL AND stored.schema_version IS DISTINCT FROM f.schema_version AND v.form_id=f.id
+                  AND h->>'type'='relation' AND h#>>'{relation,relation_type}' IS DISTINCT FROM 'parent_child'
+                  AND h->>'key' IS NOT NULL
+            ) AS values
+    ) r
     LEFT JOIN form_permissions p ON p.form_id=f.id AND p.subject_type='role' AND p.subject_id=$4
-    WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($3::uuid IS NULL OR f.id=$3) AND f.archived_at IS NULL AND r.archived_at IS NULL
+    WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($3::uuid[] IS NULL OR f.id=ANY($3)) AND f.archived_at IS NULL AND r.archived_at IS NULL
     AND p.policy#>'{actions,form.view}' IS DISTINCT FROM 'false'::jsonb
     AND (coalesce(p.policy->>'record_scope','all') NOT IN ('own','owned','created_by_me') OR r.created_by=$5)
-    AND (NOT $6 OR (r.source->>'kind'='site' AND r.source->>'site_id'=$7::uuid::text AND r.source->>'site_visitor_id'=$8))
-    AND ($7::uuid IS NULL OR EXISTS (SELECT FROM site_bindings b JOIN sites s ON s.id=b.site_id
-        WHERE b.form_id=f.id AND s.id=$7 AND s.project_id=f.project_id AND
-        CASE WHEN $6 THEN b.projection#>>'{visitor,read,scope}'='own' ELSE b.projection#>>'{operator,read,scope}'='all' END))";
+    AND (NOT $6 OR (r.source->>'kind'='site' AND r.source->>'site_id'=$7::uuid::text AND r.source->>'site_visitor_id'=$8::jsonb->>'visitor'))
+    AND ($7::uuid IS NULL OR (($8::jsonb->'bindings') ? f.id::text AND NOT EXISTS (
+        SELECT FROM jsonb_each($8::jsonb->'bindings'->f.id::text) pinned WHERE NOT EXISTS (
+            SELECT FROM site_bindings b JOIN sites s ON s.id=b.site_id WHERE s.id=$7 AND s.project_id=f.project_id
+                AND b.form_id=f.id AND b.binding_key=pinned.key AND b.projection=pinned.value))))";
+
+#[derive(Default)]
+struct SiteReads {
+    bindings: std::collections::BTreeMap<Uuid, std::collections::BTreeMap<String, Value>>,
+    reads: Vec<ReadProjection>,
+}
+
+impl SiteReads {
+    async fn load(
+        db: &impl ConnectionTrait,
+        reader: &Reader<'_>,
+        project: Uuid,
+        form: Option<Uuid>,
+    ) -> Result<Self, ApiError> {
+        let mut result = Self::default();
+        let Some(site) = reader.site() else { return Ok(result) };
+        let (audience, scope) = if matches!(reader, Reader::SiteVisitor { .. }) {
+            (Audience::Visitor, "own")
+        } else {
+            (Audience::Operator, "all")
+        };
+        let rows = db
+            .query_all(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT b.form_id,b.binding_key,b.projection FROM site_bindings b JOIN sites s ON s.id=b.site_id
+             WHERE s.id=$1 AND s.project_id=$2 AND ($3::uuid IS NULL OR b.form_id=$3)",
+                [site.into(), project.into(), form.into()],
+            ))
+            .await?;
+        for row in rows {
+            let raw = row.try_get("", "projection")?;
+            let projection = Projection::stored(&raw);
+            if let Some(read) = projection.read(audience).filter(|r| r.scope == scope) {
+                result.reads.push(read.clone());
+                result
+                    .bindings
+                    .entry(row.try_get("", "form_id")?)
+                    .or_default()
+                    .insert(row.try_get("", "binding_key")?, raw);
+            }
+        }
+        Ok(result)
+    }
+}
 
 pub async fn relation_read_scope(
     db: &impl ConnectionTrait,
@@ -131,7 +194,10 @@ pub async fn relation_read_scope(
         return Ok(None);
     };
     let form = FormResponse::from_query_result(&row, "")?;
-    if !allows(db, reader, form.workspace_id, form.project_id, form.id).await? {
+    if allowed_forms(db, reader, source)
+        .await?
+        .is_some_and(|ids| !ids.contains(&form.id))
+    {
         return Ok(None);
     }
     let policy: Option<Value> = row.try_get("", "policy")?;
@@ -167,40 +233,29 @@ pub async fn relation_read_scope(
         .filter(|k| !denied.contains(*k))
         .map(str::to_owned)
         .collect();
-    let visitor = matches!(reader, Reader::SiteVisitor { .. });
+    let site = SiteReads::load(db, reader, form.project_id, Some(form.id)).await?;
     let mut allow_title = true;
-    if let Some(site) = reader.site() {
+    if reader.site().is_some() {
+        if site.reads.is_empty() {
+            return Ok(None);
+        }
         let fields = site_fields(&form.schema)?;
         let mut visible = BTreeSet::new();
         allow_title = false;
-        let sql = "SELECT b.projection FROM site_bindings b JOIN sites s ON s.id=b.site_id
-            WHERE b.site_id=$1 AND b.form_id=$2 AND s.project_id=$3";
-        let args = [site.into(), form.id.into(), form.project_id.into()];
-        let (audience, scope) = if visitor {
-            (Audience::Visitor, "own")
-        } else {
-            (Audience::Operator, "all")
-        };
-        for row in db
-            .query_all(Statement::from_sql_and_values(DbBackend::Postgres, sql, args))
-            .await?
-        {
-            let projection = Projection::stored(&row.try_get("", "projection")?);
-            if let Some(read) = projection.read(audience).filter(|read| read.scope == scope) {
-                let effective = effective_read(read, &fields, &form.title_template, &denied);
-                allow_title |= effective.title
-                    && effective
-                        .masked
-                        .iter()
-                        .all(|k| !form.title_template.contains(&format!("{{{k}}}")));
-                visible.extend(effective.fields.into_iter().filter(|k| !effective.masked.contains(k)));
-            }
+        for read in &site.reads {
+            let effective = effective_read(read, &fields, &form.title_template, &denied);
+            allow_title |= effective.title
+                && effective
+                    .masked
+                    .iter()
+                    .all(|k| !form.title_template.contains(&format!("{{{k}}}")));
+            visible.extend(effective.fields.into_iter().filter(|k| !effective.masked.contains(k)));
         }
         readable.retain(|k| visible.contains(k));
     }
 
     Ok(Some(ReadScope {
-        params: params(source, reader, Some(form.id), role),
+        params: params(source, reader, Some(vec![form.id]), role, &site),
         render_title: !denied.is_empty()
             || reader.site().is_some()
             || super::fields(&form.schema).any(|f| {
@@ -269,7 +324,7 @@ impl ReadScope {
             .count(db, "r.id=ANY($9)", vec![ids.iter().copied().collect::<Vec<_>>().into()])
             .await?;
         if usize::try_from(n).ok() != Some(ids.len()) {
-            return Err(super::refused("relation_not_readable"));
+            return Err(super::Refusal::NotReadable.error());
         }
         Ok(())
     }
@@ -282,9 +337,9 @@ pub async fn verify_filter(
     field: &Value,
     value: &str,
 ) -> Result<Uuid, ApiError> {
-    let denied = || super::refused("relation_not_readable");
+    let denied = || super::Refusal::NotReadable.error();
     if field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {
-        return Err(super::refused("relation_not_filterable"));
+        return Err(super::Refusal::NotFilterable.error());
     }
     let id = value.parse::<Uuid>().map_err(|_| denied())?;
     relation_read_scope(db, reader, source, super::key(&field["relation"], "form_key")?)
@@ -295,7 +350,13 @@ pub async fn verify_filter(
     Ok(id)
 }
 
-fn params(source: &FormResponse, reader: &Reader<'_>, form: Option<Uuid>, role: Option<String>) -> Vec<sea_orm::Value> {
+fn params(
+    source: &FormResponse,
+    reader: &Reader<'_>,
+    form: Option<Vec<Uuid>>,
+    role: Option<String>,
+    site: &SiteReads,
+) -> Vec<sea_orm::Value> {
     let visitor_id = match reader {
         Reader::SiteVisitor { visitor, .. } => visitor.map(|id| id.to_string()),
         _ => None,
@@ -308,7 +369,7 @@ fn params(source: &FormResponse, reader: &Reader<'_>, form: Option<Uuid>, role: 
         reader.user().into(),
         matches!(reader, Reader::SiteVisitor { .. }).into(),
         reader.site().into(),
-        visitor_id.into(),
+        serde_json::json!({"visitor":visitor_id,"bindings":site.bindings}).into(),
     ]
 }
 
@@ -324,51 +385,57 @@ pub async fn resolve_record(
         .filter(|r| !role_is_form_admin(r))
         .map(normalize_permission_subject_id)
         .transpose()?;
-    let mut params = params(source, reader, None, role);
+    let allowed = allowed_forms(db, reader, source).await?;
+    let site = SiteReads::load(db, reader, source.project_id, None).await?;
+    let mut params = params(
+        source,
+        reader,
+        allowed.map(|ids| ids.into_iter().collect()),
+        role,
+        &site,
+    );
     params.push(id.into());
-    let row = RecordResponse::find_by_statement(Statement::from_sql_and_values(
+    RecordResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!("SELECT r.* {FROM} AND r.id=$9"),
         params,
     ))
     .one(db)
     .await?
-    .ok_or_else(|| super::refused("relation_not_readable"))?;
-    if !allows(db, reader, row.workspace_id, row.project_id, row.form_id).await? {
-        return Err(super::refused("relation_not_readable"));
-    }
-    Ok(row)
+    .ok_or_else(|| super::Refusal::NotReadable.error())
 }
-async fn allows(
+
+/// Intersect the captured and current grants before selecting any record.
+async fn allowed_forms(
     db: &impl ConnectionTrait,
     reader: &Reader<'_>,
-    workspace: Uuid,
-    project: Uuid,
-    form: Uuid,
-) -> Result<bool, ApiError> {
+    source: &FormResponse,
+) -> Result<Option<BTreeSet<Uuid>>, ApiError> {
     use crate::{extensions::install::live, middleware::write_credential::WriteCredential};
     let Reader::Plugin { installation, .. } = reader else {
-        return Ok(true);
+        return Ok(None);
     };
-    if !installation.allows(workspace, project, Some(form)) {
-        return Ok(false);
-    }
-    // A queued import can outlive a grant. Its original cover and the live grant both apply.
-    if let Ok(WriteCredential::Plugin {
+    let captured = installation.forms_in_project(source.workspace_id, source.project_id);
+    let Ok(WriteCredential::Plugin {
         installation: id,
         generation,
         capability,
         ..
     }) = WriteCredential::current()
-    {
-        let live = match live::load(db, id).await {
-            Ok(loaded) => loaded,
-            Err(live::LoadError::Refused(_)) => return Ok(false),
-            Err(live::LoadError::Unavailable) => return Err(ApiError::Internal),
-        };
-        return Ok(live.view.generation == generation
-            && live.view.requested.contains(&capability)
-            && PluginCover::new(&live.view, &capability).allows(workspace, project, Some(form)));
+    else {
+        return Ok(captured);
+    };
+    let loaded = match live::load(db, id).await {
+        Ok(loaded) => loaded,
+        Err(live::LoadError::Refused(_)) => return Ok(Some(BTreeSet::new())),
+        Err(live::LoadError::Unavailable) => return Err(ApiError::Internal),
+    };
+    if loaded.view.generation != generation || !loaded.view.requested.contains(&capability) {
+        return Ok(Some(BTreeSet::new()));
     }
-    Ok(true)
+    let live = PluginCover::new(&loaded.view, &capability).forms_in_project(source.workspace_id, source.project_id);
+    Ok(match (captured, live) {
+        (Some(a), Some(b)) => Some(a.intersection(&b).copied().collect()),
+        (a, b) => a.or(b),
+    })
 }

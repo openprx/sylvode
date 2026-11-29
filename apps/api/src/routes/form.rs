@@ -724,6 +724,10 @@ pub async fn duplicate_form(
     });
     let tx = state.db.begin().await?;
 
+    crate::forms::signature_objects::guard_writer(&tx, source_form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    crate::forms::locks::LockGuard::projects(&tx, &[source_form.project_id]).await?;
+    crate::forms::relation_v2::check_reverse_keys(&tx, source_form.project_id, new_form_id, &key, &source_form.schema)
+        .await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
@@ -860,12 +864,6 @@ pub async fn update_form(
         version_bump = true;
         new_schema = Some(schema);
     }
-    if new_title.is_some() || new_schema.is_some() {
-        ensure_title_template(
-            new_title.as_deref().unwrap_or(&form.title_template),
-            new_schema.as_ref().unwrap_or(&form.schema),
-        )?;
-    }
     if let Some(detail_layout) = req.detail_layout {
         changed_fields.push("detail_layout");
         version_bump = true;
@@ -880,6 +878,13 @@ pub async fn update_form(
     let tx = state.db.begin().await?;
     crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
     crate::forms::locks::for_forms(&tx, &[form.id]).await?;
+    let form = find_form_with_conn(&tx, form_id).await?;
+    if new_title.is_some() || new_schema.is_some() {
+        ensure_title_template(
+            new_title.as_deref().unwrap_or(&form.title_template),
+            new_schema.as_ref().unwrap_or(&form.schema),
+        )?;
+    }
     // LEAD BOT-SCHEMA: a bot's schema or title template save that changes what visitors of a
     // published site get needs a person: a schema save is stored as a draft, a title template
     // change (no draft kind holds it) is refused. An uncomparable result counts as a change.
@@ -899,7 +904,6 @@ pub async fn update_form(
             true
         });
         if gated {
-            drop(tx);
             let Some(schema) = &new_schema else {
                 return Err(ApiError::conflict_coded(
                     "public_site_text_requires_human",
@@ -914,6 +918,8 @@ pub async fn update_form(
                     None,
                 ));
             }
+            crate::forms::relation_v2::check_reverse_keys(&tx, form.project_id, form.id, &form.key, schema).await?;
+            drop(tx);
             let bot_id = bot.as_ref().map(|bot| bot.0.bot_id).ok_or(ApiError::Internal)?;
             let draft_id = crate::drafts::handlers::create_form_schema_draft(
                 &state,
@@ -1055,6 +1061,8 @@ pub async fn restore_form(
     let tx = state.db.begin().await?;
     crate::forms::signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
     crate::forms::locks::for_forms(&tx, &[form.id]).await?;
+    let form = find_form_with_conn(&tx, form_id).await?;
+    crate::forms::relation_v2::check_reverse_keys(&tx, form.project_id, form.id, &form.key, &form.schema).await?;
     // LEAD BOT-SCHEMA: restoring puts the form back on its published sites; a person does that.
     if crate::extensions::automated(is_bot) && crate::site::form_on_published_site(&tx, form_id).await? {
         return Err(ApiError::conflict_coded(
@@ -1340,7 +1348,7 @@ pub async fn list_form_records(
     Query(query): Query<ListRecordsQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let form = find_form(&state, form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query.per_page.unwrap_or(50).clamp(1, 200);
@@ -1374,22 +1382,20 @@ pub async fn list_form_records(
         query.filter_value.clone(),
     )
     .or(view_query.filter_expression);
-    crate::forms::record_query::verify_relation_filters(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(&role, actor_id, false)?,
-        &form,
-        read_guard,
-        query_filter_expression.as_ref(),
-    )
-    .await?;
     append_record_filter_expression_sql(
+        crate::forms::record_query::relation_filter_authorizer(
+            &state.db,
+            crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &form,
+        ),
         &fields,
         read_guard,
         query_filter_expression.as_ref(),
         &mut where_parts,
         &mut values,
         &mut next_idx,
-    )?;
+    )
+    .await?;
 
     let (sort_join, order_by, sort_value) = record_sort_sql(sort, &fields, read_guard, next_idx)?;
     if let Some(join) = sort_join {
@@ -1692,6 +1698,16 @@ async fn present_records(
     records: Vec<RecordResponse>,
     policy: &RecordReadPolicy,
 ) -> Result<Vec<RecordResponse>, ApiError> {
+    present_records_page(reader, state, records, policy, 0).await
+}
+
+async fn present_records_page(
+    reader: crate::forms::relation_v2::Reader<'_>,
+    state: &AppState,
+    records: Vec<RecordResponse>,
+    policy: &RecordReadPolicy,
+    reverse_offset: u32,
+) -> Result<Vec<RecordResponse>, ApiError> {
     let mut records = records
         .into_iter()
         .map(|record| filter_record_response_values(record, policy))
@@ -1700,7 +1716,7 @@ async fn present_records(
         let form = find_form(state, first.form_id).await?;
         let declarations = crate::forms::relation_v2::reverses(&state.db, &form).await?;
         for record in &mut records {
-            crate::forms::relation_v2::present(
+            crate::forms::relation_v2::present_page(
                 &state.db,
                 &reader,
                 &form,
@@ -1708,6 +1724,7 @@ async fn present_records(
                 &mut record.values,
                 policy.denied_read_fields(),
                 &declarations,
+                reverse_offset,
             )
             .await?;
         }
