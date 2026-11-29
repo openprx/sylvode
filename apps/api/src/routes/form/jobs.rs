@@ -885,7 +885,20 @@ async fn run_form_import_job(
     if !claim_import_job_running(&state, job_id).await? {
         return Ok(());
     }
-    let import_req_result = import_records_request_from_job(&state, &form, req, actor_id, &role, is_bot).await;
+    let import_req_result = async {
+        signature_objects::authorize_write(
+            &state.db,
+            &form,
+            actor_id,
+            &role,
+            is_bot,
+            "record.create",
+            (!is_bot).then_some(actor_id),
+        )
+        .await?;
+        import_records_request_from_job(&state, &form, req, actor_id, &role, is_bot).await
+    }
+    .await;
     let import_result = match import_req_result {
         Ok(import_req) => match Box::pin(import_form_record_rows(
             &state, &form, actor_id, &role, is_bot, import_req,
@@ -969,6 +982,8 @@ async fn process_form_import_job_from_worker(state: &AppState, job: FormImportJo
         .input
         .get("write_credential")
         .and_then(|value| serde_json::from_value::<WriteCredential>(value.clone()).ok())
+        // Only a plugin or site session was issued without JWT expiry. Neither is a user import token.
+        .filter(|credential| !matches!(credential, WriteCredential::Session { expires: None, .. }))
     else {
         return fail_import_job_if_claimed(state, job.id, "missing import write credential".into()).await;
     };
