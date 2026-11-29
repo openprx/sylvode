@@ -299,7 +299,7 @@ impl ListenRegistry {
             && self.inner.config.enabled
             && let ListenAuth::Token { key, client, server } = &auth
         {
-            match decide::until(
+            let ready = match decide::until(
                 deadline,
                 self.inner
                     .hubs
@@ -308,31 +308,31 @@ impl ListenRegistry {
             .await
             .map_err(|()| OpenError::Unavailable)?
             {
-                Ok(Access::Push(held)) => {
-                    tokio::select! {
-                        biased;
-                        () = self.inner.shutdown.cancelled() => return Err(OpenError::Unavailable),
-                        ready = held.wait_ready(deadline) => ready?,
-                    }
-                    held.begin_decisions();
-                    honoured.tools_list_changed = request.tools_list_changed;
-                    // The deadline bounds each authorization decision. Once the hub is
-                    // authenticated, an undecided URI is omitted from the acknowledgment.
-                    let mut subscriptions = self.decide_subscriptions(&guard, server, candidates, deadline).await;
-                    held.configure(request.tools_list_changed, &mut subscriptions, |wanted| {
-                        self.reserve_subscriptions(&mut guard, wanted)
-                    });
-                    honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
-                    // A stream with nothing to deliver holds no place on the hub.
-                    if honoured.tools_list_changed || !honoured.uris.is_empty() {
-                        registration = Some(held);
-                    }
-                }
-                Ok(Access::NoPush) => {}
+                Ok(Access::Push(held)) => tokio::select! {
+                    biased;
+                    () = self.inner.shutdown.cancelled() => return Err(OpenError::Unavailable),
+                    ready = held.wait_ready(deadline) => ready?,
+                },
+                Ok(Access::NoPush) => None,
                 Err(AcquireError::Unauthorized) => return Err(OpenError::Unauthorized),
                 Err(AcquireError::Unavailable) => return Err(OpenError::Unavailable),
                 Err(AcquireError::Busy) => return Err(OpenError::Busy),
                 Err(AcquireError::Throttled) => return Err(OpenError::Throttled),
+            };
+            if let Some(held) = ready {
+                held.begin_decisions();
+                honoured.tools_list_changed = request.tools_list_changed;
+                // The deadline bounds each authorization decision. Once the hub is
+                // authenticated, an undecided URI is omitted from the acknowledgment.
+                let mut subscriptions = self.decide_subscriptions(&guard, server, candidates, deadline).await;
+                held.configure(request.tools_list_changed, &mut subscriptions, |wanted| {
+                    self.reserve_subscriptions(&mut guard, wanted)
+                });
+                honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
+                // A stream with nothing to deliver holds no place on the hub.
+                if honoured.tools_list_changed || !honoured.uris.is_empty() {
+                    registration = Some(held);
+                }
             }
         }
         let ack = acknowledgment(id, &request, &honoured);

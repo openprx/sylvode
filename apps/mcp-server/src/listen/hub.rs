@@ -143,6 +143,8 @@ struct SharedState {
     /// URI delivery waits until a check covers the latest access-change generation.
     access_generation: u64,
     authorized_generation: u64,
+    /// Only these URIs still need a verdict for the current generation.
+    unchecked: Vec<Arc<str>>,
 }
 
 impl SharedState {
@@ -232,50 +234,62 @@ impl StreamShared {
         self.wake.notify_one();
     }
 
-    /// "Maybe changed": every URI, and the tool list when the stream wants it.
-    fn mark_everything(&self) {
+    fn invalidate_access(&self, reason: RecheckReason) {
         let mut state = self.state.lock();
         if state.ended {
             return;
         }
-        let all = 0..state.uris.len();
-        state.mark_pending(all);
-        if let Some(setup) = &mut state.setup {
-            setup.record(SetupEvent::All);
-        }
-        state.tools_pending = state.setup.is_some() || state.wants_tools;
-        drop(state);
-        self.wake.notify_one();
-    }
-
-    fn invalidate_access(&self) {
-        let mut state = self.state.lock();
-        if state.ended {
-            return;
+        if matches!(reason, RecheckReason::Reconnect) {
+            let all = 0..state.uris.len();
+            state.mark_pending(all);
+            if let Some(setup) = &mut state.setup {
+                setup.record(SetupEvent::All);
+            }
         }
         state.tools_pending |= state.setup.is_some() || state.wants_tools;
         // A tool-only registration can receive the hint even during setup.
         if state.setup.is_some() || !state.uris.is_empty() {
             state.access_generation = state.access_generation.wrapping_add(1);
+            let SharedState { unchecked, uris, .. } = &mut *state;
+            unchecked.clone_from(uris);
         }
         drop(state);
         self.wake.notify_one();
     }
 
-    fn recheck_snapshot(&self) -> (u64, Vec<Arc<str>>) {
+    fn recheck_snapshot(&self) -> Option<(u64, Vec<Arc<str>>)> {
         let state = self.state.lock();
-        (state.access_generation, state.uris.clone())
+        (!state.ended && !state.unchecked.is_empty()).then(|| (state.access_generation, state.unchecked.clone()))
     }
 
-    fn finish_recheck(&self, generation: u64, denied: bool) {
+    fn finish_recheck(&self, generation: u64, verdicts: &HashMap<Arc<str>, Verdict>) -> RecheckResult {
         let mut state = self.state.lock();
-        if denied {
-            state.ended = true;
-        } else if state.access_generation == generation {
-            state.authorized_generation = generation;
+        if state.ended {
+            return RecheckResult::Finished;
         }
+        let denied = state
+            .unchecked
+            .iter()
+            .any(|uri| verdicts.get(uri) == Some(&Verdict::Denied));
+        let result = if denied {
+            state.ended = true;
+            RecheckResult::Denied
+        } else {
+            if state.access_generation != generation {
+                return RecheckResult::Finished;
+            }
+            state
+                .unchecked
+                .retain(|uri| !matches!(verdicts.get(uri), Some(Verdict::Granted(_))));
+            if !state.unchecked.is_empty() {
+                return RecheckResult::Retry;
+            }
+            state.authorized_generation = generation;
+            RecheckResult::Finished
+        };
         drop(state);
         self.wake.notify_one();
+        result
     }
 
     fn end(&self) {
@@ -317,6 +331,18 @@ struct HubInner {
     ended: bool,
 }
 
+#[derive(Clone, Copy)]
+enum RecheckReason {
+    PolicyChange,
+    Reconnect,
+}
+
+enum RecheckResult {
+    Finished,
+    Denied,
+    Retry,
+}
+
 /// Whether a re-check of the subscriptions is running, and whether another was asked for meanwhile.
 #[derive(Default)]
 struct Recheck {
@@ -328,13 +354,13 @@ struct Recheck {
 enum UpstreamState {
     Ready,
     Backoff(Arc<ReconnectProbe>),
-    Revoked,
+    Refused(Refusal),
 }
 
 /// All openers during one retry share its wake-up and that exact attempt's answer.
 struct ReconnectProbe {
     start: Notify,
-    result: watch::Sender<Option<Result<(), OpenError>>>,
+    result: watch::Sender<Option<Result<(), HintOpenError>>>,
 }
 
 /// The streams of one credential and the upstream that feeds them.
@@ -415,20 +441,13 @@ impl Hub {
         }
     }
 
-    /// Hints may have been lost: every stream re-reads everything it follows.
-    fn broadcast_everything(&self) {
-        for shared in self.inner.lock().streams.values() {
-            shared.mark_everything();
-        }
-    }
-
     /// Decides every acknowledged URI of the hub again; see [`recheck_once`]. One re-check runs at a
     /// time; a request that comes while one runs makes it run once more.
-    fn request_recheck(self: &Arc<Self>) {
+    fn request_recheck(self: &Arc<Self>, reason: RecheckReason) {
         // Invalidate in-flight URI decisions and suspend established grants before
         // starting the asynchronous checks.
         for shared in self.inner.lock().streams.values() {
-            shared.invalidate_access();
+            shared.invalidate_access(reason);
         }
         {
             let mut state = self.recheck.lock();
@@ -441,19 +460,24 @@ impl Hub {
         let hub = Arc::clone(self);
         tokio::spawn(async move {
             loop {
-                tokio::select! {
-                    () = hub.stop.cancelled() => {}
-                    () = recheck_once(&hub) => {}
-                }
-                let again = {
-                    let mut state = hub.recheck.lock();
-                    let again = state.again && !hub.stop.is_cancelled();
-                    state.again = false;
-                    state.running = again;
-                    again
+                let retry = tokio::select! {
+                    () = hub.stop.cancelled() => return,
+                    retry = recheck_once(&hub) => retry,
                 };
-                if !again {
+                let requested = {
+                    let mut state = hub.recheck.lock();
+                    let requested = std::mem::take(&mut state.again);
+                    state.running = requested || retry;
+                    requested
+                };
+                if !requested && !retry {
                     return;
+                }
+                if !requested {
+                    tokio::select! {
+                        () = hub.stop.cancelled() => return,
+                        () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                    }
                 }
             }
         });
@@ -484,26 +508,37 @@ pub(super) struct Registration {
 
 impl Registration {
     /// A reused hub may be reconnecting. Do not acknowledge new subscriptions in that gap;
-    /// the same absolute setup deadline covers waiting for its next `hello`.
-    pub(super) async fn wait_ready(&self, deadline: tokio::time::Instant) -> Result<(), OpenError> {
+    /// the same absolute setup deadline covers waiting for its next `hello`. A
+    /// definite no-push response releases the registration and yields an empty ack.
+    pub(super) async fn wait_ready(self, deadline: tokio::time::Instant) -> Result<Option<Self>, OpenError> {
         let upstream = self.hub.upstream.lock().clone();
         let probe = match upstream {
-            UpstreamState::Ready => return Ok(()),
-            UpstreamState::Revoked => return Err(OpenError::Unauthorized),
+            UpstreamState::Ready => return Ok(Some(self)),
+            UpstreamState::Refused(Refusal::NotABot) => return Ok(None),
+            UpstreamState::Refused(Refusal::Unauthorized) => return Err(OpenError::Unauthorized),
             UpstreamState::Backoff(probe) => probe,
         };
         let mut result = probe.result.subscribe();
         probe.start.notify_one();
-        until(deadline, async {
+        let answer = until(deadline, async {
             tokio::select! {
                 biased;
-                answer = result.wait_for(Option::is_some) =>
-                    answer.ok().and_then(|answer| answer.clone()).unwrap_or(Err(OpenError::Unavailable)),
-                () = self.hub.stop.cancelled() => Err(OpenError::Unavailable),
+                _ = result.wait_for(Option::is_some) => {}
+                () = self.hub.stop.cancelled() => {}
             }
+            // A refusal publishes its verdict before cancelling the hub. Cancellation
+            // may become ready between the two select polls, so read the verdict either way.
+            (*result.borrow()).unwrap_or(Err(HintOpenError::Unavailable))
         })
         .await
-        .map_err(|()| OpenError::Unavailable)?
+        .map_err(|()| OpenError::Unavailable)?;
+        match answer {
+            Ok(()) => Ok(Some(self)),
+            Err(HintOpenError::NotABot) => Ok(None),
+            Err(HintOpenError::Unauthorized) => Err(OpenError::Unauthorized),
+            Err(HintOpenError::TooMany) => Err(OpenError::Busy),
+            Err(HintOpenError::Unavailable) => Err(OpenError::Unavailable),
+        }
     }
 
     /// Decisions about to start cover invalidations received while waiting for hello.
@@ -586,12 +621,17 @@ impl Hubs {
     /// A revoked credential: every stream of its hub ends at once and the key is refused for
     /// [`REFUSAL_CACHE`].
     fn revoke(&self, hub: &Arc<Hub>, refusal: Refusal) {
-        if matches!(refusal, Refusal::Unauthorized) {
-            *hub.upstream.lock() = UpstreamState::Revoked;
+        self.refuse(hub.key, refusal);
+        let previous = std::mem::replace(&mut *hub.upstream.lock(), UpstreamState::Refused(refusal));
+        if let UpstreamState::Backoff(probe) = previous {
+            let error = match refusal {
+                Refusal::Unauthorized => HintOpenError::Unauthorized,
+                Refusal::NotABot => HintOpenError::NotABot,
+            };
+            probe.result.send_replace(Some(Err(error)));
         }
         hub.end_all();
         self.remove(hub);
-        self.refuse(hub.key, refusal);
     }
 
     /// What is already known about `key`: its refusal, or a registration on its live hub.
@@ -741,18 +781,17 @@ impl Drop for GateRelease<'_> {
     }
 }
 
-/// Decides every acknowledged URI of the hub again, once per distinct URI, and ends each stream
-/// that holds a URI the credential may not be shown to still read: refused, or not decided (the API
-/// failed or the budget ran out).
-async fn recheck_once(hub: &Arc<Hub>) {
+/// Checks unresolved grants once per distinct URI. A temporary failure or exhausted budget
+/// keeps delivery suspended and asks the worker to retry the remaining checks.
+async fn recheck_once(hub: &Arc<Hub>) -> bool {
     let streams: Vec<_> = hub
         .inner
         .lock()
         .streams
         .values()
-        .map(|shared| {
-            let (generation, uris) = shared.recheck_snapshot();
-            (Arc::clone(shared), generation, uris)
+        .filter_map(|shared| {
+            let (generation, uris) = shared.recheck_snapshot()?;
+            Some((Arc::clone(shared), generation, uris))
         })
         .collect();
     let mut seen: HashSet<Arc<str>> = HashSet::new();
@@ -767,28 +806,22 @@ async fn recheck_once(hub: &Arc<Hub>) {
         }
     }
     if items.is_empty() {
-        return;
+        return false;
     }
     let deadline = tokio::time::Instant::now() + RECHECK_BUDGET;
-    let verdicts = decide(&hub.authority, &items, deadline, Some(&RECHECK_PERMITS)).await;
-    // Fail closed: only a URI the caller may read now keeps its stream. Push only speeds things up
-    // (the client re-listens and reads), so ending a stream whose URI could not be decided costs a
-    // re-listen, while keeping it would keep announcing changes to something maybe no longer readable.
-    let denied: HashSet<Arc<str>> = items
-        .iter()
-        .zip(verdicts)
-        .filter(|(_, verdict)| !matches!(verdict, Some(Verdict::Granted(_))))
-        .map(|((uri, _), _)| Arc::clone(uri))
+    let decisions = decide(&hub.authority, &items, deadline, Some(&RECHECK_PERMITS)).await;
+    let verdicts = items
+        .into_iter()
+        .zip(decisions)
+        .filter_map(|((uri, _), verdict)| Some((uri, verdict?)))
         .collect();
     let mut ended = 0_usize;
-    for (shared, generation, uris) in &streams {
-        if uris.is_empty() {
-            continue;
-        }
-        let refused = uris.iter().any(|uri| denied.contains(uri));
-        shared.finish_recheck(*generation, refused);
-        if refused {
-            ended += 1;
+    let mut retry = false;
+    for (shared, generation, _) in streams {
+        match shared.finish_recheck(generation, &verdicts) {
+            RecheckResult::Retry => retry = true,
+            RecheckResult::Denied => ended += 1,
+            RecheckResult::Finished => {}
         }
     }
     if ended > 0 {
@@ -797,6 +830,7 @@ async fn recheck_once(hub: &Arc<Hub>) {
             "Ended listen streams: a subscribed resource is no longer confirmed readable"
         );
     }
+    retry
 }
 
 /// How one pass over an upstream stream ended.
@@ -822,7 +856,7 @@ async fn read_upstream(hub: &Arc<Hub>, stream: &mut HintStream, shutdown: &Cance
                 // A change of project access can change what `tools/list` shows, so it is a
                 // tool-list hint too. Pushing more than needed only costs a re-list.
                 HintEvent::Tools | HintEvent::AccessChanged => {
-                    hub.request_recheck();
+                    hub.request_recheck(RecheckReason::PolicyChange);
                 }
                 HintEvent::Task(id) => hub.broadcast_object(KeyKind::Task, id),
                 HintEvent::Issue(id) => hub.broadcast_object(KeyKind::Issue, id),
@@ -900,15 +934,13 @@ async fn reconnect(
                 // Hints committed while the upstream was away are lost: maybe changed.
                 // Access may have changed in the gap. Suspend the established URI grants
                 // before exposing any catch-up updates.
-                hub.request_recheck();
-                hub.broadcast_everything();
+                hub.request_recheck(RecheckReason::Reconnect);
                 *hub.upstream.lock() = UpstreamState::Ready;
                 probe.result.send_replace(Some(Ok(())));
                 return Some(next);
             }
             Err(HintOpenError::Unauthorized) => {
                 tracing::info!("A listen hub ended: the API no longer accepts the credential");
-                probe.result.send_replace(Some(Err(OpenError::Unauthorized)));
                 hubs.revoke(hub, Refusal::Unauthorized);
                 return None;
             }
@@ -918,13 +950,8 @@ async fn reconnect(
                 return None;
             }
             Err(error @ (HintOpenError::TooMany | HintOpenError::Unavailable)) => {
-                let refusal = if error == HintOpenError::TooMany {
-                    OpenError::Busy
-                } else {
-                    OpenError::Unavailable
-                };
                 let next = hub.begin_backoff();
-                probe.result.send_replace(Some(Err(refusal)));
+                probe.result.send_replace(Some(Err(error)));
                 probe = next;
                 *failures = failures.saturating_add(1);
             }
@@ -948,6 +975,9 @@ fn jittered(base: Duration, fraction: f64) -> Duration {
     };
     base.mul_f64(0.5 + fraction / 2.0)
 }
+
+#[cfg(test)]
+mod reconnect_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1149,7 +1179,7 @@ mod tests {
 
             // The reconnect catches up *before* publishing readiness. Resource setup must retain
             // that hint, echo the exact URI in the first frame, and deliver it after the ack.
-            hub.broadcast_everything();
+            hub.request_recheck(RecheckReason::Reconnect);
             *hub.upstream.lock() = UpstreamState::Ready;
             retry.result.send_replace(Some(Ok(())));
             let mut stream = open.await.map_err(|error| format!("open failed: {error:?}"))?;
@@ -1165,13 +1195,15 @@ mod tests {
 
             // The catch-up still obeys Fix 1: stale grants cannot release a suspended update.
             let shared = &stream.registration.as_ref().ok_or("missing registration")?.shared;
-            shared.invalidate_access();
-            shared.mark_everything();
-            let (generation, _) = shared.recheck_snapshot();
-            shared.invalidate_access();
-            shared.finish_recheck(generation, false);
+            shared.invalidate_access(RecheckReason::Reconnect);
+            let (generation, _) = shared.recheck_snapshot().expect("suspended grant");
+            shared.invalidate_access(RecheckReason::PolicyChange);
+            shared.finish_recheck(
+                generation,
+                &HashMap::from([(Arc::from(uri), Verdict::Granted(SubKey::Issue(object)))]),
+            );
             assert_eq!(shared.take(), Take::Nothing);
-            shared.finish_recheck(generation + 1, true);
+            shared.finish_recheck(generation + 1, &HashMap::from([(Arc::from(uri), Verdict::Denied)]));
             assert_eq!(
                 stream.next_message().await.ok_or("missing completion")?["result"]["resultType"],
                 "complete"
@@ -1295,10 +1327,13 @@ mod tests {
             let shared = StreamShared::default();
             let key = SubKey::Issue(uuid::Uuid::from_u128(1));
             shared.configure(true, &mut vec![(Arc::from("sylvode://issues/MIX-1"), key)], |n| n);
-            shared.invalidate_access();
+            shared.invalidate_access(RecheckReason::PolicyChange);
             shared.mark_key(&key);
-            let (generation, _) = shared.recheck_snapshot();
-            shared.finish_recheck(generation, true);
+            let (generation, _) = shared.recheck_snapshot().expect("suspended grant");
+            shared.finish_recheck(
+                generation,
+                &HashMap::from([(Arc::from("sylvode://issues/MIX-1"), Verdict::Denied)]),
+            );
             if revoked {
                 shared.end();
             } else {
