@@ -10,6 +10,7 @@ import {
 import type { FormWorkflowMode } from '#lib/components/forms/FormWorkflowTabs.svelte';
 import {
 	clearedFieldPayload,
+	draftValueFromRecordValue,
 	isMissingRequiredValue,
 	recordValueFromDraftValue,
 	titleForSave
@@ -26,6 +27,8 @@ import { recordHints, type RuleHint } from '#lib/forms/record-checks.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 
 export class RecordsController extends FormsController {
+	private loadedDraft: Record<string, unknown> = {};
+
 	handleSaveRecord = async () => {
 		if (!this.s.selectedForm) return;
 
@@ -285,6 +288,7 @@ export class RecordsController extends FormsController {
 		this.s.recordDraft = Object.fromEntries(
 			this.s.fields.map((field) => [field.key, draftValueForField(field, record)])
 		);
+		this.loadedDraft = JSON.parse(JSON.stringify(this.s.recordDraft));
 		this.s.recordFieldErrors = {};
 		void this.fp.attachments.loadRecordAttachments(record.id);
 		this.fp.session.cleanFormsGroup('record');
@@ -368,7 +372,12 @@ export class RecordsController extends FormsController {
 	};
 
 	buildRecordPayload = (formFields: FormField[]): Record<string, unknown> => {
-		return this.buildValuesFromDraft(formFields, this.s.recordDraft, this.editedRecordValues());
+		return this.buildValuesFromDraft(
+			formFields,
+			this.s.recordDraft,
+			this.editedRecordValues(),
+			this.loadedDraft
+		);
 	};
 
 	editedRecordTitle = (): string | undefined => {
@@ -399,7 +408,8 @@ export class RecordsController extends FormsController {
 	buildValuesFromDraft = (
 		formFields: FormField[],
 		draft: Record<string, unknown>,
-		existingValues?: Record<string, unknown>
+		existingValues?: Record<string, unknown>,
+		loadedDraft?: Record<string, unknown>
 	): Record<string, unknown> => {
 		const values: Record<string, unknown> = {};
 
@@ -413,6 +423,18 @@ export class RecordsController extends FormsController {
 				existingValue: existingValues?.[field.key]
 			});
 
+			const original = loadedDraft
+				? loadedDraft[field.key]
+				: draftValueFromRecordValue(field, existingValues?.[field.key]);
+			if (existingValues && JSON.stringify(draft[field.key]) === JSON.stringify(original)) continue;
+			if (existingValues && field.type === 'relation' && field.relation?.cardinality === 'many') {
+				const before: string[] = Array.isArray(original) ? original : [];
+				const after: string[] = Array.isArray(value) ? value : [];
+				const add = after.filter((id) => !before.includes(id));
+				const remove = before.filter((id) => !after.includes(id));
+				if (add.length || remove.length) values[field.key] = { add, remove };
+				continue;
+			}
 			if (isMissingRequiredValue(field, value)) {
 				throw new Error(
 					fieldType(field) === 'child_table'

@@ -44,6 +44,7 @@
 		closeRecordEditorDrawer,
 		relationTargetOptions,
 		relationDraftValue,
+		draftArray,
 		setDraftValue,
 		isDraftOptionSelected,
 		toggleDraftOption,
@@ -265,6 +266,25 @@
 									</label>
 								{/each}
 							</div>
+						{:else if fieldType(field) === 'relation' && field.relation?.cardinality === 'many'}
+							{#each relationTargetOptions(field) as target (target.record_id)}
+								<label
+									><input
+										type="checkbox"
+										checked={draftArray(field.key).includes(target.record_id)}
+										disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
+											s.relationTargetsLoading}
+										onchange={(event) =>
+											setDraftValue(
+												field.key,
+												event.currentTarget.checked
+													? [...draftArray(field.key), target.record_id]
+													: draftArray(field.key).filter((id) => id !== target.record_id)
+											)}
+									/>
+									{target.display || target.title}</label
+								>
+							{/each}
 						{:else if fieldType(field) === 'relation' && field.relation?.form_key}
 							<select
 								value={relationDraftValue(field)}

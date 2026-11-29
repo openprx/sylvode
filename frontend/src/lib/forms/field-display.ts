@@ -36,6 +36,14 @@ export interface ImageItem {
 	full?: string;
 }
 
+interface RelationItem {
+	recordId: string;
+	title: string;
+	formKey?: string;
+	sameForm: boolean;
+	available: boolean;
+}
+
 export type FieldDisplay =
 	| { kind: 'empty' }
 	| { kind: 'text'; text: string; multiline: boolean; mono?: boolean; clampLines: number }
@@ -51,14 +59,7 @@ export type FieldDisplay =
 	| { kind: 'images'; items: ImageItem[]; blocked: number }
 	| { kind: 'files'; items: FileItem[] }
 	| { kind: 'signature'; src: string; blocked: boolean }
-	| {
-			kind: 'relation';
-			recordId: string;
-			title: string;
-			formKey?: string;
-			sameForm: boolean;
-			available: boolean;
-	  }
+	| { kind: 'relation'; items: RelationItem[] }
 	| { kind: 'children'; count: number }
 	| { kind: 'secret'; state: SecretState; marker: FormSecretMarker }
 	| { kind: 'json'; text: string };
@@ -594,14 +595,33 @@ function signatureDisplay(value: unknown): FieldDisplay {
 }
 
 function relationDisplay(field: FormField, value: unknown, ctx: FieldDisplayContext): FieldDisplay {
-	const first = Array.isArray(value) ? value[0] : value;
+	const items = (Array.isArray(value) ? value : [value]).flatMap((item) => {
+		const member = relationItem(field, item, ctx);
+		return member ? [member] : [];
+	});
+	return items.length
+		? { kind: 'relation', items }
+		: recordValueIsEmpty(value)
+			? EMPTY
+			: fallback(value);
+}
+
+function relationItem(
+	field: FormField,
+	first: unknown,
+	ctx: FieldDisplayContext
+): RelationItem | undefined {
 	const recordId =
 		typeof first === 'string'
 			? first.trim()
-			: isRecord(first) && typeof first.record_id === 'string'
+			: field.relation?.relation_type === 'parent_child' &&
+				  isRecord(first) &&
+				  typeof first.record_id === 'string'
 				? first.record_id.trim()
-				: '';
-	if (!recordId) return recordValueIsEmpty(value) ? EMPTY : fallback(value);
+				: isRecord(first) && typeof first.id === 'string'
+					? first.id.trim()
+					: '';
+	if (!recordId) return undefined;
 	const ownTitle =
 		isRecord(first) && typeof first.title === 'string' && first.title.trim()
 			? first.title.trim()
@@ -614,7 +634,6 @@ function relationDisplay(field: FormField, value: unknown, ctx: FieldDisplayCont
 			? first.form_key
 			: field.relation?.form_key) || undefined;
 	return {
-		kind: 'relation',
 		recordId,
 		title,
 		formKey,
@@ -751,7 +770,7 @@ export function copyText(display: FieldDisplay): string | null {
 		case 'location':
 			return `${display.lat},${display.lng}`;
 		case 'relation':
-			return display.title || display.recordId;
+			return display.items.map((item) => item.title || item.recordId).join(', ');
 		case 'files':
 			return (
 				display.items

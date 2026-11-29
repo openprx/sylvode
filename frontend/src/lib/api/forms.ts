@@ -84,6 +84,13 @@ export interface FormField {
 		field?: string;
 	};
 	relation?: {
+		cardinality?: 'one' | 'many';
+		reverse?: {
+			key: string;
+			label?: string;
+			display: 'list' | 'table' | 'timeline';
+			sort?: string | { field: string; direction?: 'asc' | 'desc' };
+		};
 		target_type?: string;
 		form_key?: string;
 		relation_key?: string;

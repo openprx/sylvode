@@ -379,16 +379,22 @@ suite.check('members resolve through the workspace list and fall back to unknown
 suite.check('relations know same-form targets and missing titles', () => {
 	const same = fieldDisplay(
 		field('parent', 'relation', { relation: { form_key: 'orders' } }),
-		{ record_id: 'rec-1', title: 'Order #1', form_key: 'orders' },
+		{ id: 'rec-1', title: 'Order #1', form_key: 'orders' },
 		ctx
 	);
-	assert(same.kind === 'relation' && same.sameForm && same.available, 'same form');
+	assert(
+		same.kind === 'relation' && same.items[0]?.sameForm && same.items[0]?.available,
+		'same form'
+	);
 	const other = fieldDisplay(
 		field('cust', 'relation'),
-		{ record_id: 'rec-2', form_key: 'customers' },
+		{ id: 'rec-2', form_key: 'customers' },
 		ctx
 	);
-	assert(other.kind === 'relation' && !other.sameForm && !other.available, 'unavailable');
+	assert(
+		other.kind === 'relation' && !other.items[0]?.sameForm && !other.items[0]?.available,
+		'unavailable'
+	);
 });
 
 suite.check('mismatched shapes fall back to readable text', () => {

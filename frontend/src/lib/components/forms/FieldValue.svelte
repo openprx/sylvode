@@ -356,22 +356,26 @@
 		</span>
 	{/if}
 {:else if display.kind === 'relation'}
-	{#if !display.available && !recordHref}
-		<span class="text-fg-muted">{$t('forms.fieldValue.unavailableRecord')}</span>
-	{:else}
-		<a
-			href={recordHref?.(display.recordId)}
-			class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-control border border-line px-2 py-0.5 text-label text-fg hover:bg-surface"
-			data-row-ignore
-			data-field-value-relation={display.recordId}
-			onclick={(event) => openRelation(event, display.recordId, display.sameForm)}
-		>
-			<LinkIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
-			<span class="truncate"
-				>{display.available ? display.title : $t('forms.fieldValue.unavailableRecord')}</span
-			>
-		</a>
-	{/if}
+	<span class="inline-flex flex-wrap gap-1">
+		{#each display.items as item (item.recordId)}
+			{#if !item.available && !recordHref}
+				<span class="text-fg-muted">{$t('forms.fieldValue.unavailableRecord')}</span>
+			{:else}
+				<a
+					href={recordHref?.(item.recordId)}
+					class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-control border border-line px-2 py-0.5 text-label text-fg hover:bg-surface"
+					data-row-ignore
+					data-field-value-relation={item.recordId}
+					onclick={(event) => openRelation(event, item.recordId, item.sameForm)}
+				>
+					<LinkIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
+					<span class="truncate"
+						>{item.available ? item.title : $t('forms.fieldValue.unavailableRecord')}</span
+					>
+				</a>
+			{/if}
+		{/each}
+	</span>
 {:else if display.kind === 'children'}
 	<span class="text-fg-muted"
 		>{$t('forms.fieldValue.childRows', { values: { count: display.count } })}</span

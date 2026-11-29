@@ -131,7 +131,17 @@ export function fieldDraftsFromSchema(schema: Record<string, unknown>): FieldDra
 						([key]) => key !== 'validate' && key !== 'normalize'
 					)
 				),
-				extra: { ...field.extra },
+				extra: {
+					...field.extra,
+					...(field.relation
+						? {
+								relation: {
+									cardinality: field.relation.cardinality,
+									reverse: field.relation.reverse
+								}
+							}
+						: {})
+				},
 				listVisible: field.visibility?.list ?? true,
 				detailVisible: field.visibility?.detail ?? true,
 				conditionalHiddenWhenText: fieldConditionToText(field.conditional?.hidden_when),
@@ -695,14 +705,15 @@ export function schemaFromDrafts(
 
 		if (field.type === 'relation' || field.type === 'child_table') {
 			const relation: Record<string, unknown> = {
+				...(isRecord(field.extra?.relation) ? field.extra.relation : {}),
 				target_type: field.type === 'child_table' ? 'form_record' : field.relationTargetType
 			};
 
 			if (field.relationFormKey) relation.form_key = field.relationFormKey;
 			if (field.relationKey) relation.relation_key = field.relationKey;
 
-			relation.relation_type =
-				field.type === 'child_table' ? 'parent_child' : field.relationType || 'relation';
+			if (field.type === 'child_table' || field.relationType === 'parent_child')
+				relation.relation_type = 'parent_child';
 
 			if (field.relationDisplayField) relation.display_field = field.relationDisplayField;
 

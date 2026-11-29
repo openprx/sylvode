@@ -131,8 +131,9 @@ const CASES: Record<FormFieldType, RoundTripCase> = {
 	},
 	relation: {
 		field: field('order', 'relation', { relation: { form_key: 'orders' } }),
-		stored: { record_id: 'rec-1', title: 'Order #1', form_key: 'orders' },
-		draft: 'rec-1'
+		stored: { id: 'rec-1', title: 'Order #1' },
+		draft: 'rec-1',
+		submitted: 'rec-1'
 	},
 	child_table: {
 		field: field('lines', 'child_table'),
