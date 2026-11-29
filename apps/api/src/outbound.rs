@@ -27,6 +27,21 @@ fn outbound_private_targets_allowed() -> bool {
     crate::config::runtime().outbound.allow_private
 }
 
+/// A name lookup that does not answer is a failure. The bound matches an index fetch's connect
+/// timeout: a lookup that outlasts a connection is not useful, and it must not sit inside a
+/// database transaction.
+const DNS_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn lookup_host_bounded(host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    match tokio::time::timeout(DNS_LOOKUP_TIMEOUT, tokio::net::lookup_host((host, port))).await {
+        Ok(found) => found.map(std::iter::Iterator::collect),
+        Err(_elapsed) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "dns lookup timed out",
+        )),
+    }
+}
+
 /// Matches a host, optionally including its port, against a comma-separated allowlist.
 pub fn host_is_allowlisted(host: &str, port: Option<u16>, allowlist: &str) -> bool {
     let host = normalize_host(host);
@@ -208,10 +223,9 @@ pub async fn resolve_outbound_target_with(
     if host_is_allowlisted(&host, port, allowlist) || literal_host_ip(&host).is_some() {
         return Ok(OutboundTarget { url, pin: None });
     }
-    let addresses = tokio::net::lookup_host((host.as_str(), port.unwrap_or(443)))
+    let addresses = lookup_host_bounded(host.as_str(), port.unwrap_or(443))
         .await
-        .map_err(|error| format!("endpoint host {host} could not be resolved: {error}"))?
-        .collect::<Vec<_>>();
+        .map_err(|error| format!("endpoint host {host} could not be resolved: {error}"))?;
     let addresses = checked_addresses(&host, addresses)?;
     Ok(OutboundTarget {
         url,
@@ -255,10 +269,9 @@ pub async fn resolve_outbound_host(
     let addresses = if let Some(ip) = literal_host_ip(host) {
         vec![std::net::SocketAddr::new(ip, port)]
     } else {
-        tokio::net::lookup_host((normalize_host(host).as_str(), port))
+        lookup_host_bounded(normalize_host(host).as_str(), port)
             .await
             .map_err(|_| OutboundHostError::Unresolved)?
-            .collect()
     };
     if addresses.is_empty() {
         return Err(OutboundHostError::Unresolved);
@@ -364,8 +377,8 @@ pub struct SystemLookup;
 impl Lookup for SystemLookup {
     fn lookup<'a>(&'a self, host: &'a str) -> Pin<Box<dyn Future<Output = std::io::Result<Vec<IpAddr>>> + Send + 'a>> {
         Box::pin(async move {
-            let addresses = tokio::net::lookup_host((host, 0)).await?;
-            Ok(addresses.map(|address| address.ip()).collect())
+            let addresses = lookup_host_bounded(host, 0).await?;
+            Ok(addresses.into_iter().map(|address| address.ip()).collect())
         })
     }
 }

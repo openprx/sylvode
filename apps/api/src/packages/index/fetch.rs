@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use reqwest::header::{ACCEPT, ETAG, IF_NONE_MATCH, USER_AGENT};
 
-use crate::outbound::{delivery_client, resolve_outbound_target};
+use crate::outbound::{OutboundTarget, delivery_client, resolve_outbound_target};
 
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -52,12 +52,29 @@ pub(super) enum Answer {
     },
 }
 
-/// Fetches `url`: at most `limit` body bytes, with `If-None-Match` when `etag` is given.
-pub(super) async fn get(url: &str, limit: u64, etag: Option<&str>, accept: &str) -> Result<Answer, FetchError> {
-    let target = resolve_outbound_target(url).await.map_err(|error| {
+/// A resolve failure as a fetch error. A timed-out lookup is retried; any other refusal is not.
+pub(super) fn refusal(error: &str) -> FetchError {
+    if error.contains("timed out") {
+        FetchError::Timeout
+    } else {
         tracing::warn!(%error, "plugin index target refused");
         FetchError::UrlRefused
-    })?;
+    }
+}
+
+/// Fetches `url`: at most `limit` body bytes, with `If-None-Match` when `etag` is given.
+pub(super) async fn get(url: &str, limit: u64, etag: Option<&str>, accept: &str) -> Result<Answer, FetchError> {
+    let target = resolve_outbound_target(url).await.map_err(|error| refusal(&error))?;
+    get_resolved(&target, limit, etag, accept).await
+}
+
+/// [`get`] for a target that was already resolved, so the caller can resolve outside a transaction.
+pub(super) async fn get_resolved(
+    target: &OutboundTarget,
+    limit: u64,
+    etag: Option<&str>,
+    accept: &str,
+) -> Result<Answer, FetchError> {
     if target.url.scheme() != "https" {
         return Err(FetchError::UrlRefused);
     }
@@ -66,7 +83,7 @@ pub(super) async fn get(url: &str, limit: u64, etag: Option<&str>, accept: &str)
         FetchError::Transport
     })?;
     let mut request = client
-        .get(target.url)
+        .get(target.url.clone())
         .header(USER_AGENT, CLIENT_NAME)
         .header(ACCEPT, accept);
     if let Some(etag) = etag {

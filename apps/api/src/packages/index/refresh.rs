@@ -3,9 +3,10 @@
 //!
 //! Several API processes may run. A refresh of one source runs inside a transaction that holds
 //! `pg_try_advisory_xact_lock` for the source, so only one process fetches it at a time; a process
-//! that does not get the lock skips the source. The transaction stays open during the fetch
-//! (at most 15 s) and ends with the cache write and the revocation sync, so a crash leaves the
-//! previous state.
+//! that does not get the lock skips the source. The host name is resolved before that transaction,
+//! so a slow lookup cannot hold the lock or a pooled connection. The transaction stays open during
+//! the HTTP fetch (at most 15 s) and ends with the cache write and the revocation sync, so a crash
+//! leaves the previous state.
 
 use std::time::Duration;
 
@@ -88,6 +89,19 @@ struct Lock {
 /// A database failure; a failed fetch is not an error, it is recorded and returned as
 /// [`RefreshOutcome::Failed`].
 pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool) -> Result<RefreshOutcome, ApiError> {
+    let interval = crate::config::runtime().packages.index_refresh_secs;
+    if !force {
+        let prior = store::cache_meta(&state.db, &source.id).await?;
+        if !prior
+            .as_ref()
+            .is_none_or(|prior| due(prior, interval, Timestamp::now()))
+        {
+            return Ok(RefreshOutcome::Skipped);
+        }
+    }
+    // Resolve before the transaction. A timed-out or refused name is recorded under the lock,
+    // the same way a failed fetch is, once the source is still due.
+    let resolved = crate::outbound::resolve_outbound_target(&source.url).await;
     let tx = state.db.begin().await?;
     let locked = Lock::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -101,7 +115,6 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
         return Ok(RefreshOutcome::Skipped);
     }
     let prior = store::cache_meta(&tx, &source.id).await?;
-    let interval = crate::config::runtime().packages.index_refresh_secs;
     if !force
         && !prior
             .as_ref()
@@ -114,7 +127,10 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
         .as_ref()
         .filter(|prior| prior.url == source.url && prior.fetched_at.is_some())
         .and_then(|prior| prior.etag.clone());
-    let answer = fetch::get(&source.url, MAX_INDEX_BYTES, etag.as_deref(), "application/json").await;
+    let answer = match &resolved {
+        Ok(target) => fetch::get_resolved(target, MAX_INDEX_BYTES, etag.as_deref(), "application/json").await,
+        Err(error) => Err(fetch::refusal(error)),
+    };
     let (outcome, disabled) = match answer {
         Ok(Answer::NotModified) => {
             store::save_unchanged(&tx, &source.id).await?;
