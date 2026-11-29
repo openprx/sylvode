@@ -34,3 +34,8 @@ until the owning batch adds the real migration.
 | 0156 | installation_preview_digest (added: `0156_installation_preview_digest.sql`; M17: `installation_generations.request_digest` and `approved_digest`, the install preview digest that binds a request and an approval to what was shown) |
 | 0157 | form_secret_hard_delete_audit (added: `0157_form_secret_hard_delete_audit.sql`; M18 follow-up F5: audit `cleared` per stored secret on record/form hard deletes, including project/workspace cascades) |
 | 0158 | rename_stored_identifiers (added: `0158_rename_stored_identifiers.sql`; Sylvode plugin manifest ids and v3 CHECKs; retire old form protocols and disable/unbind/archive stored plugins for the renamed WASM ABI) |
+| 0159 | reserved: commerce card B1 (relation v2 reverse-read index) |
+| 0160 | reserved: commerce card B2 (owner field, unique) |
+| 0161 | reserved: commerce card B3 (transitions, counters) |
+| 0162 | reserved: commerce card B4 (payment intents) |
+| 0163 | audit_report_generated_by (added: `0163_audit_report_generated_by.sql`; `decision_audit_reports.generated_by` varchar(30) → text so a user UUID fits) |
