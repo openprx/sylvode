@@ -94,7 +94,7 @@ async fn world(db: &DatabaseConnection, tag: &str) -> World {
         tenant,
         bot: managed.id,
         webhook: managed_hook.webhook.id,
-        token: managed.token,
+        token: managed.issued_token().to_owned(),
         secret: managed_hook.secret,
         free_bot: free.id,
         free_webhook: free_hook.webhook.id,
@@ -483,7 +483,7 @@ async fn the_connection_policy_passes_and_no_event_carries_a_secret() {
         w.secret.as_str(),
         rotated.secret.as_str(),
         w.token.as_str(),
-        token.token.as_str(),
+        bots::issued_token(&token.token),
     ] {
         assert_eq!(
             count(

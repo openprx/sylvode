@@ -23,8 +23,8 @@ use platform::{
 };
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::time::Instant;
+use sv_credential::BotToken;
 use uuid::Uuid;
 
 /// Re-exported so the delegated branch (under `oauth/`, which must not name Flow modules) can name
@@ -444,12 +444,6 @@ pub async fn require_workspace_access_from_auth(
     Ok((user_id, row.role, false))
 }
 
-pub(crate) fn sha256_hex(input: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(input.as_bytes());
-    hex::encode(hasher.finalize())
-}
-
 /// The permissions a bot token acts with: the stored list, with `admin` counted as `write` for a bot
 /// that holds a level per project (it is never a workspace administrator). The one derivation both the
 /// authentication middleware and the scope-native Flow authorization use.
@@ -562,9 +556,11 @@ pub async fn bot_or_user_auth_middleware(
         .ok_or_else(|| ApiError::Unauthorized("missing access token".to_string()))?;
 
     let credential;
-    if token.starts_with(platform::BOT_TOKEN_PREFIX) {
+    if let Some(bot_token) =
+        BotToken::classify(&token).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))?
+    {
         // ── Bot Token path ──
-        let token_hash = sha256_hex(&token);
+        let token_hash = bot_token.lookup_hash_hex();
 
         #[derive(Debug, FromQueryResult)]
         struct BotRow {
@@ -600,7 +596,7 @@ pub async fn bot_or_user_auth_middleware(
         .one(&state.db)
         .await
         .map_err(ApiError::internal_database_failure)?
-        .ok_or_else(|| ApiError::Unauthorized("invalid bot token".to_string()))?;
+        .ok_or_else(|| ApiError::Unauthorized("unknown bot token".to_string()))?;
 
         if !bot.is_active || !bot.user_active {
             return Err(ApiError::Unauthorized("bot token is disabled".to_string()));
@@ -703,7 +699,7 @@ pub async fn bot_or_user_auth_middleware(
         operation_context = Some(authenticated_operation);
 
         credential = crate::middleware::write_credential::WriteCredential::Bot {
-            fingerprint: sha256_hex(&token_hash),
+            fingerprint: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(token_hash.as_bytes())),
             transport: bot.transport_surface,
         };
         req.extensions_mut().insert(access);

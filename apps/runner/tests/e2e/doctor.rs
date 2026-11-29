@@ -145,7 +145,7 @@ fn a_missing_tmux_fails_the_row_with_a_hint_and_exits_two() {
 fn the_report_holds_no_secret_and_no_project_path() {
     let bin = fakes(true);
     let config = TempDir::new("doctor-cfg");
-    let token = concat!("svb", "_", "dddddddddddddddddddddddddddddddddddd");
+    let token = sv_credential::test_support::shaped(54);
     let text = format!(
         "[server]\nlisten = \"127.0.0.1:0\"\n[security]\nwebhook_secrets = [\"a-real-random-secret-value\"]\n\
          [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:1\"\ntoken = \"{token}\"\n\
@@ -168,7 +168,7 @@ fn the_report_holds_no_secret_and_no_project_path() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        for secret in ["svb_", "Bearer", "a-real-random-secret-value"] {
+        for secret in [sv_credential::BOT_TOKEN_PREFIX, "Bearer", "a-real-random-secret-value"] {
             assert!(!all.contains(secret), "{secret} in the report: {all}");
         }
         let report = json(&output);
@@ -206,12 +206,12 @@ fn check_is_doctor_json_without_a_config_read_and_a_bad_option_is_a_checker_erro
 #[test]
 fn config_check_names_the_key_and_never_echoes_a_value() {
     let dir = TempDir::new("doctor-cfg");
-    let secret = concat!("svb_", "SECRETVALUE0123456789");
+    let secret = sv_credential::test_support::shaped(55);
     let cases = [
-        ("[server]\nlisten = 12345\n[security]\nwebhook_secrets = []\n", "listen"),
+        ("[server]\nlisten = 12345\n[security]\nwebhook_secrets = []\n", "server"),
         (
             &format!("[server]\nlisten = \"127.0.0.1:1\"\n[security]\nwebhook_secrets = \"{secret}\"\n"),
-            "webhook_secrets",
+            "security",
         ),
         (
             &format!(
@@ -232,7 +232,7 @@ fn config_check_names_the_key_and_never_echoes_a_value() {
         assert_eq!(body["ok"], false, "{all}");
         assert!(all.contains(key), "{key} not named: {all}");
         assert!(
-            !all.contains("SECRETVALUE") && !all.contains("12345"),
+            !all.contains(secret) && !all.contains("12345"),
             "a value was echoed: {all}"
         );
         assert_eq!(output.status.code(), Some(2));

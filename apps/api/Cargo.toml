@@ -8,6 +8,7 @@ license.workspace = true
 ignored = ["jsonwebtoken"]  # used via jwt module, machete false positive
 
 [dependencies]
+sv-credential = { path = "../../crates/sv-credential" }
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true
@@ -53,6 +54,7 @@ unicode-normalization.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+sv-credential = { path = "../../crates/sv-credential", features = ["test-support"] }
 # `tower::ServiceExt::oneshot` — lets the route tests drive a real `axum::Router` with a real
 # `http::Request`, so the transport→domain seam (path routing, the `Json` extractor's own
 # deserialization, and the handler's field mapping) is actually executed rather than bypassed by

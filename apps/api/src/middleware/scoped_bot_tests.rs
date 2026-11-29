@@ -160,7 +160,7 @@ pub(super) async fn cast(db: &DatabaseConnection, tag: &str) -> Cast {
         w,
         token,
         bot,
-        plain_token: plain.token,
+        plain_token: plain.issued_token().to_owned(),
         on: on_project,
         off,
         never,

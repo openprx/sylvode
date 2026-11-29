@@ -47,12 +47,12 @@ fn config(state: &Path, runner_roots: &[&Path], agent_a: &[&Path], agent_b: &[&P
     Config::from_toml(&format!(
         "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
          [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\n\
-         [[ai_task_callback.bots]]\nbot_id = \"{BOT_A}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-a-1\"\n\
-         [[ai_task_callback.bots]]\nbot_id = \"{BOT_B}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-b-1\"\n\
+         [[ai_task_callback.bots]]\nbot_id = \"{BOT_A}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-a-1\"\n\
+         [[ai_task_callback.bots]]\nbot_id = \"{BOT_B}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-b-1\"\n\
          [runner]\nstate_dir = \"{state}\"\nallowed_roots = [{runner_roots}]\n\
          [[agents]]\nid = \"{BOT_A}\"\nname = \"A\"\nagent_type = \"runner\"\n{a}[agents.route]\nbot_ids = [\"{BOT_A}\"]\n\
          [[agents]]\nid = \"{BOT_B}\"\nname = \"B\"\nagent_type = \"runner\"\n{b}[agents.route]\nbot_ids = [\"{BOT_B}\"]\n",
-        t = "k9".repeat(14),
+        t = sv_credential::test_support::shaped(9),
         state = state.display(),
         runner_roots = list(runner_roots),
         a = agent_roots(agent_a),
@@ -123,12 +123,12 @@ fn more_than_one_runner_agent_needs_a_set_of_roots_each() {
     let error = Config::from_toml(&format!(
         "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
          [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\n\
-         [[ai_task_callback.bots]]\nbot_id = \"{BOT_A}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-a-1\"\n\
-         [[ai_task_callback.bots]]\nbot_id = \"{BOT_B}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-b-1\"\n\
+         [[ai_task_callback.bots]]\nbot_id = \"{BOT_A}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-a-1\"\n\
+         [[ai_task_callback.bots]]\nbot_id = \"{BOT_B}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{t}\"\nsurface = \"mcp_stdio\"\nwebhook_secret = \"secret-for-bot-b-1\"\n\
          [runner]\nstate_dir = \"{s}\"\nallowed_roots = [\"{a}\"]\n\
          [[agents]]\nid = \"{BOT_A}\"\nname = \"A\"\nagent_type = \"runner\"\n[agents.route]\nbot_ids = [\"{BOT_A}\"]\n\
          [[agents]]\nid = \"{BOT_B}\"\nname = \"B\"\nagent_type = \"runner\"\n[agents.route]\nbot_ids = [\"{BOT_B}\"]\n",
-        t = "k9".repeat(14),
+        t = sv_credential::test_support::shaped(9),
         s = state.display(),
         a = a.display(),
     ))

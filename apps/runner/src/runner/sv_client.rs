@@ -54,7 +54,7 @@ pub const MCP_SURFACE_HEADER: &str = "X-Sylvode-MCP-Surface";
 pub struct SvClient {
     http: reqwest::Client,
     api_url: String,
-    token: String,
+    token: sv_credential::BotToken,
     surface: String,
 }
 
@@ -71,11 +71,11 @@ impl std::fmt::Debug for SvClient {
 impl SvClient {
     /// `api_url` is the base URL (validated by the configuration: no credentials, query or
     /// fragment). `surface` is the transport the token is registered with; `rest` sends no header.
-    pub fn new(http: reqwest::Client, api_url: &str, token: &str, surface: &str) -> Self {
+    pub fn new(http: reqwest::Client, api_url: &str, token: &sv_credential::BotToken, surface: &str) -> Self {
         Self {
             http,
             api_url: api_url.trim().trim_end_matches('/').to_string(),
-            token: token.to_string(),
+            token: token.clone(),
             surface: surface.to_string(),
         }
     }
@@ -84,7 +84,7 @@ impl SvClient {
         let mut request = self
             .http
             .request(method, format!("{}{path}", self.api_url))
-            .bearer_auth(&self.token)
+            .bearer_auth(self.token.expose_secret())
             .timeout(timeout);
         if self.surface != "rest" {
             request = request.header(MCP_SURFACE_HEADER, &self.surface);

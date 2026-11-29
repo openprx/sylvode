@@ -25,7 +25,7 @@ use tokio::process::{Child, Command};
 type TestResult = Result<(), Box<dyn Error>>;
 
 const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
-const TOKEN: &str = "svb_graceful_shutdown_bot_token";
+const TOKEN: &str = sv_credential::test_support::shaped(45);
 
 /// How long the stand-in API holds every `labels` call open.
 const API_DELAY: Duration = Duration::from_millis(1500);

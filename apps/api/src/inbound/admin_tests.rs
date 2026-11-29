@@ -156,7 +156,7 @@ impl World {
     }
 
     async fn bot_token(&self, permissions: &str) -> String {
-        let raw = format!("svb_{}", "c".repeat(64));
+        let raw = sv_credential::test_support::shaped(0xcc).to_owned();
         let hash = hex::encode(Sha256::digest(raw.as_bytes()));
         exec(
             self.db(),

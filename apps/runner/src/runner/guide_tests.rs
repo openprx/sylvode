@@ -613,7 +613,9 @@ fn the_embedded_guide_is_the_skill_text_and_has_no_secrets_or_paths() {
     assert!(EMBEDDED.tools_md.contains("sylvode_task_ack"));
     assert!(EMBEDDED.agents_section.starts_with("## Sylvode MCP"));
     for text in [EMBEDDED.skill_md, EMBEDDED.tools_md, EMBEDDED.agents_section] {
-        assert!(!text.contains("svb_") && !text.contains("/Users/") && !text.contains("/home/"));
+        assert!(
+            !text.contains(sv_credential::BOT_TOKEN_PREFIX) && !text.contains("/Users/") && !text.contains("/home/")
+        );
     }
 }
 

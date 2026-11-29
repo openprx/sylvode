@@ -55,7 +55,7 @@ impl Drop for Dir {
 }
 
 fn config() -> Config {
-    Config::from_toml(include_str!("../../../api/tests/fixtures/runner-config-block.toml")).expect("block")
+    Config::from_toml(crate::config::golden_block()).expect("block")
 }
 
 fn plan_in(base: &Dir, project: &Path) -> Plan {
@@ -192,7 +192,10 @@ fn the_printed_text_names_the_session_and_shows_no_token() {
     assert!(text.contains("\"hooks\"") && text.contains(RUNNER_MARK), "{text}");
     // Only the path of the file that holds the token.
     assert!(text.contains(&format!("{BOT}.toml")));
-    assert!(!text.contains("svb_") && !text.contains("bot_token"), "{text}");
+    assert!(
+        !text.contains(sv_credential::BOT_TOKEN_PREFIX) && !text.contains("bot_token"),
+        "{text}"
+    );
     // Rendering writes nothing.
     assert_eq!(base.listing(), ["my project"]);
     // The write call widens the allowed tools.
@@ -317,7 +320,9 @@ fn apply_adds_the_entry_and_the_settings_once_and_never_twice() {
         first_calls[1].contains("|mcp add-json --scope local sylvode {"),
         "{first_calls:?}"
     );
-    assert!(!first_calls[1].contains("svb_") && first_calls[1].contains(&format!("{BOT}.toml")));
+    assert!(
+        !first_calls[1].contains(sv_credential::BOT_TOKEN_PREFIX) && first_calls[1].contains(&format!("{BOT}.toml"))
+    );
     // The second run finds both in place: nothing is added, nothing is rewritten.
     let before = fs::metadata(&settings).expect("meta").modified().expect("mtime");
     let second = applied(&base, &project, &claude);
@@ -564,8 +569,7 @@ fn a_failing_codex_is_an_error() {
 }
 
 fn named_config(cli: &str) -> Config {
-    let block = include_str!("../../../api/tests/fixtures/runner-config-block.toml")
-        .replace("00000000-0000-0000-0000-000000000000", BOT);
+    let block = crate::config::golden_block().replace("00000000-0000-0000-0000-000000000000", BOT);
     Config::from_toml(&format!(
         "{block}\n[[runner.tmux.sessions]]\nbot = \"{BOT}\"\ncli = \"{cli}\"\nnames = [\"lead\"]\n"
     ))

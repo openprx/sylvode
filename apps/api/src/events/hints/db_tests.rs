@@ -26,12 +26,14 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::{ACCESS_CHANNEL, HINT_CHANNEL, HINTS_PATH, HintHub, HintLimits, HintTuning, TOKEN_CHANNEL, change_hints};
-use crate::middleware::bot_auth::{bot_or_user_auth_middleware, sha256_hex};
+use crate::middleware::bot_auth::bot_or_user_auth_middleware;
 use crate::routes::context::tenant_fixture::{
     Scratch, Tenant, claims_for, count, exec, scratch, seed_bot_user, seed_connection, seed_tenant, seed_work_item,
     state_for,
 };
 use crate::services::ai_task_fixture::seed_task;
+use std::sync::atomic::{AtomicU8, Ordering};
+use sv_credential::{BotToken, test_support::shaped};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -175,6 +177,7 @@ struct Bot {
 }
 
 struct Rig {
+    next_bot_token: AtomicU8,
     scratch: Scratch,
     base: String,
     hub: Arc<HintHub>,
@@ -218,6 +221,7 @@ impl Rig {
             let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await;
         });
         Some(Self {
+            next_bot_token: AtomicU8::new(1),
             scratch,
             base: format!("http://{addr}"),
             hub,
@@ -252,12 +256,16 @@ impl Rig {
 
     async fn insert_bot(&self, scope: &str) -> Bot {
         let id = seed_bot_user(self.db(), &self.tenant).await;
-        let token = format!("svb_hint{}", Uuid::new_v4().simple());
+        let token = shaped(self.next_bot_token.fetch_add(1, Ordering::Relaxed)).to_owned();
         exec(
             self.db(),
             "UPDATE workspace_bots SET name = 'hint bot', token_hash = $2, token_prefix = 'svb_test', \
              project_scope = $3 WHERE id = $1",
-            vec![id.into(), sha256_hex(&token).into(), scope.to_string().into()],
+            vec![
+                id.into(),
+                BotToken::parse(&token).expect("fixture").lookup_hash_hex().into(),
+                scope.to_string().into(),
+            ],
         )
         .await;
         Bot { id, token }
@@ -424,7 +432,10 @@ async fn the_triggers_send_exactly_the_documented_payloads_after_commit_and_noth
     exec(
         db,
         "UPDATE workspace_bots SET name = 'trigger bot', token_hash = $2, token_prefix = 'svb_test' WHERE id = $1",
-        vec![bot.into(), sha256_hex("svb_trigger").into()],
+        vec![
+            bot.into(),
+            BotToken::parse(shaped(251)).expect("fixture").lookup_hash_hex().into(),
+        ],
     )
     .await;
     let mut listen = Listen::start(db).await;
@@ -629,7 +640,10 @@ async fn the_triggers_send_exactly_the_documented_payloads_after_commit_and_noth
     exec(
         db,
         "UPDATE workspace_bots SET token_hash = $2 WHERE id = $1",
-        vec![bot.into(), sha256_hex("svb_rotated").into()],
+        vec![
+            bot.into(),
+            BotToken::parse(shaped(252)).expect("fixture").lookup_hash_hex().into(),
+        ],
     )
     .await;
     assert_eq!(listen.drain(Duration::from_millis(300)).await, vec![token_changed(bot)]);
@@ -772,10 +786,16 @@ async fn unauthenticated_callers_and_people_are_refused() {
     };
 
     // No credential, a bot token nobody holds, a malformed credential.
-    for token in [None, Some("svb_nobody"), Some("garbage")] {
+    for (token, message) in [
+        (None, "missing access token"),
+        (Some(shaped(255)), "unknown bot token"),
+        (Some(sv_credential::BOT_TOKEN_PREFIX), "invalid bot token"),
+        (Some("garbage"), "invalid access token"),
+    ] {
         let response = rig.open_status(token).await;
         let body: Value = response.json().await.expect("an envelope");
-        assert_eq!(body["code"], 401, "{token:?}: {body}");
+        assert_eq!(body["code"], 401, "{body}");
+        assert_eq!(body["message"], message);
     }
     assert_eq!(rig.hub.open_streams(), 0, "a refused request holds no place");
 
@@ -1034,6 +1054,12 @@ async fn every_way_of_revoking_a_token_ends_the_stream_at_once_and_a_reconnect_i
         let response = rig.open_status(Some(&bot.token)).await;
         let body: Value = response.json().await.expect("an envelope");
         assert_eq!(body["code"], 401, "{name}: {body}");
+        let message = match name {
+            "rotated" | "deleted" => "unknown bot token",
+            "expired by the clock" => "bot token has expired",
+            _ => "bot token is disabled",
+        };
+        assert_eq!(body["message"], message, "{name}: {body}");
         drop(untouched);
         // Let the other stream's permit go before the next case counts.
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -938,7 +938,7 @@ pub async fn connect(
     .await?
     .ok_or_else(|| ApiError::NotFound("project not found".to_string()))?;
 
-    let mut fresh: Option<(String, String, String, Timestamp)> = None;
+    let mut fresh: Option<(sv_credential::BotToken, String, String, Timestamp)> = None;
     let (runner, bot_name, new_bot) = match valid.bot {
         BotChoice::New { name } => {
             // Two connects with the same name in different projects must not both pass the check.
@@ -1006,7 +1006,7 @@ pub async fn connect(
             .await?
             .ok_or(ApiError::Internal)?;
             fresh = Some((
-                created.token.clone(),
+                created.token,
                 created.token_prefix.clone(),
                 hook.secret.clone(),
                 runner.credentials_issued_at,

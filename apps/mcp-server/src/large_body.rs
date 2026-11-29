@@ -70,14 +70,14 @@ impl LargeBodies {
     /// Whether `caller` may be admitted: only the package submission capability qualifies.
     /// The caller holds the client's [`AddressSlot`], so one client has one check at a time.
     pub async fn verify(&self, client: Client, caller: &Caller, api: &SylvodeClient) -> Result<(), Refusal> {
-        let Caller::Legacy(token) = caller else {
+        let Some(token) = caller.clone().into_legacy() else {
             return Err(Refusal::Forbidden);
         };
         if api.is_flow_only() {
             return Err(Refusal::Forbidden);
         }
         let attempt = self.limiter.admit(client).ok_or(Refusal::Busy)?;
-        match tokio::time::timeout(VERIFY_TIMEOUT, api.package_upload_status(token)).await {
+        match tokio::time::timeout(VERIFY_TIMEOUT, api.package_upload_status(&token)).await {
             Ok(Ok(StatusCode::NO_CONTENT)) => {
                 attempt.give_back();
                 Ok(())

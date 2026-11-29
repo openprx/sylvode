@@ -553,53 +553,14 @@ fn without_values(message: &str) -> String {
     out
 }
 
-/// The `[table]` and the key of the line that holds `offset` in `text`, for an error message that
-/// names where without saying what was written.
-fn locate(text: &str, offset: usize) -> (Option<String>, Option<String>) {
-    let offset = offset.min(text.len());
-    let start = text[..offset].rfind('\n').map_or(0, |at| at + 1);
-    let line = text[start..].lines().next().unwrap_or("");
-    let key = line
-        .split_once('=')
-        .map(|(k, _)| k.trim().to_string())
-        .filter(|k| !k.is_empty());
-    let table = text[..start]
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| l.starts_with('[') && l.ends_with(']'))
-        .map(|l| l.trim_matches(['[', ']']).to_string());
-    (table, key)
-}
-
 /// `config check`: whether the file loads. Errors name keys and never carry a value.
 pub fn config_check(path: &str, json: bool) -> ExitCode {
     let result = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read the configuration: {}", e.kind()))
         .and_then(|text| {
-            // Parse first, for the location of a syntax, type or key error; then validate.
-            toml::from_str::<Config>(&text)
-                .map_err(|e| {
-                    let (table, key) = e.span().map_or((None, None), |s| locate(&text, s.start));
-                    let line = e
-                        .span()
-                        .map(|s| text[..s.start.min(text.len())].matches('\n').count() + 1);
-                    let at = match (table, key, line) {
-                        (table, Some(key), line) => format!(
-                            " (key `{key}`{}{})",
-                            table.map_or_else(String::new, |t| format!(" in [{t}]")),
-                            line.map_or_else(String::new, |l| format!(", line {l}"))
-                        ),
-                        (_, None, Some(line)) => format!(" (line {line})"),
-                        _ => String::new(),
-                    };
-                    format!("{}{at}", without_values(e.message()))
-                })
-                .and_then(|_| {
-                    Config::from_toml(&text)
-                        .map(|_| ())
-                        .map_err(|e| without_values(&strip_excerpt(&e)))
-                })
+            Config::from_toml(&text)
+                .map(|_| ())
+                .map_err(|error| without_values(&error))
         });
     let ok = result.is_ok();
     let errors: Vec<String> = result.err().into_iter().collect();
@@ -614,15 +575,6 @@ pub fn config_check(path: &str, json: bool) -> ExitCode {
     let mut out = std::io::stdout().lock();
     let _ = std::io::Write::write_all(&mut out, format!("{text}\n").as_bytes());
     ExitCode::from(if ok { 0 } else { 2 })
-}
-
-/// A toml error text carries the offending source lines after the first line; only the first
-/// (the message) is kept.
-fn strip_excerpt(text: &str) -> String {
-    text.lines()
-        .filter(|l| !l.trim_start().starts_with('|') && !l.contains(" | "))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// A lazily refreshed copy of the component rows, for `/health` and the periodic report. Probing

@@ -1,0 +1,18 @@
+[package]
+name = "sv-credential"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+test-support = []
+toml = ["dep:toml", "dep:serde_path_to_error", "serde"]
+
+[dependencies]
+sha2 = "0.10"
+serde = { workspace = true, optional = true }
+serde_path_to_error = { version = "0.1", optional = true }
+toml = { workspace = true, optional = true }
+
+[lints]
+workspace = true

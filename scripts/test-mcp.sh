@@ -20,6 +20,7 @@ set -euo pipefail
 
 MCP_URL="${MCP_URL:-http://localhost:8090}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$PROJECT_ROOT/scripts/lib/bot_token.sh"
 CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$PROJECT_ROOT/config/sylvode.compose.mcp.toml}"
 
 environment_unavailable() {
@@ -35,30 +36,6 @@ for required_tool in curl python3 grep sed wc tr; do
   fi
 done
 
-# Keep the default coupled to the repository-owned registry snapshot. An explicit override is
-# still useful when testing a deliberately rebased external deployment, but stale source defaults
-# must fail the same exact-count comparison below instead of silently weakening it.
-EXPECTED_TOOL_COUNT="${EXPECTED_TOOL_COUNT:-$(python3 "$PROJECT_ROOT/skills/sylvode-mcp/scripts/expected-tool-count.py")}"
-
-# Probe the external runtime before reading credentials. A closed compose port
-# is an environment precondition failure, not evidence that MCP product code
-# failed. Conversely, an HTTP response from a reachable service with a bad
-# health payload is a real behavioral failure and remains exit 1.
-HEALTH_FILE="$(mktemp)"
-trap 'rm -f "$HEALTH_FILE"' EXIT
-set +e
-HEALTH_HTTP_CODE="$(curl -sS --connect-timeout 2 --max-time 5 -o "$HEALTH_FILE" -w '%{http_code}' "$MCP_URL/health")"
-HEALTH_CURL_EXIT=$?
-set -e
-if [[ $HEALTH_CURL_EXIT -ne 0 ]]; then
-  environment_unavailable "health_endpoint_unreachable_curl_exit_${HEALTH_CURL_EXIT}"
-fi
-HEALTH_RESPONSE="$(cat "$HEALTH_FILE")"
-if [[ "$HEALTH_HTTP_CODE" != "200" ]] || ! grep -Eiq "^(ok|healthy)$" <<<"$HEALTH_RESPONSE"; then
-  echo "MCP_TEST_RESULT=implementation_failed reason=health_contract http_status=$HEALTH_HTTP_CODE"
-  echo "Response: $HEALTH_RESPONSE"
-  exit 1
-fi
 
 # Reads one dotted key out of the TOML configuration file, using the tomllib parser in python3
 # (3.11+) rather than a grep that would mis-handle quoting and section scoping. Prints nothing
@@ -85,7 +62,7 @@ for part in os.environ["SYLVODE_CONFIG_KEY"].split("."):
         raise SystemExit(0)
     node = node[part]
 if isinstance(node, str):
-    sys.stdout.write(node)
+    sys.stdout.write(node.strip())
 '
 }
 
@@ -97,8 +74,10 @@ if isinstance(node, str):
 # presents. mcp.bot_token in the same file is the demo bot, which is the one source that cannot
 # disagree with the demo data. scripts/bootstrap-restaurant-demo.sh is what puts a real bot in the
 # file; before it runs, the value is a placeholder that names nothing.
-MCP_BOT_TOKEN="${SYLVODE_MCP_BOT_TOKEN:-}"
-if [ -z "$MCP_BOT_TOKEN" ]; then
+if [[ -n ${SYLVODE_MCP_BOT_TOKEN+x} ]]; then
+  sv_require_bot_token SYLVODE_MCP_BOT_TOKEN
+  MCP_BOT_TOKEN="$SYLVODE_MCP_BOT_TOKEN"
+else
   MCP_BOT_TOKEN="$(read_config_value mcp.bot_token "$CONFIG_FILE")"
 fi
 if [ -z "$MCP_BOT_TOKEN" ]; then
@@ -108,10 +87,11 @@ if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "   bash scripts/bootstrap-restaurant-demo.sh creates a workspace bot and writes it there."
   environment_unavailable "caller_bot_token_missing"
 fi
+sv_require_bot_token MCP_BOT_TOKEN
 case "$MCP_BOT_TOKEN" in
   # The bootstrap placeholder scripts/start.sh writes so the container passes validation and
   # starts. It names no account, so every authenticated call below would come back 401.
-  svb_local_*)
+  "$(sv_bootstrap_bot_token)")
     echo "❌ mcp.bot_token in $CONFIG_FILE is still the placeholder scripts/start.sh generated"
     echo "   It belongs to no workspace, so the API rejects it. Run"
     echo "   bash scripts/bootstrap-restaurant-demo.sh to replace it, or export"
@@ -119,6 +99,27 @@ case "$MCP_BOT_TOKEN" in
     environment_unavailable "caller_bot_token_placeholder"
     ;;
 esac
+
+# Keep the default coupled to the repository-owned registry snapshot. An explicit override is
+# still useful when testing a deliberately rebased external deployment, but stale source defaults
+# must fail the same exact-count comparison below instead of silently weakening it.
+EXPECTED_TOOL_COUNT="${EXPECTED_TOOL_COUNT:-$(python3 "$PROJECT_ROOT/skills/sylvode-mcp/scripts/expected-tool-count.py")}"
+
+HEALTH_FILE="$(mktemp)"
+trap 'rm -f "$HEALTH_FILE"' EXIT
+set +e
+HEALTH_HTTP_CODE="$(curl -sS --connect-timeout 2 --max-time 5 -o "$HEALTH_FILE" -w '%{http_code}' "$MCP_URL/health")"
+HEALTH_CURL_EXIT=$?
+set -e
+if [[ $HEALTH_CURL_EXIT -ne 0 ]]; then
+  environment_unavailable "health_endpoint_unreachable_curl_exit_${HEALTH_CURL_EXIT}"
+fi
+HEALTH_RESPONSE="$(cat "$HEALTH_FILE")"
+if [[ "$HEALTH_HTTP_CODE" != "200" ]] || ! grep -Eiq "^(ok|healthy)$" <<<"$HEALTH_RESPONSE"; then
+  echo "MCP_TEST_RESULT=implementation_failed reason=health_contract http_status=$HEALTH_HTTP_CODE"
+  echo "Response: $HEALTH_RESPONSE"
+  exit 1
+fi
 
 echo "🧪 Starting MCP Server Tests"
 echo "MCP URL: $MCP_URL"

@@ -46,9 +46,9 @@ const ALICE_WORKSPACE: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const BOB_WORKSPACE: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 /// The bot token of caller A, who opens the stream in most of these tests.
-const ALICE_TOKEN: &str = "svb_alice_sse_workspace_bot_token";
+const ALICE_TOKEN: &str = sv_credential::test_support::shaped(46);
 /// The bot token of caller B, who posts onto a stream A opened.
-const BOB_TOKEN: &str = "svb_bob_sse_workspace_bot_token";
+const BOB_TOKEN: &str = sv_credential::test_support::shaped(47);
 
 /// The project name the stand-in API reports to each caller, so a result read off the stream
 /// names the caller it was fetched for. Two callers that were served as the same identity

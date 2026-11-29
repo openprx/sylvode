@@ -14,6 +14,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cmp "$ROOT_DIR/scripts/lib/bot_token.sh" "$ROOT_DIR/skills/sylvode-mcp/scripts/lib/bot_token.sh"
 OCTET='[0-9]{1,3}'
 PRIVATE_IPV4="(^|[^0-9.])(10\\.${OCTET}\\.${OCTET}\\.${OCTET}|172\\.(1[6-9]|2[0-9]|3[01])\\.${OCTET}\\.${OCTET}|192\\.168\\.${OCTET}\\.${OCTET})([^0-9/]|$)"
 TOKEN_LITERAL='svb_[A-Za-z0-9]{20,}'

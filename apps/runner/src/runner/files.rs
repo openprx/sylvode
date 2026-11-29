@@ -32,9 +32,6 @@ use super::guide::{Entry, Read_, classify, create_file, open_dir, open_root, rea
 use super::launch::{LaunchError, LaunchFiles, SERVER_NAME, claude_hook_command};
 use super::tmux::{NameSource, Slot, TmuxName};
 
-/// Bot token prefix; must equal `platform::BOT_TOKEN_PREFIX`.
-const BOT_TOKEN_PREFIX: &str = "svb_";
-
 /// The most bytes of one of these files that are read back.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// The most a pool's affinity file may hold (a thousand tasks and a thousand items fit well within).
@@ -100,7 +97,7 @@ pub struct BotFiles<'a> {
     pub api_url: &'a str,
     /// The workspace the bot belongs to; the MCP server refuses to start without it.
     pub workspace_id: &'a str,
-    pub token: &'a str,
+    pub token: &'a sv_credential::BotToken,
     pub tool_mode: &'a str,
     pub allow_write_call: bool,
 }
@@ -309,9 +306,6 @@ impl StateDir {
         if !valid_bot_id(bot.bot_id) {
             return Err("the bot id is not a UUID".to_string());
         }
-        if !bot.token.starts_with(BOT_TOKEN_PREFIX) || bot.token.chars().any(|c| c.is_control() || c.is_whitespace()) {
-            return Err("the bot token has an unexpected shape".to_string());
-        }
         if !uuid::Uuid::parse_str(bot.workspace_id).is_ok_and(|id| !id.is_nil()) {
             return Err("the workspace id is not a UUID".to_string());
         }
@@ -320,7 +314,7 @@ impl StateDir {
              [mcp]\napi_url = {}\nworkspace_id = {}\nbot_token = {}\ntool_mode = {}\nallow_write_call = {}\n",
             super::launch::toml_string(bot.api_url),
             super::launch::toml_string(bot.workspace_id),
-            super::launch::toml_string(bot.token),
+            super::launch::toml_string(bot.token.expose_secret()),
             super::launch::toml_string(bot.tool_mode),
             bot.allow_write_call
         );

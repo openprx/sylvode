@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sv-credential = { path = "../sv-credential", features = ["toml"] }
 time.workspace = true
 sea-orm.workspace = true
 serde.workspace = true
@@ -18,6 +19,7 @@ lettre = { workspace = true, features = ["builder"] }
 parking_lot.workspace = true
 
 [dev-dependencies]
+sv-credential = { path = "../sv-credential", features = ["test-support"] }
 serde_json.workspace = true
 
 [lints]

@@ -680,10 +680,13 @@ mod api {
         )
     }
 
-    const fn probe<'a>(base_url: &'a str, token: &'a str) -> ApiProbe<'a> {
+    fn probe(base_url: &str) -> ApiProbe<'_> {
+        static TOKEN: std::sync::LazyLock<sv_credential::BotToken> = std::sync::LazyLock::new(|| {
+            sv_credential::BotToken::parse(sv_credential::test_support::shaped(1)).expect("fixture bot token")
+        });
         ApiProbe {
             base_url,
-            token,
+            token: &TOKEN,
             surface: Some("mcp_stdio"),
             timeout: Duration::from_secs(5),
             own_protocol: 1,
@@ -694,8 +697,8 @@ mod api {
     async fn the_protocol_is_read_with_the_token_and_surface_header() {
         let response: &'static str = Box::leak(ok_body(1).into_boxed_str());
         let (address, request) = serve_once(response).await;
-        let token = super::token_like();
-        let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address, &token)).await;
+        let token = sv_credential::test_support::shaped(1);
+        let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address)).await;
         assert_eq!(component.component, "api_protocol");
         assert_eq!(component.status, Status::Ok);
         assert_eq!(component.version.as_deref(), Some("0.5.0"));
@@ -711,14 +714,14 @@ mod api {
         );
         assert!(request.contains("x-sylvode-mcp-surface: mcp_stdio"), "{request}");
         let text = serde_json::to_string(&component).expect("serialises");
-        assert!(!text.contains(&token) && !text.contains(&address), "{text}");
+        assert!(!text.contains(token) && !text.contains(&address), "{text}");
     }
 
     #[tokio::test]
     async fn another_protocol_is_a_mismatch() {
         let response: &'static str = Box::leak(ok_body(2).into_boxed_str());
         let (address, _request) = serve_once(response).await;
-        let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address, "t")).await;
+        let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address)).await;
         assert_eq!(component.status, Status::Fail);
         assert!(
             component
@@ -728,10 +731,10 @@ mod api {
                 .contains("this binary 1, api 2")
         );
         let (address, _request) = serve_once(response).await;
-        let alone = check_api_protocol(InstallKind::McpServerAlone, &probe(&address, "t")).await;
+        let alone = check_api_protocol(InstallKind::McpServerAlone, &probe(&address)).await;
         assert_eq!(alone.status, Status::Fail);
         let (address, _request) = serve_once(response).await;
-        let forward = check_api_protocol(InstallKind::RunnerForwardOnly, &probe(&address, "t")).await;
+        let forward = check_api_protocol(InstallKind::RunnerForwardOnly, &probe(&address)).await;
         assert_eq!(forward.status, Status::Warn);
     }
 
@@ -756,7 +759,7 @@ mod api {
             ),
         ] {
             let (address, _request) = serve_once(response).await;
-            let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address, "t")).await;
+            let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address)).await;
             assert_eq!(component.status, Status::Fail, "{state}");
             assert_eq!(component.detail, serde_json::json!({"state": state}));
             assert!(!component.found);
@@ -768,11 +771,11 @@ mod api {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let address = format!("http://{}", listener.local_addr().expect("address"));
         drop(listener);
-        let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address, "t")).await;
+        let component = check_api_protocol(InstallKind::RunnerTmux, &probe(&address)).await;
         assert_eq!(component.detail, serde_json::json!({"state": "unreachable"}));
-        let invalid = check_api_protocol(InstallKind::RunnerTmux, &probe("ftp://example.invalid", "t")).await;
+        let invalid = check_api_protocol(InstallKind::RunnerTmux, &probe("ftp://example.invalid")).await;
         assert_eq!(invalid.detail, serde_json::json!({"state": "invalid_url"}));
-        let forward = check_api_protocol(InstallKind::RunnerForwardOnly, &probe(&address, "t")).await;
+        let forward = check_api_protocol(InstallKind::RunnerForwardOnly, &probe(&address)).await;
         assert_eq!(forward.status, Status::Warn);
     }
 }

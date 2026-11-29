@@ -38,7 +38,7 @@ enabled = false
 # The API as the runner container reaches it (the `api` service in docker-compose.yml).
 api_url = "http://api:8080"
 # The svb_ token of the bot that is the tasks' AI participant.
-token = "replace-with-the-bot-token-of-the-ai-participant"
+# token = "replace-with-the-bot-token-of-the-ai-participant"
 surface = "rest"
 max_attempts = 3
 retry_delay_ms = 1000

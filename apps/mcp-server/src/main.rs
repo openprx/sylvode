@@ -18,7 +18,7 @@ use mcp_server::client::SylvodeClient;
 use mcp_server::era::{self, Era};
 use mcp_server::http_modern;
 use mcp_server::large_body::{self, LargeBodies};
-use mcp_server::listen::{Client, ListenAuth, ListenConfig, ListenRegistry, STALL_LIMIT, caller_key};
+use mcp_server::listen::{Client, ListenAuth, ListenConfig, ListenRegistry, STALL_LIMIT};
 use mcp_server::oauth::{self, Caller, InboundAuth};
 use mcp_server::protocol::{self, JsonRpcRequest, JsonRpcResponse};
 use mcp_server::server::{McpServer, ToolSurface, requested_tool_mode};
@@ -248,7 +248,7 @@ fn print_report(report: &sylvode_prereq::Report, json: bool) -> anyhow::Result<(
 ///   identity, which is why [`cli::build_client`] is handed `None` here.
 ///
 /// Both paths then do the same thing with the token they hold: forward it to the API
-/// verbatim and let the API authenticate it. Neither one parses or validates its contents.
+/// verbatim and let the API authenticate it after the local shape check.
 ///
 /// Every transport stops on SIGTERM or SIGINT with exit code 0 once the requests in flight are
 /// answered, or after [`SHUTDOWN_DRAIN_BOUND`] at the latest (see [`Shutdown`]).
@@ -756,20 +756,20 @@ fn refusal_response(id: Option<serde_json::Value>, error: protocol::JsonRpcError
 
 /// What the registry needs to know about a caller: its credential's key, and for a token the
 /// client that acts as it (a hub keeps that client, and so the token, for the life of its streams).
-fn listen_auth(state: &SseState, caller: &Caller) -> ListenAuth {
-    match caller {
-        Caller::Legacy(token) => {
-            let client = state.client.acting_as(token.clone());
-            ListenAuth::Token {
-                key: caller_key(token.expose()),
-                server: Arc::new(McpServer::for_surface(client.clone(), state.surface)),
-                client,
-            }
-        }
-        Caller::Delegated(delegated) => ListenAuth::Delegated {
-            key: caller_key(delegated.token.expose()),
-        },
+fn listen_auth(state: &SseState, caller: &Caller) -> Option<ListenAuth> {
+    if let Caller::Delegated(delegated) = caller {
+        return Some(ListenAuth::Delegated {
+            key: delegated.token.cache_key(),
+        });
     }
+    let credential = caller.clone().into_legacy()?;
+    let key = credential.cache_key();
+    let client = state.client.acting_as(credential);
+    Some(ListenAuth::Token {
+        key,
+        server: Arc::new(McpServer::for_surface(client.clone(), state.surface)),
+        client,
+    })
 }
 
 /// Opens a listen stream on the Server-Sent Events response of a modern `subscriptions/listen`.
@@ -797,10 +797,10 @@ async fn open_http_listen(
             protocol::JsonRpcError::method_not_found("Unknown method: subscriptions/listen"),
         );
     }
-    let handle = match registry
-        .open_from(peer, listen_auth(state, caller), &id, req.params.as_ref())
-        .await
-    {
+    let Some(auth) = listen_auth(state, caller) else {
+        return oauth::credential_refused_response(&state.inbound);
+    };
+    let handle = match registry.open_from(peer, auth, &id, req.params.as_ref()).await {
         Ok(handle) => handle,
         Err(mcp_server::listen::OpenError::Unauthorized) => {
             tracing::info!(
@@ -1043,7 +1043,6 @@ mod sse_delivery_tests {
     };
     use mcp_server::client::{ClientConfig, SylvodeClient};
     use mcp_server::protocol::JsonRpcRequest;
-    use platform::config::Secret;
     use serde_json::json;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -1053,7 +1052,7 @@ mod sse_delivery_tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    const CALLER_TOKEN: &str = "svb_caller_bot_token_example";
+    const CALLER_TOKEN: &str = sv_credential::test_support::shaped(14);
     const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 
     /// A counting stand-in for the Sylvode API.
@@ -1215,7 +1214,9 @@ mod sse_delivery_tests {
         );
         let accepted = handle_sse_message(
             State(state),
-            Extension(Caller::Legacy(Secret::new(CALLER_TOKEN))),
+            Extension(Caller::Bot(
+                sv_credential::BotToken::parse(CALLER_TOKEN).expect("fixture bot token"),
+            )),
             Query(MessagesQuery {
                 session_id: "full".to_string(),
             }),
@@ -1263,7 +1264,9 @@ mod sse_delivery_tests {
         ] {
             let accepted = handle_sse_message(
                 State(state.clone()),
-                Extension(Caller::Legacy(Secret::new(CALLER_TOKEN))),
+                Extension(Caller::Bot(
+                    sv_credential::BotToken::parse(CALLER_TOKEN).expect("fixture bot token"),
+                )),
                 Query(MessagesQuery {
                     session_id: id.to_string(),
                 }),
@@ -1336,7 +1339,9 @@ mod sse_delivery_tests {
         };
         let refusal = handle_sse_message(
             State(state),
-            Extension(Caller::Legacy(Secret::new(CALLER_TOKEN))),
+            Extension(Caller::Bot(
+                sv_credential::BotToken::parse(CALLER_TOKEN).expect("fixture bot token"),
+            )),
             Query(MessagesQuery {
                 session_id: session_id.clone(),
             }),
@@ -1645,9 +1650,13 @@ async fn open_stdio_listen(
         send_stdio(out, &refuse(error), frame).await;
         return;
     }
-    // One pipe is one credential: the configured bot.
+    let Some(credential_key) = client.credential_key() else {
+        let error = protocol::JsonRpcError::invalid_request("stdio has no configured credential");
+        send_stdio(out, &refuse(error), frame).await;
+        return;
+    };
     let auth = ListenAuth::Token {
-        key: caller_key("stdio"),
+        key: credential_key,
         server: Arc::new(McpServer::new(client.clone(), McpToolMode::Full)),
         client: client.clone(),
     };

@@ -12,7 +12,7 @@ use mcp_server::{
     protocol::{CallToolResult, ToolContent},
     server::McpServer,
 };
-use platform::config::{McpToolMode, Secret};
+use platform::config::McpToolMode;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -20,8 +20,8 @@ use tokio::sync::Mutex;
 const CONFIGURED: &str = "11111111-1111-4111-8111-111111111111";
 const ALICE_WORKSPACE: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const BOB_WORKSPACE: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const ALICE: &str = "svb_alice_workspace_bot_token";
-const BOB: &str = "svb_bob_workspace_bot_token";
+const ALICE: &str = sv_credential::test_support::shaped(15);
+const BOB: &str = sv_credential::test_support::shaped(16);
 const PERSON: &str = "person.jwt.token";
 const PROJECT: &str = "22222222-2222-4222-8222-222222222222";
 const SCOPED_REFUSAL: &str = "this bot may not do this in this project";
@@ -120,7 +120,10 @@ async fn each_caller_acts_in_the_workspace_of_its_own_token() -> TestResult {
     let probe = Probe::default();
     let client = networked_client(spawn_api(probe.clone()).await?)?;
     for (token, workspace) in [(ALICE, ALICE_WORKSPACE), (BOB, BOB_WORKSPACE)] {
-        let server = McpServer::new(client.acting_as(Secret::new(token)), McpToolMode::Full);
+        let server = McpServer::new(
+            client.acting_as(mcp_server::client::OutboundCredential::classify(token).expect("fixture credential")),
+            McpToolMode::Full,
+        );
         let result = server.call_tool("projects.list", json!({})).await;
         assert_ne!(result.is_error, Some(true), "{}", text(&result));
         assert!(
@@ -142,7 +145,10 @@ async fn each_caller_acts_in_the_workspace_of_its_own_token() -> TestResult {
 async fn the_lookup_is_made_once_per_token_and_only_when_a_tool_needs_a_workspace() -> TestResult {
     let probe = Probe::default();
     let client = networked_client(spawn_api(probe.clone()).await?)?;
-    let server = McpServer::new(client.acting_as(Secret::new(ALICE)), McpToolMode::Full);
+    let server = McpServer::new(
+        client.acting_as(mcp_server::client::OutboundCredential::classify(ALICE).expect("fixture credential")),
+        McpToolMode::Full,
+    );
 
     // A tool that names its own project needs no workspace: no lookup.
     let result = server
@@ -156,7 +162,10 @@ async fn the_lookup_is_made_once_per_token_and_only_when_a_tool_needs_a_workspac
         assert_ne!(result.is_error, Some(true), "{}", text(&result));
     }
     // A second request of the same caller is a new client made from the shared one.
-    let again = McpServer::new(client.acting_as(Secret::new(ALICE)), McpToolMode::Full);
+    let again = McpServer::new(
+        client.acting_as(mcp_server::client::OutboundCredential::classify(ALICE).expect("fixture credential")),
+        McpToolMode::Full,
+    );
     let result = again.call_tool("labels.list", json!({})).await;
     assert_ne!(result.is_error, Some(true), "{}", text(&result));
     assert_eq!(
@@ -177,7 +186,10 @@ async fn the_lookup_is_made_once_per_token_and_only_when_a_tool_needs_a_workspac
 async fn a_token_without_a_bot_is_refused_with_401_and_reaches_no_workspace_route() -> TestResult {
     let probe = Probe::default();
     let client = networked_client(spawn_api(probe.clone()).await?)?;
-    let server = McpServer::new(client.acting_as(Secret::new(PERSON)), McpToolMode::Full);
+    let server = McpServer::new(
+        client.acting_as(mcp_server::client::OutboundCredential::classify(PERSON).expect("fixture credential")),
+        McpToolMode::Full,
+    );
     let result = server.call_tool("projects.list", json!({})).await;
     assert_eq!(result.is_error, Some(true));
     let message = text(&result);
@@ -199,7 +211,7 @@ async fn a_client_with_a_fixed_workspace_never_asks_the_api_for_one() -> TestRes
     let probe = Probe::default();
     let client = SylvodeClient::new(ClientConfig {
         base_url: spawn_api(probe.clone()).await?,
-        credential: Some(Secret::new(ALICE)),
+        credential: Some(mcp_server::client::OutboundCredential::classify(ALICE).expect("fixture credential")),
         workspace_id: Some(CONFIGURED.to_string()),
         transport_label: TRANSPORT_LABEL_STDIO,
     })?;
@@ -219,7 +231,10 @@ async fn a_scoped_refusal_reaches_the_client_as_a_clear_tool_error() -> TestResu
         ..Probe::default()
     };
     let client = networked_client(spawn_api(probe.clone()).await?)?;
-    let server = McpServer::new(client.acting_as(Secret::new(ALICE)), McpToolMode::Full);
+    let server = McpServer::new(
+        client.acting_as(mcp_server::client::OutboundCredential::classify(ALICE).expect("fixture credential")),
+        McpToolMode::Full,
+    );
     for (tool, arguments) in [
         ("work_items.create", json!({"project_id": PROJECT, "title": "t"})),
         ("work_items.update", json!({"work_item_id": PROJECT, "title": "t"})),

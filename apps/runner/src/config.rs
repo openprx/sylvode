@@ -124,9 +124,8 @@ pub struct AiTaskCallbackConfig {
     pub api_url: Option<String>,
     /// Bearer token: the `svb_` token of the bot that is the task's AI participant (the API only
     /// lets the assigned participant, or a system administrator, end a task). It works only for
-    /// the tasks of the bot that owns it. An agent can override it with
-    /// `[agents.ai_task_callback].token`, and `bots` gives other bots their own token.
-    pub token: Option<String>,
+    /// the tasks of the bot that owns it. Each entry in `bots` supplies one bot's own token.
+    pub token: Option<sv_credential::BotToken>,
     /// The id of the bot that owns `token`. When set, `token` is used only for that bot's tasks;
     /// when not set, it is used for every task no other token covers (and the API refuses it for
     /// the tasks of any other bot).
@@ -178,7 +177,7 @@ pub struct AiTaskCallbackBotConfig {
     /// server the runner starts for the CLI needs it, so a runner bot's entry must carry it.
     pub workspace_id: Option<String>,
     /// The bot's `svb_` token.
-    pub token: String,
+    pub token: sv_credential::BotToken,
     /// The transport the token is registered with; defaults to `ai_task_callback.surface`.
     pub surface: Option<String>,
     /// The secret that signs this bot's deliveries. A delivery for the bot is verified with this
@@ -200,7 +199,7 @@ impl std::fmt::Debug for AiTaskCallbackConfig {
         f.debug_struct("AiTaskCallbackConfig")
             .field("enabled", &self.enabled)
             .field("api_url", &self.api_url)
-            .field("token", &redacted(self.token.as_deref()))
+            .field("token", &self.token)
             .field("bot_id", &self.bot_id)
             .field("bots", &self.bots)
             .field("surface", &self.surface)
@@ -270,7 +269,7 @@ pub const AI_TASK_SURFACES: [&str; 6] = ["rest", "mcp_http", "mcp_sse", "mcp_std
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiTaskCallbackTarget<'a> {
     pub api_url: &'a str,
-    pub token: &'a str,
+    pub token: &'a sv_credential::BotToken,
     pub surface: &'a str,
     /// The bot's workspace, from its `[[ai_task_callback.bots]]` entry.
     pub workspace_id: Option<&'a str>,
@@ -501,11 +500,6 @@ pub fn same_bot(bot_id: &str, task_bot: &str) -> bool {
     }
 }
 
-/// Whether `token` is filled in: not blank and not a placeholder.
-fn usable_token(token: &str) -> bool {
-    !token.trim().is_empty() && !is_placeholder(token)
-}
-
 /// Refuses an `ai_task_callback.api_url` that is not an absolute `http(s)` URL without
 /// credentials, a query or a fragment (the endpoint paths are appended to it).
 fn validate_api_url(api_url: &str) -> Result<(), String> {
@@ -575,7 +569,8 @@ impl Config {
 
     /// Parses and validates a configuration.
     pub fn from_toml(content: &str) -> Result<Self, String> {
-        let config: Self = toml::from_str(content).map_err(|e| format!("failed to parse config: {e}"))?;
+        let config: Self =
+            sv_credential::parse_toml_config(content).map_err(|e| format!("failed to parse config: {e}"))?;
         config.validate_commands()?;
         config.validate()?;
         config.validate_runner_agents()?;
@@ -940,22 +935,15 @@ impl Config {
                     bot.bot_id.trim()
                 ));
             }
-            if !usable_token(&bot.token) {
-                return Err(format!(
-                    "ai_task_callback is enabled but [[ai_task_callback.bots]] entry for bot {} has no usable \
-                     token: set it to that bot's svb_ token",
-                    bot.bot_id.trim()
-                ));
-            }
         }
-        if cfg.bot_id.is_some() && !cfg.token.as_deref().is_some_and(usable_token) {
+        if cfg.bot_id.is_some() && cfg.token.is_none() {
             return Err(
                 "ai_task_callback.bot_id is set but ai_task_callback.token is not: set the token of that bot, \
                  or remove bot_id"
                     .to_string(),
             );
         }
-        if cfg.bots.is_empty() && !cfg.token.as_deref().is_some_and(usable_token) {
+        if cfg.bots.is_empty() && cfg.token.is_none() {
             return Err(
                 "ai_task_callback is enabled but has no usable token: set ai_task_callback.token or add a \
                  [[ai_task_callback.bots]] entry with the svb_ token of the bot that is the task's AI \
@@ -977,7 +965,7 @@ impl Config {
         let Some(api_url) = cfg.api_url.as_deref() else {
             return AiTaskCallback::Off;
         };
-        let target = |token: &'a str, surface: Option<&'a str>, workspace_id: Option<&'a str>| {
+        let target = |token: &'a sv_credential::BotToken, surface: Option<&'a str>, workspace_id: Option<&'a str>| {
             AiTaskCallback::Report(AiTaskCallbackTarget {
                 api_url,
                 token,
@@ -985,15 +973,11 @@ impl Config {
                 workspace_id,
             })
         };
-        if let Some(bot) = cfg
-            .bots
-            .iter()
-            .find(|bot| same_bot(&bot.bot_id, task_bot) && usable_token(&bot.token))
-        {
+        if let Some(bot) = cfg.bots.iter().find(|bot| same_bot(&bot.bot_id, task_bot)) {
             return target(&bot.token, bot.surface.as_deref(), bot.workspace_id.as_deref());
         }
         let owner_matches = cfg.bot_id.as_deref().is_none_or(|owner| same_bot(owner, task_bot));
-        match cfg.token.as_deref().filter(|token| usable_token(token)) {
+        match cfg.token.as_ref() {
             Some(token) if owner_matches => target(token, None, None),
             _ => AiTaskCallback::NoToken,
         }
@@ -1056,7 +1040,7 @@ impl Config {
                     .to_string(),
             );
         }
-        if callback.enabled && callback.bot_id.is_none() && callback.token.as_deref().is_some_and(usable_token) {
+        if callback.enabled && callback.bot_id.is_none() && callback.token.is_some() {
             warnings.push(
                 "ai_task_callback.token works only for the tasks of the bot that owns it, and it is used for \
                  every task no agent token or [[ai_task_callback.bots]] entry covers: the Sylvode API refuses \
@@ -1071,6 +1055,15 @@ impl Config {
     pub fn tunnel_enabled(&self) -> bool {
         !self.safe_mode && self.features.tunnel_enabled && self.tunnel.as_ref().is_some_and(|t| t.enabled)
     }
+}
+
+#[cfg(test)]
+pub fn golden_block() -> &'static str {
+    static BLOCK: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        include_str!("../../api/tests/fixtures/runner-config-block.toml")
+            .replace("@BOT_TOKEN@", sv_credential::test_support::shaped(0xab))
+    });
+    &BLOCK
 }
 
 #[cfg(test)]
@@ -1526,7 +1519,10 @@ url = "http://127.0.0.1:9000/hook"
             let err = load_str(&enabled).expect_err("a placeholder token is refused");
             assert!(err.contains("no usable token"), "{err}");
 
-            let token = enabled.replace("replace-with-the-bot-token-of-the-ai-participant", "a-real-bot-token");
+            let token = enabled.replace(
+                "# token = \"replace-with-the-bot-token-of-the-ai-participant\"",
+                &format!("token = \"{}\"", sv_credential::test_support::shaped(1)),
+            );
             let cfg = load_str(&token).expect("the example starts with a real token");
             assert!(cfg.ai_task_callback.enabled);
         }
@@ -1549,41 +1545,57 @@ url = "http://127.0.0.1:9000/hook"
         let bot =
             |id: &str, token: &str| format!("[[ai_task_callback.bots]]\nbot_id = \"{id}\"\ntoken = \"{token}\"\n");
 
+        let token_a = sv_credential::test_support::shaped(1);
         // Bot tokens alone are enough for an agent without a token of its own.
-        let cfg = load_str(&base(&bot(BOT_B, "svb_b"), "")).expect("bot tokens alone start");
+        let cfg =
+            load_str(&base(&bot(BOT_B, sv_credential::test_support::shaped(2)), "")).expect("bot tokens alone start");
         assert_eq!(cfg.ai_task_callback.bots.len(), 1);
 
-        let err = load_str(&base(&bot("Fixer", "svb_b"), "")).expect_err("a name is no bot id");
+        let err = load_str(&base(&bot("Fixer", sv_credential::test_support::shaped(2)), ""))
+            .expect_err("a name is no bot id");
         assert!(err.contains("is not a bot id"), "{err}");
 
-        let twice = format!("{}{}", bot(BOT_B, "svb_b"), bot(&BOT_B.to_uppercase(), "svb_b2"));
+        let twice = format!(
+            "{}{}",
+            bot(BOT_B, sv_credential::test_support::shaped(2)),
+            bot(&BOT_B.to_uppercase(), sv_credential::test_support::shaped(3))
+        );
         let err = load_str(&base(&twice, "")).expect_err("one token per bot");
         assert!(err.contains("more than one"), "{err}");
         let err = load_str(&base(
-            &format!("token = \"svb_a\"\nbot_id = \"{BOT_B}\"\n{}", bot(BOT_B, "svb_b")),
+            &format!(
+                "token = \"{token_a}\"\nbot_id = \"{BOT_B}\"\n{}",
+                bot(BOT_B, sv_credential::test_support::shaped(2))
+            ),
             "",
         ))
         .expect_err("the global owner and an entry name the same bot");
         assert!(err.contains("more than one"), "{err}");
 
         let err = load_str(&base(&bot(BOT_B, "replace-with-the-bot-token"), "")).expect_err("placeholder");
-        assert!(err.contains("no usable"), "{err}");
+        assert!(err.contains("placeholder bot token"), "{err}");
 
-        let err = load_str(&base(&format!("bot_id = \"{BOT_A}\"\n{}", bot(BOT_B, "svb_b")), ""))
-            .expect_err("an owner without a token");
+        let err = load_str(&base(
+            &format!(
+                "bot_id = \"{BOT_A}\"\n{}",
+                bot(BOT_B, sv_credential::test_support::shaped(2))
+            ),
+            "",
+        ))
+        .expect_err("an owner without a token");
         assert!(err.contains("bot_id is set but ai_task_callback.token is not"), "{err}");
 
         // A token per agent no longer exists: the bots' tokens are the only ones.
         let err = load_str(&base(
-            &bot(BOT_B, "svb_b"),
-            "[agents.ai_task_callback]\ntoken = \"svb_agent\"\n",
+            &bot(BOT_B, sv_credential::test_support::shaped(2)),
+            &format!("[agents.ai_task_callback]\ntoken = \"{token_a}\"\n"),
         ))
         .expect_err("no agent-level token");
-        assert!(err.contains("unknown field `ai_task_callback`"), "{err}");
+        assert!(err.contains("unknown field `agents[0].ai_task_callback`"), "{err}");
 
         // Without bot_id the global token is used for every bot, and the log says it works only
         // for its owner.
-        let legacy = load_str(&base("token = \"svb_a\"\n", "")).expect("legacy config starts");
+        let legacy = load_str(&base(&format!("token = \"{token_a}\"\n"), "")).expect("legacy config starts");
         assert!(
             legacy
                 .startup_warnings()
@@ -1592,7 +1604,8 @@ url = "http://127.0.0.1:9000/hook"
             "{:?}",
             legacy.startup_warnings()
         );
-        let owned = load_str(&base(&format!("token = \"svb_a\"\nbot_id = \"{BOT_A}\"\n"), "")).expect("owned token");
+        let owned =
+            load_str(&base(&format!("token = \"{token_a}\"\nbot_id = \"{BOT_A}\"\n"), "")).expect("owned token");
         assert!(
             !owned
                 .startup_warnings()
@@ -1728,11 +1741,10 @@ url = "http://127.0.0.1:9000/hook"
 
     /// The configuration block Sylvode hands out when a bot is connected to a project, byte for
     /// byte as the API's contract test fixture holds it.
-    const GOLDEN_BLOCK: &str = include_str!("../../api/tests/fixtures/runner-config-block.toml");
     /// The bot of the golden block: served by its runner agent, with a token.
     const SESSION_BOT: &str = "00000000-0000-0000-0000-000000000000";
     const SESSION_OTHER_BOT: &str = "9d2a1b63-4e5f-4c7b-8d8e-2f3a4b5c6d7e";
-    const SESSION_TOKEN: &str = "svb_second_fixture_token";
+    const SESSION_TOKEN: &str = sv_credential::test_support::shaped(2);
 
     const GOLDEN_BOT: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -1740,8 +1752,9 @@ url = "http://127.0.0.1:9000/hook"
     /// is refused unless the operator acknowledges it, and the refusal names the key.
     #[test]
     fn plain_http_to_a_remote_server_needs_the_acknowledgement() {
+        let golden_block = super::golden_block();
         let with_url = |url: &str, extra: &str| {
-            GOLDEN_BLOCK.replace(
+            golden_block.replace(
                 "api_url = \"https://sylvode.example.net\"",
                 &format!("api_url = \"{url}\"\n{extra}"),
             )
@@ -1801,10 +1814,14 @@ url = "http://127.0.0.1:9000/hook"
     fn two_issued_blocks_merged_load() {
         const SECOND_BOT: &str = "00000000-0000-0000-0000-000000000002";
         const SECOND_SECRET: &str = "second-fixture-signing-secret";
-        let second = GOLDEN_BLOCK
+        let golden_block = super::golden_block();
+        let second = golden_block
             .replace(GOLDEN_BOT, SECOND_BOT)
             .replace("golden-fixture-signing-secret", SECOND_SECRET)
-            .replace("svb_golden_fixture_token", "svb_second_fixture_token")
+            .replace(
+                sv_credential::test_support::shaped(0xab),
+                sv_credential::test_support::shaped(2),
+            )
             .replace("Build bot", "Second bot");
         let tables_from = |text: &str, header: &str| -> String {
             let start = text.find(&format!("\n{header}\n")).expect("the table is in the block") + 1;
@@ -1823,7 +1840,7 @@ url = "http://127.0.0.1:9000/hook"
             )
         };
         let second = with_roots(&second, "/srv/dev/work/second");
-        let mut merged = with_roots(GOLDEN_BLOCK, "/srv/dev/work/svwl").trim_end().to_string();
+        let mut merged = with_roots(golden_block, "/srv/dev/work/svwl").trim_end().to_string();
         merged.push_str("\n\n");
         merged.push_str(&tables_from(&second, "[[ai_task_callback.bots]]"));
         merged.push_str("\n\n");
@@ -1851,7 +1868,8 @@ url = "http://127.0.0.1:9000/hook"
 
     #[test]
     fn the_golden_configuration_block_loads_as_one_runner_agent() {
-        let cfg = Config::from_toml(GOLDEN_BLOCK).expect("the block Sylvode issues is accepted");
+        let golden_block = super::golden_block();
+        let cfg = Config::from_toml(golden_block).expect("the block Sylvode issues is accepted");
         assert_eq!(cfg.agents.len(), 1);
         let agent = cfg.agents.first().expect("agent");
         assert_eq!(agent.agent_type, "runner");
@@ -1907,6 +1925,7 @@ url = "http://127.0.0.1:9000/hook"
     /// A key a newer Sylvode might add is refused naming it, in every section the block uses.
     #[test]
     fn an_unknown_key_in_the_block_is_refused_naming_it() {
+        let golden_block = super::golden_block();
         for (anchor, extra, key) in [
             ("[server]\n", "mystery_key = 1\n", "mystery_key"),
             ("[security]\n", "mystery_key = 1\n", "mystery_key"),
@@ -1916,15 +1935,15 @@ url = "http://127.0.0.1:9000/hook"
             ("[[agents]]\n", "mystery_key = 1\n", "mystery_key"),
             ("[agents.route]\n", "mystery_key = 1\n", "mystery_key"),
         ] {
-            let block = GOLDEN_BLOCK.replacen(anchor, &format!("{anchor}{extra}"), 1);
-            assert_ne!(block, GOLDEN_BLOCK, "{anchor}");
+            let block = golden_block.replacen(anchor, &format!("{anchor}{extra}"), 1);
+            assert_ne!(block, golden_block, "{anchor}");
             let error = Config::from_toml(&block).expect_err(anchor);
             assert!(error.contains(key), "{anchor}: {error}");
         }
-        let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n[runner.tmux]\nmystery_key = 1\n")).expect_err("tmux");
+        let error = Config::from_toml(&format!("{golden_block}\n[runner.tmux]\nmystery_key = 1\n")).expect_err("tmux");
         assert!(error.contains("mystery_key"), "{error}");
         let error =
-            Config::from_toml(&format!("{GOLDEN_BLOCK}\n[runner.cli.claude]\nenabled = true\n")).expect_err("claude");
+            Config::from_toml(&format!("{golden_block}\n[runner.cli.claude]\nenabled = true\n")).expect_err("claude");
         assert!(error.contains("enabled"), "claude has no enabled key: {error}");
         let error = Config::from_toml(
             "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n[nonsense]\nx = 1\n",
@@ -1935,7 +1954,8 @@ url = "http://127.0.0.1:9000/hook"
 
     #[test]
     fn a_runner_agent_needs_the_callback_and_an_mcp_stdio_token() {
-        let swap = |from: &str, to: &str| GOLDEN_BLOCK.replacen(from, to, 1);
+        let golden_block = super::golden_block();
+        let swap = |from: &str, to: &str| golden_block.replacen(from, to, 1);
         let error =
             Config::from_toml(&swap("enabled = true\napi_url", "enabled = false\napi_url")).expect_err("callback off");
         assert!(
@@ -1964,7 +1984,7 @@ url = "http://127.0.0.1:9000/hook"
             let error = Config::from_toml(&swap(line, replacement)).expect_err(replacement);
             assert!(error.contains(GOLDEN_BOT) && error.contains("workspace_id"), "{error}");
         }
-        let cfg = Config::from_toml(GOLDEN_BLOCK).expect("golden");
+        let cfg = Config::from_toml(golden_block).expect("golden");
         let super::AiTaskCallback::Report(target) = cfg.ai_task_callback_for(GOLDEN_BOT) else {
             panic!("the golden bot has a token");
         };
@@ -1988,13 +2008,14 @@ url = "http://127.0.0.1:9000/hook"
         .expect_err("by name");
         assert!(error.contains("route.bot_ids"), "{error}");
         // No agent type table next to a runner agent.
-        let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n[agents.custom]\ncommand = \"echo\"\n"))
+        let error = Config::from_toml(&format!("{golden_block}\n[agents.custom]\ncommand = \"echo\"\n"))
             .expect_err("custom table");
         assert!(error.contains("[runner.cli.*]"), "{error}");
     }
 
     #[test]
     fn runner_settings_are_validated() {
+        let golden_block = super::golden_block();
         for (extra, key) in [
             ("[runner.tmux]\nmin_version = \"3.1\"\n", "min_version"),
             ("[runner.tmux]\nmin_version = \"three\"\n", "min_version"),
@@ -2024,11 +2045,11 @@ url = "http://127.0.0.1:9000/hook"
         ] {
             // These sections go after `[runner]` in the block; a table header may appear once, so
             // the block's own `[runner]` stays and the sub-table is appended.
-            let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n{extra}")).expect_err(key);
+            let error = Config::from_toml(&format!("{golden_block}\n{extra}")).expect_err(key);
             assert!(error.contains(key), "{key}: {error}");
         }
         let ok = format!(
-            "{GOLDEN_BLOCK}\n[runner.tmux]\nmin_version = \"3.2\"\nsocket_name = \"\"\n[runner.mcp]\ntool_mode = \"full\"\n"
+            "{golden_block}\n[runner.tmux]\nmin_version = \"3.2\"\nsocket_name = \"\"\n[runner.mcp]\ntool_mode = \"full\"\n"
         );
         assert!(Config::from_toml(&ok).is_ok());
     }
@@ -2036,6 +2057,7 @@ url = "http://127.0.0.1:9000/hook"
     /// Each start-up refusal of a `[[runner.tmux.sessions]]` entry names its place in the array.
     #[test]
     fn a_bad_session_entry_is_refused_naming_its_index() {
+        let golden_block = super::golden_block();
         let entry = |bot: &str, cli: &str, name: &str| {
             format!("[[runner.tmux.sessions]]\nbot = \"{bot}\"\ncli = \"{cli}\"\nnames = [\"{name}\"]\n")
         };
@@ -2089,22 +2111,23 @@ url = "http://127.0.0.1:9000/hook"
                 "project",
             ),
         ] {
-            let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n{extra}")).expect_err(want);
+            let error = Config::from_toml(&format!("{golden_block}\n{extra}")).expect_err(want);
             assert!(error.contains(want), "{want}: {error}");
         }
         // A key the entry does not know is refused naming it.
-        let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n{good}create = true\n")).expect_err("unknown key");
+        let error = Config::from_toml(&format!("{golden_block}\n{good}create = true\n")).expect_err("unknown key");
         assert!(error.contains("create"), "{error}");
     }
 
     /// An entry names a bot a runner agent serves and that has a token.
     #[test]
     fn a_session_entry_needs_a_served_bot_with_a_token() {
+        let golden_block = super::golden_block();
         let entry =
             |bot: &str| format!("[[runner.tmux.sessions]]\nbot = \"{bot}\"\ncli = \"claude\"\nnames = [\"sv\"]\n");
         // A bot no runner agent serves, though it holds a token of its own.
         let unserved = format!(
-            "{GOLDEN_BLOCK}\n{}[[ai_task_callback.bots]]\nbot_id = \"{SESSION_OTHER_BOT}\"\n\
+            "{golden_block}\n{}[[ai_task_callback.bots]]\nbot_id = \"{SESSION_OTHER_BOT}\"\n\
              workspace_id = \"{SESSION_OTHER_BOT}\"\ntoken = \"{SESSION_TOKEN}\"\nsurface = \"mcp_stdio\"\n",
             entry(SESSION_OTHER_BOT)
         );
@@ -2116,7 +2139,7 @@ url = "http://127.0.0.1:9000/hook"
         // A served bot with no token is refused naming the entry.
         let tokenless = format!(
             "{}\n{}",
-            GOLDEN_BLOCK.replace(
+            golden_block.replace(
                 "bot_ids = [\"00000000-0000-0000-0000-000000000000\"]",
                 &format!("bot_ids = [\"00000000-0000-0000-0000-000000000000\", \"{SESSION_OTHER_BOT}\"]"),
             ),
@@ -2127,7 +2150,7 @@ url = "http://127.0.0.1:9000/hook"
         // A served bot loads, and the two CLIs of one bot may have a session each.
         let bot = SESSION_BOT;
         let two = format!(
-            "{GOLDEN_BLOCK}\n{}{}",
+            "{golden_block}\n{}{}",
             entry(bot),
             entry(bot)
                 .replace("claude", "codex")
@@ -2148,7 +2171,8 @@ url = "http://127.0.0.1:9000/hook"
     /// derived as before.
     #[test]
     fn without_session_entries_nothing_is_configured() {
-        let cfg = Config::from_toml(GOLDEN_BLOCK).expect("loads");
+        let golden_block = super::golden_block();
+        let cfg = Config::from_toml(golden_block).expect("loads");
         assert!(cfg.runner.tmux.sessions.is_empty());
         assert!(cfg.runner.bot_session(SESSION_BOT, "claude").is_none());
     }
@@ -2164,33 +2188,37 @@ url = "http://127.0.0.1:9000/hook"
     /// Bot tokens never appear in a debug rendering of the configuration.
     #[test]
     fn debug_output_of_the_configuration_hides_every_bot_token() {
-        let cfg = Config::from_toml(GOLDEN_BLOCK).expect("loads");
+        let golden_block = super::golden_block();
+        let cfg = Config::from_toml(golden_block).expect("loads");
         let shown = format!("{cfg:?}");
-        assert!(!shown.contains("svb_"), "{shown}");
+        assert!(!shown.contains(sv_credential::BOT_TOKEN_PREFIX), "{shown}");
         assert!(shown.contains("<redacted>"));
-        let with_global = Config::from_toml(
+        let with_global = Config::from_toml(&format!(
             "[server]\nlisten = \"127.0.0.1:1\"\n[security]\nallow_unsigned = true\n\
-             [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\ntoken = \"svb_zzzzzzzzzzzz\"\n\
+             [ai_task_callback]\nenabled = true\napi_url = \"http://127.0.0.1:2\"\ntoken = \"{}\"\n\
              [[agents]]\nid = \"a\"\nname = \"a\"\nagent_type = \"custom\"\n[agents.custom]\ncommand = \"echo\"\n",
-        )
+            sv_credential::test_support::shaped(9)
+        ))
         .expect("loads");
         let shown = format!("{with_global:?}");
-        assert!(!shown.contains("svb_zzz"), "{shown}");
+        assert!(!shown.contains(sv_credential::test_support::shaped(9)), "{shown}");
     }
 
     #[test]
     fn a_runner_agent_takes_no_agent_level_token_and_a_delivery_needs_its_own_bot() {
+        let golden_block = super::golden_block();
         let error = Config::from_toml(&format!(
-            "{GOLDEN_BLOCK}\n[agents.ai_task_callback]\ntoken = \"svb_{}\"\nsurface = \"rest\"\n",
-            "q1".repeat(14)
+            "{golden_block}\n[agents.ai_task_callback]\ntoken = \"{}\"\nsurface = \"rest\"\n",
+            sv_credential::test_support::shaped(1)
         ))
         .expect_err("agent-level token");
-        assert!(error.contains("unknown field `ai_task_callback`"), "{error}");
+        assert!(error.contains("unknown field `agents[0].ai_task_callback`"), "{error}");
     }
 
     #[test]
     fn the_api_url_must_be_https_unless_the_host_is_loopback() {
-        let with = |url: &str| GOLDEN_BLOCK.replace("https://sylvode.example.net", url);
+        let golden_block = super::golden_block();
+        let with = |url: &str| golden_block.replace("https://sylvode.example.net", url);
         for ok in [
             "https://sylvode.example.net",
             "http://127.0.0.1:8083",
@@ -2222,8 +2250,8 @@ url = "http://127.0.0.1:9000/hook"
              [security]\nwebhook_secrets = [\"{w1}\", \"{w2}\"]\n\
              [features]\ntunnel_enabled = true\n\
              [tunnel]\nenabled = true\nurl = \"wss://127.0.0.1:9\"\nauth_token = \"{tunnel}\"\nhmac_secret = \"{hmac}\"\n\
-             [ai_task_callback]\nenabled = true\napi_url = \"https://api.test.net\"\ntoken = \"svb_{global}\"\nbot_id = \"{BOT}\"\n\
-             [[ai_task_callback.bots]]\nbot_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{bot}\"\nwebhook_secret = \"{bot_secret}\"\n\
+             [ai_task_callback]\nenabled = true\napi_url = \"https://api.test.net\"\ntoken = \"{global}\"\nbot_id = \"{BOT}\"\n\
+             [[ai_task_callback.bots]]\nbot_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{bot}\"\nwebhook_secret = \"{bot_secret}\"\n\
              [[agents]]\nid = \"hook\"\nname = \"hook\"\nagent_type = \"webhook\"\n[agents.webhook]\nurl = \"https://h.test.net\"\nsecret = \"{hook}\"\n\
              [[agents]]\nid = \"fwd\"\nname = \"fwd\"\nagent_type = \"custom\"\n[agents.custom]\ncommand = \"echo\"\n",
             BOT = "00000000-0000-4000-8000-000000000009",
@@ -2231,13 +2259,17 @@ url = "http://127.0.0.1:9000/hook"
             w2 = marker("w2"),
             tunnel = marker("tunnel"),
             hmac = marker("hmac"),
-            global = marker("global"),
-            bot = marker("bot"),
+            global = sv_credential::test_support::shaped(6),
+            bot = sv_credential::test_support::shaped(7),
             bot_secret = marker("botsecret"),
             hook = marker("hook"),
         );
         let cfg = Config::from_toml(&toml).expect("loads");
         let shown = format!("{cfg:?}");
+        assert!(
+            !shown.contains(sv_credential::test_support::shaped(6))
+                && !shown.contains(sv_credential::test_support::shaped(7))
+        );
         assert!(!shown.contains("SECRET-"), "{shown}");
         assert!(!shown.contains("zzzzzzzz"), "{shown}");
     }
@@ -2249,8 +2281,8 @@ url = "http://127.0.0.1:9000/hook"
         let b = "00000000-0000-4000-8000-0000000000bb";
         let bot = |id: &str, secret: Option<&str>| {
             format!(
-                "[[ai_task_callback.bots]]\nbot_id = \"{id}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{}\"\nsurface = \"mcp_stdio\"\n{}\n",
-                "w3".repeat(14),
+                "[[ai_task_callback.bots]]\nbot_id = \"{id}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{}\"\nsurface = \"mcp_stdio\"\n{}\n",
+                sv_credential::test_support::shaped(3),
                 secret.map_or(String::new(), |s| format!("webhook_secret = \"{s}\""))
             )
         };
@@ -2299,6 +2331,7 @@ url = "http://127.0.0.1:9000/hook"
     /// Every table refuses a key it does not know.
     #[test]
     fn every_table_refuses_an_unknown_key() {
+        let golden_block = super::golden_block();
         for (table, extra) in [
             ("[runner.cli.codex]", "enabled = false\nmystery = 1\n"),
             ("[runner.cli.opencode]", "mystery = 1\n"),
@@ -2307,7 +2340,7 @@ url = "http://127.0.0.1:9000/hook"
             ("[features]", "mystery = 1\n"),
             ("[tunnel]", "mystery = 1\n"),
         ] {
-            let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n{table}\n{extra}")).expect_err(table);
+            let error = Config::from_toml(&format!("{golden_block}\n{table}\n{extra}")).expect_err(table);
             assert!(error.contains("mystery"), "{table}: {error}");
         }
         let error = Config::from_toml(
@@ -2354,6 +2387,7 @@ url = "http://127.0.0.1:9000/hook"
     /// Every key the operator-owned session model removed is refused naming the key.
     #[test]
     fn removed_keys_are_refused_by_name() {
+        let golden_block = super::golden_block();
         for (table, key) in [
             ("", "trust_project_files = []"),
             ("[runner.tmux]", "enabled = true"),
@@ -2374,9 +2408,9 @@ url = "http://127.0.0.1:9000/hook"
             let name = key.split(' ').next().unwrap_or(key);
             let text = if table.is_empty() {
                 // A key of `[runner]` itself goes right after its header.
-                GOLDEN_BLOCK.replacen("[runner]\n", &format!("[runner]\n{key}\n"), 1)
+                golden_block.replacen("[runner]\n", &format!("[runner]\n{key}\n"), 1)
             } else {
-                format!("{GOLDEN_BLOCK}\n{table}\n{key}\n")
+                format!("{golden_block}\n{table}\n{key}\n")
             };
             let error = Config::from_toml(&text).expect_err(key);
             assert!(
@@ -2389,8 +2423,9 @@ url = "http://127.0.0.1:9000/hook"
     /// The new keys load and `allow_write_call` lives under `[runner.mcp]`.
     #[test]
     fn the_session_keys_load() {
+        let golden_block = super::golden_block();
         let config = Config::from_toml(&format!(
-            "{GOLDEN_BLOCK}\n[runner.cli.claude]\nlaunch_command = [\"claude\", \"--model\", \"x\"]\n\
+            "{golden_block}\n[runner.cli.claude]\nlaunch_command = [\"claude\", \"--model\", \"x\"]\n\
              headless_args = []\nhooks = false\n[runner.cli.codex]\nheadless_args = [\"--sandbox\", \"read-only\"]\n\
              [runner.mcp]\nallow_write_call = true\n"
         ))
@@ -2404,8 +2439,9 @@ url = "http://127.0.0.1:9000/hook"
     /// global and the codex value.
     #[test]
     fn the_codex_session_keys_load_and_validate() {
+        let golden_block = super::golden_block();
         let config = Config::from_toml(&format!(
-            "{GOLDEN_BLOCK}\n[runner.cli.codex]\nlaunch_command = [\"codex\", \"--no-alt-screen\", \"{{notify_override}}\"]\n\
+            "{golden_block}\n[runner.cli.codex]\nlaunch_command = [\"codex\", \"--no-alt-screen\", \"{{notify_override}}\"]\n\
              hooks = false\nprocess_names = [\"codex\", \"node\"]\npush_settle_ms = 900\n"
         ))
         .expect("loads");
@@ -2418,7 +2454,7 @@ url = "http://127.0.0.1:9000/hook"
         assert_eq!(config.runner.push_settle_ms("claude"), 300);
         // The global value wins when it is longer.
         let longer =
-            Config::from_toml(&format!("{GOLDEN_BLOCK}\n[runner.tmux]\npush_settle_ms = 1500\n")).expect("loads");
+            Config::from_toml(&format!("{golden_block}\n[runner.tmux]\npush_settle_ms = 1500\n")).expect("loads");
         assert_eq!(longer.runner.push_settle_ms("codex"), 1500);
         assert_eq!(longer.runner.push_settle_ms("claude"), 1500);
         for (key, line) in [
@@ -2430,20 +2466,21 @@ url = "http://127.0.0.1:9000/hook"
             ("codex.push_settle_ms", "push_settle_ms = 499"),
             ("codex.push_settle_ms", "push_settle_ms = 10001"),
         ] {
-            let error = Config::from_toml(&format!("{GOLDEN_BLOCK}\n[runner.cli.codex]\n{line}\n")).expect_err(line);
+            let error = Config::from_toml(&format!("{golden_block}\n[runner.cli.codex]\n{line}\n")).expect_err(line);
             assert!(error.contains(&format!("runner.cli.{key}")), "{line}: {error}");
         }
-        let at_floor = Config::from_toml(&format!("{GOLDEN_BLOCK}\n[runner.cli.codex]\npush_settle_ms = 500\n"));
+        let at_floor = Config::from_toml(&format!("{golden_block}\n[runner.cli.codex]\npush_settle_ms = 500\n"));
         assert!(at_floor.is_ok());
     }
 
     #[test]
     fn a_second_runner_agent_without_its_own_roots_is_refused() {
+        let golden_block = super::golden_block();
         let other = "00000000-0000-0000-0000-000000000002";
         let error = Config::from_toml(&format!(
-            "{GOLDEN_BLOCK}\n[[ai_task_callback.bots]]\nbot_id = \"{other}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"svb_{t}\"\nsurface = \"mcp_stdio\"\n\
+            "{golden_block}\n[[ai_task_callback.bots]]\nbot_id = \"{other}\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ntoken = \"{t}\"\nsurface = \"mcp_stdio\"\n\
              [[agents]]\nid = \"{other}\"\nname = \"B\"\nagent_type = \"runner\"\n[agents.route]\nbot_ids = [\"{other}\"]\n",
-            t = "z8".repeat(14)
+            t = sv_credential::test_support::shaped(8)
         ))
         .expect_err("refused");
         assert!(

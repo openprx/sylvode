@@ -973,16 +973,7 @@ impl RawMcp {
             .api_url
             .and_then(|url| issues.record(validate_http_url("mcp.api_url", &url).map(|()| url.trim().to_string())));
         let bot_token = self.bot_token.and_then(|token| {
-            issues.record(if is_placeholder(&token) {
-                Err("mcp.bot_token must be a concrete bot token".to_string())
-            } else if token.trim().starts_with(crate::BOT_TOKEN_PREFIX) {
-                Ok(Secret::new(token.trim()))
-            } else {
-                Err(format!(
-                    "mcp.bot_token must use the {} token prefix",
-                    crate::BOT_TOKEN_PREFIX
-                ))
-            })
+            issues.record(crate::BotToken::parse(token.trim()).map_err(|error| format!("mcp.bot_token: {error}")))
         });
         let workspace_id = self
             .workspace_id

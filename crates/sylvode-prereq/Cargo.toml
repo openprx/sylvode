@@ -14,12 +14,14 @@ repository.workspace = true
 http = ["dep:reqwest"]
 
 [dependencies]
+sv-credential = { path = "../sv-credential" }
 serde.workspace = true
 serde_json.workspace = true
 semver.workspace = true
 reqwest = { workspace = true, optional = true }
 
 [dev-dependencies]
+sv-credential = { path = "../sv-credential", features = ["test-support"] }
 # Test-only: a local HTTP peer for the API protocol probe.
 tokio.workspace = true
 

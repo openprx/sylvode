@@ -55,7 +55,7 @@ const FORWARD_SECRET: &str = "forward-secret-for-tests-0123456789abcdef";
 const ISSUER: &str = "https://sv.example.test";
 const RESOURCE: &str = "http://127.0.0.1:8090/mcp/rpc";
 const METADATA_URL: &str = "http://127.0.0.1:8090/.well-known/oauth-protected-resource/mcp/rpc";
-const BOT_TOKEN: &str = "svb_caller_bot_token_example";
+const BOT_TOKEN: &str = sv_credential::test_support::shaped(14);
 const JWT_SHAPED_TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl";
 
 /// A well formed delegated token made of one hex digit, so each test can have its own.

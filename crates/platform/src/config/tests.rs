@@ -25,6 +25,8 @@ fn issues(source: &str) -> Vec<String> {
     }
 }
 
+const RAW_BOT_TOKEN: &str = sv_credential::test_support::shaped(1);
+
 /// A file that exercises every section, used as the base for the negative cases.
 fn full_config() -> String {
     format!(
@@ -75,7 +77,7 @@ allow_private = true
 
 [mcp]
 api_url = "http://api:8080"
-bot_token = "svb_live_botexampletoken"
+bot_token = "{RAW_BOT_TOKEN}"
 workspace_id = "{WORKSPACE}"
 transport = "http"
 bind_addr = "0.0.0.0:8090"
@@ -140,8 +142,8 @@ fn a_complete_file_parses_into_every_section() {
     let mcp = config.mcp_runtime().expect("mcp section is complete");
     assert_eq!(mcp.api_url, "http://api:8080");
     assert_eq!(
-        mcp.bot_token.as_ref().map(super::Secret::expose),
-        Some("svb_live_botexampletoken")
+        mcp.bot_token,
+        Some(sv_credential::BotToken::parse(RAW_BOT_TOKEN).expect("fixture bot token"))
     );
     assert_eq!(mcp.workspace_id.map(|id| id.to_string()).as_deref(), Some(WORKSPACE));
     assert_eq!(mcp.bind_addr, "0.0.0.0:8090");
@@ -503,7 +505,7 @@ fn an_mcp_only_file_needs_neither_a_database_nor_a_signing_key() {
     let config = parse(&format!(
         r#"
 [mcp]
-bot_token = "svb_live_token"
+bot_token = "{RAW_BOT_TOKEN}"
 workspace_id = "{WORKSPACE}"
 "#
     ))
@@ -521,7 +523,7 @@ fn a_binary_that_opens_the_pool_still_refuses_a_file_without_a_database() {
     let config = parse(&format!(
         r#"
 [mcp]
-bot_token = "svb_live_token"
+bot_token = "{RAW_BOT_TOKEN}"
 workspace_id = "{WORKSPACE}"
 "#
     ))
@@ -674,7 +676,7 @@ fn the_shipped_example_is_structurally_valid_toml_for_this_schema() {
         .replace("replace_with_a_64_character_hex_secret", &"a".repeat(64))
         .replace("replace_with_s3_access_key_id", "AKIAEXAMPLE")
         .replace("replace_with_s3_secret_access_key", "s3-secret")
-        .replace("replace_with_svb_bot_token", "svb_live_token")
+        .replace("replace_with_svb_bot_token", RAW_BOT_TOKEN)
         .replace("replace_with_mcp_inbound_token", "mcp-inbound-token-value")
         .replace("replace_with_connector_credential", "connector-credential");
     let config = parse(&filled).expect("the example should validate once the placeholders are replaced");
@@ -730,7 +732,7 @@ jwt_secret = "0123456789abcdef0123456789abcdef"
 
 [mcp]
 workspace_id = "{WORKSPACE}"
-bot_token = "svb_live_token"
+bot_token = "{RAW_BOT_TOKEN}"
 auth_token = "an-inbound-secret-value"
 "#
     ))
@@ -802,7 +804,7 @@ jwt_secret = "0123456789abcdef0123456789abcdef"
 
 #[test]
 fn the_workspace_is_required_by_stdio_only() {
-    let stdio = parse("[mcp]\nbot_token = \"svb_live_token\"\n").expect("the shape of the file is fine");
+    let stdio = parse(&format!("[mcp]\nbot_token = \"{RAW_BOT_TOKEN}\"\n")).expect("the shape of the file is fine");
     let Err(ConfigError::Invalid { issues, .. }) = stdio.mcp_runtime() else {
         panic!("stdio has no caller token to take the workspace from and must be refused without one");
     };
@@ -832,7 +834,7 @@ jwt_secret = "0123456789abcdef0123456789abcdef"
 
 [mcp]
 workspace_id = "{WORKSPACE}"
-bot_token = "svb_live_token"
+bot_token = "{RAW_BOT_TOKEN}"
 "#
     ))
     .expect("bot token and workspace are enough");
@@ -1178,7 +1180,7 @@ fn debug_output_of_the_whole_config_never_contains_a_secret() {
             "postgres://sylvode",
             "s3-secret-access-key",
             "s3-session-token",
-            "svb_live_botexampletoken",
+            RAW_BOT_TOKEN,
             "mcp-inbound-token-value",
             "shipping-credential",
             "payments-credential",
@@ -1208,7 +1210,7 @@ fn debug_output_of_the_mcp_runtime_never_contains_a_secret() {
     let config = parse(&full_config()).expect("the complete example should validate");
     let mcp = config.mcp_runtime().expect("mcp section is complete");
     let rendered = format!("{mcp:?}");
-    assert!(!rendered.contains("svb_live_botexampletoken"), "{rendered}");
+    assert!(!rendered.contains(RAW_BOT_TOKEN), "{rendered}");
     assert!(!rendered.contains("mcp-inbound-token-value"), "{rendered}");
     assert!(rendered.contains("http://api:8080"), "{rendered}");
 }

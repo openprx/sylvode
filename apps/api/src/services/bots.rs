@@ -12,7 +12,7 @@ use platform::timestamp::Timestamp;
 use rand::Rng;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
+use sv_credential::BotToken;
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -113,21 +113,13 @@ pub async fn ensure_editable(db: &impl ConnectionTrait, bot_id: Uuid, policy: Ma
     Ok(())
 }
 
-fn sha256_hex(input: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(input.as_bytes());
-    hex::encode(hasher.finalize())
+fn generate_token() -> BotToken {
+    BotToken::from_random_bytes(&rand::thread_rng().r#gen())
 }
 
-fn generate_token() -> String {
-    let mut rng = rand::thread_rng();
-    let bytes: Vec<u8> = (0..32).map(|_| rng.r#gen::<u8>()).collect();
-    format!("{}{}", platform::BOT_TOKEN_PREFIX, hex::encode(&bytes))
-}
-
-/// First 8 characters of a raw token, e.g. `svb_a1b2`: the part safe to show and log.
-fn token_prefix_of(raw_token: &str) -> String {
-    raw_token.chars().take(8).collect()
+/// Raw credential shown to the operator once, at creation or rotation.
+pub(crate) fn issued_token(token: &BotToken) -> &str {
+    token.expose_secret()
 }
 
 /// The role a bot is seated with: only the `admin` permission makes it a workspace admin.
@@ -205,7 +197,7 @@ pub struct CreatedBot {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub name: String,
-    pub token: String,
+    pub token: BotToken,
     pub token_prefix: String,
     pub permissions: Vec<String>,
     pub transport_surface: String,
@@ -214,6 +206,13 @@ pub struct CreatedBot {
     /// The Flow authorization epoch advanced: the caller invalidates the workspace's permission
     /// cache after the surrounding transaction commits.
     pub epoch_advanced: bool,
+}
+
+impl CreatedBot {
+    /// Plaintext for the one-time create response.
+    pub fn issued_token(&self) -> &str {
+        issued_token(&self.token)
+    }
 }
 
 impl std::fmt::Debug for CreatedBot {
@@ -232,8 +231,8 @@ impl std::fmt::Debug for CreatedBot {
 /// the transaction and the commit.
 pub async fn create(tx: &impl ConnectionTrait, input: NewBot<'_>) -> Result<CreatedBot, ApiError> {
     let raw_token = generate_token();
-    let token_hash = sha256_hex(&raw_token);
-    let token_prefix = token_prefix_of(&raw_token);
+    let token_hash = raw_token.lookup_hash_hex();
+    let token_prefix = raw_token.display_prefix().to_owned();
 
     let bot_id = Uuid::new_v4();
     let now = Timestamp::now();
@@ -344,7 +343,7 @@ pub async fn set_token_active(db: &impl ConnectionTrait, bot_id: Uuid, active: b
 
 /// A token issued by [`rotate_token`].
 pub struct RotatedToken {
-    pub token: String,
+    pub token: BotToken,
     pub token_prefix: String,
     /// Prefix of the token that stopped working, for the audit event.
     pub previous_prefix: String,
@@ -376,12 +375,12 @@ pub async fn rotate_token(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Rot
     .ok_or_else(|| ApiError::NotFound("bot not found".to_string()))?;
 
     let raw_token = generate_token();
-    let token_prefix = token_prefix_of(&raw_token);
+    let token_prefix = raw_token.display_prefix().to_owned();
     db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE workspace_bots SET token_hash = $1, token_prefix = $2, updated_at = $3 WHERE id = $4",
         vec![
-            sha256_hex(&raw_token).into(),
+            raw_token.lookup_hash_hex().into(),
             token_prefix.clone().into(),
             Timestamp::now().into(),
             bot_id.into(),
@@ -398,8 +397,7 @@ pub async fn rotate_token(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Rot
 #[cfg(test)]
 mod tests {
     use super::{
-        generate_token, normalize_bot_permissions, normalize_transport_surface, sha256_hex, token_prefix_of,
-        workspace_role_from_permissions,
+        generate_token, normalize_bot_permissions, normalize_transport_surface, workspace_role_from_permissions,
     };
     use crate::{error::ApiError, flow::event_origin::EventSurface};
 
@@ -450,10 +448,8 @@ mod tests {
     #[test]
     fn tokens_are_prefixed_hashed_and_distinct() {
         let token = generate_token();
-        assert!(token.starts_with("svb_"));
-        assert_eq!(token.len(), 4 + 64);
-        assert_eq!(token_prefix_of(&token).len(), 8);
-        assert_eq!(sha256_hex(&token).len(), 64);
+        assert_eq!(token.display_prefix().len(), 8);
+        assert_eq!(token.lookup_hash_hex().len(), 64);
         assert_ne!(token, generate_token());
     }
 }
