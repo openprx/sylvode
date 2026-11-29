@@ -96,6 +96,13 @@ pub async fn prepare(
 }
 
 impl Staged {
+    pub(super) const fn empty(record_id: Uuid) -> Self {
+        Self {
+            record_id,
+            objects: BTreeMap::new(),
+        }
+    }
+
     pub async fn attach(
         &self,
         tx: &DatabaseTransaction,
@@ -240,17 +247,23 @@ pub async fn writer_role(
     actor: Uuid,
     is_bot: bool,
 ) -> Result<String, ApiError> {
+    use crate::middleware::write_credential::WriteCredential;
     use crate::middleware::{
         bot_auth::{BotPermission, bot_permissions_allow, bot_role_from_permissions, effective_bot_permissions},
         scoped_bot::{Level, Secondary, ensure_bot_level},
     };
-    ensure_bot_level(db, is_bot.then_some(actor), Secondary::Form(form.id), Level::Write).await?;
+    let credential = WriteCredential::current()?;
     if is_bot {
+        let WriteCredential::Bot { fingerprint, transport } = credential else {
+            return Err(denied());
+        };
         let row = db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
             "SELECT permissions, project_scope, default_project_level, EXISTS (SELECT FROM bot_runners WHERE bot_id=b.id) AS runner
-             FROM workspace_bots b WHERE id=$1 AND workspace_id=$2 AND is_active AND (expires_at IS NULL OR expires_at>now())
-             AND NOT EXISTS (SELECT FROM users WHERE id=b.id AND NOT is_active) FOR SHARE", [actor.into(),form.workspace_id.into()]
+             FROM workspace_bots b WHERE id=$1 AND workspace_id=$2 AND is_active AND (expires_at IS NULL OR expires_at>statement_timestamp())
+             AND encode(sha256(convert_to(b.token_hash,'UTF8')),'hex')=$3 AND transport_surface=$4
+             AND NOT EXISTS (SELECT FROM users WHERE id=b.id AND NOT is_active) FOR SHARE", [actor.into(),form.workspace_id.into(),fingerprint.into(),transport.into()]
         )).await?.ok_or_else(denied)?;
+        ensure_bot_level(db, Some(actor), Secondary::Form(form.id), Level::Write).await?;
         let permissions = effective_bot_permissions(
             &row.try_get("", "permissions")?,
             row.try_get("", "runner")?,
@@ -262,27 +275,39 @@ pub async fn writer_role(
         }
         return Ok(bot_role_from_permissions(&permissions));
     }
+    ensure_bot_level(db, None, Secondary::Form(form.id), Level::Write).await?;
+    let (version, expires) = match &credential {
+        WriteCredential::Session {
+            subject,
+            version,
+            expires,
+        } if subject == &actor.to_string() => (Some(*version), *expires),
+        WriteCredential::Delegated { .. } => (None, None),
+        _ => return Err(denied()),
+    };
     let row = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT m.role FROM workspace_members m JOIN users u ON u.id=m.user_id
-         WHERE workspace_id=$1 AND user_id=$2 AND u.is_active FOR SHARE OF m,u",
-            [form.workspace_id.into(), actor.into()],
+         WHERE workspace_id=$1 AND user_id=$2 AND u.is_active
+           AND ($3::bigint IS NULL OR u.session_version=$3)
+           AND ($4::bigint IS NULL OR to_timestamp($4::double precision)>statement_timestamp()) FOR SHARE OF m,u",
+            [form.workspace_id.into(), actor.into(), version.into(), expires.into()],
         ))
         .await?
         .ok_or_else(denied)?;
-    if let Some(grant) = crate::oauth::delegated::current() {
+    if let WriteCredential::Delegated { grant, token } = credential {
         db.query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 FROM oauth_grants g JOIN users u ON u.id=g.user_id WHERE g.id=$1 AND g.user_id=$2
-             AND g.workspace_id=$3 AND g.status='active' AND g.expires_at>now() AND user_session_version=u.session_version
+            "SELECT 1 FROM oauth_grants g JOIN users u ON u.id=g.user_id JOIN oauth_tokens t ON t.grant_id=g.id WHERE g.id=$1 AND g.user_id=$2
+             AND g.workspace_id=$3 AND g.status='active' AND g.expires_at>statement_timestamp() AND g.user_session_version=u.session_version
              AND (project_mode='all' OR EXISTS (SELECT FROM oauth_grant_projects WHERE grant_id=g.id AND project_id=$4))
-             AND EXISTS (SELECT FROM oauth_tokens t WHERE t.id=$5 AND t.grant_id=g.id AND t.revoked_at IS NULL AND t.expires_at>now()) FOR SHARE OF g",
+             AND t.id=$5 AND t.revoked_at IS NULL AND t.expires_at>statement_timestamp() FOR SHARE OF g,t",
             [
-                grant.grant_id.into(),
+                grant.into(),
                 actor.into(),
                 form.workspace_id.into(),
-                form.project_id.into(),grant.token_id.into(),
+                form.project_id.into(),token.into(),
             ],
         ))
         .await?

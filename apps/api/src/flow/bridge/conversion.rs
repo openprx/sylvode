@@ -111,9 +111,16 @@ async fn prepare_signatures(
     )
     .await?;
     crate::forms::permissions::ensure_field_write_policy_allows(state, id, &actor.role, &values).await?;
-    crate::forms::signature_objects::prepare(&state.db, &form, Uuid::new_v4(), Some(actor.id), &values, None)
-        .await
-        .map(Some)
+    crate::forms::native_create::prepare_record_create(
+        state,
+        &form,
+        Some(actor.id),
+        &crate::forms::validation::caller(actor.id, &actor.role, actor.is_bot),
+        &values,
+        Some(&format!("forms-conversion-target:{}", run.idempotency_key)),
+    )
+    .await
+    .map(Some)
 }
 
 async fn run_conversion(

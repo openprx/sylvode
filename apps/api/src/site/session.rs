@@ -77,6 +77,7 @@ pub fn clear_operator_cookie(slug: &str) -> String {
 /// The operator of a live session.
 #[derive(Debug, Clone)]
 pub struct Operator {
+    session_version: i64,
     pub(crate) user_id: Uuid,
     pub(crate) display_name: String,
     pub(crate) role: SiteRole,
@@ -158,6 +159,20 @@ impl Caller {
         })
     }
 
+    pub(crate) async fn scope_writer<F: std::future::Future>(&self, future: F) -> F::Output {
+        if let Some(op) = &self.operator {
+            crate::middleware::write_credential::WriteCredential::Session {
+                subject: op.user_id.to_string(),
+                version: op.session_version,
+                expires: None,
+            }
+            .scope(future)
+            .await
+        } else {
+            future.await
+        }
+    }
+
     /// The operator, or `401 operator_required`.
     pub(crate) fn require_operator(&self) -> Result<&Operator, SiteError> {
         self.operator.as_ref().ok_or_else(operator_required)
@@ -180,6 +195,7 @@ async fn live_operator(db: &impl ConnectionTrait, site: &SiteRow, hash: &[u8]) -
         return Ok(None);
     };
     Ok(Some(Operator {
+        session_version: row.session_version,
         user_id: row.user_id,
         display_name: row.display_name,
         role,

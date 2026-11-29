@@ -115,8 +115,8 @@ pub use records::{
     update_child_record, update_form_record, verify_form_record_signature_audit,
 };
 pub(crate) use records::{
-    apply_autonumber_values, calculate_values, calculate_values_with_existing, recalculate_parent_records_for_child,
-    update_record_for_plugin, update_record_for_site,
+    apply_autonumber_values, calculate_values, calculate_values_with_existing, update_record_for_plugin,
+    update_record_for_site,
 };
 mod jobs;
 pub use jobs::{
@@ -1914,7 +1914,7 @@ async fn find_import_job(state: &AppState, job_id: Uuid) -> Result<FormImportJob
     FormImportJobResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
-            SELECT id, workspace_id, project_id, form_id, status, input, result, error,
+            SELECT id, workspace_id, project_id, form_id, status, input - 'write_credential' AS input, result, error,
                    created_by, started_at, completed_at, created_at, updated_at
             FROM form_import_jobs
             WHERE id = $1

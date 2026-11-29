@@ -137,13 +137,34 @@ pub(super) async fn create_record_for_form(
     is_bot: bool,
     req: CreateRecordRequest,
 ) -> Result<RecordResponse, ApiError> {
+    create_record_with_parent(state, form, actor_id, role, is_bot, req, None)
+        .await
+        .map(|(record, _)| record)
+}
+
+struct ParentLink {
+    parent: PreparedParent,
+    relation: String,
+    metadata: Value,
+    id: Uuid,
+}
+
+async fn create_record_with_parent(
+    state: &AppState,
+    form: &FormResponse,
+    actor_id: Uuid,
+    role: &str,
+    is_bot: bool,
+    req: CreateRecordRequest,
+    parent: Option<ParentLink>,
+) -> Result<(RecordResponse, Vec<RecalculatedParent>), ApiError> {
     let slots = crate::plugins::hooks::HookSlots::reserve(state, form.workspace_id, form.project_id).await?;
     let rules =
         crate::extensions::rules::PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema)
             .await?;
     rules
         .scope(slots.scope(Box::pin(create_record_for_form_in_slots(
-            state, form, actor_id, role, is_bot, req,
+            state, form, actor_id, role, is_bot, req, parent,
         ))))
         .await
 }
@@ -155,7 +176,8 @@ async fn create_record_for_form_in_slots(
     role: &str,
     is_bot: bool,
     req: CreateRecordRequest,
-) -> Result<RecordResponse, ApiError> {
+    parent: Option<ParentLink>,
+) -> Result<(RecordResponse, Vec<RecalculatedParent>), ApiError> {
     let idempotency_key = normalize_optional_idempotency_key(req.idempotency_key)?;
     if let Some(source) = &req.source {
         crate::forms::validation::ensure_no_site_origin(source)?;
@@ -176,27 +198,49 @@ async fn create_record_for_form_in_slots(
     )
     .await?;
     ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
-    let staged = signature_objects::prepare(&state.db, form, Uuid::new_v4(), Some(actor_id), &req.values, None).await?;
+    let staged = crate::forms::native_create::prepare_record_create(
+        state,
+        form,
+        Some(actor_id),
+        &caller(actor_id, role, is_bot),
+        &req.values,
+        idempotency_key.as_deref(),
+    )
+    .await?;
     let tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
-    let creation = tx
-        .scope(crate::forms::native_create::create_record_in_transaction(
-            state,
-            tx.connection()?,
-            form,
-            actor_id,
-            role,
-            is_bot,
-            crate::forms::native_create::NativeRecordCreateRequest {
-                staged,
-                values: req.values,
-                title: req.title,
-                source,
-                idempotency_key,
-            },
-        ))
+    let conn = tx.connection()?;
+    let result = tx
+        .scope(Box::pin(async {
+            if let Some(link) = &parent {
+                lock_family(conn, form.id, staged.record_id, std::slice::from_ref(&link.parent)).await?;
+                validate_parent_child_relation(&link.parent.form.schema, &form.key, &link.relation)?;
+            }
+            let creation = crate::forms::native_create::create_record_in_transaction(
+                state,
+                conn,
+                form,
+                actor_id,
+                role,
+                is_bot,
+                crate::forms::native_create::NativeRecordCreateRequest {
+                    staged,
+                    values: req.values,
+                    title: req.title,
+                    source,
+                    idempotency_key,
+                },
+            )
+            .await?;
+            let mut parents = Vec::new();
+            if let Some(link) = parent {
+                parents.push(create_parent_child_link(conn, link, creation.record_id, actor_id, is_bot).await?);
+            }
+            Ok::<_, ApiError>((creation, parents))
+        }))
         .await;
-    let creation = tx.finish(creation).await?;
-    crate::forms::native_create::finish_record_creation(state, form, &creation).await
+    let (creation, parents) = tx.finish(result).await?;
+    let record = crate::forms::native_create::finish_record_creation(state, form, &creation).await?;
+    Ok((record, parents))
 }
 
 pub async fn preview_form_record_recalculation(
@@ -335,8 +379,10 @@ pub async fn recalculate_form_record(
         Some(&record.values),
     )
     .await?;
+    let parents = prepare_parents(&state, record_id, actor_id, is_bot).await?;
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
+    lock_family(tx, form.id, record_id, &parents).await?;
     let record = lock_form_record(tx, &form, record_id, false).await?;
     signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
     let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
@@ -407,7 +453,10 @@ pub async fn recalculate_form_record(
         event_payload.clone(),
     )
     .await?;
-    owner.finish(Ok::<_, ApiError>(())).await?;
+    let result = owner
+        .scope(recalculate_parents(tx, record_id, actor_id, is_bot, parents))
+        .await;
+    let parents = owner.finish(result).await?;
     run_event_handler_hooks(
         &state,
         form.workspace_id,
@@ -419,7 +468,6 @@ pub async fn recalculate_form_record(
         event_payload,
     )
     .await;
-    let parents = recalculate_parent_records_for_child(&state, record_id, actor_id, is_bot).await?;
     carried.retain(|item| !denied_read_fields.contains(&item.error.key));
     carried.extend(parents_carried_for_reader(&state, parents, &role).await?);
 
@@ -704,12 +752,6 @@ async fn update_record_for_form_internal(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    let input = RecordUpdateInput {
-        req,
-        source,
-        idempotency_key,
-        binding,
-    };
     signature_objects::authorize_write(
         &state.db,
         form,
@@ -720,19 +762,16 @@ async fn update_record_for_form_internal(
         record.created_by,
     )
     .await?;
-    if let Some(values) = &input.req.values {
+    if let Some(values) = &req.values {
         ensure_field_write_policy_allows(state, form.id, role, values).await?;
     }
     // A replay still goes through the locked policy checks. Its original drawing needs no new object.
-    let replay = find_idempotent_record(&state.db, form, input.idempotency_key.as_deref(), "form.record.updated")
+    let replay = find_idempotent_record(&state.db, form, idempotency_key.as_deref(), "form.record.updated")
         .await?
         .is_some();
     if !replay
-        && (input.req.expected_updated_at.is_some_and(|t| t != record.updated_at)
-            || input
-                .req
-                .expected_schema_version
-                .is_some_and(|v| v != form.schema_version))
+        && (req.expected_updated_at.is_some_and(|t| t != record.updated_at)
+            || req.expected_schema_version.is_some_and(|v| v != form.schema_version))
     {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
@@ -744,27 +783,44 @@ async fn update_record_for_form_internal(
         if replay {
             &Value::Null
         } else {
-            input.req.values.as_ref().unwrap_or(&Value::Null)
+            req.values.as_ref().unwrap_or(&Value::Null)
         },
         Some(&record.values),
     )
     .await?;
+    let parents = if replay {
+        Vec::new()
+    } else {
+        prepare_parents(state, record_id, actor_id, is_bot).await?
+    };
+    let input = RecordUpdateInput {
+        req,
+        source,
+        idempotency_key,
+        binding,
+        parents,
+    };
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let tx = owner.connection()?;
     let result = owner
-        .scope(write_record_update(
-            state,
-            owner.connection()?,
-            form,
-            actor_id,
-            role,
-            is_bot,
-            &input,
-            &staged,
-        ))
+        .scope(async {
+            let (event, visible) =
+                write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
+            let parents = if event.is_some() {
+                recalculate_parents(tx, record_id, actor_id, is_bot, input.parents).await?
+            } else {
+                Vec::new()
+            };
+            let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
+            if let (UpdateBinding::Site(site), Some(keys)) = (input.binding, visible) {
+                updated.values = site.project_updated_values(&updated, &keys);
+            }
+            Ok::<_, ApiError>((updated, event, parents))
+        })
         .await;
-    let event_payload = owner.finish(result).await?;
-    let Some(event_payload) = event_payload else {
-        return Ok((find_record(state, record_id).await?, Vec::new()));
+    let (updated, event, parents) = owner.finish(result).await?;
+    let Some(event_payload) = event else {
+        return Ok((updated, Vec::new()));
     };
     run_event_handler_hooks(
         state,
@@ -777,9 +833,8 @@ async fn update_record_for_form_internal(
         event_payload,
     )
     .await;
-    let parents = recalculate_parent_records_for_child(state, record_id, actor_id, is_bot).await?;
 
-    Ok((find_record(state, record_id).await?, parents))
+    Ok((updated, parents))
 }
 
 #[derive(Clone, Copy)]
@@ -794,6 +849,7 @@ struct RecordUpdateInput<'a> {
     source: Value,
     idempotency_key: Option<String>,
     binding: UpdateBinding<'a>,
+    parents: Vec<PreparedParent>,
 }
 
 async fn write_record_update(
@@ -805,7 +861,7 @@ async fn write_record_update(
     is_bot: bool,
     input: &RecordUpdateInput<'_>,
     staged: &Staged,
-) -> Result<Option<Value>, ApiError> {
+) -> Result<(Option<Value>, Option<Vec<String>>), ApiError> {
     let req = &input.req;
     let source = &input.source;
     let plugin = match input.binding {
@@ -829,17 +885,21 @@ async fn write_record_update(
     if let UpdateBinding::Site(site) = input.binding {
         site.lock(tx).await?;
     }
+    lock_family(tx, form.id, record_id, &input.parents).await?;
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
-    if let UpdateBinding::Site(site) = input.binding {
-        site.check_fields(tx, req.values.as_ref().ok_or(ApiError::Internal)?, true)
-            .await?;
-    }
+    let visible = match input.binding {
+        UpdateBinding::Site(site) => Some(
+            site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
+                .await?,
+        ),
+        _ => None,
+    };
     signature_objects::authorize_write(tx, form, actor_id, role, is_bot, "record.update", record.created_by).await?;
     if let Some(values) = &req.values {
         ensure_field_write_policy_allows_with_conn(tx, form.id, role, values).await?;
     }
     if !apply {
-        return Ok(None);
+        return Ok((None, visible));
     }
     if let Some(prior) =
         find_idempotent_record(tx, form, input.idempotency_key.as_deref(), "form.record.updated").await?
@@ -847,7 +907,7 @@ async fn write_record_update(
         if prior.id != record_id {
             return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
         }
-        return Ok(None);
+        return Ok((None, visible));
     }
     if req.expected_updated_at.is_some_and(|t| t != record.updated_at)
         || req.expected_schema_version.is_some_and(|v| v != form.schema_version)
@@ -1023,7 +1083,7 @@ async fn write_record_update(
     if let Some(plugin) = plugin {
         plugin.finish(tx, &previous_values, &values).await?;
     }
-    Ok(Some(event_payload))
+    Ok((Some(event_payload), visible))
 }
 
 fn order_table_change_payload(
@@ -1082,9 +1142,12 @@ async fn archive_record_for_form(
         ensure_required_child_tables_keep_a_row(state, record.id).await?;
     }
     let created_by = if is_bot { None } else { Some(actor_id) };
-    let tx = state.db.begin().await?;
+    let parents = prepare_parents(state, record.id, actor_id, is_bot).await?;
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let tx = owner.connection()?;
+    lock_family(tx, form.id, record.id, &parents).await?;
     insert_form_event_with_idempotency(
-        &tx,
+        tx,
         form,
         Some(record.id),
         "form.record.archived",
@@ -1100,8 +1163,10 @@ async fn archive_record_for_form(
         vec![record.id.into()],
     ))
     .await?;
-    tx.commit().await?;
-    recalculate_parent_records_for_child(state, record.id, actor_id, is_bot).await?;
+    let result = owner
+        .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
+        .await;
+    owner.finish(result).await?;
     find_record(state, record.id).await
 }
 
@@ -1139,7 +1204,10 @@ async fn restore_record_for_form(
         return Ok(record);
     }
     let created_by = if is_bot { None } else { Some(actor_id) };
-    let tx = state.db.begin().await?;
+    let parents = prepare_parents(state, record.id, actor_id, is_bot).await?;
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let tx = owner.connection()?;
+    lock_family(tx, form.id, record.id, &parents).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE form_records SET archived_at = NULL, updated_at = now() WHERE id = $1",
@@ -1147,7 +1215,7 @@ async fn restore_record_for_form(
     ))
     .await?;
     insert_form_event_with_idempotency(
-        &tx,
+        tx,
         form,
         Some(record.id),
         "form.record.restored",
@@ -1157,8 +1225,10 @@ async fn restore_record_for_form(
         idempotency_key,
     )
     .await?;
-    tx.commit().await?;
-    recalculate_parent_records_for_child(state, record.id, actor_id, is_bot).await?;
+    let result = owner
+        .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
+        .await;
+    owner.finish(result).await?;
     find_record(state, record.id).await
 }
 
@@ -1202,7 +1272,16 @@ pub async fn create_record_link(
     };
     let link_id = Uuid::new_v4();
     let created_by = if is_bot { None } else { Some(actor_id) };
-    let tx = state.db.begin().await?;
+    let parent = if relation_type == "parent_child" && target_type == "form_record" {
+        Some(prepare_parent(&state, record_id, actor_id, is_bot).await?)
+    } else {
+        None
+    };
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let tx = owner.connection()?;
+    if let Some(parent) = &parent {
+        lock_family(tx, form.id, record_id, std::slice::from_ref(parent)).await?;
+    }
 
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -1229,7 +1308,7 @@ pub async fn create_record_link(
     .await?;
 
     insert_form_event(
-        &tx,
+        tx,
         &form,
         Some(record_id),
         "form.record.linked",
@@ -1238,18 +1317,11 @@ pub async fn create_record_link(
         json!({ "link_id": link_id }),
     )
     .await?;
-    tx.commit().await?;
-    let link = find_link(&state, link_id).await?;
-    if relation_type == "parent_child" && target_type == "form_record" {
-        recalculate_record_values(
-            &state,
-            record_id,
-            actor_id,
-            is_bot,
-            "form.record.child_aggregate.updated",
-        )
-        .await?;
+    if let Some(parent) = parent {
+        owner.scope(recalculate_parent(tx, parent, actor_id, is_bot)).await?;
     }
+    owner.finish(Ok::<_, ApiError>(())).await?;
+    let link = find_link(&state, link_id).await?;
     Ok(ApiResponse::success(link))
 }
 
@@ -1564,7 +1636,14 @@ pub async fn create_child_record(
     .await?;
     let relation_key = validate_parent_child_relation(&parent_form.schema, &child_form.key, &req.relation_key)?;
     let metadata = ensure_json_object(req.metadata.unwrap_or_else(|| json!({})), "metadata")?;
-    let child_record = Box::pin(create_record_for_form(
+    let link_id = Uuid::new_v4();
+    let parent = ParentLink {
+        parent: prepare_parent(&state, record_id, actor_id, is_bot).await?,
+        relation: relation_key,
+        metadata,
+        id: link_id,
+    };
+    let (child_record, parents) = Box::pin(create_record_with_parent(
         &state,
         &child_form,
         actor_id,
@@ -1576,19 +1655,10 @@ pub async fn create_child_record(
             source: req.source,
             idempotency_key: None,
         },
+        Some(parent),
     ))
     .await?;
-    let (link, parents) = create_parent_child_link(
-        &state,
-        &parent_record,
-        &parent_form,
-        child_record.id,
-        &relation_key,
-        metadata,
-        actor_id,
-        is_bot,
-    )
-    .await?;
+    let link = find_link(&state, link_id).await?;
     let read_policy = ReaderContext::new(&child_role)
         .policy(&state.db, (&child_form).into())
         .await?;
@@ -1807,18 +1877,20 @@ async fn resolve_child_form(
 }
 
 async fn create_parent_child_link(
-    state: &AppState,
-    parent_record: &RecordResponse,
-    parent_form: &FormResponse,
+    tx: &DatabaseTransaction,
+    link: ParentLink,
     child_record_id: Uuid,
-    relation_key: &str,
-    metadata: Value,
     actor_id: Uuid,
     is_bot: bool,
-) -> Result<(LinkResponse, Vec<RecalculatedParent>), ApiError> {
-    let link_id = Uuid::new_v4();
-    let created_by = if is_bot { None } else { Some(actor_id) };
-    let tx = state.db.begin().await?;
+) -> Result<RecalculatedParent, ApiError> {
+    let ParentLink {
+        parent,
+        relation: relation_key,
+        metadata,
+        id: link_id,
+    } = link;
+    let parent_id = parent.staged.record_id;
+    let created_by = (!is_bot).then_some(actor_id);
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
@@ -1830,41 +1902,32 @@ async fn create_parent_child_link(
         ",
         vec![
             link_id.into(),
-            parent_record.workspace_id.into(),
-            parent_record.project_id.into(),
-            parent_record.id.into(),
+            parent.form.workspace_id.into(),
+            parent.form.project_id.into(),
+            parent_id.into(),
             child_record_id.to_string().into(),
-            relation_key.to_string().into(),
+            relation_key.clone().into(),
             metadata.into(),
             created_by.into(),
         ],
     ))
     .await?;
     insert_form_event(
-        &tx,
-        parent_form,
-        Some(parent_record.id),
+        tx,
+        &parent.form,
+        Some(parent_id),
         "form.record.child_created",
         created_by,
         json!({ "type": if is_bot { "bot" } else { "user" }, "actor_id": actor_id }),
         json!({
             "link_id": link_id,
-            "parent_record_id": parent_record.id,
+            "parent_record_id": parent_id,
             "child_record_id": child_record_id,
             "relation_key": relation_key
         }),
     )
     .await?;
-    tx.commit().await?;
-    let parent = recalculate_record_values(
-        state,
-        parent_record.id,
-        actor_id,
-        is_bot,
-        "form.record.child_aggregate.updated",
-    )
-    .await?;
-    Ok((find_link(state, link_id).await?, vec![parent]))
+    recalculate_parent(tx, parent, actor_id, is_bot).await
 }
 
 pub async fn calculate_values(
@@ -2251,7 +2314,7 @@ async fn ensure_required_child_tables_keep_a_row(state: &AppState, child_record_
 /// (guarded by a uuid shaped `target_id`) like the child aggregates are, so the lookup stays
 /// indexable instead of casting every `form_records.id` to text.
 pub(super) const RECALCULATE_PARENT_RECORDS_SQL: &str = r"
-    SELECT links.source_record_id
+    SELECT DISTINCT links.source_record_id
     FROM form_record_links links
     JOIN form_records parent ON parent.id = links.source_record_id
     JOIN form_records child
@@ -2262,6 +2325,7 @@ pub(super) const RECALCULATE_PARENT_RECORDS_SQL: &str = r"
       AND links.target_id = $1
       AND parent.workspace_id = child.workspace_id
       AND parent.project_id = child.project_id
+    ORDER BY links.source_record_id
 ";
 
 /// The outcome of one parent recalculation: its form and the rule failures it carried.
@@ -2289,42 +2353,96 @@ async fn parents_carried_for_reader(
     Ok(carried)
 }
 
-pub async fn recalculate_parent_records_for_child(
-    state: &AppState,
-    child_record_id: Uuid,
-    actor_id: Uuid,
-    is_bot: bool,
-) -> Result<Vec<RecalculatedParent>, ApiError> {
-    let parents = ParentRecordRow::find_by_statement(Statement::from_sql_and_values(
+async fn parent_ids(db: &impl ConnectionTrait, child: Uuid) -> Result<Vec<Uuid>, ApiError> {
+    Ok(ParentRecordRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         RECALCULATE_PARENT_RECORDS_SQL,
-        vec![child_record_id.to_string().into()],
+        [child.to_string().into()],
     ))
-    .all(&state.db)
-    .await?;
-    let mut recalculated = Vec::with_capacity(parents.len());
-    for parent in parents {
-        recalculated.push(
-            recalculate_record_values(
-                state,
-                parent.source_record_id,
-                actor_id,
-                is_bot,
-                "form.record.child_aggregate.updated",
-            )
-            .await?,
-        );
-    }
-    Ok(recalculated)
+    .all(db)
+    .await?
+    .into_iter()
+    .map(|row| row.source_record_id)
+    .collect())
 }
 
-async fn recalculate_record_values(
+struct PreparedParent {
+    form: FormResponse,
+    staged: Staged,
+    rules: crate::extensions::rules::PreparedRules,
+    role: String,
+}
+
+async fn prepare_parents(
+    state: &AppState,
+    child: Uuid,
+    actor: Uuid,
+    is_bot: bool,
+) -> Result<Vec<PreparedParent>, ApiError> {
+    let mut parents = Vec::new();
+    for id in parent_ids(&state.db, child).await? {
+        parents.push(prepare_parent(state, id, actor, is_bot).await?);
+    }
+    Ok(parents)
+}
+
+// Acquire all form locks before record locks and use a common order for overlapping families.
+// Binding callers have already locked the project and binding.
+async fn lock_family(
+    tx: &DatabaseTransaction,
+    form: Uuid,
+    child: Uuid,
+    parents: &[PreparedParent],
+) -> Result<(), ApiError> {
+    if parents.is_empty() {
+        return Ok(());
+    }
+    let forms: Vec<_> = std::iter::once(form).chain(parents.iter().map(|p| p.form.id)).collect();
+    let records: Vec<_> = std::iter::once(child)
+        .chain(parents.iter().map(|p| p.staged.record_id))
+        .collect();
+    tx.query_all(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM project_forms WHERE id=ANY($1) ORDER BY id FOR SHARE",
+        [forms.into()],
+    ))
+    .await?;
+    tx.query_all(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM form_records WHERE id=ANY($1) ORDER BY id FOR UPDATE",
+        [records.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn recalculate_parents(
+    tx: &DatabaseTransaction,
+    child: Uuid,
+    actor: Uuid,
+    is_bot: bool,
+    parents: Vec<PreparedParent>,
+) -> Result<Vec<RecalculatedParent>, ApiError> {
+    if !parent_ids(tx, child)
+        .await?
+        .into_iter()
+        .eq(parents.iter().map(|p| p.staged.record_id))
+    {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
+    }
+    let mut results = Vec::with_capacity(parents.len());
+    for parent in parents {
+        results.push(recalculate_parent(tx, parent, actor, is_bot).await?);
+    }
+    Ok(results)
+}
+
+async fn prepare_parent(
     state: &AppState,
     record_id: Uuid,
     actor_id: Uuid,
     is_bot: bool,
-    event_type: &str,
-) -> Result<RecalculatedParent, ApiError> {
+) -> Result<PreparedParent, ApiError> {
     let record = find_record(state, record_id).await?;
     let form = find_form(state, record.form_id).await?;
     let role = signature_objects::writer_role(&state.db, &form, actor_id, is_bot).await?;
@@ -2338,8 +2456,6 @@ async fn recalculate_record_values(
         record.created_by,
     )
     .await?;
-    let updated_by = (!is_bot).then_some(actor_id);
-    let source = json!({ "type": "system", "operation": event_type });
     // A parent recalculated after a child write: its plugin rules are loaded before its transaction.
     let rules =
         crate::extensions::rules::PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema)
@@ -2353,8 +2469,30 @@ async fn recalculate_record_values(
         Some(&record.values),
     )
     .await?;
-    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
-    let tx = owner.connection()?;
+    Ok(PreparedParent {
+        form,
+        staged,
+        rules,
+        role,
+    })
+}
+
+async fn recalculate_parent(
+    tx: &DatabaseTransaction,
+    parent: PreparedParent,
+    actor_id: Uuid,
+    is_bot: bool,
+) -> Result<RecalculatedParent, ApiError> {
+    let PreparedParent {
+        form,
+        role,
+        rules,
+        staged,
+    } = parent;
+    let record_id = staged.record_id;
+    let updated_by = (!is_bot).then_some(actor_id);
+    let event_type = "form.record.child_aggregate.updated";
+    let source = json!({ "type": "system", "operation": event_type });
     let record = lock_form_record(tx, &form, record_id, false).await?;
     signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
     let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
@@ -2366,13 +2504,13 @@ async fn recalculate_record_values(
         Writer::Recalculate,
         BTreeSet::new(),
     );
-    let recalculated = owner
-        .scope(rules.scope(validate_recalculated(
+    let recalculated = rules
+        .scope(validate_recalculated(
             &form.schema,
             &ctx,
             with_autonumber,
             &record.values,
-        )))
+        ))
         .await?;
     let carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
@@ -2423,7 +2561,6 @@ async fn recalculate_record_values(
         event_payload,
     )
     .await?;
-    owner.finish(Ok::<_, ApiError>(())).await?;
     Ok(RecalculatedParent {
         form_id: form.id,
         carried,

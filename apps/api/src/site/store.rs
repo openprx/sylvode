@@ -950,6 +950,7 @@ pub async fn insert_visitor(db: &impl ConnectionTrait, site_id: Uuid, token_hash
 /// An operator session with the facts its per-request re-check needs.
 #[derive(Debug, Clone, FromQueryResult)]
 pub struct SessionRow {
+    pub(crate) session_version: i64,
     pub(crate) user_id: Uuid,
     pub(crate) display_name: String,
     pub(crate) role: String,
@@ -968,14 +969,14 @@ pub async fn live_session(
     idle_secs: i64,
 ) -> Result<Option<SessionRow>, ApiError> {
     let row = SessionRow::find_by_statement(statement(
-        "SELECT s.user_id, u.name AS display_name, r.role, m.role AS workspace_role \
+        "SELECT s.user_id, s.session_version, u.name AS display_name, r.role, m.role AS workspace_role \
          FROM site_sessions s \
          JOIN users u ON u.id = s.user_id \
          JOIN site_roles r ON r.site_id = s.site_id AND r.user_id = s.user_id \
          JOIN workspace_members m ON m.workspace_id = $2 AND m.user_id = s.user_id \
          WHERE s.token_hash = $3 AND s.site_id = $1 \
            AND s.expires_at > now() AND s.last_seen > now() - make_interval(secs => $4) \
-           AND u.is_active AND u.session_version = s.session_version",
+           AND u.is_active AND u.session_version = s.session_version FOR UPDATE OF s FOR SHARE OF u,r,m",
         vec![
             site_id.into(),
             workspace_id.into(),

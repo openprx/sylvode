@@ -359,9 +359,23 @@ pub async fn submit_record(
         crate::forms::permissions::ensure_field_write_policy_allows(&state, binding.form.id, &operator_role, &values)
             .await?;
     }
-    let staged =
-        crate::forms::signature_objects::prepare(&state.db, &binding.form, Uuid::new_v4(), actor_id, &values, None)
-            .await?;
+    let rule_caller = RuleCaller {
+        actor_id: caller.operator.as_ref().map(|op| op.user_id),
+        role: caller
+            .operator
+            .as_ref()
+            .map_or_else(|| "site_visitor".to_owned(), |op| op.workspace_role.clone()),
+        is_bot: false,
+    };
+    let staged = crate::forms::native_create::prepare_record_create(
+        &state,
+        &binding.form,
+        actor_id,
+        &rule_caller,
+        &values,
+        None,
+    )
+    .await?;
     let audit_tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let result = audit_tx
         .scope(Box::pin(async {
@@ -381,11 +395,7 @@ pub async fn submit_record(
                     "operator_id": operator.user_id,
                 });
                 actor = CreateActor {
-                    caller: RuleCaller {
-                        actor_id: Some(operator.user_id),
-                        role: operator.workspace_role.clone(),
-                        is_bot: false,
-                    },
+                    caller: rule_caller,
                     binding: Some(&guard),
                     policy_role: Some(operator_role.as_str()),
                     hook_role: operator_role.as_str(),
@@ -411,11 +421,7 @@ pub async fn submit_record(
                     "site_visitor_id": visitor_id,
                 });
                 actor = CreateActor {
-                    caller: RuleCaller {
-                        actor_id: None,
-                        role: "site_visitor".to_string(),
-                        is_bot: false,
-                    },
+                    caller: rule_caller,
                     binding: Some(&guard),
                     policy_role: None,
                     // Legacy formula hooks check their patch against a role policy; a visitor gets the
@@ -427,7 +433,7 @@ pub async fn submit_record(
                 };
             }
             let creation = rules
-                .scope(create_record_as(
+                .scope(caller.scope_writer(Box::pin(create_record_as(
                     &state,
                     tx,
                     &binding.form,
@@ -439,18 +445,24 @@ pub async fn submit_record(
                         source,
                         idempotency_key: None,
                     },
-                ))
+                ))))
                 .await
                 .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-            Ok::<_, SiteError>((creation, new_cookie))
+            let mut visible = records::project_values(&binding, &allowed, &creation.values, None);
+            if let Some(operator) = &caller.operator {
+                let policy = crate::forms::reader_context::ReaderContext::new(&operator.workspace_role)
+                    .policy(tx, (&locked).into())
+                    .await?;
+                if let Some(values) = visible.as_object_mut() {
+                    values.retain(|key, _| !policy.excluded_fields().contains(key));
+                }
+            }
+            Ok::<_, SiteError>((creation, visible, new_cookie))
         }))
         .await;
-    let (creation, new_cookie) = audit_tx.finish(result).await?;
+    let (creation, visible, new_cookie) = audit_tx.finish(result).await?;
     let record = finish_record_creation(&state, &binding.form, &creation).await?;
-    let mut response = ok(
-        StatusCode::CREATED,
-        json!({ "id": record.id, "values": records::pick(&record.values, &allowed) }),
-    );
+    let mut response = ok(StatusCode::CREATED, json!({ "id": record.id, "values": visible }));
     if let Some(cookie) = new_cookie {
         set_cookie(&mut response, &cookie);
     }
@@ -496,44 +508,39 @@ pub async fn update_record(
             "you may not update these records",
         ));
     }
-    let updated = crate::routes::form::update_record_for_site(
-        &state,
-        &binding.form,
-        &records::BindingWrite {
-            binding: &binding,
-            caller: &caller,
-            session_hash: session::operator_hash(&headers),
-        },
-        record,
-        operator.user_id,
-        &operator.workspace_role,
-        UpdateRecordRequest {
-            values: Some(Value::Object(body.values)),
-            title: None,
-            source: Some(json!({
-                "kind": "site",
-                "site_id": caller.site.id,
-                "binding": binding.row.binding_key,
-                "operator_id": operator.user_id,
-            })),
-            idempotency_key: None,
-            expected_updated_at: Some(body.expected_updated_at),
-            expected_schema_version: None,
-        },
-    )
-    .await
-    .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-    let mut visible: Vec<String> = access.read.fields.clone();
-    for key in &allowed {
-        if !visible.contains(key) {
-            visible.push(key.clone());
-        }
-    }
+    let updated = caller
+        .scope_writer(Box::pin(crate::routes::form::update_record_for_site(
+            &state,
+            &binding.form,
+            &records::BindingWrite {
+                binding: &binding,
+                caller: &caller,
+                session_hash: session::operator_hash(&headers),
+            },
+            record,
+            operator.user_id,
+            &operator.workspace_role,
+            UpdateRecordRequest {
+                values: Some(Value::Object(body.values)),
+                title: None,
+                source: Some(json!({
+                    "kind": "site",
+                    "site_id": caller.site.id,
+                    "binding": binding.row.binding_key,
+                    "operator_id": operator.user_id,
+                })),
+                idempotency_key: None,
+                expected_updated_at: Some(body.expected_updated_at),
+                expected_schema_version: None,
+            },
+        )))
+        .await
+        .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
     Ok(ok(
         StatusCode::OK,
         json!({
             "id": updated.id,
-            "values": records::pick(&updated.values, &visible),
+            "values": updated.values,
             "updated_at": updated.updated_at,
         }),
     ))

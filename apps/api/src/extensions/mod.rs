@@ -313,7 +313,14 @@ pub async fn handle_internal(
         return Err(not_exposed());
     };
     let cover = PluginCover::new(installation, entry.capability());
-    Ok(COVER.scope(cover, scope(call.marker(), next.run(request))).await)
+    let credential = crate::middleware::write_credential::WriteCredential::Session {
+        subject: call.actor.to_string(),
+        version: call.session_version,
+        expires: None,
+    };
+    Ok(credential
+        .scope(COVER.scope(cover, scope(call.marker(), next.run(request))))
+        .await)
 }
 
 #[cfg(test)]

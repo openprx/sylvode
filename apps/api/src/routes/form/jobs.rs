@@ -24,6 +24,7 @@ use super::{
     require_form_action, role_is_form_admin, run_field_validator_hooks, run_formula_hooks, sanitize_file_stem,
     sanitize_zip_file_name, server_owned_upload_file_name, signature_objects, validate_create_report, write_context,
 };
+use crate::middleware::write_credential::WriteCredential;
 
 pub async fn export_form_records(
     State(state): State<AppState>,
@@ -785,7 +786,7 @@ pub async fn list_form_import_jobs(
         DbBackend::Postgres,
         format!(
             r"
-            SELECT id, workspace_id, project_id, form_id, status, input, result, error,
+            SELECT id, workspace_id, project_id, form_id, status, input - 'write_credential' AS input, result, error,
                    created_by, started_at, completed_at, created_at, updated_at
             FROM form_import_jobs
             WHERE form_id = $1{owner_filter}
@@ -838,10 +839,15 @@ pub async fn create_form_import_job(
         }
         _ => ensure_import_file_has_no_secret_column(&state, &form, &req, actor_id, &role, is_bot).await?,
     }
-    let input = add_form_job_worker_context(create_import_job_input(&req)?, actor_id, &role, is_bot)?;
+    let credential = WriteCredential::current()?;
+    let mut input = add_form_job_worker_context(create_import_job_input(&req)?, actor_id, &role, is_bot)?;
+    input
+        .as_object_mut()
+        .ok_or(ApiError::Internal)?
+        .insert("write_credential".into(), json!(credential));
     let job_id = insert_import_job(&state, &form, actor_id, is_bot, input).await?;
     let job = find_import_job(&state, job_id).await?;
-    spawn_form_import_job(state.clone(), form, actor_id, role, is_bot, job_id, req);
+    spawn_form_import_job(state.clone(), form, actor_id, role, is_bot, job_id, req, credential);
     Ok(ApiResponse::success(job))
 }
 
@@ -853,9 +859,15 @@ fn spawn_form_import_job(
     is_bot: bool,
     job_id: Uuid,
     req: CreateImportJobRequest,
+    credential: WriteCredential,
 ) {
     tokio::spawn(async move {
-        if let Err(error) = Box::pin(run_form_import_job(state, form, actor_id, role, is_bot, job_id, req)).await {
+        if let Err(error) = credential
+            .scope(Box::pin(run_form_import_job(
+                state, form, actor_id, role, is_bot, job_id, req,
+            )))
+            .await
+        {
             tracing::warn!(job_id = %job_id, error = %error, "form import job failed before status update");
         }
     });
@@ -953,16 +965,24 @@ async fn process_form_import_job_from_worker(state: &AppState, job: FormImportJo
         Ok(form) => form,
         Err(error) => return fail_import_job_if_claimed(state, job.id, error.to_string()).await,
     };
-    Box::pin(run_form_import_job(
-        state.clone(),
-        form,
-        actor_id,
-        role,
-        is_bot,
-        job.id,
-        req,
-    ))
-    .await?;
+    let Some(credential) = job
+        .input
+        .get("write_credential")
+        .and_then(|value| serde_json::from_value::<WriteCredential>(value.clone()).ok())
+    else {
+        return fail_import_job_if_claimed(state, job.id, "missing import write credential".into()).await;
+    };
+    credential
+        .scope(Box::pin(run_form_import_job(
+            state.clone(),
+            form,
+            actor_id,
+            role,
+            is_bot,
+            job.id,
+            req,
+        )))
+        .await?;
     Ok(true)
 }
 

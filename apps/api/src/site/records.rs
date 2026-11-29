@@ -329,7 +329,12 @@ async fn load_scoped(
 /// The values the read projection lets through, masked where the schema says so; record columns
 /// come from the row; the title only when all its inputs are readable.
 fn present(binding: &Binding, read: &EffectiveRead, row: &RecordRow) -> SiteRecord {
-    let values = project_values(binding, read, &row.values, row.created_at, row.updated_at);
+    let values = project_values(
+        binding,
+        &read.fields,
+        &row.values,
+        Some((row.created_at, row.updated_at)),
+    );
     let title = read.title.then(|| {
         let excluded: BTreeSet<String> = binding
             .fields
@@ -348,27 +353,28 @@ fn present(binding: &Binding, read: &EffectiveRead, row: &RecordRow) -> SiteReco
     }
 }
 
-fn project_values(
+pub(super) fn project_values(
     binding: &Binding,
-    read: &EffectiveRead,
+    keys: &[String],
     stored: &Value,
-    created_at: Timestamp,
-    updated_at: Timestamp,
+    timestamps: Option<(Timestamp, Timestamp)>,
 ) -> Value {
     let plan = write_plan(&binding.form.schema).ok();
     let mut out = Map::new();
-    for key in &read.fields {
-        let is_field = binding.fields.iter().any(|field| field.key == *key);
-        if !is_field {
+    for key in keys {
+        let Some(field) = binding.fields.iter().find(|field| field.key == *key) else {
+            let Some((created_at, updated_at)) = timestamps else {
+                continue;
+            };
             match key.as_str() {
                 "created_at" => out.insert(key.clone(), json!(created_at)),
                 "updated_at" => out.insert(key.clone(), json!(updated_at)),
                 _ => None,
             };
             continue;
-        }
+        };
         let Some(value) = stored.get(key) else { continue };
-        let value = if read.masked.contains(key) {
+        let value = if field.masked {
             plan.as_ref()
                 .and_then(|plan| plan.field(key))
                 .and_then(|field_plan| {
@@ -422,17 +428,6 @@ pub fn update_fields(binding: &Binding, excluded: &BTreeSet<String>) -> Vec<Stri
         .as_ref()
         .map(|update| effective_write(&update.fields, &binding.fields, excluded))
         .unwrap_or_default()
-}
-
-/// Only the given keys of a value map.
-pub fn pick(values: &Value, keys: &[String]) -> Value {
-    let mut out = Map::new();
-    for key in keys {
-        if let Some(value) = values.get(key) {
-            out.insert(key.clone(), value.clone());
-        }
-    }
-    Value::Object(out)
 }
 
 /// Field errors of a refused write, limited to the keys the audience may see: an error on any
@@ -507,7 +502,7 @@ impl BindingWrite<'_> {
             DbBackend::Postgres,
             "SELECT 1 FROM sites s JOIN site_bindings b ON b.site_id=s.id
              WHERE s.id=$1 AND s.project_id=$2 AND b.binding_key=$3 AND b.form_id=$4 AND b.projection=$5
-             AND ($6 OR s.status='published') FOR SHARE OF s,b",
+             AND (s.status='published' OR ($6 AND s.status='draft')) FOR SHARE OF s,b",
             [
                 site.id.into(),
                 site.project_id.into(),
@@ -534,44 +529,74 @@ impl BindingWrite<'_> {
         Ok(())
     }
 
-    pub(crate) async fn check_fields(
+    pub(crate) fn project_updated_values(
+        &self,
+        record: &crate::routes::form::RecordResponse,
+        keys: &[String],
+    ) -> Value {
+        project_values(
+            self.binding,
+            keys,
+            &record.values,
+            Some((record.created_at, record.updated_at)),
+        )
+    }
+
+    pub(crate) fn check_submit_fields(&self, submitted: &Value) -> Result<(), crate::error::ApiError> {
+        if self.binding.projection.visitor.submit.is_none() {
+            return Err(crate::error::ApiError::forbidden(
+                "site binding does not permit submissions",
+            ));
+        }
+        check_submitted(submitted, &submit_fields(self.binding))
+    }
+
+    /// The response includes readable and editable fields under the locked policy.
+    pub(crate) async fn update_projection(
         &self,
         tx: &sea_orm::DatabaseTransaction,
         submitted: &Value,
-        update: bool,
-    ) -> Result<(), crate::error::ApiError> {
+    ) -> Result<Vec<String>, crate::error::ApiError> {
         use crate::error::ApiError;
         let forbidden = || ApiError::forbidden("site binding does not permit this write");
-        let allowed = if update {
-            let op = self.caller.operator.as_ref().ok_or_else(forbidden)?;
-            if !crate::forms::permissions::form_action_allowed_with_conn(
+        let op = self.caller.operator.as_ref().ok_or_else(forbidden)?;
+        let read = self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;
+        if self.binding.projection.operator.update.is_none()
+            || !crate::forms::permissions::form_action_allowed_with_conn(
                 tx,
                 self.binding.form.id,
                 &op.workspace_role,
                 "form.view",
             )
             .await?
-                || self.binding.projection.read(Audience::Operator).is_none()
-                || self.binding.projection.operator.update.is_none()
-            {
-                return Err(forbidden());
-            }
-            let policy = ReaderContext::new(&op.workspace_role)
-                .policy(tx, (&self.binding.form).into())
-                .await?;
-            update_fields(self.binding, policy.excluded_fields())
-        } else {
-            if self.binding.projection.visitor.submit.is_none() {
-                return Err(forbidden());
-            }
-            submit_fields(self.binding)
-        };
-        if submitted
-            .as_object()
-            .is_none_or(|v| v.keys().any(|key| !allowed.contains(key)))
         {
             return Err(forbidden());
         }
-        Ok(())
+        let policy = ReaderContext::new(&op.workspace_role)
+            .policy(tx, (&self.binding.form).into())
+            .await?;
+        let allowed = update_fields(self.binding, policy.excluded_fields());
+        check_submitted(submitted, &allowed)?;
+        let mut visible = effective_read(
+            read,
+            &self.binding.fields,
+            &self.binding.form.title_template,
+            policy.excluded_fields(),
+        )
+        .fields;
+        visible.extend(allowed);
+        Ok(visible)
     }
+}
+
+fn check_submitted(submitted: &Value, allowed: &[String]) -> Result<(), crate::error::ApiError> {
+    if submitted
+        .as_object()
+        .is_none_or(|v| v.keys().any(|key| !allowed.contains(key)))
+    {
+        return Err(crate::error::ApiError::forbidden(
+            "site binding does not permit this write",
+        ));
+    }
+    Ok(())
 }

@@ -36,8 +36,8 @@ use crate::{
     plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks_with_conn, run_formula_hooks_with_conn},
     routes::form::{
         FormResponse, RecordResponse, apply_autonumber_values, calculate_values_with_existing, ensure_json_object,
-        find_form_with_conn, find_idempotent_record, find_record, insert_form_event_with_idempotency,
-        insert_schema_version, recalculate_parent_records_for_child, render_title,
+        find_form_with_conn, find_idempotent_record, find_record, find_record_with_lock,
+        insert_form_event_with_idempotency, insert_schema_version, render_title,
     },
 };
 
@@ -149,6 +149,27 @@ pub async fn create_form_in_transaction(
     Ok(form)
 }
 
+/// Check for a committed create before evaluating defaults or touching the object store.
+/// Phase C repeats the receipt lookup and authorization on the locked connection.
+pub(crate) async fn prepare_record_create(
+    state: &AppState,
+    form: &FormResponse,
+    actor: Option<Uuid>,
+    caller: &RuleCaller,
+    submitted: &Value,
+    key: Option<&str>,
+) -> Result<super::signature_objects::Staged, ApiError> {
+    let record_id = Uuid::new_v4();
+    if find_idempotent_record(&state.db, form, key, "form.record.created")
+        .await?
+        .is_some()
+    {
+        return Ok(super::signature_objects::Staged::empty(record_id));
+    }
+    let (values, _) = apply_defaults(&form.schema, submitted.clone(), caller)?;
+    super::signature_objects::prepare(&state.db, form, record_id, actor, &values, None).await
+}
+
 /// The id of the new record is always generated here: no caller supplies one, so a create can't collide with an existing record.
 pub struct NativeRecordCreateRequest {
     pub(crate) staged: super::signature_objects::Staged,
@@ -164,7 +185,6 @@ pub struct NativeRecordCreation {
     pub created_by: Option<Uuid>,
     pub event_payload: Value,
     pub was_created: bool,
-    parent_writer: Option<(Uuid, bool)>,
 }
 
 /// Who a record create runs for.
@@ -204,7 +224,7 @@ pub async fn create_record_in_transaction(
         audit_kind: if is_bot { "bot" } else { "user" },
         audit_id: actor_id,
     };
-    create_record_as(state, tx, form, actor, req).await
+    Box::pin(create_record_as(state, tx, form, actor, req)).await
 }
 
 /// [`create_record_in_transaction`] for an explicit actor (the public site's visitors and
@@ -240,6 +260,7 @@ pub async fn create_record_as(
     if let Some(record) =
         find_idempotent_record(tx, form, req.idempotency_key.as_deref(), "form.record.created").await?
     {
+        let record = find_record_with_lock(tx, record.id, " FOR SHARE").await?;
         if let Some(role) = actor.policy_role {
             super::signature_objects::authorize_write(
                 tx,
@@ -259,7 +280,6 @@ pub async fn create_record_as(
             created_by: record.created_by,
             event_payload: json!({"record_id":record.id,"values":record.values}),
             was_created: false,
-            parent_writer: None,
         });
     }
 
@@ -281,7 +301,7 @@ pub async fn create_record_as(
     .await
     .map_err(key_violation)?;
     if let Some(binding) = actor.binding {
-        binding.check_fields(tx, &req.values, false).await?;
+        binding.check_submit_fields(&req.values)?;
     }
     if let Some(role) = actor.policy_role {
         super::signature_objects::authorize_write(
@@ -396,7 +416,6 @@ pub async fn create_record_as(
         created_by,
         event_payload,
         was_created: true,
-        parent_writer: actor.policy_role.map(|_| (actor.audit_id, actor.audit_kind == "bot")),
     })
 }
 
@@ -418,9 +437,6 @@ pub async fn finish_record_creation(
             creation.event_payload.clone(),
         )
         .await;
-        if let Some((actor, is_bot)) = creation.parent_writer {
-            recalculate_parent_records_for_child(state, creation.record_id, actor, is_bot).await?;
-        }
     }
     find_record(state, creation.record_id).await
 }
