@@ -27,9 +27,9 @@
 	);
 	const dispatch: HostTransport = async (method, params, requestId) => {
 		if (method === 'host.notify') return frame.notify(params);
-		if (!frame.active() || !transport) return { ok: false, code: 'canceled' };
-		const result = await transport(method, params, requestId);
-		return frame.active() ? result : { ok: false, code: 'canceled' };
+		const read = transport;
+		if (!read) return { ok: false, code: 'canceled' };
+		return frame.read(() => read(method, params, requestId));
 	};
 
 	onMount(() => {

@@ -5,10 +5,10 @@ const rulesPath = (p: string, key: string) =>
 	`/api/v1/projects/${encodeURIComponent(p)}/plugin-packages/${encodeURIComponent(key)}/event-rules`;
 type RuleList = { generation: number; rules: Rule[] };
 export const eventsApi = {
-	discover: (ws: string, signal: AbortSignal) =>
+	discover: (ws: string, signal: AbortSignal, includeHidden = false) =>
 		apiClient.request<{ workspace_id: string; items: Binding[] }>(
 			'GET',
-			workspaceBase(ws) + '/plugin-background',
+			workspaceBase(ws) + '/plugin-background' + (includeHidden ? '?include_hidden=true' : ''),
 			undefined,
 			true,
 			{},

@@ -6,15 +6,27 @@ import {
 	type BackgroundFrame,
 	type Notice
 } from '../src/lib/notifications/plugin-events/runtime';
-import { holdLeader, audible } from '../src/lib/notifications/plugin-events/coordination';
+import {
+	holdLeader,
+	audible,
+	coordinate,
+	channelName
+} from '../src/lib/notifications/plugin-events/coordination';
 import {
 	type Binding,
 	type RecordEvent,
 	type Check,
 	tuple
 } from '../src/lib/notifications/plugin-events/types';
+import { Handles } from '../src/lib/notifications/plugin-events/handles';
+import { ApiClient } from '../src/lib/api/client';
+import { eventsApi } from '../src/lib/notifications/plugin-events/api';
 import { readEvents } from '../src/lib/notifications/plugin-events/stream';
-import { createHostDispatcher, hostContext } from '../src/lib/plugins/host-methods';
+import {
+	createHostDispatcher,
+	hostContext,
+	type HostTransportResult
+} from '../src/lib/plugins/host-methods';
 
 const binding: Binding = {
 	project_id: 'c2d4',
@@ -123,18 +135,21 @@ test('one delivery issues a single-use handle scoped to its frame, including aft
 	const f = fixture();
 	f.receive();
 	const old = f.ready();
+	await Promise.resolve();
 	const { handle } = f.messages[0].data;
 	assert.match(handle, /^h_[\w-]{22}$/);
 	const second = { ...binding, key: 'other' };
 	f.runtime.resume([binding, second]);
 	f.receive({ ...event, key: 'other' });
 	const other = f.ready(1);
+	await Promise.resolve();
 	const invalid = { ok: false, code: 'invalid_params' };
 	assert.deepEqual(await other.notify({ handle }), invalid);
 	assert.deepEqual(await old.notify({}), invalid);
 	assert.deepEqual(await old.notify({ handle }), { ok: true, result: { shown: true } });
 	assert.deepEqual(await old.notify({ handle }), invalid);
 	f.receive();
+	await Promise.resolve();
 	const last = f.messages.at(-1)!.data.handle;
 	old.close();
 	assert.deepEqual(await old.notify({ handle: last }), invalid);
@@ -155,11 +170,12 @@ test('mute and zero volume show the approved notice without playing the rule ton
 		});
 		f.receive();
 		const frame = f.ready();
+		await Promise.resolve();
 		assert.deepEqual(await frame.notify({ handle: f.messages[0].data.handle, sound: true }), {
 			ok: true,
 			result: { shown: true }
 		});
-		assert.deepEqual(checked, [tuple(event)]);
+		assert.deepEqual(checked, [tuple(event), tuple(event)]);
 		assert.equal(f.notices[0].template.en, binding.kinds[0].templates[0].en);
 		assert.equal(f.notices[0].tone, 'chime_up');
 		assert.equal(audible(f.notices[0].tone, prefs), false);
@@ -179,9 +195,11 @@ test('switching scope clears boot and display work even when an allowed check co
 	assert.equal(boot.messages.length, 0);
 	assert.equal(boot.frames().length, 0);
 	const result = gate<Check>();
-	const f = fixture(() => result.promise);
+	let checks = 0;
+	const f = fixture(async () => (++checks === 1 ? allowed : result.promise));
 	f.receive();
 	const frame = f.ready();
+	await Promise.resolve();
 	const notify = frame.notify({ handle: f.messages[0].data.handle });
 	f.leave();
 	result.done(allowed);
@@ -317,4 +335,199 @@ test('SSE chunks preserve a contract event, a silent reset, and a terminal revoc
 		['reset', {}],
 		['revoked', { reason: 'session' }]
 	]);
+});
+
+test('a field denied before frame readiness drops a newly received event', async () => {
+	let readable = true;
+	const checked: ReturnType<typeof tuple>[] = [];
+	const f = fixture(async (item) => {
+		checked.push(item);
+		return readable ? allowed : { allowed: false };
+	});
+	f.receive();
+	f.advance(1);
+	readable = false;
+	f.ready();
+	await Promise.resolve();
+	assert.deepEqual(checked, [tuple(event)]);
+	assert.deepEqual(f.messages, []);
+});
+
+test('a pending frame read is canceled across same-generation rediscovery', async () => {
+	const f = fixture(),
+		pending = gate<HostTransportResult>();
+	f.receive();
+	const frame = f.ready();
+	const reply = frame.read(() => pending.promise);
+	f.runtime.pause();
+	f.runtime.resume([binding]);
+	assert.equal(f.frames()[0], frame);
+	pending.done({ ok: true, result: { field: 'previous' } });
+	assert.deepEqual(await reply, { ok: false, code: 'canceled' });
+});
+
+test('a refused discovery clears queued records before same-generation reentry', async () => {
+	const f = fixture();
+	f.receive();
+	const frame = f.ready();
+	await Promise.resolve();
+	f.runtime.pause();
+	f.receive();
+	let revoked = 0;
+	const tabs = { revoked: () => revoked++, invalidate: () => {} };
+	assert.equal(f.runtime.applyDiscovery('w', { code: 403, data: null }, tabs), false);
+	assert.equal(revoked, 1);
+	assert.deepEqual(f.frames(), []);
+	assert.deepEqual(await frame.notify({ handle: f.messages[0].data.handle }), {
+		ok: false,
+		code: 'invalid_params'
+	});
+	assert.equal(
+		f.runtime.applyDiscovery('w', { code: 0, data: { workspace_id: 'w', items: [binding] } }, tabs),
+		true
+	);
+	assert.deepEqual(f.frames(), []);
+	f.receive();
+	f.ready();
+	await Promise.resolve();
+	assert.equal(f.messages.length, 2);
+});
+
+test(
+	'follower invalidation clears visible notices and rejects a pending allowed display',
+	{ timeout: 3000 },
+	async () => {
+		const scope = new AbortController();
+		const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+		const oldDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+		Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+		Object.defineProperty(globalThis, 'document', {
+			configurable: true,
+			value: Object.assign(new EventTarget(), { hasFocus: () => true, visibilityState: 'visible' })
+		});
+		const channel = new BroadcastChannel(channelName('user', 'workspace'));
+		const started = gate<void>(),
+			pending = gate<Check>(),
+			cleared = gate<void>(),
+			shown = gate<void>();
+		const rows: string[] = [];
+		let calls = 0;
+		try {
+			coordinate({
+				user: 'user',
+				ws: 'workspace',
+				signal: scope.signal,
+				current: () => true,
+				check: async () => {
+					if (++calls === 1) return allowed;
+					started.done();
+					return pending.promise;
+				},
+				show: (n) => {
+					rows.push(n.id);
+					shown.done();
+				},
+				clear: () => {
+					rows.length = 0;
+					cleared.done();
+				},
+				play: async () => {},
+				end: () => scope.abort()
+			});
+			const notice = {
+				id: event.id,
+				tuple: tuple(event),
+				label: binding.name,
+				template: { en: 'Paid' },
+				more: false,
+				tone: null
+			};
+			const message = { type: 'notice', notice, owner: null, expires: Date.now() + 10000 };
+			channel.postMessage(message);
+			await shown.promise;
+			channel.postMessage(message);
+			await started.promise;
+			channel.postMessage({ type: 'invalidate' });
+			await cleared.promise;
+			pending.done(allowed);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			assert.deepEqual(rows, []);
+		} finally {
+			scope.abort();
+			channel.close();
+			for (const [key, original] of [
+				['window', oldWindow],
+				['document', oldDocument]
+			] as const) {
+				if (original) Object.defineProperty(globalThis, key, original);
+				else Reflect.deleteProperty(globalThis, key);
+			}
+		}
+	}
+);
+
+test('idle handle pruning releases the tuple and retains no event field values', () => {
+	let now = 1;
+	const handles = new Handles(() => now),
+		frame = Symbol();
+	const first = handles.issue(frame, event);
+	const kept = handles.consume(frame, first);
+	assert.deepEqual(kept, {
+		...tuple(event),
+		id: event.id,
+		kind: event.kind,
+		read: event.read,
+		sound: event.sound,
+		subscription: event.subscription
+	});
+	const second = handles.issue(frame, event);
+	now += 60000;
+	handles.prune();
+	now = 1;
+	assert.equal(handles.consume(frame, second), undefined);
+});
+
+test('rule saves preserve each frozen HTTP conflict code', async () => {
+	const original = globalThis.fetch;
+	try {
+		for (const code of ['stale_binding', 'rule_budget_exceeded', 'request_id_reused']) {
+			globalThis.fetch = (async () => Response.json({ code }, { status: 409 })) as typeof fetch;
+			const response = await eventsApi.saveRules('p', 'key', 2, 'id', []);
+			assert.equal(response.code, 409);
+			assert.equal(response.error_code, code);
+		}
+	} finally {
+		globalThis.fetch = original;
+	}
+});
+
+test('client startup erases stored hidden identities across account changes', () => {
+	const keys = ['sv-plugin-hidden:alice:w', 'theme', 'sv-plugin-hidden:bob:w'];
+	const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+	const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+	Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+	Object.defineProperty(globalThis, 'localStorage', {
+		configurable: true,
+		value: {
+			get length() {
+				return keys.length;
+			},
+			key: (i: number) => keys[i] ?? null,
+			getItem: () => null,
+			removeItem: (key: string) => keys.splice(keys.indexOf(key), 1)
+		}
+	});
+	try {
+		const client = new ApiClient('');
+		client.dispose();
+		assert.deepEqual(keys, ['theme']);
+	} finally {
+		for (const [key, original] of [
+			['window', oldWindow],
+			['localStorage', oldStorage]
+		] as const) {
+			if (original) Object.defineProperty(globalThis, key, original);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	}
 });

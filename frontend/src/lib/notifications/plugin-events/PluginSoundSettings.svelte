@@ -10,6 +10,7 @@
 	import { getShell } from '../../shell/context';
 	import { describeResult } from '../../i18n/describe';
 	import Switch from '../../ui/switch/Switch.svelte';
+	import { channelName } from './coordination';
 	import { eventsApi } from './api';
 	import { defaultSound, type SoundPrefs } from './types';
 	type Item = { key: string; id: string; project: string; label: string; hidden: boolean };
@@ -54,46 +55,46 @@
 		channel.postMessage(r.data);
 		channel.close();
 	}
-	function hiddenKey(workspace: string) {
-		return 'sv-plugin-hidden:' + apiClient.getAuthPrincipal() + ':' + workspace;
-	}
-	function hidden(workspace: string): Item[] {
-		try {
-			return JSON.parse(localStorage.getItem(hiddenKey(workspace)) ?? '[]');
-		} catch {
-			return [];
-		}
-	}
+	$effect(() => {
+		const workspace = ws,
+			user = apiClient.getAuthPrincipal();
+		if (!workspace || !user) return;
+		const refresh = () => revision++;
+		const channel = new BroadcastChannel(channelName(user, workspace));
+		channel.onmessage = ({ data }) => {
+			if (data?.type === 'invalidate' || data?.type === 'end') refresh();
+		};
+		window.addEventListener('focus', refresh);
+		const timer = setInterval(refresh, 60000);
+		return () => {
+			clearInterval(timer);
+			channel.close();
+			window.removeEventListener('focus', refresh);
+		};
+	});
 	$effect(() => {
 		const workspace = ws;
 		void revision;
 		items = [];
 		if (!workspace) return;
 		const controller = new AbortController();
-		void eventsApi.discover(workspace, controller.signal).then((r) => {
+		void eventsApi.discover(workspace, controller.signal, true).then((r) => {
 			if (controller.signal.aborted) return;
 			if (r.code !== 0 || r.data?.workspace_id !== workspace) {
 				error = describeResult(r);
 				return;
 			}
-			const enabled = r.data.items.map((b) => ({
+			items = r.data.items.map((b) => ({
 				key: b.key,
 				project: b.project_id,
 				id: b.contribution.id,
 				label: b.name,
-				hidden: false
+				hidden: b.preference.hidden
 			}));
-			items = [
-				...enabled,
-				...hidden(workspace).filter(
-					(h) => !enabled.some((i) => i.project === h.project && i.key === h.key && i.id === h.id)
-				)
-			];
 		});
 		return () => controller.abort();
 	});
 	async function toggle(item: Item) {
-		const workspace = ws;
 		busy = true;
 		error = '';
 		const r = item.hidden
@@ -105,14 +106,10 @@
 				});
 		busy = false;
 		if (r.code !== 0) {
+			revision++;
 			error = describeResult(r);
 			return;
 		}
-		const rest = hidden(workspace).filter(
-			(i) => !(i.project === item.project && i.key === item.key && i.id === item.id)
-		);
-		if (!item.hidden) rest.push({ ...item, hidden: true });
-		localStorage.setItem(hiddenKey(workspace), JSON.stringify(rest));
 		revision++;
 	}
 </script>

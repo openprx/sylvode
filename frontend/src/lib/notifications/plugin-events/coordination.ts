@@ -73,7 +73,7 @@ export function audible(tone: Tone | null, prefs: SoundPrefs | null) {
 type Presence = { type: 'focus'; tab: string; at: number; visible: boolean; seen: number };
 type Message =
 	| Presence
-	| { type: 'hello' | 'end' }
+	| { type: 'hello' | 'end' | 'invalidate' }
 	| { type: 'leave'; tab: string }
 	| { type: 'sound_done'; id: string; at: number }
 	| { type: 'notice'; notice: Notice; owner: string | null; expires: number };
@@ -85,6 +85,7 @@ interface Hooks {
 	check: (item: Notice['tuple']) => Promise<Check>;
 	show: (notice: Notice, answer: Extract<Check, { allowed: true }>, expires: number) => void;
 	play: (tone: Tone) => Promise<void>;
+	clear: () => void;
 	end: () => void;
 }
 export function coordinate(h: Hooks) {
@@ -96,6 +97,12 @@ export function coordinate(h: Hooks) {
 	let focused = document.hasFocus() ? Date.now() : 0,
 		leaderSince = 0,
 		lastSound = 0;
+	let revision = 0;
+	function invalidate() {
+		revision++;
+		reserved = undefined;
+		h.clear();
+	}
 	let reserved: { id: string; until: number } | undefined;
 	const current = () => !h.signal.aborted && h.current();
 	function presence() {
@@ -117,14 +124,16 @@ export function coordinate(h: Hooks) {
 	async function present(message: Extract<Message, { type: 'notice' }>, checked?: Check) {
 		if (!current() || message.expires <= Date.now()) return;
 		if (message.owner) reserved = { id: message.notice.id, until: message.expires + 2000 };
+		const started = revision;
 		const isOwner = message.owner === tab;
 		try {
 			const answer = checked ?? (await h.check(message.notice.tuple));
-			if (!answer.allowed || !current() || message.expires <= Date.now()) return;
+			if (!answer.allowed || started !== revision || !current() || message.expires <= Date.now())
+				return;
 			h.show(message.notice, answer, message.expires);
 			if (current() && isOwner && message.notice.tone) await h.play(message.notice.tone);
 		} finally {
-			if (isOwner && current()) {
+			if (isOwner && started === revision && current()) {
 				lastSound = Date.now();
 				reserved = undefined;
 				channel.postMessage({ type: 'sound_done', id: message.notice.id, at: lastSound });
@@ -144,7 +153,11 @@ export function coordinate(h: Hooks) {
 			case 'leave':
 				peers.delete(m.tab);
 				break;
+			case 'invalidate':
+				invalidate();
+				break;
 			case 'hello':
+				invalidate();
 				presence();
 				break;
 			case 'end':
@@ -172,6 +185,11 @@ export function coordinate(h: Hooks) {
 	h.signal.addEventListener('abort', close, { once: true });
 	presence();
 	return {
+		invalidate() {
+			if (!current()) return;
+			invalidate();
+			channel.postMessage({ type: 'invalidate' });
+		},
 		elected() {
 			leaderSince = Date.now();
 			channel.postMessage({ type: 'hello' });

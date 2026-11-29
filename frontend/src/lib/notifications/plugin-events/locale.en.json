@@ -29,6 +29,8 @@
 		"save": "Save rules",
 		"close": "Close editor",
 		"reload": "Reload rules",
+		"ruleBudget": "Reduce the number of rules. Each binding allows 32 rules and each form allows 64 enabled rules.",
+		"retrySave": "This save request was already used. Save again to retry.",
 		"stale": "The field has changed. Review this rule before saving.",
 		"true": "True",
 		"false": "False",

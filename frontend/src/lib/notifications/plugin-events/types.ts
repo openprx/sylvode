@@ -102,7 +102,10 @@ export function tuple({
 }: EventTuple): EventTuple {
 	return { project_id, key, package_id, generation, rule, record_id };
 }
-export function matches(binding: Binding, event: RecordEvent) {
+export function matches(
+	binding: Binding,
+	event: EventTuple & Pick<RecordEvent, 'subscription' | 'read' | 'kind'>
+) {
 	return (
 		!binding.preference.hidden &&
 		binding.package_id === event.package_id &&

@@ -16,7 +16,7 @@ type Sender = (name: 'reset' | 'record_event', data: unknown) => void;
 export interface BackgroundFrame {
 	id: symbol;
 	binding: Binding;
-	active: () => boolean;
+	read: (operation: () => Promise<HostTransportResult>) => Promise<HostTransportResult>;
 	ready: (send: Sender) => void;
 	close: () => void;
 	notify: (params: Record<string, unknown>) => Promise<HostTransportResult>;
@@ -28,11 +28,6 @@ export interface Notice {
 	template: { en: string; zh?: string };
 	more: boolean;
 	tone: Tone | null;
-}
-interface Waiting {
-	event: RecordEvent;
-	at: number;
-	recheck: boolean;
 }
 interface Frame {
 	host: BackgroundFrame;
@@ -51,7 +46,7 @@ interface Options {
 export class BackgroundRuntime {
 	private bindings = new Map<string, Binding>();
 	private frames = new Map<string, Frame>();
-	private queues = new Map<string, Waiting[]>();
+	private queues = new Map<string, RecordEvent[]>();
 	private resets = new Set<string>();
 	private handles: Handles;
 	private rates = new Map<string, { shown: number[]; moreUntil: number }>();
@@ -71,11 +66,22 @@ export class BackgroundRuntime {
 	pause(reset = false) {
 		this.epoch++;
 		this.paused = true;
-		for (const [key, q] of this.queues) {
-			q.forEach((w) => (w.recheck = true));
-			if (reset && this.frames.has(key)) this.resets.add(key);
-		}
+		for (const f of this.frames.values()) this.handles.retire(f.host.id);
 		if (reset) for (const k of this.frames.keys()) this.resets.add(k);
+	}
+	applyDiscovery(
+		ws: string,
+		reply: { code: number; data: { workspace_id: string; items: Binding[] } | null },
+		tabs: { invalidate(): void; revoked(): void }
+	) {
+		if (reply.code !== 0 || reply.data?.workspace_id !== ws) {
+			this.dispose();
+			if (reply.code === 401 || reply.code === 403) tabs.revoked();
+			else tabs.invalidate();
+			return false;
+		}
+		this.resume(reply.data.items);
+		return true;
 	}
 	resume(items: Binding[]) {
 		if (!this.options.current()) return;
@@ -89,6 +95,7 @@ export class BackgroundRuntime {
 				)
 				.map((b) => [bindingKey(b), b])
 		);
+		for (const key of this.rates.keys()) if (!this.bindings.has(key)) this.rates.delete(key);
 		for (const [key, frame] of this.frames) {
 			const next = this.bindings.get(key),
 				old = frame.host.binding;
@@ -106,7 +113,7 @@ export class BackgroundRuntime {
 		}
 		for (const [key, q] of this.queues) {
 			const b = this.bindings.get(key),
-				keep = b ? q.filter((w) => matches(b, w.event)) : [];
+				keep = b ? q.filter((event) => matches(b, event)) : [];
 			if (keep.length) this.queues.set(key, keep);
 			else this.queues.delete(key);
 		}
@@ -125,7 +132,7 @@ export class BackgroundRuntime {
 			this.pump();
 			return;
 		}
-		q.push({ event, at: this.now(), recheck: this.paused });
+		q.push(event);
 		this.queues.set(key, q);
 		this.pump();
 	}
@@ -138,6 +145,7 @@ export class BackgroundRuntime {
 		this.publish();
 	}
 	sweep() {
+		this.handles.prune();
 		const now = this.now();
 		for (const [key, frame] of this.frames) if (frame.last <= now - 600000) this.retire(key);
 		for (const [key, rate] of this.rates)
@@ -183,8 +191,19 @@ export class BackgroundRuntime {
 				const host: BackgroundFrame = {
 					id,
 					binding,
-					active: () =>
-						this.options.current() && !this.paused && this.frames.get(key)?.host.id === id,
+					read: async (operation) => {
+						const epoch = this.epoch;
+						const active = () =>
+							this.options.current() &&
+							!this.paused &&
+							this.frames.get(key)?.host.id === id &&
+							this.epoch === epoch;
+						if (active()) {
+							const result = await operation();
+							if (active()) return result;
+						}
+						return { ok: false, code: 'canceled' };
+					},
 					ready: (send) => {
 						const f = this.frames.get(key);
 						if (f?.host.id === id) {
@@ -212,16 +231,14 @@ export class BackgroundRuntime {
 			if (waiting) void this.deliver(key, frame, waiting);
 		}
 	}
-	private async deliver(key: string, frame: Frame, w: Waiting) {
+	private async deliver(key: string, frame: Frame, event: RecordEvent) {
 		frame.busy = true;
 		const epoch = this.epoch;
 		try {
-			const event = w.event;
-			const checked = w.recheck || this.now() - w.at > 2000;
-			const allowed = !checked || (await this.options.check(tuple(event))).allowed;
+			const { allowed } = await this.options.check(tuple(event));
 			if (epoch !== this.epoch || !this.options.current() || this.frames.get(key) !== frame) return;
 			const q = this.queues.get(key);
-			if (q?.[0] !== w) return;
+			if (q?.[0] !== event) return;
 			q.shift();
 			if (!q.length) this.queues.delete(key);
 			if (!allowed || !matches(frame.host.binding, event)) return;

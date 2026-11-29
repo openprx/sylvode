@@ -116,7 +116,22 @@
 		if (!active) return;
 		busy = false;
 		if (result.code !== 0 || !result.data) {
-			error = describeResult(result);
+			switch (result.error_code) {
+				case 'stale_binding':
+					loaded = false;
+					error = $t('plugins.bindingChanged');
+					onsaved();
+					break;
+				case 'rule_budget_exceeded':
+					error = $t('pluginEvents.ruleBudget');
+					break;
+				case 'request_id_reused':
+					prior = undefined;
+					error = $t('pluginEvents.retrySave');
+					break;
+				default:
+					error = describeResult(result);
+			}
 			return;
 		}
 		onsaved();

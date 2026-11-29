@@ -54,10 +54,12 @@
 					Math.max(1, Math.min(...rows.map((r) => r.expires)) - Date.now())
 				);
 		}
-		let lastPlayback = 0;
+		let lastPlayback = 0,
+			playbackRevision = 0;
 		async function play(tone: Tone) {
 			if (!live() || !prefs || !audible(tone, prefs) || Date.now() - lastPlayback < 2000) return;
 			lastPlayback = Date.now();
+			const revision = ++playbackRevision;
 			const player = (audio ??= new Audio());
 			const ext = player.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'mp3';
 			player.src = '/sounds/' + tone + '.' + ext;
@@ -67,7 +69,7 @@
 					if (live()) blocked = null;
 				},
 				() => {
-					if (live()) blocked = tone;
+					if (live() && revision === playbackRevision) blocked = tone;
 				}
 			);
 		}
@@ -119,6 +121,13 @@
 			check,
 			play,
 			end,
+			clear: () => {
+				playbackRevision++;
+				rows = [];
+				audio?.pause();
+				blocked = null;
+				clearTimeout(expiry);
+			},
 			show: (notice, answer, expires) => {
 				rows = [
 					...rows.filter((r) => r.notice.id !== notice.id),
@@ -140,6 +149,7 @@
 			discovery: AbortController | undefined;
 		function pause(reset = false) {
 			version++;
+			tabs.invalidate();
 			discovery?.abort();
 			needsDiscovery = true;
 			runtime.pause(reset);
@@ -158,12 +168,7 @@
 			if (!live() || v !== version) return;
 			clearTimeout(suspendedTimer);
 			suspendedTimer = undefined;
-			if (r.code !== 0 || r.data?.workspace_id !== ws) {
-				runtime.suspendFrames();
-				return;
-			}
-			needsDiscovery = false;
-			runtime.resume(r.data.items);
+			needsDiscovery = !runtime.applyDiscovery(ws, r, tabs);
 		}
 		let sweep: ReturnType<typeof setInterval>, safety: ReturnType<typeof setInterval>;
 		const stopped = new Promise<void>((done) =>
@@ -209,6 +214,7 @@
 						pause: () => {
 							online = false;
 							pause();
+							runtime.dispose();
 						},
 						revoked: tabs.revoked,
 						event(name, data) {
