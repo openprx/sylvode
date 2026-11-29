@@ -7,7 +7,6 @@
 //! holds no failure: a token the API refused is asked about again on the next call.
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -46,13 +45,8 @@ impl WorkspaceCache {
         }
     }
 
-    fn key(token: &str) -> [u8; 32] {
-        Sha256::digest(token.as_bytes()).into()
-    }
-
     /// The workspace stored for `token`, unless it is older than the lifetime.
-    pub async fn get(&self, token: &str) -> Option<String> {
-        let key = Self::key(token);
+    pub async fn get(&self, key: [u8; 32]) -> Option<String> {
         let mut entries = self.entries.lock().await;
         match entries.get(&key) {
             Some(entry) if entry.stored_at.elapsed() < self.lifetime => Some(entry.workspace_id.clone()),
@@ -64,8 +58,7 @@ impl WorkspaceCache {
         }
     }
 
-    pub async fn put(&self, token: &str, workspace_id: String) {
-        let key = Self::key(token);
+    pub async fn put(&self, key: [u8; 32], workspace_id: String) {
         let mut entries = self.entries.lock().await;
         if entries.len() >= self.capacity && !entries.contains_key(&key) {
             let lifetime = self.lifetime;

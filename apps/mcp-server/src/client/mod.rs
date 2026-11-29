@@ -3,7 +3,9 @@ use reqwest::{Client, RequestBuilder, multipart};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
+use sv_credential::{BotToken, BotTokenError};
 
 mod hints;
 pub use hints::{
@@ -165,6 +167,43 @@ pub const fn transport_label(transport: McpTransport) -> &'static str {
 const NO_OUTBOUND_CREDENTIAL: &str = "Refusing to call the Sylvode API with no credential: this request carried no caller identity \
      and this process holds none of its own";
 
+#[derive(Clone, Debug)]
+pub struct OutboundCredential(Inner);
+
+#[derive(Clone, Debug)]
+enum Inner {
+    Bot(BotToken),
+    User(Secret),
+}
+
+impl OutboundCredential {
+    pub const fn bot(token: BotToken) -> Self {
+        Self(Inner::Bot(token))
+    }
+
+    pub fn classify(raw: &str) -> Result<Self, BotTokenError> {
+        Ok(match BotToken::classify(raw)? {
+            Some(bot) => Self::bot(bot),
+            None => Self(Inner::User(Secret::new(raw))),
+        })
+    }
+
+    pub fn cache_key(&self) -> [u8; 32] {
+        match &self.0 {
+            Inner::Bot(bot) => bot.cache_key(),
+            Inner::User(user) => Sha256::digest(user.expose().as_bytes()).into(),
+        }
+    }
+
+    fn authorization(&self) -> String {
+        let raw = match &self.0 {
+            Inner::Bot(bot) => bot.expose_secret(),
+            Inner::User(user) => user.expose(),
+        };
+        format!("Bearer {raw}")
+    }
+}
+
 /// Everything the client needs, already resolved from the configuration file and the CLI
 /// flags that override it.
 ///
@@ -177,7 +216,7 @@ pub struct ClientConfig {
     ///
     /// `None` for the networked transports, which hold no identity of their own and are
     /// handed the caller's through [`SylvodeClient::acting_as`] once per request.
-    pub credential: Option<Secret>,
+    pub credential: Option<OutboundCredential>,
     /// Workspace the caller acts in, from `mcp.workspace_id` or `--workspace-id`.
     ///
     /// `None` lets the client take it from the credential's bot (`GET /api/v1/auth/me`) when a
@@ -196,7 +235,7 @@ pub struct SylvodeClient {
     pub(crate) client: Client,
     pub(crate) base_url: String,
     /// The bearer credential every outbound request carries. See [`ClientConfig::credential`].
-    credential: Option<Secret>,
+    credential: Option<OutboundCredential>,
     /// The workspace workspace-scoped tools act in, when it is fixed: configured for `stdio` and
     /// the command line, the grant's for a delegated caller. `None` means the credential's bot
     /// names it, through `workspace_cache`.
@@ -352,7 +391,7 @@ impl SylvodeClient {
     /// The workspace is the credential's own: a configured one is deliberately not carried over,
     /// so a caller cannot act in a workspace its token does not belong to.
     #[must_use]
-    pub fn acting_as(&self, credential: Secret) -> Self {
+    pub fn acting_as(&self, credential: OutboundCredential) -> Self {
         Self {
             client: self.client.clone(),
             base_url: self.base_url.clone(),
@@ -377,7 +416,12 @@ impl SylvodeClient {
     /// context and nowhere else: the configured `[mcp] workspace_id` plays no part. Requests go
     /// out through a client that does not follow redirects.
     #[must_use]
-    pub fn acting_as_delegated(&self, token: Secret, workspace_id: &str, forward_credential: Secret) -> Self {
+    pub fn acting_as_delegated(
+        &self,
+        token: OutboundCredential,
+        workspace_id: &str,
+        forward_credential: Secret,
+    ) -> Self {
         Self {
             client: self.no_redirect_client.clone(),
             base_url: self.base_url.clone(),
@@ -433,15 +477,19 @@ impl SylvodeClient {
             .credential
             .as_ref()
             .ok_or_else(|| NO_OUTBOUND_CREDENTIAL.to_string())?;
-        if let Some(cached) = self.workspace_cache.get(credential.expose()).await {
+        if let Some(cached) = self.workspace_cache.get(credential.cache_key()).await {
             return Ok(cached);
         }
         let me: Value = self.get("/api/v1/auth/me").await?;
         let workspace_id = workspace_of_me(&me)?;
         self.workspace_cache
-            .put(credential.expose(), workspace_id.clone())
+            .put(credential.cache_key(), workspace_id.clone())
             .await;
         Ok(workspace_id)
+    }
+
+    pub fn credential_key(&self) -> Option<[u8; 32]> {
+        self.credential.as_ref().map(OutboundCredential::cache_key)
     }
 
     /// The `Authorization` header value for one outbound request, or the refusal that stands
@@ -449,7 +497,7 @@ impl SylvodeClient {
     pub(crate) fn authorization(&self) -> Result<String, String> {
         self.credential
             .as_ref()
-            .map(|credential| format!("Bearer {}", credential.expose()))
+            .map(OutboundCredential::authorization)
             .ok_or_else(|| NO_OUTBOUND_CREDENTIAL.to_string())
     }
 
@@ -512,10 +560,13 @@ impl SylvodeClient {
     }
 
     /// Admission checks use only the presented bearer and the HTTP transport's attribution.
-    pub(crate) async fn package_upload_status(&self, token: &Secret) -> Result<reqwest::StatusCode, reqwest::Error> {
+    pub(crate) async fn package_upload_status(
+        &self,
+        token: &OutboundCredential,
+    ) -> Result<reqwest::StatusCode, reqwest::Error> {
         self.no_redirect_client
             .get(format!("{}/api/v1/auth/package-upload-capability", self.base_url))
-            .bearer_auth(token.expose())
+            .header(reqwest::header::AUTHORIZATION, token.authorization())
             .header(MCP_SURFACE_HEADER, self.transport_label)
             .send()
             .await

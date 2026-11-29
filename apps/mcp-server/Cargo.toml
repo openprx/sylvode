@@ -25,6 +25,7 @@ name = "sylvode-skillgen"
 path = "src/bin/skillgen.rs"
 
 [dependencies]
+sv-credential = { path = "../../crates/sv-credential" }
 anyhow.workspace = true
 api = { path = "../api" }
 axum.workspace = true

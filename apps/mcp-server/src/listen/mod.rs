@@ -25,7 +25,6 @@ use crate::server::McpServer;
 use hub::{Access, AcquireError, Hubs, Registration, Take};
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,8 +53,8 @@ pub const STALL_LIMIT: Duration = Duration::from_secs(30);
 pub type CallerKey = [u8; 32];
 
 /// The key of a credential.
-pub fn caller_key(token: &str) -> CallerKey {
-    Sha256::digest(token.as_bytes()).into()
+pub fn caller_key(token: &crate::client::OutboundCredential) -> CallerKey {
+    token.cache_key()
 }
 
 /// Limits and timing of a registry.

@@ -532,7 +532,7 @@ pub mod api {
     #[derive(Clone, Copy, Debug)]
     pub struct ApiProbe<'a> {
         pub base_url: &'a str,
-        pub token: &'a str,
+        pub token: &'a sv_credential::BotToken,
         /// The `X-Sylvode-MCP-Surface` value, when the bot has one other than `rest`.
         pub surface: Option<&'a str>,
         pub timeout: Duration,
@@ -560,7 +560,7 @@ pub mod api {
         if !(probe.base_url.starts_with("http://") || probe.base_url.starts_with("https://")) {
             return row(install, Finding::Unparsable, "invalid_url");
         }
-        let mut request = client.get(&url).bearer_auth(probe.token);
+        let mut request = client.get(&url).bearer_auth(probe.token.expose_secret());
         if let Some(surface) = probe.surface {
             request = request.header("X-Sylvode-MCP-Surface", surface);
         }

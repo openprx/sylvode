@@ -316,7 +316,7 @@ async fn api_row(loaded: &Loaded) -> Component {
         InstallKind::McpServerAlone,
         &ApiProbe {
             base_url: &runtime.api_url,
-            token: token.expose(),
+            token,
             surface: Some(transport_label(runtime.transport)),
             timeout: API_TIMEOUT,
             own_protocol: task_protocol(),

@@ -710,7 +710,7 @@ pub fn prepare_runtime(global: &GlobalArgs, serve: Option<&ServeArgs>) -> anyhow
 ///
 /// Reported here rather than at load time because an `http`/`sse` deployment is *expected*
 /// to have no `mcp.bot_token`: it never speaks to the API as itself.
-pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<Secret> {
+pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<sv_credential::BotToken> {
     mcp.bot_token
         .clone()
         .ok_or_else(|| anyhow::anyhow!("{MCP_BOT_TOKEN_REQUIRED} (missing {BOT_TOKEN_KEY})"))
@@ -722,10 +722,10 @@ pub fn configured_bot_token(mcp: &McpRuntime) -> anyhow::Result<Secret> {
 /// invariant this server rests on: there is no server-side identity in the process for a
 /// networked request to fall back to, so a request that somehow reached a tool without a
 /// caller credential fails closed instead of quietly acting as a workspace bot.
-pub fn build_client(mcp: &McpRuntime, credential: Option<Secret>) -> anyhow::Result<SylvodeClient> {
+pub fn build_client(mcp: &McpRuntime, credential: Option<sv_credential::BotToken>) -> anyhow::Result<SylvodeClient> {
     SylvodeClient::new(ClientConfig {
         base_url: mcp.api_url.clone(),
-        credential,
+        credential: credential.map(crate::client::OutboundCredential::bot),
         workspace_id: mcp.workspace_id.map(|id| id.to_string()),
         transport_label: transport_label(mcp.transport),
     })
@@ -787,15 +787,8 @@ fn checked_api_url(value: &str) -> anyhow::Result<String> {
 /// Validates a `--bot-token`, mirroring the rules `mcp.bot_token` is held to.
 ///
 /// The token itself is never echoed, not even its prefix.
-fn checked_bot_token(value: &str) -> anyhow::Result<Secret> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.contains("${") || trimmed.contains("replace_with") {
-        anyhow::bail!("--bot-token must be a concrete bot token");
-    }
-    if !trimmed.starts_with(platform::BOT_TOKEN_PREFIX) {
-        anyhow::bail!("--bot-token must use the {} token prefix", platform::BOT_TOKEN_PREFIX);
-    }
-    Ok(Secret::new(trimmed))
+fn checked_bot_token(value: &str) -> anyhow::Result<sv_credential::BotToken> {
+    sv_credential::BotToken::parse(value.trim()).map_err(|e| anyhow::anyhow!("--bot-token: {e}"))
 }
 
 /// Validates a `--workspace-id`, mirroring the rules `mcp.workspace_id` is held to.

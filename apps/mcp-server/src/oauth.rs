@@ -26,6 +26,7 @@
 //! `Authorization` header (the token) and the configuration file (the credential) only, are never
 //! formatted into a log line, an error or a tool result, and are never written anywhere.
 
+use crate::client::OutboundCredential;
 use crate::client::SylvodeClient;
 use crate::era::Era;
 use crate::http_modern;
@@ -48,6 +49,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use sv_credential::{BotToken, BotTokenError};
 use uuid::Uuid;
 
 /// Prefix of every delegated access token. No other token kind starts with it: bot tokens start
@@ -472,7 +474,8 @@ impl TokenContextSource for HttpTokenContextSource {
 #[derive(Clone)]
 pub enum Caller {
     /// An `svb_` bot token or a user token. Forwarded to the API verbatim; the API authenticates it.
-    Legacy(Secret),
+    Bot(BotToken),
+    User(Secret),
     /// A delegated token the API vouched for.
     Delegated(DelegatedCaller),
 }
@@ -480,9 +483,10 @@ pub enum Caller {
 impl Caller {
     /// The forwarded token of a legacy caller; `None` for a delegated one, which only the JSON-RPC
     /// endpoint serves.
-    pub fn into_legacy(self) -> Option<Secret> {
+    pub fn into_legacy(self) -> Option<OutboundCredential> {
         match self {
-            Self::Legacy(token) => Some(token),
+            Self::Bot(bot) => Some(OutboundCredential::bot(bot)),
+            Self::User(user) => OutboundCredential::classify(user.expose()).ok(),
             Self::Delegated(_) => None,
         }
     }
@@ -491,7 +495,7 @@ impl Caller {
 /// A delegated caller: its token and what the API said that token allows.
 #[derive(Clone)]
 pub struct DelegatedCaller {
-    pub token: Secret,
+    pub token: OutboundCredential,
     pub context: TokenContext,
 }
 
@@ -550,24 +554,23 @@ pub fn bearer_token(header_value: &str) -> Option<&str> {
     if !scheme.eq_ignore_ascii_case("bearer") {
         return None;
     }
-    let token = token.trim();
-    if token.is_empty() { None } else { Some(token) }
+    if token.trim().is_empty() { None } else { Some(token) }
 }
 
-/// The caller's token, if the request carries a usable one, and only from the `Authorization`
-/// header.
-///
-/// `to_str` limits the value to visible ASCII, which is also what makes it safe to copy into an
-/// outbound header. The length bound is the only judgement passed on the contents of a legacy
-/// token: whether it names a real bot is the API's question, and a verdict reached here would be a
-/// second, weaker authenticator sitting in front of the real one.
-pub fn caller_token(headers: &HeaderMap) -> Option<Secret> {
-    headers
+/// Classify bot-shaped wire input before the generic credential size limit.
+fn caller_token(headers: &HeaderMap) -> Result<Option<Caller>, BotTokenError> {
+    let Some(raw) = headers
         .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
+        .and_then(|v| v.to_str().ok())
         .and_then(bearer_token)
-        .filter(|token| token.len() <= MAX_CALLER_TOKEN_LEN)
-        .map(Secret::new)
+    else {
+        return Ok(None);
+    };
+    Ok(match BotToken::classify(raw)? {
+        Some(bot) => Some(Caller::Bot(bot)),
+        None if raw.len() <= MAX_CALLER_TOKEN_LEN => Some(Caller::User(Secret::new(raw))),
+        None => None,
+    })
 }
 
 /// `sva_` followed by 64 lowercase hex characters, the only shape the authorization server mints.
@@ -600,7 +603,11 @@ static NO_TOKEN_LOG: http_modern::LogRate = http_modern::LogRate::new();
 ///   not vouch for it, `503` when no answer can be had.
 pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Request, next: Next) -> Response {
     let settings = auth.settings().map(AsRef::as_ref);
-    let Some(token) = caller_token(request.headers()) else {
+    let caller = match caller_token(request.headers()) {
+        Ok(caller) => caller,
+        Err(_) => return invalid_token_response(settings),
+    };
+    let Some(caller) = caller else {
         // The rejection names no header value, on either the too-long or the absent branch.
         if NO_TOKEN_LOG.allow() {
             tracing::warn!(
@@ -617,10 +624,13 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
         );
     };
 
-    if !token.expose().starts_with(DELEGATED_TOKEN_PREFIX) {
-        request.extensions_mut().insert(Caller::Legacy(token));
-        return next.run(request).await;
-    }
+    let token = match caller {
+        Caller::User(token) if token.expose().starts_with(DELEGATED_TOKEN_PREFIX) => token,
+        caller => {
+            request.extensions_mut().insert(caller);
+            return next.run(request).await;
+        }
+    };
 
     let Some(delegated) = auth.delegated.as_ref() else {
         tracing::warn!(
@@ -655,6 +665,9 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
                 client_id = %context.client_id,
                 "Accepted a delegated caller"
             );
+            let Ok(token) = OutboundCredential::classify(token.expose()) else {
+                return invalid_token_response(settings);
+            };
             request
                 .extensions_mut()
                 .insert(Caller::Delegated(DelegatedCaller { token, context }));
@@ -788,7 +801,12 @@ pub async fn handle_rpc(
     request: JsonRpcRequest,
 ) -> Response {
     match caller {
-        Caller::Legacy(token) => respond(McpServer::for_surface(client.acting_as(token), surface), era, request).await,
+        caller @ (Caller::Bot(_) | Caller::User(_)) => {
+            let Some(token) = caller.into_legacy() else {
+                return credential_refused_response(auth);
+            };
+            respond(McpServer::for_surface(client.acting_as(token), surface), era, request).await
+        }
         Caller::Delegated(delegated) => {
             let Some(state) = auth.delegated.as_ref() else {
                 // A delegated caller can only have been made by a layer that had delegated access.
