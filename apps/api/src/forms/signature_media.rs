@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use base64::Engine;
 use platform::timestamp::Timestamp;
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use time::Duration;
 use uuid::Uuid;
 
 use crate::{error::ApiError, services::object_storage::ObjectStorage};
@@ -15,23 +15,6 @@ use crate::{error::ApiError, services::object_storage::ObjectStorage};
 use super::schema::parse_fields;
 
 const MAX_SIGNATURE_BYTES: usize = 2 * 1024 * 1024;
-
-pub struct SignatureMaterialization {
-    pub values: Value,
-    pub audit_entries: Vec<Value>,
-}
-
-pub struct SignatureRetentionCleanup {
-    pub values: Value,
-    pub audit_entries: Vec<Value>,
-    pub deleted_count: usize,
-}
-
-pub struct SignatureAuditRetentionCleanup {
-    pub source: Value,
-    pub audit_entries: Vec<Value>,
-    pub deleted_count: usize,
-}
 
 pub struct SignatureAuditVerification {
     pub result: Value,
@@ -45,132 +28,7 @@ pub struct SignatureAuditVerificationSummary {
     pub failed_count: usize,
 }
 
-pub async fn materialize_signature_values(schema: &Value, values: Value) -> Result<Value, ApiError> {
-    Ok(materialize_signature_values_with_audit(schema, values).await?.values)
-}
-
-pub async fn materialize_signature_values_with_audit(
-    schema: &Value,
-    values: Value,
-) -> Result<SignatureMaterialization, ApiError> {
-    materialize_signature_values_with_existing_storage(schema, values, None, None).await
-}
-
-pub async fn materialize_signature_values_with_existing_audit(
-    schema: &Value,
-    values: Value,
-    existing_values: &Value,
-) -> Result<SignatureMaterialization, ApiError> {
-    materialize_signature_values_with_existing_storage(schema, values, Some(existing_values), None).await
-}
-
-#[cfg(test)]
-async fn materialize_signature_values_with_storage(
-    schema: &Value,
-    values: Value,
-    storage_override: Option<ObjectStorage>,
-) -> Result<SignatureMaterialization, ApiError> {
-    materialize_signature_values_with_existing_storage(schema, values, None, storage_override).await
-}
-
-async fn materialize_signature_values_with_existing_storage(
-    schema: &Value,
-    values: Value,
-    existing_values: Option<&Value>,
-    storage_override: Option<ObjectStorage>,
-) -> Result<SignatureMaterialization, ApiError> {
-    let mut object = values
-        .as_object()
-        .cloned()
-        .ok_or_else(|| ApiError::BadRequest("values must be a JSON object".to_string()))?;
-    let mut audit_entries = Vec::new();
-    let signature_fields = parse_fields(schema)
-        .map_err(ApiError::BadRequest)?
-        .into_iter()
-        .filter(|field| field.field_type == "signature")
-        .collect::<Vec<_>>();
-    if signature_fields.is_empty() {
-        return Ok(SignatureMaterialization {
-            values: Value::Object(object),
-            audit_entries,
-        });
-    }
-
-    let mut storage = storage_override;
-    for field in signature_fields {
-        let Some(value) = object.get(&field.key).and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(bytes) = decode_signature_data_url(value)? else {
-            ensure_stored_signature_url(value, existing_values.and_then(|values| values.get(&field.key)))?;
-            continue;
-        };
-        let object_storage = match &storage {
-            Some(object_storage) => object_storage,
-            None => storage.insert(ObjectStorage::from_runtime_config()?),
-        };
-        let file_name = format!("signature-{}-{}.png", field.key, Uuid::new_v4());
-        let object_key = format!("signatures/{file_name}");
-        let object_ref = object_storage.put(&object_key, &bytes).await?;
-        let url = format!("/api/v1/uploads/signatures/{file_name}");
-        let mut audit_entry = serde_json::Map::new();
-        audit_entry.insert("action".to_string(), json!("materialize"));
-        audit_entry.insert("field_key".to_string(), json!(field.key));
-        audit_entry.insert("file_name".to_string(), json!(file_name));
-        audit_entry.insert("url".to_string(), json!(url));
-        audit_entry.insert("object_key".to_string(), json!(object_ref.key));
-        audit_entry.insert("storage_backend".to_string(), json!(object_ref.backend));
-        audit_entry.insert("content_type".to_string(), json!("image/png"));
-        audit_entry.insert("byte_size".to_string(), json!(bytes.len()));
-        audit_entry.insert("sha256".to_string(), json!(signature_sha256_hex(&bytes)));
-        audit_entry.insert("materialized_at".to_string(), json!(Timestamp::now()));
-        if let Some(previous_url) = existing_values
-            .and_then(|values| values.get(&field.key))
-            .and_then(Value::as_str)
-            && let Some(previous_object_key) = signature_object_key_from_url(previous_url)
-        {
-            audit_entry.insert("previous_url".to_string(), json!(previous_url));
-            audit_entry.insert("previous_object_key".to_string(), json!(previous_object_key));
-        }
-        if let Some(signature) = &field.signature {
-            if let Some(reason_field) = signature.reason_field.as_deref() {
-                let reason = object
-                    .get(reason_field)
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty());
-                if signature.reason_required && reason.is_none() {
-                    return Err(ApiError::BadRequest(format!(
-                        "signature reason field is required for {}: {}",
-                        field.key, reason_field
-                    )));
-                }
-                audit_entry.insert("reason_field".to_string(), json!(reason_field));
-                if let Some(reason) = reason {
-                    audit_entry.insert("reason".to_string(), json!(reason));
-                }
-                audit_entry.insert("reason_required".to_string(), json!(signature.reason_required));
-            }
-            if let Some(consent_statement) = signature.consent_statement.as_deref() {
-                audit_entry.insert("consent_statement".to_string(), json!(consent_statement));
-            }
-        }
-        audit_entries.push(Value::Object(audit_entry));
-        object.insert(field.key, json!(url));
-    }
-
-    Ok(SignatureMaterialization {
-        values: Value::Object(object),
-        audit_entries,
-    })
-}
-
-/// A signature value that names a stored signature file must be the file the field already holds.
-///
-/// Only the server mints those names, when it materializes a drawn signature. A client that
-/// could write another record's file name into a signature field would make the retention cleanup
-/// of its own record delete that file.
-fn ensure_stored_signature_url(value: &str, stored: Option<&Value>) -> Result<(), ApiError> {
+pub(super) fn ensure_stored_signature_url(value: &str, stored: Option<&Value>) -> Result<(), ApiError> {
     let trimmed = value.trim();
     let names_stored_file =
         trimmed.starts_with("/api/v1/uploads/signatures/") || trimmed.starts_with("/uploads/signatures/");
@@ -183,7 +41,7 @@ fn ensure_stored_signature_url(value: &str, stored: Option<&Value>) -> Result<()
     Ok(())
 }
 
-fn decode_signature_data_url(value: &str) -> Result<Option<Vec<u8>>, ApiError> {
+pub(super) fn decode_signature_data_url(value: &str) -> Result<Option<Vec<u8>>, ApiError> {
     let trimmed = value.trim();
     if trimmed.is_empty()
         || trimmed.starts_with("/api/v1/uploads/signatures/")
@@ -214,7 +72,7 @@ fn decode_signature_data_url(value: &str) -> Result<Option<Vec<u8>>, ApiError> {
 }
 
 /// `source` without `signature_media`: that key is server-owned (the audit trail of materialized
-/// signatures, which the retention cleanup acts on), so whatever a client sent under it is dropped.
+/// signatures), so whatever a client sent under it is dropped.
 #[must_use]
 pub fn without_client_signature_media(mut source: Value) -> Value {
     if let Some(object) = source.as_object_mut() {
@@ -619,37 +477,13 @@ pub fn annotate_signature_audit_entries(
         .collect()
 }
 
-pub async fn verify_signature_audit_entry(entry: &Value) -> Result<SignatureAuditVerification, ApiError> {
-    verify_signature_audit_entry_with_storage(entry, None).await
-}
-
-pub async fn verify_signature_audit_entry_with_storage(
-    entry: &Value,
-    storage_override: Option<ObjectStorage>,
+async fn verify_object(
+    storage: &ObjectStorage,
+    object_key: &str,
+    expected_sha256: &str,
+    expected_byte_size: u64,
 ) -> Result<SignatureAuditVerification, ApiError> {
-    let object = entry
-        .as_object()
-        .ok_or_else(|| ApiError::BadRequest("signature audit entry must be an object".to_string()))?;
-    let object_key = object
-        .get("object_key")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::BadRequest("signature audit entry object_key is missing".to_string()))?;
-    let expected_sha256 = object
-        .get("sha256")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::BadRequest("signature audit entry sha256 is missing".to_string()))?;
-    let expected_byte_size = object
-        .get("byte_size")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| ApiError::BadRequest("signature audit entry byte_size is missing".to_string()))?;
-    let configured_storage;
-    let object_storage = if let Some(object_storage) = &storage_override {
-        object_storage
-    } else {
-        configured_storage = ObjectStorage::from_runtime_config()?;
-        &configured_storage
-    };
-    let bytes = object_storage.get(object_key).await?;
+    let bytes = storage.get_bounded(object_key, MAX_SIGNATURE_BYTES as u64).await?;
     let actual_sha256 = signature_sha256_hex(&bytes);
     let actual_byte_size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     let verified = actual_sha256 == expected_sha256 && actual_byte_size == expected_byte_size;
@@ -667,80 +501,68 @@ pub async fn verify_signature_audit_entry_with_storage(
     })
 }
 
-pub async fn verify_signature_audit_source(source: &Value) -> Result<SignatureAuditVerificationSummary, ApiError> {
-    verify_signature_audit_source_with_storage(source, None).await
-}
-
-pub async fn verify_signature_audit_source_with_storage(
-    source: &Value,
-    storage_override: Option<ObjectStorage>,
+pub(crate) async fn verify_signature_audit_source(
+    db: &DatabaseConnection,
+    record: Uuid,
+    denied: &BTreeSet<String>,
 ) -> Result<SignatureAuditVerificationSummary, ApiError> {
-    let entries = source
-        .get("signature_media")
-        .and_then(|value| value.get("entries"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let rows = db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+        "SELECT object_key,sha256,byte_size,state,store_id,field_key,deleted_at IS NOT NULL AS deleted FROM form_signature_objects
+         WHERE record_id=$1 AND attached_at IS NOT NULL ORDER BY attached_at,id", [record.into()])).await?;
+    let storage = ObjectStorage::from_runtime_config()?;
+    let store = storage.store_id();
     let mut results = Vec::new();
-    let mut total_count = 0;
     let mut verified_count = 0;
     let mut failed_count = 0;
-    for entry in entries {
-        if !is_verifiable_signature_audit_entry(&entry) {
+    let mut deleted_count = 0;
+    for row in rows {
+        let field: String = row.try_get("", "field_key")?;
+        if denied.contains(&field) {
             continue;
         }
-        total_count += 1;
-        match verify_signature_audit_entry_with_storage(&entry, storage_override.clone()).await {
-            Ok(verification) => {
-                if verification.verified {
-                    verified_count += 1;
-                } else {
-                    failed_count += 1;
-                }
-                results.push(verification.result);
-            }
-            Err(error) => {
+        let key: String = row.try_get("", "object_key")?;
+        if row.try_get::<bool>("", "deleted")? {
+            deleted_count += 1;
+            results.push(json!({"object_key":key,"status":"deleted"}));
+            continue;
+        }
+        let expected: String = row.try_get("", "sha256")?;
+        let size = u64::try_from(row.try_get::<i64>("", "byte_size")?).map_err(|_| ApiError::Internal)?;
+        let verification = if store == row.try_get::<String>("", "store_id")? {
+            verify_object(&storage, &key, &expected, size).await
+        } else {
+            Err(ApiError::Internal)
+        };
+        if let Ok(v) = verification {
+            if v.verified {
+                verified_count += 1;
+            } else {
                 failed_count += 1;
-                results.push(json!({
-                    "object_key": entry.get("object_key").and_then(Value::as_str),
-                    "verified": false,
-                    "error": error.to_string(),
-                    "verified_at": Timestamp::now()
-                }));
             }
+            results.push(v.result);
+        } else {
+            failed_count += 1;
+            results.push(json!({"object_key":key,"verified":false,"status":"unavailable"}));
         }
     }
+    let total_count = results.len();
     Ok(SignatureAuditVerificationSummary {
-        result: json!({
-            "total_count": total_count,
-            "verified_count": verified_count,
-            "failed_count": failed_count,
-            "results": results
-        }),
         total_count,
         verified_count,
         failed_count,
+        result: json!({"total_count":total_count,"verified_count":verified_count,"failed_count":failed_count,"deleted_count":deleted_count,"results":results}),
     })
 }
-
 fn is_verifiable_signature_audit_entry(entry: &Value) -> bool {
     entry.get("object_key").and_then(Value::as_str).is_some()
         && entry.get("sha256").and_then(Value::as_str).is_some()
         && entry.get("byte_size").and_then(Value::as_u64).is_some()
 }
 
-fn signature_sha256_hex(bytes: &[u8]) -> String {
+pub(super) fn signature_sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hex::encode(hasher.finalize())
-}
-
-pub fn signature_retention_days(schema: &Value, field_key: &str) -> Result<Option<i64>, ApiError> {
-    let fields = parse_fields(schema).map_err(ApiError::BadRequest)?;
-    Ok(fields
-        .into_iter()
-        .find(|field| field.field_type == "signature" && field.key == field_key)
-        .and_then(|field| field.signature.and_then(|signature| signature.retention_days)))
 }
 
 pub fn signature_object_key_from_url(value: &str) -> Option<String> {
@@ -754,240 +576,9 @@ pub fn signature_object_key_from_url(value: &str) -> Option<String> {
     }
     Some(format!("signatures/{file_name}"))
 }
-
-pub fn expired_signature_object_key(
-    schema: &Value,
-    field_key: &str,
-    value: &str,
-    retained_since: Timestamp,
-    now: Timestamp,
-) -> Result<Option<String>, ApiError> {
-    let Some(retention_days) = signature_retention_days(schema, field_key)? else {
-        return Ok(None);
-    };
-    let Some(object_key) = signature_object_key_from_url(value) else {
-        return Ok(None);
-    };
-    if now >= retained_since + Duration::days(retention_days) {
-        Ok(Some(object_key))
-    } else {
-        Ok(None)
-    }
-}
-
-pub async fn cleanup_expired_signature_values(
-    schema: &Value,
-    values: Value,
-    retained_since: Timestamp,
-    now: Timestamp,
-) -> Result<SignatureRetentionCleanup, ApiError> {
-    cleanup_expired_signature_values_with_storage(schema, values, retained_since, now, None).await
-}
-
-pub async fn cleanup_expired_signature_values_with_storage(
-    schema: &Value,
-    values: Value,
-    retained_since: Timestamp,
-    now: Timestamp,
-    storage_override: Option<ObjectStorage>,
-) -> Result<SignatureRetentionCleanup, ApiError> {
-    let mut object = values
-        .as_object()
-        .cloned()
-        .ok_or_else(|| ApiError::BadRequest("values must be a JSON object".to_string()))?;
-    let signature_fields = parse_fields(schema)
-        .map_err(ApiError::BadRequest)?
-        .into_iter()
-        .filter(|field| field.field_type == "signature")
-        .collect::<Vec<_>>();
-    if signature_fields.is_empty() {
-        return Ok(SignatureRetentionCleanup {
-            values: Value::Object(object),
-            audit_entries: Vec::new(),
-            deleted_count: 0,
-        });
-    }
-
-    let mut storage = storage_override;
-    let mut audit_entries = Vec::new();
-    let mut deleted_count = 0;
-    for field in signature_fields {
-        let Some(retention_days) = field.signature.and_then(|signature| signature.retention_days) else {
-            continue;
-        };
-        let Some(value) = object.get(&field.key).and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(object_key) = signature_object_key_from_url(value).filter(|key| key_is_of_field(key, &field.key))
-        else {
-            continue;
-        };
-        if now < retained_since + Duration::days(retention_days) {
-            continue;
-        }
-        let object_storage = match &storage {
-            Some(object_storage) => object_storage,
-            None => storage.insert(ObjectStorage::from_runtime_config()?),
-        };
-        object_storage.delete(&object_key).await?;
-        let storage_ref = object_storage.reference(object_key.clone());
-        audit_entries.push(json!({
-            "action": "retention_delete",
-            "field_key": field.key,
-            "url": value,
-            "object_key": storage_ref.key,
-            "storage_backend": storage_ref.backend,
-            "retention_days": retention_days,
-            "retained_since": retained_since,
-            "deleted_at": now
-        }));
-        object.insert(field.key, Value::Null);
-        deleted_count += 1;
-    }
-
-    Ok(SignatureRetentionCleanup {
-        values: Value::Object(object),
-        audit_entries,
-        deleted_count,
-    })
-}
-
-pub async fn cleanup_expired_replaced_signature_audit_entries(
-    schema: &Value,
-    values: &Value,
-    source: Value,
-    now: Timestamp,
-) -> Result<SignatureAuditRetentionCleanup, ApiError> {
-    cleanup_expired_replaced_signature_audit_entries_with_storage(schema, values, source, now, None).await
-}
-
-pub async fn cleanup_expired_replaced_signature_audit_entries_with_storage(
-    schema: &Value,
-    values: &Value,
-    source: Value,
-    now: Timestamp,
-    storage_override: Option<ObjectStorage>,
-) -> Result<SignatureAuditRetentionCleanup, ApiError> {
-    let mut source_object = source
-        .as_object()
-        .cloned()
-        .ok_or_else(|| ApiError::BadRequest("source must be a JSON object".to_string()))?;
-    let Some(mut signature_media) = source_object
-        .remove("signature_media")
-        .and_then(|value| value.as_object().cloned())
-    else {
-        return Ok(SignatureAuditRetentionCleanup {
-            source: Value::Object(source_object),
-            audit_entries: Vec::new(),
-            deleted_count: 0,
-        });
-    };
-    let mut entries = signature_media
-        .remove("entries")
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default();
-    let mut storage = storage_override;
-    let mut audit_entries = Vec::new();
-    let mut deleted_count = 0;
-
-    for entry in &mut entries {
-        let Some(entry_object) = entry.as_object_mut() else {
-            continue;
-        };
-        if entry_object.contains_key("previous_deleted_at") {
-            continue;
-        }
-        let Some(field_key) = entry_object
-            .get("field_key")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-        else {
-            continue;
-        };
-        // The trail is server-owned, but a key is still only deleted when it has the shape the
-        // server stores for this field (`signatures/signature-<field_key>-<uuid>.png`).
-        let Some(previous_object_key) = entry_object
-            .get("previous_object_key")
-            .and_then(Value::as_str)
-            .filter(|key| is_signature_object_key(key) && key_is_of_field(key, &field_key))
-            .map(str::to_string)
-        else {
-            continue;
-        };
-        if current_signature_object_key(values, &field_key).as_deref() == Some(previous_object_key.as_str()) {
-            continue;
-        }
-        let Some(retention_days) = signature_retention_days(schema, &field_key)? else {
-            continue;
-        };
-        let Some(retained_since) = entry_object
-            .get("materialized_at")
-            .and_then(Value::as_str)
-            .and_then(parse_signature_audit_timestamp)
-        else {
-            continue;
-        };
-        if now < retained_since + Duration::days(retention_days) {
-            continue;
-        }
-        let object_storage = match &storage {
-            Some(object_storage) => object_storage,
-            None => storage.insert(ObjectStorage::from_runtime_config()?),
-        };
-        object_storage.delete(&previous_object_key).await?;
-        let storage_ref = object_storage.reference(previous_object_key);
-        let previous_url = entry_object
-            .get("previous_url")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        entry_object.insert("previous_deleted_at".to_string(), json!(now));
-        entry_object.insert("previous_retention_days".to_string(), json!(retention_days));
-        audit_entries.push(json!({
-            "action": "replacement_retention_delete",
-            "field_key": field_key,
-            "url": previous_url,
-            "object_key": storage_ref.key,
-            "storage_backend": storage_ref.backend,
-            "retention_days": retention_days,
-            "retained_since": retained_since,
-            "deleted_at": now
-        }));
-        deleted_count += 1;
-    }
-
-    signature_media.insert("version".to_string(), json!("v1"));
-    signature_media.insert("entries".to_string(), Value::Array(entries));
-    source_object.insert("signature_media".to_string(), Value::Object(signature_media));
-    Ok(SignatureAuditRetentionCleanup {
-        source: Value::Object(source_object),
-        audit_entries,
-        deleted_count,
-    })
-}
-
-fn current_signature_object_key(values: &Value, field_key: &str) -> Option<String> {
-    values
-        .get(field_key)
-        .and_then(Value::as_str)
-        .and_then(signature_object_key_from_url)
-}
-
 fn parse_signature_audit_timestamp(value: &str) -> Option<Timestamp> {
     Timestamp::parse_rfc3339(value).ok()
 }
-
-/// Whether `key` has the shape of a stored signature object: `signatures/<safe file name>`.
-fn is_signature_object_key(key: &str) -> bool {
-    key.strip_prefix("signatures/").is_some_and(is_safe_signature_file_name)
-}
-
-/// Whether a stored signature object key was minted for the field `field_key`.
-fn key_is_of_field(key: &str, field_key: &str) -> bool {
-    key.strip_prefix("signatures/signature-")
-        .and_then(|rest| rest.strip_prefix(field_key))
-        .is_some_and(|rest| rest.starts_with('-'))
-}
-
 fn is_safe_signature_file_name(file_name: &str) -> bool {
     !file_name.is_empty()
         && file_name.ends_with(".png")
@@ -1001,20 +592,13 @@ fn is_safe_signature_file_name(file_name: &str) -> bool {
 mod tests {
     use super::{
         SignatureAuditVerificationSummary, annotate_signature_audit_entries, append_signature_audit_source,
-        cleanup_expired_replaced_signature_audit_entries_with_storage, cleanup_expired_signature_values_with_storage,
-        decode_signature_data_url, expired_signature_object_key, materialize_signature_values_with_existing_storage,
-        materialize_signature_values_with_storage, record_source_for_reader, signature_lifecycle_summary,
-        signature_object_key_from_url, signature_retention_days, signature_sha256_hex,
-        signature_workflow_verification_summary, verify_signature_audit_entry_with_storage,
-        verify_signature_audit_source_with_storage,
+        decode_signature_data_url, record_source_for_reader, signature_lifecycle_summary,
+        signature_object_key_from_url, signature_workflow_verification_summary, verify_object,
     };
     use crate::{error::ApiError, services::object_storage::ObjectStorage};
-    use platform::timestamp::Timestamp;
     use serde_json::json;
     use std::{fs, path::PathBuf};
-    use time::Duration;
     use uuid::Uuid;
-
     #[test]
     fn record_source_drops_signature_entries_of_denied_fields_and_keeps_other_keys() {
         let source = json!({
@@ -1063,25 +647,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_signature_retention_policy() {
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_signature", "key": "guest_signature", "type": "signature", "signature": {"retention_days": 30}},
-                {"field_id": "fld_note", "key": "note", "type": "text"}
-            ]
-        });
-
-        assert_eq!(
-            signature_retention_days(&schema, "guest_signature").expect("policy should parse"),
-            Some(30)
-        );
-        assert_eq!(
-            signature_retention_days(&schema, "note").expect("missing signature policy should parse"),
-            None
-        );
-    }
-
-    #[test]
     fn signature_object_key_is_extracted_from_server_urls() {
         assert_eq!(
             signature_object_key_from_url("/api/v1/uploads/signatures/signature-guest-123.png"),
@@ -1098,365 +663,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn expired_signature_object_key_honors_retention_days() {
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_signature", "key": "guest_signature", "type": "signature", "signature": {"retention_days": 7}}
-            ]
-        });
-        let retained_since = Timestamp::from_utc(time::macros::datetime!(2026-06-01 0:00 UTC));
-        let value = "/api/v1/uploads/signatures/signature-guest-123.png";
-
-        assert_eq!(
-            expired_signature_object_key(
-                &schema,
-                "guest_signature",
-                value,
-                retained_since,
-                retained_since + Duration::days(6)
-            )
-            .expect("retention should evaluate"),
-            None
-        );
-        assert_eq!(
-            expired_signature_object_key(
-                &schema,
-                "guest_signature",
-                value,
-                retained_since,
-                retained_since + Duration::days(7)
-            )
-            .expect("retention should evaluate"),
-            Some("signatures/signature-guest-123.png".to_string())
-        );
-    }
-
-    #[tokio::test]
-    async fn cleanup_expired_signature_values_deletes_objects_and_records_audit() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        storage
-            .put("signatures/signature-guest_signature-expired.png", b"expired")
-            .await
-            .expect("expired signature should be stored");
-        storage
-            .put("signatures/signature-fresh_signature-fresh.png", b"fresh")
-            .await
-            .expect("fresh signature should be stored");
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_signature", "key": "guest_signature", "type": "signature", "signature": {"retention_days": 7}},
-                {"field_id": "fld_fresh", "key": "fresh_signature", "type": "signature", "signature": {"retention_days": 30}},
-                {"field_id": "fld_note", "key": "note", "type": "text"}
-            ]
-        });
-        let retained_since = Timestamp::from_utc(time::macros::datetime!(2026-06-01 0:00 UTC));
-        let now = retained_since + Duration::days(8);
-
-        let cleanup = cleanup_expired_signature_values_with_storage(
-            &schema,
-            json!({
-                "guest_signature": "/api/v1/uploads/signatures/signature-guest_signature-expired.png",
-                "fresh_signature": "/api/v1/uploads/signatures/signature-fresh_signature-fresh.png",
-                "note": "keep me"
-            }),
-            retained_since,
-            now,
-            Some(storage.clone()),
-        )
-        .await
-        .expect("expired signature should clean up");
-
-        assert_eq!(cleanup.deleted_count, 1);
-        assert!(cleanup.values["guest_signature"].is_null());
-        assert_eq!(
-            cleanup.values["fresh_signature"],
-            "/api/v1/uploads/signatures/signature-fresh_signature-fresh.png"
-        );
-        assert_eq!(cleanup.values["note"], "keep me");
-        assert!(
-            storage
-                .get("signatures/signature-guest_signature-expired.png")
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            storage
-                .get("signatures/signature-fresh_signature-fresh.png")
-                .await
-                .expect("fresh signature should remain"),
-            b"fresh"
-        );
-        assert_eq!(cleanup.audit_entries.len(), 1);
-        let entry = &cleanup.audit_entries[0];
-        assert_eq!(entry["action"], "retention_delete");
-        assert_eq!(entry["field_key"], "guest_signature");
-        assert_eq!(entry["object_key"], "signatures/signature-guest_signature-expired.png");
-        assert_eq!(entry["storage_backend"], "local");
-        assert_eq!(entry["retention_days"], 7);
-        assert_eq!(entry["retained_since"].as_str(), Some("2026-06-01T00:00:00Z"));
-        assert_eq!(entry["deleted_at"].as_str(), Some("2026-06-09T00:00:00Z"));
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[tokio::test]
-    async fn cleanup_expired_replaced_signature_objects_from_audit_source() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        storage
-            .put("signatures/signature-guest_signature-old.png", b"old-signature")
-            .await
-            .expect("old signature should be stored");
-        storage
-            .put("signatures/signature-guest_signature-current.png", b"current-signature")
-            .await
-            .expect("current signature should be stored");
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_signature", "key": "guest_signature", "type": "signature", "signature": {"retention_days": 7}}
-            ]
-        });
-        let retained_since = Timestamp::from_utc(time::macros::datetime!(2026-06-01 0:00 UTC));
-        let now = retained_since + Duration::days(8);
-        let source = json!({
-            "type": "user",
-            "signature_media": {
-                "version": "v1",
-                "entries": [
-                    {
-                        "action": "materialize",
-                        "field_key": "guest_signature",
-                        "object_key": "signatures/signature-guest_signature-current.png",
-                        "previous_url": "/api/v1/uploads/signatures/signature-guest_signature-old.png",
-                        "previous_object_key": "signatures/signature-guest_signature-old.png",
-                        "materialized_at": retained_since
-                    }
-                ]
-            }
-        });
-
-        let cleanup = cleanup_expired_replaced_signature_audit_entries_with_storage(
-            &schema,
-            &json!({
-                "guest_signature": "/api/v1/uploads/signatures/signature-guest_signature-current.png"
-            }),
-            source,
-            now,
-            Some(storage.clone()),
-        )
-        .await
-        .expect("replaced signature should clean up");
-
-        assert_eq!(cleanup.deleted_count, 1);
-        assert!(
-            storage
-                .get("signatures/signature-guest_signature-old.png")
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            storage
-                .get("signatures/signature-guest_signature-current.png")
-                .await
-                .expect("current signature should remain"),
-            b"current-signature"
-        );
-        assert_eq!(cleanup.audit_entries.len(), 1);
-        assert_eq!(cleanup.audit_entries[0]["action"], "replacement_retention_delete");
-        assert_eq!(
-            cleanup.audit_entries[0]["object_key"],
-            "signatures/signature-guest_signature-old.png"
-        );
-        assert_eq!(
-            cleanup.source["signature_media"]["entries"][0]["previous_deleted_at"].as_str(),
-            Some("2026-06-09T00:00:00Z")
-        );
-        assert_eq!(
-            cleanup.source["signature_media"]["entries"][0]["previous_retention_days"],
-            7
-        );
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[tokio::test]
-    async fn materializes_signature_data_urls_to_object_storage() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_signature", "key": "guest_signature", "label": "Signature", "type": "signature"},
-                {"field_id": "fld_note", "key": "note", "label": "Note", "type": "text"}
-            ]
-        });
-
-        let materialized = materialize_signature_values_with_storage(
-            &schema,
-            json!({
-                "guest_signature": "data:image/png;base64,c2lnbmF0dXJl",
-                "note": "keep me"
-            }),
-            Some(storage.clone()),
-        )
-        .await
-        .expect("signature should materialize");
-        let values = materialized.values;
-
-        let url = values["guest_signature"]
-            .as_str()
-            .expect("signature value should become a URL");
-        assert!(url.starts_with("/api/v1/uploads/signatures/signature-guest_signature-"));
-        assert_eq!(values["note"], "keep me");
-        let file_name = url
-            .strip_prefix("/api/v1/uploads/signatures/")
-            .expect("signature URL should use upload signature route");
-        let stored = storage
-            .get(&format!("signatures/{file_name}"))
-            .await
-            .expect("signature object should be stored");
-        assert_eq!(stored, b"signature");
-        assert_eq!(materialized.audit_entries.len(), 1);
-        let entry = &materialized.audit_entries[0];
-        assert_eq!(entry["field_key"], "guest_signature");
-        assert_eq!(entry["url"], url);
-        assert_eq!(entry["object_key"], format!("signatures/{file_name}"));
-        assert_eq!(entry["content_type"], "image/png");
-        assert_eq!(entry["byte_size"], b"signature".len());
-        assert_eq!(
-            entry["sha256"],
-            "1a2fc26dc7ea5a2a4748b7cb2b1ef193d96ab2c99f93092f69e63075b28d1278"
-        );
-        assert!(entry["materialized_at"].as_str().is_some());
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[tokio::test]
-    async fn materialized_signature_records_reason_and_consent_policy() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_reason", "key": "signature_reason", "label": "Reason", "type": "text"},
-                {
-                    "field_id": "fld_signature",
-                    "key": "guest_signature",
-                    "label": "Signature",
-                    "type": "signature",
-                    "signature": {
-                        "reason_field": "signature_reason",
-                        "reason_required": true,
-                        "consent_statement": "I confirm this signature is intentional."
-                    }
-                }
-            ]
-        });
-
-        let materialized = materialize_signature_values_with_storage(
-            &schema,
-            json!({
-                "guest_signature": "data:image/png;base64,c2lnbmF0dXJl",
-                "signature_reason": "Delivery accepted"
-            }),
-            Some(storage.clone()),
-        )
-        .await
-        .expect("signature reason metadata should materialize");
-
-        assert_eq!(materialized.audit_entries.len(), 1);
-        let entry = &materialized.audit_entries[0];
-        assert_eq!(entry["reason_field"], "signature_reason");
-        assert_eq!(entry["reason"], "Delivery accepted");
-        assert_eq!(entry["reason_required"], true);
-        assert_eq!(entry["consent_statement"], "I confirm this signature is intentional.");
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[tokio::test]
-    async fn required_signature_reason_is_enforced_before_materialization() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_reason", "key": "signature_reason", "label": "Reason", "type": "text"},
-                {
-                    "field_id": "fld_signature",
-                    "key": "guest_signature",
-                    "label": "Signature",
-                    "type": "signature",
-                    "signature": {
-                        "reason_field": "signature_reason",
-                        "reason_required": true
-                    }
-                }
-            ]
-        });
-
-        let result = materialize_signature_values_with_storage(
-            &schema,
-            json!({
-                "guest_signature": "data:image/png;base64,c2lnbmF0dXJl",
-                "signature_reason": "   "
-            }),
-            Some(storage.clone()),
-        )
-        .await;
-
-        assert!(matches!(
-            result,
-            Err(ApiError::BadRequest(message))
-                if message.contains("signature reason field is required")
-                    && message.contains("signature_reason")
-        ));
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[tokio::test]
-    async fn materialized_signature_records_previous_object_metadata_when_replaced() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        storage
-            .put("signatures/signature-guest-old.png", b"old-signature")
-            .await
-            .expect("old signature should be stored");
-        let schema = json!({
-            "fields": [
-                {"field_id": "fld_signature", "key": "guest_signature", "label": "Signature", "type": "signature"}
-            ]
-        });
-        let previous_url = "/api/v1/uploads/signatures/signature-guest-old.png";
-
-        let materialized = materialize_signature_values_with_existing_storage(
-            &schema,
-            json!({
-                "guest_signature": "data:image/png;base64,bmV3LXNpZ25hdHVyZQ=="
-            }),
-            Some(&json!({
-                "guest_signature": previous_url
-            })),
-            Some(storage.clone()),
-        )
-        .await
-        .expect("replacement signature should materialize");
-
-        assert_eq!(materialized.audit_entries.len(), 1);
-        let entry = &materialized.audit_entries[0];
-        assert_eq!(entry["action"], "materialize");
-        assert_eq!(entry["previous_url"], previous_url);
-        assert_eq!(entry["previous_object_key"], "signatures/signature-guest-old.png");
-        assert_eq!(
-            storage
-                .get("signatures/signature-guest-old.png")
-                .await
-                .expect("old signature should remain for retention/audit policy"),
-            b"old-signature"
-        );
-        let new_url = materialized.values["guest_signature"]
-            .as_str()
-            .expect("new signature value should be URL");
-        assert_ne!(new_url, previous_url);
-        let _ = fs::remove_dir_all(root);
-    }
-
     #[tokio::test]
     async fn verifies_signature_audit_entry_digest_and_size() {
         let root = test_upload_root();
@@ -1466,13 +672,11 @@ mod tests {
             .await
             .expect("signature should be stored");
 
-        let verification = verify_signature_audit_entry_with_storage(
-            &json!({
-                "object_key": "signatures/signature-guest-verified.png",
-                "sha256": "acc6629c9e93fdd11bbc49090ea945594ea8ac3dde6438a58481fc3a762ef243",
-                "byte_size": 18
-            }),
-            Some(storage.clone()),
+        let verification = verify_object(
+            &storage,
+            "signatures/signature-guest-verified.png",
+            "acc6629c9e93fdd11bbc49090ea945594ea8ac3dde6438a58481fc3a762ef243",
+            18,
         )
         .await
         .expect("audit entry should verify");
@@ -1497,13 +701,11 @@ mod tests {
             .await
             .expect("signature should be stored");
 
-        let verification = verify_signature_audit_entry_with_storage(
-            &json!({
-                "object_key": "signatures/signature-guest-mismatch.png",
-                "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-                "byte_size": 16
-            }),
-            Some(storage.clone()),
+        let verification = verify_object(
+            &storage,
+            "signatures/signature-guest-mismatch.png",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            16,
         )
         .await
         .expect("audit entry mismatch should return verification result");
@@ -1513,64 +715,6 @@ mod tests {
         assert_ne!(
             verification.result["actual_sha256"],
             verification.result["expected_sha256"]
-        );
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[tokio::test]
-    async fn verifies_signature_audit_source_summary() {
-        let root = test_upload_root();
-        let storage = ObjectStorage::local(&root);
-        storage
-            .put("signatures/signature-guest-ok.png", b"source-ok")
-            .await
-            .expect("matching signature should be stored");
-        storage
-            .put("signatures/signature-guest-bad.png", b"source-bad")
-            .await
-            .expect("mismatched signature should be stored");
-
-        let summary = verify_signature_audit_source_with_storage(
-            &json!({
-                "signature_media": {
-                    "version": "v1",
-                    "entries": [
-                        {
-                            "action": "materialize",
-                            "object_key": "signatures/signature-guest-ok.png",
-                            "sha256": signature_sha256_hex(b"source-ok"),
-                            "byte_size": 9
-                        },
-                        {
-                            "action": "materialize",
-                            "object_key": "signatures/signature-guest-bad.png",
-                            "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                            "byte_size": 10
-                        },
-                        {
-                            "action": "replacement_retention_delete",
-                            "object_key": "signatures/signature-guest-deleted.png"
-                        }
-                    ]
-                }
-            }),
-            Some(storage.clone()),
-        )
-        .await
-        .expect("source audit verification should summarize entries");
-
-        assert_eq!(summary.total_count, 2);
-        assert_eq!(summary.verified_count, 1);
-        assert_eq!(summary.failed_count, 1);
-        assert_eq!(summary.result["total_count"], 2);
-        assert_eq!(summary.result["verified_count"], 1);
-        assert_eq!(summary.result["failed_count"], 1);
-        assert_eq!(
-            summary.result["results"]
-                .as_array()
-                .expect("results should be an array")
-                .len(),
-            2
         );
         let _ = fs::remove_dir_all(root);
     }

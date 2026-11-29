@@ -44,10 +44,10 @@ const CHECK_CALLS: &[&str] = &[
 ];
 
 /// Record `values` (create, update, child create and update).
-const RECORD_VALUES: &str = "field values of the route's own form, normalized by forms/values.rs and stored: a relation value is an opaque snapshot (forms/types/reference.rs keeps it as sent; child rows are links, not values), attachment and image upload keys owned by another workspace are refused (routes/form.rs ensure_record_objects_claimable), a signature URL is reduced to a signatures/<safe name> key by signature_object_key_from_url, and forms/rules, forms/calculation.rs and forms/types run no SQL";
+const RECORD_VALUES: &str = "values belong to the route's form; relation values are opaque snapshots and signature URLs confer no ownership. Only the signature ledger grants download or deletion authority (forms/signature_objects.rs).";
 
 /// Record `source` (create, update, child create and update).
-const RECORD_SOURCE: &str = "the record's provenance object: ensure_json_object plus ensure_no_site_origin (routes/form.rs) and stored; `signature_media` is server-owned (a client's copy is dropped on create and update), and the signature retention cleanup deletes only signatures/<safe name> keys (forms/signature_media.rs is_signature_object_key)";
+const RECORD_SOURCE: &str = "the record's provenance object is validated; client signature_media is stripped, and the server's audit display grants no authority (forms/signature_media.rs).";
 
 /// Free JSON stored with a row and read back as data.
 const STORED_METADATA: &str = "stored in the row (form_record_links.metadata, record_comments.metadata) and read back as data; the only readers are the SELECTs in forms/relations.rs and forms/record_comments.rs, which resolve nothing";

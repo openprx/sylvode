@@ -37,11 +37,13 @@ use crate::{
         job_context::{add_form_job_worker_context, form_job_requester, form_job_worker_context},
         native_create::{form_key_taken, key_violation},
         permissions::{
-            append_record_scope_sql, denied_read_field_keys, ensure_field_read_policy_allows,
-            ensure_field_write_policy_allows, ensure_record_scope_allows_created_by, filter_values_for_read_policy,
-            form_action_allowed, form_permissions_response, form_record_scope, list_form_permission_policies,
-            normalize_permission_subject_id, normalize_permission_subject_type, role_is_form_admin,
-            role_record_scope_predicate_sql, validate_permission_action, validate_permission_policy,
+            append_record_scope_sql, denied_read_field_keys, denied_read_field_keys_with_conn,
+            ensure_field_read_policy_allows, ensure_field_write_policy_allows,
+            ensure_field_write_policy_allows_with_conn, ensure_record_scope_allows_created_by,
+            filter_values_for_read_policy, form_action_allowed, form_permissions_response, form_record_scope,
+            list_form_permission_policies, normalize_permission_subject_id, normalize_permission_subject_type,
+            role_is_form_admin, role_record_scope_predicate_sql, validate_permission_action,
+            validate_permission_policy,
         },
         projections::refresh_record_projection,
         read_policy::{RecordReadPolicy, render_record_title, title_display_value},
@@ -84,22 +86,21 @@ use crate::{
             SchemaInsightInput, find_schema_field, form_field_dependencies, form_field_usage, form_schema_summary,
         },
         signature_media::{
-            annotate_signature_audit_entries, append_signature_audit_source,
-            cleanup_expired_replaced_signature_audit_entries, cleanup_expired_signature_values,
-            materialize_signature_values_with_existing_audit, record_source_for_reader,
+            annotate_signature_audit_entries, append_signature_audit_source, record_source_for_reader,
             signature_audit_source_for_reader, signature_lifecycle_summary, signature_workflow_verification_summary,
             verify_signature_audit_source, with_stored_signature_media,
         },
+        signature_objects::{self, Staged, sync_attachments},
         types::{FieldType, Outlet, OutletRule, QueryKind, field_outlet, field_type},
         validation::{caller, validate_create_report, validate_recalculated, validate_update, write_context},
     },
     middleware::bot_auth::{BotAuthContext, require_workspace_access_from_auth},
-    plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks, run_formula_hooks},
-    response::{ApiResponse, PaginatedData},
-    routes::upload::{
-        UploadObjectOwner, resolve_upload_object_owner, resolve_upload_object_owner_with_conn,
-        signature_object_key_claimed_by_record_value, upload_object_key_from_path,
+    plugins::hooks::{
+        run_event_handler_hooks, run_field_validator_hooks, run_field_validator_hooks_with_conn, run_formula_hooks,
+        run_formula_hooks_with_conn,
     },
+    response::{ApiResponse, PaginatedData},
+    routes::upload::{UploadObjectOwner, resolve_upload_object_owner, upload_object_key_from_path},
     services::object_storage::ObjectStorage,
 };
 use rust_decimal::Decimal;
@@ -259,30 +260,6 @@ struct ParentRecordRow {
 #[derive(Debug, FromQueryResult)]
 struct RecordIdRow {
     id: Uuid,
-}
-
-#[derive(Debug, FromQueryResult)]
-struct SignatureRetentionCleanupCandidate {
-    form_id: Uuid,
-    workspace_id: Uuid,
-    project_id: Uuid,
-    form_key: String,
-    form_name: String,
-    form_description: String,
-    form_icon: Option<String>,
-    form_color: Option<String>,
-    title_template: String,
-    schema: Value,
-    detail_layout: Value,
-    schema_version: i32,
-    form_created_by: Option<Uuid>,
-    form_archived_at: Option<platform::timestamp::Timestamp>,
-    form_created_at: platform::timestamp::Timestamp,
-    form_updated_at: platform::timestamp::Timestamp,
-    record_id: Uuid,
-    record_values: Value,
-    record_source: Value,
-    record_updated_at: platform::timestamp::Timestamp,
 }
 
 #[derive(Debug, Deserialize)]
@@ -576,7 +553,7 @@ pub async fn list_project_forms(
     let offset = (page - 1) * per_page;
 
     let total = count_query(
-        &state,
+        &state.db,
         r"
             SELECT COUNT(*)::bigint AS count
             FROM project_forms
@@ -1385,7 +1362,7 @@ pub async fn list_form_records(
     };
     let where_sql = where_parts.join(" AND ");
     let total = count_query(
-        &state,
+        &state.db,
         &format!("SELECT COUNT(*)::bigint AS count FROM form_records{join_sql} WHERE {where_sql}"),
         values.clone(),
     )
@@ -2300,10 +2277,7 @@ async fn run_form_import_job(
 /// Upper bound for worker parallelism and its derived form-job page size.
 pub const MAX_WORKER_CONCURRENCY: u16 = 64;
 
-pub async fn process_pending_form_jobs_from_worker(
-    state: AppState,
-    concurrency: usize,
-) -> Result<usize, ApiError> {
+pub async fn process_pending_form_jobs_from_worker(state: AppState, concurrency: usize) -> Result<usize, ApiError> {
     let workers = concurrency.clamp(1, usize::from(MAX_WORKER_CONCURRENCY));
     let limit = workers
         .checked_mul(3)
@@ -2314,7 +2288,7 @@ pub async fn process_pending_form_jobs_from_worker(
     processed += process_pending_form_export_jobs_from_worker(&state, limit).await?;
     processed += process_pending_form_attachment_package_jobs_from_worker(&state, limit).await?;
     processed += cleanup_expired_attachment_package_artifacts_from_worker(&state, limit).await?;
-    processed += cleanup_expired_signature_values_from_worker(&state, limit).await?;
+    processed += signature_objects::run_tick(&state.db).await?;
     Ok(processed)
 }
 
@@ -2562,140 +2536,6 @@ async fn cleanup_expired_attachment_package_artifact(
         object.remove("artifact_cleanup_error");
     }
     update_attachment_package_job_result(state, job.id, result).await
-}
-
-async fn cleanup_expired_signature_values_from_worker(state: &AppState, limit: i64) -> Result<usize, ApiError> {
-    let candidates = SignatureRetentionCleanupCandidate::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r#"
-            SELECT
-                forms.id AS form_id,
-                forms.workspace_id,
-                forms.project_id,
-                forms.key AS form_key,
-                forms.name AS form_name,
-                forms.description AS form_description,
-                forms.icon AS form_icon,
-                forms.color AS form_color,
-                forms.title_template,
-                forms.schema,
-                forms.detail_layout,
-                forms.schema_version,
-                forms.created_by AS form_created_by,
-                forms.archived_at AS form_archived_at,
-                forms.created_at AS form_created_at,
-                forms.updated_at AS form_updated_at,
-                records.id AS record_id,
-                records.values AS record_values,
-                records.source AS record_source,
-                records.updated_at AS record_updated_at
-            FROM form_records records
-            JOIN project_forms forms ON forms.id = records.form_id
-            WHERE records.archived_at IS NULL
-              AND forms.archived_at IS NULL
-              AND forms.schema::text LIKE '%"signature"%'
-              AND forms.schema::text LIKE '%"retention_days"%'
-              AND (
-                    records.values::text LIKE '%/uploads/signatures/%'
-                 OR records.source::text LIKE '%"previous_object_key"%'
-              )
-            ORDER BY records.updated_at
-            LIMIT $1
-        "#,
-        vec![limit.into()],
-    ))
-    .all(&state.db)
-    .await?;
-
-    let mut cleaned = 0;
-    for candidate in candidates {
-        cleaned += cleanup_expired_signature_record(state, candidate).await?;
-    }
-    Ok(cleaned)
-}
-
-async fn cleanup_expired_signature_record(
-    state: &AppState,
-    candidate: SignatureRetentionCleanupCandidate,
-) -> Result<usize, ApiError> {
-    let form = FormResponse {
-        id: candidate.form_id,
-        workspace_id: candidate.workspace_id,
-        project_id: candidate.project_id,
-        key: candidate.form_key,
-        name: candidate.form_name,
-        description: candidate.form_description,
-        icon: candidate.form_icon,
-        color: candidate.form_color,
-        title_template: candidate.title_template,
-        schema: candidate.schema,
-        detail_layout: candidate.detail_layout,
-        schema_version: candidate.schema_version,
-        created_by: candidate.form_created_by,
-        archived_at: candidate.form_archived_at,
-        created_at: candidate.form_created_at,
-        updated_at: candidate.form_updated_at,
-    };
-    let now = Timestamp::now();
-    let cleanup =
-        cleanup_expired_signature_values(&form.schema, candidate.record_values, candidate.record_updated_at, now)
-            .await?;
-    let source = append_signature_audit_source(candidate.record_source, cleanup.audit_entries)?;
-    let audit_cleanup =
-        cleanup_expired_replaced_signature_audit_entries(&form.schema, &cleanup.values, source, now).await?;
-    let source = append_signature_audit_source(audit_cleanup.source, audit_cleanup.audit_entries)?;
-    let deleted_count = cleanup.deleted_count + audit_cleanup.deleted_count;
-    if deleted_count == 0 {
-        return Ok(0);
-    }
-
-    let title = render_title(&form.title_template, candidate.record_id, &cleanup.values);
-    let tx = state.db.begin().await?;
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            UPDATE form_records
-            SET title = $1, values = $2, source = $3, schema_version = $4,
-                updated_by = NULL, updated_at = now()
-            WHERE id = $5
-        ",
-        vec![
-            title.into(),
-            cleanup.values.clone().into(),
-            source.clone().into(),
-            form.schema_version.into(),
-            candidate.record_id.into(),
-        ],
-    ))
-    .await?;
-    refresh_record_projection(
-        &tx,
-        form.project_id,
-        form.id,
-        candidate.record_id,
-        &form.schema,
-        &cleanup.values,
-    )
-    .await?;
-    insert_form_event(
-        &tx,
-        &form,
-        Some(candidate.record_id),
-        "form.record.signature.retention_deleted",
-        None,
-        source,
-        json!({
-            "record_id": candidate.record_id,
-            "values": cleanup.values,
-            "deleted_count": deleted_count,
-            "value_deleted_count": cleanup.deleted_count,
-            "replacement_deleted_count": audit_cleanup.deleted_count
-        }),
-    )
-    .await?;
-    tx.commit().await?;
-
-    Ok(deleted_count)
 }
 
 async fn import_form_record_rows(
@@ -2992,72 +2832,6 @@ async fn ensure_attachment_objects_claimable(
     Ok(())
 }
 
-/// Upload objects a record write would newly bind to the form's workspace.
-///
-/// Attachment registration is not the only way to claim an upload object: a materialized signature
-/// is owned by whichever record stores its URL, so writing somebody else's signature URL into a
-/// record of your own makes the ownership lookup see two workspaces. That resolves to `Ambiguous`,
-/// which fails closed for everyone — the real owner is permanently locked out of what is, in a
-/// compliance form, the evidence itself. Screening record writes the same way attachment
-/// registrations are screened removes the only way to reach that state.
-///
-/// Only values that differ from what is already stored are collected. Re-saving a record keeps
-/// working, the same object may be referenced by as many rows of one workspace as it likes, and a
-/// record whose object already went ambiguous is still editable by its owner.
-fn record_claimed_object_keys(values: &Value, existing_values: Option<&Value>) -> BTreeSet<String> {
-    let mut claimed = BTreeSet::new();
-    let Some(object) = values.as_object() else {
-        return claimed;
-    };
-    for (field_key, value) in object {
-        let Some(value) = value.as_str() else {
-            continue;
-        };
-        if existing_values
-            .and_then(|existing| existing.get(field_key))
-            .and_then(Value::as_str)
-            == Some(value)
-        {
-            continue;
-        }
-        if let Some(object_key) = signature_object_key_claimed_by_record_value(field_key, value) {
-            claimed.insert(object_key);
-        }
-    }
-    claimed
-}
-
-/// Reject a record write that points at an upload object another workspace already owns.
-pub(crate) async fn ensure_record_objects_claimable(
-    state: &AppState,
-    workspace_id: Uuid,
-    values: &Value,
-    existing_values: Option<&Value>,
-) -> Result<(), ApiError> {
-    ensure_record_objects_claimable_with_conn(&state.db, workspace_id, values, existing_values).await
-}
-
-/// Checks record object ownership on the connection that holds the form lock.
-pub(crate) async fn ensure_record_objects_claimable_with_conn<C: ConnectionTrait>(
-    db: &C,
-    workspace_id: Uuid,
-    values: &Value,
-    existing_values: Option<&Value>,
-) -> Result<(), ApiError> {
-    for object_key in record_claimed_object_keys(values, existing_values) {
-        match resolve_upload_object_owner_with_conn(db, &object_key).await? {
-            UploadObjectOwner::Unowned => {}
-            UploadObjectOwner::Owned(owner_workspace_id) if owner_workspace_id == workspace_id => {}
-            UploadObjectOwner::Owned(_) | UploadObjectOwner::Ambiguous => {
-                return Err(ApiError::Forbidden(
-                    "record references an upload object owned by another workspace".to_string(),
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
 pub async fn create_form_attachment(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
@@ -3191,7 +2965,7 @@ pub async fn list_form_attachments(
     }
     let where_sql = where_parts.join(" AND ");
     let total = count_query(
-        &state,
+        &state.db,
         &format!("SELECT COUNT(*)::bigint AS count FROM form_attachments WHERE {where_sql}"),
         values.clone(),
     )
@@ -3487,7 +3261,19 @@ async fn create_record_for_form_in_slots(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    let tx = crate::forms::deferred_audits::CreateTransaction::new(&state.db, state.db.begin().await?);
+    signature_objects::authorize_write(
+        &state.db,
+        form,
+        actor_id,
+        role,
+        is_bot,
+        "record.create",
+        (!is_bot).then_some(actor_id),
+    )
+    .await?;
+    ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
+    let staged = signature_objects::prepare(&state.db, form, Uuid::new_v4(), Some(actor_id), &req.values, None).await?;
+    let tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let creation = tx
         .scope(crate::forms::native_create::create_record_in_transaction(
             state,
@@ -3497,6 +3283,7 @@ async fn create_record_for_form_in_slots(
             role,
             is_bot,
             crate::forms::native_create::NativeRecordCreateRequest {
+                staged,
                 values: req.values,
                 title: req.title,
                 source,
@@ -3599,7 +3386,7 @@ pub async fn verify_form_record_signature_audit(
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let readable_source = signature_audit_source_for_reader(&record.source, &denied_read_fields);
     let readable_values = filter_values_for_read_policy(record.values.clone(), &denied_read_fields);
-    let verification = verify_signature_audit_source(&readable_source).await?;
+    let verification = verify_signature_audit_source(&state.db, record_id, &denied_read_fields).await?;
     let lifecycle = signature_lifecycle_summary(&form.schema, &readable_values, &readable_source, &denied_read_fields)?;
     let workflow = signature_workflow_verification_summary(&verification, &lifecycle);
     Ok(ApiResponse::success(json!({
@@ -3629,10 +3416,22 @@ pub async fn recalculate_form_record(
     let rules =
         crate::extensions::rules::PreparedRules::prepare(&state, form.workspace_id, form.project_id, &form.schema)
             .await?;
-    let tx = state.db.begin().await?;
-    let calculated = calculate_values(&state, &form, Some(record_id), record.values.clone()).await?;
-    let with_autonumber = apply_autonumber_values(&tx, &form, Some(&record.values), calculated).await?;
-    let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
+    let staged = signature_objects::prepare(
+        &state.db,
+        &form,
+        record_id,
+        Some(actor_id),
+        &record.values,
+        Some(&record.values),
+    )
+    .await?;
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let tx = owner.connection()?;
+    let record = lock_form_record(tx, &form, record_id, false).await?;
+    signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
+    let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
+    let with_autonumber = apply_autonumber_values(tx, &form, Some(&record.values), calculated).await?;
+    let denied_read_fields = denied_read_field_keys_with_conn(tx, form.id, &role).await?;
     let ctx = write_context(
         &form,
         Some(record_id),
@@ -3640,17 +3439,32 @@ pub async fn recalculate_form_record(
         Writer::Recalculate,
         denied_read_fields.clone(),
     );
-    let recalculated = rules
-        .scope(validate_recalculated(
+    let recalculated = owner
+        .scope(rules.scope(validate_recalculated(
             &form.schema,
             &ctx,
             with_autonumber,
             &record.values,
-        ))
+        )))
         .await?;
     let mut carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
-    let values = recalculated.values;
+    let mut values = recalculated.values;
+    signature_objects::check_changed_fields(tx, &form, &role, &record.values, &values).await?;
+    let entries = annotate_signature_audit_entries(
+        staged.attach(tx, &form, &mut values, Some(&record.values)).await?,
+        if is_bot { "bot" } else { "user" },
+        actor_id,
+        "record.recalculate",
+        form.id,
+        record_id,
+        form.schema_version,
+    );
+    let source = append_signature_audit_source(
+        with_stored_signature_media(source, record.source.get("signature_media").cloned()),
+        entries,
+    )?;
+    sync_attachments(tx, record_id, &values, &form.schema).await?;
     let title = render_title(&form.title_template, record_id, &values);
 
     tx.execute(Statement::from_sql_and_values(
@@ -3658,9 +3472,7 @@ pub async fn recalculate_form_record(
         r"
             UPDATE form_records
             SET title = $1, values = $2, schema_version = $4, updated_by = $5, updated_at = now(),
-                source = CASE WHEN source ? 'signature_media'
-                    THEN $3::jsonb || jsonb_build_object('signature_media', source->'signature_media')
-                    ELSE $3::jsonb END
+                source = $3
             WHERE id = $6
         ",
         vec![
@@ -3673,10 +3485,10 @@ pub async fn recalculate_form_record(
         ],
     ))
     .await?;
-    refresh_record_projection(&tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
     let event_payload = json!({ "record_id": record_id, "values": values });
     insert_form_event(
-        &tx,
+        tx,
         &form,
         Some(record_id),
         "form.record.recalculated",
@@ -3685,7 +3497,7 @@ pub async fn recalculate_form_record(
         event_payload.clone(),
     )
     .await?;
-    tx.commit().await?;
+    owner.finish(Ok::<_, ApiError>(())).await?;
     run_event_handler_hooks(
         &state,
         form.workspace_id,
@@ -3697,7 +3509,7 @@ pub async fn recalculate_form_record(
         event_payload,
     )
     .await;
-    let parents = recalculate_parent_records_for_child(&state, record_id, updated_by).await?;
+    let parents = recalculate_parent_records_for_child(&state, record_id, actor_id, is_bot).await?;
     carried.retain(|item| !denied_read_fields.contains(&item.error.key));
     carried.extend(parents_carried_for_reader(&state, parents, &role).await?);
 
@@ -3888,7 +3700,14 @@ async fn update_record_for_form(
             .await?;
     rules
         .scope(slots.scope(Box::pin(update_record_for_form_internal(
-            state, form, record, actor_id, role, is_bot, req, None,
+            state,
+            form,
+            record,
+            actor_id,
+            role,
+            is_bot,
+            req,
+            UpdateBinding::None,
         ))))
         .await
 }
@@ -3904,14 +3723,22 @@ pub(crate) async fn update_record_for_plugin(
 ) -> Result<RecordResponse, ApiError> {
     // `req.source` here is built by the server (`plugin_package` apply), never by a client, so the
     // reserved-source check of the client entry points does not apply.
-    // The package-apply writer opens its transaction before this call, so its rules are prepared by
-    // its caller's scope when it has one; without one a plugin rule refuses `plugin_failed`.
+    // Prepare package rules before opening the binding and record transaction.
     Box::pin(crate::extensions::rules::PreparedRules::around(
         state,
         form.workspace_id,
         form.project_id,
         &form.schema,
-        update_record_for_form_internal(state, form, record, actor_id, role, false, req, Some(plugin)),
+        update_record_for_form_internal(
+            state,
+            form,
+            record,
+            actor_id,
+            role,
+            false,
+            req,
+            UpdateBinding::Plugin(plugin),
+        ),
     ))
     .await?
     .map(|(record, _)| record)
@@ -3922,6 +3749,7 @@ pub(crate) async fn update_record_for_plugin(
 pub(crate) async fn update_record_for_site(
     state: &AppState,
     form: &FormResponse,
+    site: &crate::site::BindingWrite<'_>,
     record: RecordResponse,
     actor_id: Uuid,
     role: &str,
@@ -3933,7 +3761,16 @@ pub(crate) async fn update_record_for_site(
         form.workspace_id,
         form.project_id,
         &form.schema,
-        update_record_for_form_internal(state, form, record, actor_id, role, false, req, None),
+        update_record_for_form_internal(
+            state,
+            form,
+            record,
+            actor_id,
+            role,
+            false,
+            req,
+            UpdateBinding::Site(site),
+        ),
     ))
     .await?
     .map(|(record, _)| record)
@@ -3946,69 +3783,180 @@ async fn update_record_for_form_internal(
     actor_id: Uuid,
     role: &str,
     is_bot: bool,
-    req: UpdateRecordRequest,
-    plugin: Option<&super::plugin_package::ApplyCommit>,
+    mut req: UpdateRecordRequest,
+    binding: UpdateBinding<'_>,
 ) -> Result<(RecordResponse, Vec<RecalculatedParent>), ApiError> {
-    let idempotency_key = normalize_optional_idempotency_key(req.idempotency_key)?;
-    if let Some(record) = find_idempotent_record(state, form, idempotency_key.as_deref(), "form.record.updated").await?
-    {
-        return Ok((record, Vec::new()));
-    }
-    if req
-        .expected_updated_at
-        .is_some_and(|expected| expected != record.updated_at)
-        || req
-            .expected_schema_version
-            .is_some_and(|expected| expected != form.schema_version)
-    {
-        return Err(ApiError::VersionConflict("record_version_conflict"));
-    }
+    let idempotency_key = normalize_optional_idempotency_key(req.idempotency_key.take())?;
     let record_id = record.id;
-    let updated_by = if is_bot { None } else { Some(actor_id) };
     let source = ensure_json_object(
         req.source
+            .take()
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    let previous_values = record.values.clone();
-    let tx = state.db.begin().await?;
-    if let Some(plugin) = plugin
-        && !plugin.begin(&tx).await?
-    {
-        tx.commit().await?;
-        return Ok((record, Vec::new()));
+    let input = RecordUpdateInput {
+        req,
+        source,
+        idempotency_key,
+        binding,
+    };
+    signature_objects::authorize_write(
+        &state.db,
+        form,
+        actor_id,
+        role,
+        is_bot,
+        "record.update",
+        record.created_by,
+    )
+    .await?;
+    if let Some(values) = &input.req.values {
+        ensure_field_write_policy_allows(state, form.id, role, values).await?;
     }
-    // Schema validation and the record CAS observe one stable form revision. Designer UPDATEs
-    // take the conflicting row lock; no parent/schema token is silently refreshed for a draft.
-    let locked = tx
-        .query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT schema_version,archived_at FROM project_forms WHERE id=$1 FOR SHARE",
-            vec![form.id.into()],
-        ))
+    // A replay still goes through the locked policy checks. Its original drawing needs no new object.
+    let replay = find_idempotent_record(&state.db, form, input.idempotency_key.as_deref(), "form.record.updated")
         .await?
-        .ok_or_else(|| ApiError::NotFound("form not found".into()))?;
-    if locked.try_get::<i32>("", "schema_version")? != form.schema_version
-        || (plugin.is_some()
-            && locked
-                .try_get::<Option<platform::timestamp::Timestamp>>("", "archived_at")?
-                .is_some())
+        .is_some();
+    if !replay
+        && (input.req.expected_updated_at.is_some_and(|t| t != record.updated_at)
+            || input
+                .req
+                .expected_schema_version
+                .is_some_and(|v| v != form.schema_version))
     {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
+    let staged = signature_objects::prepare(
+        &state.db,
+        form,
+        record_id,
+        Some(actor_id),
+        if replay {
+            &Value::Null
+        } else {
+            input.req.values.as_ref().unwrap_or(&Value::Null)
+        },
+        Some(&record.values),
+    )
+    .await?;
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let result = owner
+        .scope(write_record_update(
+            state,
+            owner.connection()?,
+            form,
+            actor_id,
+            role,
+            is_bot,
+            &input,
+            &staged,
+        ))
+        .await;
+    let event_payload = owner.finish(result).await?;
+    let Some(event_payload) = event_payload else {
+        return Ok((find_record(state, record_id).await?, Vec::new()));
+    };
+    run_event_handler_hooks(
+        state,
+        form.workspace_id,
+        form.project_id,
+        form.id,
+        &form.key,
+        Some(record_id),
+        "form.record.updated",
+        event_payload,
+    )
+    .await;
+    let parents = recalculate_parent_records_for_child(state, record_id, actor_id, is_bot).await?;
+
+    Ok((find_record(state, record_id).await?, parents))
+}
+
+#[derive(Clone, Copy)]
+enum UpdateBinding<'a> {
+    None,
+    Plugin(&'a super::plugin_package::ApplyCommit),
+    Site(&'a crate::site::BindingWrite<'a>),
+}
+
+struct RecordUpdateInput<'a> {
+    req: UpdateRecordRequest,
+    source: Value,
+    idempotency_key: Option<String>,
+    binding: UpdateBinding<'a>,
+}
+
+async fn write_record_update(
+    state: &AppState,
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    actor_id: Uuid,
+    role: &str,
+    is_bot: bool,
+    input: &RecordUpdateInput<'_>,
+    staged: &Staged,
+) -> Result<Option<Value>, ApiError> {
+    let req = &input.req;
+    let source = &input.source;
+    let plugin = match input.binding {
+        UpdateBinding::Plugin(commit) => Some(commit),
+        _ => None,
+    };
+    let record_id = staged.record_id;
+    let updated_by = (!is_bot).then_some(actor_id);
+    let apply = if let Some(plugin) = plugin {
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM projects WHERE id=$1 FOR KEY SHARE",
+            [form.project_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::not_found("project not found"))?;
+        plugin.begin(tx).await?
+    } else {
+        true
+    };
+    if let UpdateBinding::Site(site) = input.binding {
+        site.lock(tx).await?;
+    }
+    let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
+    if let UpdateBinding::Site(site) = input.binding {
+        site.check_fields(tx, req.values.as_ref().ok_or(ApiError::Internal)?, true)
+            .await?;
+    }
+    signature_objects::authorize_write(tx, form, actor_id, role, is_bot, "record.update", record.created_by).await?;
+    if let Some(values) = &req.values {
+        ensure_field_write_policy_allows_with_conn(tx, form.id, role, values).await?;
+    }
+    if !apply {
+        return Ok(None);
+    }
+    if let Some(prior) =
+        find_idempotent_record(tx, form, input.idempotency_key.as_deref(), "form.record.updated").await?
+    {
+        if prior.id != record_id {
+            return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
+        }
+        return Ok(None);
+    }
+    if req.expected_updated_at.is_some_and(|t| t != record.updated_at)
+        || req.expected_schema_version.is_some_and(|v| v != form.schema_version)
+    {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
+    }
+    let previous_values = record.values.clone();
 
     let mut signature_audit_entries = Vec::new();
     let mut secret_writes = crate::forms::secrets::lift::SecretWrites::default();
-    let values = match req.values {
+    let values = match req.values.clone() {
         Some(mut values) => {
-            ensure_field_write_policy_allows(state, form.id, role, &values).await?;
             // Secret values leave `values` here; nothing below sees them.
             secret_writes = crate::forms::secrets::lift::lift(&form.schema, &mut values)?;
             secret_writes.gate(
-                crate::forms::validation::writer_for_source(&source, Writer::Update),
+                crate::forms::validation::writer_for_source(source, Writer::Update),
                 plugin.is_some(),
             )?;
-            let denied_read_fields = denied_read_field_keys(state, form.id, role).await?;
+            let denied_read_fields = denied_read_field_keys_with_conn(tx, form.id, role).await?;
             ensure_read_only_untouched(&form.schema, &values, Some(&record.values), &denied_read_fields)?;
             let submitted_denied = values
                 .as_object()
@@ -4020,7 +3968,8 @@ async fn update_record_for_form_internal(
                         .collect::<BTreeSet<_>>()
                 })
                 .unwrap_or_default();
-            let values_with_formula = run_formula_hooks(
+            let values_with_formula = run_formula_hooks_with_conn(
+                tx,
                 state,
                 form.workspace_id,
                 form.project_id,
@@ -4031,14 +3980,14 @@ async fn update_record_for_form_internal(
             )
             .await?;
             let calculated =
-                calculate_values_with_existing(state, form, Some(record_id), Some(&record.values), values_with_formula)
+                calculate_values_with_existing(tx, form, Some(record_id), Some(&record.values), values_with_formula)
                     .await?;
-            let with_autonumber = apply_autonumber_values(&tx, form, Some(&record.values), calculated).await?;
+            let with_autonumber = apply_autonumber_values(tx, form, Some(&record.values), calculated).await?;
             let ctx = write_context(
                 form,
                 Some(record_id),
                 caller(actor_id, role, is_bot),
-                crate::forms::validation::writer_for_source(&source, Writer::Update),
+                crate::forms::validation::writer_for_source(source, Writer::Update),
                 denied_read_fields,
             );
             let normalized =
@@ -4058,11 +4007,9 @@ async fn update_record_for_form_internal(
                     "record updated while required fields stay unmet from before this write"
                 );
             }
-            let signature_materialization =
-                materialize_signature_values_with_existing_audit(&form.schema, normalized.values, &record.values)
-                    .await?;
+            let mut values = normalized.values;
             signature_audit_entries = annotate_signature_audit_entries(
-                signature_materialization.audit_entries,
+                staged.attach(tx, form, &mut values, Some(&record.values)).await?,
                 if is_bot { "bot" } else { "user" },
                 actor_id,
                 "record.update",
@@ -4070,25 +4017,19 @@ async fn update_record_for_form_internal(
                 record_id,
                 form.schema_version,
             );
-            signature_materialization.values
+            values
         }
         None => record.values,
     };
-    ensure_record_objects_claimable(state, form.workspace_id, &values, Some(&previous_values)).await?;
+    sync_attachments(tx, record_id, &values, &form.schema).await?;
     // `signature_media` is server-owned: the client's copy is dropped and the stored trail kept.
-    let stored_media = tx
-        .query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT source->'signature_media' AS media FROM form_records WHERE id = $1 FOR UPDATE",
-            vec![record_id.into()],
-        ))
-        .await?
-        .map(|row| row.try_get::<Option<Value>>("", "media"))
-        .transpose()?
-        .flatten();
-    let source = with_stored_signature_media(source, stored_media);
+    let source = with_stored_signature_media(
+        source.clone(),
+        record.source.get_mut("signature_media").map(Value::take),
+    );
     let source = append_signature_audit_source(source, signature_audit_entries)?;
-    run_field_validator_hooks(
+    run_field_validator_hooks_with_conn(
+        tx,
         state,
         form.workspace_id,
         form.project_id,
@@ -4098,12 +4039,12 @@ async fn update_record_for_form_internal(
         &values,
     )
     .await?;
-    let title = req.title.filter(|value| !value.trim().is_empty()).map_or_else(
+    let title = req.title.clone().filter(|value| !value.trim().is_empty()).map_or_else(
         || render_title(&form.title_template, record_id, &values),
         crate::forms::read_policy::cap_title,
     );
 
-    let written=tx.execute(Statement::from_sql_and_values(
+    let written = tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
             UPDATE form_records
@@ -4129,9 +4070,9 @@ async fn update_record_for_form_internal(
     if written.rows_affected() != 1 {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    refresh_record_projection(&tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
     let secret_changes = crate::forms::secrets::write::apply(
-        &tx,
+        tx,
         crate::forms::secrets::write::Target {
             workspace_id: form.workspace_id,
             project_id: form.project_id,
@@ -4145,21 +4086,21 @@ async fn update_record_for_form_internal(
     let mut event_payload = json!({ "record_id": record_id, "values": values });
     crate::forms::secrets::write::add_to_payload(&mut event_payload, &secret_changes);
     insert_form_event_with_changes(
-        &tx,
+        tx,
         form,
         Some(record_id),
         "form.record.updated",
         updated_by,
         source,
         event_payload.clone(),
-        idempotency_key,
+        input.idempotency_key.clone(),
         Some(changed_field_keys(&previous_values, &values)),
     )
     .await?;
     let table_change_payload = order_table_change_payload(&form.key, record_id, &previous_values, &values);
     if let Some(payload) = table_change_payload {
         insert_form_event(
-            &tx,
+            tx,
             form,
             Some(record_id),
             "order.table_changed",
@@ -4170,23 +4111,9 @@ async fn update_record_for_form_internal(
         .await?;
     }
     if let Some(plugin) = plugin {
-        plugin.finish(&tx, &previous_values, &values).await?;
+        plugin.finish(tx, &previous_values, &values).await?;
     }
-    tx.commit().await?;
-    run_event_handler_hooks(
-        state,
-        form.workspace_id,
-        form.project_id,
-        form.id,
-        &form.key,
-        Some(record_id),
-        "form.record.updated",
-        event_payload,
-    )
-    .await;
-    let parents = recalculate_parent_records_for_child(state, record_id, updated_by).await?;
-
-    Ok((find_record(state, record_id).await?, parents))
+    Ok(Some(event_payload))
 }
 
 fn order_table_change_payload(
@@ -4237,7 +4164,7 @@ async fn archive_record_for_form(
 ) -> Result<RecordResponse, ApiError> {
     let idempotency_key = normalize_optional_idempotency_key(idempotency_key)?;
     if let Some(record) =
-        find_idempotent_record(state, form, idempotency_key.as_deref(), "form.record.archived").await?
+        find_idempotent_record(&state.db, form, idempotency_key.as_deref(), "form.record.archived").await?
     {
         return Ok(record);
     }
@@ -4264,7 +4191,7 @@ async fn archive_record_for_form(
     ))
     .await?;
     tx.commit().await?;
-    recalculate_parent_records_for_child(state, record.id, created_by).await?;
+    recalculate_parent_records_for_child(state, record.id, actor_id, is_bot).await?;
     find_record(state, record.id).await
 }
 
@@ -4297,7 +4224,7 @@ async fn restore_record_for_form(
 ) -> Result<RecordResponse, ApiError> {
     let idempotency_key = normalize_optional_idempotency_key(idempotency_key)?;
     if let Some(record) =
-        find_idempotent_record(state, form, idempotency_key.as_deref(), "form.record.restored").await?
+        find_idempotent_record(&state.db, form, idempotency_key.as_deref(), "form.record.restored").await?
     {
         return Ok(record);
     }
@@ -4321,7 +4248,7 @@ async fn restore_record_for_form(
     )
     .await?;
     tx.commit().await?;
-    recalculate_parent_records_for_child(state, record.id, created_by).await?;
+    recalculate_parent_records_for_child(state, record.id, actor_id, is_bot).await?;
     find_record(state, record.id).await
 }
 
@@ -4404,7 +4331,14 @@ pub async fn create_record_link(
     tx.commit().await?;
     let link = find_link(&state, link_id).await?;
     if relation_type == "parent_child" && target_type == "form_record" {
-        recalculate_record_values(&state, record_id, created_by, "form.record.child_aggregate.updated").await?;
+        recalculate_record_values(
+            &state,
+            record_id,
+            actor_id,
+            is_bot,
+            "form.record.child_aggregate.updated",
+        )
+        .await?;
     }
     Ok(ApiResponse::success(link))
 }
@@ -4509,7 +4443,7 @@ pub async fn list_relation_targets(
         "SELECT COUNT(*)::bigint AS count FROM form_records WHERE {}",
         where_parts.join(" AND ")
     );
-    let total = count_query(&state, &total_sql, values.clone()).await?;
+    let total = count_query(&state.db, &total_sql, values.clone()).await?;
     values.push(target_form.key.clone().into());
     let form_key_idx = values.len();
     values.push(target_form.name.clone().into());
@@ -4611,7 +4545,7 @@ pub async fn list_record_children(
         ",
         where_parts.join(" AND ")
     );
-    let total = count_query(&state, &total_sql, values.clone()).await?;
+    let total = count_query(&state.db, &total_sql, values.clone()).await?;
     values.push(per_page.into());
     values.push(offset.into());
     let limit_idx = values.len() - 1;
@@ -5015,7 +4949,8 @@ async fn create_parent_child_link(
     let parent = recalculate_record_values(
         state,
         parent_record.id,
-        created_by,
+        actor_id,
+        is_bot,
         "form.record.child_aggregate.updated",
     )
     .await?;
@@ -5028,7 +4963,7 @@ pub(crate) async fn calculate_values(
     record_id: Option<Uuid>,
     values: Value,
 ) -> Result<Value, ApiError> {
-    calculate_values_with_existing(state, form, record_id, None, values).await
+    calculate_values_with_existing(&state.db, form, record_id, None, values).await
 }
 
 /// Runs the calculation pipeline against the record as it will look after the write.
@@ -5040,8 +4975,8 @@ pub(crate) async fn calculate_values(
 /// one: the field-level write policy is checked before this against the raw payload, autonumber
 /// still resolves its own carry-over from `existing_values`, and normalization still sees exactly
 /// the keys the caller mentioned plus the calculated fields.
-pub(crate) async fn calculate_values_with_existing(
-    state: &AppState,
+pub(crate) async fn calculate_values_with_existing<C: ConnectionTrait>(
+    db: &C,
     form: &FormResponse,
     record_id: Option<Uuid>,
     existing_values: Option<&Value>,
@@ -5049,7 +4984,7 @@ pub(crate) async fn calculate_values_with_existing(
 ) -> Result<Value, ApiError> {
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
     let calculated = evaluate_calculated_values(&form.schema, seeded.clone()).map_err(ApiError::BadRequest)?;
-    let calculated = apply_child_aggregates(state, form, record_id, calculated).await?;
+    let calculated = apply_child_aggregates(db, form, record_id, calculated).await?;
     overlay_calculated_values(values, &seeded, &calculated).map_err(ApiError::BadRequest)
 }
 
@@ -5153,8 +5088,8 @@ async fn next_autonumber_ordinal(tx: &DatabaseTransaction, form_id: Uuid, field_
     .map_err(ApiError::from)
 }
 
-async fn apply_child_aggregates(
-    state: &AppState,
+async fn apply_child_aggregates<C: ConnectionTrait>(
+    db: &C,
     form: &FormResponse,
     record_id: Option<Uuid>,
     values: Value,
@@ -5197,7 +5132,7 @@ async fn apply_child_aggregates(
             .and_then(|value| normalize_key(value).map_err(ApiError::BadRequest))?;
         let child_field = formula.get("field").and_then(Value::as_str).map(str::to_string);
         let aggregate = child_aggregate_decimal(
-            state,
+            db,
             (form.workspace_id, form.project_id),
             parent_record_id,
             &relation_key,
@@ -5248,8 +5183,8 @@ const CHILD_AGGREGATE_DECIMAL_SQL: &str = r"
       AND field_index.value_decimal IS NOT NULL
 ";
 
-async fn child_aggregate_decimal(
-    state: &AppState,
+async fn child_aggregate_decimal<C: ConnectionTrait>(
+    db: &C,
     tenant: (Uuid, Uuid),
     parent_record_id: Uuid,
     relation_key: &str,
@@ -5259,7 +5194,7 @@ async fn child_aggregate_decimal(
     let (workspace_id, project_id) = tenant;
     if op == "child_count" && child_field.is_none() {
         let count = count_query(
-            state,
+            db,
             CHILD_AGGREGATE_COUNT_SQL,
             vec![
                 parent_record_id.into(),
@@ -5285,7 +5220,7 @@ async fn child_aggregate_decimal(
             project_id.into(),
         ],
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
     let decimals = rows
         .into_iter()
@@ -5447,7 +5382,8 @@ async fn parents_carried_for_reader(
 pub(crate) async fn recalculate_parent_records_for_child(
     state: &AppState,
     child_record_id: Uuid,
-    actor_id: Option<Uuid>,
+    actor_id: Uuid,
+    is_bot: bool,
 ) -> Result<Vec<RecalculatedParent>, ApiError> {
     let parents = ParentRecordRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -5463,6 +5399,7 @@ pub(crate) async fn recalculate_parent_records_for_child(
                 state,
                 parent.source_record_id,
                 actor_id,
+                is_bot,
                 "form.record.child_aggregate.updated",
             )
             .await?,
@@ -5474,19 +5411,44 @@ pub(crate) async fn recalculate_parent_records_for_child(
 async fn recalculate_record_values(
     state: &AppState,
     record_id: Uuid,
-    actor_id: Option<Uuid>,
+    actor_id: Uuid,
+    is_bot: bool,
     event_type: &str,
 ) -> Result<RecalculatedParent, ApiError> {
     let record = find_record(state, record_id).await?;
     let form = find_form(state, record.form_id).await?;
+    let role = signature_objects::writer_role(&state.db, &form, actor_id, is_bot).await?;
+    signature_objects::authorize_write(
+        &state.db,
+        &form,
+        actor_id,
+        &role,
+        is_bot,
+        "record.update",
+        record.created_by,
+    )
+    .await?;
+    let updated_by = (!is_bot).then_some(actor_id);
     let source = json!({ "type": "system", "operation": event_type });
     // A parent recalculated after a child write: its plugin rules are loaded before its transaction.
     let rules =
         crate::extensions::rules::PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema)
             .await?;
-    let tx = state.db.begin().await?;
-    let calculated = calculate_values(state, &form, Some(record_id), record.values.clone()).await?;
-    let with_autonumber = apply_autonumber_values(&tx, &form, Some(&record.values), calculated).await?;
+    let staged = signature_objects::prepare(
+        &state.db,
+        &form,
+        record_id,
+        Some(actor_id),
+        &record.values,
+        Some(&record.values),
+    )
+    .await?;
+    let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
+    let tx = owner.connection()?;
+    let record = lock_form_record(tx, &form, record_id, false).await?;
+    signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
+    let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
+    let with_autonumber = apply_autonumber_values(tx, &form, Some(&record.values), calculated).await?;
     let ctx = write_context(
         &form,
         Some(record_id),
@@ -5494,26 +5456,39 @@ async fn recalculate_record_values(
         Writer::Recalculate,
         BTreeSet::new(),
     );
-    let recalculated = rules
-        .scope(validate_recalculated(
+    let recalculated = owner
+        .scope(rules.scope(validate_recalculated(
             &form.schema,
             &ctx,
             with_autonumber,
             &record.values,
-        ))
+        )))
         .await?;
     let carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
-    let values = recalculated.values;
+    let mut values = recalculated.values;
+    signature_objects::check_changed_fields(tx, &form, &role, &record.values, &values).await?;
+    let entries = annotate_signature_audit_entries(
+        staged.attach(tx, &form, &mut values, Some(&record.values)).await?,
+        if is_bot { "bot" } else { "user" },
+        actor_id,
+        "record.recalculate",
+        form.id,
+        record_id,
+        form.schema_version,
+    );
+    let source = append_signature_audit_source(
+        with_stored_signature_media(source, record.source.get("signature_media").cloned()),
+        entries,
+    )?;
+    sync_attachments(tx, record_id, &values, &form.schema).await?;
     let title = render_title(&form.title_template, record_id, &values);
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"
             UPDATE form_records
             SET title = $1, values = $2, schema_version = $4, updated_by = $5, updated_at = now(),
-                source = CASE WHEN source ? 'signature_media'
-                    THEN $3::jsonb || jsonb_build_object('signature_media', source->'signature_media')
-                    ELSE $3::jsonb END
+                source = $3
             WHERE id = $6
         ",
         vec![
@@ -5521,15 +5496,24 @@ async fn recalculate_record_values(
             values.clone().into(),
             source.clone().into(),
             form.schema_version.into(),
-            actor_id.into(),
+            updated_by.into(),
             record_id.into(),
         ],
     ))
     .await?;
-    refresh_record_projection(&tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
     let event_payload = json!({ "record_id": record_id, "values": values });
-    insert_form_event(&tx, &form, Some(record_id), event_type, actor_id, source, event_payload).await?;
-    tx.commit().await?;
+    insert_form_event(
+        tx,
+        &form,
+        Some(record_id),
+        event_type,
+        updated_by,
+        source,
+        event_payload,
+    )
+    .await?;
+    owner.finish(Ok::<_, ApiError>(())).await?;
     Ok(RecalculatedParent {
         form_id: form.id,
         carried,
@@ -6714,7 +6698,7 @@ where
     find_form_with_lock(db, form_id, " FOR UPDATE").await
 }
 
-async fn find_form_with_lock<C>(db: &C, form_id: Uuid, lock: &str) -> Result<FormResponse, ApiError>
+pub(crate) async fn find_form_with_lock<C>(db: &C, form_id: Uuid, lock: &str) -> Result<FormResponse, ApiError>
 where
     C: ConnectionTrait,
 {
@@ -6734,17 +6718,60 @@ where
 }
 
 pub(crate) async fn find_record(state: &AppState, record_id: Uuid) -> Result<RecordResponse, ApiError> {
+    find_record_with_lock(&state.db, record_id, "").await
+}
+
+async fn lock_form_record(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    record_id: Uuid,
+    require_active: bool,
+) -> Result<RecordResponse, ApiError> {
+    // Schema validation and the record CAS observe one stable form revision. Designer UPDATEs
+    // take the conflicting row lock; no parent/schema token is silently refreshed for a draft.
+    let locked = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT schema,schema_version,archived_at FROM project_forms WHERE id=$1 FOR SHARE",
+            vec![form.id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::NotFound("form not found".into()))?;
+    if locked.try_get::<Value>("", "schema")? != form.schema
+        || locked.try_get::<i32>("", "schema_version")? != form.schema_version
+        || (require_active
+            && locked
+                .try_get::<Option<platform::timestamp::Timestamp>>("", "archived_at")?
+                .is_some())
+    {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
+    }
+
+    let record = find_record_with_lock(tx, record_id, " FOR UPDATE").await?;
+    if record.form_id != form.id || (require_active && record.archived_at.is_some()) {
+        return Err(ApiError::not_found("record not found"));
+    }
+    Ok(record)
+}
+
+pub(crate) async fn find_record_with_lock<C: ConnectionTrait>(
+    db: &C,
+    record_id: Uuid,
+    lock: &str,
+) -> Result<RecordResponse, ApiError> {
     RecordResponse::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        r"
+        format!(
+            r"
             SELECT id, workspace_id, project_id, form_id, title, values, source,
                    schema_version, created_by, updated_by, archived_at, created_at, updated_at
             FROM form_records
-            WHERE id = $1
-        ",
+            WHERE id = $1{lock}
+        "
+        ),
         vec![record_id.into()],
     ))
-    .one(&state.db)
+    .one(db)
     .await?
     .ok_or_else(|| ApiError::NotFound("form record not found".to_string()))
 }
@@ -6907,8 +6934,8 @@ fn normalize_optional_idempotency_key(value: Option<String>) -> Result<Option<St
     }
 }
 
-pub(crate) async fn find_idempotent_record(
-    state: &AppState,
+pub(crate) async fn find_idempotent_record<C: ConnectionTrait>(
+    db: &C,
     form: &FormResponse,
     idempotency_key: Option<&str>,
     expected_event_type: &str,
@@ -6927,7 +6954,7 @@ pub(crate) async fn find_idempotent_record(
         ",
         vec![form.workspace_id.into(), idempotency_key.to_string().into()],
     ))
-    .one(&state.db)
+    .one(db)
     .await?;
     let Some(receipt) = receipt else {
         return Ok(None);
@@ -6940,7 +6967,7 @@ pub(crate) async fn find_idempotent_record(
     }
     let record_id = Uuid::from_str(&receipt.aggregate_id)
         .map_err(|_| ApiError::Conflict("idempotency receipt does not reference a form record".to_string()))?;
-    let record = find_record(state, record_id).await?;
+    let record = find_record_with_lock(db, record_id, "").await?;
     if record.form_id != form.id {
         return Err(ApiError::Conflict(
             "idempotency key already used for another form".to_string(),
@@ -7051,7 +7078,7 @@ async fn list_business_events(
 
     let where_sql = format!("WHERE {}", where_parts.join(" AND "));
     let total = count_query(
-        state,
+        &state.db,
         &format!("SELECT COUNT(*)::bigint AS count FROM business_events {where_sql}"),
         values.clone(),
     )
@@ -7089,7 +7116,7 @@ async fn list_business_events(
     }))
 }
 
-async fn insert_form_event<C>(
+pub(crate) async fn insert_form_event<C>(
     db: &C,
     form: &FormResponse,
     record_id: Option<Uuid>,
@@ -7315,10 +7342,8 @@ where
     Ok(())
 }
 
-async fn count_query(state: &AppState, sql: &str, values: Vec<sea_orm::Value>) -> Result<i64, ApiError> {
-    state
-        .db
-        .query_one(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
+async fn count_query(db: &impl ConnectionTrait, sql: &str, values: Vec<sea_orm::Value>) -> Result<i64, ApiError> {
+    db.query_one(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
         .await?
         .ok_or_else(|| ApiError::Internal)?
         .try_get::<i64>("", "count")
@@ -7403,7 +7428,7 @@ async fn ensure_form_key_available(state: &AppState, project_id: Uuid, key: &str
 
 async fn form_key_exists(state: &AppState, project_id: Uuid, key: &str) -> Result<bool, ApiError> {
     Ok(count_query(
-        state,
+        &state.db,
         "SELECT COUNT(*)::bigint AS count FROM project_forms WHERE project_id = $1 AND key = $2",
         vec![project_id.into(), key.to_string().into()],
     )
@@ -7631,7 +7656,7 @@ mod tests {
         EventScope, ImportRecordsFileRequest, PARENT_REQUIRED_CHILD_TABLES_SQL, RECALCULATE_PARENT_RECORDS_SQL,
         attachment_claimed_object_keys, ensure_can_read_job_result, ensure_link_target_scope,
         filter_event_response_values, import_records_request_from_uploaded_file_without_mapping,
-        job_listing_owner_filter, owned_record_event_predicate, push_event_scope_filters, record_claimed_object_keys,
+        job_listing_owner_filter, owned_record_event_predicate, push_event_scope_filters,
         required_child_table_would_be_emptied, summarize_job_result, total_pages, write_attachment_package_artifact,
     };
     use crate::{
@@ -8216,49 +8241,6 @@ mod tests {
             .delete(&file_name)
             .await
             .expect("import artifact cleanup should succeed");
-    }
-
-    #[test]
-    fn a_record_write_claiming_a_signature_object_is_screened() {
-        let file_name = format!("signature-approval-{}.png", Uuid::new_v4());
-        let url = format!("/api/v1/uploads/signatures/{file_name}");
-
-        let claimed = record_claimed_object_keys(&json!({"approval": url, "notes": "signed"}), None);
-
-        assert_eq!(claimed, denied_fields(&[&format!("signatures/{file_name}")]));
-    }
-
-    #[test]
-    fn re_saving_an_unchanged_signature_value_claims_nothing() {
-        let file_name = format!("signature-approval-{}.png", Uuid::new_v4());
-        let url = format!("/api/v1/uploads/signatures/{file_name}");
-        let stored = json!({"approval": url});
-
-        assert!(record_claimed_object_keys(&json!({"approval": url}), Some(&stored)).is_empty());
-    }
-
-    #[test]
-    fn replacing_a_signature_value_screens_only_the_new_object() {
-        let previous = format!("signature-approval-{}.png", Uuid::new_v4());
-        let replacement = format!("signature-approval-{}.png", Uuid::new_v4());
-        let stored = json!({"approval": format!("/api/v1/uploads/signatures/{previous}")});
-
-        let claimed = record_claimed_object_keys(
-            &json!({"approval": format!("/api/v1/uploads/signatures/{replacement}")}),
-            Some(&stored),
-        );
-
-        assert_eq!(claimed, denied_fields(&[&format!("signatures/{replacement}")]));
-    }
-
-    #[test]
-    fn ordinary_record_values_are_not_treated_as_object_claims() {
-        let claimed = record_claimed_object_keys(
-            &json!({"notes": "/api/v1/uploads/signatures/signature-approval-not-a-uuid.png", "amount": 12}),
-            None,
-        );
-
-        assert!(claimed.is_empty());
     }
 
     fn test_form_response(schema: serde_json::Value) -> super::FormResponse {

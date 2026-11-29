@@ -1721,6 +1721,38 @@ where
     rules.scope(future).await
 }
 
+async fn prepare_signatures(
+    state: &AppState,
+    run: &ConversionRun,
+    actor: &BridgeActor,
+) -> Result<Option<crate::forms::signature_objects::Staged>, ApiError> {
+    let Some(id) = run.preview.target_form_id else {
+        return Ok(None);
+    };
+    let form = crate::routes::form::find_form(state, id).await?;
+    if form.workspace_id != run.preview.workspace_id
+        || form.project_id != run.preview.target_project_id
+        || form.schema_version != run.target_schema_version
+    {
+        return Err(ApiError::policy_rejected("target form changed before commit"));
+    }
+    let values = run.preview.mapping.get("values").cloned().unwrap_or_else(|| json!({}));
+    crate::forms::signature_objects::authorize_write(
+        &state.db,
+        &form,
+        actor.id,
+        &actor.role,
+        actor.is_bot,
+        "record.create",
+        (!actor.is_bot).then_some(actor.id),
+    )
+    .await?;
+    crate::forms::permissions::ensure_field_write_policy_allows(state, id, &actor.role, &values).await?;
+    crate::forms::signature_objects::prepare(&state.db, &form, Uuid::new_v4(), Some(actor.id), &values, None)
+        .await
+        .map(Some)
+}
+
 async fn run_conversion(
     state: &AppState,
     source: repository::ObjectViewRow,
@@ -1728,6 +1760,7 @@ async fn run_conversion(
     run: &ConversionRun,
 ) -> Result<ConversionJobResponse, ApiError> {
     let preview = &run.preview;
+    let staged = prepare_signatures(state, run, &actor).await?;
     let tx = state.db.begin().await?;
     if !bridge_enabled(&tx, preview.workspace_id).await? {
         return Err(bridge_policy_rejected(
@@ -1748,7 +1781,16 @@ async fn run_conversion(
         ));
     }
 
-    finish_conversion(state, tx, source.id, source.projection_title, actor, run).await
+    Box::pin(finish_conversion(
+        state,
+        tx,
+        source.id,
+        source.projection_title,
+        actor,
+        run,
+        staged,
+    ))
+    .await
 }
 
 // Both scope-native and workspace entry points use the same native Forms mutation transaction.
@@ -1759,8 +1801,9 @@ async fn finish_conversion(
     source_title: String,
     actor: BridgeActor,
     run: &ConversionRun,
+    staged: Option<crate::forms::signature_objects::Staged>,
 ) -> Result<ConversionJobResponse, ApiError> {
-    let audit_tx = crate::forms::deferred_audits::CreateTransaction::new(&state.db, tx);
+    let audit_tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, tx);
     let result = audit_tx
         .scope(write_conversion(
             state,
@@ -1769,6 +1812,7 @@ async fn finish_conversion(
             source_title,
             actor,
             run,
+            staged,
         ))
         .await;
     let native_record = audit_tx.finish(result).await?;
@@ -1789,6 +1833,7 @@ async fn write_conversion(
     source_title: String,
     actor: BridgeActor,
     run: &ConversionRun,
+    staged: Option<crate::forms::signature_objects::Staged>,
 ) -> Result<
     Option<(
         crate::routes::form::FormResponse,
@@ -1808,6 +1853,7 @@ async fn write_conversion(
             vec![form_id.to_string().into()],
         ))
         .await?;
+        crate::routes::form::find_form_with_lock(tx, form_id, " FOR SHARE").await?;
         let target = target_view(tx, preview.workspace_id, "form", form_id)
             .await?
             .ok_or_else(|| ApiError::policy_rejected("target form changed before commit"))?;
@@ -1883,6 +1929,7 @@ async fn write_conversion(
             &actor.role,
             actor.is_bot,
             crate::forms::native_create::NativeRecordCreateRequest {
+                staged: staged.ok_or(ApiError::Internal)?,
                 values,
                 title,
                 source: json!({
@@ -3125,6 +3172,7 @@ async fn run_scope_conversion(
 ) -> Result<ConversionJobResponse, ApiError> {
     let (identity, proof, actor) = scoped_conversion_actor(state, user, &run.preview, true).await?;
     let epoch = authz::read_epoch(&state.db, run.preview.workspace_id).await?;
+    let staged = prepare_signatures(state, run, &actor).await?;
     let tx = state.db.begin().await?;
     super::scope::fence_many_with_workspaces(&tx, &[proof], &[(run.preview.workspace_id, epoch)]).await?;
     if !bridge_enabled(&tx, run.preview.workspace_id).await? {
@@ -3154,7 +3202,7 @@ async fn run_scope_conversion(
         ));
     }
     let title = head.try_get("", "title")?;
-    finish_conversion(state, tx, identity.id, title, actor, run).await
+    Box::pin(finish_conversion(state, tx, identity.id, title, actor, run, staged)).await
 }
 
 async fn execute_scope_claimed(

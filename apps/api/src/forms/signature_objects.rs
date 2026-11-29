@@ -1,0 +1,315 @@
+//! Signature bytes are staged outside the write transaction. Only committed ledger rows confer ownership.
+use std::{collections::BTreeMap, time::Duration};
+
+use platform::timestamp::Timestamp;
+use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, Statement};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{
+    schema::parse_fields,
+    signature_media::{decode_signature_data_url, ensure_stored_signature_url, signature_sha256_hex},
+};
+use crate::{error::ApiError, routes::form::FormResponse, services::object_storage::ObjectStorage};
+
+mod worker;
+pub use worker::run_tick;
+
+struct Object {
+    id: Uuid,
+    digest: String,
+    key: String,
+    backend: String,
+    size: i64,
+    url: String,
+}
+
+pub struct Staged {
+    pub record_id: Uuid,
+    objects: BTreeMap<String, Object>,
+}
+
+const fn changed() -> ApiError {
+    ApiError::VersionConflict("signature_stage_conflict")
+}
+
+pub async fn prepare(
+    db: &DatabaseConnection,
+    form: &FormResponse,
+    record_id: Uuid,
+    actor: Option<Uuid>,
+    values: &Value,
+    existing: Option<&Value>,
+) -> Result<Staged, ApiError> {
+    let mut objects = BTreeMap::new();
+    let mut drawings = Vec::new();
+    for field in parse_fields(&form.schema).map_err(ApiError::BadRequest)? {
+        if field.field_type != "signature" {
+            continue;
+        }
+        let Some(value) = values.get(&field.key).and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(bytes) = decode_signature_data_url(value)? else {
+            ensure_stored_signature_url(value, existing.and_then(|v| v.get(&field.key)))?;
+            continue;
+        };
+        drawings.push((field, bytes));
+    }
+    if drawings.is_empty() {
+        return Ok(Staged { record_id, objects });
+    }
+    let store = ObjectStorage::from_runtime_config()?;
+    for (field, bytes) in drawings {
+        let id = Uuid::new_v4();
+        let key = format!("signatures/signature-{}-{id}.png", field.key);
+        let url = format!("/api/v1/uploads/{key}");
+        let digest = signature_sha256_hex(&bytes);
+        let size = i64::try_from(bytes.len()).map_err(|_| ApiError::Internal)?;
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO form_signature_objects
+                (id,workspace_id,project_id,form_id,record_id,field_id,field_key,store_id,object_key,url,sha256,byte_size,created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+            [
+                id.into(), form.workspace_id.into(), form.project_id.into(), form.id.into(), record_id.into(),
+                field.field_id.into(), field.key.clone().into(), store.store_id().into(), key.clone().into(),
+                url.clone().into(), digest.clone().into(), size.into(), actor.into(),
+            ],
+        )).await?;
+        let reference = tokio::time::timeout(Duration::from_mins(2), store.put(&key, &bytes))
+            .await
+            .map_err(|_| ApiError::Internal)??;
+        objects.insert(
+            field.key,
+            Object {
+                id,
+                digest,
+                key,
+                backend: reference.backend,
+                size,
+                url,
+            },
+        );
+    }
+    Ok(Staged { record_id, objects })
+}
+
+impl Staged {
+    pub async fn attach(
+        &self,
+        tx: &DatabaseTransaction,
+        form: &FormResponse,
+        values: &mut Value,
+        existing: Option<&Value>,
+    ) -> Result<Vec<Value>, ApiError> {
+        let mut pending = Vec::with_capacity(self.objects.len());
+        for field in parse_fields(&form.schema).map_err(ApiError::BadRequest)? {
+            if field.field_type != "signature" {
+                continue;
+            }
+            let Some(value) = values.get(&field.key).and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(bytes) = decode_signature_data_url(value)? else {
+                ensure_stored_signature_url(value, existing.and_then(|v| v.get(&field.key)))?;
+                continue;
+            };
+            let obj = self.objects.get(&field.key).ok_or_else(changed)?;
+            if obj.digest != signature_sha256_hex(&bytes) {
+                return Err(changed());
+            }
+            let mut entry = json!({"action":"materialize","field_key":field.key,"field_id":field.field_id,
+                "file_name":obj.key.strip_prefix("signatures/"),"url":obj.url,"object_key":obj.key,
+                "storage_backend":obj.backend,"content_type":"image/png","byte_size":obj.size,"sha256":obj.digest,
+                "materialized_at":Timestamp::now()});
+            let mut retention = None;
+            if let Some(config) = field.signature {
+                let metadata = entry.as_object_mut().ok_or(ApiError::Internal)?;
+                retention = config
+                    .retention_days
+                    .map(i32::try_from)
+                    .transpose()
+                    .map_err(|_| ApiError::Internal)?;
+                if let Some(reason_key) = config.reason_field {
+                    let reason = values
+                        .get(&reason_key)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    if config.reason_required && reason.is_none() {
+                        return Err(ApiError::BadRequest(format!(
+                            "signature reason field is required for {}: {reason_key}",
+                            field.key
+                        )));
+                    }
+                    metadata.insert("reason_field".into(), json!(reason_key));
+                    metadata.insert("reason_required".into(), json!(config.reason_required));
+                    if let Some(reason) = reason {
+                        metadata.insert("reason".into(), json!(reason));
+                    }
+                }
+                if let Some(consent) = config.consent_statement {
+                    metadata.insert("consent_statement".into(), json!(consent));
+                }
+            }
+            pending.push((obj, field.key, field.field_id, retention, entry));
+        }
+        if pending.len() != self.objects.len() {
+            return Err(changed());
+        }
+        if pending.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::with_capacity(pending.len());
+        let mut fields = Vec::with_capacity(pending.len());
+        let mut audit = Vec::with_capacity(pending.len());
+        for (obj, key, field_id, retention, entry) in pending {
+            ids.push(obj.id);
+            fields.push(json!({"id":obj.id,"field_id":field_id,"field_key":key,"days":retention}));
+            *values.get_mut(&key).ok_or_else(changed)? = json!(obj.url);
+            audit.push(entry);
+        }
+        let attached = tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "WITH locked AS (
+                SELECT o.id, f.days FROM form_signature_objects o
+                JOIN jsonb_to_recordset($4) AS f(id uuid, field_id text, field_key text, days integer)
+                  ON (o.id,o.field_id,o.field_key) = (f.id,f.field_id,f.field_key)
+                WHERE o.record_id=$1 AND o.form_id=$2 AND o.id=ANY($3) AND o.state='staged'
+                ORDER BY o.id FOR UPDATE OF o
+             )
+             UPDATE form_signature_objects o SET state='attached', attached_at=statement_timestamp(),
+                    retention_days=locked.days, expires_at=statement_timestamp()+make_interval(days=>locked.days),
+                    due_at=NULL
+             FROM locked WHERE o.id=locked.id AND o.state='staged'",
+                [
+                    self.record_id.into(),
+                    form.id.into(),
+                    ids.into(),
+                    Value::Array(fields).into(),
+                ],
+            ))
+            .await?;
+        if usize::try_from(attached.rows_affected()).ok() != Some(audit.len()) {
+            return Err(changed());
+        }
+        Ok(audit)
+    }
+}
+
+pub async fn sync_attachments(
+    tx: &DatabaseTransaction,
+    record_id: Uuid,
+    values: &Value,
+    _locked_schema: &Value,
+) -> Result<(), ApiError> {
+    tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+        "WITH missing AS (SELECT id FROM form_signature_objects o WHERE record_id=$1 AND state='attached'
+         AND NOT EXISTS (SELECT FROM jsonb_each($2::jsonb) v WHERE v.value=to_jsonb(o.url)) ORDER BY id FOR UPDATE)
+         UPDATE form_signature_objects o SET state='detached',detached_at=now(),due_at=now()+make_interval(days=>retention_days)
+         FROM missing WHERE o.id=missing.id", [record_id.into(),values.clone().into()]
+    )).await?;
+    Ok(())
+}
+
+fn denied() -> ApiError {
+    ApiError::forbidden("record write permission changed")
+}
+
+pub async fn writer_role(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    actor: Uuid,
+    is_bot: bool,
+) -> Result<String, ApiError> {
+    use crate::middleware::{
+        bot_auth::{BotPermission, bot_permissions_allow, bot_role_from_permissions, effective_bot_permissions},
+        scoped_bot::{Level, Secondary, ensure_bot_level},
+    };
+    ensure_bot_level(db, is_bot.then_some(actor), Secondary::Form(form.id), Level::Write).await?;
+    if is_bot {
+        let row = db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+            "SELECT permissions, project_scope, default_project_level, EXISTS (SELECT FROM bot_runners WHERE bot_id=b.id) AS runner
+             FROM workspace_bots b WHERE id=$1 AND workspace_id=$2 AND is_active AND (expires_at IS NULL OR expires_at>now())
+             AND NOT EXISTS (SELECT FROM users WHERE id=b.id AND NOT is_active) FOR SHARE", [actor.into(),form.workspace_id.into()]
+        )).await?.ok_or_else(denied)?;
+        let permissions = effective_bot_permissions(
+            &row.try_get("", "permissions")?,
+            row.try_get("", "runner")?,
+            &row.try_get::<String>("", "project_scope")?,
+            &row.try_get::<String>("", "default_project_level")?,
+        );
+        if !bot_permissions_allow(&permissions, BotPermission::Write) {
+            return Err(denied());
+        }
+        return Ok(bot_role_from_permissions(&permissions));
+    }
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT m.role FROM workspace_members m JOIN users u ON u.id=m.user_id
+         WHERE workspace_id=$1 AND user_id=$2 AND u.is_active FOR SHARE OF m,u",
+            [form.workspace_id.into(), actor.into()],
+        ))
+        .await?
+        .ok_or_else(denied)?;
+    if let Some(grant) = crate::oauth::delegated::current() {
+        db.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM oauth_grants g JOIN users u ON u.id=g.user_id WHERE g.id=$1 AND g.user_id=$2
+             AND g.workspace_id=$3 AND g.status='active' AND g.expires_at>now() AND user_session_version=u.session_version
+             AND (project_mode='all' OR EXISTS (SELECT FROM oauth_grant_projects WHERE grant_id=g.id AND project_id=$4))
+             AND EXISTS (SELECT FROM oauth_tokens t WHERE t.id=$5 AND t.grant_id=g.id AND t.revoked_at IS NULL AND t.expires_at>now()) FOR SHARE OF g",
+            [
+                grant.grant_id.into(),
+                actor.into(),
+                form.workspace_id.into(),
+                form.project_id.into(),grant.token_id.into(),
+            ],
+        ))
+        .await?
+        .ok_or_else(denied)?;
+        return Ok("member".into());
+    }
+    Ok(row.try_get("", "role")?)
+}
+
+pub async fn authorize_write(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    actor: Uuid,
+    role: &str,
+    is_bot: bool,
+    action: &str,
+    created_by: Option<Uuid>,
+) -> Result<(), ApiError> {
+    use super::permissions::{ensure_record_scope_allows_created_by_with_conn, form_action_allowed_with_conn};
+    if writer_role(db, form, actor, is_bot).await? != role
+        || !form_action_allowed_with_conn(db, form.id, role, action).await?
+    {
+        return Err(denied());
+    }
+    ensure_record_scope_allows_created_by_with_conn(db, form.id, role, actor, created_by).await
+}
+
+pub async fn check_changed_fields(
+    db: &DatabaseTransaction,
+    form: &FormResponse,
+    role: &str,
+    before: &Value,
+    after: &Value,
+) -> Result<(), ApiError> {
+    let mut changed = serde_json::Map::new();
+    for key in [before, after]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flat_map(|v| v.keys())
+    {
+        if before.get(key) != after.get(key) {
+            changed.insert(key.clone(), Value::Null);
+        }
+    }
+    super::permissions::ensure_field_write_policy_allows_with_conn(db, form.id, role, &Value::Object(changed)).await
+}

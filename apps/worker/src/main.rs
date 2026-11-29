@@ -91,15 +91,13 @@ async fn main() -> anyhow::Result<()> {
         .build()?;
     // The storage settings are logged because the form jobs below write through them and there is
     // otherwise no way to tell from outside which of the two processes reads which directory.
-    // Only the backend name and the local root are logged; the S3 section carries credentials.
     let ai_task_processing_timeout_secs = config.ai_tasks.processing_timeout_secs;
     tracing::info!(
-        concurrency = concurrency,
+        concurrency,
         ai_task_processing_timeout_secs,
         ai_task_delivery_concurrency = config.ai_tasks.delivery_concurrency,
         app = %cfg.app_name,
         storage_backend = ?runtime.storage.backend,
-        storage_dir = %runtime.storage.dir.display(),
         "worker started"
     );
 
@@ -149,10 +147,7 @@ async fn main() -> anyhow::Result<()> {
             break;
         }
 
-        if let Err(err) =
-            api::routes::form::process_pending_form_jobs_from_worker(state.clone(), concurrency)
-                .await
-        {
+        if let Err(err) = api::routes::form::process_pending_form_jobs_from_worker(state.clone(), concurrency).await {
             tracing::warn!(error = %err, "form job polling failed");
         }
 

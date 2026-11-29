@@ -1,4 +1,4 @@
-//! Independent create audits, collected without acquiring another connection under form locks.
+//! Independent form write audits, collected without acquiring another connection under form locks.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -64,7 +64,7 @@ impl Drop for Owner {
             tracing::warn!(
                 dropped,
                 limit = MAX_ENTRIES,
-                "create audit entries dropped at the per-create limit"
+                "form write audit entries dropped at the per-transaction limit"
             );
         }
         if entries.is_empty() {
@@ -76,7 +76,7 @@ impl Drop for Owner {
         tokio::spawn(async move {
             if write_batch(&db, entries).await.is_err() {
                 // Database error text may contain values; only a fixed message is safe here.
-                tracing::warn!("the deferred create audit batch was not stored");
+                tracing::warn!("the deferred form write audit batch was not stored");
             }
         });
     }
@@ -94,15 +94,15 @@ async fn write_batch(db: &DatabaseConnection, entries: Vec<Audit>) -> Result<(),
     Ok(())
 }
 
-/// Owns the create transaction and the batch through success, refusal and request cancellation.
+/// Owns the form write transaction and the batch through success, refusal and request cancellation.
 /// Keep this owner until the caller has finished its transaction, including Flow lineage/outbox.
-pub struct CreateTransaction {
+pub struct WriteTransaction {
     tx: Option<DatabaseTransaction>,
     ending: Mutex<Option<EndTransaction>>,
     collector: Collector,
 }
 
-impl CreateTransaction {
+impl WriteTransaction {
     pub fn new(db: &DatabaseConnection, tx: DatabaseTransaction) -> Self {
         Self {
             tx: Some(tx),
@@ -127,7 +127,7 @@ impl CreateTransaction {
         let tx = self
             .tx
             .take()
-            .ok_or_else(|| E::from(DbErr::Custom("create transaction already ended".to_string())))?;
+            .ok_or_else(|| E::from(DbErr::Custom("form write transaction already ended".to_string())))?;
         // Keep ownership of the completion future across await. Cancellation transfers this exact
         // future to the cleanup task instead of cancelling COMMIT and racing a queued rollback.
         *self.ending.get_mut() = Some(if result.is_ok() {
@@ -139,7 +139,7 @@ impl CreateTransaction {
             Some(end) => end.await,
             None => {
                 return Err(E::from(DbErr::Custom(
-                    "create transaction completion missing".to_string(),
+                    "form write transaction completion missing".to_string(),
                 )));
             }
         };
@@ -148,7 +148,7 @@ impl CreateTransaction {
             Ok(value) => completion.map(|()| value).map_err(E::from),
             Err(error) => {
                 if completion.is_err() {
-                    tracing::warn!("create rollback failed before audit flush");
+                    tracing::warn!("form write rollback failed before audit flush");
                 }
                 Err(error)
             }
@@ -156,7 +156,7 @@ impl CreateTransaction {
     }
 }
 
-impl Drop for CreateTransaction {
+impl Drop for WriteTransaction {
     fn drop(&mut self) {
         let end = self.tx.take().map_or_else(
             || self.ending.get_mut().take(),
@@ -168,7 +168,7 @@ impl Drop for CreateTransaction {
             let collector = self.collector.clone();
             tokio::spawn(async move {
                 if end.await.is_err() {
-                    tracing::warn!("create transaction completion failed before audit flush");
+                    tracing::warn!("form write transaction completion failed before audit flush");
                 }
                 drop(collector);
             });

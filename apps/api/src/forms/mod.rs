@@ -22,6 +22,7 @@ pub mod schema;
 pub mod schema_insights;
 pub mod secrets;
 pub mod signature_media;
+pub(crate) mod signature_objects;
 pub mod types;
 pub mod validation;
 pub mod values;

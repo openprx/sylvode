@@ -348,10 +348,29 @@ pub async fn submit_record(
         &binding.form.schema,
     )
     .await?;
-    let audit_tx = crate::forms::deferred_audits::CreateTransaction::new(&state.db, state.db.begin().await?);
+    let values = Value::Object(body.values);
+    let guard = records::BindingWrite {
+        binding: &binding,
+        caller: &caller,
+        session_hash: session::operator_hash(&headers),
+    };
+    let actor_id = caller.operator.as_ref().map(|op| op.user_id).or(caller.visitor_id);
+    if caller.operator.is_some() {
+        crate::forms::permissions::ensure_field_write_policy_allows(&state, binding.form.id, &operator_role, &values)
+            .await?;
+    }
+    let staged =
+        crate::forms::signature_objects::prepare(&state.db, &binding.form, Uuid::new_v4(), actor_id, &values, None)
+            .await?;
+    let audit_tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let result = audit_tx
         .scope(Box::pin(async {
             let tx = audit_tx.connection()?;
+            guard.lock(tx).await?;
+            let locked = crate::routes::form::find_form_with_lock(tx, binding.form.id, " FOR SHARE").await?;
+            if locked.archived_at.is_some() || locked.schema_version != binding.form.schema_version {
+                return Err(SiteError::not_found());
+            }
             let mut new_cookie = None;
             let (actor, source);
             if let Some(operator) = &caller.operator {
@@ -367,6 +386,7 @@ pub async fn submit_record(
                         role: operator.workspace_role.clone(),
                         is_bot: false,
                     },
+                    binding: Some(&guard),
                     policy_role: Some(operator_role.as_str()),
                     hook_role: operator_role.as_str(),
                     created_by: Some(operator.user_id),
@@ -396,6 +416,7 @@ pub async fn submit_record(
                         role: "site_visitor".to_string(),
                         is_bot: false,
                     },
+                    binding: Some(&guard),
                     policy_role: None,
                     // Legacy formula hooks check their patch against a role policy; a visitor gets the
                     // least privileged workspace role's.
@@ -412,7 +433,8 @@ pub async fn submit_record(
                     &binding.form,
                     actor,
                     NativeRecordCreateRequest {
-                        values: Value::Object(body.values),
+                        staged,
+                        values,
                         title: None,
                         source,
                         idempotency_key: None,
@@ -477,6 +499,11 @@ pub async fn update_record(
     let updated = crate::routes::form::update_record_for_site(
         &state,
         &binding.form,
+        &records::BindingWrite {
+            binding: &binding,
+            caller: &caller,
+            session_hash: session::operator_hash(&headers),
+        },
         record,
         operator.user_id,
         &operator.workspace_role,

@@ -482,3 +482,96 @@ pub async fn load_for_update(
         .await
         .map_err(|_| SiteError::not_found())
 }
+
+/// The binding and authenticated site session used in preflight. Check both again at commit.
+pub struct BindingWrite<'a> {
+    pub(crate) binding: &'a Binding,
+    pub(crate) caller: &'a Caller,
+    pub(crate) session_hash: Option<Vec<u8>>,
+}
+
+impl BindingWrite<'_> {
+    pub(crate) async fn lock(&self, tx: &sea_orm::DatabaseTransaction) -> Result<(), crate::error::ApiError> {
+        use crate::error::ApiError;
+        use sea_orm::ConnectionTrait;
+        let changed = || ApiError::forbidden("site binding or write access changed");
+        let site = &self.caller.site;
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM projects WHERE id=$1 FOR KEY SHARE",
+            [site.project_id.into()],
+        ))
+        .await?
+        .ok_or_else(changed)?;
+        tx.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM sites s JOIN site_bindings b ON b.site_id=s.id
+             WHERE s.id=$1 AND s.project_id=$2 AND b.binding_key=$3 AND b.form_id=$4 AND b.projection=$5
+             AND ($6 OR s.status='published') FOR SHARE OF s,b",
+            [
+                site.id.into(),
+                site.project_id.into(),
+                self.binding.row.binding_key.clone().into(),
+                self.binding.form.id.into(),
+                self.binding.row.projection.clone().into(),
+                self.caller.operator.is_some().into(),
+            ],
+        ))
+        .await?
+        .ok_or_else(changed)?;
+        if let Some(operator) = &self.caller.operator {
+            let hash = self.session_hash.as_deref().ok_or_else(changed)?;
+            let live = store::live_session(tx, site.id, site.workspace_id, hash, super::session::OPERATOR_IDLE_SECS)
+                .await?
+                .ok_or_else(changed)?;
+            if live.user_id != operator.user_id
+                || live.role != operator.role.as_db()
+                || live.workspace_role != operator.workspace_role
+            {
+                return Err(changed());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn check_fields(
+        &self,
+        tx: &sea_orm::DatabaseTransaction,
+        submitted: &Value,
+        update: bool,
+    ) -> Result<(), crate::error::ApiError> {
+        use crate::error::ApiError;
+        let forbidden = || ApiError::forbidden("site binding does not permit this write");
+        let allowed = if update {
+            let op = self.caller.operator.as_ref().ok_or_else(forbidden)?;
+            if !crate::forms::permissions::form_action_allowed_with_conn(
+                tx,
+                self.binding.form.id,
+                &op.workspace_role,
+                "form.view",
+            )
+            .await?
+                || self.binding.projection.read(Audience::Operator).is_none()
+                || self.binding.projection.operator.update.is_none()
+            {
+                return Err(forbidden());
+            }
+            let policy = ReaderContext::new(&op.workspace_role)
+                .policy(tx, (&self.binding.form).into())
+                .await?;
+            update_fields(self.binding, policy.excluded_fields())
+        } else {
+            if self.binding.projection.visitor.submit.is_none() {
+                return Err(forbidden());
+            }
+            submit_fields(self.binding)
+        };
+        if submitted
+            .as_object()
+            .is_none_or(|v| v.keys().any(|key| !allowed.contains(key)))
+        {
+            return Err(forbidden());
+        }
+        Ok(())
+    }
+}

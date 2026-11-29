@@ -29,16 +29,15 @@ use crate::{
             },
         },
         signature_media::{
-            annotate_signature_audit_entries, append_signature_audit_source, materialize_signature_values_with_audit,
-            without_client_signature_media,
+            annotate_signature_audit_entries, append_signature_audit_source, without_client_signature_media,
         },
         validation::{caller, validate_create, write_context, writer_for_source},
     },
     plugins::hooks::{run_event_handler_hooks, run_field_validator_hooks_with_conn, run_formula_hooks_with_conn},
     routes::form::{
-        FormResponse, RecordResponse, apply_autonumber_values, calculate_values, ensure_json_object,
-        ensure_record_objects_claimable_with_conn, find_form_with_conn, find_idempotent_record, find_record,
-        insert_form_event_with_idempotency, insert_schema_version, recalculate_parent_records_for_child, render_title,
+        FormResponse, RecordResponse, apply_autonumber_values, calculate_values_with_existing, ensure_json_object,
+        find_form_with_conn, find_idempotent_record, find_record, insert_form_event_with_idempotency,
+        insert_schema_version, recalculate_parent_records_for_child, render_title,
     },
 };
 
@@ -152,6 +151,7 @@ pub async fn create_form_in_transaction(
 
 /// The id of the new record is always generated here: no caller supplies one, so a create can't collide with an existing record.
 pub struct NativeRecordCreateRequest {
+    pub(crate) staged: super::signature_objects::Staged,
     pub values: Value,
     pub title: Option<String>,
     pub source: Value,
@@ -164,10 +164,12 @@ pub struct NativeRecordCreation {
     pub created_by: Option<Uuid>,
     pub event_payload: Value,
     pub was_created: bool,
+    parent_writer: Option<(Uuid, bool)>,
 }
 
 /// Who a record create runs for.
 pub struct CreateActor<'a> {
+    pub(crate) binding: Option<&'a crate::site::BindingWrite<'a>>,
     /// The rule caller: CEL `user` and the principal plugin rules are told about.
     pub caller: RuleCaller,
     /// The workspace role whose form field policy applies (stage 1, read-denied keys); `None` when
@@ -195,6 +197,7 @@ pub async fn create_record_in_transaction(
 ) -> Result<NativeRecordCreation, ApiError> {
     let actor = CreateActor {
         caller: caller(actor_id, role, is_bot),
+        binding: None,
         policy_role: Some(role),
         hook_role: role,
         created_by: (!is_bot).then_some(actor_id),
@@ -213,36 +216,86 @@ pub async fn create_record_as(
     actor: CreateActor<'_>,
     req: NativeRecordCreateRequest,
 ) -> Result<NativeRecordCreation, ApiError> {
-    if let Some(record) =
-        find_idempotent_record(state, form, req.idempotency_key.as_deref(), "form.record.created").await?
+    // Schema saves lock this row FOR UPDATE before checking/removing stored secrets. Keep the
+    // caller's schema stable through the insert, refusing a revision that changed before the lock.
+    let locked = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT schema,schema_version FROM project_forms WHERE id = $1 FOR SHARE",
+            vec![form.id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::not_found("form not found"))?;
+    if locked.try_get::<i32>("", "schema_version")? != form.schema_version
+        || locked.try_get::<Value>("", "schema")? != form.schema
     {
+        return Err(ApiError::VersionConflict("record_version_conflict"));
+    }
+
+    let writer = writer_for_source(&req.source, Writer::Create);
+    let record_id = req.staged.record_id;
+    let created_by = actor.created_by;
+    // `signature_media` is server-owned: a client's copy is dropped, the server adds its own below.
+    let source = without_client_signature_media(ensure_json_object(req.source, "source")?);
+    if let Some(record) =
+        find_idempotent_record(tx, form, req.idempotency_key.as_deref(), "form.record.created").await?
+    {
+        if let Some(role) = actor.policy_role {
+            super::signature_objects::authorize_write(
+                tx,
+                form,
+                actor.audit_id,
+                role,
+                actor.audit_kind == "bot",
+                "record.create",
+                record.created_by,
+            )
+            .await?;
+            ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
+        }
         return Ok(NativeRecordCreation {
             record_id: record.id,
             values: record.values.clone(),
             created_by: record.created_by,
             event_payload: json!({"record_id":record.id,"values":record.values}),
             was_created: false,
+            parent_writer: None,
         });
     }
 
-    // Schema saves lock this row FOR UPDATE before checking/removing stored secrets. Keep the
-    // caller's schema stable through the insert, refusing a revision that changed before the lock.
-    let locked = tx
-        .query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT schema_version FROM project_forms WHERE id = $1 FOR SHARE",
-            vec![form.id.into()],
-        ))
-        .await?
-        .ok_or_else(|| ApiError::not_found("form not found"))?;
-    if locked.try_get::<i32>("", "schema_version")? != form.schema_version {
-        return Err(ApiError::VersionConflict("record_version_conflict"));
+    // Insert the new, private row before touching the ledger. A refusal rolls it back with the attachments.
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO form_records (id,workspace_id,project_id,form_id,source,schema_version,created_by,updated_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$7)",
+        [
+            record_id.into(),
+            form.workspace_id.into(),
+            form.project_id.into(),
+            form.id.into(),
+            source.clone().into(),
+            form.schema_version.into(),
+            created_by.into(),
+        ],
+    ))
+    .await
+    .map_err(key_violation)?;
+    if let Some(binding) = actor.binding {
+        binding.check_fields(tx, &req.values, false).await?;
     }
-
     if let Some(role) = actor.policy_role {
+        super::signature_objects::authorize_write(
+            tx,
+            form,
+            actor.audit_id,
+            role,
+            actor.audit_kind == "bot",
+            "record.create",
+            actor.created_by,
+        )
+        .await?;
         ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
     }
-    let writer = writer_for_source(&req.source, Writer::Create);
     // Secret values leave `values` here; nothing below sees them.
     let mut submitted = req.values;
     let mut secret_writes = lift(&form.schema, &mut submitted)?;
@@ -264,23 +317,16 @@ pub async fn create_record_as(
         with_defaults,
     )
     .await?;
-    let record_id = Uuid::new_v4();
-    let created_by = actor.created_by;
-    // `signature_media` is server-owned: a client's copy is dropped, the server adds its own below.
-    let source = without_client_signature_media(ensure_json_object(req.source, "source")?);
-    let calculated = calculate_values(state, form, None, values_with_formula).await?;
+    let calculated = calculate_values_with_existing(tx, form, None, None, values_with_formula).await?;
     let with_autonumber = apply_autonumber_values(tx, form, None, calculated).await?;
     let denied_read_fields = match actor.policy_role {
         Some(role) => denied_read_field_keys_with_conn(tx, form.id, role).await?,
         None => BTreeSet::new(),
     };
     let ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);
-    let normalized = validate_create(&form.schema, &ctx, with_autonumber, &defaulted).await?;
-    let signature_materialization = materialize_signature_values_with_audit(&form.schema, normalized).await?;
-    let normalized = signature_materialization.values;
-    ensure_record_objects_claimable_with_conn(tx, form.workspace_id, &normalized, None).await?;
+    let mut normalized = validate_create(&form.schema, &ctx, with_autonumber, &defaulted).await?;
     let signature_audit_entries = annotate_signature_audit_entries(
-        signature_materialization.audit_entries,
+        req.staged.attach(tx, form, &mut normalized, None).await?,
         actor.audit_kind,
         actor.audit_id,
         "record.create",
@@ -307,23 +353,16 @@ pub async fn create_record_as(
 
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "INSERT INTO form_records \
-         (id, workspace_id, project_id, form_id, title, values, source, schema_version, created_by, updated_by) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)",
-        vec![
+        "UPDATE form_records SET title=$2,values=$3,source=$4 WHERE id=$1",
+        [
             record_id.into(),
-            form.workspace_id.into(),
-            form.project_id.into(),
-            form.id.into(),
             title.into(),
             normalized.clone().into(),
             source.clone().into(),
-            form.schema_version.into(),
-            created_by.into(),
         ],
     ))
-    .await
-    .map_err(key_violation)?;
+    .await?;
+    super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema).await?;
     refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &normalized).await?;
     let secret_changes = write_secrets(
         tx,
@@ -357,6 +396,7 @@ pub async fn create_record_as(
         created_by,
         event_payload,
         was_created: true,
+        parent_writer: actor.policy_role.map(|_| (actor.audit_id, actor.audit_kind == "bot")),
     })
 }
 
@@ -378,7 +418,9 @@ pub async fn finish_record_creation(
             creation.event_payload.clone(),
         )
         .await;
-        recalculate_parent_records_for_child(state, creation.record_id, creation.created_by).await?;
+        if let Some((actor, is_bot)) = creation.parent_writer {
+            recalculate_parent_records_for_child(state, creation.record_id, actor, is_bot).await?;
+        }
     }
     find_record(state, creation.record_id).await
 }

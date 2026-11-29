@@ -18,6 +18,7 @@ mod session;
 pub mod static_assets;
 pub(crate) mod store;
 
+pub(crate) use records::BindingWrite;
 pub use store::SiteRow;
 
 use sea_orm::ConnectionTrait;
