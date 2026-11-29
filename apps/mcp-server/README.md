@@ -511,7 +511,7 @@ A failed read is answered with a JSON-RPC error; `data.uri` is the requested tex
 ## Tools
 
 <!-- BEGIN GENERATED: tool-table (sylvode-skillgen; do not edit) -->
-The MCP server registers 163 tools in 20 categories. By default it lists nine of them (search mode) and reaches the rest through `sylvode_search`, `sylvode_read` and `sylvode_write`. Every tool, with its category and access, is in [reference/tools.md](../../skills/sylvode-mcp/reference/tools.md).
+The MCP server registers 164 tools in 20 categories. By default it lists nine of them (search mode) and reaches the rest through `sylvode_search`, `sylvode_read` and `sylvode_write`. Every tool, with its category and access, is in [reference/tools.md](../../skills/sylvode-mcp/reference/tools.md).
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
@@ -526,7 +526,7 @@ The MCP server registers 163 tools in 20 categories. By default it lists nine of
 | `files`: Files | 1 | 0 | 1 | Upload project files for comment attachments |
 | `labels`: Labels | 5 | 2 | 3 | Workspace and project labels |
 | `sprints`: Sprints | 5 | 2 | 3 | Plan iterations of a project |
-| `milestones`: Milestones | 5 | 2 | 3 | Workspace milestones that span projects |
+| `milestones`: Milestones | 6 | 2 | 4 | Workspace milestones that span projects |
 | `proposals`: Proposals | 5 | 2 | 3 | Governance proposals and check results |
 | `release`: Release | 1 | 1 | 0 | Release readiness gates and blockers |
 | `code`: Code | 2 | 1 | 1 | Context and governed proposals for code tasks |

@@ -128,7 +128,7 @@ A plugin package (`sv.package.v1`) bundles a manifest, WASM components, layouts,
 
 ### Tool categories
 
-Sylvode has 163 tools in 20 categories. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
+Sylvode has 164 tools in 20 categories. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
@@ -143,7 +143,7 @@ Sylvode has 163 tools in 20 categories. Find a tool with `sylvode_search`, call 
 | `files`: Files | 1 | 0 | 1 | Upload project files for comment attachments |
 | `labels`: Labels | 5 | 2 | 3 | Workspace and project labels |
 | `sprints`: Sprints | 5 | 2 | 3 | Plan iterations of a project |
-| `milestones`: Milestones | 5 | 2 | 3 | Workspace milestones that span projects |
+| `milestones`: Milestones | 6 | 2 | 4 | Workspace milestones that span projects |
 | `proposals`: Proposals | 5 | 2 | 3 | Governance proposals and check results |
 | `release`: Release | 1 | 1 | 0 | Release readiness gates and blockers |
 | `code`: Code | 2 | 1 | 1 | Context and governed proposals for code tasks |

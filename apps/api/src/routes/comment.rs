@@ -4,6 +4,9 @@
 
 use std::collections::HashMap;
 
+mod paging;
+use paging::{CommentCursor, CommentListQuery, CommentPage};
+
 use axum::{
     Extension, Json,
     extract::{Path, Query, State},
@@ -18,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     error::{ApiError, localize_error, request_lang},
     middleware::bot_auth::{BotAuthContext, require_workspace_access},
-    response::{ApiResponse, PageQuery, PaginatedData},
+    response::{ApiResponse, PaginatedData},
     services::{
         ai_task_reply_mentions::{self, MentionDispatch},
         comments::insert_comment,
@@ -277,17 +280,16 @@ pub async fn create_comment(
 const COMMENTS_PER_PAGE: i64 = 20;
 const MAX_COMMENTS_PER_PAGE: i64 = 100;
 
-/// GET /`api/v1/issues/:issue_id/comments` - List comments for an issue, newest first, paged
+/// GET /`api/v1/issues/:issue_id/comments` - List one page of comments in the requested order.
 pub async fn list_comments(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path(issue_id): Path<Uuid>,
-    Query(page_query): Query<PageQuery>,
+    Query(query): Query<CommentListQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let _user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
     let extensions = build_auth_extensions(claims, bot);
-    let paging = page_query.resolve(COMMENTS_PER_PAGE, MAX_COMMENTS_PER_PAGE);
 
     #[derive(Debug, FromQueryResult)]
     struct IssueWorkspace {
@@ -306,9 +308,14 @@ pub async fn list_comments(
     ))
     .one(&state.db)
     .await?
-    .ok_or_else(|| ApiError::NotFound("issue not found".to_string()))?;
+    .ok_or_else(paging::issue_not_found)?;
 
     require_workspace_access(&state, &extensions, issue.workspace_id).await?;
+
+    let window = query.resolve(&state.db, issue_id).await?;
+    let paging = window.paging;
+    let direction = window.order.sql_direction();
+    let comparison = window.order.sql_comparison();
 
     #[derive(Debug, FromQueryResult)]
     struct CommentRow {
@@ -323,9 +330,10 @@ pub async fn list_comments(
         updated_at: platform::timestamp::Timestamp,
     }
 
-    let comments = CommentRow::find_by_statement(Statement::from_sql_and_values(
+    let mut comments = CommentRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        r"
+        format!(
+            r"
             SELECT c.id, c.work_item_id, c.author_id,
                    CASE WHEN $2 AND m.user_id IS NULL THEN NULL ELSE u.name END AS author_name,
                    CASE WHEN $2 AND m.user_id IS NULL THEN NULL ELSE u.email END AS author_email,
@@ -334,21 +342,38 @@ pub async fn list_comments(
             LEFT JOIN users u ON c.author_id = u.id
             LEFT JOIN workspace_members m ON m.workspace_id = $3 AND m.user_id = c.author_id
             WHERE c.work_item_id = $1
-            ORDER BY c.created_at DESC, c.id DESC
+              AND ($6::timestamptz IS NULL OR (c.created_at, c.id) {comparison} ($6, $7::uuid))
+              AND ($8::timestamptz IS NULL OR c.created_at {time_comparison} $8)
+            ORDER BY c.created_at {direction}, c.id {direction}
             LIMIT $4 OFFSET $5
         ",
+            time_comparison = window.time_comparison
+        ),
         // A connected application sees the name and email of an author only while the author is a
         // member of the connected workspace; a person who has left stays a bare id.
         vec![
             issue_id.into(),
             crate::oauth::delegated::current().is_some().into(),
             issue.workspace_id.into(),
-            paging.per_page.into(),
+            (paging.per_page + 1).into(),
             paging.offset().into(),
+            window.position.map(|p| p.created_at).into(),
+            window.position.map(|p| p.id).into(),
+            window.created_after.into(),
         ],
     ))
     .all(&state.db)
     .await?;
+
+    let next_cursor = if i64::try_from(comments.len()).map_err(|_| ApiError::internal())? > paging.per_page {
+        comments.pop();
+        comments
+            .last()
+            .map(|row| CommentCursor::encode(row.created_at, row.id, window.order))
+            .transpose()?
+    } else {
+        None
+    };
 
     #[derive(Debug, FromQueryResult)]
     struct CommentCount {
@@ -389,7 +414,12 @@ pub async fn list_comments(
         })
         .collect();
 
-    Ok(ApiResponse::success(PaginatedData::page(response, total, paging)))
+    let page = PaginatedData::page(response, total, paging);
+    Ok(ApiResponse::success(CommentPage::new(
+        page,
+        window.page_mode,
+        next_cursor,
+    )))
 }
 
 /// One comment with the project it belongs to, for callers that resolve the owner of a comment id.

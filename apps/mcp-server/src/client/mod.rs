@@ -1,7 +1,7 @@
 use platform::config::{McpTransport, Secret};
 use reqwest::{Client, RequestBuilder, multipart};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -16,6 +16,16 @@ pub use error_class::{ApiErrorClass, classify_api_error, is_backend_failure};
 mod tasks_state;
 mod workspace;
 use workspace::{WORKSPACE_CACHE_CAPACITY, WORKSPACE_CACHE_TTL, WorkspaceCache, workspace_of_me};
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) struct CommentListQuery {
+    page: Option<u32>,
+    per_page: Option<u32>,
+    order: Option<String>,
+    created_after: Option<String>,
+    after: Option<String>,
+    cursor: Option<String>,
+}
 
 /// The Sylvode API always answers with HTTP 200 and carries the real status in the
 /// response envelope (`{ "code": 0, "message": "...", "data": ... }`): every handler
@@ -1436,29 +1446,10 @@ impl SylvodeClient {
 
     // ---- Comments ----
 
-    pub async fn list_comments(
-        &self,
-        issue_id: &str,
-        page: Option<u32>,
-        per_page: Option<u32>,
-    ) -> Result<Value, String> {
-        let mut query = Vec::new();
-        if let Some(page) = page {
-            query.push(format!("page={page}"));
-        }
-        if let Some(per_page) = per_page {
-            query.push(format!("per_page={per_page}"));
-        }
-        let query = if query.is_empty() {
-            String::new()
-        } else {
-            format!("?{}", query.join("&"))
-        };
-        self.get(&format!(
-            "/api/v1/issues/{}/comments{query}",
-            urlencoding::encode(issue_id)
-        ))
-        .await
+    pub(crate) async fn list_comments(&self, issue_id: &str, query: &CommentListQuery) -> Result<Value, String> {
+        let path = format!("/api/v1/issues/{}/comments", urlencoding::encode(issue_id));
+        let request = self.client.get(format!("{}{path}", self.base_url)).query(query);
+        self.send(request, &path).await
     }
 
     pub async fn create_comment(&self, issue_id: &str, body: Value) -> Result<Value, String> {
@@ -1713,6 +1704,17 @@ impl SylvodeClient {
     pub async fn delete_milestone(&self, milestone_id: &str) -> Result<Value, String> {
         self.delete(&format!("/api/v1/milestones/{}", urlencoding::encode(milestone_id)))
             .await
+    }
+
+    pub async fn set_milestone_items(&self, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/milestones/items",
+                urlencoding::encode(&self.workspace().await?)
+            ),
+            &body,
+        )
+        .await
     }
 
     // ---- Labels ----

@@ -6,7 +6,8 @@
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { confirmMoves, selectionLimit } from '#lib/milestones/selection.js';
 	import { get } from 'svelte/store';
 	import { directoryName, someoneText } from '#lib/people/display.js';
 	import { locale, t } from 'svelte-i18n';
@@ -30,6 +31,59 @@
 	const projectId = $derived(requireRouteParam(page.params.projectId, 'projectId'));
 
 	let issues = $state<Issue[]>([]);
+	let selection = $state<Issue[]>([]);
+	let target = $state('');
+	let saving = $state(false);
+	let listGeneration = 0;
+
+	function toggleItem(issue: Issue) {
+		if (selection.some((item) => item.id === issue.id))
+			selection = selection.filter((item) => item.id !== issue.id);
+		else if (selection.length < selectionLimit) selection = [...selection, issue];
+	}
+
+	async function applyMilestone() {
+		if (saving || !selection.length || !target) return;
+		const batch = selection,
+			workspace = workspaceId,
+			project = projectId;
+		const destination =
+			target === 'none' ? null : milestones.find((m) => m.id === target && m.status === 'open');
+		if (destination === undefined) return;
+		saving = true;
+		try {
+			if (destination) {
+				const sources = batch.flatMap((item) =>
+					item.milestone_id && item.milestone_id !== destination.id
+						? [
+								milestones.find((m) => m.id === item.milestone_id)?.name ??
+									get(t)('milestones.field.label')
+							]
+						: []
+				);
+				if (!(await confirmMoves(get(t), destination.name, sources))) return;
+			}
+			if (project !== projectId || workspace !== workspaceId) return;
+			const response = await milestonesApi.setItems(
+				workspace,
+				destination?.id ?? null,
+				batch.map((item) => ({ work_item_id: item.id, from: item.milestone_id ?? null }))
+			);
+			if (project !== projectId || workspace !== workspaceId) return;
+			if (response.code) {
+				if (response.error_code !== 'milestone_selection_changed') {
+					toast.error(describeResult(response));
+					return;
+				}
+				toast.error(get(t)('milestones.selection.changed'));
+			} else toast.success(get(t)('milestones.selection.updated'));
+			selection = [];
+			target = '';
+			await loadIssues();
+		} finally {
+			saving = false;
+		}
+	}
 	let sprints = $state<Sprint[]>([]);
 	let milestones = $state<Milestone[]>([]);
 	// `all`, `none` (items in no milestone) or a milestone id.
@@ -64,23 +118,34 @@
 		};
 
 		document.addEventListener('click', handleDocumentClick);
-		void (async () => {
-			await Promise.all([
-				loadWorkflow(),
-				loadSprints(),
-				loadMilestones(),
-				loadMembers(),
-				loadLabels()
-			]);
-			await loadIssues(1);
-		})();
 
 		return () => {
 			document.removeEventListener('click', handleDocumentClick);
 		};
 	});
 
+	$effect(() => {
+		void projectId;
+		void workspaceId;
+		selection = [];
+		target = '';
+		issues = [];
+		milestones = [];
+		currentPage = 1;
+		loading = true;
+		untrack(() => {
+			void loadWorkflow();
+			void loadSprints();
+			void loadMilestones();
+			void loadMembers();
+			void loadLabels();
+			void loadIssues(1);
+		});
+	});
+
 	async function loadIssues(pageToLoad: number = currentPage) {
+		const generation = ++listGeneration;
+		const owner = projectId;
 		loading = true;
 		const response = await issuesApi.list(projectId, {
 			page: pageToLoad,
@@ -95,6 +160,7 @@
 			sort_order: sortOrder
 		});
 
+		if (generation !== listGeneration || owner !== projectId) return;
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 			issues = [];
@@ -112,7 +178,9 @@
 	}
 
 	async function loadMembers() {
+		const owner = workspaceId;
 		const res = await membersApi.list(workspaceId);
+		if (owner !== workspaceId) return;
 		if (res.code === 0 && res.data) {
 			const nameMap: Record<string, string> = {};
 			const entityMap: Record<string, string> = {};
@@ -127,7 +195,9 @@
 	}
 
 	async function loadSprints() {
+		const owner = projectId;
 		const response = await sprintsApi.list(projectId);
+		if (owner !== projectId) return;
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 			return;
@@ -138,7 +208,9 @@
 	}
 
 	async function loadMilestones() {
+		const owner = workspaceId;
 		const response = await loadAllMilestones(milestonesApi.list, workspaceId);
+		if (owner !== workspaceId) return;
 		if (response.code !== 0) {
 			toast.error(get(t)('milestones.field.loadFailed'));
 			return;
@@ -149,7 +221,9 @@
 	const milestoneFilterOptions = $derived(sortMilestones(milestones, $locale ?? undefined));
 
 	async function loadLabels() {
+		const owner = workspaceId;
 		const res = await labelsApi.list(workspaceId);
+		if (owner !== workspaceId) return;
 		if (res.code !== 0) {
 			toast.error(describeResult(res));
 			workspaceLabels = [];
@@ -159,7 +233,9 @@
 	}
 
 	async function loadWorkflow() {
+		const owner = projectId;
 		const response = await workflowsApi.getEffectiveByProject(projectId);
+		if (owner !== projectId) return;
 		if (response.code === 0 && response.data?.states?.length) {
 			workflowStates = response.data.states;
 		}
@@ -192,7 +268,7 @@
 	// The title link opens the issue itself (keyboard, middle click); the row click is a pointer
 	// convenience and must not fire a second open when the click came from a link inside the row.
 	function onRowClick(event: MouseEvent, issueId: string) {
-		if ((event.target as HTMLElement | null)?.closest('a, button')) return;
+		if ((event.target as HTMLElement | null)?.closest('a, button, input, label')) return;
 		goToIssue(issueId);
 	}
 
@@ -285,6 +361,17 @@
 		void loadIssues(1);
 	}
 </script>
+
+{#snippet checkbox(issue: Issue)}
+	{@const checked = selection.some((item) => item.id === issue.id)}
+	<input
+		type="checkbox"
+		aria-label={issue.identifier}
+		{checked}
+		disabled={saving || (!checked && selection.length >= selectionLimit)}
+		onchange={() => toggleItem(issue)}
+	/>
+{/snippet}
 
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
@@ -497,6 +584,40 @@
 		</div>
 	</div>
 
+	{#if selection.length}
+		<div class="flex flex-wrap items-center gap-3 rounded-card border border-line bg-raised p-4">
+			<span class="text-support text-fg-muted"
+				>{$t('milestones.selection.selected', { values: { count: selection.length } })}</span
+			>
+			<label class="flex items-center gap-2 text-support"
+				>{$t('milestones.selection.set')}
+				<select
+					class="rounded-control border border-input bg-field px-3 py-2 text-label"
+					bind:value={target}
+					disabled={saving}
+				>
+					<option value="" disabled>{$t('milestones.selection.choose')}</option>
+					<option value="none">{$t('milestones.field.none')}</option>
+					{#each milestoneFilterOptions.filter((m) => m.status === 'open') as m (m.id)}<option
+							value={m.id}>{m.name}</option
+						>{/each}
+				</select>
+			</label>
+			<button
+				class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:opacity-50"
+				disabled={!target || saving}
+				onclick={applyMilestone}>{$t('milestones.selection.apply')}</button
+			>
+			<button
+				class="rounded-control px-3 py-2 text-label"
+				disabled={saving}
+				onclick={() => {
+					selection = [];
+					target = '';
+				}}>{$t('common.cancel')}</button
+			>
+		</div>
+	{/if}
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-4">
 			<div class="space-y-3">
@@ -514,7 +635,8 @@
 			<div class="hidden overflow-x-auto md:block">
 				<table class="min-w-full divide-y divide-line">
 					<thead class="bg-nav">
-						<tr>
+						<tr
+							><th><span class="sr-only">{$t('milestones.selection.set')}</span></th>
 							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('issue.title')}</th
 							>
@@ -538,6 +660,7 @@
 								class="cursor-pointer hover:bg-surface"
 								onclick={(event) => onRowClick(event, issue.id)}
 							>
+								<td class="w-8 pl-4">{@render checkbox(issue)}</td>
 								<td class="px-4 py-3">
 									<div class="space-y-1">
 										<p class="text-support font-medium text-fg">
@@ -621,7 +744,8 @@
 
 			<div class="divide-y divide-line md:hidden">
 				{#each issues as issue (issue.id)}
-					<div class="flex items-start">
+					<div class="flex items-start gap-2 pl-4">
+						<div class="pt-4">{@render checkbox(issue)}</div>
 						<WatchControl ws={workspaceId} kind="work_item" id={issue.id} title={issue.title} />
 						<button
 							class="w-full space-y-2 p-4 text-left hover:bg-surface"

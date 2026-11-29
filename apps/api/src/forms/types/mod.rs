@@ -558,18 +558,16 @@ mod tests {
 
     #[test]
     fn opaque_types_are_refused_in_queries_and_on_the_site() {
-        for name in [
-            "attachment",
-            "image",
-            "relation",
-            "child_table",
-            "signature",
-            "location",
-        ] {
+        for name in ["attachment", "image", "child_table", "signature", "location"] {
             let ty = field_type(name).unwrap_or(&text::Text);
             assert_eq!(ty.outlet(Outlet::Filter), OutletRule::Reject, "{name}");
             assert_eq!(ty.outlet(Outlet::SiteSubmit), OutletRule::Reject, "{name}");
             assert_eq!(ty.outlet(Outlet::RecordRead), OutletRule::Value, "{name}");
+        }
+        // Relation v2 (B1a): filters and site reads/submits go through the relation scope.
+        let relation = field_type("relation").unwrap_or(&text::Text);
+        for outlet in [Outlet::Filter, Outlet::SiteRead, Outlet::SiteSubmit, Outlet::RecordRead] {
+            assert_eq!(relation.outlet(outlet), OutletRule::Value, "relation {outlet:?}");
         }
         assert_eq!(reference::Member.outlet(Outlet::SiteRead), OutletRule::Reject);
         assert_eq!(text::Phone.outlet(Outlet::SiteRead), OutletRule::Value);

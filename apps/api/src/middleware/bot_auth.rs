@@ -269,6 +269,15 @@ pub struct BotAuthContext {
     pub request_id: Uuid,
 }
 
+impl BotAuthContext {
+    pub(crate) fn require_workspace(&self, workspace_id: Uuid) -> Result<(), ApiError> {
+        if self.workspace_id != workspace_id {
+            return Err(ApiError::Forbidden("bot not authorized for this workspace".into()));
+        }
+        Ok(())
+    }
+}
+
 /// Builds the context the domain sees from what the transport boundary resolved.
 ///
 /// Extracted from the middleware body so the wire that `events-v1.md` 判据 (c) is about —
@@ -422,9 +431,7 @@ pub(crate) async fn workspace_access_on(
     }
 
     if let Some(bot_ctx) = bot {
-        if bot_ctx.workspace_id != workspace_id {
-            return Err(ApiError::Forbidden("bot not authorized for this workspace".to_string()));
-        }
+        bot_ctx.require_workspace(workspace_id)?;
         // A token with no usable permission at all reaches nothing, the same way a user with no
         // workspace membership row does.
         ensure_bot_permission(bot_ctx, BotPermission::Read)?;
@@ -537,13 +544,25 @@ fn required_bot_permission(method: &axum::http::Method, matched_path: Option<&st
     }
 }
 
+struct PresentedBot {
+    hash: String,
+    // Sprint membership uses a typed refusal even when the token fails at middleware entry.
+    entry_error: fn(ApiError) -> ApiError,
+}
+
 tokio::task_local! {
-    /// Credential fingerprint available while handling this authenticated bot request.
-    static PRESENTED_BOT_HASH: String;
+    static PRESENTED_BOT: PresentedBot;
 }
 
 pub(crate) fn presented_bot_hash() -> Option<String> {
-    PRESENTED_BOT_HASH.try_with(Clone::clone).ok()
+    PRESENTED_BOT.try_with(|token| token.hash.clone()).ok()
+}
+
+pub(crate) fn presented_bot_entry_error(error: ApiError) -> ApiError {
+    let map_error = PRESENTED_BOT
+        .try_with(|token| token.entry_error)
+        .unwrap_or(std::convert::identity);
+    map_error(error)
 }
 
 /// Presents the hash of a classified `svb_` token for one direct handler call.
@@ -558,13 +577,19 @@ pub(crate) async fn scope_issued_bot_token<F: std::future::Future>(
     let Some(token) = BotToken::classify(raw).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))? else {
         return Err(ApiError::Unauthorized("invalid access token".into()));
     };
-    Ok(PRESENTED_BOT_HASH.scope(token.lookup_hash_hex(), future).await)
+    Ok(PRESENTED_BOT
+        .scope(
+            PresentedBot {
+                hash: token.lookup_hash_hex(),
+                entry_error: std::convert::identity,
+            },
+            future,
+        )
+        .await)
 }
 
-pub(crate) const EXPIRED_BOT_TOKEN: &str = "bot token has expired";
-
 #[derive(Debug, FromQueryResult)]
-struct BotRow {
+pub(crate) struct BotRow {
     id: Uuid,
     workspace_id: Uuid,
     permissions: serde_json::Value,
@@ -582,46 +607,68 @@ struct BotRow {
     default_project_level: String,
 }
 
+impl BotRow {
+    pub(crate) async fn lookup(db: &impl ConnectionTrait, token_hash: &str) -> Result<Option<Self>, sea_orm::DbErr> {
+        Self::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"SELECT id, workspace_id, permissions, transport_surface,
+                     expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired,
+                     project_scope, default_project_level,
+                     EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
+                     is_active AND COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS is_active
+              FROM workspace_bots
+              WHERE token_hash = $1",
+            vec![token_hash.into()],
+        ))
+        .one(db)
+        .await
+    }
+
+    pub(crate) fn authenticate(row: Option<Self>) -> Result<Self, ApiError> {
+        let bot = row.ok_or_else(|| ApiError::Unauthorized("unknown bot token".into()))?;
+        if !bot.is_active {
+            return Err(ApiError::Unauthorized("bot token is disabled".into()));
+        }
+        if bot.expired {
+            return Err(ApiError::Unauthorized("bot token has expired".into()));
+        }
+        Ok(bot)
+    }
+
+    pub(crate) fn matches_context(&self, ctx: &BotAuthContext) -> bool {
+        let live = (self.id, self.workspace_id, self.transport_surface.as_str());
+        live == (ctx.bot_id, ctx.workspace_id, ctx.surface.as_wire())
+    }
+
+    pub(crate) fn workspace_wide(&self) -> bool {
+        !self.runner && self.project_scope == "workspace"
+    }
+
+    pub(crate) fn effective_permissions(&self) -> Vec<String> {
+        effective_bot_permissions(
+            &self.permissions,
+            self.runner,
+            &self.project_scope,
+            &self.default_project_level,
+        )
+    }
+}
+
 async fn live_bot(db: &impl ConnectionTrait, token_hash: &str) -> Result<BotRow, ApiError> {
-    let bot = BotRow::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"SELECT id, workspace_id, permissions, transport_surface,
-              expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired,
-              project_scope, default_project_level,
-              EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
-              is_active AND COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS is_active
-       FROM workspace_bots
-       WHERE token_hash = $1",
-        vec![token_hash.into()],
-    ))
-    .one(db)
-    .await
-    .map_err(ApiError::internal_database_failure)?
-    .ok_or_else(|| ApiError::Unauthorized("unknown bot token".to_string()))?;
-
-    if !bot.is_active {
-        return Err(ApiError::Unauthorized("bot token is disabled".to_string()));
-    }
-    if bot.expired {
-        return Err(ApiError::Unauthorized(EXPIRED_BOT_TOKEN.into()));
-    }
-
-    Ok(bot)
+    BotRow::authenticate(
+        BotRow::lookup(db, token_hash)
+            .await
+            .map_err(ApiError::internal_database_failure)?,
+    )
 }
 
 pub(crate) async fn recheck_bot_read(db: &impl ConnectionTrait, ctx: &BotAuthContext) -> Result<(), ApiError> {
     let hash = presented_bot_hash().ok_or_else(|| ApiError::unauthenticated("missing bot token"))?;
     let bot = live_bot(db, &hash).await.map_err(ApiError::into_typed)?;
-    let live_identity = (bot.id, bot.workspace_id, bot.transport_surface.as_str());
-    if live_identity != (ctx.bot_id, ctx.workspace_id, ctx.surface.as_wire()) {
+    if !bot.matches_context(ctx) {
         return Err(ApiError::unauthenticated("invalid bot token"));
     }
-    let permissions = effective_bot_permissions(
-        &bot.permissions,
-        bot.runner,
-        &bot.project_scope,
-        &bot.default_project_level,
-    );
+    let permissions = bot.effective_permissions();
     if !bot_permissions_allow(&permissions, BotPermission::Read) {
         return Err(ApiError::forbidden("bot token lacks the 'read' permission"));
     }
@@ -641,7 +688,7 @@ pub async fn bot_or_user_auth_middleware(
     }
     let started = Instant::now();
     let mut operation_context = None;
-    let mut presented_bot_hash = None;
+    let mut presented_bot = None;
     let header_token = extract_bearer_token(req.headers());
     let token_source = if header_token.is_some() {
         TokenSource::Header
@@ -673,14 +720,16 @@ pub async fn bot_or_user_auth_middleware(
                         | "planning.sprints.update/items"
                 )
             });
-        let selection_error = |error: ApiError| {
-            if membership {
-                crate::routes::sprint::uniform(error.into_typed())
-            } else {
-                error
-            }
+        let selection_error: fn(ApiError) -> ApiError = if membership {
+            |error| crate::routes::sprint::uniform(error.into_typed())
+        } else {
+            std::convert::identity
         };
-        let bot = live_bot(&state.db, &token_hash).await.map_err(selection_error)?;
+        let presented = PresentedBot {
+            hash: token_hash,
+            entry_error: selection_error,
+        };
+        let bot = live_bot(&state.db, &presented.hash).await.map_err(selection_error)?;
 
         // Update last_used_at asynchronously (best-effort, don't block request)
         let db = state.db.clone();
@@ -696,12 +745,7 @@ pub async fn bot_or_user_auth_middleware(
         });
 
         let access = super::scoped_bot::BotAccess::from_row(bot.runner, &bot.project_scope, &bot.default_project_level);
-        let permissions = effective_bot_permissions(
-            &bot.permissions,
-            bot.runner,
-            &bot.project_scope,
-            &bot.default_project_level,
-        );
+        let permissions = bot.effective_permissions();
 
         let context = bot_auth_context(
             bot.id,
@@ -766,10 +810,10 @@ pub async fn bot_or_user_auth_middleware(
         operation_context = Some(authenticated_operation);
 
         credential = crate::middleware::write_credential::WriteCredential::Bot {
-            fingerprint: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(token_hash.as_bytes())),
+            fingerprint: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(presented.hash.as_bytes())),
             transport: bot.transport_surface,
         };
-        presented_bot_hash = Some(token_hash);
+        presented_bot = Some(presented);
         req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
         req.extensions_mut().insert(JwtClaims {
@@ -802,8 +846,8 @@ pub async fn bot_or_user_auth_middleware(
     }
 
     let handler = credential.scope(next.run(req));
-    let response = if let Some(hash) = presented_bot_hash {
-        PRESENTED_BOT_HASH.scope(hash, handler).await
+    let response = if let Some(token) = presented_bot {
+        PRESENTED_BOT.scope(token, handler).await
     } else {
         handler.await
     };

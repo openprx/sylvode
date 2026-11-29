@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use crate::forms::endpoints::{ValidateRecordRequest, validate_form_record};
 use crate::routes::form::{create_form_record, export_form_records, update_form_record};

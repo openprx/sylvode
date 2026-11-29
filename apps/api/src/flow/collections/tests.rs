@@ -114,6 +114,8 @@ fn flow_collection_forms_tables_untouched_scans_executable_sql_paths() {
         "apps/api/src/forms/native_create.rs",
         "apps/api/src/forms/native_update.rs",
         "apps/api/src/forms/projections.rs",
+        // Relation v2 (B1a, architect PASS a6d0ef6f): the single writer of field-owned links.
+        "apps/api/src/forms/relation_v2/write.rs",
         "apps/api/src/routes/form.rs",
         "apps/api/src/routes/form/records.rs",
         "apps/api/src/forms/signature_objects/worker.rs",

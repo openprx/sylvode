@@ -166,6 +166,114 @@ async fn comments_are_newest_first_and_paged() {
 }
 
 #[tokio::test]
+async fn comment_cursor_reads_ties_once_across_inserts() {
+    use uuid::Uuid;
+
+    let Some(api) = Api::new("detail_comment_cursor").await else {
+        return;
+    };
+    let issue = api.create_item("Busy thread", json!({})).await;
+    let base = format!("/api/v1/issues/{issue}/comments");
+    // The first 45 comments share an instant, spanning both page boundaries. The later
+    // inserts have smaller UUIDs so sorting only by id cannot pass this test.
+    let seed = "INSERT INTO comments (id, work_item_id, body, created_at) \
+                SELECT lpad(to_hex(n), 32, '0')::uuid, $1, n::text, $4::text::timestamptz \
+                FROM generate_series($2::int, $3::int) AS n ORDER BY n DESC";
+    let instant = "2026-01-01T00:00:00.123456Z";
+    exec(
+        &api.db,
+        seed,
+        vec![issue.into(), 101.into(), 145.into(), instant.into()],
+    )
+    .await;
+    let mut uri = format!("{base}?order=asc&per_page=20");
+    let mut comment_ids = Vec::new();
+    for (i, size) in [20, 20, 8].into_iter().enumerate() {
+        let answer = api.get(&uri, api.alice).await;
+        assert_eq!(answer.code(), Some(0), "{}", answer.body);
+        let data = answer.data();
+        assert_eq!(data["total"], if i == 0 { 45 } else { 48 });
+        assert_eq!(data["per_page"], 20);
+        assert!(data.get("page").is_none() && data.get("total_pages").is_none());
+        let items = data["items"].as_array().expect("items");
+        assert_eq!(items.len(), size);
+        comment_ids.extend(
+            items
+                .iter()
+                .map(|row| Uuid::parse_str(row["id"].as_str().expect("id")).expect("UUID")),
+        );
+        if i == 0 {
+            exec(
+                &api.db,
+                seed,
+                vec![issue.into(), 1.into(), 3.into(), "2026-01-02T00:00:00Z".into()],
+            )
+            .await;
+        }
+        if i < 2 {
+            let cursor = data["next_cursor"].as_str().expect("more rows follow");
+            uri = format!("{base}?cursor={cursor}&per_page=20");
+            if i == 0 {
+                let conflict = api.get(&format!("{uri}&page=1"), api.alice).await;
+                assert_eq!(conflict.code(), Some(400), "{}", conflict.body);
+                assert!(conflict.body["message"].as_str().expect("reason").contains("page"));
+            }
+        } else {
+            assert!(data.get("next_cursor").is_none());
+        }
+    }
+    assert_eq!(
+        comment_ids,
+        (101..=145).chain(1..=3).map(Uuid::from_u128).collect::<Vec<_>>()
+    );
+
+    let anchor = Uuid::from_u128(144);
+    let after = api.get(&format!("{base}?after={anchor}&order=asc"), api.alice).await;
+    assert_eq!(after.data()["items"][0]["body"], "145");
+    assert_eq!(after.data()["items"].as_array().expect("remaining").len(), 4);
+    let newer = api
+        .get(&format!("{base}?created_after={instant}&order=asc"), api.alice)
+        .await;
+    assert_eq!(newer.data()["total"], 48);
+    assert_eq!(newer.data()["items"].as_array().expect("newer").len(), 3);
+    let older = api.get(&format!("{base}?created_after={instant}"), api.alice).await;
+    assert_eq!(older.data()["items"], json!([]));
+    let between_ticks = api
+        .get(
+            &format!("{base}?created_after=2026-01-01T00:00:00.123456001Z&per_page=100"),
+            api.alice,
+        )
+        .await;
+    assert_eq!(
+        between_ticks.data()["items"]
+            .as_array()
+            .expect("lower tick included")
+            .len(),
+        45
+    );
+    for filter in [format!("after={anchor}"), format!("created_after={instant}")] {
+        let conflict = api.get(&format!("{base}?page=1&{filter}"), api.alice).await;
+        assert_eq!(conflict.code(), Some(400), "{}", conflict.body);
+    }
+    let earlier = api.get(&format!("{base}?after={anchor}&per_page=1"), api.alice).await;
+    assert_eq!(earlier.data()["items"][0]["body"], "143");
+    let cursor = earlier.data()["next_cursor"].as_str().expect("older rows");
+    let continuation = api.get(&format!("{base}?cursor={cursor}&per_page=1"), api.alice).await;
+    assert_eq!(continuation.data()["items"][0]["body"], "142");
+
+    let other = api.create_item("Other thread", json!({})).await;
+    let foreign = api
+        .get(&format!("/api/v1/issues/{other}/comments?after={anchor}"), api.alice)
+        .await;
+    let missing = api
+        .get(&format!("/api/v1/issues/{}/comments", Uuid::nil()), api.alice)
+        .await;
+    assert_eq!(missing.code(), Some(404), "{}", missing.body);
+    assert_eq!((foreign.status, foreign.body), (missing.status, missing.body));
+    api.finish().await;
+}
+
+#[tokio::test]
 async fn activity_is_newest_first_and_paged_beyond_one_hundred_entries() {
     let Some(api) = Api::new("detail_activity_paging").await else {
         return;
