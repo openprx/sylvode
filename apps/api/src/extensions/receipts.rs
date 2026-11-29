@@ -1,9 +1,8 @@
 //! Durable action ownership, write-ahead journal and the exact response returned on replay.
 //!
-//! For keyed actions, provision a dedicated random 32-byte HMAC key in the API service
-//! secret store. Supply it to its database sessions via `PGOPTIONS=-c sv.receipt_hmac_key=<64 hex digits>`.
-//! Keep the same key on every API instance and when restoring receipts from a backup.
-//! JWT keys can rotate independently. Keep the receipt key for the lifetime of all its rows.
+//! Migration 0170 seeds the database-owned key used to verify keyed retries.
+
+use std::sync::Arc;
 
 use axum::{
     Json,
@@ -13,6 +12,7 @@ use axum::{
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use super::host::{Invocation, World, limits::ACTION_WRITE_BUDGET};
@@ -67,24 +67,26 @@ pub(super) struct Request<'a> {
     pub digest: &'a [u8],
 }
 
-/// Refuse a keyed claim before guest admission if the database session lacks a valid verifier key.
-pub(super) async fn verification_key(db: &DatabaseConnection) -> Result<ring::hmac::Key, ApiError> {
-    let setting = db
-        .query_one(Statement::from_string(
-            DbBackend::Postgres,
-            "SELECT current_setting('sv.receipt_hmac_key', true) AS key",
-        ))
-        .await?
-        .ok_or_else(ApiError::internal)?
-        .try_get::<Option<String>>("", "key")?;
-    let mut key = [0_u8; 32];
-    if setting.is_none_or(|text| hex::decode_to_slice(text, &mut key).is_err()) {
-        tracing::error!(
-            "keyed plugin actions require a 32-byte hex sv.receipt_hmac_key on the API database connection"
-        );
-        return Err(ApiError::internal());
+/// The action route shares one key cache across all requests to this API instance.
+#[derive(Clone, Default)]
+pub struct ReceiptKey(Arc<OnceCell<ring::hmac::Key>>);
+
+impl ReceiptKey {
+    pub(super) async fn get(&self, db: &DatabaseConnection) -> Result<&ring::hmac::Key, ApiError> {
+        self.0
+            .get_or_try_init(|| async {
+                let key: Vec<u8> = db
+                    .query_one(Statement::from_string(
+                        DbBackend::Postgres,
+                        "SELECT key FROM extension_receipt_key",
+                    ))
+                    .await?
+                    .ok_or_else(ApiError::internal)?
+                    .try_get("", "key")?;
+                Ok(ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &key))
+            })
+            .await
     }
-    Ok(ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &key))
 }
 
 fn refusal(http: StatusCode, code: &'static str, message: &str, details: Option<Value>) -> Reply {

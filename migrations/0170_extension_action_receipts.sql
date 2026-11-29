@@ -1,3 +1,12 @@
+-- Shared by API instances so keyed receipts remain verifiable across restarts and JWT rotation.
+CREATE TABLE IF NOT EXISTS extension_receipt_key (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    key bytea NOT NULL CHECK (octet_length(key) = 32)
+);
+
+INSERT INTO extension_receipt_key (singleton, key) VALUES (true, gen_random_bytes(32))
+    ON CONFLICT (singleton) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS extension_action_receipts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
