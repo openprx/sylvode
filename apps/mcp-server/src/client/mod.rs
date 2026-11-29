@@ -192,12 +192,15 @@ impl OutboundCredential {
         }
     }
 
-    fn authorization(&self) -> String {
+    fn authorization(&self) -> Result<reqwest::header::HeaderValue, String> {
         let raw = match &self.0 {
             Inner::Bot(bot) => bot.expose_secret(),
             Inner::User(user) => user.expose(),
         };
-        format!("Bearer {raw}")
+        let mut header = reqwest::header::HeaderValue::from_str(&format!("Bearer {raw}"))
+            .map_err(|_| "Invalid Authorization header".to_owned())?;
+        header.set_sensitive(true);
+        Ok(header)
     }
 }
 
@@ -491,11 +494,11 @@ impl SylvodeClient {
 
     /// The `Authorization` header value for one outbound request, or the refusal that stands
     /// in for a credential this client does not have.
-    pub(crate) fn authorization(&self) -> Result<String, String> {
+    pub(crate) fn authorization(&self) -> Result<reqwest::header::HeaderValue, String> {
         self.credential
             .as_ref()
-            .map(OutboundCredential::authorization)
-            .ok_or_else(|| NO_OUTBOUND_CREDENTIAL.to_string())
+            .ok_or_else(|| NO_OUTBOUND_CREDENTIAL.to_string())?
+            .authorization()
     }
 
     pub(crate) fn operation_headers(&self, request: RequestBuilder) -> RequestBuilder {
@@ -560,14 +563,15 @@ impl SylvodeClient {
     pub(crate) async fn package_upload_status(
         &self,
         token: &OutboundCredential,
-    ) -> Result<reqwest::StatusCode, reqwest::Error> {
+    ) -> Result<reqwest::StatusCode, String> {
         self.no_redirect_client
             .get(format!("{}/api/v1/auth/package-upload-capability", self.base_url))
-            .header(reqwest::header::AUTHORIZATION, token.authorization())
+            .header(reqwest::header::AUTHORIZATION, token.authorization()?)
             .header(MCP_SURFACE_HEADER, self.transport_label)
             .send()
             .await
             .map(|response| response.status())
+            .map_err(|e| e.without_url().to_string())
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
@@ -2307,6 +2311,7 @@ mod tests {
             .with_transport_label(super::TRANSPORT_LABEL_CLI)
             .recording_operation("bot_operation_logs.list");
 
+        assert!(client.authorization()?.is_sensitive());
         let value: Value = client.get("/record").await?;
         let data = value.get("data").and_then(Value::as_object).ok_or("missing data")?;
 

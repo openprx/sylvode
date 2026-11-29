@@ -566,11 +566,11 @@ fn caller_token(headers: &HeaderMap) -> Result<Option<Caller>, BotTokenError> {
     else {
         return Ok(None);
     };
-    Ok(match BotToken::classify(raw)? {
-        Some(bot) => Some(Caller::Bot(bot)),
-        None if raw.len() <= MAX_CALLER_TOKEN_LEN => Some(Caller::User(Secret::new(raw))),
-        None => None,
-    })
+    if let Some(bot) = BotToken::classify(raw)? {
+        return Ok(Some(Caller::Bot(bot)));
+    }
+    let token = raw.trim();
+    Ok((token.len() <= MAX_CALLER_TOKEN_LEN).then(|| Caller::User(Secret::new(token))))
 }
 
 /// `sva_` followed by 64 lowercase hex characters, the only shape the authorization server mints.
@@ -891,11 +891,15 @@ mod tests {
         Ok(map)
     }
 
-    /// The token the caller presented is the token that is carried onward, byte for byte.
     #[test]
-    fn the_callers_token_is_taken_verbatim_from_the_authorization_header() -> Result<(), Box<dyn std::error::Error>> {
+    fn caller_token_preserves_bot_bytes_and_strips_separators_for_other_callers()
+    -> Result<(), Box<dyn std::error::Error>> {
         let extracted = caller_token(&headers(&[(header::AUTHORIZATION, &format!("Bearer {TOKEN}"))])?);
         assert!(matches!(extracted?, Some(Caller::Bot(ref bot)) if *bot == BotToken::parse(TOKEN)?));
+        for token in [DELEGATED, "user.credential.value"] {
+            let map = headers(&[(header::AUTHORIZATION, &format!("Bearer  {token} "))])?;
+            assert!(matches!(caller_token(&map)?, Some(Caller::User(user)) if user.expose() == token));
+        }
         Ok(())
     }
 
@@ -932,7 +936,7 @@ mod tests {
     #[test]
     fn a_token_at_the_length_limit_is_still_accepted() -> Result<(), Box<dyn std::error::Error>> {
         let at_limit = "x".repeat(MAX_CALLER_TOKEN_LEN);
-        let extracted = caller_token(&headers(&[(header::AUTHORIZATION, &format!("Bearer {at_limit}"))])?);
+        let extracted = caller_token(&headers(&[(header::AUTHORIZATION, &format!("Bearer  {at_limit} "))])?);
         assert!(matches!(extracted?, Some(Caller::User(ref u)) if u.expose() == at_limit));
         Ok(())
     }
