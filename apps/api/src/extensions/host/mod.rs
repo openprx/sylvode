@@ -36,6 +36,7 @@ use serde_json::Value;
 pub use error::HostError;
 pub use limits::World;
 pub use log::InvocationRecord;
+pub(crate) use run::invoke_scoped;
 pub use run::{Source, verify_component};
 
 use crate::catalogue::{Grant, Principal};
@@ -54,6 +55,8 @@ pub struct Invocation {
     /// The output of the export, or the typed refusal.
     pub result: Result<Value, HostError>,
     pub record: InvocationRecord,
+    /// The caller stopped waiting for this dispatched write before learning its result.
+    pub(super) ceiling_call: Option<u32>,
 }
 
 /// Runs `component` once.

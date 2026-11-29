@@ -219,7 +219,8 @@ pub async fn purge_old(state: &AppState) -> Result<u64, sea_orm::DbErr> {
         .db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM extension_invocations WHERE created_at < now() - make_interval(days => $1::int)",
+            "WITH purged_receipts AS (DELETE FROM extension_action_receipts WHERE created_at < now() - make_interval(days => $1::int)) \
+             DELETE FROM extension_invocations WHERE created_at < now() - make_interval(days => $1::int)",
             vec![RETENTION_DAYS.into()],
         ))
         .await?;

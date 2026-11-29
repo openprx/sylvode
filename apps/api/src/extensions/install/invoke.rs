@@ -12,7 +12,7 @@ use axum::{
 };
 use platform::{app::AppState, auth::JwtClaims};
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sv_package::ActionEntry;
 use uuid::Uuid;
@@ -22,14 +22,14 @@ use super::live::{self, LoadError};
 use crate::catalogue::{Invoker, Principal, Refusal, RefusalCode};
 use crate::entities::workspace_member::WorkspaceRole;
 use crate::error::ApiError;
-use crate::extensions::host::{Source, World, invoke};
+use crate::extensions::host::{Source, World, invoke_scoped, log};
+use crate::extensions::receipts::{self, Claim};
 use crate::packages::open;
-use crate::response::ApiResponse;
 
 /// The largest body of the route: the guest input limit (256 KiB) plus the envelope.
 pub const BODY_LIMIT: usize = 320 * 1024;
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(clippy::struct_field_names)]
 pub struct Context {
@@ -46,6 +46,7 @@ pub struct Context {
 pub struct InvokeBody {
     #[serde(default)]
     input: Value,
+    idempotency_key: Option<String>,
     #[serde(default)]
     context: Context,
 }
@@ -66,6 +67,27 @@ pub async fn invoke_action(
     Json(body): Json<InvokeBody>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (row, user_id, role) = access::installation_for_member(&state, &claims, installation_id).await?;
+    let key = body.idempotency_key.as_deref();
+    if key.is_some_and(|value| {
+        !(1..=64).contains(&value.len())
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
+    }) {
+        return Err(ApiError::bad_request_coded(
+            "invalid_idempotency_key",
+            "invalid action idempotency key",
+        ));
+    }
+    let mut canonical = json!([action, body.input, body.context]);
+    canonical.sort_all_objects();
+    let digest_key = log::digest_key(state.cfg.jwt_secret.expose()).ok_or_else(ApiError::internal)?;
+    let digest = log::digest(Some(&digest_key), canonical.to_string().as_bytes());
+    if let Some(key) = key
+        && let Some(reply) = receipts::lookup(&state.db, installation_id, user_id, key, digest.as_bytes()).await?
+    {
+        return Ok(reply);
+    }
     let loaded = live::load(&state.db, installation_id)
         .await
         .map_err(|error| match error {
@@ -84,6 +106,19 @@ pub async fn invoke_action(
         .await?
         .ok_or_else(|| ApiError::not_found("package not found"))?;
     let bytes = open::component_bytes(&state.db, row.workspace_id, &stored, &declared.component).await?;
+    let request = receipts::Request {
+        workspace: row.workspace_id,
+        installation: installation_id,
+        generation: loaded.view.generation,
+        actor: user_id,
+        action: &action,
+        key,
+        digest: digest.as_bytes(),
+    };
+    let receipt_id = match receipts::claim(&state.db, request).await? {
+        Claim::Owned(id) => id,
+        Claim::Reply(reply) => return Ok(reply),
+    };
     let principal = Principal::Plugin {
         invoker: Invoker::User {
             user_id,
@@ -94,23 +129,16 @@ pub async fn invoke_action(
     };
     let input = serde_json::to_string(&body.input)
         .map_err(|_| ApiError::bad_request_coded("input_invalid", "the input is not JSON"))?;
-    let outcome = invoke(
+    let run = invoke_scoped(
         &state,
         &principal,
         Source::Bytes(&bytes),
         World::Action,
         &action,
         &input,
-    )
-    .await;
-    match outcome.result {
-        Ok(output) => Ok(ApiResponse::success(json!({
-            "ok": true,
-            "output": output,
-            "invocation": outcome.record.id,
-        }))),
-        Err(error) => Err(error.into()),
-    }
+        Some(receipt_id),
+    );
+    receipts::run_claimed(&state.db, receipt_id, run).await
 }
 
 /// The ids of the context must lie inside the installation's scope: the project is the

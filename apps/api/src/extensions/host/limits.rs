@@ -74,6 +74,11 @@ pub struct Limits {
     pub per_installation: usize,
 }
 
+/// Actions get 2 s of guest and read time. Awaiting dispatched writes uses this separate budget.
+pub const ACTION_WRITE_BUDGET: Duration = Duration::from_secs(8);
+/// Guest time that must still be available immediately before dispatching a write.
+pub const WRITE_ADMIT_MIN: Duration = Duration::from_millis(200);
+
 /// A request or response of a host call.
 pub const CALL_BODY_MAX: usize = MIB;
 /// Destructive catalogue calls (risk `destructive`) one invocation may attempt; the next ends it with
