@@ -1,15 +1,14 @@
 //! The refresher: one background task per API process that keeps the cache of every configured
 //! source current.
 //!
-//! A scheduled or manual refresh claims the source before resolving DNS. The claim is a token in
-//! `PostgreSQL`, so DNS uses no pooled connection. The fetch transaction checks ownership and holds
-//! the source's advisory lock through HTTP, cache writes and revocation sync. Committing releases
-//! the claim. A process that dies during resolution leaves a short-lived token.
+//! Scheduled and manual refreshes reserve the source with one database statement. DNS and HTTP
+//! use no pooled connection. Cache writes and revocation sync commit with the token's release.
+//! The completion time survives release so a request queued during a refresh skips it.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use platform::{app::AppState, config::IndexSource, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DbBackend, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, DbErr, FromQueryResult, Statement, TransactionTrait};
 use serde_json::json;
 use sv_index::limits::MAX_INDEX_BYTES;
 use uuid::Uuid;
@@ -21,8 +20,8 @@ use super::{
 };
 use crate::error::ApiError;
 
-/// Namespace of the advisory lock; the second key is a hash of the source id ("SIDX").
-const LOCK_NAMESPACE: i32 = 0x5349_4458;
+/// Covers the five-second DNS lookup and the fifteen-second HTTP request.
+const CLAIM_LEASE: Duration = Duration::from_secs(30);
 /// How often the task looks at the sources; whether one is due depends on its own interval.
 const TICK: Duration = Duration::from_secs(30);
 /// Wait before the first pass, so a starting process does not fetch before it serves.
@@ -77,57 +76,118 @@ pub fn spawn_refresher(state: AppState, mut stop: tokio::sync::watch::Receiver<b
     });
 }
 
-/// Reserve the DNS phase without keeping a transaction open. The lease covers the five-second
-/// lookup and pool reacquisition. After expiry only the current token can enter the fetch phase.
-async fn claim_source(db: &impl ConnectionTrait, source_id: &str) -> Result<Option<Uuid>, ApiError> {
+#[derive(FromQueryResult)]
+struct RefreshInput {
+    sampled_at: time::OffsetDateTime,
+    completed_at: Option<Timestamp>,
+    checked_at: Option<Timestamp>,
+    error: Option<String>,
+    etag: Option<String>,
+}
+
+/// Sample the database clock even on the first fetch, when the cache has no row yet.
+async fn refresh_input(db: &impl ConnectionTrait, source: &IndexSource) -> Result<RefreshInput, ApiError> {
+    Ok(RefreshInput::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT clock_timestamp() AS sampled_at, claims.completed_at, c.checked_at, c.error, \
+           CASE WHEN c.url = $2 AND c.fetched_at IS NOT NULL THEN c.etag END AS etag \
+         FROM (VALUES ($1::text)) AS source(id) LEFT JOIN package_index_cache c ON c.source_id = source.id \
+         LEFT JOIN package_index_refresh_claims claims ON claims.source_id = source.id",
+        [source.id.clone().into(), source.url.clone().into()],
+    ))
+    .one(db)
+    .await?
+    .ok_or_else(|| DbErr::RecordNotFound("plugin index refresh input".into()))?)
+}
+
+/// Claim only if the previous fetch completed (or its abandoned lease expired) before this
+/// request started. ON CONFLICT checks the current row even after waiting on a concurrent writer.
+async fn claim_source(
+    db: &impl ConnectionTrait,
+    source_id: &str,
+    started_at: Timestamp,
+    observed_completion: Option<Timestamp>,
+) -> Result<Option<Uuid>, ApiError> {
     let token = Uuid::new_v4();
     let result = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "INSERT INTO cache_entries (namespace, cache_key, payload, expires_at) \
-             SELECT 'package_index_refresh', $2, to_jsonb($3::uuid), now() + interval '30 seconds' \
-             WHERE pg_try_advisory_xact_lock($1, hashtext($2)) \
-             ON CONFLICT (namespace, cache_key) DO UPDATE \
-             SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at \
-             WHERE cache_entries.expires_at <= now()",
-            vec![LOCK_NAMESPACE.into(), source_id.into(), token.into()],
+            "INSERT INTO package_index_refresh_claims AS claims (source_id, token, claimed_until) \
+             VALUES ($1, $2, clock_timestamp() + make_interval(secs => $4)) \
+             ON CONFLICT (source_id) DO UPDATE SET token = EXCLUDED.token, \
+               claimed_until = clock_timestamp() + make_interval(secs => $4) \
+             WHERE (claims.claimed_until IS NULL OR claims.claimed_until < $3) \
+               AND (claims.completed_at IS NULL OR claims.completed_at < $3) \
+               AND claims.completed_at IS NOT DISTINCT FROM $5",
+            vec![
+                source_id.into(),
+                token.into(),
+                started_at.into(),
+                CLAIM_LEASE.as_secs_f64().into(),
+                observed_completion.into(),
+            ],
         ))
         .await?;
     Ok((result.rows_affected() == 1).then_some(token))
 }
 
-async fn release_claim(db: &impl ConnectionTrait, source_id: &str, token: Uuid) -> Result<bool, ApiError> {
-    let result = db
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "DELETE FROM cache_entries WHERE namespace = 'package_index_refresh' \
-             AND cache_key = $1 AND payload = to_jsonb($2::uuid)",
-            vec![source_id.into(), token.into()],
-        ))
-        .await?;
-    Ok(result.rows_affected() == 1)
+async fn release_claim(db: &impl ConnectionTrait, source_id: &str, token: Uuid) -> Result<(), ApiError> {
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE package_index_refresh_claims SET token = NULL, claimed_until = NULL, completed_at = clock_timestamp() \
+         WHERE source_id = $1 AND token = $2",
+        [source_id.into(), token.into()],
+    ))
+    .await?;
+    Ok(())
 }
 
 /// Refreshes one source: fetch, validate, cache, sync. With `force` the interval is ignored.
 ///
 /// # Errors
-/// A database failure; a failed fetch is not an error, it is recorded and returned as
-/// [`RefreshOutcome::Failed`].
+/// A database failure; a failed fetch is recorded and returned as [`RefreshOutcome::Failed`].
 pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool) -> Result<RefreshOutcome, ApiError> {
-    let interval = crate::config::runtime().packages.index_refresh_secs;
-    if !force {
-        let prior = store::cache_meta(&state.db, &source.id).await?;
-        if !prior
-            .as_ref()
-            .is_none_or(|prior| due(prior, interval, Timestamp::now()))
-        {
-            return Ok(RefreshOutcome::Skipped);
-        }
+    refresh_source_since(state, source, force, Instant::now()).await
+}
+
+pub(super) async fn refresh_source_since(
+    state: &AppState,
+    source: &IndexSource,
+    force: bool,
+    started: Instant,
+) -> Result<RefreshOutcome, ApiError> {
+    let prior = refresh_input(&state.db, source).await?;
+    // The database took its sample before we received it. Subtracting the full elapsed time
+    // gives a conservative request start on the database clock, including time queued for auth
+    // or the pool, without comparing wall clocks on different replicas.
+    let elapsed = time::Duration::try_from(started.elapsed()).unwrap_or(time::Duration::MAX);
+    let started_at = Timestamp::from_utc(prior.sampled_at.saturating_sub(elapsed));
+    if !force && !due(&prior, crate::config::runtime().packages.index_refresh_secs) {
+        return Ok(RefreshOutcome::Skipped);
     }
-    let Some(token) = claim_source(&state.db, &source.id).await? else {
+    let claim_started = tokio::time::Instant::now();
+    let Some(token) = claim_source(&state.db, &source.id, started_at, prior.completed_at).await? else {
         return Ok(RefreshOutcome::Skipped);
     };
-    let result = refresh_claimed(state, source, force, interval, token).await;
+    // Bound even a delayed claim response. A resumed claimant must not start a GET after its
+    // lease may have expired. The HTTP client also has its own shorter total timeout.
+    let deadline = claim_started + CLAIM_LEASE;
+    let answer = if tokio::time::Instant::now() >= deadline {
+        Err(fetch::FetchError::Timeout)
+    } else {
+        tokio::time::timeout_at(deadline, async {
+            let target = crate::outbound::resolve_outbound_target(&source.url)
+                .await
+                .map_err(|error| fetch::refusal(&error))?;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(fetch::FetchError::Timeout);
+            }
+            fetch::get_resolved(&target, MAX_INDEX_BYTES, prior.etag.as_deref(), "application/json").await
+        })
+        .await
+        .unwrap_or(Err(fetch::FetchError::Timeout))
+    };
+    let result = save_answer(state, source, token, prior.error.as_deref(), answer).await;
     if result.is_err()
         && let Err(error) = release_claim(&state.db, &source.id, token).await
     {
@@ -136,45 +196,25 @@ pub async fn refresh_source(state: &AppState, source: &IndexSource, force: bool)
     result
 }
 
-async fn refresh_claimed(
+async fn save_answer(
     state: &AppState,
     source: &IndexSource,
-    force: bool,
-    interval: u64,
     token: Uuid,
+    prior_error: Option<&str>,
+    answer: Result<Answer, fetch::FetchError>,
 ) -> Result<RefreshOutcome, ApiError> {
-    let resolved = crate::outbound::resolve_outbound_target(&source.url).await;
     let tx = state.db.begin().await?;
-    // A contender may briefly hold the advisory lock while inspecting our DNS lease. Once we
-    // hold it, no new caller can claim this source, even if the lease expires during the fetch.
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT pg_advisory_xact_lock($1, hashtext($2))",
-        vec![LOCK_NAMESPACE.into(), source.id.clone().into()],
-    ))
-    .await?;
-    // This deletion becomes visible only at commit, together with the outcome of the fetch.
-    if !release_claim(&tx, &source.id, token).await? {
+    let owned = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM package_index_refresh_claims WHERE source_id = $1 AND token = $2 FOR UPDATE",
+            [source.id.clone().into(), token.into()],
+        ))
+        .await?;
+    if owned.is_none() {
+        tx.rollback().await?;
         return Ok(RefreshOutcome::Skipped);
     }
-    let prior = store::cache_meta(&tx, &source.id).await?;
-    if !force
-        && !prior
-            .as_ref()
-            .is_none_or(|prior| due(prior, interval, Timestamp::now()))
-    {
-        tx.commit().await?;
-        return Ok(RefreshOutcome::Skipped);
-    }
-    // A conditional request only for a copy of this very URL.
-    let etag = prior
-        .as_ref()
-        .filter(|prior| prior.url == source.url && prior.fetched_at.is_some())
-        .and_then(|prior| prior.etag.clone());
-    let answer = match &resolved {
-        Ok(target) => fetch::get_resolved(target, MAX_INDEX_BYTES, etag.as_deref(), "application/json").await,
-        Err(error) => Err(fetch::refusal(error)),
-    };
     let (outcome, disabled) = match answer {
         Ok(Answer::NotModified) => {
             store::save_unchanged(&tx, &source.id).await?;
@@ -206,15 +246,16 @@ async fn refresh_claimed(
                 (RefreshOutcome::Updated, apply_sync(&tx, source, &doc).await?)
             }
             Err(issues) => {
-                record_failure(&tx, source, prior.as_ref(), &format!("invalid_document: {issues}")).await?;
+                record_failure(&tx, source, prior_error, &format!("invalid_document: {issues}")).await?;
                 (RefreshOutcome::Failed, 0)
             }
         },
         Err(error) => {
-            record_failure(&tx, source, prior.as_ref(), &error.text()).await?;
+            record_failure(&tx, source, prior_error, &error.text()).await?;
             (RefreshOutcome::Failed, 0)
         }
     };
+    release_claim(&tx, &source.id, token).await?;
     tx.commit().await?;
     if disabled > 0
         && let Err(error) = crate::extensions::rules::refresh(&state.db).await
@@ -246,13 +287,19 @@ async fn apply_sync(
 
 /// Whether a source is due: its interval has passed since the last check, or, after a failure, the
 /// shorter retry delay.
-fn due(prior: &store::CacheMeta, interval_secs: u64, now: Timestamp) -> bool {
+fn due(prior: &RefreshInput, interval_secs: u64) -> bool {
+    let Some(checked_at) = prior.checked_at else {
+        return true;
+    };
     let wait = if prior.error.is_some() {
         interval_secs.min(RETRY_AFTER_FAILURE_SECS)
     } else {
         interval_secs
     };
-    let waited = now.unix_timestamp().saturating_sub(prior.checked_at.unix_timestamp());
+    let waited = prior
+        .sampled_at
+        .unix_timestamp()
+        .saturating_sub(checked_at.unix_timestamp());
     u64::try_from(waited).is_ok_and(|waited| waited >= wait)
 }
 
@@ -261,11 +308,11 @@ fn due(prior: &store::CacheMeta, interval_secs: u64, now: Timestamp) -> bool {
 async fn record_failure(
     db: &impl ConnectionTrait,
     source: &IndexSource,
-    prior: Option<&store::CacheMeta>,
+    prior_error: Option<&str>,
     error: &str,
 ) -> Result<(), ApiError> {
     let error: String = error.chars().take(500).collect();
-    let is_new = prior.is_none_or(|prior| prior.error.as_deref() != Some(error.as_str()));
+    let is_new = prior_error != Some(error.as_str());
     store::save_failure(db, &source.id, &source.url, &error).await?;
     if is_new {
         store::insert_event(db, None, &source.id, "refresh_failed", json!({ "error": error })).await?;
