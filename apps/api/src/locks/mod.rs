@@ -122,6 +122,10 @@ pub async fn begin(db: &DatabaseConnection, workspace: Uuid, mode: WsMode) -> Re
     lock_workspace(db.begin().await?, workspace, mode).await
 }
 
+fn workspace_not_found() -> ApiError {
+    ApiError::not_found("workspace not found")
+}
+
 async fn lock_workspace(tx: DatabaseTransaction, workspace: Uuid, mode: WsMode) -> Result<Locks<W>, ApiError> {
     let strength = match mode {
         WsMode::Key => "FOR KEY SHARE",
@@ -134,7 +138,7 @@ async fn lock_workspace(tx: DatabaseTransaction, workspace: Uuid, mode: WsMode) 
         vec![workspace.into()],
     ))
     .await?
-    .ok_or_else(|| ApiError::not_found("workspace not found"))?;
+    .ok_or_else(workspace_not_found)?;
     Ok(Locks {
         tx,
         workspace,
@@ -433,14 +437,27 @@ impl<L: Before<C>> Locks<L> {
         Ok(self.next())
     }
     pub async fn tool_policy(self, project: Uuid) -> Result<Locks<C>, ApiError> {
-        self.tx
-            .query_one(sql(
-                "SELECT t.key FROM project_types t JOIN projects p ON t.key=coalesce(p.type_key,'code_project')
-            WHERE p.id=$1 AND t.enabled_capabilities ?| ARRAY['issues','board'] FOR SHARE OF t",
-                vec![project.into()],
+        self.work_item_policies(&[project]).await
+    }
+
+    pub(crate) async fn work_item_policies(self, projects: &[Uuid]) -> Result<Locks<C>, ApiError> {
+        let rows = self
+            .tx
+            .query_all(sql(
+                "SELECT t.enabled_capabilities FROM projects p
+             JOIN project_types t ON t.key=coalesce(p.type_key,'code_project')
+             WHERE p.id=ANY($1) ORDER BY t.key, p.id FOR SHARE OF t",
+                vec![projects.to_vec().into()],
             ))
-            .await?
-            .ok_or_else(|| ApiError::Forbidden("work item tools unavailable".into()))?;
+            .await?;
+        if rows.len() != projects.len() {
+            return Err(ApiError::Forbidden("work item tools unavailable".into()));
+        }
+        for row in rows {
+            if !crate::routes::context::enables_work_item_tools(&row.try_get("", "enabled_capabilities")?) {
+                return Err(ApiError::Forbidden("work item tools unavailable".into()));
+            }
+        }
         Ok(self.next())
     }
 }
@@ -534,6 +551,15 @@ impl<L: Before<D>> Locks<L> {
     pub async fn item(self, project: Uuid, id: Uuid) -> Result<Locks<D>, ApiError> {
         self.next::<D>().work_items(&[project], &[id]).await
     }
+    pub(crate) async fn selected_items(
+        self,
+        projects: &[Uuid],
+        ids: &[Uuid],
+    ) -> Result<(Locks<D>, Vec<QueryResult>), ApiError> {
+        let mut data = self.next::<D>();
+        let rows = data.lock_work_items(projects, ids).await?;
+        Ok((data, rows))
+    }
     pub async fn milestone_items(self, milestone: Uuid) -> Result<(Locks<D>, Vec<QueryResult>), ApiError> {
         let rows = self
             .tx
@@ -569,6 +595,11 @@ impl Locks<F> {
 
 impl Locks<D> {
     pub async fn work_items(mut self, projects: &[Uuid], ids: &[Uuid]) -> Result<Self, ApiError> {
+        self.lock_work_items(projects, ids).await?;
+        Ok(self)
+    }
+
+    async fn lock_work_items(&mut self, projects: &[Uuid], ids: &[Uuid]) -> Result<Vec<QueryResult>, ApiError> {
         let mut ids = ids.to_vec();
         ids.sort_unstable();
         ids.dedup();
@@ -579,7 +610,7 @@ impl Locks<D> {
         let rows = self
             .tx
             .query_all(sql(
-                "SELECT project_id, sequence_number FROM work_items
+                "SELECT id, project_id, sequence_number, milestone_id FROM work_items
              WHERE project_id=ANY($1) AND id=ANY($2)
                AND ($3::uuid IS NULL OR (project_id,sequence_number)>($3,$4::integer))
              ORDER BY project_id,sequence_number FOR UPDATE",
@@ -596,7 +627,7 @@ impl Locks<D> {
         if let Some(last) = rows.last() {
             self.last_item = Some((last.try_get("", "project_id")?, last.try_get("", "sequence_number")?));
         }
-        Ok(self)
+        Ok(rows)
     }
 
     pub async fn extend_records(mut self, ids: &[Uuid]) -> Result<Self, ApiError> {

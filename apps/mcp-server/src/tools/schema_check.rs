@@ -323,14 +323,23 @@ fn check_array(schema: &Map<String, Value>, value: &Value, at: &str) -> Result<(
 }
 
 fn check_object(schema: &Map<String, Value>, object: &Map<String, Value>, at: &str) -> Result<(), String> {
-    for required in schema.get("required").and_then(Value::as_array).into_iter().flatten() {
-        if let Some(name) = required.as_str()
-            && object.get(name).is_none_or(Value::is_null)
-        {
+    let properties = schema.get("properties").and_then(Value::as_object);
+    for name in schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        // Keep null-as-absent for legacy shapes unless the property explicitly declares null.
+        let accepts_null = properties
+            .and_then(|props| props.get(name))
+            .and_then(|property| property.get("type"))
+            .is_some_and(|ty| ty == "null" || ty.as_array().is_some_and(|types| types.iter().any(|v| v == "null")));
+        if object.get(name).is_none_or(|value| value.is_null() && !accepts_null) {
             return Err(format!("{at}.{name} is required"));
         }
     }
-    let properties = schema.get("properties").and_then(Value::as_object);
     let required = |name: &str| {
         schema
             .get("required")

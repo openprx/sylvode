@@ -150,6 +150,7 @@ pub(super) const TOOL_POLICY_SCOPES: &[(&str, PolicyScope)] = &[
     ("milestones.create", PolicyScope::WorkspaceWide),
     ("milestones.update", PolicyScope::WorkspaceWide),
     ("milestones.delete", PolicyScope::WorkspaceWide),
+    ("milestones.set_items", PolicyScope::WorkItemSelection),
     ("labels.create", PolicyScope::WorkspaceWide),
     ("labels.list", PolicyScope::WorkspaceWide),
     (

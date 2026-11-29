@@ -580,6 +580,45 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         "mapping_template_id",
         Exempt("refused unless the template belongs to the route's form (routes/form.rs)"),
     ),
+    // Milestone filters only narrow the readable project set.
+    (
+        "CandidateQuery",
+        "project_id",
+        Exempt("ANDed with the readable projects in the route workspace"),
+    ),
+    (
+        "CandidateQuery",
+        "assignee_id",
+        Exempt("a row filter on the caller's readable work items"),
+    ),
+    (
+        "CandidateQuery",
+        "exclude_milestone_id",
+        Exempt("excludes matches without resolving a milestone"),
+    ),
+    (
+        "SetMilestoneItems",
+        "milestone_id",
+        Exempt("the locked destination must be open and in the route workspace"),
+    ),
+    (
+        "SetMilestoneItems",
+        "add",
+        Checked(
+            "routes/milestone/items.rs",
+            "set_items",
+            "bulk_items_refuse_unavailable_selection",
+        ),
+    ),
+    (
+        "SetMilestoneItems",
+        "remove",
+        Checked(
+            "routes/milestone/items.rs",
+            "set_items",
+            "bulk_items_refuse_unavailable_selection",
+        ),
+    ),
     // Issues, proposals, tasks.
     (
         "SprintItemsRequest",

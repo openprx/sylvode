@@ -130,6 +130,7 @@ pub fn get_all_tool_definitions() -> Vec<ToolDefinition> {
         milestones::create_milestone_tool(),
         milestones::update_milestone_tool(),
         milestones::delete_milestone_tool(),
+        milestones::set_items_tool(),
         labels::create_label_tool(),
         labels::list_labels_tool(),
         labels::list_project_labels_tool(),

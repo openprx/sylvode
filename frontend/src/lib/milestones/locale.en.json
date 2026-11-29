@@ -34,7 +34,7 @@
 		"emptyMember": "An owner or admin of the workspace creates milestones.",
 		"emptyClosed": "No closed milestones",
 		"emptyOpen": "No open milestones",
-		"readOnly": "Only owners and admins of the workspace change milestones.",
+		"readOnly": "Workspace owners and admins manage milestone details.",
 		"progress": "{done} of {total} items done",
 		"noItems": "No items yet",
 		"byProject": "By project",
@@ -79,6 +79,24 @@
 			"set": "set the milestone to {name}",
 			"setUnnamed": "changed the milestone",
 			"removed": "removed the milestone"
+		},
+		"selection": {
+			"link": "Link work items",
+			"remove": "Remove from milestone",
+			"set": "Set milestone",
+			"apply": "Apply",
+			"choose": "Choose a milestone",
+			"project": "Project",
+			"selected": "{count} selected",
+			"page": "Page {page}",
+			"moveTitle": "Move work items to {name}?",
+			"moveBody": "You’re moving {count} of the selected work items from {sources}.",
+			"move": "Move work items",
+			"changed": "The selection changed. Review the refreshed items and select again.",
+			"updated": "Milestone assignments updated",
+			"limit": "Select up to 200 items.",
+			"stateHint": "Filter by state key",
+			"searchHint": "Search by title or item identifier"
 		}
 	}
 }

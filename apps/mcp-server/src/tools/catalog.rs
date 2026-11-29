@@ -856,6 +856,13 @@ pub static CATALOG: &[ToolMeta] = &[
         keywords: &["remove milestone"],
     },
     ToolMeta {
+        name: "milestones.set_items",
+        category: "milestones",
+        access: Access::Write,
+        summary: "Set or clear a milestone for a selection of work items",
+        keywords: &["bulk link", "move items", "remove items"],
+    },
+    ToolMeta {
         name: "labels.create",
         category: "labels",
         access: Access::Write,

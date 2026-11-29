@@ -85,6 +85,7 @@
   "milestones.delete",
   "milestones.get",
   "milestones.list",
+  "milestones.set_items",
   "milestones.update",
   "objects.convert_commit",
   "objects.convert_preview",
