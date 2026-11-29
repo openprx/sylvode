@@ -313,9 +313,10 @@ const PARENT_NOT_FOUND: &str = "parent_object_id not found";
 /// [`AcceptedChange`] a replay of that creation must return — the *canonical* object named by
 /// `business_events.aggregate_id`, never a caller- or attempt-local id.
 ///
-/// After checking authority in the transaction, [`create_object`] checks for a replay before
-/// staging any rows. If a concurrent create wins the event insert, it reads the winner on the
-/// same connection before rolling back its own staged rows.
+/// A drifted body is refused before project or parent resolution, so the refusal does not reveal
+/// whether the other id exists. An exact replay is returned only after the authority checks in
+/// [`create_object_inner`]. If a concurrent create wins the event insert, the loser reads the
+/// winner on the same connection before rolling back its own staged rows.
 ///
 /// `Ok(None)` means the key is unused and the caller should go ahead and create.
 ///
@@ -487,6 +488,13 @@ async fn create_object_inner(
         })?;
     super::policy::require_flow_enabled_on(&tx, input.workspace_id).await?;
 
+    // Drift is refused before any project or parent lookup. Resolving those ids first answers
+    // "not found" and reveals whether the other id exists. An exact replay (`Ok(Some)`) is
+    // discarded here; the authority checks below still run, and the replay further down returns
+    // the canonical object.
+    let _exact_replay =
+        replay_created_object(&tx, input.workspace_id, &input.idempotency_key, &idempotency_body).await?;
+
     if let Some(project_id) = input.project_id {
         let project_workspace = repository::fetch_project_workspace(&tx, project_id)
             .await?
@@ -634,9 +642,10 @@ async fn create_object_inner(
         ));
     }
 
-    // Idempotent replay: a caller retrying the exact same `idempotency_key` gets back the
-    // original result instead of a unique-violation `Conflict`
-    // (`business_events_idempotency` is unique on `(workspace_id, idempotency_key)`).
+    // Exact replay: drift was already refused above, before project and parent resolution.
+    // A caller retrying the same `idempotency_key` and body gets the original result instead
+    // of a unique-violation `Conflict` (`business_events_idempotency` is unique on
+    // `(workspace_id, idempotency_key)`).
     if let Some(replay) =
         replay_created_object(&tx, input.workspace_id, &input.idempotency_key, &idempotency_body).await?
     {

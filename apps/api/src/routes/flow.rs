@@ -6990,17 +6990,29 @@ mod flow_database_tests {
         let scratch = scratch_or_skip!("bot-write-routes");
         let state = state_for(scratch.db.clone());
         let (workspace_id, owner_id) = seed_workspace(&state, true).await;
-        let claims = claims_for(owner_id);
-        let bot_id = Uuid::new_v4();
-        seed_bot_identity(&state, bot_id, workspace_id).await;
-        exec(
-            &state,
-            "INSERT INTO workspace_bots
-             (id, workspace_id, name, token_hash, token_prefix, permissions, transport_surface, is_active)
-             VALUES ($1,$2,'fixture bot',$3,'fixture','[\"read\",\"write\",\"admin\"]'::jsonb,'mcp_stdio',true)",
-            vec![bot_id.into(), workspace_id.into(), bot_id.to_string().into()],
+        // The product helper issues an `svb_` + 64 hex token and stores its lookup hash.
+        // A hand-built row whose hash is the bot id is not a credential `BotToken::classify` accepts.
+        let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Fence)
+            .await
+            .expect("bot issue fence");
+        let created_bot = crate::services::bots::create(
+            &locks.fence().expect("authority fence"),
+            crate::services::bots::NewBot {
+                workspace_id,
+                created_by: owner_id,
+                name: "fixture bot",
+                permissions: vec!["read".to_string(), "write".to_string(), "admin".to_string()],
+                transport_surface: "mcp_stdio".to_string(),
+                expires_at: None,
+            },
         )
-        .await;
+        .await
+        .expect("product helper issues a bot token");
+        locks.commit().await.expect("bot issue commits");
+        let bot_id = created_bot.id;
+        let issued = created_bot.issued_token().to_owned();
+        // Middleware replaces the caller claims with the bot id. `from_auth` refuses a mismatch.
+        let claims = claims_for(bot_id);
         let bot = |tool: &str| {
             Extension(crate::middleware::bot_auth::BotAuthContext {
                 bot_id,
@@ -7013,26 +7025,34 @@ mod flow_database_tests {
         };
 
         // ---- create, as a bot ----
-        let created = body_json(to_response(
-            create_flow_object(
-                State(state.clone()),
-                claims.clone(),
-                Some(bot("flow.object_create")),
-                Path(workspace_id),
-                Json(CreateFlowObjectRequest {
-                    object_type: "page".to_string(),
-                    project_id: None,
-                    parent_object_id: None,
-                    title: "Bot Created".to_string(),
-                    idempotency_key: Uuid::new_v4().to_string(),
-                    message: None,
-                    initial_fields: Vec::new(),
-                    initial_view: None,
-                }),
-            )
-            .await,
-        ))
-        .await;
+        // The handler future is boxed so this test's state machine stays under the future-size gate.
+        let created = crate::middleware::bot_auth::scope_issued_bot_token(
+            &issued,
+            Box::pin(async {
+                body_json(to_response(
+                    create_flow_object(
+                        State(state.clone()),
+                        claims.clone(),
+                        Some(bot("flow.object_create")),
+                        Path(workspace_id),
+                        Json(CreateFlowObjectRequest {
+                            object_type: "page".to_string(),
+                            project_id: None,
+                            parent_object_id: None,
+                            title: "Bot Created".to_string(),
+                            idempotency_key: Uuid::new_v4().to_string(),
+                            message: None,
+                            initial_fields: Vec::new(),
+                            initial_view: None,
+                        }),
+                    )
+                    .await,
+                ))
+                .await
+            }),
+        )
+        .await
+        .expect("issued token classifies");
         assert_eq!(
             created["code"], 0,
             "a bot must be able to create a Flow object: {created}"

@@ -539,6 +539,21 @@ pub(crate) fn presented_bot_hash() -> Option<String> {
     PRESENTED_BOT_HASH.try_with(Clone::clone).ok()
 }
 
+/// Presents the hash of a classified `svb_` token for one direct handler call.
+///
+/// The auth middleware does this after [`BotToken::classify`]. A database test that already holds
+/// an issued token uses the same check; a missing or malformed token is refused.
+#[cfg(test)]
+pub(crate) async fn scope_issued_bot_token<F: std::future::Future>(
+    raw: &str,
+    future: F,
+) -> Result<F::Output, ApiError> {
+    let Some(token) = BotToken::classify(raw).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))? else {
+        return Err(ApiError::Unauthorized("invalid access token".into()));
+    };
+    Ok(PRESENTED_BOT_HASH.scope(token.lookup_hash_hex(), future).await)
+}
+
 /// Middleware: authenticate as bot (svb_ token) or fall through to JWT.
 ///
 /// Injects `JwtClaims` for both paths to keep existing handlers compatible.
