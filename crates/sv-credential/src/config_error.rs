@@ -71,9 +71,18 @@ fn reason(message: &str, path: Option<&Path>) -> String {
                 Segment::Unknown | Segment::Enum { .. } => false,
             })
     });
+    // A value error may sit under a free-form map whose keys the operator chose (for example
+    // `forms.secrets.keys`), so only the top-level section is named; line and column locate it.
+    let section = path.and_then(|path| match path.iter().next() {
+        Some(Segment::Map { key }) => Some(key.as_str()),
+        _ => None,
+    });
     match (path, missing) {
         (Some(parent), Some(field)) => format!("{summary} `{parent}.{field}`"),
-        (Some(field), None) => format!("{summary} `{field}`"),
+        (Some(_), None) => match section {
+            Some(section) => format!("{summary} in `{section}`"),
+            None => summary.to_owned(),
+        },
         (None, Some(field)) => format!("{summary} `{field}`"),
         (None, None) if value_error => "invalid configuration value or TOML syntax".to_owned(),
         (None, None) => summary.to_owned(),
