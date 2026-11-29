@@ -50,6 +50,7 @@ export class ShellState {
 	private readonly session: StorageLike | null;
 
 	scope = $state<ScopeKey>(PERSONAL_SCOPE);
+	lastWorkspaceId = $state<string>();
 	private collapsed = $state.raw<ShellFile['collapsed']>({});
 	private expanded = $state.raw<ShellFile['expanded']>({});
 	private last = $state.raw<ShellFile['last']>({});
@@ -70,6 +71,7 @@ export class ShellState {
 		if (!options.userId) return;
 		const file = parseShellFile(readJson(this.local, shellStateKey(options.userId)));
 		this.scope = file.scope;
+		this.lastWorkspaceId = file.scope === PERSONAL_SCOPE ? file.lastWorkspaceId : file.scope;
 		this.collapsed = file.collapsed;
 		this.expanded = file.expanded;
 		this.last = file.last;
@@ -82,6 +84,7 @@ export class ShellState {
 	setScope(scope: ScopeKey): void {
 		if (!scope || scope === this.scope) return;
 		this.scope = scope;
+		if (scope !== PERSONAL_SCOPE) this.lastWorkspaceId = scope;
 		this.persist();
 	}
 
@@ -156,6 +159,7 @@ export class ShellState {
 		let changed = false;
 		if (scope !== this.scope) {
 			this.scope = scope;
+			if (scope !== PERSONAL_SCOPE) this.lastWorkspaceId = scope;
 			changed = true;
 		}
 		const key: LastKey | null = ctx.settings ? 'settings' : ctx.destination;
@@ -194,6 +198,7 @@ export class ShellState {
 		return {
 			...emptyShellFile(),
 			scope: this.scope,
+			lastWorkspaceId: this.lastWorkspaceId,
 			collapsed: this.collapsed,
 			expanded: this.expanded,
 			last: this.last,

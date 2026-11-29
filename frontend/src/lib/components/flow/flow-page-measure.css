@@ -1,0 +1,24 @@
+/* Reserve the hover controls outside the text, even when the navigator or a tool pane is open. */
+.flow-page-measure {
+	--flow-control-size: 1.5rem;
+	--flow-page-gutter: calc(
+		3 * var(--flow-control-size) + 0.25rem + var(--rf-space-5) + var(--rf-space-2)
+	);
+	--flow-page-margin: calc((100% - 55rem) / 2);
+	--flow-page-start: max(var(--flow-page-gutter), var(--flow-page-margin));
+	padding-inline: var(--flow-page-start) max(1rem, var(--flow-page-margin));
+}
+
+@media (pointer: coarse) {
+	.flow-page-measure {
+		--flow-control-size: 2.75rem;
+	}
+}
+
+@media (max-width: 600px) {
+	/* Split the controls across the margins so a phone reserves only one button on either side. */
+	.flow-page-measure {
+		--flow-page-start: calc(var(--flow-control-size) + var(--rf-space-2) + var(--rf-space-5));
+		padding-inline: var(--flow-page-start);
+	}
+}

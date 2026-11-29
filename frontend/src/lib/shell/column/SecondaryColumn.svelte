@@ -26,6 +26,7 @@
 
 	interface Props {
 		destination: Destination;
+		watchWorkspace?: string | null;
 		ctx: RouteContext;
 		url: RouteUrl;
 		/** SvelteKit route id of the current page (decides the Flow canvas default). */
@@ -46,6 +47,7 @@
 
 	let {
 		destination,
+		watchWorkspace,
 		ctx,
 		url,
 		routeId = null,
@@ -129,13 +131,20 @@
 			use:roving={{ selector: '[data-nav-row]', orientation: 'vertical', loop: false }}
 		>
 			{#if preview}
-				<FlowColumn scope={preview} {url} {viewer} {data} onfollow={follow} />
+				<FlowColumn
+					scope={preview}
+					watchWorkspace={preview}
+					{url}
+					{viewer}
+					{data}
+					onfollow={follow}
+				/>
 			{:else if destination === 'home'}
 				<HomeColumn {shell} {url} unread={viewer.unread} flow={viewer.flow} onfollow={follow} />
 			{:else if destination === 'projects'}
 				<ProjectsColumn {shell} {scope} {url} {ctx} {viewer} {data} {onpin} onfollow={follow} />
 			{:else if destination === 'flow'}
-				<FlowColumn {scope} {url} {viewer} {data} onfollow={follow} />
+				<FlowColumn {watchWorkspace} {scope} {url} {viewer} {data} onfollow={follow} />
 			{:else}
 				<GovernanceColumn {url} instanceAdmin={viewer.instanceAdmin} onfollow={follow} />
 			{/if}

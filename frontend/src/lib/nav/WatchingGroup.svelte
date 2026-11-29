@@ -73,6 +73,7 @@
 	aria-label={$t('nav.watch.group')}
 	class="group"
 	class:dragging={!!drag}
+	class:over={!!drag && over !== null}
 	ondragover={dragging}
 	ondrop={drop}
 	ondragleave={(e) => {
@@ -140,6 +141,8 @@
 	}
 	.dragging {
 		border: 1px dashed var(--rf-primary);
+	}
+	.over {
 		background: var(--rf-selected);
 	}
 	h3,
@@ -200,6 +203,15 @@
 	.hint {
 		padding: var(--rf-space-2);
 		border-block-start: 2px solid transparent;
+	}
+	p.hint {
+		margin-top: var(--rf-space-2);
+		padding: var(--rf-space-4);
+		border: 1px dashed var(--rf-line);
+		border-radius: var(--radius-control);
+	}
+	.dragging p.hint {
+		border-color: transparent;
 	}
 	.before {
 		border-block-start-color: var(--rf-primary);

@@ -65,7 +65,7 @@
 <svelte:window bind:innerWidth />
 
 <div
-	class="flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas px-3 py-1"
+	class="flow-page-toolbar flow-page-measure flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas py-1"
 	data-testid="flow-page-tools"
 	use:toolbarNode
 >

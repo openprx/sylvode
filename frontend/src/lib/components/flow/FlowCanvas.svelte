@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	// Center canvas: mounts `EditorAdapter` (dynamic import, engine chunk only loads here) into a
 	// host div, renders the slash menu overlay, and exposes nest/outdent via a per-block hover
@@ -43,6 +45,8 @@
 		ChevronDown,
 		ChevronUp,
 		Code,
+		Copy,
+		GripVertical,
 		Italic,
 		MessageSquare,
 		Plus,
@@ -406,7 +410,7 @@
 	let linkError = $state('');
 	let hoverBlockId = $state<string | null>(null),
 		blockMenuId = $state<string | null>(null);
-	let hoverHandle = $state<{ top: number; left: number; pos: number } | null>(null);
+	let hoverHandle = $state<{ top: number; pos: number } | null>(null);
 	let canvas: HTMLDivElement | undefined = $state();
 
 	const SLASH_OPTIONS: ReadonlyArray<{ type: FlowBlockType; level?: number; labelKey: string }> = [
@@ -742,7 +746,14 @@
 	function showBlockHandle(pos: number, element: HTMLElement | null, fallbackTop: number): void {
 		if (!adapter || !canvas || !host) return;
 		const canvasRect = canvas.getBoundingClientRect();
-		const blockRect = element?.getBoundingClientRect();
+		const block = element ?? host.querySelector('.ProseMirror');
+		if (!block) return;
+		const style = getComputedStyle(block);
+		const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize);
+		const firstLineTop =
+			(element?.getBoundingClientRect().top ?? fallbackTop) +
+			parseFloat(style.borderTopWidth) +
+			parseFloat(style.paddingTop);
 		hoverBlockId = element?.dataset.blockId ?? adapter.blockIdAtPos(pos);
 		if (!hoverBlockId && !adapter.bodyBookmark(true)) {
 			hoverHandle = null;
@@ -750,11 +761,7 @@
 		}
 		hoverHandle = {
 			pos,
-			left: Math.max(
-				4,
-				(blockRect?.left ?? host.getBoundingClientRect().left) - canvasRect.left - 76
-			),
-			top: Math.max(0, (blockRect?.top ?? fallbackTop) - canvasRect.top)
+			top: firstLineTop - canvasRect.top + lineHeight / 2
 		};
 	}
 
@@ -836,7 +843,7 @@
 
 <div
 	bind:this={canvas}
-	class="relative min-h-[40vh] shrink-0 py-2 pb-16 pr-4 pl-[5rem] sm:pr-8 2xl:pr-16"
+	class="flow-page-measure relative min-h-[40vh] shrink-0 py-2 pb-16"
 	role="presentation"
 	onmousemove={onHostMouseMove}
 	onmouseleave={onHostMouseLeave}
@@ -897,11 +904,7 @@
 			{/each}
 		</ol>
 	{/snippet}
-	<div
-		bind:this={panels}
-		class="sticky top-0 z-40 mx-auto h-0 max-w-3xl"
-		data-testid="flow-page-tool-panels"
-	>
+	<div bind:this={panels} class="sticky top-0 z-40 mx-auto h-0" data-testid="flow-page-tool-panels">
 		{#if findOpen}
 			<form
 				role="search"
@@ -1014,7 +1017,7 @@
 	</div>
 	{#if plainPasteArmed}<div
 			role="status"
-			class="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-meta text-fg-muted"
+			class="mx-auto mb-2 flex items-center gap-2 text-meta text-fg-muted"
 		>
 			<span>{$t('flow.canvas.plainPasteHint')}</span><button
 				type="button"
@@ -1025,7 +1028,7 @@
 
 	{#if inputError}<div
 			role="alert"
-			class="mx-auto mb-3 flex max-w-3xl items-center gap-2 rounded border border-line bg-warning-soft p-2 text-support text-fg"
+			class="mx-auto mb-3 flex items-center gap-2 rounded border border-line bg-warning-soft p-2 text-support text-fg"
 		>
 			<span class="flex-1">{$t('flow.canvas.editNotApplied')}</span><button
 				type="button"
@@ -1036,7 +1039,7 @@
 	{#if dropMessage}<p role="status" class="sr-only">{dropMessage}</p>{/if}
 	{#if peers.length > 0}
 		<ul
-			class="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 text-meta text-fg-muted"
+			class="mx-auto mb-3 flex flex-wrap items-center gap-2 text-meta text-fg-muted"
 			aria-label={$t('flow.presence.listLabel')}
 			data-testid="flow-presence-list"
 		>
@@ -1056,15 +1059,15 @@
 		</ul>
 	{/if}
 	{#if readOnly}
-		<p class="mx-auto mb-3 max-w-3xl text-meta text-fg-muted" data-testid="flow-canvas-read-only">
+		<p class="mx-auto mb-3 text-meta text-fg-muted" data-testid="flow-canvas-read-only">
 			{$t('flow.canvas.readOnlyNotice')}
 		</p>
 	{/if}
 	{#if hoverHandle && (!readOnly || onCommentBlock || onTransferBlock)}
 		<div
 			data-flow-block-controls
-			class="absolute z-20 flex items-center gap-0.5 rounded bg-overlay"
-			style={`top: ${hoverHandle.top}px;left:${hoverHandle.left}px`}
+			class="block-controls absolute z-20 flex items-center gap-0.5 rounded bg-overlay"
+			style:top={`${hoverHandle.top}px`}
 		>
 			{#if !readOnly}
 				<button
@@ -1083,6 +1086,7 @@
 				<button
 					type="button"
 					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface hover:text-fg pointer-coarse:size-11"
+					data-flow-comment
 					onclick={commentOnHover}
 					aria-label={$t('flow.comments.onBlock')}
 					title={$t('flow.comments.onBlock')}
@@ -1093,19 +1097,22 @@
 			{#if readOnly && onTransferBlock}
 				<button
 					type="button"
-					class="rounded p-1 text-meta underline"
+					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface pointer-coarse:size-11"
+					aria-label={$t('flow.transfer.copyToPage')}
+					title={$t('flow.transfer.copyToPage')}
 					onclick={() => {
 						if (hoverBlockId) onTransferBlock?.(hoverBlockId, 'copy');
-					}}>{$t('flow.transfer.copyToPage')}</button
+					}}><Copy size={16} aria-hidden="true" /></button
 				>
 			{/if}
 			{#if !readOnly}
 				<button
 					type="button"
-					class="rounded p-1 text-fg-muted hover:bg-surface"
+					class="grid size-6 place-items-center rounded text-fg-muted hover:bg-surface pointer-coarse:size-11"
 					draggable="false"
 					style="touch-action:none"
 					ondragstart={(event) => event.preventDefault()}
+					data-flow-grip
 					onpointerdown={startPointerDrag}
 					onpointermove={updatePointerDrag}
 					onpointerup={finishPointerDrag}
@@ -1128,7 +1135,7 @@
 						blockMenu = { pos: hoverHandle.pos };
 						blockMenuId = hoverBlockId;
 						void placeMenu(event.currentTarget as HTMLButtonElement);
-					}}>⋮⋮</button
+					}}><GripVertical size={16} aria-hidden="true" /></button
 				>
 			{/if}
 		</div>
@@ -1275,7 +1282,7 @@
 	{/if}
 	<div
 		bind:this={host}
-		class="flow-canvas prose prose-slate mx-auto max-w-[70ch]"
+		class="flow-canvas prose prose-slate"
 		data-placeholder={$t('flow.canvas.placeholder')}
 		data-empty={!readOnly && emptyPage ? 'true' : undefined}
 		data-testid="flow-canvas-body"
@@ -1391,6 +1398,32 @@
 </div>
 
 <style>
+	.block-controls {
+		inset-inline-end: calc(100% - var(--flow-page-start) + var(--rf-space-5));
+		transform: translateY(-50%);
+	}
+	@media (max-width: 600px) {
+		.block-controls {
+			inset-inline: var(--rf-space-2);
+			height: var(--flow-control-size);
+			justify-content: space-between;
+			pointer-events: none;
+			background: transparent;
+		}
+		.block-controls button {
+			pointer-events: auto;
+			background-color: var(--rf-bg);
+		}
+		.block-controls [data-flow-comment] {
+			position: absolute;
+			inset-inline-end: 0;
+		}
+		.block-controls [data-flow-grip] {
+			position: absolute;
+			inset-inline-start: 0;
+			top: calc(100% + var(--rf-space-1));
+		}
+	}
 	.flow-canvas :global(.flow-find-match) {
 		background-color: var(--rf-warning-bg);
 		color: var(--rf-text);
