@@ -222,10 +222,12 @@ async fn finalize(state: &AppState, id: Uuid, slot: &Slot, sha: Vec<u8>) -> Resu
             subject,
             version,
             expires: Some(expires_at),
+            session,
         } if subject == slot.actor_id.to_string() => GuardCredential::Session {
             user: slot.actor_id,
             version,
             expires_at,
+            session: Some(session),
         },
         WriteCredential::Bot { fingerprint, transport } => {
             let row: QueryResult = locks
