@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use crate::forms::{
     native_create::{NativeFormCreateRequest, create_form_in_transaction},
