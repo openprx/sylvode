@@ -440,16 +440,15 @@ pub async fn package_upload_capability(
     }
 }
 
-/// Authentication middleware uses an envelope for its errors. This route exposes only the status.
+/// Preserve an authentication challenge. An inconclusive check (including an exhausted
+/// delegated grant or an authentication database failure) denies the capability with 403.
 pub async fn package_upload_status(response: Response) -> StatusCode {
-    if let Some(meta) = response.extensions().get::<crate::response::OperationResponseMeta>() {
-        return match meta.business_code {
-            401 => StatusCode::UNAUTHORIZED,
-            403 => StatusCode::FORBIDDEN,
-            _ => StatusCode::SERVICE_UNAVAILABLE,
-        };
+    match response.extensions().get::<crate::response::OperationResponseMeta>() {
+        Some(meta) if meta.business_code == 401 => StatusCode::UNAUTHORIZED,
+        None if response.status() == StatusCode::UNAUTHORIZED => StatusCode::UNAUTHORIZED,
+        None if response.status() == StatusCode::NO_CONTENT => StatusCode::NO_CONTENT,
+        _ => StatusCode::FORBIDDEN,
     }
-    response.status()
 }
 
 pub async fn me(
