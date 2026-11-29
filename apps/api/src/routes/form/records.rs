@@ -1,15 +1,15 @@
 use super::{
-    AggregateQuery, ApiError, ApiResponse, AppState, Arc, BTreeSet, BotAuthContext, CarriedError, ChildDecimalRow,
+    AggregateQuery, ApiError, ApiResponse, AppState, BTreeSet, BotAuthContext, CarriedError, ChildDecimalRow,
     ChildRecordMutationResponse, ChildRecordRelationQuery, ChildRecordResponse, ChildRecordRow, ConnectionTrait,
     CreateChildRecordRequest, CreateRecordCommentRequest, CreateRecordRequest, DatabaseTransaction, DbBackend, Decimal,
     EventScope, Extension, FormAggregateResponse, FormField, FormResponse, FromQueryResult, FromStr, HashMap,
     IdempotencyQuery, InsertRecordCommentInput, IntoResponse, Json, JwtClaims, ListChildrenQuery, ListEventsQuery,
     ListRecordCommentsQuery, Outlet, OutletRule, PaginatedData, ParentRecordRow, Path, Query, QueryKind, ReaderContext,
     RecalculatePreviewRequest, RecalculatePreviewResponse, RecalculatedRecordResponse, RecordDetailResponse,
-    RecordReadPolicy, RecordResponse, RuleCaller, RulePolicy, Staged, State, Statement, TransactionTrait,
-    UpdateChildRecordRequest, UpdateRecordRequest, Uuid, Value, Writer, annotate_signature_audit_entries,
-    append_signature_audit_source, apply_defaults, caller, carried_summary, changed_field_keys, count_query,
-    count_record_comments, denied_read_field_keys, denied_read_field_keys_with_conn, ensure_field_read_policy_allows,
+    RecordResponse, RuleCaller, RulePolicy, Staged, State, Statement, TransactionTrait, UpdateChildRecordRequest,
+    UpdateRecordRequest, Uuid, Value, Writer, annotate_signature_audit_entries, append_signature_audit_source,
+    apply_defaults, caller, carried_summary, changed_field_keys, count_query, count_record_comments,
+    denied_read_field_keys, denied_read_field_keys_with_conn, ensure_field_read_policy_allows,
     ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn, ensure_json_object,
     ensure_read_only_untouched, ensure_record_scope_allows_created_by, evaluate_calculated_values, field_type,
     filter_values_for_read_policy, find_form, find_idempotent_record, find_link, find_parent_child_link, find_record,
@@ -1397,22 +1397,9 @@ pub async fn list_record_children(
     let rows = ChildRecordRow::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres, sql, values))
         .all(&state.db)
         .await?;
-    let mut items = Vec::with_capacity(rows.len());
-    // One form check and one read policy per child form per request.
-    let mut child_policies: HashMap<Uuid, Arc<RecordReadPolicy>> = HashMap::new();
+    let mut links = Vec::with_capacity(rows.len());
+    let mut by_form: HashMap<Uuid, Vec<RecordResponse>> = HashMap::new();
     for row in rows {
-        let read_policy = if let Some(policy) = child_policies.get(&row.form_id) {
-            Arc::clone(policy)
-        } else {
-            let child_form = find_form(&state, row.form_id).await?;
-            let (_, child_role, _) =
-                require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &child_form, "form.view").await?;
-            let policy = ReaderContext::new(&child_role)
-                .policy(&state.db, (&child_form).into())
-                .await?;
-            child_policies.insert(row.form_id, Arc::clone(&policy));
-            policy
-        };
         let record = RecordResponse {
             id: row.record_id,
             workspace_id: row.workspace_id,
@@ -1429,19 +1416,36 @@ pub async fn list_record_children(
             updated_at: row.updated_at,
             secrets: crate::forms::secrets::markers::RecordSecrets::default(),
         };
-        items.push(ChildRecordResponse {
-            link_id: row.link_id,
-            relation_key: row.relation_key,
-            relation_type: row.relation_type,
-            record: present_record(
-                crate::forms::relation_v2::Reader::console(&role, actor_id, bot.is_some())?,
-                &state,
-                record,
-                &read_policy,
-            )
-            .await?,
-        });
+        links.push((row.link_id, row.relation_key, row.relation_type, row.record_id));
+        by_form.entry(row.form_id).or_default().push(record);
     }
+    let mut visible: HashMap<Uuid, Vec<RecordResponse>> = HashMap::new();
+    for (id, records) in by_form {
+        let child_form = find_form(&state, id).await?;
+        let (_, child_role, is_bot) =
+            require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &child_form, "form.view").await?;
+        let policy = ReaderContext::new(&child_role)
+            .policy(&state.db, (&child_form).into())
+            .await?;
+        let reader = crate::forms::relation_v2::Reader::console(&child_role, actor_id, is_bot)?;
+        for record in super::present_records(reader, &state, records, &policy).await? {
+            visible.entry(record.id).or_default().push(record);
+        }
+    }
+    let items = links
+        .into_iter()
+        .map(|(link_id, relation_key, relation_type, record_id)| {
+            Ok(ChildRecordResponse {
+                link_id,
+                relation_key,
+                relation_type,
+                record: visible
+                    .get_mut(&record_id)
+                    .and_then(Vec::pop)
+                    .ok_or(ApiError::Internal)?,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
 
     Ok(ApiResponse::success(PaginatedData {
         items,

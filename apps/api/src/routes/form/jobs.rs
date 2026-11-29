@@ -36,7 +36,14 @@ pub async fn export_form_records(
     let form = find_form(&state, form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
-    let response = export_records_for_form(&state, &form, actor_id, &role, is_bot, &query).await?;
+    let mut response = export_records_for_form(&state, &form, actor_id, &role, is_bot, &query).await?;
+    super::job_relations::export(
+        &state,
+        &form,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &mut response,
+    )
+    .await?;
     Ok(ApiResponse::success(response))
 }
 
@@ -83,11 +90,24 @@ pub async fn get_form_export_job(
     bot: Option<Extension<BotAuthContext>>,
     Path(job_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let job = find_export_job(&state, job_id).await?;
+    let mut job = find_export_job(&state, job_id).await?;
     let form = find_form(&state, job.form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.export").await?;
     ensure_can_read_job_result(form_job_requester(&job.input, job.created_by), actor_id, &role)?;
+    if job.status == "completed"
+        && let Some(raw) = job.result.take()
+    {
+        let mut result = serde_json::from_value(raw).map_err(|_| ApiError::Internal)?;
+        super::job_relations::export(
+            &state,
+            &form,
+            &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+            &mut result,
+        )
+        .await?;
+        job.result = Some(json!(result));
+    }
     Ok(ApiResponse::success(job))
 }
 
@@ -859,9 +879,11 @@ pub async fn list_form_import_jobs(
     ))
     .all(&state.db)
     .await?;
+    let historical = crate::forms::event_redaction::historical_relation_keys(&state.db, &form).await?;
     let jobs = jobs
         .into_iter()
         .map(|mut job| {
+            super::job_relations::remove_keys(job.input.get_mut("rows"), "values", &historical);
             job.result = summarize_job_result(job.result);
             job
         })
@@ -875,11 +897,19 @@ pub async fn get_form_import_job(
     bot: Option<Extension<BotAuthContext>>,
     Path(job_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let job = find_import_job(&state, job_id).await?;
+    let mut job = find_import_job(&state, job_id).await?;
     let form = find_form(&state, job.form_id).await?;
-    let (actor_id, role, _) =
+    let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.create").await?;
     ensure_can_read_job_result(form_job_requester(&job.input, job.created_by), actor_id, &role)?;
+    super::job_relations::import_result(
+        &state,
+        &form,
+        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &mut job.input,
+        job.result.as_mut(),
+    )
+    .await?;
     Ok(ApiResponse::success(job))
 }
 
@@ -966,7 +996,22 @@ async fn run_form_import_job(
         ))
         .await
         {
-            Ok(result) => serde_json::to_value(result).map_err(|_| ApiError::Internal),
+            Ok(mut result) => {
+                for record in &mut result.records {
+                    crate::forms::relation_v2::strip(&form.schema, &mut record.values);
+                    if let Some(values) = record.values.as_object_mut() {
+                        values.retain(|key, _| {
+                            form.schema
+                                .get("fields")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .any(|f| f["key"] == key.as_str())
+                        });
+                    }
+                }
+                serde_json::to_value(result).map_err(|_| ApiError::Internal)
+            }
             Err(error) => Err(error),
         },
         Err(error) => Err(error),
@@ -994,7 +1039,7 @@ pub async fn process_pending_form_jobs_from_worker(state: AppState, concurrency:
     let mut processed = 0;
     processed += Box::pin(process_pending_form_import_jobs_from_worker(&state, limit)).await?;
     processed += process_pending_form_export_jobs_from_worker(&state, limit).await?;
-    processed += process_pending_form_attachment_package_jobs_from_worker(&state, limit).await?;
+    processed += Box::pin(process_pending_form_attachment_package_jobs_from_worker(&state, limit)).await?;
     processed += cleanup_expired_attachment_package_artifacts_from_worker(&state, limit).await?;
     processed += signature_objects::run_tick(&state.db).await?;
     Ok(processed)

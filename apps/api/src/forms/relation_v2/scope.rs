@@ -88,6 +88,7 @@ pub struct ReadScope {
     pub form: FormResponse,
     params: Vec<sea_orm::Value>,
     pub readable: BTreeSet<String>,
+    pub denied: BTreeSet<String>,
     allow_title: bool,
     render_title: bool,
 }
@@ -209,6 +210,7 @@ pub async fn relation_read_scope(
             }),
         form,
         readable,
+        denied,
         allow_title,
     }))
 }

@@ -521,6 +521,16 @@ async fn target_permission<C: ConnectionTrait>(
     if actor.role == "__flow_guest" {
         return Ok(None);
     }
+    if crate::extensions::current().is_some() {
+        let form = crate::routes::form::find_form_with_conn(conn, target.form_id).await?;
+        let reader = crate::forms::relation_v2::Reader::console(&actor.role, actor.id, actor.is_bot)?;
+        if crate::forms::relation_v2::relation_read_scope(conn, &reader, &form, &form.key)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+    }
     #[derive(FromQueryResult)]
     struct Row {
         policy: Value,
