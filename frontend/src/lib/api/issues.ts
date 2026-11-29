@@ -17,7 +17,8 @@ export interface Issue {
 	sprint_id?: string;
 	/** The workspace milestone the item belongs to; `null` when it is in none. */
 	milestone_id?: string | null;
-	reporter_id: string;
+	/** The member who created the item; `null` when that account is gone. */
+	created_by: string | null;
 	proposal_id?: string;
 	governance_exempt?: boolean;
 	governance_exempt_reason?: string;
@@ -119,6 +120,9 @@ function mapIssue(raw: Record<string, unknown>): Issue {
 	return {
 		...(raw as unknown as Issue),
 		status: (raw.status ?? raw.state ?? 'todo') as IssueStatus,
+		created_by: typeof raw.created_by === 'string' && raw.created_by !== '' ? raw.created_by : null,
+		created_at: typeof raw.created_at === 'string' ? raw.created_at : '',
+		updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : '',
 		sprint_id:
 			sprintId === null || sprintId === undefined || sprintId === '' ? undefined : String(sprintId),
 		proposal_id:

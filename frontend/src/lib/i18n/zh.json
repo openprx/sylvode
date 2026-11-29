@@ -303,6 +303,7 @@
 		"noLabels": "暂无标签",
 		"selectLabel": "选择标签",
 		"newLabelName": "新标签名称",
+		"labelColor": "标签颜色",
 		"createLabel": "创建标签",
 		"commentPlaceholder": "输入评论内容",
 		"detailedCreate": "详细创建",

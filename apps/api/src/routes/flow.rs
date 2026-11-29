@@ -4067,7 +4067,7 @@ mod flow_database_tests {
         crate::routes::proposal::governance_tick(&state)
             .await
             .expect("worker governance tick");
-        let worker_client = reqwest::Client::builder().build().expect("worker client");
+        let worker_client = crate::events::dispatcher::EventDeliveryClient::new().expect("worker client");
         let _dispatch_report = crate::events::dispatcher::run_tick(&state, &worker_client, 4).await;
         tokio::time::sleep(Duration::from_millis(250)).await;
         let after_poll = counts(state.clone()).await;

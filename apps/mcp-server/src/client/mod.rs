@@ -511,6 +511,17 @@ impl SylvodeClient {
         serde_json::from_value(payload).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))
     }
 
+    /// Admission checks use only the presented bearer and the HTTP transport's attribution.
+    pub(crate) async fn package_upload_status(&self, token: &Secret) -> Result<reqwest::StatusCode, reqwest::Error> {
+        self.no_redirect_client
+            .get(format!("{}/api/v1/auth/package-upload-capability", self.base_url))
+            .bearer_auth(token.expose())
+            .header(MCP_SURFACE_HEADER, self.transport_label)
+            .send()
+            .await
+            .map(|response| response.status())
+    }
+
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
         let url = format!("{}{path}", self.base_url);
         self.send(self.client.get(&url), path).await

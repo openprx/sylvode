@@ -4,7 +4,7 @@
 use axum::{
     Extension, Json,
     extract::{ConnectInfo, State},
-    http::{HeaderMap, HeaderValue, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use bcrypt::{DEFAULT_COST, hash, verify};
@@ -18,6 +18,10 @@ use std::net::SocketAddr;
 
 use crate::{
     error::ApiError,
+    middleware::{
+        bot_auth::{BotAuthContext, BotPermission, bot_permissions_allow},
+        scoped_bot::BotAccess,
+    },
     oauth::rate::{self, RateBucket, RateError, RateKey},
     response::ApiResponse,
     services::notifications::NotificationPreferences,
@@ -420,6 +424,31 @@ pub async fn logout(State(state): State<AppState>) -> Result<Response, ApiError>
         clear_cookie_header("refresh_token", state.cfg.allow_insecure_cookies),
     );
     Ok(resp)
+}
+
+/// Only a bot of the whole workspace with write permission may submit a package draft.
+pub async fn package_upload_capability(
+    bot: Option<Extension<BotAuthContext>>,
+    access: Option<Extension<BotAccess>>,
+) -> StatusCode {
+    if matches!(access, Some(Extension(BotAccess::Workspace)))
+        && bot.is_some_and(|Extension(bot)| bot_permissions_allow(&bot.permissions, BotPermission::Write))
+    {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::FORBIDDEN
+    }
+}
+
+/// Preserve an authentication challenge. An inconclusive check (including an exhausted
+/// delegated grant or an authentication database failure) denies the capability with 403.
+pub async fn package_upload_status(response: Response) -> StatusCode {
+    match response.extensions().get::<crate::response::OperationResponseMeta>() {
+        Some(meta) if meta.business_code == 401 => StatusCode::UNAUTHORIZED,
+        None if response.status() == StatusCode::UNAUTHORIZED => StatusCode::UNAUTHORIZED,
+        None if response.status() == StatusCode::NO_CONTENT => StatusCode::NO_CONTENT,
+        _ => StatusCode::FORBIDDEN,
+    }
 }
 
 pub async fn me(
@@ -894,6 +923,33 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use axum::http::{HeaderMap, HeaderValue, header};
+
+    #[tokio::test]
+    async fn package_upload_verdict_denies_unexpected_auth_statuses() {
+        use StatusCode as S;
+
+        for (transport, business_code, expected) in [
+            (S::NO_CONTENT, None, S::NO_CONTENT),
+            (S::UNAUTHORIZED, None, S::UNAUTHORIZED),
+            (S::OK, Some(401), S::UNAUTHORIZED),
+            (S::OK, Some(403), S::FORBIDDEN),
+            (S::TOO_MANY_REQUESTS, None, S::FORBIDDEN),
+            (S::SERVICE_UNAVAILABLE, None, S::FORBIDDEN),
+            (S::OK, Some(500), S::FORBIDDEN),
+            (S::OK, None, S::FORBIDDEN),
+        ] {
+            let mut response = transport.into_response();
+            if let Some(code) = business_code {
+                response
+                    .extensions_mut()
+                    .insert(crate::response::OperationResponseMeta {
+                        business_code: code,
+                        error_summary: None,
+                    });
+            }
+            assert_eq!(package_upload_status(response).await, expected);
+        }
+    }
 
     fn make_headers(key: axum::http::HeaderName, value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();

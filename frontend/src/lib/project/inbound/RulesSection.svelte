@@ -37,7 +37,7 @@
 	let rules = $state<Rule[]>([]);
 	let people = $state<PersonOption[]>([]);
 	let bots = $state<BotOption[]>([]);
-	let labels = $state<{ id: string; name: string }[]>([]);
+	let labels = $state<{ id: string; name: string; color: string }[]>([]);
 	let connectedBotIds = $state<ReadonlySet<string>>(new Set());
 	let connectionKnown = $state(false);
 
@@ -93,7 +93,7 @@
 		bots = members
 			.filter((m) => m.entity_type === 'bot')
 			.map((m) => ({ id: m.user_id, name: m.name }));
-		labels = labelResult.data.items.map((l) => ({ id: l.id, name: l.name }));
+		labels = labelResult.data.items.map((l) => ({ id: l.id, name: l.name, color: l.color }));
 		connectionKnown = connectionResult.ok && connectionResult.value.kind !== 'reduced';
 		connectedBotIds = new Set(
 			connectionResult.ok && connectionResult.value.kind === 'full'

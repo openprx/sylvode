@@ -22,6 +22,7 @@
 		moveActive,
 		optionId,
 		shouldSearch,
+		swatchColor,
 		typeahead,
 		type KeyAction,
 		type SelectOption
@@ -105,7 +106,17 @@
 	const hasSearch = $derived(shouldSearch(searchable, source.length));
 	const labelOf = (value: string) => source.find((o) => o.value === value)?.label ?? value;
 	const selectedItems = $derived(
-		values.map((value) => ({ value: value as string, label: labelOf(value) }))
+		values.map((value) => {
+			const option = source.find((o) => o.value === value);
+			return {
+				value: value as string,
+				label: option?.label ?? value,
+				swatch: swatchColor(option?.swatch) ?? undefined
+			};
+		})
+	);
+	const singleSwatch = $derived(
+		!multiple && values.length > 0 ? (selectedItems[0]?.swatch ?? null) : null
 	);
 	const singleLabel = $derived(
 		values.length > 0 && (status === 'ready' || source.some((o) => o.value === values[0]))
@@ -323,9 +334,12 @@
 	{#snippet children({ describedBy, invalid, required: isRequired })}
 		{#if native}
 			<div class="box" class:compact class:invalid>
+				{#if singleSwatch}<span class="dot" style:background={singleSwatch} aria-hidden="true"
+					></span>{/if}
 				<select
 					{id}
 					class="native"
+					class:with-swatch={!!singleSwatch}
 					{disabled}
 					aria-invalid={invalid || undefined}
 					aria-required={isRequired || undefined}
@@ -355,6 +369,8 @@
 				aria-labelledby="{id}-label"
 				aria-describedby={describedBy}
 			>
+				{#if singleSwatch}<span class="dot" style:background={singleSwatch} aria-hidden="true"
+					></span>{/if}
 				<span class="value"
 					>{multiple ? selectedItems.map((s) => s.label).join(', ') : singleLabel}</span
 				>
@@ -397,6 +413,11 @@
 							<span class="chips">
 								{#each view.chips as chip (chip.value)}
 									<span class="chip" class:marked={marked === chip.value} title={chip.label}>
+										{#if chip.swatch}<span
+												class="dot"
+												style:background={chip.swatch}
+												aria-hidden="true"
+											></span>{/if}
 										<span class="chip-text">{chip.label}</span>
 									</span>
 								{/each}
@@ -412,6 +433,8 @@
 							</span>
 						{/if}
 					{:else}
+						{#if singleSwatch}<span class="dot" style:background={singleSwatch} aria-hidden="true"
+							></span>{/if}
 						<span
 							class="value"
 							class:placeholder={!singleLabel}
@@ -558,6 +581,19 @@
 		color: var(--rf-control);
 		pointer-events: none;
 	}
+	.dot {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: var(--rf-radius-full);
+		box-shadow: inset 0 0 0 var(--rf-border-width) var(--rf-line-strong);
+	}
+	.box:not(.readonly) > .dot {
+		margin-inline-start: var(--rf-space-5);
+	}
+	.native.with-swatch {
+		padding-inline-start: var(--rf-space-3);
+	}
 	.value {
 		flex: 1;
 		min-width: 0;
@@ -582,6 +618,7 @@
 	.chip {
 		display: inline-flex;
 		align-items: center;
+		gap: var(--rf-space-2);
 		max-width: 160px;
 		height: 24px;
 		padding: 0 var(--rf-space-3);

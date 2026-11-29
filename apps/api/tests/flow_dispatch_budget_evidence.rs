@@ -84,7 +84,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
-use api::events::dispatcher::run_tick;
+use api::events::dispatcher::{EventDeliveryClient, run_tick};
 
 const TEST_DATABASE_URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 const OUT_ENV: &str = "SYLVODE_FLOW_DISPATCH_BUDGET_OUT";
@@ -592,15 +592,6 @@ async fn release_deferred_deliveries(db: &DatabaseConnection) {
     .await;
 }
 
-fn fast_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .connect_timeout(Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .expect("client builds")
-}
-
 // ---------------------------------------------------------------------------------------------
 // Section: baseline
 // ---------------------------------------------------------------------------------------------
@@ -608,7 +599,7 @@ fn fast_client() -> reqwest::Client {
 /// The fixed cost of a tick with an empty backlog: two lease reclaims, two claim probes, three
 /// retention reapers and two age queries. Subtracting it is what turns a tick measurement into an
 /// expansion measurement.
-async fn section_baseline(state: &AppState, client: &reqwest::Client) -> (Value, f64) {
+async fn section_baseline(state: &AppState, client: &EventDeliveryClient) -> (Value, f64) {
     let mut samples = Vec::with_capacity(BASELINE_TICKS);
     for _ in 0..BASELINE_TICKS {
         let started = Instant::now();
@@ -635,7 +626,7 @@ async fn section_baseline(state: &AppState, client: &reqwest::Client) -> (Value,
 async fn section_expansion_by_subscriber_count(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -758,7 +749,7 @@ async fn section_expansion_by_subscriber_count(
 async fn section_same_document_backlog_drain(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -911,7 +902,7 @@ async fn dispatch_state(db: &DatabaseConnection, dispatch_id: Uuid) -> DispatchS
 async fn section_expansion_failure_ladder(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -1044,7 +1035,7 @@ struct ReclaimRow {
 async fn section_lease_reclaim_accounting(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     violations: &mut Vec<String>,
 ) -> Value {
@@ -1124,7 +1115,7 @@ async fn section_lease_reclaim_accounting(
 // Section: webhook round trip
 // ---------------------------------------------------------------------------------------------
 
-async fn drain_expansions(state: &AppState, client: &reqwest::Client, db: &DatabaseConnection, limit: usize) {
+async fn drain_expansions(state: &AppState, client: &EventDeliveryClient, db: &DatabaseConnection, limit: usize) {
     for _ in 0..limit {
         let report = run_tick(state, client, 64).await;
         if report.expanded == 0 && report.no_subscribers == 0 {
@@ -1137,7 +1128,7 @@ async fn drain_expansions(state: &AppState, client: &reqwest::Client, db: &Datab
 async fn section_webhook_round_trip(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -1201,11 +1192,7 @@ async fn section_webhook_round_trip(
     raw(db, "DELETE FROM webhooks").await;
 
     // ---- Timeout arm: a subscriber that never answers within the client's budget.
-    let timeout_client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(3))
-        .connect_timeout(Duration::from_secs(2))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let timeout_client = EventDeliveryClient::with_timeouts(Duration::from_secs(3), Duration::from_secs(2))
         .expect("timeout client builds");
     seed_webhook(
         db,
@@ -1308,7 +1295,7 @@ struct SourceCountRow {
 async fn section_coalescing_window(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -1457,7 +1444,7 @@ async fn section_coalescing_window(
 async fn section_debounce_versus_cap_closure(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -1560,7 +1547,7 @@ async fn section_debounce_versus_cap_closure(
 async fn merged_body_probe(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -1643,7 +1630,7 @@ async fn merged_body_probe(
 async fn section_delivery_body_size(
     db: &DatabaseConnection,
     state: &AppState,
-    client: &reqwest::Client,
+    client: &EventDeliveryClient,
     workspace_id: Uuid,
     owner_id: Uuid,
     receiver: &Receiver,
@@ -1920,7 +1907,7 @@ async fn delivery_path_numeric_budget_evidence() {
     let mut violations: Vec<String> = Vec::new();
     let db = scratch.db.clone();
     let state = state_for(db.clone());
-    let client = fast_client();
+    let client = EventDeliveryClient::new().expect("event delivery client");
     let (workspace_id, owner_id) = seed_workspace(&db).await;
 
     let (baseline, baseline_ms) = section_baseline(&state, &client).await;

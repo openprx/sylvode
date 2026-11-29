@@ -56,6 +56,7 @@ GET /api/v1/ai/tasks/{task_id} NoProject - false
 GET /api/v1/alert-rules/{id} Admin - false
 GET /api/v1/auth/me Own - false
 GET /api/v1/auth/me/preferences Own - false
+GET /api/v1/auth/package-upload-capability Own - false
 GET /api/v1/bot/change-hints Own - false
 GET /api/v1/catalogue NoProject - false
 GET /api/v1/check-results/{check_result_id} Project Table("check_results","check_result_id") false

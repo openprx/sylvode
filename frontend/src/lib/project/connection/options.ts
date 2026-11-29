@@ -22,6 +22,8 @@ export interface ConnectedBotOption {
 export interface Choice {
 	value: string;
 	label: string;
+	/** Optional `#rrggbb` the select draws as a dot. */
+	swatch?: string;
 }
 
 /**
@@ -65,7 +67,11 @@ export async function loadStates(projectId: string): Promise<Choice[]> {
 export async function loadLabels(workspaceId: string): Promise<Choice[]> {
 	const response = await labelsApi.list(workspaceId);
 	if (response.code !== 0 || !Array.isArray(response.data?.items)) return [];
-	return response.data.items.map((label) => ({ value: label.id, label: label.name }));
+	return response.data.items.map((label) => ({
+		value: label.id,
+		label: label.name,
+		swatch: label.color
+	}));
 }
 
 /**

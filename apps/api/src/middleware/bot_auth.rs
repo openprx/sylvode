@@ -706,6 +706,7 @@ pub async fn bot_or_user_auth_middleware(
             fingerprint: sha256_hex(&token_hash),
             transport: bot.transport_surface,
         };
+        req.extensions_mut().insert(access);
         req.extensions_mut().insert(context);
         req.extensions_mut().insert(JwtClaims {
             sub: bot.id.to_string(),

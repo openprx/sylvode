@@ -303,6 +303,7 @@
 		"noLabels": "No labels",
 		"selectLabel": "Select label",
 		"newLabelName": "New label name",
+		"labelColor": "Label color",
 		"createLabel": "Create label",
 		"commentPlaceholder": "Enter comment",
 		"detailedCreate": "Detailed create",
