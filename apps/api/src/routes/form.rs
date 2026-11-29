@@ -2297,8 +2297,18 @@ async fn run_form_import_job(
     Ok(())
 }
 
-pub async fn process_pending_form_jobs_from_worker(state: AppState, concurrency: usize) -> Result<usize, ApiError> {
-    let limit = i64::try_from(concurrency.max(1)).unwrap_or(i64::MAX) * 3;
+/// Upper bound for worker parallelism and its derived form-job page size.
+pub const MAX_WORKER_CONCURRENCY: u16 = 64;
+
+pub async fn process_pending_form_jobs_from_worker(
+    state: AppState,
+    concurrency: usize,
+) -> Result<usize, ApiError> {
+    let workers = concurrency.clamp(1, usize::from(MAX_WORKER_CONCURRENCY));
+    let limit = workers
+        .checked_mul(3)
+        .and_then(|size| i64::try_from(size).ok())
+        .ok_or(ApiError::Internal)?;
     let mut processed = 0;
     processed += Box::pin(process_pending_form_import_jobs_from_worker(&state, limit)).await?;
     processed += process_pending_form_export_jobs_from_worker(&state, limit).await?;
