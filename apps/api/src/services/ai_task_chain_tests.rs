@@ -69,20 +69,22 @@ async fn run(db: &DatabaseConnection, bot: Uuid) {
 }
 
 async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Result<(), crate::error::ApiError> {
-    crate::routes::comment::create_comment(
-        State(w.state.clone()),
-        Extension(claims_for(author)),
-        None,
-        HeaderMap::new(),
-        Path(issue),
-        Json(crate::routes::comment::CreateCommentRequest {
-            content: Some("please look at this".to_owned()),
-            body: None,
-            mentions: Some(mentions),
-        }),
-    )
-    .await
-    .map(|_| ())
+    crate::middleware::write_credential::WriteCredential::session(&claims_for(author))?
+        .scope(Box::pin(crate::routes::comment::create_comment(
+            State(w.state.clone()),
+            Extension(claims_for(author)),
+            None,
+            HeaderMap::new(),
+            Path(issue),
+            Json(crate::routes::comment::CreateCommentRequest {
+                attachments: Vec::new(),
+                content: Some("please look at this".to_owned()),
+                body: None,
+                mentions: Some(mentions),
+            }),
+        )))
+        .await
+        .map(|_| ())
 }
 
 struct Cast {

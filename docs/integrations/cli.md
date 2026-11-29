@@ -69,7 +69,7 @@ configuration file, readable by you only.
 | `labels list [--project ID]` | `labels.list`, or `labels.list_by_project` with `--project` |
 | `sprints list --project ID` | `sprints.list` |
 | `search <QUERY>` | `search.all` |
-| `files upload --file PATH` | `files.upload` (reads the file and sends it base64-encoded) |
+| `files upload PATH --project-id UUID` | `files.upload` (requests a single-use slot, then streams the file with PUT) |
 | `operation-logs list [--bot-id ID] [--tool-name NAME] [--outcome O] [--cursor C] [--limit N]` | `bot_operation_logs.list`; `--limit` defaults to 50 |
 | `tools call --name NAME [--args-json JSON]` | Any tool, see below |
 

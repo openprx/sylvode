@@ -11,7 +11,6 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use base64::Engine as _;
 use clap::builder::PossibleValuesParser;
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use platform::config::{
@@ -468,11 +467,12 @@ pub struct FilesCmd {
 
 #[derive(Debug, Subcommand)]
 pub enum FilesAction {
-    /// Upload a file from disk (reads file, encodes to base64, posts to API)
+    /// Upload a local file to a project with a single-use slot
     Upload {
         /// Path to the file to upload
+        file: std::path::PathBuf,
         #[arg(long)]
-        file: String,
+        project_id: uuid::Uuid,
     },
 }
 
@@ -845,11 +845,12 @@ async fn run_cli_command(
     client: SylvodeClient,
     allow_write_call: bool,
 ) -> anyhow::Result<()> {
+    let api_origin = client.base_url.clone();
     let server = McpServer::for_surface(client, ToolSurface::new(McpToolMode::Full, allow_write_call));
 
     // Files upload requires async disk I/O before calling execute_tool, handle it separately
     if let BusinessCommands::Files(files_cmd) = command {
-        let result = run_file_upload(files_cmd, &server).await?;
+        let result = run_file_upload(files_cmd, &server, &api_origin).await?;
         return print_result(format, &result);
     }
 
@@ -1000,30 +1001,59 @@ fn parse_tool_args_json(args_json: &str) -> anyhow::Result<Value> {
     }
 }
 
-/// Handle file upload: read file from disk, base64-encode, then call files.upload tool.
-async fn run_file_upload(cmd: &FilesCmd, server: &McpServer) -> anyhow::Result<CallToolResult> {
-    match &cmd.action {
-        FilesAction::Upload { file } => {
-            let path = std::path::Path::new(file.as_str());
-            let filename = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(file.as_str())
-                .to_string();
-            let content = tokio::fs::read(path)
-                .await
-                .map_err(|e| anyhow::anyhow!("Failed to read file {file}: {e}"))?;
-            let encoded = base64::engine::general_purpose::STANDARD.encode(&content);
-            // Must go through `call_tool`: `execute_tool` skips the project policy gate
-            // and the tool-call audit, so calling it here made the CLI a bypass.
-            Ok(server
-                .call_tool(
-                    "files.upload",
-                    json!({ "filename": filename, "content_base64": encoded }),
-                )
-                .await)
-        }
+#[derive(serde::Deserialize)]
+struct CliUploadSlot {
+    file_id: Uuid,
+    upload_token: String,
+    content_type: String,
+}
+
+/// Request the slot through the policy-checked MCP entry point, then stream the open file.
+async fn run_file_upload(cmd: &FilesCmd, server: &McpServer, api_origin: &str) -> anyhow::Result<CallToolResult> {
+    use crate::protocol::ToolContent;
+    use tokio::io::AsyncReadExt as _;
+    let FilesAction::Upload { file: path, project_id } = &cmd.action;
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| anyhow::anyhow!("Invalid filename"))?;
+    let file = tokio::fs::File::open(path).await?;
+    let metadata = file.metadata().await?;
+    anyhow::ensure!(metadata.is_file(), "Expected a regular file");
+    let size = metadata.len();
+    let result = server
+        .call_tool(
+            "files.upload",
+            json!({"project_id":project_id,"filename":filename,"size_bytes":size}),
+        )
+        .await;
+    if result.is_error == Some(true) {
+        return Ok(result);
     }
+    let Some(ToolContent::Text { text }) = result.content.first() else {
+        anyhow::bail!("Missing upload slot");
+    };
+    let slot: CliUploadSlot = serde_json::from_str(text)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_mins(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file.take(size)));
+    let resp = client
+        .put(format!("{api_origin}/api/v1/upload-slots/{}", slot.file_id))
+        .header("X-Upload-Token", slot.upload_token)
+        .header(reqwest::header::CONTENT_TYPE, slot.content_type)
+        .header(reqwest::header::CONTENT_LENGTH, size)
+        .body(body)
+        .send()
+        .await?;
+    let status = resp.status();
+    let payload: Value = resp.json().await?;
+    if status != reqwest::StatusCode::CREATED {
+        return Ok(CallToolResult::error(format!("Upload failed ({status}): {payload}")));
+    }
+    Ok(CallToolResult::success(payload.to_string()))
 }
 
 #[cfg(test)]

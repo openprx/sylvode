@@ -47,3 +47,5 @@ until the owning batch adds the real migration.
 | 0170 | plugin action receipts (added: `0170_extension_action_receipts.sql`; durable key claims, write-ahead effect journal and replay) |
 | 0171 | plugin event subscriptions (added: `0171_plugin_event_rules.sql`; plugin event subscriptions and invalidation) |
 | 0172 | console sessions (added: `0172_console_sessions.sql`; per-sign-in console logout and its retention) |
+| 0173 | upload slots (added: `0173_upload_slots.sql`; SV-41 single-use project file uploads) |
+| 0174 | reserved: fu-files upload ownership |
