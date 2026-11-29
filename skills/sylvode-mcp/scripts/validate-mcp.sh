@@ -8,7 +8,7 @@
 MCP_URL="${1:-http://localhost:8090}"
 PROJECT_ID="${2:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/lib/bot_token.sh"
+source "$SCRIPT_DIR/lib/bot_token.sh" || exit 2
 CONFIG_FILE="${SYLVODE_CONFIG_FILE:-$SCRIPT_DIR/../../../config/sylvode.compose.mcp.toml}"
 
 # Reads one dotted key out of the TOML configuration file, using the tomllib parser in python3
@@ -50,7 +50,7 @@ if isinstance(node, str):
 # transport as somebody without credentials of its own, an API round trip, or a second account.
 # SYLVODE_MCP_BOT_TOKEN overrides it for whoever wants to validate as a different bot.
 if [[ -n ${SYLVODE_MCP_BOT_TOKEN+x} ]]; then
-  sv_require_bot_token SYLVODE_MCP_BOT_TOKEN
+  sv_require_bot_token SYLVODE_MCP_BOT_TOKEN || exit 2
   MCP_BOT_TOKEN="$SYLVODE_MCP_BOT_TOKEN"
 else
   MCP_BOT_TOKEN="$(read_config_value mcp.bot_token "$CONFIG_FILE")"
@@ -63,7 +63,7 @@ if [ -z "$MCP_BOT_TOKEN" ]; then
   echo "   scripts/bootstrap-restaurant-demo.sh, which mints one and writes it into that file."
   exit 1
 fi
-sv_require_bot_token MCP_BOT_TOKEN
+sv_require_bot_token MCP_BOT_TOKEN || exit 2
 case "$MCP_BOT_TOKEN" in
   # What scripts/start.sh generates so the container passes validation and starts. It names no
   # account, so every authenticated call below would come back 401 without an explanation.
