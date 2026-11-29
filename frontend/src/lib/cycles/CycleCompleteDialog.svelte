@@ -1,16 +1,16 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { t } from 'svelte-i18n';
-	import Modal from '#lib/components/Modal.svelte';
-	import Select from '#lib/components/Select.svelte';
-	import Input from '#lib/components/Input.svelte';
-	import Button from '#lib/ui/button/Button.svelte';
-	import { apiClient } from '#lib/api/client.js';
 	import { sprintsApi, type Sprint } from '#lib/api/sprints.js';
-	import { describeResult } from '#lib/i18n/describe.js';
-	import { completionChoice, suggestedDates, openCycle } from './issue-membership';
+	import Modal from '#lib/components/Modal.svelte';
+	import Button from '#lib/ui/button/Button.svelte';
+	import Select from '#lib/ui/select/Select.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
+	import CycleFields from './CycleFields.svelte';
+	import { statsFor, closeCycle, data, type Stats } from './page-api';
+	import { isOpen, suggestedDates, unfinishedTarget } from './page-state';
 
 	let {
 		sprint,
@@ -27,133 +27,131 @@
 		onclose: () => void;
 		oncomplete: (result: Sprint) => void;
 	} = $props();
-
-	let counts = $state<{ completed: number; remaining: number } | null>(null);
+	let stats = $state<Stats | null>(null);
 	let error = $state('');
 	let busy = $state(false);
-	let targetId = $state('');
-	let name = $state('');
+	let fetching = $state(true);
+	let choice = $state('backlog');
 	let created = $state<Sprint | null>(null);
+	const dates = untrack(() => suggestedDates(sprints));
+	let name = $state(''),
+		start = $state(dates.start_date),
+		end = $state(dates.end_date);
 	const targets = $derived(
-		[...sprints, ...(created ? [created] : [])].filter(
-			(c) => c.id !== sprint.id && openCycle(c.status)
-		)
+		[
+			...sprints,
+			...(created && !sprints.some((s) => s.id === created?.id) ? [created] : [])
+		].filter((c) => isOpen(c) && c.id !== sprint.id)
 	);
 	const options = $derived([
-		{ label: $t('cycles.rolloverBacklog'), value: '' },
-		...targets.map((c) => ({ label: c.name, value: c.id })),
-		{ label: $t('issueCycles.new'), value: 'new' }
+		{ value: 'backlog', label: $t('cycles.rolloverBacklog') },
+		...targets.map((c) => ({ value: c.id, label: c.name })),
+		{ value: 'new', label: $t('cyclePage.newTarget') }
 	]);
 	const destination = $derived(
-		targetId === 'new' ? name.trim() : options.find((o) => o.value === targetId)?.label
+		choice === 'new'
+			? name.trim() || $t('cyclePage.newTarget')
+			: options.find((o) => o.value === choice)?.label
 	);
-	const choice = $derived(completionChoice(sprint.id, targets, targetId));
-
-	async function loadCounts() {
+	const action = $derived(
+		$t(status === 'completed' ? 'cycles.completeSprint' : 'cycles.cancelSprint')
+	);
+	const summaryKey = $derived(
+		status === 'cancelled'
+			? choice === 'backlog'
+				? 'cyclePage.cancelBacklog'
+				: 'cyclePage.cancelSummary'
+			: choice === 'backlog'
+				? 'cyclePage.completeBacklog'
+				: 'cyclePage.completeSummary'
+	);
+	async function counts() {
 		error = '';
-		const res = await apiClient.get<{ completed: number; remaining: number }>(
-			`/api/v1/sprints/${sprint.id}/stats`
-		);
-		if (res.code !== 0 || !res.data) error = describeResult(res);
-		else counts = res.data;
+		fetching = true;
+		try {
+			stats = await statsFor(sprint.id);
+		} catch (e) {
+			error = String(e instanceof Error ? e.message : e);
+		} finally {
+			fetching = false;
+		}
 	}
 	onMount(() => {
-		void loadCounts();
+		void counts();
 	});
-
-	async function complete() {
-		if (!counts || busy) return;
+	async function confirm(event: SubmitEvent) {
+		event.preventDefault();
+		if (busy || !stats) return;
 		busy = true;
 		error = '';
 		try {
-			let unfinished = choice;
-			if (targetId === 'new' && name.trim()) {
-				const res = await sprintsApi.create(sprint.project_id, {
-					name: name.trim(),
-					...suggestedDates()
-				});
-				if (res.code !== 0 || !res.data) {
-					error = describeResult(res);
-					return;
-				}
-				created = res.data;
-				targetId = res.data.id;
-				unfinished = { mode: 'sprint', target_sprint_id: targetId };
+			if (choice === 'new') {
+				if (!name.trim()) throw new Error($t('cycles.enterName'));
+				created = data(
+					await sprintsApi.create(sprint.project_id, {
+						name: name.trim(),
+						start_date: start,
+						end_date: end
+					})
+				);
+				choice = created.id;
 			}
-			if (!unfinished) return;
-			const request = { status, unfinished };
-			const res = await sprintsApi.update(sprint.id, request);
-			if (res.code !== 0 || !res.data) error = describeResult(res);
-			else oncomplete(res.data);
+			const unfinished = unfinishedTarget(choice, sprint.id, targets);
+			if (!unfinished) throw new Error($t('cyclePage.chooseTarget'));
+			oncomplete(await closeCycle(sprint.id, status, unfinished));
+		} catch (e) {
+			error = String(e instanceof Error ? e.message : e);
 		} finally {
 			busy = false;
 		}
 	}
+	let visible = $state(true);
+	function dismiss(next: boolean) {
+		if (!busy) visible = next;
+	}
 </script>
 
 <Modal
-	bind:open={
-		() => true,
-		(open) => {
-			if (!open && !busy) onclose();
-		}
-	}
+	bind:open={() => visible, dismiss}
 	title={$t(
 		status === 'completed' ? 'cycles.rolloverCompleteTitle' : 'cycles.rolloverCancelTitle',
 		{ values: { name: sprint.name } }
 	)}
 	{error}
+	onclose={() => {
+		if (!busy) onclose();
+	}}
 >
-	<div class="space-y-3">
-		{#if counts}
-			<p>{$t('issueCycles.counts', { values: counts })}</p>
-			{#if counts.remaining}
-				<Select
-					label={$t('cycles.rolloverTarget')}
-					{options}
-					bind:value={targetId}
-					disabled={busy}
-				/>
-				{#if targetId === 'new'}
-					<Input label={$t('cycles.name')} bind:value={name} disabled={busy} required />
-				{/if}
-				{#if destination}
-					<p class="text-support">
-						{$t(targetId ? 'issueCycles.moveSummary' : 'issueCycles.backlogSummary', {
-							values: { count: counts.remaining, target: destination }
-						})}
-					</p>
-				{/if}
-			{/if}
-			{#if item}
-				{#if item.finished}
-					<p class="text-support">
-						{$t(status === 'cancelled' ? 'issueCycles.itemCancelled' : 'issueCycles.itemDone', {
-							values: { item: item.title }
-						})}
-					</p>
-				{:else if destination}
-					<p class="text-support">
-						{$t(targetId ? 'issueCycles.itemMoves' : 'issueCycles.itemLeaves', {
-							values: { item: item.title, target: destination }
-						})}
-					</p>
-				{/if}
-			{/if}
-		{:else if error}
-			<Button onclick={loadCounts}>{$t('common.retry')}</Button>
-		{:else}
-			<p role="status">{$t('common.loading')}</p>
-		{/if}
-	</div>
-	{#snippet footer()}
-		<Button onclick={onclose} disabled={busy}>{$t('common.cancel')}</Button>
-		<Button
-			variant="primary"
-			loading={busy}
-			disabled={!counts || (!choice && !(targetId === 'new' && name.trim()))}
-			onclick={complete}
-			>{$t(status === 'completed' ? 'cycles.completeSprint' : 'cycles.cancelSprint')}</Button
-		>
-	{/snippet}
+	{#if fetching}<Skeleton label={$t('cycles.loading')} />
+	{:else if !stats}<Button onclick={counts}>{$t('common.retry')}</Button>
+	{:else}
+		<form class="grid gap-4" onsubmit={confirm}>
+			<p class="font-medium tabular-nums">
+				{$t('cyclePage.counts', { values: { done: stats.completed, remaining: stats.remaining } })}
+			</p>
+			{#if item}<p>
+					{item.title} · {$t(item.finished ? 'cyclePage.finishedItem' : 'cyclePage.unfinishedItem')}
+				</p>{/if}
+			<Select
+				label={$t('cycles.rolloverTarget')}
+				value={choice}
+				{options}
+				onchange={(v) => (choice = v ?? 'backlog')}
+				disabled={busy || stats.remaining === 0}
+			/>
+			{#if choice === 'new'}<CycleFields bind:name bind:start bind:end disabled={busy} />{/if}
+			<p aria-live="polite" class="text-fg-muted">
+				{$t(summaryKey, {
+					values: { done: stats.completed, remaining: stats.remaining, target: destination ?? '' }
+				})}
+			</p>
+			<div class="flex justify-end gap-2">
+				<Button disabled={busy} onclick={onclose}>{$t('common.cancel')}</Button><Button
+					type="submit"
+					variant="primary"
+					loading={busy}>{action}</Button
+				>
+			</div>
+		</form>
+	{/if}
 </Modal>
