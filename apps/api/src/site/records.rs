@@ -377,7 +377,7 @@ pub async fn get(
     present_scoped(state, caller, binding, &access.read, row, reverse_offset).await
 }
 
-fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
+pub(super) fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
     use crate::forms::relation_v2::Reader;
     caller.operator.as_ref().map_or(
         Reader::SiteVisitor {
@@ -423,6 +423,8 @@ async fn present_scoped(
         &read.fields,
         &mut row.values,
     )?;
+    crate::forms::gallery::site_values(&state.db, &binding.form, &binding.fields, &read.fields, &mut row.values)
+        .await?;
     Ok(present(binding, read, &row))
 }
 
@@ -701,6 +703,7 @@ impl BindingWrite<'_> {
         )
         .await?;
         crate::forms::relation_v2::verify_site_outputs(&form.schema, &self.binding.fields, &keys, &mut stored)?;
+        crate::forms::gallery::site_values(tx, form, &self.binding.fields, &keys, &mut stored).await?;
         Ok(project_values(self.binding, &keys, &stored, timestamps))
     }
 

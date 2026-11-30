@@ -106,6 +106,14 @@ pub async fn run_record(
 ) -> Result<Result<PipelineOutput, FieldErrors>, ApiError> {
     let mut result = run(&form.schema, ctx, input).await?;
     if let Ok(output) = &mut result {
+        Box::pin(super::payments::project(
+            db,
+            &form.schema,
+            ctx.record_id,
+            &mut output.values,
+        ))
+        .await?;
+        Box::pin(super::gallery::validate(db, form, &mut output.values)).await?;
         Box::pin(super::relation_v2::compute_values(
             db,
             form,

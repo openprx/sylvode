@@ -12,6 +12,7 @@
 //! no code outside this module branches on a type name to decide how a type behaves.
 
 mod choice;
+pub(crate) mod commerce;
 mod numeric;
 mod reference;
 mod secret;
@@ -410,7 +411,8 @@ static REGISTRY: &[&dyn FieldType] = &[
     &text::RichText,
     &text::Phone,
     &text::Email,
-    &text::Address,
+    &commerce::Address,
+    &reference::Payment,
     &text::Scan,
     &text::Signature,
     &text::Autonumber,
@@ -428,7 +430,7 @@ static REGISTRY: &[&dyn FieldType] = &[
     &reference::Member,
     &reference::Location,
     &reference::Attachment,
-    &reference::Image,
+    &commerce::Image,
     &reference::Relation,
     &reference::ChildTable,
     &reference::Formula,
@@ -548,6 +550,7 @@ mod tests {
         "formula",
         "lookup",
         "computed",
+        "payment",
         "owner",
         "ai_summary",
         "secret",

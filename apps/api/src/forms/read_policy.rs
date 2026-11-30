@@ -273,6 +273,13 @@ pub fn title_display_value(value: &Value) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         Value::Object(object) => {
+            if !object.is_empty()
+                && object
+                    .keys()
+                    .all(|key| super::types::commerce::ADDRESS_PARTS.contains(&key.as_str()))
+            {
+                return super::types::commerce::address_text(value);
+            }
             if object.contains_key("record_id") {
                 return ["title", "display"]
                     .into_iter()

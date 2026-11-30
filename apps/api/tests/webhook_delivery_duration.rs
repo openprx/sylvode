@@ -88,6 +88,7 @@ fn install_config(receiver_port: u16) {
         mcp: McpConfig::default(),
         flow: FlowConfig::default(),
         oauth: None,
+        mock_payments: false,
         forms_secrets: platform::config::FormsSecretsConfig::default(),
         inbound: platform::config::InboundConfig::default(),
         packages: platform::config::PackagesConfig::default(),

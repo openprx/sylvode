@@ -253,7 +253,12 @@ pub async fn finish_schema_change(
                 format!("Set {name} to a declared state on every record, including archived records, before enabling these transitions"), None));
         }
     }
-    if changed(old_schema, &form.schema).next().is_some() {
+    let added_payment = super::transitions::fields(&form.schema).any(|f| {
+        f["type"] == "payment"
+            && !super::transitions::fields(old_schema)
+                .any(|old| old["type"] == "payment" && old["key"] == f["key"] && old["field_id"] == f["field_id"])
+    });
+    if added_payment || changed(old_schema, &form.schema).next().is_some() {
         let declarations = super::ReverseDeclarations::default();
         let mut after: Option<Uuid> = None;
         loop {

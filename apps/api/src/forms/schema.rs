@@ -26,6 +26,8 @@ pub struct FormField {
     pub conditional: Option<Value>,
     pub amount: Option<AmountFieldConfig>,
     pub signature: Option<SignatureFieldConfig>,
+    pub address_required: Vec<String>,
+    pub multiple_images: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +171,19 @@ pub fn parse_field_at(value: &Value) -> Result<FormField, DefError> {
         conditional: object.get("conditional").cloned(),
         amount: None,
         signature: None,
+        address_required: Vec::new(),
+        multiple_images: false,
     };
+    if field.field_type == "address" {
+        field.address_required = super::types::commerce::required_parts(value)?;
+    }
+    if field.field_type == "image"
+        && let Some(multiple) = value.get("multiple")
+    {
+        field.multiple_images = multiple
+            .as_bool()
+            .ok_or_else(|| DefError::invalid("/multiple", "expected boolean"))?;
+    }
     match descriptor.parse_settings(object)? {
         TypeSettings::None => {}
         TypeSettings::Options {

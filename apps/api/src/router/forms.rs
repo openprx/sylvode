@@ -351,6 +351,20 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
             )),
         )
         .route(
+            "/api/v1/form-records/{record_id}/fields/{field}/payment/start",
+            post(routes::form::start_form_payment).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/form-records/{record_id}/fields/{field}/payment/mock",
+            post(routes::form::settle_mock_payment).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
+        )
+        .route(
             "/api/v1/form-records/{record_id}/transitions/{key}",
             post(routes::form::transition_form_record).route_layer(axum_middleware::from_fn_with_state(
                 auth_state.clone(),

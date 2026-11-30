@@ -115,7 +115,7 @@ const caps = commerceCapabilities(doc, [
 	{
 		operations: [
 			{ method: 'POST', path: '/api/v1/form-records/{record_id}/transitions/{key}' },
-			{ method: 'POST', path: '/api/v1/form-records/{record_id}/fields/{key}/start' }
+			{ method: 'POST', path: '/api/v1/form-records/{record_id}/fields/{key}/payment/start' }
 		]
 	}
 ]);

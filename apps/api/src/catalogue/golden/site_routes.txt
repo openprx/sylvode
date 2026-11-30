@@ -8,4 +8,6 @@ PATCH /api/site/v1/{slug}/bindings/{binding}/records/{id} site.records.update Wr
 POST /api/site/v1/{slug}/auth/logout site.sessions.delete Write
 POST /api/site/v1/{slug}/auth/operator/login site.sessions.create Secret
 POST /api/site/v1/{slug}/bindings/{binding}/records site.records.submit Write
+POST /api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/{field}/payment/mock site.records.update/payment_mock Write
+POST /api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/{field}/payment/start site.records.update/payment_start Write
 POST /api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key} site.records.update/transition Write

@@ -135,6 +135,8 @@ pub(super) fn public_routes(auth_state: &AppState) -> Router<AppState> {
             "/api/site/v1/{slug}/bindings/{binding}/records/{id}",
             get(site::public::get_record).patch(site::public::update_record).delete(site::public::delete_record),
         )
+        .route("/api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/{field}/payment/start",post(site::public::payment_start))
+        .route("/api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/{field}/payment/mock",post(site::public::payment_mock))
         .route("/api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key}",post(site::public::transition_record))
         .route("/api/site/v1/{slug}/auth/operator/login", post(site::public::login))
         .route("/api/site/v1/{slug}/auth/logout", post(site::public::logout))

@@ -26,6 +26,7 @@ mod write;
 
 pub use projection::{ReverseDeclarations, ReversePage, present, present_page, reverses};
 pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
+pub use write::persist_system_update;
 pub use write::{Changes, WriteMode, write};
 pub use write::{persist_values, plan, retire};
 
@@ -95,6 +96,7 @@ pub fn validated_rollup(field: &Value) -> bool {
 }
 
 pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::DefError> {
+    super::payments::validate(field, schema)?;
     transitions::check_field(field, schema)?;
     derived::check_field(field)?;
     computed::check_field(field)?;
@@ -168,11 +170,9 @@ fn sort_order(value: &Value) -> Option<(&str, bool)> {
 }
 
 fn output_fields(schema: &Value) -> impl Iterator<Item = &Value> {
-    schema["fields"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|f| matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner")) || is_rollup(&f["formula"]))
+    schema["fields"].as_array().into_iter().flatten().filter(|f| {
+        matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner" | "payment")) || is_rollup(&f["formula"])
+    })
 }
 
 pub fn check_output_input(schema: &Value, input: &Value) -> Result<(), ApiError> {

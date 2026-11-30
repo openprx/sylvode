@@ -37,7 +37,7 @@ until the owning batch adds the real migration.
 | 0159 | relation field membership and create receipts (added: `0159_relation_links.sql`) |
 | 0160 | form record ownership and unique keys (added: `0160_form_record_owner.sql`) |
 | 0161 | commerce B3 counter applications (added: `0161_form_counter_applications.sql`) |
-| 0162 | reserved: commerce card B4 (payment intents) |
+| 0162 | form payment intents and structured address backfill (added: `0162_form_payment_intents.sql`) |
 | 0163 | audit_report_generated_by (added: `0163_audit_report_generated_by.sql`; `decision_audit_reports.generated_by` varchar(30) → text so a user UUID fits) |
 | 0164 | form_signature_objects (added: `0164_form_signature_objects.sql`; signature ownership, retention and storage cleanup) |
 | 0168 | package index refresh claims (added: `0168_package_index_refresh_claims.sql`; per-source fetch lease and completion time) |

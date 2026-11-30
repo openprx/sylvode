@@ -114,7 +114,7 @@ pub fn normalize_record_values_report(
         .filter_map(|f| f["key"].as_str())
         .collect();
     for field in &fields {
-        if field.field_type == "computed" || relation_keys.contains(field.key.as_str()) {
+        if matches!(field.field_type.as_str(), "computed" | "payment") || relation_keys.contains(field.key.as_str()) {
             normalized.remove(&field.key);
             continue;
         }
@@ -758,13 +758,15 @@ mod tests {
         let normalized = normalize_record_values(
             &schema,
             json!({
-                "delivery_address": "123 Test Ave",
+                "delivery_address": {"line1":"123 Test Ave"},
                 "delivery_location": {"lat": 40.7128, "lng": -74.006, "label": "Store"}
             }),
         )
         .expect("address/location values should normalize");
         assert_eq!(
-            normalized.get("delivery_address").and_then(serde_json::Value::as_str),
+            normalized
+                .pointer("/delivery_address/line1")
+                .and_then(serde_json::Value::as_str),
             Some("123 Test Ave")
         );
         assert_eq!(
@@ -773,7 +775,7 @@ mod tests {
         );
         let normalized_string = normalize_record_values(
             &schema,
-            json!({"delivery_address": "123 Test Ave", "delivery_location": "40.7128,-74.0060"}),
+            json!({"delivery_address": {"line1":"123 Test Ave"}, "delivery_location": "40.7128,-74.0060"}),
         )
         .expect("string location should normalize");
         assert_eq!(
@@ -785,7 +787,7 @@ mod tests {
         assert!(
             normalize_record_values(
                 &schema,
-                json!({"delivery_address": "123 Test Ave", "delivery_location": {"lat": 91.0, "lng": 0.0}})
+                json!({"delivery_address": {"line1":"123 Test Ave"}, "delivery_location": {"lat": 91.0, "lng": 0.0}})
             )
             .is_err()
         );
