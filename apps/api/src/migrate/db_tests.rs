@@ -173,6 +173,63 @@ async fn slot_migration_has_reserved_number() {
     scratch.drop_self().await;
 }
 
+#[tokio::test]
+async fn upload_objects_0176_publishes_only_completed_slots_and_reruns() {
+    const MIGRATION: &str = "0176_upload_objects.sql";
+    let scratch = scratch_or_skip!("upload_objects");
+    let db = scratch.connection();
+    seed_schema_before(db, Some(MIGRATION)).await;
+    db.execute_unprepared(include_str!("db_tests/upload_objects.sql"))
+        .await
+        .expect("pre-upgrade uploads");
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        run_migrations(db).await.expect("upgrade through 0176");
+        assert_published_uploads(db).await;
+        db.execute_unprepared(include_str!("../../../../migrations/0176_upload_objects.sql"))
+            .await
+            .expect("reapply 0176");
+        assert_published_uploads(db).await;
+    })
+    .await
+    .expect("bounded upload objects upgrade");
+    scratch.drop_self().await;
+}
+
+async fn assert_published_uploads(db: &DatabaseConnection) {
+    let completed = "SELECT count(*)::text AS v FROM upload_objects o
+        JOIN upload_slots s ON s.published_key=o.object_key
+        WHERE s.state='complete' AND o.object_key=s.id || '.png'
+          AND (o.workspace_id,o.project_id,o.uploader_kind,o.uploader_id)
+              =(s.workspace_id,s.project_id,s.actor_kind,s.actor_id)
+          AND o.thumbnail_key='thumbnails/thumb-' || s.id || '.png' AND o.original_name='complete image.png'
+          AND o.content_type='image/png' AND o.size_bytes=123 AND s.sha256=sha256('bytes')
+          AND s.object_key IS NULL AND s.original_name IS NULL AND s.thumbnail_key IS NULL";
+    let pending = "SELECT count(*)::text AS v FROM upload_slots WHERE published_key IS NULL
+        AND state<>'complete' AND object_key=id || '.png' AND original_name=state || ' image.png'";
+    let multipart = "SELECT count(*)::text AS v FROM upload_objects WHERE object_key='multi.png'
+        AND thumbnail_key='thumbnails/multi.png' AND uploader_kind='user' AND size_bytes=321
+        AND original_name IS NULL AND content_type='image/png'";
+    assert_eq!(
+        scalar_text(db, "SELECT count(*)::text AS v FROM upload_objects").await,
+        "2"
+    );
+    assert_eq!(
+        scalar_text(db, completed).await,
+        "1",
+        "completed slot linked with its metadata"
+    );
+    assert_eq!(
+        scalar_text(db, pending).await,
+        "3",
+        "other slots retain their transfer state"
+    );
+    assert_eq!(
+        scalar_text(db, multipart).await,
+        "1",
+        "existing multipart upload preserved"
+    );
+}
+
 /// Files are applied in name order on a fresh database.
 #[tokio::test]
 async fn a_fresh_database_applies_the_files_in_name_order() {

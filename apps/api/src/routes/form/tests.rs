@@ -562,7 +562,7 @@ async fn import_file_artifact_round_trips_against_minio_when_configured() {
     let tenant = crate::routes::context::tenant_fixture::seed_tenant(&state.db, "import").await;
     crate::routes::context::tenant_fixture::exec(
         &state.db,
-        "INSERT INTO multipart_uploads (object_key, workspace_id, project_id, uploader_id, uploader_kind, size_bytes, content_type)
+        "INSERT INTO upload_objects (object_key, workspace_id, project_id, uploader_id, uploader_kind, size_bytes, content_type)
          VALUES ($1,$2,$3,$4,'user',$5,'text/csv; charset=utf-8')",
         vec![
             file_name.clone().into(),

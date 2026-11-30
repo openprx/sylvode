@@ -271,9 +271,10 @@ pub(crate) async fn append_attachments(
     }
     let rows = db
         .query_all(sql(
-            "SELECT original_name, ext, object_key FROM upload_slots
-         WHERE id=ANY($1) AND workspace_id=$2 AND project_id=$3 AND state='complete'
-         ORDER BY array_position($1,id)",
+            "SELECT o.original_name, o.object_key
+         FROM upload_slots s JOIN upload_objects o ON o.object_key=s.published_key
+         WHERE s.id=ANY($1) AND o.workspace_id=$2 AND o.project_id=$3
+         ORDER BY array_position($1,s.id)",
             vec![ids.to_vec().into(), workspace.into(), project.into()],
         ))
         .await?;
@@ -282,12 +283,11 @@ pub(crate) async fn append_attachments(
     }
     for row in rows {
         let name: String = row.try_get("", "original_name")?;
-        let ext: String = row.try_get("", "ext")?;
         let key: String = row.try_get("", "object_key")?;
         if !content.is_empty() {
             content.push_str("\n\n");
         }
-        if is_image_extension(&ext) {
+        if media::extension(&key).is_some_and(is_image_extension) {
             content.push('!');
         }
         content.push('[');
