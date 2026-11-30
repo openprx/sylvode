@@ -114,6 +114,7 @@ async fn main() -> anyhow::Result<()> {
     ));
     let mut next_operation_log_cleanup = tokio::time::Instant::now();
 
+    let mut transition_cursor = None;
     loop {
         if tokio::time::Instant::now() >= next_operation_log_cleanup {
             match cleanup_bot_operation_logs(&db, operation_log_retention_days).await {
@@ -162,6 +163,12 @@ async fn main() -> anyhow::Result<()> {
         // into `event_deliveries`, then sends what is ready. `--concurrency` is the batch
         // multiplier every job on this loop treats it as, not parallelism. `FOR UPDATE SKIP LOCKED` throughout makes this safe to
         // run from several worker replicas at once, matching every other job here.
+        if let Err(error) =
+            api::forms::run_timed_transitions(&state, platform::timestamp::Timestamp::now(), &mut transition_cursor)
+                .await
+        {
+            tracing::warn!(%error,"timed transition scan failed");
+        }
         let dispatch_report = api::events::dispatcher::run_tick(&state, &client, concurrency).await;
         tracing::debug!(?dispatch_report, "flow event dispatcher tick");
         if api::events::dispatcher::backlog_alert(

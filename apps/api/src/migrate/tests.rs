@@ -169,6 +169,7 @@ fn only_the_intended_routes_are_reachable_without_authentication() {
         "/api/site/v1/{slug}/bindings/{binding}/fields",
         "/api/site/v1/{slug}/bindings/{binding}/records",
         "/api/site/v1/{slug}/bindings/{binding}/records/{id}",
+        "/api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key}",
         "/api/site/v1/{slug}/manifest",
         "/api/site/v1/{slug}/pages",
         // The PUT handler authenticates the single-use upload token itself.

@@ -19,6 +19,7 @@ export interface RuleHint {
 
 /** The CEL `user` and `now` of a check (`now` in Unix seconds). */
 export interface CheckContext {
+	prior?: Record<string, unknown>;
 	now: number;
 	user: { id: string; role: string };
 }
@@ -111,6 +112,7 @@ function ruleHint(
 		const result = spec.spec.program.evalBool({
 			value: bound,
 			record,
+			prior: ctx.prior ?? {},
 			now: ctx.now,
 			user: ctx.user
 		});
@@ -182,10 +184,11 @@ export function recordHints(
 	existing: Readonly<Record<string, unknown>> = {}
 ): Record<string, RuleHint[]> {
 	const record = celRecord(fields, { ...existing, ...values });
+	const context = { ...ctx, prior: celRecord(fields, existing) };
 	const hints: Record<string, RuleHint[]> = {};
 	for (const field of fields) {
 		if (!(field.key in values) || fieldTypeDescriptor(field).serverWritten) continue;
-		const found = fieldHints(field, values[field.key], record, ctx, existing[field.key]);
+		const found = fieldHints(field, values[field.key], record, context, existing[field.key]);
 		if (found.length > 0) hints[field.key] = found;
 	}
 	return hints;

@@ -185,6 +185,8 @@ export class RecordsController extends FormsController {
 
 		for (const field of formFields) {
 			if (
+				(!existingValues && Array.isArray(field.extra?.transitions)) ||
+				(field.extra?.counter && !this.s.isFormAdministrator) ||
 				field.type === 'owner' ||
 				field.type === 'computed' ||
 				field.type === 'lookup' ||
