@@ -70,7 +70,7 @@ pub async fn manifest(
     }
     let mut bindings = Vec::new();
     for row in store::list_bindings(&state.db, caller.site.id).await? {
-        let Ok(binding) = Binding::load(&state, &caller, &row.binding_key).await else {
+        let Ok(binding) = Binding::load(&state.db, &caller, &row.binding_key).await else {
             continue;
         };
         let visitor_read = binding
@@ -80,9 +80,9 @@ pub async fn manifest(
             .unwrap_or_default();
         let operator_block = match operator {
             Some(operator) => {
-                let access = records::read_access(&state, &caller, &binding).await.ok().flatten();
+                let access = records::read_access(&state.db, &caller, &binding).await.ok().flatten();
                 let read = access.map(|access| access.read).unwrap_or_default();
-                let update = records::operator_excluded(&state, &binding, operator)
+                let update = records::operator_excluded(&state.db, &binding, operator)
                     .await
                     .map_or_else(|_| Vec::new(), |excluded| records::update_fields(&binding, &excluded));
                 json!({
@@ -97,7 +97,9 @@ pub async fn manifest(
         bindings.push(json!({
             "key": binding.row.binding_key,
             "visitor": {
+                "scope": binding.projection.visitor.read.as_ref().map(|r| &r.scope),
                 "read_fields": visitor_read.fields,
+                "can_submit": binding.projection.visitor.submit.is_some(),
                 "submit_fields": records::submit_fields(&binding),
                 "filter_fields": visitor_read.filter,
                 "sort_fields": visitor_read.sort,
@@ -114,6 +116,7 @@ pub async fn manifest(
                 "title": site.title,
                 "theme": site.settings.get("theme").cloned().unwrap_or(Value::Null),
             },
+            "visitor_account": caller.visitor_session.as_ref().is_some_and(|(_, account)| *account),
             "operator": operator.map(|operator| json!({
                 "user_id": operator.user_id,
                 "display_name": operator.display_name,
@@ -171,8 +174,8 @@ pub async fn fields(
     headers: HeaderMap,
     Path((_slug, key)): Path<(String, String)>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.fields.read").await?;
-    let binding = Binding::load(&state, &caller, &key).await?;
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.fields.read").await?;
+    let binding = Binding::load(&tx, &caller, &key).await?;
     let mut keys: Vec<String> = Vec::new();
     let mut add = |list: Vec<String>| {
         for key in list {
@@ -186,13 +189,48 @@ pub async fn fields(
     }
     add(records::submit_fields(&binding));
     if let Some(operator) = &caller.operator {
-        if let Some(access) = records::read_access(&state, &caller, &binding).await? {
+        if let Some(access) = records::read_access(&tx, &caller, &binding).await? {
             add(access.read.fields);
         }
-        let excluded = records::operator_excluded(&state, &binding, operator).await?;
+        let excluded = records::operator_excluded(&tx, &binding, operator).await?;
         add(records::update_fields(&binding, &excluded));
     }
-    let fields = field_items(&keys, &binding.fields);
+    let mut fields = field_items(&keys, &binding.fields);
+    let mut targets = HashMap::new();
+    for item in fields.iter_mut().filter_map(Value::as_object_mut) {
+        let Some(relation) =
+            crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f.get("key") == item.get("key"))
+        else {
+            continue;
+        };
+        let Some(target) = relation.pointer("/relation/form_key").and_then(Value::as_str) else {
+            continue;
+        };
+        let keys = match targets.entry(target) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let scope = crate::forms::relation_v2::relation_read_scope(
+                    &tx,
+                    &records::reader(&caller),
+                    &binding.form,
+                    target,
+                )
+                .await?;
+                entry.insert(scope.map(|s| s.binding_keys).unwrap_or_default())
+            }
+        };
+        item.insert("target_bindings".to_owned(), json!(keys));
+        item.insert(
+            "cardinality".to_owned(),
+            json!(
+                relation
+                    .pointer("/relation/cardinality")
+                    .and_then(Value::as_str)
+                    .unwrap_or("one")
+            ),
+        );
+    }
+    tx.commit().await?;
     Ok(ok(StatusCode::OK, json!({ "fields": fields })))
 }
 
@@ -205,15 +243,16 @@ pub async fn list_records(
     Path((_slug, key)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.records.read/list").await?;
-    let binding = Binding::load(&state, &caller, &key).await?;
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.records.read/list").await?;
+    let binding = Binding::load(&tx, &caller, &key).await?;
     let request = list_request(&query)?;
-    let Some(access) = records::read_access(&state, &caller, &binding).await? else {
+    let Some(access) = records::read_access(&tx, &caller, &binding).await? else {
         return Err(SiteError::not_found());
     };
-    let (items, total) = records::list(&state, &caller, &binding, &access, &request).await?;
+    let (items, total) = records::list(&tx, &caller, &binding, &access, &request).await?;
     let per_page = i64::try_from(request.per_page).unwrap_or(i64::MAX);
     let page = i64::try_from(request.page).unwrap_or(1);
+    tx.commit().await?;
     Ok(ok(
         StatusCode::OK,
         PaginatedData {
@@ -245,10 +284,17 @@ fn list_request<S: std::hash::BuildHasher>(query: &HashMap<String, String, S>) -
     let page = number("page", 1)?.max(1);
     let per_page = number("per_page", 20)?.clamp(1, MAX_PER_PAGE);
     let mut filters = Vec::new();
+    let mut ranges = Vec::new();
     for (name, value) in query {
         if let Some(field) = name.strip_prefix("filter[").and_then(|rest| rest.strip_suffix(']')) {
             filters.push((field.to_string(), value.clone()));
-        } else if !matches!(name.as_str(), "page" | "per_page" | "sort") {
+        } else if let Some((key, lower)) = ["min", "max"].into_iter().find_map(|bound| {
+            name.strip_prefix(&format!("{bound}["))
+                .and_then(|s| s.strip_suffix(']'))
+                .map(|key| (key, bound == "min"))
+        }) {
+            ranges.push((key.to_owned(), lower, value.clone()));
+        } else if !matches!(name.as_str(), "page" | "per_page" | "sort" | "mine") {
             return Err(bad_query("unknown query parameter"));
         }
     }
@@ -262,6 +308,8 @@ fn list_request<S: std::hash::BuildHasher>(query: &HashMap<String, String, S>) -
         page,
         per_page,
         filters,
+        mine: query.get("mine").is_some_and(|s| s == "true"),
+        ranges,
         sort,
     })
 }
@@ -274,12 +322,13 @@ pub async fn get_record(
     Query(page): Query<crate::forms::relation_v2::ReversePage>,
     Path((_slug, key, id)): Path<(String, String, Uuid)>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.records.read").await?;
-    let binding = Binding::load(&state, &caller, &key).await?;
-    let access = records::read_access(&state, &caller, &binding)
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.records.read").await?;
+    let binding = Binding::load(&tx, &caller, &key).await?;
+    let access = records::read_access(&tx, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    let record = records::get(&state, &caller, &binding, &access, id, page.reverse_offset).await?;
+    let record = records::get(&tx, &caller, &binding, &access, id, page.reverse_offset).await?;
+    tx.commit().await?;
     Ok(ok(StatusCode::OK, record))
 }
 
@@ -299,7 +348,7 @@ pub async fn submit_record(
     SiteJson(body): SiteJson<SubmitRequest>,
 ) -> Result<Response, SiteError> {
     let caller = caller(&state, site, &headers, "site.records.submit").await?;
-    let binding = Binding::load(&state, &caller, &key).await?;
+    let binding = Binding::load(&state.db, &caller, &key).await?;
     let Some(submit) = binding.projection.visitor.submit.clone() else {
         return Err(SiteError::new(
             StatusCode::FORBIDDEN,
@@ -539,9 +588,9 @@ async fn record_action(
         },
     )
     .await?;
-    let binding = Binding::load(&state, &caller, &key).await?;
+    let binding = Binding::load(&state.db, &caller, &key).await?;
     let (actor_id, role, allowed, source) = if let Some(operator) = &caller.operator {
-        let excluded = records::operator_excluded(&state, &binding, operator).await?;
+        let excluded = records::operator_excluded(&state.db, &binding, operator).await?;
         (
             operator.user_id,
             operator.workspace_role.as_str(),
@@ -568,7 +617,7 @@ async fn record_action(
         ),
     };
     records::ensure_writable(values.as_object().ok_or(crate::error::ApiError::Internal)?, &allowed)?;
-    let access = records::read_access(&state, &caller, &binding)
+    let access = records::read_access(&state.db, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
     let record = records::load_for_update(&state, &caller, &binding, &access, id).await?;
@@ -630,11 +679,11 @@ pub async fn delete_record(
         .visitor_id
         .filter(|_| caller.operator.is_none())
         .ok_or_else(SiteError::not_found)?;
-    let binding = Binding::load(&state, &caller, &key).await?;
+    let binding = Binding::load(&state.db, &caller, &key).await?;
     if binding.projection.visitor.submit.is_none() {
         return Err(SiteError::not_found());
     }
-    let access = records::read_access(&state, &caller, &binding)
+    let access = records::read_access(&state.db, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
     let record = records::load_for_update(&state, &caller, &binding, &access, id).await?;
@@ -665,19 +714,19 @@ pub async fn delete_record(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoginRequest {
-    email: String,
-    password: String,
+    pub(super) email: String,
+    pub(super) password: String,
 }
 
 /// A refused login rate hit: `429` with `Retry-After`, or the store error.
-fn rate_refusal(error: RateError) -> SiteError {
+pub(super) fn rate_refusal(error: RateError) -> SiteError {
     match error {
         RateError::Limited(limited) => SiteError::rate_limited(limited.retry_after_secs),
         RateError::Store(error) => error.into(),
     }
 }
 
-fn login_failed() -> SiteError {
+pub(super) fn login_failed() -> SiteError {
     SiteError::new(StatusCode::UNAUTHORIZED, "login_failed", "the sign-in failed")
 }
 
@@ -783,6 +832,14 @@ pub async fn logout(
         store::delete_session(&state.db, &hash).await?;
     }
     let mut response = ok(StatusCode::OK, empty_object());
+    if let Some(hash) = session::cookie_hash(&headers, session::ACCOUNT_COOKIE)
+        && super::visitors::end_session(&state, site.id, hash).await?
+    {
+        set_cookie(
+            &mut response,
+            &session::cookie(session::ACCOUNT_COOKIE, "", &site.slug, 0),
+        );
+    }
     set_cookie(&mut response, &session::clear_operator_cookie(&site.slug));
     Ok(response)
 }
@@ -837,8 +894,8 @@ async fn payment_action(
         Command::Settle(_) => "site.records.update/payment_mock",
     };
     let caller = caller(&state, site, &headers, op).await?;
-    let binding = Binding::load(&state, &caller, &key).await?;
-    let access = records::read_access(&state, &caller, &binding)
+    let binding = Binding::load(&state.db, &caller, &key).await?;
+    let access = records::read_access(&state.db, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
     if !access.read.allows(&field) {

@@ -132,8 +132,17 @@ async fn site_payment(state: &AppState, orders: &FormResponse) {
             }),
         )
     };
+    let capabilities = |cookie| get(state, &site, orders, cookie, id);
+    assert_eq!(
+        capabilities(buyer.clone()).await.unwrap()["capabilities"]["payment_fields"],
+        json!(["payment"])
+    );
     assert_eq!(start(other.clone()).await.unwrap_err().code(), "not_found");
     assert_eq!(data(start(buyer.clone()).await.unwrap()).await["status"], "pending");
+    assert_eq!(
+        capabilities(buyer.clone()).await.unwrap()["capabilities"]["payment_fields"],
+        json!([])
+    );
     assert_eq!(settle(other).await.unwrap_err().code(), "not_found");
     assert_eq!(data(settle(buyer.clone()).await.unwrap()).await["status"], "succeeded");
     assert_eq!(

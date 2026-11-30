@@ -291,12 +291,16 @@ pub(super) async fn transitioned(
 #[cfg(test)]
 tokio::task_local! { pub(crate) static TEST_MOCK_ENABLED: (); }
 
-fn provider() -> Result<Mock, ApiError> {
+pub(crate) fn mock_enabled() -> bool {
     #[cfg(test)]
     if TEST_MOCK_ENABLED.try_with(|()| ()).is_ok() {
-        return Ok(Mock);
+        return true;
     }
-    if crate::config::runtime().mock_payments {
+    crate::config::runtime().mock_payments
+}
+
+fn provider() -> Result<Mock, ApiError> {
+    if mock_enabled() {
         Ok(Mock)
     } else {
         Err(refused("payment_provider_disabled"))

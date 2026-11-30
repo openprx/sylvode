@@ -5,7 +5,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["src/**", "index.html", "*.json", "*.ts"]
+    "includes": ["src/**", "tests/**", "index.html", "*.json", "*.ts"]
   },
   "formatter": {
     "indentStyle": "space",

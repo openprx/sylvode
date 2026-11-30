@@ -166,6 +166,9 @@ fn only_the_intended_routes_are_reachable_without_authentication() {
         // (origin + X-SV-Site check, own CORS/CSP, body and rate limits); console credentials refused.
         "/api/site/v1/{slug}/auth/logout",
         "/api/site/v1/{slug}/auth/operator/login",
+        "/api/site/v1/{slug}/auth/visitor/register",
+        "/api/site/v1/{slug}/auth/visitor/login",
+        "/api/site/v1/{slug}/bindings/{binding}/records/{id}/files/{field}/{file_id}",
         "/api/site/v1/{slug}/bindings/{binding}/fields",
         "/api/site/v1/{slug}/bindings/{binding}/records",
         "/api/site/v1/{slug}/bindings/{binding}/records/{id}",

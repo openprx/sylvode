@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { Check, Minus } from "lucide";
 import { Show } from "solid-js";
+import { fieldText, scalar } from "../lib/fields/commerce";
 import { isBlockedType } from "../lib/fields/types";
 import { formatValue } from "../lib/layout/format";
 import { displayValue } from "../lib/layout/refs";
@@ -51,21 +52,21 @@ export function FieldValue(props: FieldValueProps): JSX.Element {
 function textOf(props: FieldValueProps): string {
   switch (props.type) {
     case "amount":
-      return formatValue(props.value, "amount", props.locale);
+      return fieldText("amount", props.value);
     case "number":
     case "integer":
-      return formatValue(props.value, "number", props.locale);
+      return formatValue(scalar(props.value), "number", props.locale);
     case "progress":
-      return formatValue(props.value, "percent", props.locale);
+      return formatValue(scalar(props.value), "percent", props.locale);
     case "date":
-      return formatValue(props.value, "date", props.locale);
+      return formatValue(scalar(props.value), "date", props.locale);
     case "datetime":
-      return formatValue(props.value, "datetime", props.locale);
+      return formatValue(scalar(props.value), "datetime", props.locale);
     case "rating":
       return props.value === null || props.value === undefined || props.value === ""
         ? ""
         : `${displayValue(props.value)} / 5`;
     default:
-      return displayValue(props.value);
+      return fieldText(props.type, props.value);
   }
 }

@@ -16,11 +16,17 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+struct LineGrant {
+    binding: String,
+    fields: Vec<String>,
+    terms: Value,
+}
+
 struct Candidates {
     scope: ReadScope,
     relation: Value,
     ids: Vec<Uuid>,
-    writable: Option<Vec<(String, Vec<String>)>>,
+    writable: Option<Vec<LineGrant>>,
 }
 
 #[derive(Default)]
@@ -84,7 +90,27 @@ pub async fn discover(
                 {
                     let projection = Projection::stored(&b.projection);
                     if let Some(list) = site_write_fields(tx, &projection, &scope.form, &fields, operator).await? {
-                        grants.push((b.binding_key.clone(), list));
+                        let terms = match reader {
+                            Reader::SiteVisitor { visitor, .. } => projection
+                                .visitor
+                                .read
+                                .as_ref()
+                                .and_then(|r| r.visitor_terms(&fields, &scope.form.schema, *visitor)),
+                            Reader::SiteOperator { .. } => projection
+                                .operator
+                                .read
+                                .as_ref()
+                                .filter(|r| r.scope == "all")
+                                .map(|_| json!({})),
+                            _ => None,
+                        };
+                        if let Some(terms) = terms {
+                            grants.push(LineGrant {
+                                binding: b.binding_key.clone(),
+                                fields: list,
+                                terms,
+                            });
+                        }
                     }
                 }
                 Some(grants)
@@ -282,8 +308,10 @@ pub(super) async fn apply(
     for (id, (source, denied, writable, row, patch)) in patches {
         if let Some(grants) = writable {
             let origin = row.source.get("binding").and_then(Value::as_str);
-            if !grants.iter().any(|(binding, fields)| {
-                origin.is_none_or(|k| binding == k) && patch.keys().all(|k| fields.contains(k))
+            if !grants.iter().any(|grant| {
+                origin.is_none_or(|k| grant.binding == k)
+                    && patch.keys().all(|k| grant.fields.contains(k))
+                    && crate::site::projection::matches_terms(&row.values, &grant.terms)
             }) {
                 return Err(Refusal::NotWritable.error());
             }

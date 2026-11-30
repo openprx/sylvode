@@ -51,4 +51,5 @@ until the owning batch adds the real migration.
 | 0174 | multipart upload ownership (added: `0174_multipart_uploads.sql`; legacy multipart owners, publication journal and historical backfill) |
 | 0175 | collaboration ticket sign-in binding (added: `0175_collab_ticket_console_session.sql`) |
 | 0176 | upload objects (added: `0176_upload_objects.sql`; one published owner for multipart and slot uploads) |
-| 0177 | server-measured dimensions for published images (added: `0177_upload_image_dimensions.sql`) |
+| 0177 | per-site visitor accounts and anonymous cart ownership transfer (added: `0177_site_visitor_accounts.sql`) |
+| 0178 | server-measured dimensions for published images (added: `0178_upload_image_dimensions.sql`) |

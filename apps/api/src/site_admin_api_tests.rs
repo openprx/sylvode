@@ -219,3 +219,6 @@ async fn the_url_follows_the_site_origin_or_is_null_when_nothing_serves_it() {
     assert_eq!(set.data()["url_mode"], json!("separate"));
     api.finish().await;
 }
+
+#[path = "site_commerce_api_tests.rs"]
+mod commerce;

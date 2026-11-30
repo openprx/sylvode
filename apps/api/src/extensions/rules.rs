@@ -275,6 +275,25 @@ impl PreparedRules {
         })
     }
 
+    /// Stage a multi-form write's own rule sets before it takes any locks.
+    pub(crate) async fn prepare_forms(
+        state: &AppState,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        forms: &[(Uuid, Value)],
+    ) -> Self {
+        let mut related = HashMap::new();
+        for (id, schema) in forms {
+            related.insert(*id, Arc::new(load_set(state, workspace_id, project_id, schema).await));
+        }
+        Self {
+            workspace_id,
+            project_id,
+            related: Arc::new(related),
+            ..Self::default()
+        }
+    }
+
     /// Runs `future` under the own rule set of `form_id` when the current write prepared that form
     /// as a related form; otherwise under the current scope (the written form's own set, or none).
     pub async fn scope_form<F: std::future::Future>(form_id: Uuid, future: F) -> F::Output {

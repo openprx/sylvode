@@ -321,12 +321,21 @@ pub async fn write_rows(
             }
         }
     }
+    ancestor_rows(tx, records, legacy).await
+}
+
+/// Include every rollup ancestor and each legacy ancestor that refresh may write.
+pub async fn ancestor_rows(
+    db: &impl ConnectionTrait,
+    mut records: Vec<Uuid>,
+    mut legacy: Vec<Uuid>,
+) -> Result<Vec<Uuid>, ApiError> {
     let mut planned = records.iter().copied().collect::<BTreeSet<_>>();
     for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
         // Refresh follows legacy parents only from rows it recalculates (rollup parents and
         // counter targets), never from the written record itself; plan exactly those.
-        let mut parents = parent_ids(tx, &records).await?;
-        parents.extend(legacy_parents(tx, &legacy).await?);
+        let mut parents = parent_ids(db, &records).await?;
+        parents.extend(legacy_parents(db, &legacy).await?);
         records = parents.difference(&planned).copied().collect();
         legacy.clone_from(&records);
         if records.is_empty() {

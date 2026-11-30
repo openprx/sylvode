@@ -919,14 +919,15 @@ pub async fn find_visitor(
     db: &impl ConnectionTrait,
     site_id: Uuid,
     token_hash: &[u8],
+    account: bool,
 ) -> Result<Option<Uuid>, ApiError> {
     #[derive(FromQueryResult)]
     struct Id {
         id: Uuid,
     }
     Ok(Id::find_by_statement(statement(
-        "UPDATE site_visitors SET last_seen = now() WHERE site_id = $1 AND token_hash = $2 RETURNING id",
-        vec![site_id.into(), token_hash.to_vec().into()],
+        "UPDATE site_visitors SET last_seen = now() WHERE site_id = $1 AND token_hash = $2 AND (account_id IS NOT NULL)=$3 AND (NOT $3 OR created_at > now() - interval '180 days') RETURNING coalesce(account_id,id) AS id",
+        vec![site_id.into(), token_hash.to_vec().into(), account.into()],
     ))
     .one(db)
     .await?

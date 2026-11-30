@@ -155,13 +155,16 @@ pub async fn merge(
     let scope = super::relation_read_scope(tx, reader, form, &form.key)
         .await?
         .ok_or_else(refused)?;
+    let locks = super::write_rows(tx, form, reader, vec![id], None).await?;
+    crate::locks::lock_record_rows(tx, &locks).await?;
     let existing = scope
         .records(tx, "r.id=$9", vec![id.into()], "")
         .await?
         .pop()
         .ok_or_else(refused)?;
-    let locks = super::write_rows(tx, form, reader, vec![id], None).await?;
-    crate::locks::lock_record_rows(tx, &locks).await?;
+    if let Some(binding) = site {
+        binding.check_locked_read(&existing.values)?;
+    }
     let read_number = |values: &Value| {
         let v = values.get(key).ok_or_else(refused)?;
         if let Some(i) = v["value"].as_i64() {

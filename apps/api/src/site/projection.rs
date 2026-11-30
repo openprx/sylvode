@@ -54,6 +54,8 @@ pub struct OperatorProjection {
 pub struct ReadProjection {
     pub(crate) fields: Vec<String>,
     pub(crate) scope: String,
+    #[serde(rename = "where", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) predicate: Option<String>,
     #[serde(default)]
     pub(crate) filter: Vec<String>,
     #[serde(default)]
@@ -110,6 +112,7 @@ pub struct SiteField {
     pub(crate) field_type: String,
     pub(crate) required: bool,
     pub(crate) options: Vec<String>,
+    relation: Option<(String, String)>,
     pub(crate) site_read: bool,
     pub(crate) site_submit: bool,
     pub(crate) filter: bool,
@@ -146,9 +149,9 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
             .copied();
         let outlet = |o: Outlet| {
             if field.field_type == "relation" && matches!(o, Outlet::Filter | Outlet::SiteRead | Outlet::SiteSubmit) {
-                return raw
-                    .and_then(|r| r.get("relation"))
-                    .is_some_and(|r| r["cardinality"] != "many" && r["relation_type"] != "parent_child");
+                return raw.and_then(|r| r.get("relation")).is_some_and(|r| {
+                    (o != Outlet::Filter || r["cardinality"] != "many") && r["relation_type"] != "parent_child"
+                });
             }
             field_plan.ty.outlet(o) == OutletRule::Value
         };
@@ -198,7 +201,15 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
             field_type: field.field_type.clone(),
             required: field.required,
             options,
-            site_read: field.field_type != "lookup" && outlet(Outlet::SiteRead),
+            relation: raw.and_then(|f| {
+                let target = f.pointer("/relation/form_key")?.as_str()?;
+                let cardinality = f
+                    .pointer("/relation/cardinality")
+                    .and_then(Value::as_str)
+                    .unwrap_or("one");
+                Some((target.to_owned(), cardinality.to_owned()))
+            }),
+            site_read: field.field_type == "image" || field.field_type != "lookup" && outlet(Outlet::SiteRead),
             site_submit: outlet(Outlet::SiteSubmit) && !derived,
             filter: outlet(Outlet::Filter),
             sort: outlet(Outlet::Sort),
@@ -252,6 +263,25 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
                 // Ordinary stored formulas have no scoped relation evaluator.
                 field.site_read = false;
             }
+        }
+    }
+    // A gallery replaces raw attachment metadata. A derived value that used the
+    // unsanitized metadata cannot be rendered through the gallery projection.
+    let mut unsafe_inputs: BTreeSet<_> = out
+        .iter()
+        .filter(|f| f.field_type == "image")
+        .map(|f| f.key.clone())
+        .collect();
+    loop {
+        let count = unsafe_inputs.len();
+        for f in &mut out {
+            if f.inputs.as_ref().is_some_and(|deps| !deps.is_disjoint(&unsafe_inputs)) {
+                unsafe_inputs.insert(f.key.clone());
+                f.site_read = false;
+            }
+        }
+        if unsafe_inputs.len() == count {
+            break;
         }
     }
     Ok(out)
@@ -365,11 +395,11 @@ pub(super) async fn reader_fields(
             .filter(|f| read.is_none_or(|r| !r.fields.contains(&f.key)) || f.masked)
             .map(|f| f.key.clone())
             .collect();
-        if let Some(scope) = crate::forms::relation_v2::relation_read_scope(db, reader, form, &form.key).await? {
-            denied.extend(scope.denied);
-            let definitions = crate::forms::relation_v2::reader_definitions(db, reader, form, &denied).await?;
-            apply_lookup_types(&mut fields, &definitions)?;
+        if let crate::forms::relation_v2::Reader::SiteOperator { role, .. } = reader {
+            denied.extend(super::records::operator_write_exclusions(db, form, role).await?);
         }
+        let definitions = crate::forms::relation_v2::reader_definitions(db, reader, form, &denied).await?;
+        apply_lookup_types(&mut fields, &definitions)?;
     }
     with_reverses(fields, reverse)
 }
@@ -389,6 +419,7 @@ fn with_reverses(mut fields: Vec<SiteField>, reverse: &[(String, Value)]) -> Res
             field_type: "reverse".into(),
             required: false,
             options: Vec::new(),
+            relation: None,
             site_read: true,
             site_submit: false,
             filter: false,
@@ -402,6 +433,55 @@ fn with_reverses(mut fields: Vec<SiteField>, reverse: &[(String, Value)]) -> Res
         });
     }
     Ok(fields)
+}
+
+pub fn matches_terms(stored: &Value, terms: &Value) -> bool {
+    terms
+        .as_object()
+        .is_some_and(|map| map.iter().all(|(k, v)| stored.get(k) == Some(v)))
+}
+
+impl ReadProjection {
+    pub(crate) fn visitor_terms(
+        &self,
+        fields: &[SiteField],
+        schema: &Value,
+        visitor: Option<uuid::Uuid>,
+    ) -> Option<Value> {
+        if self.scope == "own" {
+            let owner = crate::forms::relation_v2::owner::definition(schema)?;
+            if owner.pointer("/owner_can/read") != Some(&Value::Bool(true)) {
+                return None;
+            }
+            let key = owner.get("key")?.as_str()?;
+            return Some(json!({(key): {"kind":"site_visitor", "id":visitor?}}));
+        }
+        self.public_condition(fields)
+    }
+
+    pub(crate) fn public_condition(&self, fields: &[SiteField]) -> Option<Value> {
+        if self.scope != "public" {
+            return None;
+        }
+        let Some(expr) = &self.predicate else {
+            return Some(json!({}));
+        };
+        let condition = sv_rules::compile(expr, sv_rules::Env::Computed)
+            .ok()?
+            .record_equalities()?;
+        for (key, value) in condition.as_object()? {
+            let field = find(fields, key)?;
+            if field.masked
+                || !field.filter
+                || !field.site_read
+                || !(field.field_type == "boolean" && value.is_boolean()
+                    || matches!(field.field_type.as_str(), "text" | "single_select") && value.is_string())
+            {
+                return None;
+            }
+        }
+        Some(condition)
+    }
 }
 
 impl Projection {
@@ -419,7 +499,7 @@ impl Projection {
             serde_json::from_value(raw.clone()).map_err(|_| invalid(&[issue("", "shape_invalid")]))?;
         let mut issues = Vec::new();
         if let Some(read) = &projection.visitor.read {
-            check_read(read, fields, "/visitor/read", &["own", "none"], &mut issues);
+            check_read(read, fields, "/visitor/read", &["own", "public", "none"], &mut issues);
         }
         if let Some(submit) = &projection.visitor.submit {
             check_write(&submit.fields, fields, "/visitor/submit/fields", &mut issues);
@@ -495,6 +575,9 @@ fn check_read(
 ) {
     if !scopes.contains(&read.scope.as_str()) {
         issues.push(issue(format!("{base}/scope"), "scope_invalid"));
+    }
+    if read.predicate.is_some() && (read.scope != "public" || read.public_condition(fields).is_none()) {
+        issues.push(issue(format!("{base}/where"), "predicate_invalid"));
     }
     check_list(&read.fields, &format!("{base}/fields"), issues);
     for (index, key) in read.fields.iter().enumerate() {
@@ -624,14 +707,17 @@ pub fn effective_read(
         .filter
         .iter()
         .filter(|key| kept.contains(key) && !is_record_column(fields, key))
-        .filter(|key| find(fields, key).is_some_and(|field| field.filter))
+        .filter(|key| find(fields, key).is_some_and(|field| field.filter && !field.masked && !field.verify_computed))
         .cloned()
         .collect();
     let sort = read
         .sort
         .iter()
         .filter(|key| kept.contains(key))
-        .filter(|key| is_record_column(fields, key) || find(fields, key).is_some_and(|field| field.sort))
+        .filter(|key| {
+            is_record_column(fields, key)
+                || find(fields, key).is_some_and(|field| field.sort && !field.masked && !field.verify_computed)
+        })
         .cloned()
         .collect();
     let masked = kept
@@ -784,6 +870,8 @@ pub fn visitor_output(projection: &Projection, fields: &[SiteField], title_templ
         }
     }
     json!({
+        "relations": fields.iter().filter(|f| keys.contains(&f.key)).filter_map(|f| Some((&f.key, f.relation.as_ref()?))).collect::<std::collections::BTreeMap<_,_>>(),
+        "public_condition":projection.read(Audience::Visitor).and_then(|r|r.public_condition(fields)),
         "fields": field_items(&keys, fields),
         "read_fields": read.fields,
         "submit_fields": submit,
@@ -931,6 +1019,7 @@ mod tests {
                 "phone".into(),
             ],
             scope: "own".into(),
+            predicate: None,
             filter: vec!["title".into()],
             sort: vec!["created_at".into()],
         };

@@ -740,7 +740,7 @@ static DUMMY_PASSWORD_HASH: std::sync::LazyLock<Option<String>> = std::sync::Laz
 });
 
 /// Spends one bcrypt verification on the dummy hash.
-async fn burn_password_check(password: String) {
+pub(crate) async fn burn_password_check(password: String) {
     let _ = tokio::task::spawn_blocking(move || {
         DUMMY_PASSWORD_HASH
             .as_deref()
@@ -808,7 +808,11 @@ pub(crate) async fn hash_password(password: String) -> Result<String, ApiError> 
         .map_err(|_| ApiError::Internal)
 }
 
-async fn verify_password(password: String, password_hash: String, failure: &'static str) -> Result<bool, ApiError> {
+pub(crate) async fn verify_password(
+    password: String,
+    password_hash: String,
+    failure: &'static str,
+) -> Result<bool, ApiError> {
     match tokio::task::spawn_blocking(move || verify(password, &password_hash)).await {
         Ok(Ok(matched)) => Ok(matched),
         Ok(Err(_)) => Err(ApiError::Unauthorized(failure.to_string())),
