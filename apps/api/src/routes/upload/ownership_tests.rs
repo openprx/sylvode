@@ -369,6 +369,18 @@ async fn historical_references_restore_unambiguous_owners_and_shared_avatars() {
         vec![tenant.workspace_id.into(), tenant.project_id.into(), form.into()],
     )
     .await;
+    // A rich-text field stores HTML; its link sits between quotes that `values::text` escapes.
+    exec(
+        db,
+        "INSERT INTO form_records (workspace_id,project_id,form_id,title,values) VALUES ($1,$2,$3,'manual',$4)",
+        vec![
+            tenant.workspace_id.into(),
+            tenant.project_id.into(),
+            form.into(),
+            serde_json::json!({"notes":"<p>See <a href=\"/uploads/manual.pdf\">the manual</a></p>"}).into(),
+        ],
+    )
+    .await;
     let page = Uuid::new_v4();
     exec(db,"INSERT INTO flow_objects (id,workspace_id,project_id,object_type,parent_id) VALUES ($1,$2,$3,'page',flow_ensure_navigator_root($2,$3))",vec![page.into(),other.workspace_id.into(),other.project_id.into()]).await;
     exec(db,r#"INSERT INTO flow_object_projections (object_id,document_seq,document_frontier,state) VALUES ($1,0,'','{"link":"/uploads/page.pdf","external":"https://elsewhere.test/uploads/remote.png"}')"#,vec![page.into()]).await;
@@ -390,6 +402,7 @@ async fn historical_references_restore_unambiguous_owners_and_shared_avatars() {
     for (key, expected) in [
         (key.as_str(), &tenant),
         ("form.png", &tenant),
+        ("manual.pdf", &tenant),
         ("thumbnails/thumb-form.png", &tenant),
         ("page.pdf", &other),
     ] {

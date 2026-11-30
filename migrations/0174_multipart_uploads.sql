@@ -51,14 +51,21 @@ BEGIN
         UNION ALL SELECT 'proposal', workspace_id, NULL, NULL, content FROM proposals
         UNION ALL SELECT 'proposal_comment', p.workspace_id, NULL, NULL, c.content
           FROM proposal_comments c JOIN proposals p ON p.id=c.proposal_id
-        UNION ALL SELECT 'form_record', workspace_id, project_id, NULL, values::text FROM form_records
+        -- Scan decoded JSON strings: serialized JSON escapes the quotes that delimit a rich-text
+        -- HTML link (`href="/uploads/x"`), so the token boundary never matches in `values::text`.
+        UNION ALL SELECT 'form_record', r.workspace_id, r.project_id, NULL, s #>> '{}'
+          FROM form_records r CROSS JOIN LATERAL jsonb_path_query(r.values, 'strict $.** ? (@.type() == "string")') s
         UNION ALL SELECT 'form_comment', workspace_id, project_id, NULL, body FROM form_record_comments
         UNION ALL SELECT 'form_attachment', workspace_id, project_id, NULL, url FROM form_attachments
           WHERE url ~ '^/(api/v1/)?uploads/[^[:space:]]+$'
         UNION ALL SELECT 'form_thumbnail', workspace_id, project_id, NULL, thumbnail_url FROM form_attachments
           WHERE thumbnail_url ~ '^/(api/v1/)?uploads/[^[:space:]]+$'
-        UNION ALL SELECT 'flow_page', o.workspace_id, o.project_id, NULL, concat_ws(' ', p.state::text,p.plain_text)
+        UNION ALL SELECT 'flow_page', o.workspace_id, o.project_id, NULL, p.plain_text
           FROM flow_object_projections p JOIN flow_objects o ON o.id=p.object_id WHERE o.object_type='page'
+        UNION ALL SELECT 'flow_page', o.workspace_id, o.project_id, NULL, s #>> '{}'
+          FROM flow_object_projections p JOIN flow_objects o ON o.id=p.object_id
+          CROSS JOIN LATERAL jsonb_path_query(p.state, 'strict $.** ? (@.type() == "string")') s
+         WHERE o.object_type='page'
         UNION ALL SELECT 'flow_comment', o.workspace_id, o.project_id, NULL, c.body
           FROM flow_comments c JOIN flow_objects o ON o.id=c.object_id
         UNION ALL SELECT 'avatar', NULL, NULL, id, avatar_url FROM users
