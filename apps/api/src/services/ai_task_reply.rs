@@ -299,7 +299,7 @@ async fn target_state(
         let done = workflow
             .states
             .iter()
-            .filter(|candidate| candidate.category == "done")
+            .filter(|candidate| matches!(candidate.category.as_str(), "done" | "completed"))
             .min_by_key(|candidate| candidate.position);
         if done.is_none() {
             warnings.push("no done state in workflow".to_string());
