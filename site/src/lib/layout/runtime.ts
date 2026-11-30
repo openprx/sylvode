@@ -41,6 +41,10 @@ function pickValues(values: Record<string, unknown>, keys: string[] | undefined)
   return Object.fromEntries(Object.entries(values).filter(([key]) => keys.includes(key)));
 }
 
+function readField({ key, label, type, target_bindings }: SiteField) {
+  return { key, label, type, ...(target_bindings ? { target_bindings } : {}) };
+}
+
 function recordRow(record: SiteRecord, keys: string[] | undefined) {
   return {
     id: record.id,
@@ -175,7 +179,7 @@ export class LayoutRuntime {
         const fields = all
           .filter((field) => (spec.fields ? spec.fields.includes(field.key) : true))
           .filter((field) => field.key in record.values)
-          .map((field) => ({ key: field.key, label: field.label, type: field.type }));
+          .map(readField);
         return { ok: true, value: { ...recordRow(record, spec.fields), fields } };
       }
       case "query": {
@@ -204,12 +208,12 @@ export class LayoutRuntime {
         const items = result.items.filter((record) =>
           client_side.every(({ filter, value }) => matchesFilter(record, filter, value)),
         );
-        // Field labels give a `table` node its column headers; a failure here only costs the labels.
-        const labels = await this.#bindingFields(key)
+        // Keep the rows usable even when the optional field metadata request fails.
+        const fields = await this.#bindingFields(key)
           .then((all) =>
             all
               .filter((field) => (spec.fields ? spec.fields.includes(field.key) : true))
-              .map((field) => ({ key: field.key, label: field.label, type: field.type })),
+              .map(readField),
           )
           .catch(() => []);
         return {
@@ -217,7 +221,7 @@ export class LayoutRuntime {
           value: {
             items: items.map((record) => recordRow(record, spec.fields)),
             total: client_side.length ? items.length : result.total,
-            fields: labels,
+            fields,
           },
         };
       }

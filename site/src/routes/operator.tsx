@@ -251,6 +251,7 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
                 <FieldLabel>{field.label}</FieldLabel>
                 <FieldValue
                   type={field.type}
+                  targetBindings={field.target_bindings}
                   value={editing()?.values[field.key]}
                   locale={site.locale}
                 />

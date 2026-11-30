@@ -41,7 +41,7 @@ function recordName(row: SiteRecord, fields: SiteField[]): string {
 export function RecordTable(props: RecordTableProps): JSX.Element {
   const site = useSite();
   const shown = () => props.fields.filter((field) => !isBlockedType(field.type));
-  /** Below `sm` a record is a stacked row (title plus two key fields), not a cramped table row. */
+  /** Below `sm` a record is a stacked row with labeled fields, not a cramped table row. */
   const narrow = createMedia("(max-width: 639px)");
   const sortOf = (key: string): SortDirection =>
     props.sort === key ? "ascending" : props.sort === `-${key}` ? "descending" : "none";
@@ -74,9 +74,9 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                 </p>
                 <dl class="m-0 flex flex-col gap-1">
                   <For
-                    each={shown()
-                      .filter((field) => row.values[field.key] !== recordName(row, shown()))
-                      .slice(0, 2)}
+                    each={shown().filter(
+                      (field) => row.values[field.key] !== recordName(row, shown()),
+                    )}
                   >
                     {(field) => (
                       <div class="flex min-w-0 flex-col">
@@ -86,6 +86,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                         <dd class="m-0 min-w-0 text-body text-text">
                           <FieldValue
                             type={field.type}
+                            targetBindings={field.target_bindings}
                             value={row.values[field.key]}
                             locale={props.locale}
                           />
@@ -151,6 +152,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                       <TD>
                         <FieldValue
                           type={field.type}
+                          targetBindings={field.target_bindings}
                           value={row.values[field.key]}
                           locale={props.locale}
                         />

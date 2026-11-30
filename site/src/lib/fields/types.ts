@@ -3,6 +3,7 @@ const AREA = new Set(["textarea", "rich_text"]);
 const NUMERIC = new Set(["number", "integer", "amount", "rating", "progress"]);
 const READ_ONLY = new Set([
   "autonumber",
+  "ai_summary",
   "computed",
   "formula",
   "lookup",

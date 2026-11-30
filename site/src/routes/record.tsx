@@ -197,6 +197,7 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
                                 fallback={
                                   <FieldValue
                                     type={field.type}
+                                    targetBindings={field.target_bindings}
                                     value={value()}
                                     locale={site.locale}
                                   />

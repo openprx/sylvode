@@ -43,8 +43,13 @@ export function fieldText(type: string, value: unknown): string {
       .filter(Boolean)
       .join(", ");
   const obj = object(value);
-  if (type === "amount" && typeof obj.decimal === "string")
+  if (typeof obj.decimal === "string" && (type === "amount" || typeof obj.currency === "string"))
     return [obj.decimal, obj.currency].filter(Boolean).join(" ");
+  if (type === "address" && typeof value === "object")
+    return ["recipient", "phone", "line1", "line2", "city", "region", "postcode", "country"]
+      .map((part) => obj[part])
+      .filter((part) => typeof part === "string" && part)
+      .join(", ");
   if (type === "relation")
     return String(obj.title ?? obj.id ?? (typeof value === "string" ? value : ""));
   if (type === "owner") return String(obj.id ?? "");
