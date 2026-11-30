@@ -136,7 +136,7 @@ pub(super) async fn refresh_one(
         super::unique::enforce(tx, form, id, &values).await?;
         return Ok(None);
     }
-    super::write::store_derived(tx, form, id, &values, actor)
+    super::write::store_derived(tx, form, id, &values, actor, None)
         .await
         .map(Some)
 }
@@ -214,7 +214,7 @@ impl PendingRefresh {
         let form = find_form_with_conn(tx, row.form_id).await?;
         crate::extensions::rules::PreparedRules::check_related_schema(&form)?;
         if let Some(values) = self.counter_values(tx, &form, &row).await? {
-            super::write::persist_system_update(tx, state, &form, id, &values, self.actor).await?;
+            super::write::persist_system_update(tx, state, &form, id, &values, self.actor, None).await?;
             super::effects::event(tx, &form, &row, &values, self.actor).await?;
         } else if row.archived_at.is_none() {
             refresh_one(tx, &form, id, &row.values, self.actor, &self.declarations).await?;

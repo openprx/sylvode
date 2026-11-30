@@ -217,7 +217,8 @@ pub async fn run(
             ))
             .await?;
             let values = out.values;
-            relation_v2::persist_system_update(tx, state, form, id, &values, user).await?;
+            relation_v2::persist_system_update(tx, state, form, id, &values, user, changes.transition_keys.as_ref())
+                .await?;
             changes.apply(tx, plan, form, id, user).await?.finish(tx, state).await?;
             let payload = json!({"record_id":id,"values":values});
             form::insert_form_event_with_changes(

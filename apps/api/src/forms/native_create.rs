@@ -610,7 +610,7 @@ async fn create_with_changes(
     ))
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
-    super::relation_v2::persist_values(tx, form, record_id, &normalized, &title).await?;
+    super::relation_v2::persist_values(tx, form, record_id, &normalized, &title, None).await?;
     let rollups = changed.apply(tx, plan, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,

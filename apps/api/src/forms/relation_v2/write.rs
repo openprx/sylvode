@@ -209,6 +209,14 @@ pub async fn write(
                 .await?;
         }
     }
+    let transition_keys = (!transitions.is_empty()).then(|| {
+        Value::Object(
+            transitions
+                .iter()
+                .map(|change| (change.field.to_owned(), json!(change.key)))
+                .collect(),
+        )
+    });
     for change in transitions {
         let detail = json!({"key":change.key,"from":change.from,"to":change.to});
         insert_form_event_with_idempotency(
@@ -224,6 +232,7 @@ pub async fn write(
         .await?;
     }
     let changes = Changes {
+        transition_keys,
         effects,
         declarations: claims.declarations,
         claimed,
@@ -235,6 +244,8 @@ pub async fn write(
 
 #[derive(Default, Debug)]
 pub struct Changes {
+    /// Validated B3 keys by field for the source record write, including implicit transitions.
+    pub(crate) transition_keys: Option<Value>,
     effects: super::effects::Effects,
     declarations: super::ReverseDeclarations,
     changed: Vec<String>,
@@ -639,9 +650,10 @@ pub async fn persist_values(
     id: Uuid,
     values: &Value,
     title: &str,
+    transition_keys: Option<&Value>,
 ) -> Result<(), ApiError> {
     super::unique::enforce(tx, form, id, values).await?;
-    store_projection(tx, form, id, values, title).await
+    store_projection(tx, form, id, values, title, transition_keys).await
 }
 
 /// Schema replacement checks uniqueness for the whole new set in the same transaction.
@@ -651,13 +663,18 @@ pub(super) async fn store_projection(
     id: Uuid,
     values: &Value,
     title: &str,
+    transition_keys: Option<&Value>,
 ) -> Result<(), ApiError> {
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
+    let mut params = vec![id.into(), values.clone().into(), title.into(), form.id.into()];
+    let sql = transition_keys.map_or(
         "UPDATE form_records SET values=$2,title=$3 WHERE id=$1 AND form_id=$4",
-        [id.into(), values.clone().into(), title.into(), form.id.into()],
-    ))
-    .await?;
+        |keys| {
+            params.push(keys.clone().into());
+            "SELECT sv_store_transition_values($1,$2,$3,$4,$5)"
+        },
+    );
+    tx.execute(Statement::from_sql_and_values(DbBackend::Postgres, sql, params))
+        .await?;
     refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await
 }
 
@@ -669,6 +686,7 @@ pub async fn persist_system_update(
     id: Uuid,
     values: &Value,
     actor: Option<Uuid>,
+    transition_keys: Option<&Value>,
 ) -> Result<(), ApiError> {
     // A system timer write (and the counter targets it releases) skips installed plugin
     // validators; the caller records that in the write's event source.
@@ -685,7 +703,7 @@ pub async fn persist_system_update(
         )
         .await?;
     }
-    store_derived(tx, form, id, values, actor).await?;
+    store_derived(tx, form, id, values, actor, transition_keys).await?;
     Ok(())
 }
 
@@ -695,9 +713,10 @@ pub(super) async fn store_derived(
     id: Uuid,
     values: &Value,
     actor: Option<Uuid>,
+    transition_keys: Option<&Value>,
 ) -> Result<String, ApiError> {
     let title = render_title(&form.title_template, id, values);
-    persist_values(tx, form, id, values, &title).await?;
+    persist_values(tx, form, id, values, &title, transition_keys).await?;
     tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
         "UPDATE form_records SET updated_by=$2,updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
         [id.into(),actor.into()])).await?;

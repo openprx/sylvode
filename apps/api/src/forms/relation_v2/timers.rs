@@ -151,7 +151,16 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                     &std::collections::BTreeSet::new(),
                 ))
                 .await?;
-                super::write::persist_system_update(tx, state, &form, item.id, &out.values, None).await?;
+                super::write::persist_system_update(
+                    tx,
+                    state,
+                    &form,
+                    item.id,
+                    &out.values,
+                    None,
+                    changes.transition_keys.as_ref(),
+                )
+                .await?;
                 changes
                     .apply(tx, plan, &form, item.id, None)
                     .await?

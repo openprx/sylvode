@@ -1361,7 +1361,15 @@ async fn write_record_update(
     if written.rows_affected() != 1 {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
+    crate::forms::relation_v2::persist_values(
+        tx,
+        form,
+        record_id,
+        &values,
+        &title,
+        relation_changes.transition_keys.as_ref(),
+    )
+    .await?;
     let rollups = relation_changes.apply(tx, plan, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
@@ -2950,7 +2958,7 @@ async fn persist_recalculation(
     updated_by: Option<Uuid>,
 ) -> Result<(), ApiError> {
     let title = render_title(&form.title_template, record_id, values);
-    crate::forms::relation_v2::persist_values(tx, form, record_id, values, &title).await?;
+    crate::forms::relation_v2::persist_values(tx, form, record_id, values, &title, None).await?;
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE form_records SET source=$2,schema_version=$3,updated_by=$4,updated_at=now() WHERE id=$1",

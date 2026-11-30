@@ -227,7 +227,7 @@ pub async fn promote_visitors(
             continue;
         }
         let values = super::recalculate_values(tx, &form, id, &row.values, &declarations).await?;
-        super::write::store_derived(tx, &form, id, &values, None).await?;
+        super::write::store_derived(tx, &form, id, &values, None, None).await?;
         let mut previous = row.values;
         let name = key(definition(&form.schema).ok_or_else(unavailable)?, "key")?;
         *previous.get_mut(name).ok_or_else(unavailable)? = previous_owner.clone();
