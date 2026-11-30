@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    permissions::{denied_read_field_keys, ensure_field_write_policy_allows, ensure_record_scope_allows_created_by},
+    permissions::{denied_read_field_keys, ensure_field_write_policy_allows, ensure_record_scope_allows_owner},
     reader_context::ReaderContext,
     rules::{
         CarriedError, PipelineInput, RulePolicy, SchemaIssue, SchemaIssues, SchemaScope, WriteContext, apply_defaults,
@@ -101,7 +101,7 @@ pub async fn validate_form_record(
         if record.form_id != form.id {
             return Err(ApiError::NotFound("record not found".to_string()));
         }
-        ensure_record_scope_allows_created_by(
+        ensure_record_scope_allows_owner(
             &state,
             form.id,
             &role,

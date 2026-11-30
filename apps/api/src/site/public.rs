@@ -577,6 +577,50 @@ pub async fn update_record(
     ))
 }
 
+/// Archive an owned record through a visitor's readable, writable binding.
+pub async fn delete_record(
+    State(state): State<AppState>,
+    Extension(site): Extension<SiteRow>,
+    headers: HeaderMap,
+    Path((_slug, key, id)): Path<(String, String, Uuid)>,
+) -> Result<Response, SiteError> {
+    let caller = caller(&state, site, &headers, "site.records.delete").await?;
+    let visitor = caller
+        .visitor_id
+        .filter(|_| caller.operator.is_none())
+        .ok_or_else(SiteError::not_found)?;
+    let binding = Binding::load(&state, &caller, &key).await?;
+    if binding.projection.visitor.submit.is_none() {
+        return Err(SiteError::not_found());
+    }
+    let access = records::read_access(&state, &caller, &binding)
+        .await?
+        .ok_or_else(SiteError::not_found)?;
+    let record = records::load_for_update(&state, &caller, &binding, &access, id).await?;
+    let guard = records::BindingWrite {
+        binding: &binding,
+        caller: &caller,
+        session_hash: None,
+    };
+    session::scope_writer(
+        None,
+        Some((caller.site.id, visitor)),
+        Box::pin(crate::routes::form::archive_record_for_visitor(&state, &guard, record)),
+    )
+    .await
+    .map_err(|error| {
+        use crate::error::{ApiError, ApiErrorKind};
+        if matches!(error.kind(), ApiErrorKind::Forbidden | ApiErrorKind::NotFound)
+            || matches!(error, ApiError::VersionConflict(_))
+        {
+            SiteError::not_found()
+        } else {
+            SiteError::from(error)
+        }
+    })?;
+    Ok(ok(StatusCode::OK, empty_object()))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoginRequest {

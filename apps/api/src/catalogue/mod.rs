@@ -155,6 +155,23 @@ mod tests {
         assert!(found.is_empty(), "{found:#?}");
     }
 
+    #[test]
+    fn the_scanned_site_routes_equal_the_golden_file() {
+        let source = crate::router_source::text();
+        let mut routes: Vec<_> = scan(&[("router", source.as_str())])
+            .into_iter()
+            .filter(|route| route.path.starts_with("/api/site/v1/"))
+            .map(|route| {
+                let method = route.method.as_str();
+                let entry = by_route(method, &route.path).expect("a site entry for the registered method");
+                format!("{method} {} {} {:?}", route.path, entry.op, entry.risk)
+            })
+            .collect();
+        routes.sort();
+        let golden: Vec<_> = include_str!("golden/site_routes.txt").lines().collect();
+        assert_eq!(routes, golden);
+    }
+
     /// Every router route has a literal path: the scan cannot see any other, and the guard would
     /// refuse an unseen route at run time.
     #[test]

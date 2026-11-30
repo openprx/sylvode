@@ -404,15 +404,15 @@ pub async fn authorize_write(
     role: &str,
     is_bot: bool,
     action: &str,
-    created_by: Option<Uuid>,
+    owner_user: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    use super::permissions::{ensure_record_scope_allows_created_by_with_conn, form_action_allowed_with_conn};
+    use super::permissions::{ensure_record_scope_allows_owner_with_conn, form_action_allowed_with_conn};
     if writer_role(db, form, actor, is_bot).await? != role
         || !form_action_allowed_with_conn(db, form.id, role, action).await?
     {
         return Err(denied());
     }
-    ensure_record_scope_allows_created_by_with_conn(db, form.id, role, actor, created_by).await
+    ensure_record_scope_allows_owner_with_conn(db, form.id, role, actor, owner_user).await
 }
 
 pub async fn check_changed_fields(

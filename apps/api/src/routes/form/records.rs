@@ -11,7 +11,7 @@ use super::{
     apply_defaults, caller, carried_summary, changed_field_keys, count_query, count_record_comments,
     denied_read_field_keys, denied_read_field_keys_with_conn, ensure_field_read_policy_allows,
     ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn, ensure_json_object,
-    ensure_read_only_untouched, ensure_record_scope_allows_created_by, evaluate_calculated_values, field_type,
+    ensure_read_only_untouched, ensure_record_scope_allows_owner, evaluate_calculated_values, field_type,
     filter_values_for_read_policy, find_form, find_idempotent_record, find_link, find_parent_child_link, find_record,
     find_record_comment, form_record_scope, insert_form_event, insert_form_event_with_changes,
     insert_form_event_with_idempotency, insert_record_comment, json, list_business_events, list_record_comments,
@@ -325,7 +325,7 @@ pub async fn get_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -371,7 +371,7 @@ pub async fn verify_form_record_signature_audit(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -411,7 +411,7 @@ pub async fn recalculate_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -612,7 +612,7 @@ pub async fn list_form_record_events(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -646,7 +646,7 @@ pub async fn list_form_record_comments(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -678,7 +678,7 @@ pub async fn create_form_record_comment(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -733,7 +733,7 @@ pub async fn update_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -1377,7 +1377,7 @@ pub async fn delete_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.delete").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -1390,8 +1390,7 @@ pub async fn delete_form_record(
         &form,
         record,
         actor_id,
-        &role,
-        is_bot,
+        ArchiveCaller::Console { role: &role, is_bot },
         true,
         query.idempotency_key,
     )
@@ -1410,7 +1409,7 @@ pub async fn restore_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.delete").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -1423,8 +1422,7 @@ pub async fn restore_form_record(
         &form,
         record,
         actor_id,
-        &role,
-        is_bot,
+        ArchiveCaller::Console { role: &role, is_bot },
         false,
         query.idempotency_key,
     )
@@ -1441,16 +1439,51 @@ pub async fn restore_form_record(
     ))
 }
 
+enum ArchiveCaller<'a> {
+    Console { role: &'a str, is_bot: bool },
+    Visitor(&'a crate::site::BindingWrite<'a>),
+}
+
+pub async fn archive_record_for_visitor(
+    state: &AppState,
+    site: &crate::site::BindingWrite<'_>,
+    record: RecordResponse,
+) -> Result<(), ApiError> {
+    use crate::middleware::write_credential::WriteCredential;
+    let visitor = match WriteCredential::current()? {
+        WriteCredential::SiteVisitor { site: id, visitor }
+            if id == site.caller.site.id
+                && Some(visitor) == site.caller.visitor_id
+                && site.caller.operator.is_none() =>
+        {
+            visitor
+        }
+        _ => return Err(ApiError::not_found("record not found")),
+    };
+    set_record_archived(
+        state,
+        &site.binding.form,
+        record,
+        visitor,
+        ArchiveCaller::Visitor(site),
+        true,
+        None,
+    )
+    .await
+    .map(|_| ())
+}
+
 async fn set_record_archived(
     state: &AppState,
     form: &FormResponse,
     record: RecordResponse,
     actor_id: Uuid,
-    role: &str,
-    is_bot: bool,
+    caller: ArchiveCaller<'_>,
     archive: bool,
     idempotency_key: Option<String>,
 ) -> Result<RecordResponse, ApiError> {
+    let is_bot = matches!(caller, ArchiveCaller::Console { is_bot: true, .. });
+    let user_id = matches!(caller, ArchiveCaller::Console { is_bot: false, .. }).then_some(actor_id);
     let idempotency_key = normalize_optional_idempotency_key(idempotency_key)?;
     let event = if archive {
         "form.record.archived"
@@ -1471,19 +1504,35 @@ async fn set_record_archived(
             .await?;
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
-    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    signature_objects::guard_writer(tx, form.workspace_id, user_id).await?;
+    if let ArchiveCaller::Visitor(site) = &caller {
+        site.lock(tx).await?;
+    }
     lock_family(tx, form, record.id, &parents).await?;
-    let record = lock_form_record(tx, form, record.id, false).await?;
-    signature_objects::authorize_write(
-        tx,
-        form,
-        actor_id,
-        role,
-        is_bot,
-        "record.delete",
-        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
-    )
-    .await?;
+    let record = lock_form_record(tx, form, record.id, matches!(caller, ArchiveCaller::Visitor(_))).await?;
+    let source = match caller {
+        ArchiveCaller::Console { role, is_bot } => {
+            signature_objects::authorize_write(
+                tx,
+                form,
+                actor_id,
+                role,
+                is_bot,
+                "record.delete",
+                crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+            )
+            .await?;
+            json!({ "type": if is_bot { "bot" } else { "user" } })
+        }
+        ArchiveCaller::Visitor(site) => {
+            let reader = crate::forms::relation_v2::Reader::SiteVisitor {
+                site: site.caller.site.id,
+                visitor: Some(actor_id),
+            };
+            crate::forms::relation_v2::owner::require_action(tx, &reader, form, &record, "delete").await?;
+            json!({"kind":"site","site_id":site.caller.site.id,"binding":site.binding.row.binding_key,"visitor_actor":actor_id})
+        }
+    };
     if let Some(prior) = find_idempotent_record(tx, form, idempotency_key.as_deref(), event).await? {
         if prior.id != record.id {
             return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
@@ -1504,7 +1553,7 @@ async fn set_record_archived(
             form,
             &record,
             !archive && record.archived_at.is_some(),
-            (!is_bot).then_some(actor_id),
+            user_id,
         )))
         .await?;
     insert_form_event_with_idempotency(
@@ -1512,8 +1561,8 @@ async fn set_record_archived(
         form,
         Some(record.id),
         event,
-        (!is_bot).then_some(actor_id),
-        json!({ "type": if is_bot { "bot" } else { "user" } }),
+        user_id,
+        source,
         json!({ "record_id": record.id, "title": title }),
         idempotency_key,
     )
@@ -1536,7 +1585,7 @@ pub async fn list_record_children(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -1687,7 +1736,7 @@ pub async fn create_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         parent_form.id,
         &parent_role,
@@ -1781,7 +1830,7 @@ pub async fn update_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         child_form.id,
         &child_role,
@@ -1850,7 +1899,7 @@ pub async fn archive_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         parent_form.id,
         &parent_role,
@@ -1868,7 +1917,7 @@ pub async fn archive_child_record(
         "record.delete",
     )
     .await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         child_form.id,
         &child_role,
@@ -1890,8 +1939,10 @@ pub async fn archive_child_record(
         &child_form,
         child_record,
         actor_id,
-        &child_role,
-        is_bot,
+        ArchiveCaller::Console {
+            role: &child_role,
+            is_bot,
+        },
         true,
         None,
     )
@@ -1930,7 +1981,7 @@ pub async fn restore_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         parent_form.id,
         &parent_role,
@@ -1948,7 +1999,7 @@ pub async fn restore_child_record(
         "record.delete",
     )
     .await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         child_form.id,
         &child_role,
@@ -1970,8 +2021,10 @@ pub async fn restore_child_record(
         &child_form,
         child_record,
         actor_id,
-        &child_role,
-        is_bot,
+        ArchiveCaller::Console {
+            role: &child_role,
+            is_bot,
+        },
         false,
         None,
     )

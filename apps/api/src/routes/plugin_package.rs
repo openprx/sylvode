@@ -24,8 +24,8 @@ use crate::{
         permissions::{
             ensure_field_read_policy_allows, ensure_field_read_policy_allows_with_conn,
             ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn,
-            ensure_record_scope_allows_created_by, ensure_record_scope_allows_created_by_with_conn,
-            form_action_allowed, form_action_allowed_with_conn, role_is_form_admin,
+            ensure_record_scope_allows_owner, ensure_record_scope_allows_owner_with_conn, form_action_allowed,
+            form_action_allowed_with_conn, role_is_form_admin,
         },
         schema::parse_fields,
     },
@@ -840,7 +840,14 @@ async fn record_context(state: &AppState, claims: &JwtClaims, record_id: Uuid) -
         return Err(ApiError::not_found("active Form record not found"));
     }
     let (actor_id, role, _) = form::require_form_action(state, claims, None, &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     Ok(RecordContext {
         form,
         record,
@@ -1060,7 +1067,8 @@ impl Execution {
         }
         let record = tx
             .query_one(statement(
-                "SELECT r.created_by FROM form_records r JOIN project_forms f ON f.id=r.form_id
+                "SELECT CASE WHEN r.owner_principal->>'kind'='user' THEN (r.owner_principal->>'id')::uuid END AS owner_user
+             FROM form_records r JOIN project_forms f ON f.id=r.form_id
              WHERE r.id=$1 AND f.id=$2 AND f.project_id=$3 AND f.workspace_id=$4 AND f.key=$5
                AND f.archived_at IS NULL AND r.archived_at IS NULL",
                 vec![
@@ -1073,12 +1081,12 @@ impl Execution {
             ))
             .await?
             .ok_or_else(|| ApiError::not_found("active Form record not found"))?;
-        ensure_record_scope_allows_created_by_with_conn(
+        ensure_record_scope_allows_owner_with_conn(
             tx,
             self.form_id,
             &role,
             self.actor_id,
-            record.try_get("", "created_by")?,
+            record.try_get("", "owner_user")?,
         )
         .await?;
         for field in ["quantity", "unit_price"] {

@@ -38,7 +38,7 @@ use crate::{
         permissions::{
             append_record_scope_sql, denied_read_field_keys, denied_read_field_keys_with_conn,
             ensure_field_read_policy_allows, ensure_field_write_policy_allows,
-            ensure_field_write_policy_allows_with_conn, ensure_record_scope_allows_created_by,
+            ensure_field_write_policy_allows_with_conn, ensure_record_scope_allows_owner,
             filter_values_for_read_policy, form_action_allowed, form_permissions_response, form_record_scope,
             list_form_permission_policies, normalize_permission_subject_id, normalize_permission_subject_type,
             role_is_form_admin, role_record_scope_predicate_sql, validate_permission_action,
@@ -116,8 +116,8 @@ pub use records::{
     restore_form_record, update_child_record, update_form_record, verify_form_record_signature_audit,
 };
 pub(crate) use records::{
-    apply_autonumber_values, autonumber_keys, calculate_values, calculate_values_with_existing,
-    calculate_with_declarations, update_record_for_plugin, update_record_for_site,
+    apply_autonumber_values, archive_record_for_visitor, autonumber_keys, calculate_values,
+    calculate_values_with_existing, calculate_with_declarations, update_record_for_plugin, update_record_for_site,
 };
 mod job_relations;
 mod jobs;
@@ -2197,7 +2197,7 @@ fn owned_record_event_predicate(form_id_idx: usize, actor_id_idx: usize) -> Stri
 /// Translate an event listing scope into bound where clauses.
 ///
 /// A form scope with `owned_by` set also restricts record events to the actor's own records, which
-/// the record scoped listing enforces through `ensure_record_scope_allows_created_by`.
+/// the record scoped listing enforces through `ensure_record_scope_allows_owner`.
 fn push_event_scope_filters(
     scope: EventScope,
     where_parts: &mut Vec<String>,

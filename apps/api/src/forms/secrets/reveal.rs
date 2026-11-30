@@ -33,7 +33,7 @@ use super::{
 use crate::{
     error::ApiError,
     forms::permissions::{
-        ensure_record_scope_allows_created_by, normalize_permission_subject_id, permission_policy_field_allows,
+        ensure_record_scope_allows_owner, normalize_permission_subject_id, permission_policy_field_allows,
         permission_policy_field_reveals, role_is_form_admin, stored_policy,
     },
     response::{ApiResponse, OperationResponseMeta},
@@ -194,7 +194,7 @@ pub async fn reveal_secret(
             "secret values are only available to a console user",
         ));
     }
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,

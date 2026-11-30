@@ -3,9 +3,9 @@ use super::{
     ApiError, ApiResponse, AppState, BotAuthContext, ConnectionTrait, CreateLinkRequest, DbBackend, Extension,
     FromQueryResult, IntoResponse, Json, JwtClaims, LinkResponse, PaginatedData, Path, Query, RelationTargetResponse,
     RelationTargetsQuery, State, Statement, TransactionTrait, Uuid, ensure_json_object,
-    ensure_record_scope_allows_created_by, find_form, find_link, find_record, insert_form_event, json,
-    lock_form_record, normalize_key, normalize_relation_type, normalize_target_type, relation_target_config,
-    require_form_action, signature_objects, title_display_value, total_pages, validate_optional_parent_child_relation,
+    ensure_record_scope_allows_owner, find_form, find_link, find_record, insert_form_event, json, lock_form_record,
+    normalize_key, normalize_relation_type, normalize_target_type, relation_target_config, require_form_action,
+    signature_objects, title_display_value, total_pages, validate_optional_parent_child_relation,
 };
 
 pub async fn create_record_link(
@@ -19,7 +19,7 @@ pub async fn create_record_link(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,
@@ -57,7 +57,7 @@ pub async fn create_record_link(
             let target_form = find_form(&state, target_record.form_id).await?;
             let (_, target_role, _) =
                 require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &target_form, "form.view").await?;
-            ensure_record_scope_allows_created_by(
+            ensure_record_scope_allows_owner(
                 &state,
                 target_form.id,
                 &target_role,
@@ -178,7 +178,7 @@ pub async fn list_record_links(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(
+    ensure_record_scope_allows_owner(
         &state,
         form.id,
         &role,

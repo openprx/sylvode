@@ -512,24 +512,24 @@ fn validate_sql_identifier(value: &str) -> Result<(), ApiError> {
     }
 }
 
-pub async fn ensure_record_scope_allows_created_by(
+pub async fn ensure_record_scope_allows_owner(
     state: &AppState,
     form_id: Uuid,
     role: &str,
     actor_id: Uuid,
-    created_by: Option<Uuid>,
+    owner_user: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    ensure_record_scope_allows_created_by_with_conn(&state.db, form_id, role, actor_id, created_by).await
+    ensure_record_scope_allows_owner_with_conn(&state.db, form_id, role, actor_id, owner_user).await
 }
 
-pub(crate) async fn ensure_record_scope_allows_created_by_with_conn<C: ConnectionTrait>(
+pub(crate) async fn ensure_record_scope_allows_owner_with_conn<C: ConnectionTrait>(
     db: &C,
     form_id: Uuid,
     role: &str,
     actor_id: Uuid,
-    created_by: Option<Uuid>,
+    owner_user: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    if form_record_scope_with_conn(db, form_id, role).await? == "owned" && created_by != Some(actor_id) {
+    if form_record_scope_with_conn(db, form_id, role).await? == "owned" && owner_user != Some(actor_id) {
         return Err(ApiError::Forbidden(
             "form record ownership policy denied access".to_string(),
         ));
