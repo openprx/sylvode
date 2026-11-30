@@ -4060,6 +4060,8 @@ mod flow_database_tests {
                        AND p.proname='flow_conversion_bind_request_key'))) \
                  AND NOT (c.relname='form_records' AND t.tgname='trg_sv_site_record_guard' \
                        AND p.proname='sv_site_record_guard') \
+                 AND NOT (c.relname='form_records' AND t.tgname='trg_sv_record_owner' \
+                       AND p.proname='sv_record_owner_guard') \
                  AND (c.relname, t.tgname, p.proname, t.tgtype) NOT IN ( \
                     ('form_records','sv_pe_track','sv_pe_track_created',5), \
                     ('form_records','sv_pe_created','sv_pe_match',5), \
