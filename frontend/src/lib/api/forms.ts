@@ -26,6 +26,7 @@ export type FormFieldType =
 	| 'image'
 	| 'relation'
 	| 'child_table'
+	| 'payment'
 	| 'owner'
 	| 'computed'
 	| 'lookup'
@@ -1134,6 +1135,23 @@ export const formsApi = {
 		});
 	},
 
+	getConsoleCatalogue() {
+		return apiClient.get<{ capabilities: { operations: { method: string; path: string }[] }[] }>(
+			'/api/v1/catalogue?exposure=console'
+		);
+	},
+	transitionRecord(id: string, key: string) {
+		return apiClient.post<FormRecord>(
+			`/api/v1/form-records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(key)}`,
+			{}
+		);
+	},
+	startPayment(id: string, field: string) {
+		return apiClient.post<unknown>(
+			`/api/v1/form-records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/start`,
+			{}
+		);
+	},
 	getFieldTypes(): Promise<ApiResult<FieldTypeDocument>> {
 		return apiClient.get<FieldTypeDocument>('/api/v1/field-types');
 	},

@@ -211,7 +211,13 @@ export class RecordDetailController extends FormsController {
 		this.s.childSubmitting = false;
 
 		if (response.code !== 0 || !response.data) {
-			this.fp.records.showRefusal(response, (errors) => (this.s.childFieldErrors = errors));
+			this.fp.records.showRefusal(
+				response,
+				(errors) => (this.s.childFieldErrors = errors),
+				parseFields(childForm.schema),
+				childForm.schema.unique,
+				values
+			);
 
 			return;
 		}

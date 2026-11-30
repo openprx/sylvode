@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	/**
 	 * Read-only value of one record field, by type. `variant="cell"` is a single line for the
@@ -19,6 +21,7 @@
 	import Avatar from '#lib/components/Avatar.svelte';
 	import OptionValueBadges from './OptionValueBadges.svelte';
 	import SecretReveal from './SecretReveal.svelte';
+	import { sourcePath } from '#lib/forms/commerce.js';
 	import { formatDate } from '#lib/forms/record-format.js';
 	import {
 		fieldDisplay,
@@ -129,7 +132,17 @@
 	{/if}
 {/snippet}
 
-{#if display.kind === 'empty'}
+{#if field.type === 'payment' && (display.kind === 'text' || display.kind === 'empty')}
+	<span
+		>{$t(
+			'forms.commerce.' +
+				(display.kind === 'text' &&
+				['pending', 'succeeded', 'failed', 'expired', 'refunded'].includes(display.text)
+					? display.text
+					: 'none')
+		)}</span
+	>
+{:else if display.kind === 'empty'}
 	{@render empty()}
 {:else if display.kind === 'text'}
 	{@render clamped(
@@ -231,15 +244,26 @@
 	{#if panel}
 		<span class="flex flex-wrap gap-2">
 			{#each display.items as item, index (item.src + index)}
-				<button
-					type="button"
-					class="h-18 w-18 overflow-hidden rounded-control border border-line bg-surface"
-					aria-label={$t('forms.fieldValue.openImage', { values: { index: index + 1 } })}
-					data-field-value-image={index}
-					onclick={(event) => onpreviewimage?.(display.items, index, event.currentTarget)}
-				>
-					<img src={item.src} alt={item.alt} class="h-full w-full object-cover" loading="lazy" />
-				</button>
+				{#if onpreviewimage}<button
+						type="button"
+						class="h-18 w-18 overflow-hidden rounded-control border border-line bg-surface"
+						aria-label={$t('forms.fieldValue.openImage', { values: { index: index + 1 } })}
+						data-field-value-image={index}
+						onclick={(event) => onpreviewimage?.(display.items, index, event.currentTarget)}
+					>
+						<img src={item.src} alt={item.alt} class="h-full w-full object-cover" loading="lazy" />
+					</button>{:else}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the image resource is an API or external URL -->
+					<a
+						href={item.full}
+						target="_blank"
+						rel="noreferrer"
+						class="h-18 w-18 overflow-hidden rounded-control border border-line bg-surface"
+						aria-label={$t('forms.fieldValue.openImage', { values: { index: index + 1 } })}
+					>
+						<img src={item.src} alt={item.alt} class="h-full w-full object-cover" loading="lazy" />
+					</a>
+				{/if}
 			{/each}
 			{#if display.blocked > 0}
 				<span class="self-center text-meta text-warning">{$t('forms.fieldValue.linkBlocked')}</span>
@@ -406,4 +430,9 @@
 			{$t(`lowcode.forms.secret.state.${display.state}`)}
 		</span>
 	{/if}
+{/if}
+{#if panel && sourcePath(field)}
+	<span class="block text-meta text-fg-muted"
+		>{$t('forms.commerce.source', { values: { path: sourcePath(field) } })}</span
+	>
 {/if}

@@ -293,7 +293,17 @@ const FIELD_CODECS: Record<FormFieldType, FieldCodec> = {
 	text: textCodec,
 	phone: textCodec,
 	email: textCodec,
-	address: textCodec,
+	address: {
+		...textCodec,
+		toDraft: (field, value) =>
+			isPlainObject(value) ? { ...value } : textCodec.toDraft(field, value),
+		toValue: (field, draft, context) =>
+			isPlainObject(draft)
+				? Object.values(draft).some((v) => trimmedText(v))
+					? draft
+					: undefined
+				: textCodec.toValue(field, draft, context)
+	},
 	location: locationCodec,
 	scan: textCodec,
 	signature: textCodec,
@@ -312,9 +322,16 @@ const FIELD_CODECS: Record<FormFieldType, FieldCodec> = {
 	multi_select: multiSelectCodec,
 	boolean: booleanCodec,
 	attachment: jsonishCodec,
-	image: jsonishCodec,
+	image: {
+		...jsonishCodec,
+		toDraft: (field, value) =>
+			field.extra?.multiple === true && Array.isArray(value)
+				? value
+				: jsonishCodec.toDraft(field, value)
+	},
 	relation: relationCodec,
 	child_table: childTableCodec,
+	payment: { ...jsonishCodec, toValue: () => undefined },
 	owner: { ...jsonishCodec, toValue: () => undefined },
 	computed: { ...jsonishCodec, toValue: () => undefined },
 	lookup: { ...jsonishCodec, toValue: () => undefined },
@@ -386,6 +403,7 @@ export function isMissingRequiredValue(field: FormField, value: unknown): boolea
 	if (!field.required) return false;
 	if (
 		field.type === 'autonumber' ||
+		field.type === 'payment' ||
 		field.type === 'owner' ||
 		field.type === 'computed' ||
 		field.type === 'lookup' ||

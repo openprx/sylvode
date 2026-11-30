@@ -62,7 +62,13 @@
 	});
 
 	onMount(async () => {
-		await Promise.all([loadProject(), loadForms(), loadTemplatePackages(), loadWorkspaceMembers()]);
+		await Promise.all([
+			fp.loaders.loadCommerce(),
+			loadProject(),
+			loadForms(),
+			loadTemplatePackages(),
+			loadWorkspaceMembers()
+		]);
 
 		await restoreRecordDetailFromUrl();
 		s.loading = false;

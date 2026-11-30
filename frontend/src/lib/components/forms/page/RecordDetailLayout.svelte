@@ -15,6 +15,9 @@
 	import { childRelationKeyForField } from '#lib/forms/record-draft-values.js';
 	import { displayValue, isRecord } from '#lib/forms/record-format.js';
 	import { Pencil, Trash2 } from '@lucide/svelte';
+	import FieldValue from '../FieldValue.svelte';
+	import { serverManaged } from '#lib/forms/commerce.js';
+	import RecordCommerceActions from '../RecordCommerceActions.svelte';
 	import OptionValueBadges from '#lib/components/forms/OptionValueBadges.svelte';
 	import { t } from 'svelte-i18n';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
@@ -56,6 +59,15 @@
 
 {#if s.selectedRecord}
 	<div class="divide-y divide-line" data-record-detail-layout={s.selectedRecord.id}>
+		{#key s.selectedRecord.id}
+			<RecordCommerceActions
+				record={s.selectedRecord}
+				fields={s.fields}
+				caps={s.commerce}
+				permissions={s.formPermissions}
+				onchanged={fp.recordPanel.reloadSelectedRecord}
+			/>
+		{/key}
 		{#each detailLayoutSections() as section, index (index)}
 			<details
 				class={section.density === 'compact' ? 'px-4 py-3' : 'px-4 py-4'}
@@ -249,6 +261,14 @@
 											</p>
 										{/if}
 									</div>
+								{:else if serverManaged(field) || field.type === 'address' || field.type === 'image' || field.type === 'relation'}
+									<FieldValue
+										{field}
+										value={s.selectedRecord.values[field.key]}
+										ctx={s.fieldCtx}
+										variant="panel"
+										recordHref={fp.recordPanel.recordHref}
+									/>
 								{:else}
 									<OptionValueBadges {field} value={s.selectedRecord.values[field.key]} />
 								{/if}

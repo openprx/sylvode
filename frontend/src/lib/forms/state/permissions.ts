@@ -76,7 +76,11 @@ export class PermissionsController extends FormsController {
 		this.s.permissionsSaving = false;
 
 		if (response.code !== 0 || !response.data) {
-			toast.error(describeResult(response));
+			toast.error(
+				response.error_code === 'owner_field_required'
+					? translate('forms.commerce.ownerRequired')
+					: describeResult(response)
+			);
 
 			return;
 		}

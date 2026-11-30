@@ -1,4 +1,5 @@
 import { describeResult } from '#lib/i18n/describe.js';
+import { commerceCapabilities } from '#lib/forms/commerce.js';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { type FormAggregate, formsApi } from '#lib/api/forms.js';
@@ -13,6 +14,14 @@ import { FormsController } from '#lib/forms/state/controller.js';
 import { sortViewsByDefault } from '#lib/forms/view-config.js';
 
 export class LoadersController extends FormsController {
+	loadCommerce = async () => {
+		const [types, catalogue] = await Promise.all([
+			formsApi.getFieldTypes(),
+			formsApi.getConsoleCatalogue()
+		]);
+		this.s.commerce = commerceCapabilities(types.data, catalogue.data?.capabilities);
+	};
+
 	loadProject = async () => {
 		const response = await projectsApi.get(this.s.projectId);
 
