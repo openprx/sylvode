@@ -32,6 +32,7 @@ fn router(state: &AppState) -> Router {
             get(upload::get_project_upload).route_layer(auth()),
         )
         .route("/api/v1/upload-slots/{file_id}", put(super::put))
+        .route("/api/v1/upload", post(upload::upload_file).route_layer(auth()))
         .route(
             "/api/v1/issues/{issue_id}/comments",
             post(comment::create_comment).route_layer(auth()),
@@ -180,7 +181,7 @@ async fn slot_upload_and_attachment_boundaries() {
     let thumb = uploaded["thumbnail_url"].as_str().unwrap();
     let inline = read(&app, uploaded["url"].as_str().unwrap(), &token).await;
     assert_eq!(inline.headers["content-type"], "image/gif");
-    assert!(inline.headers.get("content-disposition").is_none());
+    assert_eq!(inline.headers["content-disposition"], "inline");
     assert_eq!(
         read(&app, thumb, &token).await.headers["x-content-type-options"],
         "nosniff"
@@ -555,5 +556,104 @@ async fn simultaneous_issuance_reclaims_only_in_guarded_workspace() {
     issue(&app, b.project_id, &token, "ninth.txt", 1)
         .await
         .refused(429, "upload_slots_exhausted");
+    scratch.drop_self().await;
+}
+
+/// Multipart and slot uploads answer downloads through one ownership lookup: identical refusals
+/// for a foreign reader and a missing key, and identical headers for the same media.
+#[tokio::test]
+async fn slot_and_multipart_downloads_share_ownership_and_headers() {
+    let scratch = crate::scratch_or_skip!("upload_shared_download");
+    let state = state_for(scratch.db.clone());
+    let app = router(&state);
+    let a = seed_tenant(&state.db, "shareA").await;
+    let b = seed_tenant(&state.db, "shareB").await;
+    let token = jwt(&state, a.member_id);
+    let other = jwt(&state, b.member_id);
+    let multipart = |name: &str, data: &[u8]| {
+        let boundary = "shared-download-boundary";
+        Request::post(format!(
+            "/api/v1/upload?workspace_id={}&project_id={}",
+            a.workspace_id, a.project_id
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(super::super::tests::multipart_body(
+            boundary,
+            name,
+            "application/octet-stream",
+            data,
+        )))
+        .unwrap()
+    };
+    let mut keys = Vec::new();
+    for (name, data) in [
+        ("shared.gif", sample_gif()),
+        ("shared.xml", b"<root><item>1</item></root>".to_vec()),
+    ] {
+        let slot = new_slot(&app, a.project_id, &token, name, data.len()).await;
+        let done = transfer(&app, &slot, Some(data.len()), data.clone()).await;
+        assert_eq!(done.status, 201, "{}", done.json());
+        let posted = send(&app, multipart(name, &data)).await;
+        assert_eq!(posted.json()["code"], 0, "{}", posted.json());
+        let urls = [
+            done.json()["url"].as_str().unwrap().to_owned(),
+            posted.json()["data"]["url"].as_str().unwrap().to_owned(),
+        ];
+        let answers = [read(&app, &urls[0], &token).await, read(&app, &urls[1], &token).await];
+        for answer in &answers {
+            assert_eq!(answer.status, 200);
+            assert_eq!(answer.bytes.as_ref(), data.as_slice());
+        }
+        for header in [
+            "content-type",
+            "x-content-type-options",
+            "content-security-policy",
+            "cache-control",
+        ] {
+            assert_eq!(
+                answers[0].headers[header], answers[1].headers[header],
+                "{name}: {header}"
+            );
+        }
+        let dispositions = answers
+            .iter()
+            .map(|a| a.headers["content-disposition"].to_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        if name.ends_with(".gif") {
+            assert_eq!(dispositions, ["inline", "inline"]);
+        } else {
+            assert_eq!(dispositions[0], "attachment; filename*=UTF-8''shared.xml");
+            assert_eq!(dispositions[1], "attachment");
+        }
+        let missing = read(&app, "/api/v1/uploads/missing.xml", &token).await;
+        assert_eq!(missing.status, 404);
+        for url in &urls {
+            let refused = read(&app, url, &other).await;
+            assert_eq!(
+                (refused.status, &refused.bytes),
+                (missing.status, &missing.bytes),
+                "{url}"
+            );
+        }
+        keys.push(
+            done.json()["url"]
+                .as_str()
+                .unwrap()
+                .trim_start_matches("/api/v1/uploads/")
+                .to_owned(),
+        );
+        keys.push(posted.json()["data"]["object_key"].as_str().unwrap().to_owned());
+        if let Some(thumb) = done.json()["thumbnail_url"].as_str() {
+            keys.push(thumb.trim_start_matches("/api/v1/uploads/").to_owned());
+        }
+        if let Some(thumb) = posted.json()["data"]["thumbnail_object_key"].as_str() {
+            keys.push(thumb.to_owned());
+        }
+    }
+    let storage = ObjectStorage::from_runtime_config().unwrap();
+    for key in keys {
+        storage.delete(&key).await.unwrap();
+    }
     scratch.drop_self().await;
 }

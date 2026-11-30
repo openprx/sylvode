@@ -1,9 +1,12 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { apiClient } from '#lib/api/client.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { t } from 'svelte-i18n';
 	import {
+		uploadUrl,
 		isAllowedUploadMime,
 		isImageUploadMime,
 		MAX_UPLOAD_SIZE_BYTES,
@@ -11,10 +14,12 @@
 	} from '#lib/utils/upload.js';
 
 	interface Props {
+		workspaceId: string;
+		projectId?: string;
 		onUploaded: (url: string, mimeType: string) => void;
 	}
 
-	let { onUploaded }: Props = $props();
+	let { workspaceId, projectId, onUploaded }: Props = $props();
 
 	let uploading = $state(false);
 	let progress = $state(0);
@@ -32,7 +37,7 @@
 
 		await new Promise<void>((resolve) => {
 			const xhr = new XMLHttpRequest();
-			xhr.open('POST', '/api/v1/upload');
+			xhr.open('POST', uploadUrl(workspaceId, projectId));
 			const token = apiClient.getToken();
 			if (token) {
 				xhr.setRequestHeader('Authorization', `Bearer ${token}`);

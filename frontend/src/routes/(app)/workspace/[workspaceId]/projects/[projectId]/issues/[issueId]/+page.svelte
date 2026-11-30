@@ -32,7 +32,7 @@
 		type UploadedAttachment
 	} from '#lib/utils/attachments.js';
 	import Button from '#lib/ui/button/Button.svelte';
-	import { isImageUploadMime, isAllowedUploadMime } from '#lib/utils/upload.js';
+	import { uploadUrl, isImageUploadMime, isAllowedUploadMime } from '#lib/utils/upload.js';
 	import { apiClient } from '#lib/api/client.js';
 	import FileUpload from '#lib/components/FileUpload.svelte';
 	import Input from '#lib/components/Input.svelte';
@@ -796,7 +796,7 @@
 		const formData = new FormData();
 		formData.append('file', file);
 		try {
-			const res = await fetch('/api/v1/upload', {
+			const res = await fetch(uploadUrl(workspaceId, projectId), {
 				method: 'POST',
 				headers: { Authorization: `Bearer ${apiClient.getToken()}` },
 				body: formData
@@ -1282,6 +1282,8 @@
 									onpaste={handleDescriptionPaste}
 								/>
 								<FileUpload
+									{workspaceId}
+									{projectId}
 									bind:value={issueDescriptionAttachments}
 									accept={ISSUE_ATTACHMENT_ACCEPT}
 									maxSize={ISSUE_ATTACHMENT_MAX_SIZE_BYTES}
@@ -1635,6 +1637,8 @@
 					<div class="mt-2 flex items-start justify-between gap-3">
 						<div class="min-w-0 flex-1">
 							<FileUpload
+								{workspaceId}
+								{projectId}
 								compact
 								bind:value={commentAttachments}
 								accept={ISSUE_ATTACHMENT_ACCEPT}

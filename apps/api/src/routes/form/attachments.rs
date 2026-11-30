@@ -1,20 +1,18 @@
 use super::{
-    ApiError, ApiResponse, AppState, AttachmentDownloadQuery, AttachmentSignedDownloadResponse, BTreeSet,
-    BotAuthContext, ConnectionTrait, CreateAttachmentRequest, DbBackend, Duration, Extension, FieldType,
-    FormAttachmentResponse, FromQueryResult, IntoResponse, Json, JwtClaims, ListAttachmentsQuery, PaginatedData, Path,
-    Query, Redirect, State, Statement, Timestamp, TransactionTrait, UploadObjectOwner, Uuid,
-    attachment_signed_url_ttl_minutes, constant_time_eq, count_query, ensure_attachment_media, field_type,
-    find_attachment, find_form, find_record, insert_form_event, json, normalize_key, parse_fields, require_form_action,
-    required_trimmed, resolve_upload_object_owner, sign_attachment_download, total_pages, upload_object_key_from_path,
-    validate_attachment_create_policy,
+    ApiError, ApiResponse, AppState, AttachmentDownloadQuery, AttachmentSignedDownloadResponse, BotAuthContext,
+    ConnectionTrait, CreateAttachmentRequest, DbBackend, Duration, Extension, FieldType, FormAttachmentResponse,
+    FromQueryResult, IntoResponse, Json, JwtClaims, ListAttachmentsQuery, PaginatedData, Path, Query, Redirect, State,
+    Statement, Timestamp, TransactionTrait, UploadScope, Uuid, attachment_signed_url_ttl_minutes, constant_time_eq,
+    count_query, ensure_attachment_media, field_type, find_attachment, find_form, find_record, insert_form_event, json,
+    normalize_key, parse_fields, require_form_action, required_trimmed, resolve_upload_object_owner,
+    sign_attachment_download, total_pages, upload_object_key_from_path, validate_attachment_create_policy,
 };
+use std::collections::BTreeSet;
 
-/// Object keys an attachment registration would bind to `workspace_id`.
-///
-/// `storage_key`, `url` and `thumbnail_url` arrive straight from the client and are exactly the
-/// columns the upload download check reads back to decide which workspace owns an object. Without
-/// this check a member could register an attachment row pointing at another tenant's object and
-/// make the download check resolve to their own workspace ("claiming" someone else's file).
+fn local_upload_key(url: &str) -> Option<String> {
+    upload_object_key_from_path(url.split('?').next().unwrap_or(url).trim())
+}
+
 pub(super) fn attachment_claimed_object_keys(
     storage_key: &str,
     url: &str,
@@ -22,35 +20,33 @@ pub(super) fn attachment_claimed_object_keys(
 ) -> BTreeSet<String> {
     let mut claimed = BTreeSet::new();
     claimed.insert(storage_key.to_string());
-    if let Some(object_key) = upload_object_key_from_path(url) {
+    if let Some(object_key) = local_upload_key(url) {
         claimed.insert(object_key);
     }
-    if let Some(object_key) = thumbnail_url.and_then(upload_object_key_from_path) {
+    if let Some(object_key) = thumbnail_url.and_then(local_upload_key) {
         claimed.insert(object_key);
     }
     claimed
 }
 
-/// Reject an attachment registration that points at an object another workspace already owns.
-async fn ensure_attachment_objects_claimable(
+/// Require local files to have been uploaded for this form's project.
+pub(super) async fn require_form_upload(
     state: &AppState,
     workspace_id: Uuid,
-    storage_key: &str,
-    url: &str,
-    thumbnail_url: Option<&str>,
+    project_id: Uuid,
+    object_key: &str,
 ) -> Result<(), ApiError> {
-    for object_key in attachment_claimed_object_keys(storage_key, url, thumbnail_url) {
-        match resolve_upload_object_owner(state, &object_key).await? {
-            UploadObjectOwner::Unowned => {}
-            UploadObjectOwner::Owned(owner_workspace_id) if owner_workspace_id == workspace_id => {}
-            UploadObjectOwner::Owned(_) | UploadObjectOwner::Ambiguous => {
-                return Err(ApiError::Forbidden(
-                    "attachment references an upload object owned by another workspace".to_string(),
-                ));
-            }
-        }
+    let owner = resolve_upload_object_owner(state, object_key).await?;
+    if owner
+        == Some(UploadScope {
+            workspace_id,
+            project_id: Some(project_id),
+        })
+    {
+        Ok(())
+    } else {
+        Err(ApiError::not_found("file not found"))
     }
-    Ok(())
 }
 
 pub async fn create_form_attachment(
@@ -89,14 +85,22 @@ pub async fn create_form_attachment(
         return Err(ApiError::BadRequest("byte_size must be non-negative".to_string()));
     }
     validate_attachment_create_policy(&form.schema, &field.key, &file_name, &content_type, byte_size, &url)?;
-    ensure_attachment_objects_claimable(
-        &state,
-        form.workspace_id,
-        &storage_key,
-        &url,
-        req.thumbnail_url.as_deref(),
-    )
-    .await?;
+    let scope = UploadScope {
+        workspace_id: form.workspace_id,
+        project_id: Some(form.project_id),
+    };
+    let source_key = local_upload_key(&url);
+    let thumbnail_key = req.thumbnail_url.as_deref().and_then(local_upload_key);
+    for key in attachment_claimed_object_keys(&storage_key, &url, req.thumbnail_url.as_deref()) {
+        let owner = resolve_upload_object_owner(&state, &key).await?;
+        // A storage identifier may describe an external attachment. Neither that identifier
+        // nor a local URL can transfer an existing upload to a different project.
+        if owner != Some(scope)
+            && (owner.is_some() || source_key.as_ref() == Some(&key) || thumbnail_key.as_ref() == Some(&key))
+        {
+            return Err(ApiError::not_found("file not found"));
+        }
+    }
     let media = ensure_attachment_media(
         &form.schema,
         &field.key,

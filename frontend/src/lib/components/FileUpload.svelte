@@ -1,4 +1,7 @@
+<svelte:options runes />
+
 <script lang="ts">
+	import { uploadUrl } from '#lib/utils/upload.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { apiClient } from '#lib/api/client.js';
 	import { toast } from '#lib/stores/toast.js';
@@ -16,6 +19,8 @@
 	}
 
 	interface Props {
+		workspaceId: string;
+		projectId?: string;
 		accept?: string;
 		maxSize?: number;
 		multiple?: boolean;
@@ -40,6 +45,8 @@
 	};
 
 	let {
+		workspaceId,
+		projectId,
 		accept = ISSUE_ATTACHMENT_ACCEPT,
 		maxSize = ISSUE_ATTACHMENT_MAX_SIZE_BYTES,
 		multiple = true,
@@ -130,7 +137,7 @@
 
 		await new Promise<void>((resolve) => {
 			const xhr = new XMLHttpRequest();
-			xhr.open('POST', '/api/v1/upload');
+			xhr.open('POST', uploadUrl(workspaceId, projectId));
 
 			const token = apiClient.getToken();
 			if (token) {

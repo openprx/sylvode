@@ -1,3 +1,9 @@
+export function uploadUrl(workspaceId: string, projectId?: string): string {
+	const query = new URLSearchParams({ workspace_id: workspaceId });
+	if (projectId) query.set('project_id', projectId);
+	return `/api/v1/upload?${query}`;
+}
+
 export const MAX_UPLOAD_SIZE_BYTES = 200 * 1024 * 1024;
 
 export const IMAGE_UPLOAD_MIME_TYPES = [

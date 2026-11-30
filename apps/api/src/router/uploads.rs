@@ -8,9 +8,7 @@ use axum::{
 use platform::app::AppState;
 
 pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
-    // Uploaded object downloads are gated by `uploads_access_middleware`: it accepts either a
-    // signed download URL or a normal session, and the handlers then scope the object to the
-    // workspace that owns it.
+    // Generic downloads require an authenticated reader for both prefixes.
     let uploads_access_layer =
         || axum_middleware::from_fn_with_state(auth_state.clone(), routes::upload::uploads_access_middleware);
 

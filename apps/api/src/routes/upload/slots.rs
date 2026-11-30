@@ -245,37 +245,6 @@ async fn remove_objects(store: &ObjectStorage, key: &str, thumbnail: Option<&str
     }
 }
 
-#[derive(sea_orm::FromQueryResult)]
-pub(super) struct Download {
-    pub(super) original_name: String,
-    ext: String,
-}
-impl Download {
-    pub(super) fn headers(&self, thumbnail: bool) -> Result<HeaderMap, ApiError> {
-        use axum::http::{HeaderValue, header};
-        let ext = if thumbnail { "png" } else { &self.ext };
-        let mut headers = HeaderMap::new();
-        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(media::content_type(ext)));
-        headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-        headers.insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("sandbox; default-src 'none'"),
-        );
-        if !media::inline(ext) {
-            let name: String = url::form_urlencoded::byte_serialize(self.original_name.as_bytes()).collect();
-            let value = format!(
-                "attachment; filename*=UTF-8''{}",
-                name.replace('+', "%20").replace('*', "%2A")
-            );
-            headers.insert(
-                header::CONTENT_DISPOSITION,
-                HeaderValue::from_str(&value).map_err(|_| ApiError::Internal)?,
-            );
-        }
-        Ok(headers)
-    }
-}
-
 // Legacy multipart uses UUIDv4. Slot objects must never fall back to unowned access, even if
 // the writer is still receiving bytes, or teardown has deleted the ownership row.
 pub(super) fn is_slot_key(key: &str) -> bool {
@@ -284,21 +253,6 @@ pub(super) fn is_slot_key(key: &str) -> bool {
     stem.split_once('.')
         .and_then(|(id, _)| Uuid::parse_str(id).ok())
         .is_some_and(|id| id.get_version_num() == 8)
-}
-
-pub(super) async fn download(
-    db: &impl ConnectionTrait,
-    key: &str,
-    project: Option<Uuid>,
-) -> Result<Download, ApiError> {
-    use sea_orm::FromQueryResult;
-    Download::find_by_statement(sql(
-        "SELECT original_name,ext FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1) AND ($2::uuid IS NULL OR project_id=$2)",
-        vec![key.into(), project.into()],
-    ))
-    .one(db)
-    .await?
-    .ok_or_else(|| ApiError::not_found(super::UPLOAD_NOT_FOUND_MESSAGE))
 }
 
 pub(crate) async fn append_attachments(

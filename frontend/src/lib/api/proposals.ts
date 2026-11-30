@@ -23,6 +23,7 @@ export type CycleTemplate = 'rapid' | 'fast' | 'standard' | 'critical';
 export type VoteChoice = 'yes' | 'no' | 'abstain';
 
 export interface Proposal {
+	workspace_id?: string;
 	id: string;
 	title: string;
 	proposal_type: ProposalType;
@@ -90,6 +91,7 @@ export interface ProposalIssueLink {
 }
 
 export interface CreateProposalInput {
+	workspace_id?: string;
 	title?: string;
 	proposal_type?: ProposalType;
 	content?: string;
@@ -133,6 +135,7 @@ function mapProposal(raw: Record<string, unknown>): Proposal {
 
 	return {
 		id: String(raw.id ?? ''),
+		workspace_id: raw.workspace_id ? String(raw.workspace_id) : undefined,
 		title: String(raw.title ?? ''),
 		proposal_type: (raw.proposal_type ?? 'feature') as ProposalType,
 		status: (raw.status ?? 'draft') as ProposalStatus,

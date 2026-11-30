@@ -1,6 +1,9 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
+	import { workspacesApi, type Workspace } from '#lib/api/workspaces.js';
 	import { goto } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { get } from 'svelte/store';
@@ -21,6 +24,7 @@
 	import { toast } from '#lib/stores/toast.js';
 	import { renderMarkdown } from '#lib/utils/markdown.js';
 	import {
+		uploadUrl,
 		isAllowedUploadMime,
 		MAX_UPLOAD_SIZE_BYTES,
 		mediaMarkdown,
@@ -40,10 +44,20 @@
 	let lastAutoContent = $state('');
 	let projectOptions = $state<ProjectOption[]>([]);
 	let selectedProjectId = $state('');
+	let workspaceOptions = $state<Workspace[]>([]);
+	let workspaceWithoutProject = $state('');
+	const selectedWorkspaceId = $derived(
+		projectOptions.find((p) => p.id === selectedProjectId)?.workspace_id ?? workspaceWithoutProject
+	);
 	let templateOptions = $state<ProposalTemplate[]>([]);
 	let selectedTemplateId = $state('');
 	let contentTextareaEl = $state<HTMLTextAreaElement | null>(null);
 	let uploadingContentImage = $state(false);
+	let draftUploads = $state<Array<{ url: string; scope: string }>>([]);
+	const uploadScope = $derived(uploadUrl(selectedWorkspaceId, selectedProjectId));
+	const scopeLocked = $derived(
+		uploadingContentImage || draftUploads.some(({ url }) => content.includes(url))
+	);
 	const groupedProjectOptions = $derived.by(() => groupProjectOptionsByWorkspace(projectOptions));
 
 	const recommendedCycleByType: Record<ProposalType, CycleTemplate> = {
@@ -119,6 +133,11 @@
 	}
 
 	async function uploadContentImage(file: File): Promise<void> {
+		if (uploadingContentImage || submitting) return;
+		if (!selectedWorkspaceId) {
+			toast.error(get(t)('toast.uploadFail'));
+			return;
+		}
 		if (!isAllowedUploadMime(file.type)) {
 			toast.error(get(t)('toast.uploadTypeFail'));
 			return;
@@ -128,6 +147,7 @@
 			return;
 		}
 
+		const scope = uploadScope;
 		uploadingContentImage = true;
 		const formData = new FormData();
 		formData.append('file', file);
@@ -138,7 +158,7 @@
 		}
 
 		try {
-			const response = await fetch('/api/v1/upload', {
+			const response = await fetch(scope, {
 				method: 'POST',
 				headers,
 				body: formData
@@ -149,6 +169,8 @@
 				data?: { url?: string };
 			};
 			if (result.code === 0 && result.data?.url) {
+				if (scope !== uploadScope) return;
+				draftUploads.push({ url: result.data.url, scope });
 				appendContentImage(result.data.url, file.type);
 				toast.success(get(t)('toast.uploadSuccess'));
 			} else {
@@ -203,6 +225,7 @@
 	async function initTemplates() {
 		projectOptions = await loadProjectOptions(true);
 		if (projectOptions.length === 0) {
+			await loadTemplatesForProject();
 			return;
 		}
 		selectedProjectId = projectOptions[0].id;
@@ -211,6 +234,11 @@
 
 	async function loadTemplatesForProject() {
 		if (!selectedProjectId) {
+			if (!workspaceOptions.length) {
+				const result = await workspacesApi.list();
+				workspaceOptions = result.data?.items ?? [];
+				if (workspaceOptions.length === 1) workspaceWithoutProject = workspaceOptions[0].id;
+			}
 			templateOptions = [];
 			selectedTemplateId = '';
 			return;
@@ -302,6 +330,11 @@
 	}
 
 	async function submit() {
+		if (uploadingContentImage || submitting) return;
+		if (draftUploads.some(({ url, scope }) => content.includes(url) && scope !== uploadScope)) {
+			toast.error(get(t)('toast.uploadFail'));
+			return;
+		}
 		if (title.trim().length < 10 || title.trim().length > 200) {
 			toast.error(get(t)('governance.validation.titleLength'));
 			return;
@@ -322,6 +355,7 @@
 
 		submitting = true;
 		const res = await proposalsApi.create({
+			workspace_id: selectedWorkspaceId || undefined,
 			title: title.trim(),
 			proposal_type: proposalType,
 			content: content.trim(),
@@ -377,6 +411,7 @@
 					>
 					<select
 						id="proposal-template-project"
+						disabled={scopeLocked || submitting}
 						bind:value={selectedProjectId}
 						onchange={onProjectChange}
 						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
@@ -391,6 +426,24 @@
 						{/each}
 					</select>
 				</div>
+				{#if !selectedProjectId && workspaceOptions.length > 1}
+					<div>
+						<label for="proposal-workspace" class="mb-1 block text-support text-fg-muted"
+							>{$t('forms.workspace')}</label
+						>
+						<select
+							id="proposal-workspace"
+							disabled={scopeLocked || submitting}
+							bind:value={workspaceWithoutProject}
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
+						>
+							<option value="">—</option>
+							{#each workspaceOptions as workspace (workspace.id)}
+								<option value={workspace.id}>{workspace.name}</option>
+							{/each}
+						</select>
+					</div>
+				{/if}
 				<div>
 					<label for="proposal-type" class="mb-1 block text-support text-fg-muted"
 						>{$t('governance.field.type')}</label
@@ -553,7 +606,7 @@
 				<button
 					type="button"
 					onclick={submit}
-					disabled={submitting}
+					disabled={submitting || uploadingContentImage}
 					class="rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary disabled:bg-surface disabled:text-fg-muted"
 				>
 					{submitting ? $t('common.processing') : $t('governance.saveDraft')}

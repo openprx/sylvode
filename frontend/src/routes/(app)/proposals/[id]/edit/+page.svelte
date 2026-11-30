@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
@@ -21,6 +23,7 @@
 	import { isMissingResult } from '#lib/utils/api-helpers.js';
 	import { renderMarkdown } from '#lib/utils/markdown.js';
 	import {
+		uploadUrl,
 		isAllowedUploadMime,
 		MAX_UPLOAD_SIZE_BYTES,
 		mediaMarkdown,
@@ -170,6 +173,10 @@
 	}
 
 	async function uploadContentImage(file: File): Promise<void> {
+		if (!proposal?.workspace_id) {
+			toast.error(get(t)('toast.uploadFail'));
+			return;
+		}
 		if (!isAllowedUploadMime(file.type)) {
 			toast.error(get(t)('toast.uploadTypeFail'));
 			return;
@@ -189,7 +196,11 @@
 		}
 
 		try {
-			const response = await fetch('/api/v1/upload', { method: 'POST', headers, body: formData });
+			const response = await fetch(uploadUrl(proposal.workspace_id), {
+				method: 'POST',
+				headers,
+				body: formData
+			});
 			const result = (await response.json()) as {
 				code?: number;
 				message?: string;

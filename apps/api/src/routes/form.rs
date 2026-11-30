@@ -100,7 +100,7 @@ use crate::{
         run_event_handler_hooks, run_field_validator_hooks, run_field_validator_hooks_with_conn, run_formula_hooks,
     },
     response::{ApiResponse, PaginatedData},
-    routes::upload::{UploadObjectOwner, resolve_upload_object_owner, upload_object_key_from_path},
+    routes::upload::{UploadScope, resolve_upload_object_owner, upload_object_key_from_path},
     services::object_storage::ObjectStorage,
 };
 use rust_decimal::Decimal;

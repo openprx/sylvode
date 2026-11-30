@@ -115,7 +115,7 @@ async function uploadFile(fileName, contentType, bytes) {
 	formData.append('file', new Blob([bytes], { type: contentType }), fileName);
 	const headers = new Headers();
 	if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-	const response = await fetch(`${frontendUrl}/api/v1/upload`, {
+	const response = await fetch(`${frontendUrl}/api/v1/upload?${new URLSearchParams({ workspace_id: workspaceId, project_id: projectId })}`, {
 		method: 'POST',
 		headers,
 		body: formData

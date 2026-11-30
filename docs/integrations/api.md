@@ -704,15 +704,16 @@ where `identifiers` maps each identifier in the document to the one it got, such
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/v1/upload` | `multipart/form-data` with the file in a part named `file` (the first part). At most 50 MiB. Accepted types: png, jpg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, json, csv, xml. Answers `{"url", "filename", "storage_backend", "object_key"}`, plus `thumbnail_url` and `thumbnail_object_key` for images. |
-| GET | `/api/v1/uploads/{file_name}` | The file. Also `/api/v1/uploads/thumbnails/{file_name}`, `/api/v1/uploads/previews/{file_name}`, `/api/v1/uploads/variants/{file_name}` and the same paths under `/uploads/`. |
+| POST | `/api/v1/upload` | `multipart/form-data` with the file in the first part, named `file`. Supply query parameter `workspace_id` and, for project uploads, `project_id`. Project-scoped bots require a writable project. At most 50 MiB. Accepted types: png, jpg, gif, webp, mp4, webm, mov, avi, zip, gz, tar.gz, log, txt, pdf, json, csv, xml. Answers `{"url", "filename", "storage_backend", "object_key"}`, plus `thumbnail_url` and `thumbnail_object_key` for images. |
+| GET | `/api/v1/uploads/{file_name}` | Owned files require workspace access and a readable project for project-scoped bots. PNG, JPEG, GIF, WebP, MP4 and WebM can display inline. Other types download as attachments. Also `/api/v1/uploads/thumbnails/{file_name}`, `/api/v1/uploads/previews/{file_name}`, `/api/v1/uploads/variants/{file_name}` and the same paths under `/uploads/`. |
 | GET | `/api/v1/uploads/signatures/{file_name}` | A form signature image. |
 | POST | `/api/v1/uploads/signatures/{file_name}/signed-url` | `{"url", "expires_at"}`: a download link valid for 10 minutes. |
 
-A download needs a session or bot token of a member of the workspace that owns the file, or a
-signed link (`?expires=...&signature=...`), which works without a session so that images render in
-the browser. A caller outside the owning workspace gets 404 `file not found`. The whole request body of any
-endpoint is limited to 200 MiB.
+Both download prefixes require an authenticated reader, including requests with an object signature.
+Readers outside the owning scope receive 404 `file not found`. A historical avatar is readable by
+accounts that share a current workspace membership with its owner. The dedicated form-signature
+`/download` endpoint accepts its expiring signed link. The whole request body of any endpoint is
+limited to 200 MiB.
 
 ## OAuth and connected applications
 
