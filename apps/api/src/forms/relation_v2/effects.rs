@@ -50,6 +50,15 @@ pub(super) async fn existing_rows(tx: &DatabaseTransaction, rows: &[Uuid]) -> Re
         JOIN project_forms tf ON tf.id=t.form_id
         WHERE s.id=ANY($1) AND l.field_id IS NOT NULL AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d
           WHERE d->>'field_id'=l.field_id AND d ? 'effects' AND d#>>'{relation,form_key}'=tf.key) LIMIT 2001",&sources).await?);
+    locks.extend(
+        ids(
+            tx,
+            "SELECT DISTINCT target_id AS id FROM form_counter_applications
+        WHERE subject_id=ANY($1) AND NOT reversed AND cardinality(reverse_states)>0 LIMIT 2001",
+            rows,
+        )
+        .await?,
+    );
     Ok(locks)
 }
 
@@ -59,6 +68,7 @@ pub(super) struct Effects {
 }
 
 pub(super) struct Triggers<'a> {
+    pub subject: Uuid,
     pub create: bool,
     pub links: &'a BTreeMap<String, BTreeSet<Uuid>>,
     pub states: &'a [String],
@@ -67,6 +77,39 @@ pub(super) struct Triggers<'a> {
 impl Effects {
     pub(super) fn is_empty(&self) -> bool {
         self.deltas.is_empty()
+    }
+
+    fn add(&mut self, target: Uuid, field: String, delta: i128) -> Result<(), ApiError> {
+        let total = self.deltas.entry(target).or_default().entry(field).or_default();
+        *total = total.checked_add(delta).ok_or(ApiError::Internal)?;
+        Ok(())
+    }
+
+    pub(super) async fn reverse(
+        &mut self,
+        tx: &DatabaseTransaction,
+        subject: Uuid,
+        states: &[String],
+    ) -> Result<(), ApiError> {
+        if states.is_empty() {
+            return Ok(());
+        }
+        let rows = tx.query_all(Statement::from_sql_and_values(DbBackend::Postgres,
+            "UPDATE form_counter_applications SET reversed=true WHERE id IN
+                (SELECT id FROM form_counter_applications WHERE subject_id=$1 AND NOT reversed AND reverse_states && $2 LIMIT 2001)
+             AND NOT reversed RETURNING target_id,target_field_id,delta", [subject.into(),states.to_vec().into()])).await?;
+        if rows.len() > 2000 {
+            return Err(Refusal::WorkLimit.error());
+        }
+        for row in rows {
+            let delta: i64 = row.try_get("", "delta")?;
+            self.add(
+                row.try_get("", "target_id")?,
+                row.try_get("", "target_field_id")?,
+                -i128::from(delta),
+            )?;
+        }
+        Ok(())
     }
 
     pub(super) async fn collect(
@@ -80,14 +123,22 @@ impl Effects {
     ) -> Result<(), ApiError> {
         for f in super::fields(&form.schema).filter(|f| f.get("effects").is_some()) {
             let name = key(f, "key")?;
-            for e in f["effects"].as_array().ok_or_else(|| Refusal::Configuration.error())? {
+            let definitions = f["effects"].as_array().ok_or_else(|| Refusal::Configuration.error())?;
+            for (index, e) in definitions.iter().enumerate() {
                 let when = key(e, "when")?;
                 let mut specific = None;
+                let mut subject = triggers.subject;
                 let fires = match when {
                     "create" => triggers.create,
                     "link" => {
                         let trigger =
                             super::lookup::trigger(&form.schema, &json!({"via":name,"snapshot_on":"link"}))?.to_owned();
+                        if super::fields(&form.schema)
+                            .any(|d| d["key"] == trigger && d["relation"].get("claim").is_some())
+                            && let Some(parent) = triggers.links.get(&trigger).and_then(BTreeSet::first)
+                        {
+                            subject = *parent;
+                        }
                         if trigger == name {
                             specific = triggers.links.get(name);
                         }
@@ -100,7 +151,13 @@ impl Effects {
                 if !fires {
                     continue;
                 }
-                let sql = "SELECT l.target_id::uuid AS id,(f.id IS NOT NULL) AS active FROM form_record_links l
+                let program = compile_delta(e)?;
+                let target_field = key(e, "target_field")?;
+                let Some(reverse_states) = reverse_states(definitions, index, e, &program)? else {
+                    continue;
+                };
+                let sql = "SELECT l.target_id::uuid AS id, (SELECT d->>'field_id' FROM jsonb_array_elements(f.schema->'fields') d
+                    WHERE d->>'key'=$4 AND d->>'type'='integer' AND d ? 'counter') AS counter_id FROM form_record_links l
                     LEFT JOIN form_records t ON t.id::text=l.target_id AND t.project_id=l.project_id AND t.archived_at IS NULL
                     LEFT JOIN project_forms f ON f.id=t.form_id AND f.key=$3 AND f.archived_at IS NULL
                     WHERE l.source_record_id=$1 AND l.field_id=$2";
@@ -112,6 +169,7 @@ impl Effects {
                             source.into(),
                             key(f, "field_id")?.into(),
                             key(&f["relation"], "form_key")?.into(),
+                            target_field.into(),
                         ],
                     ))
                     .await?;
@@ -121,8 +179,7 @@ impl Effects {
                         transitions::vars_record(&form.schema, values, &BTreeSet::new())?,
                     )
                     .with("now", json!(now));
-                let delta = sv_rules::compile(key(e, "delta")?, sv_rules::Env::Computed)
-                    .map_err(|_| Refusal::Configuration.error())?
+                let delta = program
                     .eval_json(&vars)
                     .map_err(|_| Refusal::Configuration.error())?
                     .as_i64()
@@ -132,15 +189,14 @@ impl Effects {
                     if specific.is_some_and(|ids| !ids.contains(&id)) {
                         continue;
                     }
-                    if !row.try_get::<bool>("", "active")? {
-                        return Err(Refusal::Configuration.error());
-                    }
-                    *self
-                        .deltas
-                        .entry(id)
-                        .or_default()
-                        .entry(key(e, "target_field")?.to_owned())
-                        .or_default() += i128::from(delta);
+                    let counter = row
+                        .try_get::<Option<String>>("", "counter_id")?
+                        .ok_or_else(|| Refusal::Configuration.error())?;
+                    tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+                        "INSERT INTO form_counter_applications(subject_id,source_id,relation_field_id,target_id,target_field_id,delta,reverse_states)
+                            VALUES($1,$2,$3,$4,$5,$6,$7)",
+                        [subject.into(),source.into(),key(f,"field_id")?.into(),id.into(),counter.as_str().into(),delta.into(),reverse_states.clone().into()])).await?;
+                    self.add(id, counter, i128::from(delta))?;
                 }
             }
         }
@@ -166,6 +222,7 @@ impl Effects {
                 id,
                 &row.values,
                 Triggers {
+                    subject: order,
                     create: false,
                     links: &BTreeMap::new(),
                     states,
@@ -180,6 +237,7 @@ impl Effects {
     pub(super) async fn apply(
         self,
         tx: &DatabaseTransaction,
+        state: &platform::app::AppState,
         actor: Option<Uuid>,
         decls: &super::ReverseDeclarations,
     ) -> Result<(), ApiError> {
@@ -188,19 +246,25 @@ impl Effects {
             let row = find_record_with_lock(tx, id, "").await?;
             let form = find_form_with_conn(tx, row.form_id).await?;
             let mut patch = serde_json::Map::new();
-            for (name, delta) in deltas {
+            for (field_id, delta) in deltas {
                 let def = transitions::fields(&form.schema)
-                    .find(|f| f["key"] == name && f["type"] == "integer" && f.get("counter").is_some())
+                    .find(|f| f["field_id"] == field_id && f["type"] == "integer" && f.get("counter").is_some())
                     .ok_or_else(|| Refusal::Configuration.error())?;
+                let name = key(def, "key")?;
                 let old = row
                     .values
-                    .get(&name)
+                    .get(name)
                     .and_then(|v| v.get("value"))
                     .and_then(Value::as_i64)
-                    .ok_or_else(|| transitions::bound(id, &name))?;
-                let n = i64::try_from(i128::from(old) + delta).map_err(|_| transitions::bound(id, &name))?;
+                    .ok_or_else(|| transitions::bound(id, name))?;
+                let n = i64::try_from(
+                    i128::from(old)
+                        .checked_add(delta)
+                        .ok_or_else(|| transitions::bound(id, name))?,
+                )
+                .map_err(|_| transitions::bound(id, name))?;
                 transitions::check_bound(def, n, id)?;
-                patch.insert(name, json!(n));
+                patch.insert(name.to_owned(), json!(n));
             }
             let ctx = write_context(&form, Some(id), RuleCaller::system(), Writer::Update, BTreeSet::new());
             let patch = Value::Object(patch);
@@ -219,7 +283,8 @@ impl Effects {
             )
             .await?;
             parents.extend(changes.counter_parents()?);
-            super::write::store_derived(tx, &form, id, &checked.values, actor).await?;
+            parents.extend(super::derived::legacy_parents(tx, &[id]).await?);
+            super::write::persist_system_update(tx, state, &form, id, &checked.values, actor).await?;
             crate::routes::form::insert_form_event_with_changes(
                 tx,
                 &form,
@@ -235,4 +300,37 @@ impl Effects {
         }
         super::derived::refresh_with_declarations(tx, &parents, actor, decls).await
     }
+}
+
+fn compile_delta(effect: &Value) -> Result<sv_rules::Program, ApiError> {
+    sv_rules::compile(key(effect, "delta")?, sv_rules::Env::Computed).map_err(|_| Refusal::Configuration.error())
+}
+
+// A state declaration opposite to a create/link delta is a reversal. When both
+// declarations use state triggers, the first declares the application. Capturing
+// all its reverse states here lets cancellation work after a claim line moves.
+fn reverse_states(
+    definitions: &[Value],
+    index: usize,
+    effect: &Value,
+    program: &sv_rules::Program,
+) -> Result<Option<Vec<String>>, ApiError> {
+    let when = key(effect, "when")?;
+    let mut states = Vec::new();
+    for (other_index, other) in definitions.iter().enumerate() {
+        let trigger = key(other, "when")?;
+        if trigger == when
+            || other.get("target_field") != effect.get("target_field")
+            || !program.opposite_delta(&compile_delta(other)?)
+        {
+            continue;
+        }
+        if when.starts_with("state:") && (!trigger.starts_with("state:") || other_index < index) {
+            return Ok(None);
+        }
+        if let Some(state) = trigger.strip_prefix("state:") {
+            states.push(state.to_owned());
+        }
+    }
+    Ok(Some(states))
 }

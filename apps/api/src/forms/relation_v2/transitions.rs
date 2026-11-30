@@ -340,6 +340,30 @@ pub(super) fn check<'a>(
     Ok(changes)
 }
 
+/// Snapshot link-backed operands while the stored links are still intact.
+pub async fn prior_view(
+    db: &impl sea_orm::ConnectionTrait,
+    reader: &Reader<'_>,
+    form: &crate::routes::form::FormResponse,
+    ctx: &WriteContext,
+    prior: Option<&Value>,
+    proposed: &Value,
+) -> Result<Option<Value>, ApiError> {
+    let Some((record, old)) = ctx.record_id.zip(prior) else {
+        return Ok(None);
+    };
+    let changing = fields(&form.schema)
+        .filter(|f| f.get("transitions").is_some())
+        .filter_map(|f| f.get("key").and_then(Value::as_str))
+        .any(|key| proposed.get(key).is_some_and(|next| Some(next) != old.get(key)));
+    if !changing || super::virtual_fields(&form.schema).next().is_none() {
+        return Ok(None);
+    }
+    let mut view = old.clone();
+    super::present(db, reader, form, record, &mut view, &ctx.denied_read_fields, &[]).await?;
+    Ok(Some(view))
+}
+
 pub fn validate_preview(
     schema: &Value,
     reader: &Reader<'_>,

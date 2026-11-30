@@ -192,10 +192,29 @@ pub async fn validate_form_record(
                     }
                 }
                 plan.validate_final(&finals)?;
+                let prior_view = super::relation_v2::transitions::prior_view(
+                    &state.db,
+                    &reader,
+                    &form_for_rules,
+                    &ctx,
+                    existing.as_ref(),
+                    &finals,
+                )
+                .await?;
                 if let Some(record) = finals.as_object_mut() {
+                    record.extend(super::relation_v2::virtual_fields(&schema).filter_map(|field| {
+                        let name = field.get("key")?.as_str()?;
+                        Some((name.to_owned(), prior_view.as_ref()?.get(name)?.clone()))
+                    }));
                     record.extend(proposed.clone());
                 }
-                super::relation_v2::transitions::validate_preview(&schema, &reader, &ctx, existing.as_ref(), &finals)?;
+                super::relation_v2::transitions::validate_preview(
+                    &schema,
+                    &reader,
+                    &ctx,
+                    prior_view.as_ref().or(existing.as_ref()),
+                    &finals,
+                )?;
             }
             outcome
         }

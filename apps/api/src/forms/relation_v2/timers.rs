@@ -25,13 +25,13 @@ async fn due(
     db: &impl ConnectionTrait,
     now: Timestamp,
     after: Option<&(Uuid, String)>,
-    only: Option<Uuid>,
+    only: Option<&Due>,
 ) -> Result<Vec<Due>, ApiError> {
     let sql = "SELECT r.id,r.form_id,t->>'key' AS key FROM project_forms f
         CROSS JOIN LATERAL jsonb_array_elements(f.schema->'fields') d
         CROSS JOIN LATERAL jsonb_array_elements(d->'transitions') t JOIN form_records r ON true
         WHERE r.form_id=f.id AND f.archived_at IS NULL AND r.archived_at IS NULL AND t ? 'after'
-        AND ($2::uuid IS NULL OR (r.id,t->>'key')>($2,$3)) AND ($4::uuid IS NULL OR r.id=$4)
+        AND ($2::uuid IS NULL OR (r.id,t->>'key')>($2,$3)) AND ($4::uuid IS NULL OR (r.id=$4 AND t->>'key'=$5))
         AND t->'from' ? (r.values->>(d->>'key')) AND t->'actors' ? 'system'
         AND COALESCE((SELECT MAX(e.created_at) FROM form_events e WHERE e.record_id=r.id
             AND e.event_type='form.record.transitioned' AND e.payload->>'field'=d->>'key'),r.created_at)
@@ -45,7 +45,8 @@ async fn due(
             now.into(),
             after.map(|p| p.0).into(),
             after.map(|p| p.1.clone()).into(),
-            only.into(),
+            only.map(|d| d.id).into(),
+            only.map(|d| d.key.as_str()).into(),
         ],
     ))
     .await?
@@ -69,10 +70,10 @@ pub async fn tick(state: &AppState, now: Timestamp, cursor: &mut Option<(Uuid, S
     } else {
         None
     };
-    let mut changed = 0;
+    let mut changed = 0_usize;
     for item in batch {
         match Box::pin(apply(state, &item, now)).await {
-            Ok(true) => changed += 1,
+            Ok(true) => changed = changed.checked_add(1).ok_or(ApiError::Internal)?,
             Ok(false)
             | Err(ApiError::Coded {
                 code: "transition_not_allowed",
@@ -100,12 +101,7 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
             }
             PreparedRules::revalidate(tx).await?;
             let rows = super::write_rows(tx, &form, &Reader::System, vec![item.id], None).await?;
-            if !locks::try_record_rows(tx, &rows).await?
-                || !due(tx, now, None, Some(item.id))
-                    .await?
-                    .iter()
-                    .any(|d| d.key == item.key)
-            {
+            if !locks::try_record_rows(tx, &rows).await? || due(tx, now, None, Some(item)).await?.is_empty() {
                 return Ok(false);
             }
             let row = find_record_with_lock(tx, item.id, "").await?;
@@ -129,19 +125,8 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                 &std::collections::BTreeSet::new(),
             ))
             .await?;
-            crate::plugins::hooks::run_field_validator_hooks_with_conn(
-                tx,
-                state,
-                form.workspace_id,
-                form.project_id,
-                form.id,
-                &form.key,
-                &form.schema,
-                &out.values,
-            )
-            .await?;
-            super::write::store_derived(tx, &form, item.id, &out.values, None).await?;
-            changes.finish(tx, &form, item.id, None).await?;
+            super::write::persist_system_update(tx, state, &form, item.id, &out.values, None).await?;
+            changes.finish(tx, state, &form, item.id, None).await?;
             let payload = json!({"record_id":item.id,"values":out.values});
             insert_form_event_with_changes(
                 tx,
@@ -152,7 +137,7 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                 json!({"kind":"system"}),
                 payload.clone(),
                 None,
-                patch.as_object().map(|m| m.keys().cloned().collect()),
+                Some(crate::routes::form::changed_field_keys(&row.values, &out.values)),
             )
             .await?;
             guard.commit().await?;

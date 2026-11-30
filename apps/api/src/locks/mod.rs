@@ -614,6 +614,14 @@ async fn lock_forms(tx: &DatabaseTransaction, ids: &[Uuid], autonumber: bool, ex
                   AND agg#>>'{formula,reverse}'=d#>>'{relation,reverse,key}')))
         OR EXISTS (SELECT FROM jsonb_array_elements(adjacent.schema->'fields') d
             WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=here.key AND d#>'{relation,claim}' IS NOT NULL)
+        OR EXISTS (SELECT FROM form_records subject JOIN form_counter_applications a ON a.subject_id=subject.id
+            AND NOT a.reversed AND cardinality(a.reverse_states)>0 JOIN form_records t ON t.id=a.target_id
+            WHERE subject.form_id=here.id AND t.form_id=adjacent.id)
+        OR EXISTS (SELECT FROM form_records c JOIN form_record_links l ON l.target_id=c.id::text
+            AND l.relation_type='parent_child' AND l.target_type='form_record'
+            JOIN form_records p ON p.id=l.source_record_id WHERE c.form_id=here.id AND p.form_id=adjacent.id
+            AND EXISTS (SELECT FROM jsonb_array_elements(adjacent.schema->'fields') d
+                WHERE d#>>'{formula,relation_key}'=l.relation_key AND d#>>'{formula,op}' IN ('child_sum','child_count','child_min','child_max')))
         ) SELECT id FROM family ORDER BY id";
     let rows = tx.query_all(sql(family, vec![ids.to_vec().into()])).await?;
     let ids = rows

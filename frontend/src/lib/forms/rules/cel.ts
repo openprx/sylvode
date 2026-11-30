@@ -173,6 +173,7 @@ export class CelProgram {
 		readonly nodes: number,
 		/** Static cost. */
 		readonly cost: number,
+		private readonly usesPrior: boolean,
 		private readonly parsed: ParseResult
 	) {}
 
@@ -181,7 +182,8 @@ export class CelProgram {
 		const ctx: Record<string, CelValue> = {};
 		try {
 			for (const name of ENV_VARIABLES[this.env]) {
-				if (Object.hasOwn(vars, name)) ctx[name] = bindValue(vars[name]);
+				if ((name !== 'prior' || this.usesPrior) && Object.hasOwn(vars, name))
+					ctx[name] = bindValue(vars[name]);
 			}
 		} catch (e) {
 			if (e instanceof EvalFailure) return { ok: false, code: e.code };
@@ -232,5 +234,8 @@ export function compile(src: string, env: CelEnv): CompileResult {
 	if (hasBadHas(ast)) return { ok: false, code: 'cel_syntax' };
 	const checked = walk(ast, ENV_VARIABLES[env], env === 'field_rule');
 	if (typeof checked === 'string') return { ok: false, code: checked };
-	return { ok: true, program: new CelProgram(env, src, checked.nodes, checked.cost, parsed) };
+	return {
+		ok: true,
+		program: new CelProgram(env, src, checked.nodes, checked.cost, checked.usesPrior, parsed)
+	};
 }

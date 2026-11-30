@@ -237,6 +237,22 @@ pub async fn finish_schema_change(
     form: &FormResponse,
     old_schema: &Value,
 ) -> Result<(), ApiError> {
+    for field in super::transitions::fields(&form.schema).filter(|f| f.get("transitions").is_some()) {
+        if super::transitions::fields(old_schema).any(|old| {
+            old["key"] == field["key"]
+                && old["transitions"] == field["transitions"]
+                && old["options"] == field["options"]
+        }) {
+            continue;
+        }
+        let name = key(field, "key")?;
+        if tx.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
+            "SELECT 1 FROM form_records WHERE form_id=$1 AND NOT COALESCE($3::jsonb @> jsonb_build_array(values->$2::text), false) LIMIT 1",
+            [form.id.into(), name.into(), field["options"].clone().into()])).await?.is_some() {
+            return Err(ApiError::conflict_coded("state_backfill_required",
+                format!("Set {name} to a declared state on every record, including archived records, before enabling these transitions"), None));
+        }
+    }
     if changed(old_schema, &form.schema).next().is_some() {
         let declarations = super::ReverseDeclarations::default();
         let mut after: Option<Uuid> = None;

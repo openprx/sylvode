@@ -52,7 +52,7 @@ async fn check_orders(s: &AppState) {
         &site,
         &orders,
         &["status", "quantity", "product"],
-        &["quantity", "product"],
+        &["status", "quantity", "product"],
     )
     .await;
     let (a, sku) = visitor(s, &site, &product).await;
@@ -201,12 +201,22 @@ async fn b3_claim_link_and_order_state_apply_line_effects() {
     let lines = find_form(&s, lines.id).await.unwrap();
     let orders = find_form(&s, orders.id).await.unwrap();
     let sku = create(&s, &products, u, json!({"price":"2","stock":1})).await.unwrap();
-    create(&s, &lines, u, json!({"product":sku.id,"quantity":1}))
+    let line = create(&s, &lines, u, json!({"product":sku.id,"quantity":1}))
         .await
         .unwrap();
     assert_eq!(stock(&s, sku.id).await, 1);
     let order = create(&s, &orders, u, json!({})).await.unwrap();
     assert_eq!(stock(&s, sku.id).await, 0);
+    session(u)
+        .scope(Box::pin(delete_form_record(
+            State(s.clone()),
+            Extension(claims_for(u)),
+            None,
+            Path(line.id),
+            Query(IdempotencyQuery { idempotency_key: None }),
+        )))
+        .await
+        .unwrap();
     let named = crate::routes::form::transition_form_record(
         State(s.clone()),
         Extension(claims_for(u)),
@@ -236,3 +246,6 @@ async fn b3_existing_ordinary_select_and_integer_remain_writable() {
     assert_eq!(values["status"], "b");
     db.drop_self().await;
 }
+
+#[path = "record_transition_fix1_tests.rs"]
+mod fix1;

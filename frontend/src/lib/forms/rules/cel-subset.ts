@@ -203,11 +203,13 @@ interface Found {
 }
 
 export interface Checked {
+	usesPrior: boolean;
 	nodes: number;
 	cost: number;
 }
 
 class Walk {
+	usesPrior = false;
 	private scope: string | null = null;
 	private inPredicate = false;
 	nodes = 0;
@@ -231,6 +233,7 @@ class Walk {
 	}
 
 	private ident(name: string): void {
+		if (name === 'prior' && this.scope !== name) this.usesPrior = true;
 		if (this.scope === name || this.variables.includes(name)) return;
 		if (TYPE_NAMES.has(name)) this.refuse();
 		else this.found.unknownVariable = true;
@@ -395,5 +398,5 @@ export function walk(
 	if (f.unknownVariable) return 'cel_unknown_variable';
 	if (w.nodes > MAX_AST_NODES || w.cost > MAX_STATIC_COST) return 'cel_too_complex';
 	if (boolResult && !mayBeBool(root)) return 'cel_result_type';
-	return { nodes: w.nodes, cost: w.cost };
+	return { nodes: w.nodes, cost: w.cost, usesPrior: w.usesPrior };
 }

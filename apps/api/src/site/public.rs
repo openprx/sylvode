@@ -557,9 +557,17 @@ async fn record_action(
             json!({"kind":"site","site_id":caller.site.id,"binding":binding.row.binding_key,"visitor_actor":visitor}),
         )
     };
-    if let Some(body) = &body {
-        records::ensure_writable(&body.values, &allowed)?;
-    }
+    let (values, expected) = match body {
+        Some(body) => (Value::Object(body.values), Some(body.expected_updated_at)),
+        None => (
+            crate::forms::relation_v2::transitions::patch(
+                &binding.form.schema,
+                transition.ok_or(crate::error::ApiError::Internal)?,
+            )?,
+            None,
+        ),
+    };
+    records::ensure_writable(values.as_object().ok_or(crate::error::ApiError::Internal)?, &allowed)?;
     let access = records::read_access(&state, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
@@ -573,16 +581,6 @@ async fn record_action(
             "you may not update these records",
         ));
     }
-    let (values, expected) = match body {
-        Some(body) => (Value::Object(body.values), Some(body.expected_updated_at)),
-        None => (
-            crate::forms::relation_v2::transitions::patch(
-                &binding.form.schema,
-                transition.ok_or(crate::error::ApiError::Internal)?,
-            )?,
-            None,
-        ),
-    };
     let updated = session::scope_writer(
         caller.operator.as_ref(),
         caller.visitor_id.map(|v| (caller.site.id, v)),

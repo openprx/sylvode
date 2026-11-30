@@ -3,6 +3,7 @@
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import type { FormField } from '#lib/api/forms.js';
+	import { recordOwnedByUser } from '#lib/forms/record-format.js';
 	import { directoryName } from '#lib/people/display.js';
 	import { FileDown, FileText, FileUp, Pencil, Plus, X } from '@lucide/svelte';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -96,7 +97,7 @@
 		if (option === current) return true;
 		const role = s.formPermissions?.effective.role;
 		const ownerField = s.fields.find((field) => field.type === 'owner');
-		const owner = ownerField && editedRecord.values[ownerField.key];
+		const owned = recordOwnedByUser(editedRecord, s.fields, s.currentUserId ?? undefined);
 		const allowed = ownerField?.extra?.owner_can;
 		const ownerActions =
 			allowed && typeof allowed === 'object' && 'transitions' in allowed ? allowed.transitions : [];
@@ -108,16 +109,7 @@
 				Array.isArray(step.actors) &&
 				step.actors.some((actor: string) => {
 					if (actor === 'owner')
-						return (
-							owner &&
-							typeof owner === 'object' &&
-							'kind' in owner &&
-							owner.kind === 'user' &&
-							'id' in owner &&
-							owner.id === s.currentUserId &&
-							Array.isArray(ownerActions) &&
-							ownerActions.includes(step.key)
-						);
+						return owned && Array.isArray(ownerActions) && ownerActions.includes(step.key);
 					return actor !== 'system' && actor === role;
 				})
 		);

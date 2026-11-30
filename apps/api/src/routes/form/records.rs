@@ -1169,12 +1169,8 @@ async fn write_record_update(
     }
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::Console(_))).await?;
     if let UpdateBinding::Site(site, _) = input.binding {
-        site.update_projection(
-            tx,
-            req.values.as_ref().ok_or(ApiError::Internal)?,
-            input.binding.transition().is_some(),
-        )
-        .await?;
+        site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
+            .await?;
     }
     input
         .binding
@@ -1344,7 +1340,7 @@ async fn write_record_update(
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
     crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
-    relation_changes.finish(tx, form, record_id, updated_by).await?;
+    relation_changes.finish(tx, state, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
         crate::forms::secrets::write::Target {

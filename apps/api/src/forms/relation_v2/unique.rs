@@ -178,7 +178,7 @@ pub async fn merge(
         if matches!(reader, super::Reader::SiteVisitor { .. }) {
             site.check_submit_fields(&patch)?;
         } else {
-            site.update_projection(tx, &patch, false).await?;
+            site.update_projection(tx, &patch).await?;
         }
     }
     if matches!(reader, super::Reader::SiteVisitor { .. }) {
@@ -215,20 +215,9 @@ pub async fn merge(
         &BTreeSet::new(),
     ))
     .await?;
-    crate::plugins::hooks::run_field_validator_hooks_with_conn(
-        tx,
-        state,
-        form.workspace_id,
-        form.project_id,
-        form.id,
-        &form.key,
-        &form.schema,
-        &values.values,
-    )
-    .await?;
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
-    super::write::store_derived(tx, form, id, &values.values, actor).await?;
-    changes.finish(tx, form, id, actor).await?;
+    super::write::persist_system_update(tx, state, form, id, &values.values, actor).await?;
+    changes.finish(tx, state, form, id, actor).await?;
     let payload = json!({"record_id":id,"values":values.values});
     crate::routes::form::insert_form_event_with_changes(
         tx,

@@ -74,6 +74,9 @@ pub async fn write(
     super::strip_outputs(&form.schema, &mut scalars);
     let plan = plan(tx, reader, form, prior.map(|values| (record, values)), input, &scalars).await??;
     let mut parents = super::parent_ids(tx, &[record]).await?;
+    let prior_view = super::transitions::prior_view(tx, reader, form, ctx, prior, &scalars)
+        .boxed()
+        .await?;
     let links = plan.sync(tx, form, record, actor).await?;
     super::owner::assign(tx, reader, form, record, prior, &mut scalars).await?;
     if prior.is_none()
@@ -134,15 +137,7 @@ pub async fn write(
     };
     // Only visit relation-backed values for an update which actually enters a new state.
     // These values participate in guards and requirements but never enter stored record JSON.
-    let view = if prior.is_some_and(|old| {
-        super::transitions::fields(&form.schema).any(|field| {
-            field.get("transitions").is_some()
-                && field["key"]
-                    .as_str()
-                    .is_some_and(|key| old.get(key) != out.values.get(key))
-        })
-    }) && super::virtual_fields(&form.schema).next().is_some()
-    {
+    let view = if prior_view.is_some() {
         let mut current = out.values.clone();
         super::present(tx, reader, form, record, &mut current, &ctx.denied_read_fields, &[])
             .boxed()
@@ -155,7 +150,7 @@ pub async fn write(
         &form.schema,
         reader,
         ctx,
-        prior,
+        prior_view.as_ref().or(prior),
         view.as_ref().unwrap_or(&out.values),
         requested,
         effect.then_some(input),
@@ -165,6 +160,7 @@ pub async fn write(
         .filter_map(|t| t.to.as_str().map(str::to_owned))
         .collect::<Vec<_>>();
     let mut effects = super::effects::Effects::default();
+    effects.reverse(tx, record, &states).await?;
     effects
         .collect(
             tx,
@@ -172,6 +168,7 @@ pub async fn write(
             record,
             &out.values,
             super::effects::Triggers {
+                subject: record,
                 create: prior.is_none(),
                 links: &links.added,
                 states: &states,
@@ -194,6 +191,7 @@ pub async fn write(
                     *id,
                     &row.values,
                     super::effects::Triggers {
+                        subject: record,
                         create: false,
                         links: &added,
                         states: &[],
@@ -252,6 +250,7 @@ impl Changes {
     pub async fn finish(
         self,
         tx: &DatabaseTransaction,
+        state: &platform::app::AppState,
         form: &FormResponse,
         id: Uuid,
         actor: Option<Uuid>,
@@ -261,7 +260,7 @@ impl Changes {
             emit(tx, &source, member, actor, &fields).await?;
         }
         emit(tx, form, id, actor, &self.changed).await?;
-        self.effects.apply(tx, actor, &self.declarations).await
+        self.effects.apply(tx, state, actor, &self.declarations).await
     }
 }
 
@@ -647,6 +646,30 @@ pub(super) async fn store_projection(
     ))
     .await?;
     refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await
+}
+
+/// Validate the final system-generated patch before persisting its unique keys and projections.
+pub(super) async fn persist_system_update(
+    tx: &DatabaseTransaction,
+    state: &platform::app::AppState,
+    form: &FormResponse,
+    id: Uuid,
+    values: &Value,
+    actor: Option<Uuid>,
+) -> Result<(), ApiError> {
+    crate::plugins::hooks::run_field_validator_hooks_with_conn(
+        tx,
+        state,
+        form.workspace_id,
+        form.project_id,
+        form.id,
+        &form.key,
+        &form.schema,
+        values,
+    )
+    .await?;
+    store_derived(tx, form, id, values, actor).await?;
+    Ok(())
 }
 
 pub(super) async fn store_derived(

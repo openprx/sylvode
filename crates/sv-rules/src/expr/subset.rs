@@ -128,11 +128,13 @@ pub struct Walk<'a> {
     in_predicate: bool,
     nodes: usize,
     cost: u64,
+    uses_prior: bool,
     found: Found,
 }
 
 /// The result of a successful walk.
 pub struct Checked {
+    pub uses_prior: bool,
     pub nodes: usize,
     pub cost: u64,
 }
@@ -145,6 +147,7 @@ impl<'a> Walk<'a> {
             in_predicate: false,
             nodes: 0,
             cost: 0,
+            uses_prior: false,
             found: Found::default(),
         }
     }
@@ -185,6 +188,7 @@ impl<'a> Walk<'a> {
             return Err("cel_result_type");
         }
         Ok(Checked {
+            uses_prior: self.uses_prior,
             nodes: self.nodes,
             cost: self.cost,
         })
@@ -245,6 +249,7 @@ impl<'a> Walk<'a> {
     }
 
     fn ident(&mut self, name: &str) {
+        self.uses_prior |= name == "prior" && self.scope.as_deref() != Some(name);
         if self.scope.as_deref() == Some(name) || self.variables.contains(&name) {
             return;
         }

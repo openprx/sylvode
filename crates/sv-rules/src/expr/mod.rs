@@ -129,6 +129,7 @@ impl Vars {
 /// A checked expression, ready to evaluate. `Send + Sync`, so callers can cache it.
 #[derive(Debug)]
 pub struct Program {
+    uses_prior: bool,
     compiled: cel::Program,
     env: Env,
     source: String,
@@ -157,6 +158,7 @@ pub fn compile(src: &str, env: Env) -> Result<Program, RuleDefError> {
     let mut patterns = Vec::new();
     collect_patterns(program.expression(), &mut patterns)?;
     Ok(Program {
+        uses_prior: checked.uses_prior,
         compiled: program,
         env,
         source: src.to_owned(),
@@ -242,6 +244,38 @@ impl Program {
         record_keys(self.compiled.expression(), &mut keys).then_some(keys)
     }
 
+    /// Whether two computed deltas are a literal integer pair or the positive and
+    /// negative forms of the same record field (the subset's permitted negation).
+    #[must_use]
+    pub fn opposite_delta(&self, other: &Self) -> bool {
+        use cel::common::ast::operators;
+        fn field(expr: &Expr) -> Option<&str> {
+            match expr {
+                Expr::Select(s) if !s.test && matches!(&s.operand.expr, Expr::Ident(n) if n == "record") => {
+                    Some(&s.field)
+                }
+                _ => None,
+            }
+        }
+        let a = &self.compiled.expression().expr;
+        let b = &other.compiled.expression().expr;
+        match (a, b) {
+            (Expr::Literal(LiteralValue::Int(a)), Expr::Literal(LiteralValue::Int(b))) => {
+                a.inner().checked_neg().as_ref() == Some(b.inner())
+            }
+            (Expr::Call(c), operand) | (operand, Expr::Call(c)) if c.func_name == operators::NEGATE => {
+                matches!(c.args.as_slice(), [arg] if field(&arg.expr).is_some_and(|name| field(operand) == Some(name)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the expression reads the outer prior record.
+    #[must_use]
+    pub const fn uses_prior(&self) -> bool {
+        self.uses_prior
+    }
+
     /// The environment the program was compiled for.
     #[must_use]
     pub const fn env(&self) -> Env {
@@ -274,7 +308,9 @@ impl Program {
         let mut ctx = Context::with_env(Arc::new(cel::Env::default()));
         functions::register(&mut ctx, Arc::clone(&self.patterns));
         for name in self.env.variables() {
-            if let Some(v) = vars.values.get(*name) {
+            if (*name != "prior" || self.uses_prior)
+                && let Some(v) = vars.values.get(*name)
+            {
                 ctx.add_variable_from_value(*name, bind::to_value(v)?);
             }
         }

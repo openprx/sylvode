@@ -718,21 +718,11 @@ impl BindingWrite<'_> {
         &self,
         tx: &sea_orm::DatabaseTransaction,
         submitted: &Value,
-        named_transition: bool,
     ) -> Result<(), crate::error::ApiError> {
         use crate::error::ApiError;
         let forbidden = || ApiError::forbidden("site binding does not permit this write");
         let Some(op) = self.caller.operator.as_ref() else {
-            let read = self.binding.projection.read(Audience::Visitor).ok_or_else(forbidden)?;
-            if named_transition {
-                let visible = effective_read(
-                    read,
-                    &self.binding.fields,
-                    &self.binding.form.title_template,
-                    &BTreeSet::new(),
-                );
-                return check_submitted(submitted, &visible.fields);
-            }
+            self.binding.projection.read(Audience::Visitor).ok_or_else(forbidden)?;
             return self.check_submit_fields(submitted);
         };
         self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;

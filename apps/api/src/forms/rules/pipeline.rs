@@ -113,21 +113,23 @@ pub async fn run(
         }));
     };
     let creating = input.existing.is_none();
-    let record = Vars::new()
-        .with(
-            "record",
-            Value::Object(cel_record(&plan, &values, &ctx.denied_read_fields)),
-        )
-        .with(
-            "prior",
-            Value::Object(
-                input
-                    .existing
-                    .and_then(Value::as_object)
-                    .map(|v| cel_record(&plan, v, &ctx.denied_read_fields))
-                    .unwrap_or_default(),
-            ),
-        );
+    let mut record = Vars::new().with(
+        "record",
+        Value::Object(cel_record(&plan, &values, &ctx.denied_read_fields)),
+    );
+    if plan
+        .fields
+        .iter()
+        .flat_map(|f| &f.validate)
+        .any(|step| matches!(&step.spec.kind, RuleSpecKind::Cel(program) if program.uses_prior()))
+    {
+        let prior = input
+            .existing
+            .and_then(Value::as_object)
+            .map(|v| cel_record(&plan, v, &ctx.denied_read_fields))
+            .unwrap_or_default();
+        record.insert("prior", Value::Object(prior));
+    }
     let mut errors = FieldErrors::default();
     let mut carried = Vec::new();
     for field_plan in plan

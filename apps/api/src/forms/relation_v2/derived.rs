@@ -118,6 +118,30 @@ pub async fn parent_ids(db: &impl ConnectionTrait, children: &[Uuid]) -> Result<
     .collect()
 }
 
+/// Legacy child aggregates use the opposite link direction from field-owned rollups.
+pub(super) async fn legacy_parents(db: &impl ConnectionTrait, children: &[Uuid]) -> Result<BTreeSet<Uuid>, ApiError> {
+    if children.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT DISTINCT p.id FROM form_records c JOIN form_record_links l
+         ON l.target_type='form_record' AND l.relation_type='parent_child' AND l.target_id=c.id::text
+         JOIN form_records p ON p.id=l.source_record_id AND p.project_id=c.project_id AND p.archived_at IS NULL
+         JOIN project_forms f ON f.id=p.form_id AND f.archived_at IS NULL
+         WHERE c.id=ANY($1) AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d
+           WHERE d#>>'{formula,op}' IN ('child_sum','child_count','child_min','child_max')
+           AND d#>>'{formula,relation_key}'=l.relation_key) LIMIT 2001",
+            [children.to_vec().into()],
+        ))
+        .await?;
+    if rows.len() > 2000 {
+        return Err(Refusal::WorkLimit.error());
+    }
+    rows.iter().map(|r| Ok(r.try_get("", "id")?)).collect()
+}
+
 pub async fn recalculate_values(
     tx: &DatabaseTransaction,
     form: &FormResponse,
@@ -221,6 +245,7 @@ pub(super) async fn refresh_with_declarations(
             }
         }
         pending = parent_ids(tx, &changed).await?;
+        pending.extend(legacy_parents(tx, &changed).await?);
     }
     if pending.is_empty() {
         Ok(())
@@ -288,7 +313,8 @@ pub async fn write_rows(
     }
     let mut planned = records.iter().copied().collect::<BTreeSet<_>>();
     for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
-        let parents = parent_ids(tx, &records).await?;
+        let mut parents = parent_ids(tx, &records).await?;
+        parents.extend(legacy_parents(tx, &records).await?);
         records = parents.difference(&planned).copied().collect();
         if records.is_empty() {
             return Ok(planned.into_iter().collect());
