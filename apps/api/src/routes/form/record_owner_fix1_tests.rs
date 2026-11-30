@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Each case exercises a writer or site response against an isolated migrated database.
 use super::*;
 use crate::routes::form::recalculate_form_record;

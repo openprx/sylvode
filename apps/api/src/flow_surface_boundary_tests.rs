@@ -280,7 +280,13 @@ async fn probe_route(state: &AppState, user_token: &str, path: &str, flow: bool,
 }
 
 fn check_answer(answer: &Answer, route: &str, flow: bool, caller: Caller, tally: &mut Tally) {
-    assert_ne!(answer.status, StatusCode::NOT_FOUND, "{route} is not routed");
+    if route == "/api/v1/upload-slots/{file_id}" {
+        // The real PUT handler deliberately conceals a slot without its single-use token.
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{route}");
+        assert_eq!(answer.json()["error_code"], "upload_slot_unavailable", "{route}");
+    } else {
+        assert_ne!(answer.status, StatusCode::NOT_FOUND, "{route} is not routed");
+    }
     let typed = is_typed_database_failure(&answer.json());
     if flow {
         tally.flow_answers += 1;

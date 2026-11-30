@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Upgrade 0160 on an instance whose forms used owned scope before the owner field existed.
 use super::*;
 use sea_orm::TransactionTrait;

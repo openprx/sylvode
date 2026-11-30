@@ -4060,6 +4060,11 @@ mod flow_database_tests {
                        AND p.proname='flow_conversion_bind_request_key'))) \
                  AND NOT (c.relname='form_records' AND t.tgname='trg_sv_site_record_guard' \
                        AND p.proname='sv_site_record_guard') \
+                 AND (c.relname, t.tgname, p.proname, t.tgtype) NOT IN ( \
+                    ('form_records','sv_pe_track','sv_pe_track_created',5), \
+                    ('form_records','sv_pe_created','sv_pe_match',5), \
+                    ('form_records','sv_pe_changed','sv_pe_match',17), \
+                    ('project_forms','sv_pe_schema_signal','sv_pe_signal',17)) \
                  AND NOT (p.proname='form_secret_audit_hard_delete' AND t.tgtype=11 AND (\
                     (c.relname='form_records' AND t.tgname='form_record_secrets_hard_delete_audit') OR \
                     (c.relname='project_forms' AND t.tgname='form_secrets_hard_delete_audit')))",
