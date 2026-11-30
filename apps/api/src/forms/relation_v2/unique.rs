@@ -126,8 +126,72 @@ pub(super) async fn check_existing(tx: &DatabaseTransaction, form: Uuid, schema:
     Ok(())
 }
 
+/// The existing row a create would merge into, found from the submitted input before the
+/// tentative insert: scalars normalized as they are stored, the caller's owner principal and
+/// the single target of each relation part. The caller plans that row's ancestors before any
+/// row write, so the write's work budget refuses first. A miss (for example an inherited owner)
+/// leaves the merge to plan after the duplicate is detected.
+pub async fn probe(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    reader: &super::Reader<'_>,
+    input: &Value,
+) -> Result<Option<(Uuid, String)>, ApiError> {
+    let rules = constraints(&form.schema).map_err(|_| super::Refusal::Configuration.error())?;
+    if rules.iter().all(|rule| rule.merge.is_none()) {
+        return Ok(None);
+    }
+    let mut values = crate::forms::values::normalize_record_values_with_existing(&form.schema, input.clone(), None)
+        .unwrap_or_else(|_| json!({}));
+    if let (Some(owner), Some(principal)) = (super::owner::definition(&form.schema), super::owner::principal(reader))
+        && let (Some(name), Some(map)) = (owner["key"].as_str(), values.as_object_mut())
+    {
+        map.insert(name.to_owned(), principal);
+    }
+    let mut targets = serde_json::Map::new();
+    for rel in super::fields(&form.schema) {
+        let (Some(name), Some(field)) = (rel["key"].as_str(), rel["field_id"].as_str()) else {
+            continue;
+        };
+        let target = match input.get(name) {
+            Some(Value::String(id)) => Some(id.clone()),
+            Some(Value::Array(ids)) if ids.len() == 1 => ids.first().and_then(Value::as_str).map(str::to_owned),
+            _ => None,
+        };
+        if let Some(target) = target {
+            targets.insert(field.to_owned(), json!(target));
+        }
+    }
+    for rule in rules {
+        let Some(merge) = rule.merge else { continue };
+        let row = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT r.id FROM form_records r WHERE r.form_id=$1 AND r.archived_at IS NULL
+                 AND sv_form_unique_key(r.id,r.values,$2)=(SELECT jsonb_agg(CASE WHEN part ? 'relation' THEN $4->(part->>'relation')
+                     WHEN part->>'type' IN ('number','amount') THEN to_jsonb(($3->(part->>'key')->>'decimal')::numeric)
+                     ELSE $3->(part->>'key') END ORDER BY ordinal) FROM jsonb_array_elements($2) WITH ORDINALITY AS p(part,ordinal))
+                 ORDER BY r.id LIMIT 1",
+                [
+                    form.id.into(),
+                    rule.parts.into(),
+                    values.clone().into(),
+                    Value::Object(targets.clone()).into(),
+                ],
+            ))
+            .await?;
+        if let Some(row) = row {
+            return Ok(Some((row.try_get("", "id")?, merge.to_owned())));
+        }
+    }
+    Ok(None)
+}
+
 pub struct Merge<'a> {
+    /// The merge target's write plan, made before the tentative insert when the probe found it.
+    pub planned: Option<(Uuid, super::WritePlan)>,
     pub id: Uuid,
+    pub inline_parent: Option<(Uuid, String)>,
     pub key: &'a str,
     pub incoming: &'a Value,
     pub source: &'a Value,
@@ -144,9 +208,11 @@ pub async fn merge(
     ctx: &mut crate::forms::rules::WriteContext,
     site: Option<&crate::site::BindingWrite<'_>>,
     attempt: Merge<'_>,
-) -> Result<crate::forms::native_create::NativeRecordCreation, ApiError> {
+) -> Result<(crate::forms::native_create::NativeRecordCreation, super::PendingRefresh), ApiError> {
     let Merge {
+        planned,
         id,
+        inline_parent,
         key,
         incoming,
         source,
@@ -155,8 +221,6 @@ pub async fn merge(
     let scope = super::relation_read_scope(tx, reader, form, &form.key)
         .await?
         .ok_or_else(refused)?;
-    let locks = super::write_rows(tx, form, reader, vec![id], None).await?;
-    crate::locks::lock_record_rows(tx, &locks).await?;
     let existing = scope
         .records(tx, "r.id=$9", vec![id.into()], "")
         .await?
@@ -177,6 +241,21 @@ pub async fn merge(
         .checked_add(read_number(incoming)?)
         .ok_or_else(|| super::Refusal::DecimalOverflow.error())?;
     let patch = json!({(key):total.to_string()});
+    let plan = match planned.filter(|(target, _)| *target == id) {
+        Some((_, plan)) => plan,
+        None => {
+            super::plan_write(
+                tx,
+                form,
+                reader,
+                super::Source::Edit(id, &patch),
+                super::Family::inline(inline_parent.as_ref()),
+                Some(&patch),
+            )
+            .await?
+        }
+    };
+    crate::locks::lock_record_rows(tx, &plan.records).await?;
     if let Some(site) = site {
         if matches!(reader, super::Reader::SiteVisitor { .. }) {
             site.check_submit_fields(&patch)?;
@@ -229,7 +308,7 @@ pub async fn merge(
         changes.transition_keys.as_ref(),
     )
     .await?;
-    changes.finish(tx, state, form, id, actor).await?;
+    let rollups = changes.apply(tx, plan, form, id, actor).await?;
     let payload = json!({"record_id":id,"values":values.values});
     crate::routes::form::insert_form_event_with_changes(
         tx,
@@ -246,12 +325,15 @@ pub async fn merge(
         )),
     )
     .await?;
-    Ok(crate::forms::native_create::NativeRecordCreation {
-        record_id: id,
-        values: values.values,
-        created_by: existing.created_by,
-        event_payload: payload,
-        was_created: false,
-        was_merged: true,
-    })
+    Ok((
+        crate::forms::native_create::NativeRecordCreation {
+            record_id: id,
+            values: values.values,
+            created_by: existing.created_by,
+            event_payload: payload,
+            was_created: false,
+            was_merged: true,
+        },
+        rollups,
+    ))
 }

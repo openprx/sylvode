@@ -83,7 +83,6 @@ pub async fn write(
     }
     super::strip_outputs(&form.schema, &mut scalars);
     let plan = plan(tx, reader, form, prior.map(|values| (record, values)), input, &scalars).await??;
-    let mut parents = super::parent_ids(tx, &[record]).await?;
     let prior_view = super::transitions::prior_view(tx, reader, form, ctx, prior, &scalars)
         .boxed()
         .await?;
@@ -111,11 +110,6 @@ pub async fn write(
             .boxed()
             .await?;
     }
-    let affected = std::iter::once(record)
-        .chain(claimed.keys().copied())
-        .collect::<Vec<_>>();
-    parents.extend(super::parent_ids(tx, &affected).await?);
-    parents.remove(&record);
     let staged = if pending.is_empty() {
         None
     } else {
@@ -241,7 +235,6 @@ pub async fn write(
         transition_keys,
         effects,
         declarations: claims.declarations,
-        parents,
         claimed,
         changed: links.changed,
     };
@@ -256,36 +249,33 @@ pub struct Changes {
     effects: super::effects::Effects,
     declarations: super::ReverseDeclarations,
     changed: Vec<String>,
-    parents: BTreeSet<Uuid>,
     claimed: BTreeMap<Uuid, (FormResponse, Vec<String>)>,
 }
 
 impl Changes {
-    // A counter patch contains only scalar fields. Its parents can be refreshed once, after
-    // the entire effect batch has persisted, so rollups see the final set of counters.
-    pub(super) fn counter_parents(self) -> Result<BTreeSet<Uuid>, ApiError> {
-        if !self.changed.is_empty() || !self.claimed.is_empty() || !self.effects.is_empty() {
-            return Err(Refusal::Configuration.error());
+    pub(super) fn check_scalar_effect(self) -> Result<(), ApiError> {
+        if self.changed.is_empty() && self.claimed.is_empty() && self.effects.is_empty() {
+            Ok(())
+        } else {
+            Err(Refusal::Configuration.error())
         }
-        Ok(self.parents)
     }
 
-    /// The caller has persisted the source. Recalculate from its committed-in-transaction values
-    /// before emitting any of the relation events.
-    pub async fn finish(
+    pub(crate) async fn apply(
         self,
         tx: &DatabaseTransaction,
-        state: &platform::app::AppState,
+        mut plan: super::WritePlan,
         form: &FormResponse,
         id: Uuid,
         actor: Option<Uuid>,
-    ) -> Result<(), ApiError> {
-        super::derived::refresh_with_declarations(tx, &self.parents, actor, &self.declarations).await?;
+    ) -> Result<super::PendingRefresh, ApiError> {
+        plan.sources
+            .retain(|source| *source == id || self.claimed.contains_key(source));
         for (member, (source, fields)) in self.claimed {
             emit(tx, &source, member, actor, &fields).await?;
         }
         emit(tx, form, id, actor, &self.changed).await?;
-        self.effects.apply(tx, state, actor, &self.declarations).await
+        super::PendingRefresh::new(plan, self.effects, self.declarations, actor)
     }
 }
 
@@ -559,6 +549,23 @@ impl FinalChecks {
     }
 }
 
+pub(super) async fn current_ids(
+    db: &impl ConnectionTrait,
+    record: Uuid,
+    field_id: &str,
+) -> Result<BTreeSet<Uuid>, ApiError> {
+    Ok(db
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT target_id::uuid AS target FROM form_record_links WHERE source_record_id=$1 AND field_id=$2",
+            [record.into(), field_id.into()],
+        ))
+        .await?
+        .iter()
+        .map(|r| r.try_get("", "target"))
+        .collect::<Result<_, _>>()?)
+}
+
 async fn plan_operations<'a>(
     db: &impl ConnectionTrait,
     reader: &Reader<'_>,
@@ -587,15 +594,7 @@ async fn plan_operations<'a>(
         let field_id = key(field, "field_id")?;
         let many = field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many");
         let current: BTreeSet<Uuid> = if let Some(record) = record {
-            db.query_all(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT target_id::uuid AS target FROM form_record_links WHERE source_record_id=$1 AND field_id=$2",
-                [record.into(), field_id.into()],
-            ))
-            .await?
-            .iter()
-            .map(|r| r.try_get("", "target"))
-            .collect::<Result<_, _>>()?
+            current_ids(db, record, field_id).await?
         } else {
             BTreeSet::new()
         };

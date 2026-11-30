@@ -103,13 +103,24 @@ async fn b5_followup_sign_in_locks_and_prepares_the_legacy_ancestor() {
     let Some(api) = Api::new("b5_overlap").await else {
         return;
     };
-    tokio::time::timeout(Duration::from_secs(30), overlapping_promotion(&api))
+    tokio::time::timeout(Duration::from_secs(30), overlapping_promotion(&api, Uuid::max()))
         .await
         .unwrap();
     api.finish().await;
 }
 
-async fn overlapping_promotion(api: &Api) {
+#[tokio::test]
+async fn b5_child_first_sign_in_updates_the_grandparent_total() {
+    let Some(api) = Api::new("b5_child_first").await else {
+        return;
+    };
+    tokio::time::timeout(Duration::from_secs(30), overlapping_promotion(&api, Uuid::nil()))
+        .await
+        .unwrap();
+    api.finish().await;
+}
+
+async fn overlapping_promotion(api: &Api, line: Uuid) {
     let site = shop(api).await;
     let owner = json!({"field_id":"fld_owner","key":"owner","type":"owner","owner_can":{"read":true}});
     let projection = json!({"visitor":{"read":{"scope":"own","fields":["owner"]},"submit":{"fields":[]}}});
@@ -119,6 +130,7 @@ async fn overlapping_promotion(api: &Api) {
         {"field_id":"fld_amount","key":"amount","type":"number","formula":{"op":"add","args":["quantity","1"],"scale":0}}
     ]), projection.clone()).await;
     bind(api, site, "carts", json!([owner,
+        {"field_id":"fld_units","key":"units","type":"number","formula":{"op":"child_sum","relation_key":"items","field":"quantity"}},
         {"field_id":"fld_total","key":"total","type":"formula","formula":{"op":"rollup_sum","reverse":"lines","field":"amount","scale":0}}
     ]), projection).await;
     let summary = bind(
@@ -127,7 +139,8 @@ async fn overlapping_promotion(api: &Api) {
         "summaries",
         json!([
             {"field_id":"fld_count","key":"count","type":"number","formula":{"op":"child_count","relation_key":"carts"},
-             "rules":{"normalize":[{"plugin":{"package":"qa/summary","rule":"round"}}]}}
+             "rules":{"normalize":[{"plugin":{"package":"qa/summary","rule":"round"}}]}},
+            {"field_id":"fld_units","key":"units","type":"number","formula":{"op":"child_sum","relation_key":"carts","field":"units"}}
         ]),
         json!({"visitor":{"submit":{"fields":[]}}}),
     )
@@ -137,9 +150,6 @@ async fn overlapping_promotion(api: &Api) {
     assert_eq!(cart.status, 201, "{}", cart.json);
     let cookie = cart.cookie();
     let cart_id: Uuid = serde_json::from_value(cart.data()["id"].clone()).unwrap();
-    // The cart sorts before its line. Promoting the line calculates its amount, so the
-    // subsequent rollup changes the cart and crosses the legacy edge to the summary.
-    let line = Uuid::max();
     exec(&api.db,
         "WITH assigned AS MATERIALIZED (SELECT set_config('sv.assign_owner',$1::uuid::text,true))
          INSERT INTO form_records(id,workspace_id,project_id,form_id,values)
@@ -154,7 +164,8 @@ async fn overlapping_promotion(api: &Api) {
     )
     .await;
     exec(&api.db, "INSERT INTO form_record_links(workspace_id,project_id,source_record_id,field_id,relation_key,relation_type,target_type,target_id) VALUES
-        ($1,$2,$3,'fld_cart','cart','relation','form_record',$4),($1,$2,$5,NULL,'carts','parent_child','form_record',$4)",
+        ($1,$2,$3,'fld_cart','cart','relation','form_record',$4),($1,$2,$5,NULL,'carts','parent_child','form_record',$4),
+        ($1,$2,$4::text::uuid,NULL,'items','parent_child','form_record',$3::uuid::text)",
         vec![api.ws.into(),api.project.into(),line.into(),cart_id.to_string().into(),ancestor.into()]).await;
     // In this isolated fixture the untouched ancestor's tuple must already be locked
     // by the promoting transaction when the first owner changes.
@@ -195,7 +206,8 @@ async fn overlapping_promotion(api: &Api) {
             DbBackend::Postgres,
             "SELECT (SELECT count(*) FROM form_records WHERE owner_principal=$1) AS owned,
          (SELECT values->>'total' FROM form_records WHERE id=$2) AS total,
-         (SELECT values#>>'{count,decimal}' FROM form_records WHERE id=$3) AS carts",
+         (SELECT values#>>'{count,decimal}' FROM form_records WHERE id=$3) AS carts,
+         (SELECT values#>>'{units,decimal}' FROM form_records WHERE id=$3) AS units",
             [
                 json!({"kind":"site_visitor","id":account}).into(),
                 cart_id.into(),
@@ -208,4 +220,5 @@ async fn overlapping_promotion(api: &Api) {
     assert_eq!(row.try_get::<i64>("", "owned").unwrap(), 2);
     assert_eq!(row.try_get::<String>("", "total").unwrap(), "2");
     assert_eq!(row.try_get::<String>("", "carts").unwrap(), "1");
+    assert_eq!(row.try_get::<String>("", "units").unwrap(), "1");
 }

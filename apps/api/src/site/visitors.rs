@@ -8,6 +8,7 @@ use axum::{
 use platform::app::AppState;
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 use super::{
@@ -125,7 +126,7 @@ pub async fn register(
     Ok(ok(StatusCode::ACCEPTED, json!({"message":"Sign in to continue."})))
 }
 
-async fn owned_records(db: &impl ConnectionTrait, site: &SiteRow, guest: Uuid) -> Result<Vec<Uuid>, ApiError> {
+async fn owned_records(db: &impl ConnectionTrait, site: &SiteRow, guest: Uuid) -> Result<BTreeSet<Uuid>, ApiError> {
     let rows = db
         .query_all(sql(
             "SELECT id FROM form_records WHERE project_id=$1 AND owner_principal=$2 ORDER BY id LIMIT 1001",
@@ -176,7 +177,7 @@ async fn sign_in(
     };
     let forms = if let Some(guest) = guest {
         let ids = owned_records(&state.db, site, guest).await?;
-        let plan = relation_v2::ancestor_rows(&state.db, ids, vec![]).await?;
+        let plan = relation_v2::refresh_order(&state.db, site.project_id, &ids).await?;
         affected_forms(&state.db, &plan).await?
     } else {
         vec![]
@@ -221,7 +222,7 @@ async fn transfer_owned(
     prepared: &[(Uuid, Value)],
 ) -> Result<(), ApiError> {
     let ids = owned_records(tx, site, guest).await?;
-    let planned = relation_v2::ancestor_rows(tx, ids.clone(), vec![]).await?;
+    let planned = relation_v2::refresh_order(tx, site.project_id, &ids).await?;
     let form_ids = prepared.iter().map(|(id, _)| *id).collect::<Vec<_>>();
     locks::lock_relation_forms(tx, &form_ids).await?;
     let forms = affected_forms(tx, &planned).await?;
@@ -232,13 +233,7 @@ async fn transfer_owned(
         PreparedRules::scope_form(form.0, PreparedRules::revalidate(tx)).await?;
     }
     locks::lock_record_rows(tx, &planned).await?;
-    let parents = relation_v2::parent_ids(tx, &ids).await?;
-    for id in ids {
-        let row = crate::routes::form::find_record_with_lock(tx, id, "").await?;
-        let form = crate::routes::form::find_form_with_lock(tx, row.form_id, "").await?;
-        relation_v2::owner::promote_visitor(tx, &form, id, row.values, guest, account).await?;
-    }
-    relation_v2::refresh_parents(tx, &parents, None).await
+    relation_v2::owner::promote_visitors(tx, &ids, &planned, guest, account).await
 }
 
 /// Sign in using only credentials scoped to this site.

@@ -36,8 +36,8 @@ pub struct Claims {
 }
 
 impl Claims {
-    pub fn record_ids(&self) -> Vec<Uuid> {
-        self.sets.iter().flat_map(|c| c.ids.iter().copied()).collect()
+    pub(super) fn candidates(&self) -> impl Iterator<Item = (&FormResponse, &Value, &[Uuid])> {
+        self.sets.iter().map(|s| (&s.scope.form, &s.relation, s.ids.as_slice()))
     }
 }
 

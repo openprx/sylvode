@@ -1,4 +1,4 @@
-use super::records::{lock_family, prepare_parent, recalculate_parent};
+use super::records::{plan_parent_link, prepare_parent, refresh_prepared_parents};
 use super::{
     ApiError, ApiResponse, AppState, BotAuthContext, ConnectionTrait, CreateLinkRequest, DbBackend, Extension,
     FromQueryResult, IntoResponse, Json, JwtClaims, LinkResponse, PaginatedData, Path, Query, RelationTargetResponse,
@@ -83,8 +83,9 @@ pub async fn create_record_link(
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
     signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    if let (Some(parent), Some((child_form, child, child_role))) = (&parent, child_target) {
-        lock_family(tx, &child_form, child, std::slice::from_ref(parent)).await?;
+    let rollups = if let (Some(parent), Some((child_form, child, child_role))) = (&parent, child_target) {
+        let mut plan = plan_parent_link(tx, &child_form, child, parent, &relation_key).await?;
+        plan.actor = created_by;
         let locked = lock_form_record(tx, &child_form, child, false).await?;
         signature_objects::authorize_write(
             tx,
@@ -97,7 +98,10 @@ pub async fn create_record_link(
         )
         .await?;
         validate_optional_parent_child_relation(&form.schema, &child_form.key, &relation_key)?;
-    }
+        Some(plan)
+    } else {
+        None
+    };
 
     if parent.is_none() {
         crate::locks::lock_relation_forms(tx, &[form.id]).await?;
@@ -160,8 +164,18 @@ pub async fn create_record_link(
         json!({ "link_id": link_id }),
     )
     .await?;
-    if let Some(parent) = parent {
-        owner.scope(recalculate_parent(tx, parent, actor_id, is_bot)).await?;
+    if let Some((parent, rollups)) = parent.zip(rollups) {
+        let rules = parent.rules.clone();
+        owner
+            .scope(rules.scope(Box::pin(refresh_prepared_parents(
+                &state,
+                tx,
+                actor_id,
+                is_bot,
+                vec![parent],
+                rollups,
+            ))))
+            .await?;
     }
     owner.finish(Ok::<_, ApiError>(())).await?;
     let link = find_link(&state, link_id).await?;

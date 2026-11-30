@@ -117,8 +117,18 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                     return Ok(false);
                 }
                 PreparedRules::revalidate(tx).await?;
-                let rows = super::write_rows(tx, &form, &Reader::System, vec![item.id], None).await?;
-                if !locks::try_record_rows(tx, &rows).await? || due(tx, now, None, Some(item)).await?.is_empty() {
+                let patch = super::transitions::patch(&form.schema, &item.key)?;
+                let plan = super::plan_write(
+                    tx,
+                    &form,
+                    &Reader::System,
+                    super::Source::Edit(item.id, &patch),
+                    super::Family::Prepared(&[]),
+                    Some(&patch),
+                )
+                .await?;
+                if !locks::try_record_rows(tx, &plan.records).await? || due(tx, now, None, Some(item)).await?.is_empty()
+                {
                     return Ok(false);
                 }
                 let row = find_record_with_lock(tx, item.id, "").await?;
@@ -130,7 +140,6 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                     std::collections::BTreeSet::new(),
                 );
                 ctx.now = now.unix_timestamp();
-                let patch = super::transitions::patch(&form.schema, &item.key)?;
                 let (out, changes) = Box::pin(super::write(
                     tx,
                     &Reader::System,
@@ -152,7 +161,11 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                     changes.transition_keys.as_ref(),
                 )
                 .await?;
-                changes.finish(tx, state, &form, item.id, None).await?;
+                changes
+                    .apply(tx, plan, &form, item.id, None)
+                    .await?
+                    .finish(tx, state)
+                    .await?;
                 let payload = json!({"record_id":item.id,"values":out.values});
                 insert_form_event_with_changes(
                     tx,

@@ -100,8 +100,32 @@ pub async fn run(
                 return Err(unavailable());
             }
             PreparedRules::revalidate(tx).await?;
-            let rows = relation_v2::write_rows(tx, form, &Reader::System, vec![id], None).await?;
-            locks::lock_record_rows(tx, &rows).await?;
+            let mut planned_patch = json!({(field):null});
+            if let Command::Settle(outcome) = cmd
+                && let Some(def) = fields(&form.schema).find(|f| f["key"] == field)
+                && let Some(key) = def["payment"]
+                    .get(match outcome {
+                        Outcome::Success => "on_success",
+                        Outcome::Failure => "on_failure",
+                    })
+                    .and_then(Value::as_str)
+                && let Some(patch) = relation_v2::transitions::patch(&form.schema, key)?.as_object()
+            {
+                planned_patch
+                    .as_object_mut()
+                    .ok_or(ApiError::Internal)?
+                    .extend(patch.clone());
+            }
+            let plan = relation_v2::plan_write(
+                tx,
+                form,
+                &Reader::System,
+                relation_v2::Source::Edit(id, &planned_patch),
+                relation_v2::Family::Prepared(&[]),
+                Some(&planned_patch),
+            )
+            .await?;
+            locks::lock_record_rows(tx, &plan.records).await?;
             let row = form::find_record_with_lock(tx, id, "").await?;
             let owner = relation_v2::owner::definition(&form.schema)
                 .and_then(|f| f["key"].as_str())
@@ -195,7 +219,7 @@ pub async fn run(
             let values = out.values;
             relation_v2::persist_system_update(tx, state, form, id, &values, user, changes.transition_keys.as_ref())
                 .await?;
-            changes.finish(tx, state, form, id, user).await?;
+            changes.apply(tx, plan, form, id, user).await?.finish(tx, state).await?;
             let payload = json!({"record_id":id,"values":values});
             form::insert_form_event_with_changes(
                 tx,
