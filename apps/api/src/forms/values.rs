@@ -133,8 +133,9 @@ pub fn normalize_record_values_report(
         // `autonumber` is assigned by the server after this runs, so it is never the caller's job.
         // `child_table` rows do not live in `values` at all, so nothing here can answer whether one
         // exists — see the `child_table` section of this function's doc comment.
-        let required_checked_here =
-            field.required && field.field_type != "autonumber" && field.field_type != "child_table";
+        let required_checked_here = (field.required || !field.address_required.is_empty())
+            && field.field_type != "autonumber"
+            && field.field_type != "child_table";
         if is_missing(raw) {
             let caller_addressed_field = input.contains_key(&field.key);
             if caller_addressed_field {

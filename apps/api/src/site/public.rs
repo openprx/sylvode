@@ -863,6 +863,7 @@ async fn payment_action(
             cmd,
         )),
     )
-    .await?;
+    .await
+    .map_err(SiteError::payment)?;
     Ok(ok(StatusCode::OK, value))
 }

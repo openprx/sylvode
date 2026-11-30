@@ -6,6 +6,7 @@
  * builds compare it with `GET /api/v1/field-types` once (`descriptorDrift`).
  */
 
+import { addressParts, config } from '../commerce.js';
 import type { FieldTypeDocument, FormField, FormFieldType } from '#lib/api/forms.js';
 import type { Operand, RuleKind } from '#lib/forms/rules/index.js';
 import { parseRfc3339 } from '#lib/forms/rules/text.js';
@@ -256,10 +257,24 @@ export const FIELD_TYPES: Readonly<Record<FormFieldType, FieldTypeDescriptor>> =
 	text: textLike('text', ['slug', 'truncate']),
 	textarea: textLike('textarea', ['truncate']),
 	phone: textLike('phone', ['truncate']),
-	address: {
-		...textLike('address', ['truncate']),
-		normalize: (_field, raw) => (isObject(raw) ? { ok: true, value: raw } : stringValue(raw))
-	},
+	address: descriptor('address', {
+		storage: 'json',
+		celType: null,
+		allowedRules: [],
+		maskable: true,
+		normalize: (field, raw) => {
+			if (!isObject(raw)) return mismatch;
+			const parts: Record<string, string> = {};
+			for (const [key, value] of Object.entries(raw)) {
+				if (!addressParts.some((part) => part === key) || typeof value !== 'string')
+					return mismatch;
+				if (value.trim()) parts[key] = value.trim();
+			}
+			const required = config(config(field.extra?.address).required);
+			if (addressParts.some((key) => required[key] === true && !parts[key])) return mismatch;
+			return field.required && !Object.keys(parts).length ? mismatch : { ok: true, value: parts };
+		}
+	}),
 	scan: textLike('scan', ['truncate']),
 	email: descriptor('email', {
 		storage: 'text',

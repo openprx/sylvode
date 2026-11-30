@@ -5,10 +5,7 @@ use crate::{
     forms::{
         permissions,
         relation_v2::{self, Reader},
-        rules::{
-            WriteContext,
-            external::{RuleCaller, Writer},
-        },
+        rules::external::{RuleCaller, Writer},
         signature_objects,
         validation::write_context,
     },
@@ -149,19 +146,14 @@ pub async fn run(
                 Writer::Update,
                 std::collections::BTreeSet::new(),
             );
-            let (values, changes) = match (cmd, intent) {
+            let (mode, patch) = match (cmd, intent.as_ref()) {
                 (_, Some(intent)) if intent.status != "pending" => {
                     return Ok(intent.value());
                 }
                 (Command::Start, Some(intent)) => return Ok(intent.value()),
                 (Command::Start, None) => {
-                    let mut values = row.values.clone();
-                    values
-                        .as_object_mut()
-                        .ok_or(ApiError::Internal)?
-                        .insert(field.to_owned(), create(tx, form, &row, def, &provider).await?);
-                    Box::pin(relation_v2::compute_values(tx, form, Some(id), &mut values, None)).await?;
-                    (values, relation_v2::Changes::default())
+                    create(tx, form, &row, def, &provider).await?;
+                    (relation_v2::WriteMode::Update(&row.values), json!({}))
                 }
                 (Command::Settle(_), None) => return Err(refused("payment_not_pending")),
                 (Command::Settle(outcome), Some(intent)) => {
@@ -169,11 +161,6 @@ pub async fn run(
                         return Err(refused("payment_not_pending"));
                     }
                     let outcome = provider.verify_callback(&intent.provider_ref, outcome)?;
-                    if matches!(outcome, Outcome::Success)
-                        && Some(&intent.amount) != row.values.get(text(cfg, "amount")?)
-                    {
-                        return Err(refused("payment_amount_changed"));
-                    }
                     let key = text(
                         cfg,
                         match outcome {
@@ -181,9 +168,31 @@ pub async fn run(
                             Outcome::Failure => "on_failure",
                         },
                     )?;
-                    settle_transition(tx, form, &row, &ctx, key, field).await?
+                    (
+                        relation_v2::WriteMode::PaymentOutcome(
+                            &row.values,
+                            key,
+                            super::Settlement {
+                                field,
+                                amount: &intent.amount,
+                            },
+                        ),
+                        relation_v2::transitions::patch(&form.schema, key)?,
+                    )
                 }
             };
+            let (out, changes) = Box::pin(relation_v2::write(
+                tx,
+                &Reader::System,
+                form,
+                &ctx,
+                mode,
+                &patch,
+                patch.clone(),
+                &std::collections::BTreeSet::new(),
+            ))
+            .await?;
+            let values = out.values;
             relation_v2::persist_system_update(tx, state, form, id, &values, user).await?;
             changes.finish(tx, state, form, id, user).await?;
             let payload = json!({"record_id":id,"values":values});
@@ -225,7 +234,7 @@ async fn create(
     row: &RecordResponse,
     def: &Value,
     provider: &impl Provider,
-) -> Result<Value, ApiError> {
+) -> Result<(), ApiError> {
     let cfg = &def["payment"];
     let (machine, t) =
         transition(&form.schema, text(cfg, "on_success")?).ok_or_else(|| refused("payment_configuration"))?;
@@ -255,31 +264,5 @@ async fn create(
     if inserted.rows_affected() != 1 {
         return Err(refused("payment_not_pending"));
     }
-    Ok(Intent::load(tx, row.id, field)
-        .await?
-        .ok_or(ApiError::Internal)?
-        .value())
-}
-
-async fn settle_transition(
-    tx: &DatabaseTransaction,
-    form: &FormResponse,
-    row: &RecordResponse,
-    ctx: &WriteContext,
-    key: &str,
-    field: &str,
-) -> Result<(Value, relation_v2::Changes), ApiError> {
-    let patch = relation_v2::transitions::patch(&form.schema, key)?;
-    let (out, changes) = Box::pin(relation_v2::write(
-        tx,
-        &Reader::System,
-        form,
-        ctx,
-        relation_v2::WriteMode::PaymentOutcome(&row.values, key, field),
-        &patch,
-        patch.clone(),
-        &std::collections::BTreeSet::new(),
-    ))
-    .await?;
-    Ok((out.values, changes))
+    Ok(())
 }

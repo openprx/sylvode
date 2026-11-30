@@ -78,6 +78,40 @@ fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, ApiError> {
     v[k].as_str().ok_or_else(|| refused("payment_configuration"))
 }
 
+/// Exactly one timer may leave a payable state. It must be runnable by the worker
+/// without a guard or a required field, and cannot double as an outcome.
+fn expiry_key<'a>(state: &'a Value, success: &Value, failure: &Value, config: &Value) -> Option<&'a str> {
+    let seconds = config
+        .get("expires")?
+        .as_str()
+        .and_then(relation_v2::transitions::seconds)?;
+    let from = success.get("from")?.as_array()?;
+    let mut timers = state.get("transitions")?.as_array()?.iter().filter(|t| {
+        t.get("after").is_some()
+            && t.get("from")
+                .and_then(Value::as_array)
+                .is_some_and(|states| states.iter().any(|s| from.contains(s)))
+    });
+    let timer = timers.next()?;
+    let destination = timer.get("to")?;
+    let unavailable = ["option_disabled", "option_archived"]
+        .iter()
+        .filter_map(|name| state.get(name)?.as_array())
+        .any(|options| options.contains(destination));
+    (timers.next().is_none()
+        && !unavailable
+        && timer.get("after")?.as_str().and_then(relation_v2::transitions::seconds) == Some(seconds)
+        && timer.get("from") == success.get("from")
+        && timer.get("to") != success.get("to")
+        && timer.get("to") != failure.get("to")
+        && timer.get("actors") == Some(&json!(["system"]))
+        && timer.get("guard").is_none()
+        && timer
+            .get("requires")
+            .is_none_or(|r| r.as_array().is_some_and(Vec::is_empty)))
+    .then_some(timer.get("key")?.as_str()?)
+}
+
 pub(super) fn validate(f: &Value, schema: &Value) -> Result<(), DefError> {
     if f["type"] != "payment" {
         return Ok(());
@@ -92,17 +126,18 @@ pub(super) fn validate(f: &Value, schema: &Value) -> Result<(), DefError> {
     let outcome = |k| transition(schema, cfg.get(k)?.as_str()?);
     let (state, success) = outcome("on_success").ok_or_else(bad)?;
     let (other, failure) = outcome("on_failure").ok_or_else(bad)?;
-    let seconds = cfg["expires"]
-        .as_str()
-        .and_then(relation_v2::transitions::seconds)
-        .ok_or_else(bad)?;
-    let timer = state["transitions"].as_array().into_iter().flatten().any(|t| {
-        t["after"].as_str().and_then(relation_v2::transitions::seconds) == Some(seconds)
-            && t["from"] == success["from"]
-            && t["actors"] == json!(["system"])
-    });
+    let transitions = state.get("transitions").and_then(Value::as_array).ok_or_else(bad)?;
+    let overlap = fields(schema)
+        .filter(|other| other.get("field_id") != f.get("field_id"))
+        .any(|other| {
+            other.get("type").and_then(Value::as_str) == Some("payment")
+                && transitions
+                    .iter()
+                    .any(|t| t.get("key") == other.pointer("/payment/on_success"))
+        });
     if cfg["provider"] != "mock"
-        || !timer
+        || expiry_key(state, success, failure, cfg).is_none()
+        || overlap
         || state != other
         || success["to"] == failure["to"]
         || success["from"] != failure["from"]
@@ -174,6 +209,13 @@ pub(super) async fn project(
     Ok(())
 }
 
+/// The locked intent supplies the expected price for the outcome compare-and-set.
+#[derive(Clone, Copy)]
+pub struct Settlement<'a> {
+    pub field: &'a str,
+    pub amount: &'a Value,
+}
+
 /// Called only after B3 has authorized this exact state change. Ordinary writes cannot
 /// stand in for a callback, even if another transition leads to the same destination.
 pub(super) async fn transitioned(
@@ -182,7 +224,7 @@ pub(super) async fn transitioned(
     record: Uuid,
     state: &str,
     key: &str,
-    callback: Option<&str>,
+    callback: Option<Settlement<'_>>,
     values: &mut Value,
 ) -> Result<(), ApiError> {
     let schema = &form.schema;
@@ -200,15 +242,11 @@ pub(super) async fn transitioned(
             .ok_or_else(|| refused("payment_configuration"))?
             .1;
         let (from, to) = if change["to"] == success["to"] || change["to"] == failure["to"] {
-            if callback != Some(field) || (change != success && change != failure) {
+            if callback.map(|settlement| settlement.field) != Some(field) || (change != success && change != failure) {
                 return Err(relation_v2::transitions::denied());
             }
             ("pending", if change == success { "succeeded" } else { "failed" })
-        } else if change.get("after").is_some()
-            && change["after"].as_str().and_then(relation_v2::transitions::seconds)
-                == cfg["expires"].as_str().and_then(relation_v2::transitions::seconds)
-            && change["from"] == success["from"]
-        {
+        } else if expiry_key(machine, success, failure, cfg) == Some(key) {
             if values.get(field).and_then(|v| v.get("status")).and_then(Value::as_str) == Some("none") {
                 continue;
             }
@@ -219,10 +257,22 @@ pub(super) async fn transitioned(
         } else {
             continue;
         };
-        let changed=tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-            "UPDATE form_payment_intents SET status=$4, paid_at=CASE WHEN $4='succeeded' THEN clock_timestamp() ELSE paid_at END
-             WHERE record_id=$1 AND field_id=$2 AND status=$3 AND ($4 NOT IN ('succeeded','failed') OR expires_at>clock_timestamp())",
-            [record.into(),text(f,"field_id")?.into(),from.into(),to.into()])).await?;
+        let changed = tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE form_payment_intents SET status=$4,
+                 paid_at=CASE WHEN $4='succeeded' THEN clock_timestamp() ELSE paid_at END
+             WHERE record_id=$1 AND field_id=$2 AND status=$3
+               AND ($4 NOT IN ('succeeded','failed') OR (expires_at>clock_timestamp() AND amount=$5))",
+                [
+                    record.into(),
+                    text(f, "field_id")?.into(),
+                    from.into(),
+                    to.into(),
+                    callback.map(|settlement| settlement.amount.clone()).into(),
+                ],
+            ))
+            .await?;
         if changed.rows_affected() != 1 {
             return Err(refused("payment_not_pending"));
         }

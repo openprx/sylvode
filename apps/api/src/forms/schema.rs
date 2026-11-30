@@ -111,6 +111,11 @@ pub fn ensure_schema_field_ids(schema: Value) -> Result<Value, String> {
         if let Some(Ok(key)) = field_object.get("key").and_then(Value::as_str).map(normalize_key) {
             field_object.insert("key".to_string(), Value::String(key));
         }
+        if let Some(Value::String(name)) = field_object.get_mut("type")
+            && name.trim() != name
+        {
+            *name = name.trim().to_owned();
+        }
         next_fields.push(Value::Object(field_object));
     }
 

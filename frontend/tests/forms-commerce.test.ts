@@ -12,7 +12,8 @@ import { galleryUrl } from '../src/lib/forms/gallery-url';
 await installSvelteSsr();
 const { fieldDraftsFromSchema, schemaFromDrafts } =
 	await import('../src/lib/forms/designer-schema');
-const { draftValueFromRecordValue, recordValueFromDraftValue } =
+const { FIELD_TYPES } = await import('../src/lib/forms/types/descriptors');
+const { draftValueFromRecordValue, recordValueFromDraftValue, isMissingRequiredValue } =
 	await import('../src/lib/forms/record-values');
 
 const reverse = {
@@ -140,6 +141,20 @@ const address = { recipient: 'Li', city: '杭州', line1: '学校路 2 号' };
 const af: FormField = { key: 'addr', type: 'address' };
 assert.deepEqual(recordValueFromDraftValue(af, draftValueFromRecordValue(af, address)), address);
 assert.equal(recordValueFromDraftValue(af, {}), undefined);
+const shipping: FormField = { ...af, extra: { address: { required: { country: true } } } };
+const descriptor = FIELD_TYPES.address;
+assert.equal(descriptor.celType, null);
+assert.equal(descriptor.storage, 'json');
+assert.equal(descriptor.maskable, true);
+assert.deepEqual(descriptor.allowedRules, []);
+for (const raw of ['street', { city: 'Town' }, { country: 3 }, { country: 'GB', other: 'no' }])
+	assert.equal(descriptor.normalize(shipping, raw).ok, false);
+assert.deepEqual(descriptor.normalize(shipping, { country: ' GB ', city: ' ' }), {
+	ok: true,
+	value: { country: 'GB' }
+});
+assert.equal(isMissingRequiredValue(shipping, undefined), true);
+assert.equal(isMissingRequiredValue(shipping, { country: 'GB' }), false);
 const id = '12345678-1234-1234-1234-123456789abc';
 assert.equal(galleryUrl({ file_id: id, name: '商品.jpeg' }), '/api/v1/uploads/' + id + '.jpg');
 assert.equal(galleryUrl({ file_id: '../../secret', name: 'image.png' }), '');

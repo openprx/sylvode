@@ -19,7 +19,7 @@ pub enum WriteMode<'a> {
     Update(&'a Value),
     CounterEffect(&'a Value),
     Transition(&'a Value, &'a str),
-    PaymentOutcome(&'a Value, &'a str, &'a str),
+    PaymentOutcome(&'a Value, &'a str, crate::forms::payments::Settlement<'a>),
 }
 
 /// The source is locked (or private on create). Normalize scalar inputs, apply authorized link
@@ -59,8 +59,8 @@ pub async fn write(
     ) {
         crate::middleware::write_credential::WriteCredential::presented_for_write()?;
     }
-    let callback = if let WriteMode::PaymentOutcome(_, _, field) = &mode {
-        Some(*field)
+    let callback = if let WriteMode::PaymentOutcome(_, _, settlement) = &mode {
+        Some(*settlement)
     } else {
         None
     };

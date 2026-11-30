@@ -59,6 +59,12 @@ impl FieldType for Address {
     fn allowed_rules(&self) -> &'static [RuleKind] {
         &[]
     }
+    fn maskable(&self) -> bool {
+        true
+    }
+    fn mask(&self, _: &FormField, value: &Value, rule: &super::MaskRule) -> Option<Value> {
+        Some(Value::String(super::mask_text(&address_text(value), rule)))
+    }
     fn normalize(&self, field: &FormField, raw: &Value, _: Option<&Value>) -> Result<Value, TypeError> {
         let mut parts = Map::new();
         for (k, v) in raw.as_object().ok_or(TypeError::Mismatch)? {

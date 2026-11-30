@@ -34,6 +34,23 @@ async fn settle(s: &AppState, u: Uuid, id: Uuid, outcome: Outcome) -> Result<Val
         .await
         .map(|r| r.0.data.unwrap())
 }
+fn order_schema() -> Value {
+    json!({"version":"sv.form.schema.v2","fields":[
+        {"field_id":"fld_customer","key":"customer","type":"owner","owner_can":{"read":true,"transitions":["refund"]}},
+        {"field_id":"fld_status","key":"status","type":"single_select","options":["pending","paid","cancelled","expired","refunded"],"initial":"pending","transitions":[
+            {"key":"paid","to":"paid","from":["pending"],"actors":["system"]},
+            {"key":"cancel","to":"cancelled","from":["pending"],"actors":["system"]},
+            {"key":"expire","to":"expired","from":["pending"],"actors":["system"],"after":"15m"},
+            {"key":"refund","to":"refunded","from":["paid"],"actors":["admin","owner","member"]}]},
+        {"field_id":"fld_payment","key":"payment","type":"payment","payment":{"provider":"mock","amount":"total","on_success":"paid","on_failure":"cancel","expires":"15m"}},
+        {"field_id":"fld_total","key":"total","type":"amount","amount":{"currency":"USD","scale":2}},
+        {"field_id":"fld_quantity","key":"quantity","type":"integer"},
+        {"field_id":"fld_product","key":"product","type":"relation","relation":{"form_key":"products"},"effects":[
+            {"when":"create","target_field":"stock","delta":"-record.quantity"},
+            {"when":"state:cancelled","target_field":"stock","delta":"record.quantity"},
+            {"when":"state:expired","target_field":"stock","delta":"record.quantity"}]}]})
+}
+
 #[tokio::test]
 async fn b4_mock_payment_uses_stored_amount_and_b3_receipts() {
     let db = scratch_or_skip!("b4_payment");
@@ -57,20 +74,7 @@ async fn b4_mock_payment_uses_stored_amount_and_b3_receipts() {
     .await;
     let product = find_form(&s, product).await.unwrap();
     let sku = create(&s, &product, u, json!({"stock":3})).await.unwrap();
-    let schema = json!({"version":"sv.form.schema.v2","fields":[
-        {"field_id":"fld_customer","key":"customer","type":"owner","owner_can":{"read":true,"transitions":["refund"]}},
-        {"field_id":"fld_status","key":"status","type":"single_select","options":["pending","paid","cancelled","expired","refunded"],"initial":"pending","transitions":[
-            {"key":"paid","to":"paid","from":["pending"],"actors":["system"]},
-            {"key":"cancel","to":"cancelled","from":["pending"],"actors":["system"]},
-            {"key":"expire","to":"expired","from":["pending"],"actors":["system"],"after":"15m"},
-            {"key":"refund","to":"refunded","from":["paid"],"actors":["admin","owner","member"]}]},
-        {"field_id":"fld_payment","key":"payment","type":"payment","payment":{"provider":"mock","amount":"total","on_success":"paid","on_failure":"cancel","expires":"15m"}},
-        {"field_id":"fld_total","key":"total","type":"amount","amount":{"currency":"USD","scale":2}},
-        {"field_id":"fld_quantity","key":"quantity","type":"integer"},
-        {"field_id":"fld_product","key":"product","type":"relation","relation":{"form_key":"products"},"effects":[
-            {"when":"create","target_field":"stock","delta":"-record.quantity"},
-            {"when":"state:cancelled","target_field":"stock","delta":"record.quantity"},
-            {"when":"state:expired","target_field":"stock","delta":"record.quantity"}]}]});
+    let schema = order_schema();
     crate::forms::schema::validate_schema(&schema).unwrap();
     let form = create_form(&s, tenant, "orders", schema).await;
     let form = find_form(&s, form).await.unwrap();
@@ -209,66 +213,66 @@ async fn check_outcomes(s: &AppState, u: Uuid, other: Uuid, paid: Uuid, sku: Uui
 }
 
 #[tokio::test]
-async fn b4_published_gallery_and_structured_address_upgrade() {
-    let db = scratch_or_skip!("b4_fields");
-    let s = state_for(&db);
-    let u = create_user(&s, "buyer").await;
-    let tenant = create_tenant(&s, "shop", u, "owner").await;
+async fn b4_fix1_gallery_uses_published_dimensions_and_enforces_address_parts() {
+    super::fix1::scenario("b4_fields", fields_case).await;
+}
+
+async fn fields_case(s: &AppState, u: Uuid, tenant: (Uuid, Uuid)) {
     let schema = json!({"fields":[{"field_id":"fld_owner","key":"buyer","type":"owner","owner_can":{"read":true}},{"field_id":"fld_address","key":"address","type":"address","address":{"required":{"line1":true,"country":true}}},
         {"field_id":"fld_gallery","key":"photos","type":"image","multiple":true}]});
-    let id = create_form(&s, tenant, "products", schema).await;
-    let form = find_form(&s, id).await.unwrap();
+    let id = create_form(s, tenant, "products", schema).await;
+    let form = find_form(s, id).await.unwrap();
     assert!(
-        create(&s, &form, u, json!({"address":{"line1":"High Street","country":" "}}))
+        create(s, &form, u, json!({"address":{"line1":"High Street","country":" "}}))
             .await
             .is_err()
     );
     let address = json!({"line1":"20 High Street","country":"GB"});
     let file = Uuid::new_v4();
     let image = json!({"file_id":file,"name":"untrusted","width":32,"height":24});
-    assert!(create(&s, &form, u, json!({"photos":[image]})).await.is_err());
-    s.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,"INSERT INTO upload_objects(object_key,workspace_id,project_id,uploader_kind,uploader_id,size_bytes,content_type,original_name) VALUES ($1,$2,$3,'user',$4,20,'image/png','product.png')",
-        [format!("{file}.png").into(),tenant.0.into(),tenant.1.into(),u.into()])).await.unwrap();
     assert!(
-        create(&s, &form, u, json!({"photos":vec![image.clone();13]}))
+        create(s, &form, u, json!({"address":address,"photos":[image]}))
             .await
             .is_err()
     );
-    let row = create(&s, &form, u, json!({"address":address,"photos":[image]}))
+    let file = crate::routes::upload::slots::publish_gallery_fixture(s, tenant.1, u).await;
+    let image = json!({"file_id":file,"name":"untrusted","width":32,"height":24});
+    assert!(
+        create(s, &form, u, json!({"address":address,"photos":vec![image.clone();13]}))
+            .await
+            .is_err()
+    );
+    let row = create(s, &form, u, json!({"address":address,"photos":[image]}))
         .await
         .unwrap();
-    assert_eq!(row.values["photos"][0]["name"], "product.png");
+    assert_eq!(
+        row.values["photos"],
+        json!([{"file_id":file,"name":"product.png","width":64,"height":48}])
+    );
     assert_eq!(
         crate::forms::record_export::export_field_text("address", &row.values["address"], "en"),
         "20 High Street, GB"
     );
-    let site = site(&s, &form).await;
-    bind(&s, &site, &form, &["photos"], &[]).await;
-    let (visitor, visitor_row) = visitor(&s, &site, &form).await;
-    edit(&s, u, visitor_row, json!({"photos":[image]})).await.unwrap();
-    assert_eq!(
-        get(&s, &site, &form, visitor, visitor_row).await.unwrap()["values"]["photos"],
-        json!([{"file_id":file,"name":"product.png","width":32,"height":24}])
-    );
-    // Replay the whole reserved migration on a pre-0162 shape in this private scratch database.
-    s.db.execute_unprepared("DROP TABLE form_payment_intents")
-        .await
-        .unwrap();
+    assert!(create(s, &form, u, json!({})).await.is_err());
+    assert!(edit(s, u, row.id, json!({"address":null})).await.is_err());
+    let site = site(s, &form).await;
+    bind(s, &site, &form, &["photos"], &["address"]).await;
+    let (visitor, response) = super::fix1::first_submission(s, &site, &form, json!({"address":address})).await;
+    let visitor_row = serde_json::from_value(response["id"].clone()).unwrap();
+    edit(s, u, visitor_row, json!({"photos":[image]})).await.unwrap();
+    // Simulate an older record that still contains writer-provided metadata.
     s.db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "UPDATE form_records SET values=jsonb_set(values,ARRAY['address'],to_jsonb('Old Street'::text)) WHERE id=$1",
-        [row.id.into()],
+        "UPDATE form_records SET values=jsonb_set(values,'{photos}',$2) WHERE id=$1",
+        [visitor_row.into(), json!([image]).into()],
     ))
     .await
     .unwrap();
-    s.db.execute_unprepared(include_str!("../../../../../migrations/0162_form_payment_intents.sql"))
-        .await
-        .unwrap();
-    let upgraded = find_record(&s, row.id).await.unwrap();
-    assert_eq!(upgraded.values["address"], json!({"line1":"Old Street"}));
     assert_eq!(
-        crate::forms::record_export::export_field_text("address", &upgraded.values["address"], "en"),
-        "Old Street"
+        get(s, &site, &form, visitor, visitor_row).await.unwrap()["values"]["photos"],
+        json!([{"file_id":file,"name":"product.png","width":64,"height":48}])
     );
-    db.drop_self().await;
 }
+
+#[path = "record_payment_fix1_tests.rs"]
+mod fix1_tests;

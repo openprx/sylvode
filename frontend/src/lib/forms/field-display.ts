@@ -517,17 +517,18 @@ function imagesDisplay(field: FormField, value: unknown, ctx: FieldDisplayContex
 	const label = field.label?.trim() || field.key;
 	const items: ImageItem[] = [];
 	let blocked = 0;
+	if (field.extra?.multiple === true) {
+		for (const photo of Array.isArray(value) ? value : []) {
+			const src = galleryUrl(photo);
+			if (src && isRecord(photo)) items.push({ src, full: src, alt: String(photo.name) });
+		}
+		return items.length ? { kind: 'images', items, blocked } : EMPTY;
+	}
 	for (const attachment of fieldAttachments(field, ctx)) {
 		const full = safeImageUrl(ctx.signedUrls[attachment.id] || attachment.url);
 		const thumb = safeImageUrl(attachment.thumbnail_url) || full;
 		if (thumb) items.push({ src: thumb, full: full || thumb, alt: attachment.file_name || label });
 		else blocked += 1;
-	}
-	if (field.extra?.multiple === true && Array.isArray(value)) {
-		for (const photo of value) {
-			const src = galleryUrl(photo);
-			if (src && isRecord(photo)) items.push({ src, full: src, alt: String(photo.name) });
-		}
 	}
 	for (const url of urlsOf(value)) {
 		if (items.some((item) => item.full === url || item.src === url)) continue;

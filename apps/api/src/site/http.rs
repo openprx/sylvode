@@ -62,6 +62,14 @@ impl SiteError {
         self
     }
 
+    pub(crate) fn payment(error: ApiError) -> Self {
+        let error = Self::from(error);
+        if error.status == StatusCode::NOT_FOUND {
+            return Self::not_found();
+        }
+        Self::new(error.status, error.code, "payment action failed")
+    }
+
     pub(crate) fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", "not found")
     }

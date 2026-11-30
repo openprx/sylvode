@@ -65,6 +65,12 @@ pub async fn create_form_attachment(
         .into_iter()
         .find(|field| field.key == field_key)
         .ok_or_else(|| ApiError::BadRequest("field_key does not exist in form schema".to_string()))?;
+    if field.multiple_images {
+        return Err(ApiError::bad_request_coded(
+            "gallery_attachment",
+            "use the gallery field to add images",
+        ));
+    }
     if !field_type(&field.field_type).is_some_and(FieldType::holds_files) {
         return Err(ApiError::BadRequest(
             "field_key must reference an attachment or image field".to_string(),
@@ -112,7 +118,12 @@ pub async fn create_form_attachment(
     .await?;
     let attachment_id = Uuid::new_v4();
     let created_by = if is_bot { None } else { Some(actor_id) };
-    let tx = state.db.begin().await?;
+    let guard = crate::locks::begin(&state.db, form.workspace_id, crate::locks::WsMode::Guard).await?;
+    let tx = guard.tx();
+    crate::locks::lock_form_rows(tx, &[form.id], false).await?;
+    if super::find_form_with_conn(tx, form.id).await?.schema_version != form.schema_version {
+        return Err(ApiError::VersionConflict("form_schema_version_conflict"));
+    }
 
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -144,7 +155,7 @@ pub async fn create_form_attachment(
     ))
     .await?;
     insert_form_event(
-        &tx,
+        tx,
         &form,
         req.record_id,
         "form.attachment.created",
@@ -153,7 +164,7 @@ pub async fn create_form_attachment(
         json!({ "attachment_id": attachment_id, "field_key": field_key }),
     )
     .await?;
-    tx.commit().await?;
+    guard.commit().await?;
 
     let attachment = find_attachment(&state, attachment_id).await?;
     Ok(ApiResponse::success(attachment))

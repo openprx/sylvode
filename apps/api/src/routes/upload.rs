@@ -207,7 +207,7 @@ async fn upload_file_from_multipart(
     let thumbnail = if is_image_extension(ext) {
         let thumbnail_name = thumbnail_file_name(&file_name);
         let thumbnail_key = format!("thumbnails/{thumbnail_name}");
-        let thumbnail = build_thumbnail_derivative(part.data.clone()).await?;
+        let thumbnail = build_upload_thumbnail(part.data.clone()).await?;
 
         Some((
             format!("/api/v1/uploads/thumbnails/{thumbnail_name}"),
@@ -237,13 +237,15 @@ async fn upload_file_from_multipart(
             state,
             &object_storage,
             &part.data,
-            thumbnail.as_ref().map(|(_, _, bytes)| bytes.as_slice()),
+            thumbnail.as_ref().map(|(_, _, image)| image.bytes.as_slice()),
             media::content_type(ext),
         )
         .await?;
     #[cfg(test)]
     ownership_tests::before_publish(&uploaded.object_key).await;
-    publication.publish(state).await?;
+    publication
+        .publish(state, thumbnail.as_ref().map(|(_, _, image)| image.dimensions))
+        .await?;
     Ok(uploaded)
 }
 
@@ -460,15 +462,15 @@ pub(crate) fn variant_file_name_with_dimension_and_format(
     format!("variant-{kind}-{base_name}-{max_dimension}.{}", format.extension())
 }
 
-async fn build_thumbnail_derivative(data: Vec<u8>) -> Result<Vec<u8>, ApiError> {
-    build_thumbnail_derivative_with_max_dimension(data, THUMBNAIL_MAX_DIMENSION).await
+struct ImageDerivative {
+    bytes: Vec<u8>,
+    dimensions: (u32, u32),
 }
 
-pub(crate) async fn build_thumbnail_derivative_with_max_dimension(
-    data: Vec<u8>,
-    max_dimension: u32,
-) -> Result<Vec<u8>, ApiError> {
-    build_image_derivative_with_max_dimension_and_format(data, max_dimension, ImageDerivativeFormat::Png).await
+async fn build_upload_thumbnail(data: Vec<u8>) -> Result<ImageDerivative, ApiError> {
+    tokio::task::spawn_blocking(move || image_derivative(&data, THUMBNAIL_MAX_DIMENSION, ImageDerivativeFormat::Png))
+        .await
+        .map_err(|_| ApiError::Internal)?
 }
 
 pub(crate) async fn build_image_derivative_with_max_dimension_and_format(
@@ -492,6 +494,14 @@ fn build_image_derivative_sync(
     max_dimension: u32,
     format: ImageDerivativeFormat,
 ) -> Result<Vec<u8>, ApiError> {
+    Ok(image_derivative(data, max_dimension, format)?.bytes)
+}
+
+fn image_derivative(
+    data: &[u8],
+    max_dimension: u32,
+    format: ImageDerivativeFormat,
+) -> Result<ImageDerivative, ApiError> {
     let image = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .map_err(|_| ApiError::BadRequest("unable to read image upload".to_string()))?
@@ -502,7 +512,10 @@ fn build_image_derivative_sync(
     thumbnail
         .write_to(&mut output, format.image_format())
         .map_err(|_| ApiError::Internal)?;
-    Ok(output.into_inner())
+    Ok(ImageDerivative {
+        bytes: output.into_inner(),
+        dimensions: (image.width(), image.height()),
+    })
 }
 
 fn image_dimensions_sync(data: &[u8]) -> Result<(u32, u32), ApiError> {
