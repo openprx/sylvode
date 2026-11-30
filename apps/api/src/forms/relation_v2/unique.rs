@@ -219,7 +219,16 @@ pub async fn merge(
     ))
     .await?;
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
-    super::write::persist_system_update(tx, state, form, id, &values.values, actor).await?;
+    super::write::persist_system_update(
+        tx,
+        state,
+        form,
+        id,
+        &values.values,
+        actor,
+        changes.transition_keys.as_ref(),
+    )
+    .await?;
     changes.finish(tx, state, form, id, actor).await?;
     let payload = json!({"record_id":id,"values":values.values});
     crate::routes::form::insert_form_event_with_changes(

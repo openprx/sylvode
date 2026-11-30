@@ -175,7 +175,7 @@ impl PendingLine {
         declarations: &super::ReverseDeclarations,
     ) -> Result<(), ApiError> {
         let values = self.computed(tx, None, declarations).await?;
-        write::store_derived(tx, &self.form, self.id, &values, self.actor)
+        write::store_derived(tx, &self.form, self.id, &values, self.actor, None)
             .await
             .map(|_| ())
     }
@@ -188,7 +188,7 @@ impl PendingLine {
     ) -> Result<(), ApiError> {
         let values = self.computed(tx, order, declarations).await?;
         self.checks.validate_final(&values)?;
-        write::store_derived(tx, &self.form, self.id, &values, self.actor)
+        write::store_derived(tx, &self.form, self.id, &values, self.actor, None)
             .await
             .map(|_| ())
     }

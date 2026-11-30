@@ -533,7 +533,7 @@ pub async fn create_record_as(
     ))
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
-    super::relation_v2::persist_values(tx, form, record_id, &normalized, &title).await?;
+    super::relation_v2::persist_values(tx, form, record_id, &normalized, &title, None).await?;
     changed.finish(tx, state, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,

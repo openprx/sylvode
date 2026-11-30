@@ -278,7 +278,7 @@ pub async fn finish_schema_change(
                 let old: Value = row.try_get("", "values")?;
                 let values = super::recalculate_values(tx, form, id, &old, &declarations).await?;
                 let title = crate::routes::form::render_title(&form.title_template, id, &values);
-                super::write::store_projection(tx, form, id, &values, &title).await?;
+                super::write::store_projection(tx, form, id, &values, &title, None).await?;
                 tx.execute(Statement::from_sql_and_values(
                     DbBackend::Postgres,
                     "UPDATE form_records SET schema_version=$2,

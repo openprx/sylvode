@@ -291,7 +291,7 @@ impl Effects {
             .await?;
             parents.extend(changes.counter_parents()?);
             parents.extend(super::derived::legacy_parents(tx, &[id]).await?);
-            super::write::persist_system_update(tx, state, &form, id, &checked.values, actor).await?;
+            super::write::persist_system_update(tx, state, &form, id, &checked.values, actor, None).await?;
             crate::routes::form::insert_form_event_with_changes(
                 tx,
                 &form,
