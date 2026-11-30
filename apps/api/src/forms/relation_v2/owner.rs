@@ -67,6 +67,15 @@ pub fn principal(reader: &Reader<'_>) -> Option<Value> {
     }
 }
 
+pub(super) fn unavailable() -> ApiError {
+    ApiError::Coded {
+        status: 422,
+        code: "owner_unavailable",
+        message: "owner is unavailable".into(),
+        details: None,
+    }
+}
+
 pub(super) async fn assign(
     tx: &DatabaseTransaction,
     reader: &Reader<'_>,
@@ -79,12 +88,6 @@ pub(super) async fn assign(
         return Ok(());
     };
     let name = key(field, "key")?;
-    let unavailable = || ApiError::Coded {
-        status: 422,
-        code: "owner_unavailable",
-        message: "owner is unavailable".into(),
-        details: None,
-    };
     let owner = if let Some(via) = field.get("inherit") {
         let relation = super::lookup::single(&form.schema, via.as_str().ok_or_else(unavailable)?)?;
         let sql = "SELECT r.owner_principal FROM form_record_links l JOIN form_records r

@@ -70,11 +70,103 @@ fn typed_result(kind: &str, value: Value) -> Result<Value, ApiError> {
     }
 }
 
+fn operand(def: &Value, stored: &Value) -> Result<Value, ApiError> {
+    let field = parse_field_at(def).map_err(|_| error("computed_configuration"))?;
+    let ty = field_type(&field.field_type).ok_or(ApiError::Internal)?;
+    Ok(if ty.cel_type().is_some() && !stored.is_null() {
+        ty.cel_value(&field, stored).unwrap_or(Value::Null)
+    } else {
+        stored
+            .get("decimal")
+            .or_else(|| stored.get("value"))
+            .unwrap_or(stored)
+            .clone()
+    })
+}
+
+fn evaluate(cfg: &Value, record: &Map<String, Value>, now: i64) -> Result<Value, ApiError> {
+    let program = sv_rules::compile(key(cfg, "cel")?, Env::Computed).map_err(|e| error(e.code))?;
+    program
+        .eval_json(
+            &Vars::new()
+                .with("record", Value::Object(record.clone()))
+                .with("now", json!(now)),
+        )
+        .map_err(|e| error(e.code))
+}
+
+/// Verify stored cross-record CEL results using only the values this caller can actually see.
+/// A null scoped link or lookup cannot distinguish a missing target from a hidden one.
+pub fn verify_site_outputs(
+    schema: &Value,
+    fields: &[crate::site::projection::SiteField],
+    keys: &[String],
+    values: &mut Value,
+) -> Result<(), ApiError> {
+    if !fields.iter().any(|f| f.verify_computed && keys.contains(&f.key)) {
+        return Ok(());
+    }
+    let map = values.as_object_mut().ok_or(ApiError::Internal)?;
+    let defs = schema["fields"].as_array().ok_or(ApiError::Internal)?;
+    let mut visible = Map::new();
+    let now = crate::forms::rules::WriteContext::now_seconds();
+    for def in defs.iter().filter(|f| f["type"] != "computed") {
+        let name = key(def, "key")?;
+        if !keys.iter().any(|k| k == name) || fields.iter().any(|f| f.key == name && f.masked) {
+            continue;
+        }
+        let stored = map.get(name).unwrap_or(&Value::Null);
+        let scoped = super::is_relation(def) || def.pointer("/lookup/mode").and_then(Value::as_str) == Some("live");
+        if scoped && (stored.is_null() || stored.get("title").is_some_and(Value::is_null)) {
+            continue;
+        }
+        visible.insert(name.to_owned(), operand(def, stored)?);
+    }
+    for def in defs.iter().filter(|f| f["type"] == "computed") {
+        let name = key(def, "key")?;
+        let Some(field) = fields.iter().find(|f| f.key == name && keys.contains(&f.key)) else {
+            continue;
+        };
+        let cfg = &def["computed"];
+        let Some(stored) = map.get(name) else { continue };
+        if field.verify_computed {
+            let result = field
+                .inputs
+                .as_ref()
+                .filter(|deps| deps.iter().all(|k| visible.contains_key(k)))
+                .and_then(|_| evaluate(cfg, &visible, now).ok());
+            if let Some(result) = result
+                && typed_result(key(cfg, "result")?, result.clone()).ok().as_ref() == Some(stored)
+            {
+                if !field.masked {
+                    visible.insert(name.to_owned(), result);
+                }
+            } else {
+                map.remove(name);
+            }
+        } else if !field.masked {
+            let raw = if cfg["result"] == "timestamp" {
+                stored
+                    .as_str()
+                    .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
+                    .map(|t| json!(t.unix_timestamp()))
+            } else {
+                Some(stored.clone())
+            };
+            if let Some(raw) = raw {
+                visible.insert(name.to_owned(), raw);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub async fn apply(
     db: &impl ConnectionTrait,
     form: &FormResponse,
     id: Option<Uuid>,
     values: &mut Value,
+    proposed: Option<&Map<String, Value>>,
 ) -> Result<(), ApiError> {
     let defs = form
         .schema
@@ -97,7 +189,9 @@ pub async fn apply(
     let mut record = Map::new();
     for def in defs.iter().filter(|f| f["type"] != "computed" && f["type"] != "secret") {
         let name = key(def, "key")?;
-        let stored = if let Some(id) = id
+        let stored = if let Some(value) = proposed.and_then(|links| links.get(name)) {
+            value.clone()
+        } else if let Some(id) = id
             && def.pointer("/lookup/mode").and_then(Value::as_str) == Some("live")
         {
             super::lookup::value(db, &Reader::System, form, id, def, &BTreeSet::new()).await?
@@ -108,38 +202,75 @@ pub async fn apply(
         } else {
             values[name].clone()
         };
-        let field = parse_field_at(def).map_err(|_| error("computed_configuration"))?;
-        let ty = field_type(&field.field_type).ok_or(ApiError::Internal)?;
-        let operand = if ty.cel_type().is_some() && !stored.is_null() {
-            let normalized = ty
-                .normalize(&field, &stored, None)
-                .map_err(|_| error("computed_operand"))?;
-            ty.cel_value(&field, &normalized).unwrap_or(Value::Null)
-        } else {
-            stored
-                .get("decimal")
-                .or_else(|| stored.get("value"))
-                .unwrap_or(&stored)
-                .clone()
-        };
+        let operand = operand(def, &stored)?;
         record.insert(name.to_owned(), operand);
     }
     for def in defs.iter().filter(|f| f["type"] == "computed") {
         let name = key(def, "key")?;
         let cfg = &def["computed"];
-        let program = sv_rules::compile(key(cfg, "cel")?, Env::Computed).map_err(|e| error(e.code))?;
-        let result = program
-            .eval_json(
-                &Vars::new()
-                    .with("record", Value::Object(record.clone()))
-                    .with("now", json!(now)),
-            )
-            .map_err(|e| error(e.code))?;
+        let result = evaluate(cfg, &record, now)?;
         record.insert(name.to_owned(), result.clone());
         values
             .as_object_mut()
             .ok_or(ApiError::Internal)?
             .insert(name.to_owned(), typed_result(key(cfg, "result")?, result)?);
+    }
+    Ok(())
+}
+
+pub(super) fn changed<'a>(old: &'a Value, new: &'a Value) -> impl Iterator<Item = &'a Value> {
+    new["fields"].as_array().into_iter().flatten().filter(|field| {
+        field["type"] == "computed"
+            && !old["fields"].as_array().into_iter().flatten().any(|prior| {
+                prior["type"] == "computed"
+                    && prior["key"] == field["key"]
+                    && prior["field_id"] == field["field_id"]
+                    && prior["computed"] == field["computed"]
+            })
+    })
+}
+
+/// Rebuild stored outputs before the new schema is visible, including archived rows.
+/// Check composite keys against the finished set so two rows can exchange keys.
+pub async fn finish_schema_change(
+    tx: &sea_orm::DatabaseTransaction,
+    form: &FormResponse,
+    old_schema: &Value,
+) -> Result<(), ApiError> {
+    if changed(old_schema, &form.schema).next().is_some() {
+        let declarations = super::ReverseDeclarations::default();
+        let mut after: Option<Uuid> = None;
+        loop {
+            let rows = tx
+                .query_all(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT id, values FROM form_records WHERE form_id=$1 AND ($2::uuid IS NULL OR id>$2)
+                 ORDER BY id LIMIT 128",
+                    [form.id.into(), after.into()],
+                ))
+                .await?;
+            if rows.is_empty() {
+                break;
+            }
+            for row in rows {
+                let id = row.try_get("", "id")?;
+                let old: Value = row.try_get("", "values")?;
+                let values = super::recalculate_values(tx, form, id, &old, &declarations).await?;
+                let title = crate::routes::form::render_title(&form.title_template, id, &values);
+                super::write::store_projection(tx, form, id, &values, &title).await?;
+                tx.execute(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "UPDATE form_records SET schema_version=$2,
+                     updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
+                    [id.into(), form.schema_version.into()],
+                ))
+                .await?;
+                after = Some(id);
+            }
+        }
+    }
+    if old_schema.get("unique") != form.schema.get("unique") || old_schema.get("fields") != form.schema.get("fields") {
+        super::unique::check_existing(tx, form.id, &form.schema).await?;
     }
     Ok(())
 }

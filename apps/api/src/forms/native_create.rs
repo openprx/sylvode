@@ -17,7 +17,6 @@ use crate::{
     error::ApiError,
     forms::{
         permissions::{denied_read_field_keys_with_conn, ensure_field_write_policy_allows_with_conn},
-        projections::refresh_record_projection,
         rules::{
             SchemaScope, apply_defaults, ensure_read_only_untouched, ensure_title_template,
             external::{RuleCaller, Writer},
@@ -529,17 +528,12 @@ pub async fn create_record_as(
 
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "UPDATE form_records SET title=$2,values=$3,source=$4 WHERE id=$1",
-        [
-            record_id.into(),
-            title.into(),
-            normalized.clone().into(),
-            source.clone().into(),
-        ],
+        "UPDATE form_records SET source=$2 WHERE id=$1",
+        [record_id.into(), source.clone().into()],
     ))
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &normalized).await?;
+    super::relation_v2::persist_values(tx, form, record_id, &normalized, &title).await?;
     changed.finish(tx, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,

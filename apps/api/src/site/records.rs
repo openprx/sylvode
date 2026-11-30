@@ -417,6 +417,12 @@ async fn present_scoped(
         reverse_offset,
     )
     .await?;
+    crate::forms::relation_v2::verify_site_outputs(
+        &binding.form.schema,
+        &binding.fields,
+        &read.fields,
+        &mut row.values,
+    )?;
     Ok(present(binding, read, &row))
 }
 
@@ -643,7 +649,6 @@ impl BindingWrite<'_> {
         tx: &sea_orm::DatabaseTransaction,
         record: Uuid,
         mut stored: Value,
-        keys: &[String],
         visitor: Option<Uuid>,
         timestamps: Option<(Timestamp, Timestamp)>,
     ) -> Result<Value, crate::error::ApiError> {
@@ -658,6 +663,26 @@ impl BindingWrite<'_> {
                 user: op.user_id,
             },
         );
+        let audience = if self.caller.operator.is_some() {
+            Audience::Operator
+        } else {
+            Audience::Visitor
+        };
+        let Some(read) = self.binding.projection.read(audience) else {
+            return Ok(json!({}));
+        };
+        let form = &self.binding.form;
+        let Some(scope) = crate::forms::relation_v2::relation_read_scope(tx, &reader, form, &form.key).await? else {
+            return Ok(json!({}));
+        };
+        if scope.records(tx, "r.id=$9", vec![record.into()], "").await?.is_empty() {
+            return Ok(json!({}));
+        }
+        let excluded = match &self.caller.operator {
+            Some(op) => operator_write_exclusions(tx, form, &op.workspace_role).await?,
+            None => BTreeSet::new(),
+        };
+        let keys = effective_read(read, &self.binding.fields, &form.title_template, &excluded).fields;
         let denied = self
             .binding
             .fields
@@ -675,7 +700,8 @@ impl BindingWrite<'_> {
             &self.binding.reverse,
         )
         .await?;
-        Ok(project_values(self.binding, keys, &stored, timestamps))
+        crate::forms::relation_v2::verify_site_outputs(&form.schema, &self.binding.fields, &keys, &mut stored)?;
+        Ok(project_values(self.binding, &keys, &stored, timestamps))
     }
 
     pub(crate) fn check_submit_fields(&self, submitted: &Value) -> Result<(), crate::error::ApiError> {
@@ -687,26 +713,19 @@ impl BindingWrite<'_> {
         check_submitted(submitted, &submit_fields(self.binding))
     }
 
-    /// The response includes readable and editable fields under the locked policy.
+    /// Recheck the writable projection under the binding lock.
     pub(crate) async fn update_projection(
         &self,
         tx: &sea_orm::DatabaseTransaction,
         submitted: &Value,
-    ) -> Result<Vec<String>, crate::error::ApiError> {
+    ) -> Result<(), crate::error::ApiError> {
         use crate::error::ApiError;
         let forbidden = || ApiError::forbidden("site binding does not permit this write");
         let Some(op) = self.caller.operator.as_ref() else {
-            self.check_submit_fields(submitted)?;
-            let read = self.binding.projection.read(Audience::Visitor).ok_or_else(forbidden)?;
-            return Ok(effective_read(
-                read,
-                &self.binding.fields,
-                &self.binding.form.title_template,
-                &BTreeSet::new(),
-            )
-            .fields);
+            self.binding.projection.read(Audience::Visitor).ok_or_else(forbidden)?;
+            return self.check_submit_fields(submitted);
         };
-        let read = self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;
+        self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;
         if self.binding.projection.operator.update.is_none()
             || !crate::forms::permissions::form_action_allowed_with_conn(
                 tx,
@@ -720,11 +739,7 @@ impl BindingWrite<'_> {
         }
         let excluded = operator_write_exclusions(tx, &self.binding.form, &op.workspace_role).await?;
         let allowed = update_fields(self.binding, &excluded);
-        check_submitted(submitted, &allowed)?;
-        let mut visible =
-            effective_read(read, &self.binding.fields, &self.binding.form.title_template, &excluded).fields;
-        visible.extend(allowed);
-        Ok(visible)
+        check_submitted(submitted, &allowed)
     }
 }
 

@@ -1,7 +1,7 @@
 //! Field-owned relation links and their caller-scoped presentation.
 mod claim;
 mod computed;
-pub use computed::apply as compute_values;
+pub use computed::{apply as compute_values, finish_schema_change, verify_site_outputs};
 mod derived;
 mod lookup;
 mod members;
@@ -11,6 +11,7 @@ pub mod unique;
 #[cfg(test)]
 pub use claim::Claims;
 pub use claim::discover as plan_claims;
+pub use derived::recalculate_values;
 pub use derived::refresh_archive_change;
 pub use derived::{is_rollup, parent_ids, refresh_parents, write_rows};
 pub use lookup::lookup_definitions;
@@ -23,7 +24,7 @@ mod write;
 pub use projection::{ReverseDeclarations, ReversePage, present, present_page, reverses};
 pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
 pub use write::{Changes, WriteMode, write};
-pub use write::{plan, retire};
+pub use write::{persist_values, plan, retire};
 
 use crate::error::ApiError;
 use serde_json::Value;

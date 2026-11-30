@@ -85,6 +85,7 @@ pub async fn conflict<'a>(
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT r.id FROM form_records r WHERE r.form_id=$1 AND r.archived_at IS NULL AND r.id<>$2
+             AND NOT EXISTS (SELECT FROM form_records current WHERE current.id=$2 AND current.archived_at IS NOT NULL)
              AND sv_form_unique_key(r.id,r.values,$3)=sv_form_unique_key($2,$4,$3) ORDER BY r.id LIMIT 1",
                 [form.id.into(), id.into(), rule.parts.into(), values.clone().into()],
             ))
@@ -229,7 +230,7 @@ pub async fn merge(
     super::write::store_derived(tx, form, id, &values.values, actor).await?;
     changes.finish(tx, form, id, actor).await?;
     let payload = json!({"record_id":id,"values":values.values});
-    crate::routes::form::insert_form_event_with_idempotency(
+    crate::routes::form::insert_form_event_with_changes(
         tx,
         form,
         Some(id),
@@ -238,6 +239,10 @@ pub async fn merge(
         source.clone(),
         payload.clone(),
         receipt,
+        Some(crate::routes::form::changed_field_keys(
+            &existing.values,
+            &values.values,
+        )),
     )
     .await?;
     Ok(crate::forms::native_create::NativeRecordCreation {

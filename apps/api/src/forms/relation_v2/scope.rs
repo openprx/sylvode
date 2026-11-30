@@ -222,6 +222,8 @@ pub async fn relation_read_scope(
             return Ok(None);
         }
         let fields = typed_site_fields(db, &form).await?;
+        // Embedded titles and lookup targets read the raw row, before per-row CEL verification.
+        denied.extend(fields.iter().filter(|f| f.verify_computed).map(|f| f.key.clone()));
         let mut visible = BTreeSet::new();
         allow_title = false;
         for read in &site.reads {

@@ -392,3 +392,6 @@ async fn b2_mentions_owned_record_is_readable_by_its_owner() {
     assert!(!can_read_item_now(&s.db, creator, item).await.unwrap());
     db.drop_self().await;
 }
+
+#[path = "record_owner_fix1_tests.rs"]
+mod fix1;

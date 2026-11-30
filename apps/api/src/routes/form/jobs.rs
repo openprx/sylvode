@@ -1056,7 +1056,7 @@ pub async fn process_pending_form_jobs_from_worker(state: AppState, concurrency:
     processed += process_pending_form_export_jobs_from_worker(&state, limit).await?;
     processed += Box::pin(process_pending_form_attachment_package_jobs_from_worker(&state, limit)).await?;
     processed += cleanup_expired_attachment_package_artifacts_from_worker(&state, limit).await?;
-    processed += signature_objects::run_tick(&state.db).await?;
+    processed += Box::pin(signature_objects::run_tick(&state)).await?;
     Ok(processed)
 }
 
@@ -2388,7 +2388,7 @@ async fn preview_import_row(
     let (row_values, defaulted) = apply_defaults(&form.schema, row.values.clone(), &caller(actor_id, role, is_bot))?;
     let mut row_values = row_values;
     crate::forms::relation_v2::strip(&form.schema, &mut row_values);
-    let values_with_formula = run_formula_hooks(
+    let mut values_with_formula = run_formula_hooks(
         state,
         form.workspace_id,
         form.project_id,
@@ -2398,15 +2398,12 @@ async fn preview_import_row(
         row_values,
     )
     .await?;
-    let relation_plan = crate::forms::relation_v2::plan(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
-        form,
-        None,
-        &row.values,
-        &values_with_formula,
-    )
-    .await??;
+    let reader = crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?;
+    let relation_plan =
+        crate::forms::relation_v2::plan(&state.db, &reader, form, None, &row.values, &values_with_formula).await??;
+    let proposed = relation_plan
+        .preview(&state.db, &reader, form, None, &mut values_with_formula)
+        .await?;
     let calculated = calculate_values(state, form, None, values_with_formula).await?;
     let denied_read_fields = denied_read_field_keys(state, form.id, role).await?;
     let ctx = write_context(
@@ -2421,7 +2418,15 @@ async fn preview_import_row(
         form.workspace_id,
         form.project_id,
         &form.schema,
-        validate_create_report(&form.schema, &ctx, calculated, &defaulted, RulePolicy::Refuse),
+        validate_create_report(
+            &state.db,
+            form,
+            &ctx,
+            calculated,
+            &defaulted,
+            RulePolicy::Refuse,
+            Some(&proposed),
+        ),
     )
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?

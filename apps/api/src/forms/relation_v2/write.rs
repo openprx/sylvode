@@ -94,9 +94,9 @@ pub async fn write(
     )
     .await?;
     let mut out = if let Some(previous) = prior {
-        validate_update(&form.schema, ctx, values, previous, checked).await?
+        validate_update(tx, form, ctx, values, previous, checked).await?
     } else {
-        let values = validate_create(&form.schema, ctx, values, checked).await?;
+        let values = validate_create(tx, form, ctx, values, checked).await?;
         if let Some(staged) = staged {
             staged.check(&values)?;
         }
@@ -105,9 +105,6 @@ pub async fn write(
             unmet_required_fields: Vec::new(),
         }
     };
-    if prior.is_some() {
-        super::unique::enforce(tx, form, record, &out.values).await?;
-    }
     let changes = Changes {
         declarations: claims.declarations,
         parents,
@@ -269,6 +266,8 @@ pub async fn plan<'a>(
 #[derive(Default)]
 pub struct RelationPlan<'a> {
     ops: Vec<(&'a str, &'a str, Delta)>,
+    record: Option<Uuid>,
+    proposed: BTreeMap<&'a str, BTreeSet<Uuid>>,
     pub(super) final_checks: FinalChecks,
 }
 
@@ -285,6 +284,102 @@ struct FinalCheck {
 }
 
 impl RelationPlan<'_> {
+    /// Materialize the authorized link delta for a dry run without mutating the link ledger.
+    pub async fn preview(
+        &self,
+        db: &impl ConnectionTrait,
+        reader: &Reader<'_>,
+        form: &FormResponse,
+        prior: Option<&Value>,
+        scalars: &mut Value,
+    ) -> Result<serde_json::Map<String, Value>, ApiError> {
+        let mut virtuals = serde_json::Map::new();
+        let map = scalars.as_object_mut().ok_or(ApiError::Internal)?;
+        let mut inherited = None;
+        let owner = super::owner::definition(&form.schema);
+        for field in fields(&form.schema) {
+            let name = key(field, "key")?;
+            let Some(ids) = self.proposed.get(name) else { continue };
+            let scope = super::relation_read_scope(db, &Reader::System, form, key(&field["relation"], "form_key")?)
+                .await?
+                .ok_or_else(|| Refusal::Configuration.error())?;
+            let rows = scope
+                .records(
+                    db,
+                    "r.id=ANY($9)",
+                    vec![ids.iter().copied().collect::<Vec<_>>().into()],
+                    "ORDER BY r.id",
+                )
+                .await?;
+            if owner.is_some_and(|f| f.get("inherit").and_then(Value::as_str) == Some(name)) {
+                inherited = rows
+                    .first()
+                    .and_then(|row| {
+                        row.values
+                            .get(super::owner::definition(&scope.form.schema)?["key"].as_str()?)
+                    })
+                    .cloned();
+            }
+            let mut items: Vec<_> = rows
+                .iter()
+                .map(|row| json!({"id":row.id,"title":scope.title(row)}))
+                .collect();
+            virtuals.insert(
+                name.to_owned(),
+                if field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {
+                    Value::Array(items)
+                } else {
+                    items.pop().unwrap_or(Value::Null)
+                },
+            );
+        }
+        if let Some(owner) = owner
+            && (prior.is_none() || owner.get("inherit").is_some())
+        {
+            let name = key(owner, "key")?;
+            let previous = prior.and_then(|v| v.get(name));
+            let proposed = match owner.get("inherit").and_then(Value::as_str) {
+                Some(via) if self.proposed.contains_key(via) || prior.is_none() => inherited,
+                Some(_) => previous.cloned(),
+                None => super::owner::principal(reader),
+            }
+            .ok_or_else(super::owner::unavailable)?;
+            if previous.is_some_and(|old| old != &proposed) {
+                return Err(super::owner::unavailable());
+            }
+            map.insert(name.to_owned(), proposed);
+        }
+        for field in super::lookup::definitions(&form.schema) {
+            let cfg = &field["lookup"];
+            let name = key(field, "key")?;
+            let via = key(cfg, "via")?;
+            let target = self.proposed.get(via).and_then(|ids| ids.first().copied());
+            if cfg["mode"] == "live" && self.proposed.contains_key(via) {
+                virtuals.insert(
+                    name.to_owned(),
+                    super::lookup::proposed_value(db, form, field, target).await?,
+                );
+            } else if cfg["mode"] == "snapshot"
+                && prior.is_none_or(|p| p.get(name).is_none())
+                && (prior.is_none() || cfg["snapshot_on"] == "link")
+            {
+                let trigger = super::lookup::trigger(&form.schema, cfg)?;
+                if self
+                    .ops
+                    .iter()
+                    .any(|(rel, _, delta)| *rel == trigger && !delta.add.is_empty())
+                {
+                    let captured = match (self.proposed.contains_key(via), self.record) {
+                        (false, Some(id)) => super::lookup::stored_snapshot(db, form, id, field).await?,
+                        _ => super::lookup::proposed_value(db, form, field, target).await?,
+                    };
+                    map.insert(name.to_owned(), captured);
+                }
+            }
+        }
+        Ok(virtuals)
+    }
+
     pub fn validate_final(&self, normalized: &Value) -> Result<Vec<String>, ApiError> {
         self.final_checks.validate_final(normalized)
     }
@@ -320,6 +415,7 @@ async fn plan_operations<'a>(
     normalized: &Value,
 ) -> Result<RelationPlan<'a>, ApiError> {
     let mut ops = Vec::new();
+    let mut proposed = BTreeMap::new();
     let mut checks = Vec::new();
     for field in fields(&form.schema) {
         let name = key(field, "key")?;
@@ -378,15 +474,50 @@ async fn plan_operations<'a>(
             submitted: true,
             empty: remaining == 0,
         });
+        proposed.insert(
+            name,
+            current.difference(&delta.remove).chain(&delta.add).copied().collect(),
+        );
         ops.push((name, field_id, delta));
     }
     Ok(RelationPlan {
+        record,
+        proposed,
         ops,
         final_checks: FinalChecks {
             checks,
             updating: record.is_some(),
         },
     })
+}
+
+/// The final values and their projections are written together under the relation fence.
+pub async fn persist_values(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    id: Uuid,
+    values: &Value,
+    title: &str,
+) -> Result<(), ApiError> {
+    super::unique::enforce(tx, form, id, values).await?;
+    store_projection(tx, form, id, values, title).await
+}
+
+/// Schema replacement checks uniqueness for the whole new set in the same transaction.
+pub(super) async fn store_projection(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    id: Uuid,
+    values: &Value,
+    title: &str,
+) -> Result<(), ApiError> {
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE form_records SET values=$2,title=$3 WHERE id=$1 AND form_id=$4",
+        [id.into(), values.clone().into(), title.into(), form.id.into()],
+    ))
+    .await?;
+    refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await
 }
 
 pub(super) async fn store_derived(
@@ -396,12 +527,11 @@ pub(super) async fn store_derived(
     values: &Value,
     actor: Option<Uuid>,
 ) -> Result<String, ApiError> {
-    super::unique::enforce(tx, form, id, values).await?;
     let title = render_title(&form.title_template, id, values);
+    persist_values(tx, form, id, values, &title).await?;
     tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-        "UPDATE form_records SET values=$2,title=$3,updated_by=$4,updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
-        [id.into(),values.clone().into(),title.as_str().into(),actor.into()])).await?;
-    refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await?;
+        "UPDATE form_records SET updated_by=$2,updated_at=GREATEST(clock_timestamp(),updated_at + interval '1 microsecond') WHERE id=$1",
+        [id.into(),actor.into()])).await?;
     Ok(title)
 }
 
@@ -460,6 +590,7 @@ pub async fn retire(tx: &DatabaseTransaction, old: &FormResponse, new: &Value) -
     });
     let keys = super::virtual_fields(new)
         .chain(fresh_snapshots)
+        .chain(super::computed::changed(&old.schema, new))
         .filter_map(|f| f["key"].as_str())
         .collect::<Vec<_>>();
     if !keys.is_empty() {
@@ -489,9 +620,6 @@ pub async fn retire(tx: &DatabaseTransaction, old: &FormResponse, new: &Value) -
         tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
             "DELETE FROM form_record_links l USING form_records r WHERE r.form_id=$1 AND l.source_record_id=r.id AND l.field_id=$2",
             [old.id.into(),key(f,"field_id")?.into()])).await?;
-    }
-    if old.schema.get("unique") != new.get("unique") || old.schema.get("fields") != new.get("fields") {
-        super::unique::check_existing(tx, old.id, new).await?;
     }
     Ok(())
 }

@@ -20,6 +20,7 @@ export function recordOwnedByUser(
 	fields: FormField[],
 	userId: string | undefined
 ): boolean {
+	if (record.owned_by_me !== undefined) return !!userId && record.owned_by_me;
 	const field = fields.find((field) => field.type === 'owner');
 	const owner = field && record.values[field.key];
 	return !!userId && isRecord(owner) && owner.kind === 'user' && owner.id === userId;

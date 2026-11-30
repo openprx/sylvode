@@ -14,7 +14,7 @@ use axum::{
 };
 use platform::app::AppState;
 use platform::timestamp::Timestamp;
-use sea_orm::TransactionTrait;
+use sea_orm::{ConnectionTrait, TransactionTrait};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -401,7 +401,7 @@ pub async fn submit_record(
                 return Err(SiteError::not_found());
             }
             let mut new_cookie = None;
-            let (actor, source);
+            let (actor, mut source);
             if let Some(operator) = &caller.operator {
                 source = json!({
                     "kind": "site",
@@ -435,6 +435,13 @@ pub async fn submit_record(
                     "visitor_actor": visitor_id,
                     "submission": true,
                 });
+                if crate::forms::relation_v2::owner::definition(&locked.schema).is_none() {
+                    source
+                        .as_object_mut()
+                        .ok_or(crate::error::ApiError::Internal)?
+                        .insert("site_visitor_id".to_owned(), json!(visitor_id));
+                    tx.execute_unprepared("SET LOCAL sv.site_writer = 'on'").await?;
+                }
                 actor = CreateActor {
                     caller: rule_caller,
                     binding: Some(&guard),
@@ -470,17 +477,9 @@ pub async fn submit_record(
                 ))
                 .await
                 .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-            let mut visible = guard
-                .project_write_values(tx, creation.record_id, creation.values.clone(), &allowed, visitor, None)
+            let visible = guard
+                .project_write_values(tx, creation.record_id, creation.values.clone(), visitor, None)
                 .await?;
-            if let Some(operator) = &caller.operator {
-                let policy = crate::forms::reader_context::ReaderContext::new(&operator.workspace_role)
-                    .policy(tx, (&locked).into())
-                    .await?;
-                if let Some(values) = visible.as_object_mut() {
-                    values.retain(|key, _| !policy.excluded_fields().contains(key));
-                }
-            }
             Ok::<_, SiteError>((creation, visible, new_cookie))
         }))
         .await;

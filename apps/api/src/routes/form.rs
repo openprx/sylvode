@@ -44,7 +44,6 @@ use crate::{
             role_is_form_admin, role_record_scope_predicate_sql, validate_permission_action,
             validate_permission_policy,
         },
-        projections::refresh_record_projection,
         read_policy::{RecordReadPolicy, render_record_title, title_display_value},
         reader_context::{FormReadInput, ReaderContext},
         record_comments::{
@@ -365,6 +364,8 @@ pub struct RecordResponse {
     /// Status markers of the record's `secret` fields the reader may read (never a value).
     #[sea_orm(skip)]
     pub secrets: crate::forms::secrets::markers::RecordSecrets,
+    #[sea_orm(skip)]
+    pub owned_by_me: bool,
 }
 
 /// `GET /form-records/{record_id}`: the record plus its read-only Flow lineage.
@@ -1771,14 +1772,19 @@ async fn present_records_page(
     policy: &RecordReadPolicy,
     reverse_offset: u32,
 ) -> Result<Vec<RecordResponse>, ApiError> {
-    let mut records = records
-        .into_iter()
-        .map(|record| filter_record_response_values(record, policy))
-        .collect::<Vec<_>>();
+    let mut records = records;
     if let Some(first) = records.first() {
         let form = find_form(state, first.form_id).await?;
         let declarations = crate::forms::relation_v2::reverses(&state.db, &form).await?;
         for record in &mut records {
+            record.owned_by_me = crate::forms::relation_v2::owner::principal(&reader)
+                .zip(
+                    crate::forms::relation_v2::owner::definition(&form.schema)
+                        .and_then(|f| f["key"].as_str())
+                        .and_then(|k| record.values.get(k)),
+                )
+                .is_some_and(|(principal, stored)| &principal == stored);
+            filter_record_response_values(record, policy);
             crate::forms::relation_v2::present_page(
                 &state.db,
                 &reader,
@@ -1803,11 +1809,10 @@ async fn present_records_page(
     Ok(records)
 }
 
-fn filter_record_response_values(mut record: RecordResponse, policy: &RecordReadPolicy) -> RecordResponse {
+fn filter_record_response_values(record: &mut RecordResponse, policy: &RecordReadPolicy) {
     record.title = policy.title(record.id, std::mem::take(&mut record.title), &record.values);
-    record.values = policy.values(record.values);
-    record.source = record_source_for_reader(record.source, policy.denied_read_fields());
-    record
+    record.values = policy.values(record.values.take());
+    record.source = record_source_for_reader(record.source.take(), policy.denied_read_fields());
 }
 
 impl<'a> From<&'a FormResponse> for FormReadInput<'a> {
@@ -2486,7 +2491,7 @@ where
 }
 
 /// The keys whose value differs between two `{field_key: value}` maps, in key order.
-fn changed_field_keys(before: &Value, after: &Value) -> Vec<String> {
+pub(crate) fn changed_field_keys(before: &Value, after: &Value) -> Vec<String> {
     let empty = serde_json::Map::new();
     let before = before.as_object().unwrap_or(&empty);
     let after = after.as_object().unwrap_or(&empty);

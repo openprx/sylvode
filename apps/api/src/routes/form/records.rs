@@ -18,7 +18,7 @@ use super::{
     lock_form_record, merge_values_for_calculation, normalize_aggregate, normalize_key,
     normalize_optional_child_form_key, normalize_optional_idempotency_key, normalize_optional_relation_key,
     normalize_permission_subject_id, overlay_calculated_values, parse_fields, present_record, record_comment_page,
-    refresh_record_projection, render_title, require_form_action, required_record_comment_body, role_is_form_admin,
+    render_title, require_form_action, required_record_comment_body, role_is_form_admin,
     role_record_scope_predicate_sql, run_event_handler_hooks, run_field_validator_hooks_with_conn,
     signature_audit_source_for_reader, signature_lifecycle_summary, signature_objects,
     signature_workflow_verification_summary, sync_attachments, total_pages, validate_create_report,
@@ -266,16 +266,13 @@ pub async fn preview_form_record_recalculation(
     ensure_field_write_policy_allows(&state, form.id, &role, &req.values).await?;
     let relation_input = req.values.clone();
     ensure_read_only_untouched(&form.schema, &req.values, None, &BTreeSet::new())?;
-    let (with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &caller(actor_id, &role, is_bot))?;
-    let relation_plan = crate::forms::relation_v2::plan(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
-        &form,
-        None,
-        &relation_input,
-        &with_defaults,
-    )
-    .await??;
+    let (mut with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &caller(actor_id, &role, is_bot))?;
+    let reader = crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?;
+    let relation_plan =
+        crate::forms::relation_v2::plan(&state.db, &reader, &form, None, &relation_input, &with_defaults).await??;
+    let proposed = relation_plan
+        .preview(&state.db, &reader, &form, None, &mut with_defaults)
+        .await?;
     let calculated = calculate_values(&state, &form, None, with_defaults).await?;
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let ctx = write_context(
@@ -291,17 +288,34 @@ pub async fn preview_form_record_recalculation(
         form.project_id,
         &form.schema,
         validate_create_report(
-            &form.schema,
+            &state.db,
+            &form,
             &ctx,
             calculated.clone(),
             &defaulted,
             RulePolicy::CarryDerived,
+            Some(&proposed),
         ),
     )
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?;
     relation_plan.validate_final(&output.values)?;
     let mut calculated = calculated;
+    if let Some(map) = calculated.as_object_mut() {
+        for key in form
+            .schema
+            .get("fields")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|f| f.get("type").and_then(Value::as_str) == Some("computed"))
+            .filter_map(|f| f.get("key").and_then(Value::as_str))
+        {
+            if let Some(value) = output.values.get(key) {
+                map.insert(key.to_owned(), value.clone());
+            }
+        }
+    }
     crate::forms::relation_v2::strip(&form.schema, &mut calculated);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(RecalculatePreviewResponse {
@@ -461,12 +475,11 @@ pub async fn recalculate_form_record(
         denied_read_fields.clone(),
     );
     let recalculated = owner
-        .scope(rules.clone().scope(validate_recalculated(
-            &form.schema,
-            &ctx,
-            with_autonumber,
-            &record.values,
-        )))
+        .scope(
+            rules
+                .clone()
+                .scope(validate_recalculated(tx, &form, &ctx, with_autonumber, &record.values)),
+        )
         .await?;
     let mut carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
@@ -486,27 +499,7 @@ pub async fn recalculate_form_record(
         entries,
     )?;
     sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
-    let title = render_title(&form.title_template, record_id, &values);
-
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            UPDATE form_records
-            SET title = $1, values = $2, schema_version = $4, updated_by = $5, updated_at = now(),
-                source = $3
-            WHERE id = $6
-        ",
-        vec![
-            title.into(),
-            values.clone().into(),
-            source.clone().into(),
-            form.schema_version.into(),
-            updated_by.into(),
-            record_id.into(),
-        ],
-    ))
-    .await?;
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    persist_recalculation(tx, &form, record_id, &values, &source, updated_by).await?;
     let event_payload = json!({ "record_id": record_id, "values": values });
     insert_form_event(
         tx,
@@ -958,20 +951,19 @@ async fn update_record_for_form_internal(
         _ => None,
     };
     let write = async {
-        let (event, visible) = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
+        let event = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
         let parents = if event.is_some() {
             recalculate_parents(tx, record_id, actor_id, is_bot, input.parents).await?
         } else {
             Vec::new()
         };
         let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
-        if let (UpdateBinding::Site(site), Some(keys)) = (input.binding, visible) {
+        if let UpdateBinding::Site(site) = input.binding {
             updated.values = site
                 .project_write_values(
                     tx,
                     updated.id,
                     updated.values,
-                    &keys,
                     binding.visitor().map(|(_, id)| id),
                     Some((updated.created_at, updated.updated_at)),
                 )
@@ -1097,7 +1089,7 @@ async fn write_record_update(
     is_bot: bool,
     input: &RecordUpdateInput<'_>,
     staged: &Staged,
-) -> Result<(Option<Value>, Option<Vec<String>>), ApiError> {
+) -> Result<Option<Value>, ApiError> {
     let req = &input.req;
     let source = &input.source;
     let plugin = match input.binding {
@@ -1125,19 +1117,16 @@ async fn write_record_update(
         crate::locks::lock_record_rows(tx, &records).await?;
     }
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
-    let visible = match input.binding {
-        UpdateBinding::Site(site) => Some(
-            site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
-                .await?,
-        ),
-        _ => None,
-    };
+    if let UpdateBinding::Site(site) = input.binding {
+        site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
+            .await?;
+    }
     input
         .binding
         .authorize(tx, form, actor_id, role, is_bot, &record, req.values.as_ref())
         .await?;
     if !apply {
-        return Ok((None, visible));
+        return Ok(None);
     }
     if let Some(prior) =
         find_idempotent_record(tx, form, input.idempotency_key.as_deref(), "form.record.updated").await?
@@ -1145,7 +1134,7 @@ async fn write_record_update(
         if prior.id != record_id {
             return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
         }
-        return Ok((None, visible));
+        return Ok(None);
     }
     if req.expected_updated_at.is_some_and(|t| t != record.updated_at)
         || req.expected_schema_version.is_some_and(|v| v != form.schema_version)
@@ -1274,15 +1263,13 @@ async fn write_record_update(
         DbBackend::Postgres,
         r"
             UPDATE form_records
-            SET title = $1, values = $2, source = $3, schema_version = $4, updated_by = $5, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-            WHERE id = $6
-              AND (NOT $9::bool OR archived_at IS NULL)
-              AND ($7::timestamptz IS NULL OR updated_at=$7)
-              AND ($8::int IS NULL OR EXISTS(SELECT 1 FROM project_forms f WHERE f.id=form_records.form_id AND f.schema_version=$8))
+            SET source = $1, schema_version = $2, updated_by = $3, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+            WHERE id = $4
+              AND (NOT $7::bool OR archived_at IS NULL)
+              AND ($5::timestamptz IS NULL OR updated_at=$5)
+              AND ($6::int IS NULL OR EXISTS(SELECT 1 FROM project_forms f WHERE f.id=form_records.form_id AND f.schema_version=$6))
         ",
         vec![
-            title.into(),
-            values.clone().into(),
             source.clone().into(),
             form.schema_version.into(),
             updated_by.into(),
@@ -1296,7 +1283,7 @@ async fn write_record_update(
     if written.rows_affected() != 1 {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
     relation_changes.finish(tx, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
@@ -1340,7 +1327,7 @@ async fn write_record_update(
     if let Some(plugin) = plugin {
         plugin.finish(tx, &previous_values, &values).await?;
     }
-    Ok((Some(event_payload), visible))
+    Ok(Some(event_payload))
 }
 
 fn order_table_change_payload(
@@ -1676,6 +1663,7 @@ pub async fn list_record_children(
             archived_at: row.archived_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            owned_by_me: false,
             secrets: crate::forms::secrets::markers::RecordSecrets::default(),
         };
         links.push((row.link_id, row.relation_key, row.relation_type, row.record_id));
@@ -2192,14 +2180,7 @@ pub async fn calculate_with_declarations<C: ConnectionTrait>(
         "formula divide by zero" => crate::forms::relation_v2::Refusal::DecimalDivideByZero.error(),
         _ => ApiError::BadRequest(e),
     })?;
-    let mut calculated = apply_child_aggregates(db, form, record_id, calculated).await?;
-    Box::pin(crate::forms::relation_v2::compute_values(
-        db,
-        form,
-        record_id,
-        &mut calculated,
-    ))
-    .await?;
+    let calculated = apply_child_aggregates(db, form, record_id, calculated).await?;
     overlay_calculated_values(values, &seeded, &calculated).map_err(ApiError::BadRequest)
 }
 
@@ -2747,12 +2728,7 @@ pub(super) async fn recalculate_parent(
         BTreeSet::new(),
     );
     let recalculated = rules
-        .scope(validate_recalculated(
-            &form.schema,
-            &ctx,
-            with_autonumber,
-            &record.values,
-        ))
+        .scope(validate_recalculated(tx, &form, &ctx, with_autonumber, &record.values))
         .await?;
     let carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
@@ -2772,26 +2748,7 @@ pub(super) async fn recalculate_parent(
         entries,
     )?;
     sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
-    let title = render_title(&form.title_template, record_id, &values);
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            UPDATE form_records
-            SET title = $1, values = $2, schema_version = $4, updated_by = $5, updated_at = now(),
-                source = $3
-            WHERE id = $6
-        ",
-        vec![
-            title.into(),
-            values.clone().into(),
-            source.clone().into(),
-            form.schema_version.into(),
-            updated_by.into(),
-            record_id.into(),
-        ],
-    ))
-    .await?;
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    persist_recalculation(tx, &form, record_id, &values, &source, updated_by).await?;
     let event_payload = json!({ "record_id": record_id, "values": values });
     insert_form_event(
         tx,
@@ -2807,4 +2764,28 @@ pub(super) async fn recalculate_parent(
         form_id: form.id,
         carried,
     })
+}
+
+async fn persist_recalculation(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    record_id: Uuid,
+    values: &Value,
+    source: &Value,
+    updated_by: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let title = render_title(&form.title_template, record_id, values);
+    crate::forms::relation_v2::persist_values(tx, form, record_id, values, &title).await?;
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE form_records SET source=$2,schema_version=$3,updated_by=$4,updated_at=now() WHERE id=$1",
+        [
+            record_id.into(),
+            source.clone().into(),
+            form.schema_version.into(),
+            updated_by.into(),
+        ],
+    ))
+    .await?;
+    Ok(())
 }

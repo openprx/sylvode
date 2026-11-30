@@ -1,9 +1,6 @@
 -- Keep the scope key and its designer-selected value in sync. Assigning an owner
 -- requires the private row and its transaction-local server assignment.
-DROP TRIGGER IF EXISTS trg_sv_site_record_guard ON form_records;
-DROP FUNCTION IF EXISTS sv_site_record_guard();
-DROP INDEX IF EXISTS form_records_site_visitor;
-DROP INDEX IF EXISTS form_records_active_visitor_claim;
+-- Keep the 0137 source guard and its index for site-origin audit history.
 ALTER TABLE form_records ADD COLUMN owner_principal jsonb;
 
 CREATE INDEX form_records_active_owner ON form_records(form_id, owner_principal, id)

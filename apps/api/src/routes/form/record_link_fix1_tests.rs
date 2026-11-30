@@ -185,7 +185,7 @@ async fn required_relation_uses_final_scalar_in_create_and_preview() {
             ..
         })
     ));
-    let values = validate_create(&form.schema, &ctx, input.clone(), &checked)
+    let values = validate_create(&tx, &form, &ctx, input.clone(), &checked)
         .await
         .expect("scalar rules");
     assert_eq!(values["status"], "draft");

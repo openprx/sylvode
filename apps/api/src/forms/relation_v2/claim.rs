@@ -130,7 +130,7 @@ impl PendingLine {
             calculate_with_declarations(tx, &self.form, Some(self.id), Some(&self.prior), values, declarations).await?;
         let validated = PreparedRules::scope_form(
             self.form.id,
-            validate_update(&self.form.schema, &self.ctx, values, &self.prior, &BTreeSet::new()),
+            validate_update(tx, &self.form, &self.ctx, values, &self.prior, &BTreeSet::new()),
         )
         .await?;
         Ok(validated.values)
@@ -202,10 +202,11 @@ pub(super) async fn finish_order_snapshots(
         .into_iter()
         .flatten()
         .any(|f| {
-            f.get("formula").is_some()
-                && f.get("key")
-                    .and_then(Value::as_str)
-                    .is_some_and(|key| fields.contains(key))
+            f.get("type").and_then(Value::as_str) == Some("computed")
+                || f.get("formula").is_some()
+                    && f.get("key")
+                        .and_then(Value::as_str)
+                        .is_some_and(|key| fields.contains(key))
         });
     let input = if computed {
         calculate_with_declarations(tx, form, ctx.record_id, None, scalars, declarations).await?
@@ -213,9 +214,7 @@ pub(super) async fn finish_order_snapshots(
         scalars
     };
     let input = apply_autonumber_values(tx, form, None, input).await?;
-    let values = validate_recalculated(&form.schema, ctx, input, &json!({}))
-        .await?
-        .values;
+    let values = validate_recalculated(tx, form, ctx, input, &json!({})).await?.values;
     for line in lines {
         line.finish(tx, Some(&values), declarations).await?;
     }

@@ -25,7 +25,7 @@ use super::{
     },
     schema::{ensure_schema_field_ids, ensure_valid_schema, validate_schema_report},
     types::descriptor_document,
-    validation::{caller, validate_create_report, validate_update_report, write_context},
+    validation::{caller, run_record, write_context},
 };
 use crate::{
     error::ApiError,
@@ -131,7 +131,7 @@ pub async fn validate_form_record(
         &schema,
     )
     .await?;
-    let (scalars, checked) = if updating {
+    let (mut scalars, checked) = if updating {
         let submitted_denied = submitted
             .as_object()
             .into_iter()
@@ -143,9 +143,10 @@ pub async fn validate_form_record(
     } else {
         apply_defaults(&schema, submitted, &ctx.caller)?
     };
+    let reader = super::relation_v2::Reader::console(&role, actor_id, is_bot)?;
     let relation_plan = super::relation_v2::plan(
         &state.db,
-        &super::relation_v2::Reader::console(&role, actor_id, is_bot)?,
+        &reader,
         &form_for_rules,
         ctx.record_id.zip(existing.as_ref()),
         &condition_input,
@@ -155,26 +156,30 @@ pub async fn validate_form_record(
     let outcome = match relation_plan {
         Err(errors) => Err(errors),
         Ok(plan) => {
+            let proposed = plan
+                .preview(&state.db, &reader, &form_for_rules, existing.as_ref(), &mut scalars)
+                .await?;
             let calculated =
                 calculate_values_with_existing(&state.db, &form_for_rules, ctx.record_id, existing.as_ref(), scalars)
                     .await?;
-            let outcome = if let Some(previous) = existing.as_ref() {
-                rules
-                    .scope(validate_update_report(
-                        &schema, &ctx, calculated, previous, &checked, true,
-                    ))
-                    .await?
-            } else {
-                rules
-                    .scope(validate_create_report(
-                        &schema,
-                        &ctx,
-                        calculated,
-                        &checked,
-                        RulePolicy::Refuse,
-                    ))
-                    .await?
-            };
+            let none = BTreeSet::new();
+            let (always_check, defaulted) = if updating { (&checked, &none) } else { (&none, &checked) };
+            let outcome = rules
+                .scope(run_record(
+                    &state.db,
+                    &form_for_rules,
+                    &ctx,
+                    PipelineInput {
+                        values: calculated,
+                        existing: existing.as_ref(),
+                        always_check,
+                        defaulted,
+                        policy: RulePolicy::Refuse,
+                        report_untouched: updating,
+                    },
+                    Some(&proposed),
+                ))
+                .await?;
             if let Ok(output) = &outcome {
                 // Create assigns autonumbers before its final relation check; mirror their presence.
                 let mut finals = output.values.clone();
