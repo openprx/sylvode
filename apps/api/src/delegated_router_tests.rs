@@ -714,6 +714,8 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
     // verifier in the form body (`client_id` only, the client is public).
     ("POST", "/api/v1/oauth/token"),
     ("POST", "/api/v1/oauth/revoke"),
+    // The PUT requires its single-use upload token; a bearer credential grants no access.
+    ("PUT", "/api/v1/upload-slots/{file_id}"),
     // Signed downloads: authorised by a signature in the query, not by a bearer token.
     ("GET", "/api/v1/uploads/signatures/{file_name}/download"),
     ("GET", "/api/v1/form-attachments/{attachment_id}/download"),
@@ -937,6 +939,11 @@ async fn every_route_is_on_the_allow_list_with_a_scope_or_denied() {
                     delegated.status, anonymous.status,
                     "{label}: a delegated token changed the answer of a public route"
                 );
+                if route.path == "/api/v1/upload-slots/{file_id}" {
+                    assert_eq!(delegated.status, StatusCode::NOT_FOUND, "{label}");
+                    assert_eq!(delegated.json()["error_code"], "upload_slot_unavailable", "{label}");
+                    assert_eq!(anonymous.json()["error_code"], "upload_slot_unavailable", "{label}");
+                }
                 public_seen.insert((*method, route.path.clone()));
                 Class::Public
             };

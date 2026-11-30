@@ -6,7 +6,7 @@ use platform::{
     auth::{JwtClaims, TokenType},
     config::{AppConfig, Secret},
 };
-use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -285,6 +285,45 @@ async fn create_record(state: &AppState, tenant: (Uuid, Uuid), form_id: Uuid, cr
         ))
         .await
         .expect("the record is created");
+    record_id
+}
+
+pub(super) async fn insert_owned_record(
+    state: &platform::app::AppState,
+    tenant: (Uuid, Uuid),
+    form_id: Uuid,
+    owner: Uuid,
+    title: &str,
+    values: Value,
+) -> Uuid {
+    let record_id = Uuid::new_v4();
+    let tx = state.db.begin().await.expect("start owner assignment");
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT set_config('sv.assign_owner', $1, true)",
+        [record_id.to_string().into()],
+    ))
+    .await
+    .expect("authorize owner assignment");
+    tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"
+                INSERT INTO form_records (id, workspace_id, project_id, form_id, title, values)
+                VALUES ($1, $2, $3, $4, $5, $6::jsonb || jsonb_build_object('owner', jsonb_build_object('kind','user','id',$7::uuid)))
+            ",
+            vec![
+                record_id.into(),
+                tenant.0.into(),
+                tenant.1.into(),
+                form_id.into(),
+                title.into(),
+                values.into(),
+                owner.into(),
+            ],
+        ))
+        .await
+        .expect("the record is created");
+    tx.commit().await.expect("commit owned record");
     record_id
 }
 
@@ -665,11 +704,12 @@ async fn relation_uniform_refusal_for_missing_foreign_and_owned_targets() {
     let peer = create_user(&state, "peer").await;
     let tenant = create_tenant(&state, "source", user, "member").await;
     let other = create_tenant(&state, "other", peer, "member").await;
-    let target = create_form(&state, tenant, "customers", order_schema()).await;
-    let foreign_form = create_form(&state, other, "customers", order_schema()).await;
-    let forbidden = create_record(&state, tenant, target, peer).await;
-    let foreign = create_record(&state, other, foreign_form, peer).await;
-    let visible = create_record(&state, tenant, target, user).await;
+    let schema = json!({"fields":[{"field_id":"fld_owner","key":"owner","type":"owner"}]});
+    let target = create_form(&state, tenant, "customers", schema.clone()).await;
+    let foreign_form = create_form(&state, other, "customers", schema).await;
+    let forbidden = insert_owned_record(&state, tenant, target, peer, "another owner", json!({})).await;
+    let foreign = insert_owned_record(&state, other, foreign_form, user, "another project", json!({})).await;
+    let visible = insert_owned_record(&state, tenant, target, user, "visible", json!({})).await;
     set_member_policy(&state, tenant, target, json!({"record_scope":"owned"})).await;
     let form = super::find_form(&state, target).await.expect("form");
     let field = json!({"type":"relation","relation":{"form_key":"customers"}});

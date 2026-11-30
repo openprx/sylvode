@@ -150,16 +150,21 @@ fn flow_collection_forms_tables_untouched_scans_executable_sql_paths() {
         }
         let source = normalized_non_comment_source(&source);
         let normalized_sql = source.replace('"', "");
-        let mutates_forms = forbidden_forms
-            .iter()
-            .any(|table| source_mutates_table(&normalized_sql, table));
-        if mutates_forms {
-            assert!(
-                allowed_forms_writers.contains(&relative.as_str()),
-                "production source outside the reviewed Forms owners mutates a Forms table: {relative}"
-            );
+        let forms_writer = allowed_forms_writers.contains(&relative.as_str());
+        // Owner assignment and computed-field schema updates write only native records.
+        let record_writer = matches!(
+            relative.as_str(),
+            "apps/api/src/forms/relation_v2/owner.rs" | "apps/api/src/forms/relation_v2/computed.rs"
+        );
+        for table in forbidden_forms {
+            if !(forms_writer || record_writer && table == "form_records") {
+                assert!(
+                    !source_mutates_table(&normalized_sql, table),
+                    "production source outside the reviewed Forms owners mutates {table}: {relative}"
+                );
+            }
         }
-        if allowed_forms_writers.contains(&relative.as_str()) {
+        if forms_writer || record_writer {
             forms_sources.push(source);
         }
     }

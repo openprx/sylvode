@@ -300,30 +300,33 @@ impl RelationPlan<'_> {
         for field in fields(&form.schema) {
             let name = key(field, "key")?;
             let Some(ids) = self.proposed.get(name) else { continue };
-            let scope = super::relation_read_scope(db, &Reader::System, form, key(&field["relation"], "form_key")?)
-                .await?
-                .ok_or_else(|| Refusal::Configuration.error())?;
-            let rows = scope
-                .records(
-                    db,
-                    "r.id=ANY($9)",
-                    vec![ids.iter().copied().collect::<Vec<_>>().into()],
-                    "ORDER BY r.id",
-                )
-                .await?;
-            if owner.is_some_and(|f| f.get("inherit").and_then(Value::as_str) == Some(name)) {
-                inherited = rows
-                    .first()
-                    .and_then(|row| {
-                        row.values
-                            .get(super::owner::definition(&scope.form.schema)?["key"].as_str()?)
-                    })
-                    .cloned();
-            }
-            let mut items: Vec<_> = rows
-                .iter()
-                .map(|row| json!({"id":row.id,"title":scope.title(row)}))
-                .collect();
+            let mut items: Vec<_> = if ids.is_empty() {
+                Vec::new()
+            } else {
+                let scope = super::relation_read_scope(db, &Reader::System, form, key(&field["relation"], "form_key")?)
+                    .await?
+                    .ok_or_else(|| Refusal::Configuration.error())?;
+                let rows = scope
+                    .records(
+                        db,
+                        "r.id=ANY($9)",
+                        vec![ids.iter().copied().collect::<Vec<_>>().into()],
+                        "ORDER BY r.id",
+                    )
+                    .await?;
+                if owner.is_some_and(|f| f.get("inherit").and_then(Value::as_str) == Some(name)) {
+                    inherited = rows
+                        .first()
+                        .and_then(|row| {
+                            row.values
+                                .get(super::owner::definition(&scope.form.schema)?["key"].as_str()?)
+                        })
+                        .cloned();
+                }
+                rows.iter()
+                    .map(|row| json!({"id":row.id,"title":scope.title(row)}))
+                    .collect()
+            };
             virtuals.insert(
                 name.to_owned(),
                 if field.pointer("/relation/cardinality").and_then(Value::as_str) == Some("many") {

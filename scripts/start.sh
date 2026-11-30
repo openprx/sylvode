@@ -384,6 +384,16 @@ def check_keys(data, label, path):
                 issues.append(f"{label}: {section}.{key} is retired: {retired} of {path}")
             elif key not in SCHEMA[section]:
                 issues.append(f"{label}: unknown key {section}.{key}; the binaries reject unknown keys")
+    for dotted, limits in _schema["integer_limits"].items():
+        section, key = dotted.split(".")
+        table = data.get(section, {})
+        if not isinstance(table, dict):
+            issues.append(f"{label}: {section} must be a table")
+            break
+        value = table.get(key, limits["default"])
+        minimum, maximum = limits["min"], limits["max"]
+        if type(value) is not int or not minimum <= value <= maximum:
+            issues.append(f"{label}: {dotted} must be an integer between {minimum} and {maximum}")
     for key in data.get("storage", {}).get("s3", {}):
         if key not in S3_KEYS:
             issues.append(f"{label}: unknown key storage.s3.{key}")

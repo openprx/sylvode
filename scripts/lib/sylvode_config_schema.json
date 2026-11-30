@@ -22,7 +22,7 @@
     "storage": ["backend", "dir", "s3"],
     "storage.s3": ["endpoint", "bucket", "region", "access_key_id", "secret_access_key", "session_token"],
     "audit": ["operation_log_retention_days"],
-    "api": ["max_change_hint_streams", "max_change_hint_streams_per_workspace"],
+    "api": ["max_change_hint_streams", "max_change_hint_streams_per_workspace", "max_plugin_event_streams", "max_plugin_event_streams_per_workspace"],
     "ai_tasks": [
       "processing_timeout_secs",
       "lease_extension_secs",
@@ -88,6 +88,10 @@
       "index_download_hosts"
     ],
     "site": ["same_origin_trial", "cookie_insecure", "assets_dir", "mount_path"]
+  },
+  "integer_limits": {
+    "api.max_plugin_event_streams": {"type": "u32", "min": 1, "max": 100000, "default": 2048},
+    "api.max_plugin_event_streams_per_workspace": {"type": "u32", "min": 1, "max": 100000, "default": 256}
   },
   "retired": {}
 }

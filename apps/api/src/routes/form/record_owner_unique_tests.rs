@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Bounded writes through the public site and console record handlers.
 use super::*;
 

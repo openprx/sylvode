@@ -234,6 +234,9 @@ mod export_import_api_tests;
 mod admin_setup_api_tests;
 
 #[cfg(test)]
+mod plugin_event_tests;
+
+#[cfg(test)]
 mod plugin_template_api_tests;
 
 #[cfg(test)]

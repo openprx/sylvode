@@ -2,9 +2,6 @@
 
 use api::{middleware, routes};
 
-#[cfg(test)]
-#[path = "plugin_event_tests.rs"]
-mod plugin_event_tests;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
