@@ -1,3 +1,4 @@
+import { pickText } from "../i18n";
 import type { I18nText, RefScope, TextValue } from "./types";
 import { evaluateText } from "./when";
 
@@ -77,13 +78,18 @@ export function displayValue(value: unknown): string {
  * `{cel}` value (display only; empty on any error, see `when.ts`).
  */
 export function resolveText(value: TextValue | unknown, scope: RefScope, locale: string): string {
-  if (typeof value === "string") return displayValue(resolveValue(value, scope));
+  if (typeof value === "string") {
+    const resolved = resolveValue(value, scope);
+    if (isI18nMap(resolved) && ("en" in resolved || "zh" in resolved))
+      return pickText(resolved, locale);
+    return displayValue(resolved);
+  }
   if (value !== null && typeof value === "object" && "cel" in value) {
     const source = (value as { cel: unknown }).cel;
     return typeof source === "string" ? evaluateText(source, scope) : "";
   }
   if (isI18nMap(value)) {
-    return value[locale] ?? value.en ?? Object.values(value)[0] ?? "";
+    return pickText(value, locale);
   }
   return "";
 }

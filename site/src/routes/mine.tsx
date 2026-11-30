@@ -2,12 +2,11 @@ import { useParams } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { FieldInput } from "../components/field-input";
-import { FieldValue } from "../components/field-value";
 import type { ListStatus } from "../components/list-state";
 import { PageTitle } from "../components/page-title";
 import { RecordTable } from "../components/record-table";
 import { Button, Input, NativeSelect } from "../components/ui";
-import { useAppNavigate, withBase } from "../lib/base";
+import { routeHref, useAppNavigate, withBase } from "../lib/base";
 import { failureMessage, failureOf } from "../lib/errors";
 import { changeFilter } from "../lib/fields/commerce";
 import { ManifestGate, useSite } from "../lib/site/store";
@@ -15,10 +14,18 @@ import type { ListQuery, Manifest, Paginated, SiteField, SiteRecord } from "../l
 
 const PER_PAGE = 20;
 
-function Mine(props: { binding: string; manifest: Manifest; mine: boolean }): JSX.Element {
+function Mine(props: {
+  binding: string;
+  manifest: Manifest;
+  mine: boolean;
+  grouped?: boolean;
+}): JSX.Element {
   const site = useSite();
   const navigate = useAppNavigate();
-  const title = () => (props.mine ? site.t("mine.title") : props.binding);
+  const bindingName = props.binding
+    .replaceAll("_", " ")
+    .replace(/^./, (letter) => letter.toUpperCase());
+  const title = () => (props.mine && !props.grouped ? site.t("mine.title") : bindingName);
   const info = props.manifest.bindings.find((item) => item.key === props.binding);
   const audience = props.manifest.operator ? info?.operator : info?.visitor;
   const [fields, setFields] = createSignal<SiteField[]>([]);
@@ -81,8 +88,17 @@ function Mine(props: { binding: string; manifest: Manifest; mine: boolean }): JS
 
   return (
     <section class="flex flex-col gap-4" data-view={props.mine ? "mine" : "list"}>
-      <PageTitle title={title()} />
-      <h1 class="text-page font-semibold m-0">{title()}</h1>
+      <Show
+        when={props.grouped}
+        fallback={
+          <>
+            <PageTitle title={title()} />
+            <h1 class="text-page font-semibold m-0">{title()}</h1>
+          </>
+        }
+      >
+        <h2 class="text-title font-semibold m-0">{title()}</h2>
+      </Show>
       <Show when={info?.visitor.can_submit ?? info?.visitor.submit_fields.length}>
         <a href={withBase(`/records/${props.binding}/new`)}>{site.t("record.create")}</a>
       </Show>
@@ -141,53 +157,26 @@ function Mine(props: { binding: string; manifest: Manifest; mine: boolean }): JS
           <Show when={audience?.filter_fields?.length}>
             <Button type="submit">{site.t("record.filter")}</Button>
           </Show>
-          <Button type="button" variant="secondary" onClick={() => setCards(!cards())}>
-            {site.t(cards() ? "record.table" : "record.cards")}
-          </Button>
+          <Show when={!fields().some((field) => field.type === "image")}>
+            <Button type="button" variant="secondary" onClick={() => setCards(!cards())}>
+              {site.t(cards() ? "record.table" : "record.cards")}
+            </Button>
+          </Show>
         </form>
-        <Show
-          when={cards() && status() === "ready" && result()?.items.length}
-          fallback={
-            <RecordTable
-              fields={fields()}
-              rows={result()?.items ?? []}
-              locale={site.locale}
-              empty={site.t(props.mine ? "mine.empty" : "layout.noRows")}
-              status={status()}
-              failedMessage={message()}
-              onRetry={retry}
-              onRowClick={(r) => navigate(`/records/${props.binding}/${r.id}`)}
-              actionLabel={site.t("record.open")}
-            />
-          }
-        >
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <For each={result()?.items}>
-              {(r) => (
-                <article class="rounded-card border border-line bg-surface-white p-4">
-                  <a href={withBase(`/records/${props.binding}/${r.id}`)}>{r.title || r.id}</a>
-                  <dl>
-                    <For each={fields()}>
-                      {(f) => (
-                        <>
-                          <dt class="text-secondary">{f.label}</dt>
-                          <dd class="m-0">
-                            <FieldValue
-                              type={f.type}
-                              targetBindings={f.target_bindings}
-                              value={r.values[f.key]}
-                              locale={site.locale}
-                            />
-                          </dd>
-                        </>
-                      )}
-                    </For>
-                  </dl>
-                </article>
-              )}
-            </For>
-          </div>
-        </Show>
+        <RecordTable
+          cards={cards()}
+          binding={props.binding}
+          fields={fields()}
+          rows={result()?.items ?? []}
+          locale={site.locale}
+          empty={site.t(props.mine ? "mine.empty" : "layout.noRows")}
+          status={status()}
+          failedMessage={message()}
+          onRetry={retry}
+          onRowClick={(r) => navigate(`/records/${props.binding}/${r.id}`)}
+          recordHref={(r) => routeHref(`/records/${props.binding}/${r.id}`)}
+          actionLabel={site.t("record.open")}
+        />
         <Show when={pages() > 1}>
           <div class="flex items-center gap-3">
             <Button
@@ -235,4 +224,25 @@ export default function MineRoute() {
 }
 export function ListRoute() {
   return <BindingList mine={false} />;
+}
+
+/** One account destination, with independently paged, ownership-filtered records per binding. */
+export function AllMineRoute() {
+  const site = useSite();
+  return (
+    <ManifestGate>
+      {(manifest) => (
+        <section class="flex flex-col gap-6">
+          <PageTitle title={site.t("nav.mine")} />
+          <h1 class="m-0 text-page font-semibold">{site.t("nav.mine")}</h1>
+          <For
+            each={manifest.bindings.filter((binding) => binding.visitor.read_fields.length)}
+            fallback={<p>{site.t("mine.none")}</p>}
+          >
+            {(binding) => <Mine binding={binding.key} manifest={manifest} mine grouped />}
+          </For>
+        </section>
+      )}
+    </ManifestGate>
+  );
 }

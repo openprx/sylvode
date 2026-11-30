@@ -10,7 +10,11 @@ export function detectLocale(): Locale {
   } catch {
     // no window.location (never in the browser)
   }
-  return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+  for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+    const language = tag.toLowerCase().split("-")[0];
+    if (language === "zh" || language === "en") return language;
+  }
+  return "en";
 }
 
 const MESSAGES = {
@@ -41,6 +45,7 @@ const MESSAGES = {
     "nav.logout": "Sign out",
     "nav.operator": "Records",
     "nav.menu": "Menu",
+    "nav.browse": "Browse",
     "page.operatorRequired": "This page is for site operators.",
     "page.signIn": "Sign in",
     "page.notSetUp": "This page is not set up yet",
@@ -169,6 +174,7 @@ const MESSAGES = {
     "nav.logout": "退出登录",
     "nav.operator": "记录",
     "nav.menu": "菜单",
+    "nav.browse": "浏览",
     "page.operatorRequired": "此页面仅限站点运营人员。",
     "page.signIn": "登录",
     "page.notSetUp": "此页面尚未设置好",
@@ -286,5 +292,5 @@ export function translate(
 export function pickText(value: string | I18nText | null | undefined, locale: string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
-  return value[locale] ?? value.en ?? Object.values(value)[0] ?? "";
+  return value[locale] || value.en || Object.values(value).find(Boolean) || "";
 }

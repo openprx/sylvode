@@ -2,6 +2,7 @@ import { Tabs } from "@kobalte/core/tabs";
 import type { JSX } from "@solidjs/web";
 import {
   createContext,
+  createMemo,
   createSignal,
   Errored,
   For,
@@ -12,16 +13,18 @@ import {
   Switch,
   useContext,
 } from "solid-js";
-import { useAppNavigate } from "../../lib/base";
+import { routeHref, useAppNavigate } from "../../lib/base";
 import { formatValue } from "../../lib/layout/format";
 import { renderMarkdown } from "../../lib/layout/markdown";
 import { dataSource, displayValue, resolveText, resolveValue } from "../../lib/layout/refs";
+import type { QueryPreview } from "../../lib/layout/runtime";
 import type { LayoutNode as NodeSpec } from "../../lib/layout/types";
 import { evaluateWhen } from "../../lib/layout/when";
 import { useSite } from "../../lib/site/store";
 import type { SiteField } from "../../lib/site/types";
 import { FieldValue } from "../field-value";
 import { ListFailed, ListSkeleton } from "../list-state";
+import { RecordCards } from "../record-cards";
 import { Button, FieldLabel, Table, TBody, TD, TH, THead, TR } from "../ui";
 import { useRuntime } from "./context";
 
@@ -139,6 +142,50 @@ function Children(props: { nodes: NodeSpec[] | undefined }): JSX.Element {
   return <For each={props.nodes ?? []}>{(child) => <LayoutNode node={child} />}</For>;
 }
 
+/** Group authored links to binding lists within their stack. Conditional actions stay in place. */
+function StackChildren(props: { nodes: NodeSpec[] | undefined }): JSX.Element {
+  const runtime = useRuntime();
+  const site = useSite();
+  const links = createMemo(() => {
+    const targets = new Map<NodeSpec, string>();
+    for (const node of props.nodes ?? []) {
+      const action = node.on_click && runtime.spec.actions?.[node.on_click];
+      if (node.type !== "button" || node.when || !action || action.kind !== "navigate") continue;
+      const route = action.to.route;
+      if (
+        typeof route === "string" &&
+        site.manifest()?.bindings.some((binding) => route === `/records/${binding.key}`)
+      ) {
+        targets.set(node, route);
+      }
+    }
+    return targets;
+  });
+  return (
+    <>
+      <Show when={links().size}>
+        <nav
+          aria-label={site.t("nav.browse")}
+          class="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-y border-line py-2 text-button"
+        >
+          <span class="font-medium text-secondary">{site.t("nav.browse")}</span>
+          <For each={[...links()]}>
+            {([node, route]) => (
+              <a
+                class="py-1 font-semibold text-text underline decoration-line-strong underline-offset-4 hover:decoration-primary"
+                href={routeHref(route)}
+              >
+                {resolveText(node.props?.label, runtime.scope(), runtime.locale)}
+              </a>
+            )}
+          </For>
+        </nav>
+      </Show>
+      <Children nodes={props.nodes?.filter((node) => !links().has(node))} />
+    </>
+  );
+}
+
 /** One node with its own error boundary: a failing node never takes the page down. */
 export function LayoutNode(props: { node: NodeSpec }): JSX.Element {
   const site = useSite();
@@ -232,6 +279,25 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
     column.label
       ? text(column.label)
       : (columnField(column.field)?.label ?? humanize(column.field));
+  const queryPreview = () => {
+    const name = dataSource(cfg.rows);
+    if (!name || cfg.rows !== `$data.${name}.items`) return undefined;
+    return (runtime.data()[name] as { preview?: QueryPreview } | undefined)?.preview;
+  };
+  const textColumns = () =>
+    columns().filter((column) => !queryPreview()?.imageKeys.includes(column.field));
+  const columnValue = (
+    row: Record<string, unknown>,
+    column: ReturnType<typeof columns>[number],
+  ) => (
+    <FieldValue
+      type={columnField(column.field)?.type ?? "text"}
+      targetBindings={columnField(column.field)?.target_bindings}
+      value={cell(row, column.field)}
+      format={column.format}
+      locale={loc}
+    />
+  );
   const buttonId = `lb${++buttonCounter}`;
   const unavailable = () => runtime.unavailable(node.on_click);
   const running = () =>
@@ -257,7 +323,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
             class={`flex min-w-0 ${cfg.direction === "horizontal" ? "flex-row flex-wrap" : "flex-col"} ${gap} ${ALIGN[String(cfg.align)] ?? ""}`}
             data-layout-node="stack"
           >
-            <Children nodes={node.children} />
+            <StackChildren nodes={node.children} />
           </div>
         </Match>
         <Match when={node.type === "grid"}>
@@ -442,52 +508,118 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                   </p>
                 }
               >
-                <Table density={cfg.density === "compact" ? "compact" : "comfortable"}>
-                  <THead>
-                    <tr>
-                      <For each={columns()}>{(column) => <TH>{columnLabel(column)}</TH>}</For>
-                      <Show when={rowClick}>
-                        <TH>
-                          <span class="sr-only">{site.t("op.actions")}</span>
-                        </TH>
-                      </Show>
-                    </tr>
-                  </THead>
-                  <TBody>
-                    <For each={rows()}>
-                      {(row) => (
-                        <TR onClick={rowClick ? () => void runtime.run(rowClick) : undefined}>
-                          <For each={columns()}>
-                            {(column) => (
-                              <TD>
-                                <span class="layout-cell-label" aria-hidden="true">
-                                  {columnLabel(column)}
-                                </span>
-                                <FieldValue
-                                  type={columnField(column.field)?.type ?? "text"}
-                                  targetBindings={columnField(column.field)?.target_bindings}
-                                  value={cell(row, column.field)}
-                                  format={column.format}
-                                  locale={loc}
-                                />
-                              </TD>
-                            )}
-                          </For>
+                <Show
+                  when={queryPreview()}
+                  fallback={
+                    <Table density={cfg.density === "compact" ? "compact" : "comfortable"}>
+                      <THead>
+                        <tr>
+                          <For each={columns()}>{(column) => <TH>{columnLabel(column)}</TH>}</For>
                           <Show when={rowClick}>
-                            <TD>
-                              <button
-                                type="button"
-                                class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
-                              >
-                                {site.t("record.open")}
-                              </button>
-                            </TD>
+                            <TH>
+                              <span class="sr-only">{site.t("op.actions")}</span>
+                            </TH>
                           </Show>
-                        </TR>
-                      )}
-                    </For>
-                  </TBody>
-                </Table>
+                        </tr>
+                      </THead>
+                      <TBody>
+                        <For each={rows()}>
+                          {(row) => (
+                            <TR onClick={rowClick ? () => void runtime.run(rowClick) : undefined}>
+                              <For each={columns()}>
+                                {(column) => (
+                                  <TD>
+                                    <span class="layout-cell-label" aria-hidden="true">
+                                      {columnLabel(column)}
+                                    </span>
+                                    {columnValue(row, column)}
+                                  </TD>
+                                )}
+                              </For>
+                              <Show when={rowClick}>
+                                <TD>
+                                  <button
+                                    type="button"
+                                    class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
+                                  >
+                                    {site.t("record.open")}
+                                  </button>
+                                </TD>
+                              </Show>
+                            </TR>
+                          )}
+                        </For>
+                      </TBody>
+                    </Table>
+                  }
+                >
+                  {(preview) => (
+                    <RecordCards
+                      grid
+                      rows={rows()}
+                      id={(row) => String(row.id)}
+                      preview={(row) => preview().thumbnails[String(row.id)]}
+                    >
+                      {(row) => {
+                        const titleColumn = createMemo(() =>
+                          textColumns().find(
+                            (column) =>
+                              columnField(column.field)?.type === "text" && cell(row, column.field),
+                          ),
+                        );
+                        const title = () => {
+                          const column = titleColumn();
+                          return column
+                            ? columnValue(row, column)
+                            : String(row.title || site.t("record.open"));
+                        };
+                        return (
+                          <>
+                            <h3 class="m-0 break-words text-subheading font-semibold leading-snug">
+                              <Show
+                                when={rowClick}
+                                fallback={
+                                  <a
+                                    class="hover:underline after:absolute after:inset-0"
+                                    href={routeHref(
+                                      `/records/${preview().binding}/${encodeURIComponent(String(row.id))}`,
+                                    )}
+                                  >
+                                    {title()}
+                                  </a>
+                                }
+                              >
+                                {(action) => (
+                                  <button
+                                    type="button"
+                                    class="cursor-pointer text-left hover:underline after:absolute after:inset-0"
+                                    onClick={() => void runtime.run(action())}
+                                  >
+                                    {title()}
+                                  </button>
+                                )}
+                              </Show>
+                            </h3>
+                            <dl class="m-0 grid gap-1 text-small">
+                              <For
+                                each={textColumns().filter((column) => column !== titleColumn())}
+                              >
+                                {(column) => (
+                                  <div class="flex items-baseline justify-between gap-3">
+                                    <dt class="text-secondary">{columnLabel(column)}</dt>
+                                    <dd class="m-0 min-w-0 break-words text-right tabular [&_a]:relative">
+                                      {columnValue(row, column)}
+                                    </dd>
+                                  </div>
+                                )}
+                              </For>
+                            </dl>
+                          </>
+                        );
+                      }}
+                    </RecordCards>
+                  )}
+                </Show>
               </Show>
             </Show>
           </div>
