@@ -30,6 +30,8 @@
 		FormSchemaIssue,
 		UniversalForm
 	} from '#lib/api/forms.js';
+	import CommerceFieldSettings from './CommerceFieldSettings.svelte';
+	import type { CommerceCapabilities } from '#lib/forms/commerce.js';
 	import FieldRulesEditor from '#lib/components/forms/FieldRulesEditor.svelte';
 	import { errorMessage } from '#lib/forms/field-errors.js';
 	import type { FieldDraft } from '#lib/forms/page-types.js';
@@ -39,6 +41,8 @@
 
 	interface Props {
 		form: UniversalForm;
+		caps: CommerceCapabilities;
+		onValidateSchema: () => Promise<void>;
 		fieldDrafts: FieldDraft[];
 		fieldTypeOptions: FormFieldType[];
 		selectedIndex: number;
@@ -71,6 +75,8 @@
 	let {
 		form,
 		fieldDrafts,
+		caps,
+		onValidateSchema,
 		fieldTypeOptions,
 		selectedIndex,
 		selectedFieldUsage = null,
@@ -199,12 +205,13 @@
 				'member',
 				'attachment',
 				'image',
+				...(caps.payment ? ['payment'] : []),
 				'secret'
 			] as FormFieldType[]
 		},
 		{
 			label: $t('forms.fieldGroups.relation'),
-			types: ['relation', 'child_table', 'owner'] as FormFieldType[]
+			types: ['relation', 'lookup', 'child_table', 'owner'] as FormFieldType[]
 		},
 		{
 			label: $t('forms.fieldGroups.automation'),
@@ -213,7 +220,7 @@
 	]);
 
 	const fieldTypeSelectOptions = $derived(
-		fieldTypeOptions.map((type) => ({
+		[...fieldTypeOptions, ...(caps.payment ? ['payment' as const] : [])].map((type) => ({
 			value: type,
 			label: $t(`forms.fieldTypes.${type}`),
 			...(type === 'secret' && !secretConfigured && selectedField?.type !== 'secret'
@@ -223,7 +230,14 @@
 	);
 	// Schema issues of the selected field that belong to one control are shown under it; the rest
 	// stay in the validation section.
-	const controlPaths = ['/label', '/key', '/type', '/amount/scale'];
+	const controlPaths = [
+		'/label',
+		'/key',
+		'/type',
+		'/amount/scale',
+		'/computed/cel',
+		'/computed/result'
+	];
 	const selectedIssues = $derived(selectedField ? (schemaIssues[selectedField.key] ?? []) : []);
 	const otherIssues = $derived(
 		selectedIssues.filter((issue) => !controlPaths.includes(issue.path))
@@ -248,7 +262,11 @@
 		'child_sum',
 		'child_count',
 		'child_min',
-		'child_max'
+		'child_max',
+		'rollup_sum',
+		'rollup_count',
+		'rollup_min',
+		'rollup_max'
 	].map((op) => ({ value: op, label: op }));
 
 	function updateSelected(patch: Partial<FieldDraft>) {
@@ -675,11 +693,31 @@
 						</p>
 						<Select
 							label={$t('forms.formulaOp')}
-							options={formulaOpOptions}
+							options={formulaOpOptions.filter(
+								(op) => selectedField?.type === 'formula' || !op.value.startsWith('rollup_')
+							)}
 							value={selectedField.formulaOp}
 							onchange={(next) => next !== null && updateSelected({ formulaOp: next })}
 						/>
-						{#if selectedField.formulaOp.startsWith('child_')}
+						{#if selectedField.formulaOp.startsWith('rollup_')}
+							<TextField
+								label={$t('forms.commerce.reverseKey')}
+								value={selectedField.rollupReverse ?? ''}
+								oninput={(e) => updateSelected({ rollupReverse: e.currentTarget.value })}
+							/>
+							{#if selectedField.formulaOp !== 'rollup_count'}
+								<TextField
+									label={$t('forms.commerce.field')}
+									value={selectedField.formulaChildField}
+									oninput={(e) => updateSelected({ formulaChildField: e.currentTarget.value })}
+								/>
+							{/if}
+							<TextField
+								label={$t('forms.commerce.where')}
+								value={selectedField.rollupWhere ?? ''}
+								oninput={(e) => updateSelected({ rollupWhere: e.currentTarget.value })}
+							/>
+						{:else if selectedField.formulaOp.startsWith('child_')}
 							<div class="grid grid-cols-2 gap-3">
 								<TextField
 									label={$t('forms.relationKey')}
@@ -717,22 +755,10 @@
 						{/if}
 					</div>
 				{/if}
-				{#if selectedField.type === 'owner'}
-					<TextField
-						label={$t('forms.ownerInherit')}
-						value={selectedField.ownerInherit ?? ''}
-						oninput={(event) => updateSelected({ ownerInherit: event.currentTarget.value })}
-					/>
-					<Textarea
-						label={$t('forms.ownerCan')}
-						rows={4}
-						value={selectedField.ownerCanText ?? '{"read":true}'}
-						oninput={(event) => updateSelected({ ownerCanText: event.currentTarget.value })}
-					/>
-				{/if}
 				{#if selectedField.type === 'computed'}
 					<Textarea
-						label="CEL"
+						label={$t('forms.commerce.expression')}
+						error={issueText('/computed/cel')}
 						rows={3}
 						value={selectedField.computedCel ?? ''}
 						oninput={(event) => updateSelected({ computedCel: event.currentTarget.value })}
@@ -743,9 +769,13 @@
 							value,
 							label: value
 						}))}
+						error={issueText('/computed/result')}
 						value={selectedField.computedResult ?? 'string'}
 						onchange={(next) => next !== null && updateSelected({ computedResult: next })}
 					/>
+					<Button size="sm" variant="secondary" onclick={onValidateSchema}
+						>{$t('forms.commerce.validate')}</Button
+					>
 				{/if}
 				{#if selectedField.type === 'relation' || selectedField.type === 'child_table'}
 					<div class="space-y-3 rounded-card border border-line p-3">
@@ -763,8 +793,7 @@
 								label={$t('forms.relationType')}
 								options={[
 									{ value: 'relation', label: 'relation' },
-									{ value: 'parent_child', label: 'parent_child' },
-									{ value: 'external_relation', label: 'external_relation' }
+									{ value: 'parent_child', label: 'parent_child' }
 								]}
 								value={selectedField.type === 'child_table'
 									? 'parent_child'
@@ -790,6 +819,7 @@
 						</div>
 					</div>
 				{/if}
+				<CommerceFieldSettings field={selectedField} {caps} update={updateSelected} />
 				{#if selectedField.type === 'attachment' || selectedField.type === 'image'}
 					<div class="space-y-3 rounded-card border border-line p-3">
 						<p class="text-meta font-semibold text-fg-muted">
@@ -812,21 +842,23 @@
 								updateSelected({ attachmentMaxSizeMb: event.currentTarget.value })}
 						/>
 						<div class="grid grid-cols-2 gap-2">
-							<label class="flex items-center gap-2 text-support text-fg">
-								<input
-									type="checkbox"
-									class="h-4 w-4 rounded-control border-input text-fg"
-									checked={selectedField.attachmentMultiple}
-									onchange={(event) =>
-										updateSelected({
-											attachmentMultiple:
-												event.currentTarget instanceof HTMLInputElement
-													? event.currentTarget.checked
-													: false
-										})}
-								/>
-								{$t('forms.multipleFiles')}
-							</label>
+							{#if selectedField.type === 'attachment'}<label
+									class="flex items-center gap-2 text-support text-fg"
+								>
+									<input
+										type="checkbox"
+										class="h-4 w-4 rounded-control border-input text-fg"
+										checked={selectedField.attachmentMultiple}
+										onchange={(event) =>
+											updateSelected({
+												attachmentMultiple:
+													event.currentTarget instanceof HTMLInputElement
+														? event.currentTarget.checked
+														: false
+											})}
+									/>
+									{$t('forms.multipleFiles')}
+								</label>{/if}
 							<label class="flex items-center gap-2 text-support text-fg">
 								<input
 									type="checkbox"

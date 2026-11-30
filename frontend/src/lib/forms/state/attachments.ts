@@ -128,10 +128,7 @@ export class AttachmentsController extends FormsController {
 	syncRecordAttachmentValue = async (field: FormField, value: string) => {
 		if (!this.s.editingRecordId) return;
 
-		const currentRecord =
-			this.s.records.find((record) => record.id === this.s.editingRecordId) ??
-			this.s.selectedRecord;
-		const values = { ...(currentRecord?.values ?? this.s.recordDraft), [field.key]: value };
+		const values = { [field.key]: value };
 		const response = await this.fp.session.updateRecordWithVersion(this.s.editingRecordId, {
 			values,
 			source: { type: 'web', origin: 'attachment' }

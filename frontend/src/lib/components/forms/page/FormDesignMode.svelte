@@ -3,6 +3,8 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
+	import ConfigRows from '../ConfigRows.svelte';
+	import { rows } from '#lib/forms/commerce.js';
 	import { onMount } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
@@ -25,6 +27,14 @@
 		discardDesignerChanges
 	} = fp.designer;
 
+	const unique = $derived.by(() => {
+		try {
+			const raw = JSON.parse(s.designerUniqueText || '[]');
+			return Array.isArray(raw) ? rows(raw) : null;
+		} catch {
+			return null;
+		}
+	});
 	const dirty = $derived(designerDirty());
 	// With a workbench session the tab keeps the draft and the workbench warns on unload; without
 	// one, leaving the page would lose it, so this component asks.
@@ -65,15 +75,22 @@
 		<summary class="cursor-pointer text-support font-medium"
 			>{$t('forms.uniqueConstraints')}</summary
 		>
-		<Textarea
-			label={$t('forms.uniqueConstraints')}
-			rows={4}
-			value={s.designerUniqueText}
-			oninput={(event) => (s.designerUniqueText = event.currentTarget.value)}
-		/>
+		{#if unique}<ConfigRows
+				kind="unique"
+				items={unique}
+				onchange={(v) => (s.designerUniqueText = JSON.stringify(v, null, 2))}
+			/>{:else}
+			<Textarea
+				label={$t('forms.uniqueConstraints')}
+				error={$t('forms.uniqueArray')}
+				bind:value={s.designerUniqueText}
+			/>
+		{/if}
 	</details>
 	<FormDesignerWorkspace
 		form={s.selectedForm}
+		caps={s.commerce}
+		onValidateSchema={fp.designer.validateDraftSchema}
 		fieldDrafts={s.designerFieldDrafts}
 		{fieldTypeOptions}
 		selectedIndex={s.selectedDesignerFieldIndex}

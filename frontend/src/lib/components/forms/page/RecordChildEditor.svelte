@@ -1,6 +1,11 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import RelationPicker from '../RelationPicker.svelte';
+	import AddressInput from '../AddressInput.svelte';
+	import ImageGalleryInput from '../ImageGalleryInput.svelte';
+	import FieldValue from '../FieldValue.svelte';
+	import { managedInput } from '#lib/forms/commerce.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { X, Pencil } from '@lucide/svelte';
 	import FieldErrorList from '#lib/components/forms/FieldErrorList.svelte';
@@ -26,6 +31,10 @@
 	import { directoryName } from '#lib/people/display.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
+	let uploading = $state<string[]>([]);
+	function galleryBusy(key: string, busy: boolean) {
+		uploading = busy ? [...uploading, key] : uploading.filter((k) => k !== key);
+	}
 	const fp = getFormsPageContext();
 	const s = fp.state;
 	const {
@@ -88,7 +97,11 @@
 
 			{#each childFieldsForForm(s.childEditor.childFormId) as childField, index (index)}
 				<svelte:element
-					this={fieldType(childField) === 'secret' ? 'div' : 'label'}
+					this={['secret', 'address', 'relation', 'image', 'multi_select'].includes(
+						fieldType(childField)
+					) || managedInput(childField, s.commerce, s.isFormAdministrator)
+						? 'div'
+						: 'label'}
 					class="space-y-1 text-support {fieldHiddenByCondition(childField, s.childEditor.draft)
 						? 'hidden'
 						: ''}"
@@ -108,7 +121,45 @@
 						{/if}
 					</span>
 
-					{#if fieldType(childField) === 'boolean'}
+					{#if managedInput(childField, s.commerce, s.isFormAdministrator)}
+						<FieldValue
+							field={childField}
+							value={editedChildRecord?.values[childField.key] ??
+								(childField.type === 'single_select' ? childField.extra?.initial : undefined)}
+							ctx={{
+								...s.fieldCtx,
+								lookupTypes: s.forms.find((form) => form.id === s.childEditor?.childFormId)
+									?.lookup_types
+							}}
+							variant="panel"
+						/>
+					{:else if childField.type === 'address' && s.commerce.address}
+						<AddressInput
+							field={childField}
+							value={s.childEditor.draft[childField.key]}
+							disabled={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
+							onchange={(next) => updateChildDraftValue(childField.key, next)}
+						/>
+					{:else if childField.type === 'image' && childField.extra?.multiple === true && s.commerce.gallery}
+						<ImageGalleryInput
+							project={s.projectId}
+							value={s.childEditor.draft[childField.key]}
+							disabled={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
+							onchange={(next) => updateChildDraftValue(childField.key, next)}
+							onbusy={(b) => galleryBusy(childField.key, b)}
+						/>
+					{:else if childField.type === 'relation' && childField.relation?.form_key}
+						{#key s.childEditor.childFormId + childField.key}
+							<RelationPicker
+								formId={s.childEditor.childFormId}
+								field={childField}
+								value={s.childEditor.draft[childField.key]}
+								stored={editedChildRecord?.values[childField.key]}
+								disabled={fieldReadOnlyByCondition(childField, s.childEditor.draft)}
+								onchange={(next) => updateChildDraftValue(childField.key, next)}
+							/>
+						{/key}
+					{:else if fieldType(childField) === 'boolean'}
 						<div
 							class="flex min-h-10 items-center rounded-card border border-input bg-field px-3 py-2"
 						>
@@ -361,7 +412,13 @@
 				>{$t('common.cancel')}</Button
 			>
 
-			<Button variant="primary" size="sm" loading={s.childSubmitting} onclick={saveChildRecord}>
+			<Button
+				variant="primary"
+				size="sm"
+				disabled={uploading.length > 0}
+				loading={s.childSubmitting}
+				onclick={saveChildRecord}
+			>
 				<Pencil class="mr-2 h-4 w-4" aria-hidden="true" />
 				{$t('forms.saveRecord')}
 			</Button>

@@ -9,7 +9,7 @@ import {
 import { translate } from '#lib/forms/i18n.js';
 import type { FieldDraft } from '#lib/forms/page-types.js';
 import { isRecord } from '#lib/forms/record-format.js';
-import { fieldDefaultCel, fieldDefaultValue, fieldReadOnly } from '#lib/forms/field-rules.js';
+import { fieldDefaultCel, fieldDefaultValue } from '#lib/forms/field-rules.js';
 import {
 	checkDefaultCel,
 	ruleDraftsFromRules,
@@ -133,11 +133,13 @@ export function fieldDraftsFromSchema(schema: Record<string, unknown>): FieldDra
 				),
 				extra: {
 					...field.extra,
+					...(field.lookup ? { lookup: field.lookup } : {}),
 					...(field.relation
 						? {
 								relation: {
 									cardinality: field.relation.cardinality,
-									reverse: field.relation.reverse
+									reverse: field.relation.reverse,
+									claim: field.relation.claim
 								}
 							}
 						: {})
@@ -146,7 +148,7 @@ export function fieldDraftsFromSchema(schema: Record<string, unknown>): FieldDra
 				detailVisible: field.visibility?.detail ?? true,
 				conditionalHiddenWhenText: fieldConditionToText(field.conditional?.hidden_when),
 				conditionalReadOnlyWhenText: fieldConditionToText(field.conditional?.read_only_when),
-				readOnly: fieldReadOnly(field),
+				readOnly: field.read_only === true,
 				...(field.type === 'owner'
 					? {
 							ownerCanText: JSON.stringify(field.extra?.owner_can ?? { read: true }, null, 2),
@@ -165,6 +167,8 @@ export function fieldDraftsFromSchema(schema: Record<string, unknown>): FieldDra
 									: 'string'
 						}
 					: {}),
+				rollupReverse: field.formula?.reverse,
+				rollupWhere: field.formula?.where,
 				formulaOp: field.formula?.op ?? 'add',
 				formulaArgsText: formulaArgsToText(field.formula?.args),
 				formulaScale:
@@ -542,6 +546,8 @@ export function schemaFromDrafts(
 			ownerCanText: field.ownerCanText,
 			computedCel: field.computedCel?.trim(),
 			computedResult: field.computedResult ?? 'string',
+			rollupReverse: field.rollupReverse?.trim(),
+			rollupWhere: field.rollupWhere?.trim(),
 			formulaOp: field.formulaOp.trim(),
 			formulaArgs: parseFormulaArgsText(field.formulaArgsText),
 			formulaScale: Number.parseInt(field.formulaScale, 10),
@@ -712,18 +718,25 @@ export function schemaFromDrafts(
 			delete schemaField.computed;
 		}
 		const isFormulaCapableField = ['formula', 'amount', 'number', 'integer'].includes(field.type);
+		const isRollup = field.type === 'formula' && field.formulaOp.startsWith('rollup_');
 		const isChildFormula = field.formulaOp.startsWith('child_');
 		const hasChildFormulaConfig = isChildFormula && field.formulaRelationKey;
-		const hasRegularFormulaConfig = !isChildFormula && field.formulaArgs.length > 0;
+		const hasRegularFormulaConfig =
+			!field.formulaOp.startsWith('rollup_') && !isChildFormula && field.formulaArgs.length > 0;
 
 		if (
 			isFormulaCapableField &&
 			field.formulaOp &&
-			(hasChildFormulaConfig || hasRegularFormulaConfig)
+			(isRollup || hasChildFormulaConfig || hasRegularFormulaConfig)
 		) {
 			const formula: Record<string, unknown> = { op: field.formulaOp };
 
-			if (isChildFormula) {
+			if (isRollup) {
+				formula.reverse = field.rollupReverse;
+				if (field.formulaChildField && field.formulaOp !== 'rollup_count')
+					formula.field = field.formulaChildField;
+				if (field.rollupWhere) formula.where = field.rollupWhere;
+			} else if (isChildFormula) {
 				formula.relation_key = field.formulaRelationKey;
 
 				if (field.formulaChildField) formula.field = field.formulaChildField;
@@ -738,9 +751,26 @@ export function schemaFromDrafts(
 			schemaField.formula = formula;
 		}
 
+		for (const [key, type] of Object.entries({
+			lookup: 'lookup',
+			counter: 'integer',
+			effects: 'relation',
+			transitions: 'single_select',
+			initial: 'single_select',
+			payment: 'payment',
+			multiple: 'image',
+			address: 'address'
+		})) {
+			if (field.type !== type) delete schemaField[key];
+		}
+		delete schemaField.relation;
 		if (field.type === 'relation' || field.type === 'child_table') {
 			const relation: Record<string, unknown> = {
-				...(isRecord(field.extra?.relation) ? field.extra.relation : {}),
+				...(field.type === 'relation' &&
+				field.relationType !== 'parent_child' &&
+				isRecord(field.extra?.relation)
+					? field.extra.relation
+					: {}),
 				target_type: field.type === 'child_table' ? 'form_record' : field.relationTargetType
 			};
 

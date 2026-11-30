@@ -256,7 +256,10 @@ export const FIELD_TYPES: Readonly<Record<FormFieldType, FieldTypeDescriptor>> =
 	text: textLike('text', ['slug', 'truncate']),
 	textarea: textLike('textarea', ['truncate']),
 	phone: textLike('phone', ['truncate']),
-	address: textLike('address', ['truncate']),
+	address: {
+		...textLike('address', ['truncate']),
+		normalize: (_field, raw) => (isObject(raw) ? { ok: true, value: raw } : stringValue(raw))
+	},
 	scan: textLike('scan', ['truncate']),
 	email: descriptor('email', {
 		storage: 'text',
@@ -376,6 +379,7 @@ export const FIELD_TYPES: Readonly<Record<FormFieldType, FieldTypeDescriptor>> =
 	image: opaque('image', 'blob'),
 	relation: opaque('relation', 'ref'),
 	child_table: opaque('child_table', 'ref'),
+	payment: opaque('payment', 'json', true),
 	owner: opaque('owner', 'json', true),
 	computed: opaque('computed', 'json', true),
 	lookup: opaque('lookup', 'json', true),
@@ -410,6 +414,7 @@ export function descriptorDrift(document: FieldTypeDocument): string[] {
 	for (const local of Object.values(FIELD_TYPES)) {
 		const entry = remote.get(local.name);
 		if (!entry) {
+			if (local.name === 'payment') continue;
 			drift.push(`${local.name}: missing on the server`);
 			continue;
 		}

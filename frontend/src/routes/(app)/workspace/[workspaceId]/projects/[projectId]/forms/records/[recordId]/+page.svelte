@@ -1,6 +1,9 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { commerceCapabilities } from '#lib/forms/commerce.js';
+	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
+	import RecordCommerceActions from '#lib/components/forms/RecordCommerceActions.svelte';
 	import RecordWatchHeader from '#lib/nav/RecordWatchHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
@@ -71,6 +74,8 @@
 	const workspaceId = requireRouteParam(page.params.workspaceId, 'workspaceId');
 	const projectId = requireRouteParam(page.params.projectId, 'projectId');
 	const recordId = requireRouteParam(page.params.recordId, 'recordId');
+	let members = $state<WorkspaceMember[]>([]);
+	let caps = $state(commerceCapabilities());
 	let loading = $state(true);
 	let errorMessage = $state('');
 	/** The record is gone or hidden (403/404), as opposed to a failed request. */
@@ -139,7 +144,7 @@
 		locale: $locale ?? 'en',
 		formKey: form?.key ?? '',
 		lookupTypes: form?.lookup_types,
-		members: new Map(),
+		members: new Map(members.map((m) => [m.user_id, m])),
 		attachmentsByField: activeAttachments.reduce<Record<string, FormAttachment[]>>(
 			(groups, item) => {
 				(groups[item.field_key] ??= []).push(item);
@@ -157,6 +162,14 @@
 	const memberLockedFieldLabels = $derived(fields.filter(memberFieldLocked).map(fieldLabel));
 
 	onMount(() => {
+		void membersApi.list(workspaceId).then((res) => {
+			members = res.data?.items ?? [];
+		});
+		void Promise.all([formsApi.getFieldTypes(), formsApi.getConsoleCatalogue()]).then(
+			([types, cat]) => {
+				caps = commerceCapabilities(types.data, cat.data?.capabilities);
+			}
+		);
 		void loadDetail();
 	});
 
@@ -681,6 +694,7 @@
 				</div>
 			</header>
 
+			<RecordCommerceActions {record} {fields} {caps} {permissions} onchanged={loadDetail} />
 			{#if permissions}
 				<section
 					class="rounded-card border border-line bg-surface px-4 py-3 text-support"

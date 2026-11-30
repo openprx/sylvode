@@ -1,3 +1,4 @@
+import { managedInput, conflictFields } from '#lib/forms/commerce.js';
 import { focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 import { describeResult } from '#lib/i18n/describe.js';
 import {
@@ -28,7 +29,7 @@ import { MAX_EXPORT_RECORD_IDS } from '#lib/forms/view-arrangement.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 
 export class RecordsController extends FormsController {
-	private loadedDraft: Record<string, unknown> = {};
+	private loadedDraft?: { id: string; values: Record<string, unknown> };
 
 	clearRecordSelection = () => {
 		this.s.selectedRecordIds = [];
@@ -110,7 +111,14 @@ export class RecordsController extends FormsController {
 		this.s.recordSubmitting = false;
 
 		if (response.code !== 0 || !response.data) {
-			this.showRefusal(response, (errors) => (this.s.recordFieldErrors = errors));
+			this.showRefusal(
+				response,
+				(errors) => (this.s.recordFieldErrors = errors),
+				this.s.fields,
+				this.s.selectedForm.schema.unique,
+				values,
+				this.s.editingRecordId
+			);
 
 			return;
 		}
@@ -123,13 +131,13 @@ export class RecordsController extends FormsController {
 
 		this.s.records = this.s.editingRecordId
 			? this.s.records.map((record) => (record.id === response.data?.id ? response.data : record))
-			: [response.data, ...this.s.records];
+			: [response.data, ...this.s.records.filter((r) => r.id !== response.data?.id)];
 
 		this.s.filterPreviewRecords = this.s.editingRecordId
 			? this.s.filterPreviewRecords.map((record) =>
 					record.id === response.data?.id ? response.data : record
 				)
-			: [response.data, ...this.s.filterPreviewRecords];
+			: [response.data, ...this.s.filterPreviewRecords.filter((r) => r.id !== response.data?.id)];
 
 		this.s.selectedRecord = response.data;
 		this.s.editingRecordId = null;
@@ -156,11 +164,16 @@ export class RecordsController extends FormsController {
 	 */
 	showRefusal = (
 		response: Parameters<typeof describeResult>[0] & { error_code?: string; details?: unknown },
-		setErrors: (errors: Record<string, FormFieldErrorItem[]>) => void
+		setErrors: (errors: Record<string, FormFieldErrorItem[]>) => void,
+		fields: FormField[],
+		unique: unknown,
+		values: Record<string, unknown>,
+		recordId: string | null
 	) => {
-		const errors = validationErrorsOf(response);
+		const errors =
+			validationErrorsOf(response) ?? conflictFields(response, fields, unique, values, recordId);
 
-		if (!errors) {
+		if (!errors?.length) {
 			setErrors({});
 			toast.error(describeResult(response));
 
@@ -179,20 +192,13 @@ export class RecordsController extends FormsController {
 	draftHints = (
 		formFields: FormField[],
 		draft: Record<string, unknown>,
-		existingValues?: Record<string, unknown>
+		existingValues?: Record<string, unknown>,
+		editingState = false
 	): Record<string, RuleHint[]> => {
 		const values: Record<string, unknown> = {};
 
 		for (const field of formFields) {
-			if (
-				(!existingValues && Array.isArray(field.extra?.transitions)) ||
-				(field.extra?.counter && !this.s.isFormAdministrator) ||
-				field.type === 'owner' ||
-				field.type === 'computed' ||
-				field.type === 'lookup' ||
-				field.formula?.op?.startsWith('rollup_')
-			)
-				continue;
+			if (managedInput(field, this.s.commerce, this.s.isFormAdministrator, editingState)) continue;
 			if (fieldHiddenByCondition(field, draft)) continue;
 
 			const value = recordValueFromDraftValue(field, draft[field.key], {
@@ -346,7 +352,7 @@ export class RecordsController extends FormsController {
 		this.s.recordDraft = Object.fromEntries(
 			this.s.fields.map((field) => [field.key, draftValueForField(field, record)])
 		);
-		this.loadedDraft = JSON.parse(JSON.stringify(this.s.recordDraft));
+		this.loadedDraft = { id: record.id, values: JSON.parse(JSON.stringify(this.s.recordDraft)) };
 		this.s.recordFieldErrors = {};
 		void this.fp.attachments.loadRecordAttachments(record.id);
 		this.fp.session.cleanFormsGroup('record');
@@ -434,7 +440,10 @@ export class RecordsController extends FormsController {
 			formFields,
 			this.s.recordDraft,
 			this.editedRecordValues(),
-			this.loadedDraft
+			this.loadedDraft && this.loadedDraft.id === this.s.editingRecordId
+				? this.loadedDraft.values
+				: undefined,
+			!!this.s.editingRecordId
 		);
 	};
 
@@ -467,18 +476,13 @@ export class RecordsController extends FormsController {
 		formFields: FormField[],
 		draft: Record<string, unknown>,
 		existingValues?: Record<string, unknown>,
-		loadedDraft?: Record<string, unknown>
+		loadedDraft?: Record<string, unknown>,
+		editingState = false
 	): Record<string, unknown> => {
 		const values: Record<string, unknown> = {};
 
 		for (const field of formFields) {
-			if (
-				field.type === 'owner' ||
-				field.type === 'computed' ||
-				field.type === 'lookup' ||
-				field.formula?.op?.startsWith('rollup_')
-			)
-				continue;
+			if (managedInput(field, this.s.commerce, this.s.isFormAdministrator, editingState)) continue;
 			if (fieldHiddenByCondition(field, draft)) continue;
 
 			const value = recordValueFromDraftValue(field, draft[field.key], {

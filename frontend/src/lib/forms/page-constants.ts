@@ -29,6 +29,7 @@ export const fieldTypeOptions: FormFieldType[] = [
 	'image',
 	'owner',
 	'computed',
+	'lookup',
 	'formula',
 	'ai_summary',
 	'secret'

@@ -13,6 +13,8 @@
  */
 
 import type { FormAttachment, FormField, FormFieldType, FormSecretMarker } from '#lib/api/forms.js';
+import { galleryUrl } from './gallery-url.js';
+import { addressParts } from './commerce.js';
 import { safeImageUrl, safeLinkUrl } from '#lib/utils/safe-url.js';
 import { recordValueIsEmpty } from './detail-layout.js';
 import { richTextToPlainText } from './rich-text.js';
@@ -521,6 +523,12 @@ function imagesDisplay(field: FormField, value: unknown, ctx: FieldDisplayContex
 		if (thumb) items.push({ src: thumb, full: full || thumb, alt: attachment.file_name || label });
 		else blocked += 1;
 	}
+	if (field.extra?.multiple === true && Array.isArray(value)) {
+		for (const photo of value) {
+			const src = galleryUrl(photo);
+			if (src && isRecord(photo)) items.push({ src, full: src, alt: String(photo.name) });
+		}
+	}
 	for (const url of urlsOf(value)) {
 		if (items.some((item) => item.full === url || item.src === url)) continue;
 		const src = safeImageUrl(url);
@@ -699,7 +707,16 @@ const RENDERERS = {
 			? textDisplay(richTextToPlainText(v), { multiline: true, clampLines: 8 })
 			: textDisplay(v, { multiline: true, clampLines: 8 }),
 	ai_summary: (_f, v) => textDisplay(v, { multiline: true, clampLines: 6 }),
-	address: (_f, v) => textDisplay(v, { multiline: true, clampLines: 3 }),
+	address: (_f, v) =>
+		textDisplay(
+			isRecord(v)
+				? addressParts
+						.map((k) => v[k])
+						.filter((v) => typeof v === 'string' && v)
+						.join(' · ')
+				: v,
+			{ multiline: true, clampLines: 3 }
+		),
 	scan: (_f, v) => textDisplay(v, { multiline: false, clampLines: 1, mono: true }),
 	autonumber: (_f, v) => textDisplay(v, { multiline: false, clampLines: 1, mono: true }),
 	number: (_f, v, c) => numberDisplay(v, c),
@@ -707,9 +724,18 @@ const RENDERERS = {
 	amount: (f, v, c) => amountDisplay(f, v, c),
 	rating: (f, v) => ratingDisplay(f, v),
 	progress: (_f, v, c) => progressDisplay(v, c),
-	owner: (_f, v) =>
+	payment: (_f, v) =>
+		isRecord(v) && typeof v.status === 'string'
+			? textDisplay(v.status, { multiline: false, clampLines: 1 })
+			: EMPTY,
+	owner: (_f, v, c) =>
 		isRecord(v) && typeof v.id === 'string'
-			? textDisplay(v.id, { multiline: false, clampLines: 1, mono: true })
+			? textDisplay(
+					(typeof v.name === 'string' && v.name.trim()) ||
+						(v.kind === 'user' && (c.members.get(v.id)?.name || c.members.get(v.id)?.email)) ||
+						v.id,
+					{ multiline: false, clampLines: 1 }
+				)
 			: EMPTY,
 	computed: (f, v, c) => (typeof v === 'boolean' ? booleanDisplay(v) : formulaDisplay(f, v, c)),
 	lookup: (f, v, c) => formulaDisplay(f, v, c),

@@ -85,6 +85,8 @@ export type FieldDraft = {
 	ownerInherit?: string;
 	computedCel?: string;
 	computedResult?: string;
+	rollupReverse?: string;
+	rollupWhere?: string;
 	formulaOp: string;
 	formulaArgsText: string;
 	formulaScale: string;
