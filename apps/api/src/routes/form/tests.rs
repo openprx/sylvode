@@ -391,7 +391,7 @@ fn order_table_change_events_do_not_leak_top_level_field_values() {
 }
 
 #[test]
-fn form_event_listings_are_restricted_to_records_an_owned_scope_member_created() {
+fn form_event_listings_are_restricted_to_records_the_member_owns() {
     let actor_id = Uuid::new_v4();
     let mut where_parts = Vec::new();
     let mut values = Vec::new();
@@ -412,7 +412,7 @@ fn form_event_listings_are_restricted_to_records_an_owned_scope_member_created()
     assert!(
         where_parts
             .iter()
-            .any(|part| part.contains("owned_record.created_by = $4"))
+            .any(|part| part.contains("owned_record.owner_principal = jsonb_build_object('kind','user','id',$4::uuid)"))
     );
     assert_eq!(values.len(), 4);
     assert_eq!(idx, 5);
@@ -445,7 +445,7 @@ fn owned_record_event_predicate_binds_the_expected_placeholders() {
     let predicate = owned_record_event_predicate(3, 4);
 
     assert!(predicate.contains("owned_record.form_id = $3"));
-    assert!(predicate.contains("owned_record.created_by = $4"));
+    assert!(predicate.contains("owned_record.owner_principal = jsonb_build_object('kind','user','id',$4::uuid)"));
     assert!(predicate.contains("metadata->>'record_id' IS NULL"));
     assert!(!predicate.contains("$FORM_ID"));
     assert!(!predicate.contains("$ACTOR_ID"));

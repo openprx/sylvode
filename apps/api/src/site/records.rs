@@ -92,7 +92,7 @@ enum Scope {
     /// Records the visitor submitted at this site; no visitor yet means no records.
     Visitor(Option<Uuid>),
     /// Every record, or only the operator's own under an "owned" record scope.
-    Operator { only_created_by: Option<Uuid> },
+    Operator { only_owner: Option<Uuid> },
 }
 
 /// The operator's own read limits on the form: `form.view`, then the fields their policy excludes.
@@ -177,7 +177,7 @@ pub async fn read_access(
         Some(operator) => {
             let owned = form_record_scope(state, binding.form.id, &operator.workspace_role).await? == "owned";
             Scope::Operator {
-                only_created_by: owned.then_some(operator.user_id),
+                only_owner: owned.then_some(operator.user_id),
             }
         }
         None => Scope::Visitor(caller.visitor_id),
@@ -222,23 +222,25 @@ impl Sql {
 }
 
 /// `form_id`, not archived, inside the caller's scope.
-fn scoped_where(sql: &mut Sql, binding: &Binding, site_id: Uuid, scope: &Scope) -> String {
+fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope) -> String {
     let form = sql.bind(binding.form.id);
     let mut clause = format!("form_id = {form} AND archived_at IS NULL");
     match scope {
         Scope::Visitor(None) => clause.push_str(" AND FALSE"),
         Scope::Visitor(Some(visitor)) => {
-            let site = sql.bind(site_id.to_string());
-            let visitor = sql.bind(visitor.to_string());
-            let _ = write!(
-                clause,
-                " AND source->>'kind' = 'site' AND source->>'site_id' = {site} AND source->>'site_visitor_id' = {visitor}"
-            );
+            let allowed = crate::forms::relation_v2::owner::definition(&binding.form.schema)
+                .is_some_and(|f| f.pointer("/owner_can/read") == Some(&Value::Bool(true)));
+            if allowed {
+                let owner = sql.bind(json!({"kind":"site_visitor","id":visitor}));
+                let _ = write!(clause, " AND owner_principal = {owner}");
+            } else {
+                clause.push_str(" AND FALSE");
+            }
         }
-        Scope::Operator { only_created_by } => {
-            if let Some(user) = only_created_by {
-                let user = sql.bind(*user);
-                let _ = write!(clause, " AND created_by = {user}");
+        Scope::Operator { only_owner } => {
+            if let Some(user) = only_owner {
+                let user = sql.bind(json!({"kind":"user","id":user}));
+                let _ = write!(clause, " AND owner_principal = {user}");
             }
         }
     }
@@ -415,6 +417,12 @@ async fn present_scoped(
         reverse_offset,
     )
     .await?;
+    crate::forms::relation_v2::verify_site_outputs(
+        &binding.form.schema,
+        &binding.fields,
+        &read.fields,
+        &mut row.values,
+    )?;
     Ok(present(binding, read, &row))
 }
 
@@ -641,7 +649,6 @@ impl BindingWrite<'_> {
         tx: &sea_orm::DatabaseTransaction,
         record: Uuid,
         mut stored: Value,
-        keys: &[String],
         visitor: Option<Uuid>,
         timestamps: Option<(Timestamp, Timestamp)>,
     ) -> Result<Value, crate::error::ApiError> {
@@ -656,6 +663,26 @@ impl BindingWrite<'_> {
                 user: op.user_id,
             },
         );
+        let audience = if self.caller.operator.is_some() {
+            Audience::Operator
+        } else {
+            Audience::Visitor
+        };
+        let Some(read) = self.binding.projection.read(audience) else {
+            return Ok(json!({}));
+        };
+        let form = &self.binding.form;
+        let Some(scope) = crate::forms::relation_v2::relation_read_scope(tx, &reader, form, &form.key).await? else {
+            return Ok(json!({}));
+        };
+        if scope.records(tx, "r.id=$9", vec![record.into()], "").await?.is_empty() {
+            return Ok(json!({}));
+        }
+        let excluded = match &self.caller.operator {
+            Some(op) => operator_write_exclusions(tx, form, &op.workspace_role).await?,
+            None => BTreeSet::new(),
+        };
+        let keys = effective_read(read, &self.binding.fields, &form.title_template, &excluded).fields;
         let denied = self
             .binding
             .fields
@@ -673,7 +700,8 @@ impl BindingWrite<'_> {
             &self.binding.reverse,
         )
         .await?;
-        Ok(project_values(self.binding, keys, &stored, timestamps))
+        crate::forms::relation_v2::verify_site_outputs(&form.schema, &self.binding.fields, &keys, &mut stored)?;
+        Ok(project_values(self.binding, &keys, &stored, timestamps))
     }
 
     pub(crate) fn check_submit_fields(&self, submitted: &Value) -> Result<(), crate::error::ApiError> {
@@ -685,16 +713,19 @@ impl BindingWrite<'_> {
         check_submitted(submitted, &submit_fields(self.binding))
     }
 
-    /// The response includes readable and editable fields under the locked policy.
+    /// Recheck the writable projection under the binding lock.
     pub(crate) async fn update_projection(
         &self,
         tx: &sea_orm::DatabaseTransaction,
         submitted: &Value,
-    ) -> Result<Vec<String>, crate::error::ApiError> {
+    ) -> Result<(), crate::error::ApiError> {
         use crate::error::ApiError;
         let forbidden = || ApiError::forbidden("site binding does not permit this write");
-        let op = self.caller.operator.as_ref().ok_or_else(forbidden)?;
-        let read = self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;
+        let Some(op) = self.caller.operator.as_ref() else {
+            self.binding.projection.read(Audience::Visitor).ok_or_else(forbidden)?;
+            return self.check_submit_fields(submitted);
+        };
+        self.binding.projection.read(Audience::Operator).ok_or_else(forbidden)?;
         if self.binding.projection.operator.update.is_none()
             || !crate::forms::permissions::form_action_allowed_with_conn(
                 tx,
@@ -708,11 +739,7 @@ impl BindingWrite<'_> {
         }
         let excluded = operator_write_exclusions(tx, &self.binding.form, &op.workspace_role).await?;
         let allowed = update_fields(self.binding, &excluded);
-        check_submitted(submitted, &allowed)?;
-        let mut visible =
-            effective_read(read, &self.binding.fields, &self.binding.form.title_template, &excluded).fields;
-        visible.extend(allowed);
-        Ok(visible)
+        check_submitted(submitted, &allowed)
     }
 }
 

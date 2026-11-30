@@ -38,13 +38,12 @@ use crate::{
         permissions::{
             append_record_scope_sql, denied_read_field_keys, denied_read_field_keys_with_conn,
             ensure_field_read_policy_allows, ensure_field_write_policy_allows,
-            ensure_field_write_policy_allows_with_conn, ensure_record_scope_allows_created_by,
+            ensure_field_write_policy_allows_with_conn, ensure_record_scope_allows_owner,
             filter_values_for_read_policy, form_action_allowed, form_permissions_response, form_record_scope,
             list_form_permission_policies, normalize_permission_subject_id, normalize_permission_subject_type,
             role_is_form_admin, role_record_scope_predicate_sql, validate_permission_action,
             validate_permission_policy,
         },
-        projections::refresh_record_projection,
         read_policy::{RecordReadPolicy, render_record_title, title_display_value},
         reader_context::{FormReadInput, ReaderContext},
         record_comments::{
@@ -116,8 +115,8 @@ pub use records::{
     restore_form_record, update_child_record, update_form_record, verify_form_record_signature_audit,
 };
 pub(crate) use records::{
-    apply_autonumber_values, autonumber_keys, calculate_values, calculate_values_with_existing,
-    calculate_with_declarations, update_record_for_plugin, update_record_for_site,
+    apply_autonumber_values, archive_record_for_visitor, autonumber_keys, calculate_values,
+    calculate_values_with_existing, calculate_with_declarations, update_record_for_plugin, update_record_for_site,
 };
 mod job_relations;
 mod jobs;
@@ -365,6 +364,8 @@ pub struct RecordResponse {
     /// Status markers of the record's `secret` fields the reader may read (never a value).
     #[sea_orm(skip)]
     pub secrets: crate::forms::secrets::markers::RecordSecrets,
+    #[sea_orm(skip)]
+    pub owned_by_me: bool,
 }
 
 /// `GET /form-records/{record_id}`: the record plus its read-only Flow lineage.
@@ -1657,6 +1658,16 @@ pub async fn update_form_permissions(
         let subject_type = normalize_permission_subject_type(&policy.subject_type)?;
         let subject_id = normalize_permission_subject_id(&policy.subject_id)?;
         let policy = validate_permission_policy(policy.policy)?;
+        // Owned scope compares the record owner (F7). Without an owner field nobody would own a
+        // record, so the scope is refused rather than saved as an empty view.
+        if crate::forms::permissions::permission_policy_record_scope(&policy) == "owned"
+            && crate::forms::relation_v2::owner::definition(&form.schema).is_none()
+        {
+            return Err(ApiError::bad_request_coded(
+                "owner_field_required",
+                "owned record scope requires an owner field on the form",
+            ));
+        }
         let previous = crate::forms::permissions::stored_policy(tx, form.id, &subject_id).await?;
         crate::forms::permissions::ensure_reveal_grants(
             &form.schema,
@@ -1771,14 +1782,19 @@ async fn present_records_page(
     policy: &RecordReadPolicy,
     reverse_offset: u32,
 ) -> Result<Vec<RecordResponse>, ApiError> {
-    let mut records = records
-        .into_iter()
-        .map(|record| filter_record_response_values(record, policy))
-        .collect::<Vec<_>>();
+    let mut records = records;
     if let Some(first) = records.first() {
         let form = find_form(state, first.form_id).await?;
         let declarations = crate::forms::relation_v2::reverses(&state.db, &form).await?;
         for record in &mut records {
+            record.owned_by_me = crate::forms::relation_v2::owner::principal(&reader)
+                .zip(
+                    crate::forms::relation_v2::owner::definition(&form.schema)
+                        .and_then(|f| f["key"].as_str())
+                        .and_then(|k| record.values.get(k)),
+                )
+                .is_some_and(|(principal, stored)| &principal == stored);
+            filter_record_response_values(record, policy);
             crate::forms::relation_v2::present_page(
                 &state.db,
                 &reader,
@@ -1803,11 +1819,10 @@ async fn present_records_page(
     Ok(records)
 }
 
-fn filter_record_response_values(mut record: RecordResponse, policy: &RecordReadPolicy) -> RecordResponse {
+fn filter_record_response_values(record: &mut RecordResponse, policy: &RecordReadPolicy) {
     record.title = policy.title(record.id, std::mem::take(&mut record.title), &record.values);
-    record.values = policy.values(record.values);
-    record.source = record_source_for_reader(record.source, policy.denied_read_fields());
-    record
+    record.values = policy.values(record.values.take());
+    record.source = record_source_for_reader(record.source.take(), policy.denied_read_fields());
 }
 
 impl<'a> From<&'a FormResponse> for FormReadInput<'a> {
@@ -2181,7 +2196,7 @@ const OWNED_RECORD_EVENT_SQL: &str = r"
         SELECT 1
           FROM form_records owned_record
          WHERE owned_record.form_id = $FORM_ID
-           AND owned_record.created_by = $ACTOR_ID
+           AND owned_record.owner_principal = jsonb_build_object('kind','user','id',$ACTOR_ID::uuid)
            AND owned_record.id::text = metadata->>'record_id'
      ))
 ";
@@ -2197,7 +2212,7 @@ fn owned_record_event_predicate(form_id_idx: usize, actor_id_idx: usize) -> Stri
 /// Translate an event listing scope into bound where clauses.
 ///
 /// A form scope with `owned_by` set also restricts record events to the actor's own records, which
-/// the record scoped listing enforces through `ensure_record_scope_allows_created_by`.
+/// the record scoped listing enforces through `ensure_record_scope_allows_owner`.
 fn push_event_scope_filters(
     scope: EventScope,
     where_parts: &mut Vec<String>,
@@ -2486,7 +2501,7 @@ where
 }
 
 /// The keys whose value differs between two `{field_key: value}` maps, in key order.
-fn changed_field_keys(before: &Value, after: &Value) -> Vec<String> {
+pub(crate) fn changed_field_keys(before: &Value, after: &Value) -> Vec<String> {
     let empty = serde_json::Map::new();
     let before = before.as_object().unwrap_or(&empty);
     let after = after.as_object().unwrap_or(&empty);

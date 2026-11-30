@@ -64,7 +64,7 @@ pub fn writer_for_source(source: &Value, default: Writer) -> Writer {
 
 /// Keys of a record `source` that only the public site's own handlers may set (contract C3
 /// section 6.1): the visitor scope and the site writer are derived from them.
-const SITE_ORIGIN_KEYS: [&str; 3] = ["site_id", "site_visitor_id", "operator_id"];
+const SITE_ORIGIN_KEYS: [&str; 4] = ["site_visitor_id", "site_id", "visitor_actor", "operator_id"];
 
 /// The members of the origin a plugin call stamps (`extensions::provenance_source`); a client may
 /// not send them either, or a person could make a write look like a plugin acting for someone else.
@@ -96,15 +96,38 @@ pub fn ensure_no_site_origin(source: &Value) -> Result<(), ApiError> {
     }
 }
 
+/// All record writers derive CEL outputs once scalar rules have produced the final stored inputs.
+pub async fn run_record(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &FormResponse,
+    ctx: &WriteContext,
+    input: PipelineInput<'_>,
+    proposed: Option<&serde_json::Map<String, Value>>,
+) -> Result<Result<PipelineOutput, FieldErrors>, ApiError> {
+    let mut result = run(&form.schema, ctx, input).await?;
+    if let Ok(output) = &mut result {
+        Box::pin(super::relation_v2::compute_values(
+            db,
+            form,
+            ctx.record_id,
+            &mut output.values,
+            proposed,
+        ))
+        .await?;
+    }
+    Ok(result)
+}
+
 /// Create (and every create-shaped writer): normalises and checks every field; refuses on any error.
 /// `defaulted` lists the keys filled from defaults.
 pub async fn validate_create(
-    schema: &Value,
+    db: &impl sea_orm::ConnectionTrait,
+    form: &FormResponse,
     ctx: &WriteContext,
     values: Value,
     defaulted: &BTreeSet<String>,
 ) -> Result<Value, ApiError> {
-    validate_create_report(schema, ctx, values, defaulted, RulePolicy::Refuse)
+    validate_create_report(db, form, ctx, values, defaulted, RulePolicy::Refuse, None)
         .await?
         .map(|output| output.values)
         .map_err(FieldErrors::into_api_error)
@@ -113,15 +136,18 @@ pub async fn validate_create(
 /// Create without refusing: the field errors come back for per-row reports (import preview), the
 /// validate endpoint and the recalculation preview.
 pub async fn validate_create_report(
-    schema: &Value,
+    db: &impl sea_orm::ConnectionTrait,
+    form: &FormResponse,
     ctx: &WriteContext,
     values: Value,
     defaulted: &BTreeSet<String>,
     policy: RulePolicy,
+    proposed: Option<&serde_json::Map<String, Value>>,
 ) -> Result<Result<PipelineOutput, FieldErrors>, ApiError> {
     let none = BTreeSet::new();
-    run(
-        schema,
+    run_record(
+        db,
+        form,
         ctx,
         PipelineInput {
             values,
@@ -131,6 +157,7 @@ pub async fn validate_create_report(
             policy,
             report_untouched: false,
         },
+        proposed,
     )
     .await
 }
@@ -140,34 +167,17 @@ pub async fn validate_create_report(
 /// Also reports the required fields that were already unmet and that this write did not address.
 /// `always_check` lists keys checked even when unchanged (the submitted read-denied keys).
 pub async fn validate_update(
-    schema: &Value,
+    db: &impl sea_orm::ConnectionTrait,
+    form: &FormResponse,
     ctx: &WriteContext,
     values: Value,
     existing_values: &Value,
     always_check: &BTreeSet<String>,
 ) -> Result<NormalizedValues, ApiError> {
-    let output = validate_update_report(schema, ctx, values, existing_values, always_check, false)
-        .await?
-        .map_err(FieldErrors::into_api_error)?;
-    Ok(NormalizedValues {
-        values: output.values,
-        unmet_required_fields: output.unmet_required_fields,
-    })
-}
-
-/// Update without refusing; with `report_untouched`, stored values this write does not touch are
-/// checked too and their failures come back as carried (the validate endpoint).
-pub async fn validate_update_report(
-    schema: &Value,
-    ctx: &WriteContext,
-    values: Value,
-    existing_values: &Value,
-    always_check: &BTreeSet<String>,
-    report_untouched: bool,
-) -> Result<Result<PipelineOutput, FieldErrors>, ApiError> {
     let none = BTreeSet::new();
-    run(
-        schema,
+    let output = run_record(
+        db,
+        form,
         ctx,
         PipelineInput {
             values,
@@ -175,10 +185,16 @@ pub async fn validate_update_report(
             always_check,
             defaulted: &none,
             policy: RulePolicy::Refuse,
-            report_untouched,
+            report_untouched: false,
         },
+        None,
     )
-    .await
+    .await?
+    .map_err(FieldErrors::into_api_error)?;
+    Ok(NormalizedValues {
+        values: output.values,
+        unmet_required_fields: output.unmet_required_fields,
+    })
 }
 
 /// The values a recalculation stores and the rule failures it carries.
@@ -192,14 +208,16 @@ pub struct RecalculatedValues {
 
 /// Recalculation: type errors (and refused plugin calls) still refuse; rule failures are carried.
 pub async fn validate_recalculated(
-    schema: &Value,
+    db: &impl sea_orm::ConnectionTrait,
+    form: &FormResponse,
     ctx: &WriteContext,
     values: Value,
     existing_values: &Value,
 ) -> Result<RecalculatedValues, ApiError> {
     let none = BTreeSet::new();
-    let output = run(
-        schema,
+    let output = run_record(
+        db,
+        form,
         ctx,
         PipelineInput {
             values,
@@ -209,6 +227,7 @@ pub async fn validate_recalculated(
             policy: RulePolicy::CarryAll,
             report_untouched: false,
         },
+        None,
     )
     .await?
     .map_err(FieldErrors::into_api_error)?;
@@ -230,7 +249,7 @@ mod site_origin_tests {
         assert!(ensure_no_site_origin(&json!("text")).is_ok());
         for source in [
             json!({"kind": "site"}),
-            json!({"type": "user", "site_visitor_id": "v"}),
+            json!({"type": "user", "visitor_actor": "v"}),
             json!({"site_id": "s"}),
             json!({"operator_id": "o"}),
             json!({"type": "plugin", "installation": "i", "generation": 1, "actor": "a"}),

@@ -62,7 +62,6 @@ struct Row {
     issue_key: Option<String>,
     title: Option<String>,
     issue_state: Option<String>,
-    created_by: Option<Uuid>,
     values: Option<Value>,
     archived: bool,
     title_template: Option<String>,
@@ -125,18 +124,19 @@ impl Row {
         let (key, title, state, href) = if let (Some(key), Some(state)) = (self.issue_key, self.issue_state) {
             (key, title, state, format!("{base}/issues/{}", self.id))
         } else {
+            let (Some(schema), Some(template), Some(values)) = (self.schema, self.title_template, self.values) else {
+                return hidden;
+            };
             let admin = role_is_form_admin(&self.role);
             let acl = self.policy.as_ref().unwrap_or(&Value::Null);
             if !admin
                 && (!self.role.trim().eq_ignore_ascii_case("member")
                     || !permission_policy_allows(acl, "form.view")
-                    || (permission_policy_record_scope(acl) == "owned" && self.created_by != Some(user)))
+                    || (permission_policy_record_scope(acl) == "owned"
+                        && crate::forms::relation_v2::owner::user(&schema, &values) != Some(user)))
             {
                 return hidden;
             }
-            let (Some(schema), Some(template), Some(values)) = (self.schema, self.title_template, self.values) else {
-                return hidden;
-            };
             let Ok(fields) = parse_fields(&schema) else {
                 return hidden;
             };
@@ -227,11 +227,10 @@ mod tests {
             issue_key: None,
             title: Some("Private title".into()),
             issue_state: None,
-            created_by: Some(Uuid::from_u128(3)),
-            values: Some(json!({"status":"private"})),
+            values: Some(json!({"customer":{"kind":"user","id":Uuid::from_u128(3)}, "status":"private"})),
             archived: false,
             title_template: Some("Private title".into()),
-            schema: Some(json!({})),
+            schema: Some(json!({"fields":[{"key":"customer","type":"owner"}]})),
             policy: Some(json!({"record_scope":"owned"})),
             nodes: None,
             updated: true,

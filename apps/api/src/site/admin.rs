@@ -834,6 +834,15 @@ async fn checked_binding(
     let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
     let fields = super::projection::bound_fields(&state.db, &form, &reverse).await?;
     let projection = Projection::parse_fields(&req.projection, &fields)?;
+    // Visitor `own` reads compare the record owner (F7); without an owner field they match nothing.
+    if projection.visitor.read.as_ref().is_some_and(|read| read.scope == "own")
+        && crate::forms::relation_v2::owner::definition(&form.schema).is_none()
+    {
+        return Err(invalid(
+            "owner_field_required",
+            "a visitor `own` read requires an owner field on the form",
+        ));
+    }
     let stored = serde_json::to_value(&projection).map_err(|_| ApiError::internal())?;
     Ok((form.id, stored))
 }

@@ -142,7 +142,7 @@ async fn form_with_policies(api: &Fixture, policies: &[(&str, Value)]) -> Target
         title_template: String::new(),
         status: "active".to_string(),
         summary: json!({}),
-        created_by: None,
+        scope_user: None,
     }
 }
 
@@ -157,6 +157,65 @@ fn actor(api: &Fixture, role: &str) -> BridgeActor {
 
 fn member_policy() -> Value {
     json!({"actions": {"form.view": true, "record.create": true}})
+}
+
+#[tokio::test]
+async fn b2_bridge_owned_record_uses_the_user_owner() {
+    use sea_orm::TransactionTrait;
+    let Some(api) = Fixture::new("b2_bridge_owner").await else {
+        return;
+    };
+    let form = form_with_policies(&api, &[("member", json!({"record_scope":"owned"}))])
+        .await
+        .form_id;
+    exec(
+        &api.db,
+        "UPDATE project_forms SET schema=$2 WHERE id=$1",
+        vec![
+            form.into(),
+            json!({"fields":[{"field_id":"fld_customer","key":"customer","type":"owner"}]}).into(),
+        ],
+    )
+    .await;
+    let owner = Uuid::new_v4();
+    exec(
+        &api.db,
+        "INSERT INTO users (id,email,password_hash,name,role) VALUES ($1,$2,'!','member','user')",
+        vec![owner.into(), format!("{owner}@bridge.test").into()],
+    )
+    .await;
+    let tx = api.db.begin().await.unwrap();
+    for kind in [Some("user"), Some("site_visitor"), None] {
+        let id = Uuid::new_v4();
+        let values = kind.map_or_else(|| json!({}), |kind| json!({"customer":{"kind":kind,"id":owner}}));
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT set_config('sv.assign_owner',$1,true)",
+            [id.to_string().into()],
+        ))
+        .await
+        .unwrap();
+        tx.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+            "INSERT INTO form_records (id,workspace_id,project_id,form_id,values,created_by) VALUES ($1,$2,$3,$4,$5,$6)",
+            vec![id.into(), api.ws.into(), api.project.into(), form.into(), values.into(), api.user.into()])).await.unwrap();
+        let target = super::target_view(&tx, api.ws, "form_record", id)
+            .await
+            .unwrap()
+            .unwrap();
+        for id in [owner, api.user] {
+            let reader = BridgeActor {
+                id,
+                ..actor(&api, "member")
+            };
+            let permission = target_permission(&tx, &reader, &target).await.unwrap();
+            assert_eq!(
+                permission.is_some_and(|p| p.allows("form.view")),
+                kind == Some("user") && id == owner
+            );
+        }
+    }
+    tx.rollback().await.unwrap();
+    api.finish().await;
 }
 
 #[tokio::test]

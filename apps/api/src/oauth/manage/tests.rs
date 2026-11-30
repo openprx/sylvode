@@ -1976,6 +1976,66 @@ async fn console_refresh(h: &Harness, refresh: &str) -> Reply {
 }
 
 #[tokio::test]
+async fn console_logout_with_expired_access_uses_the_refresh_cookie() {
+    let scratch = oauth_scratch_or_skip!("logout_expired", Start::Complete);
+    let h = Harness::new(scratch).await;
+    let user = h.tenant.member_id;
+    set_password(&h, user, "console-password-1").await;
+    let (access, refresh) = console_login(&h, user).await;
+    let (kept_access, kept_refresh) = console_login(&h, user).await;
+    let jwt = JwtManager::new(JWT_SECRET, 900, 3600);
+    let mut claims = jwt.verify_access_token(&access).unwrap();
+    claims.exp = claims.iat - 120;
+    claims.iat = claims.exp - 900;
+    let expired = jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &claims,
+        &jsonwebtoken::EncodingKey::from_secret(JWT_SECRET.as_bytes()),
+    )
+    .unwrap();
+
+    let logout = "/api/v1/auth/logout";
+    for cookie in ["", "refresh_token=invalid", &format!("refresh_token={access}")] {
+        let reply = h
+            .call(Method::POST, logout, Some(&expired), &[("cookie", cookie)], None)
+            .await;
+        assert_eq!(reply.json()["code"], 401);
+        assert_eq!(reply.json()["message"], "invalid access token");
+    }
+    let cookies = format!("access_token={expired}; refresh_token={refresh}");
+    let me = h
+        .call(Method::GET, "/api/v1/auth/me", None, &[("cookie", &cookies)], None)
+        .await;
+    assert_eq!(me.json()["code"], 401);
+    h.call(Method::POST, logout, None, &[("cookie", &cookies)], None)
+        .await
+        .assert_ok();
+    assert_eq!(console_refresh(&h, &refresh).await.json()["code"], 401);
+    assert_eq!(
+        h.call(Method::GET, "/api/v1/auth/me", Some(&access), &[], None)
+            .await
+            .json()["code"],
+        401
+    );
+    h.call(Method::GET, "/api/v1/auth/me", Some(&kept_access), &[], None)
+        .await
+        .assert_ok();
+    console_refresh(&h, &kept_refresh).await.assert_ok();
+    // A browser also drops the expired access cookie entirely.
+    let cookie_only = format!("refresh_token={kept_refresh}");
+    h.call(Method::POST, logout, None, &[("cookie", &cookie_only)], None)
+        .await
+        .assert_ok();
+    assert_eq!(console_refresh(&h, &kept_refresh).await.json()["code"], 401);
+    let replay = h
+        .call(Method::POST, logout, None, &[("cookie", &cookie_only)], None)
+        .await;
+    assert_eq!(replay.json()["code"], 401);
+    assert_eq!(replay.json()["message"], "missing access token");
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn console_logout_ends_only_that_sign_in() {
     let scratch = oauth_scratch_or_skip!("pe_logout_scope", Start::Complete);
     let h = Harness::new(scratch).await;
@@ -2016,9 +2076,15 @@ async fn console_logout_ends_only_that_sign_in() {
     h.call(Method::GET, "/api/v1/auth/me", Some(&gone_access), &[], None)
         .await
         .assert_ok();
-    h.call(Method::POST, "/api/v1/auth/logout", Some(&gone_access), &[], None)
-        .await
-        .assert_ok();
+    h.call(
+        Method::POST,
+        "/api/v1/auth/logout",
+        Some(&gone_access),
+        &[("cookie", &format!("refresh_token={kept_refresh}"))],
+        None,
+    )
+    .await
+    .assert_ok();
 
     // The signed-out sign-in is over: its access token and its refresh token are refused.
     h.call(Method::GET, "/api/v1/auth/me", Some(&gone_access), &[], None)

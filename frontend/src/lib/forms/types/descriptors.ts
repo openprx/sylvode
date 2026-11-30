@@ -376,6 +376,8 @@ export const FIELD_TYPES: Readonly<Record<FormFieldType, FieldTypeDescriptor>> =
 	image: opaque('image', 'blob'),
 	relation: opaque('relation', 'ref'),
 	child_table: opaque('child_table', 'ref'),
+	owner: opaque('owner', 'json', true),
+	computed: opaque('computed', 'json', true),
 	lookup: opaque('lookup', 'json', true),
 	formula: opaque('formula', 'json', true),
 	// Stored encrypted beside the record, never in `values`: only length and pattern rules apply and

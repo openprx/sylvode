@@ -11,14 +11,14 @@ use super::{
     apply_defaults, caller, carried_summary, changed_field_keys, count_query, count_record_comments,
     denied_read_field_keys, denied_read_field_keys_with_conn, ensure_field_read_policy_allows,
     ensure_field_write_policy_allows, ensure_field_write_policy_allows_with_conn, ensure_json_object,
-    ensure_read_only_untouched, ensure_record_scope_allows_created_by, evaluate_calculated_values, field_type,
+    ensure_read_only_untouched, ensure_record_scope_allows_owner, evaluate_calculated_values, field_type,
     filter_values_for_read_policy, find_form, find_idempotent_record, find_link, find_parent_child_link, find_record,
     find_record_comment, form_record_scope, insert_form_event, insert_form_event_with_changes,
     insert_form_event_with_idempotency, insert_record_comment, json, list_business_events, list_record_comments,
     lock_form_record, merge_values_for_calculation, normalize_aggregate, normalize_key,
     normalize_optional_child_form_key, normalize_optional_idempotency_key, normalize_optional_relation_key,
     normalize_permission_subject_id, overlay_calculated_values, parse_fields, present_record, record_comment_page,
-    refresh_record_projection, render_title, require_form_action, required_record_comment_body, role_is_form_admin,
+    render_title, require_form_action, required_record_comment_body, role_is_form_admin,
     role_record_scope_predicate_sql, run_event_handler_hooks, run_field_validator_hooks_with_conn,
     signature_audit_source_for_reader, signature_lifecycle_summary, signature_objects,
     signature_workflow_verification_summary, sync_attachments, total_pages, validate_create_report,
@@ -77,7 +77,10 @@ pub async fn aggregate_form_records(
     // leaks other members' values through sums and counts.
     let scope_sql = if form_record_scope(&state, form.id, &role).await? == "owned" {
         values.push(actor_id.into());
-        format!("\n              AND form_records.created_by = ${}", values.len())
+        format!(
+            "\n              AND form_records.owner_principal = jsonb_build_object('kind','user','id',${}::uuid)",
+            values.len()
+        )
     } else {
         String::new()
     };
@@ -192,8 +195,7 @@ async fn create_record_for_form_in_slots(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    signature_objects::authorize_write(&state.db, form, actor_id, role, is_bot, "record.create", Some(actor_id))
-        .await?;
+    signature_objects::authorize_form_action(&state.db, form, actor_id, role, is_bot, "record.create").await?;
     ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
     let staged = crate::forms::native_create::prepare_record_create(
         state,
@@ -264,16 +266,13 @@ pub async fn preview_form_record_recalculation(
     ensure_field_write_policy_allows(&state, form.id, &role, &req.values).await?;
     let relation_input = req.values.clone();
     ensure_read_only_untouched(&form.schema, &req.values, None, &BTreeSet::new())?;
-    let (with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &caller(actor_id, &role, is_bot))?;
-    let relation_plan = crate::forms::relation_v2::plan(
-        &state.db,
-        &crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?,
-        &form,
-        None,
-        &relation_input,
-        &with_defaults,
-    )
-    .await??;
+    let (mut with_defaults, defaulted) = apply_defaults(&form.schema, req.values, &caller(actor_id, &role, is_bot))?;
+    let reader = crate::forms::relation_v2::Reader::console(&role, actor_id, is_bot)?;
+    let relation_plan =
+        crate::forms::relation_v2::plan(&state.db, &reader, &form, None, &relation_input, &with_defaults).await??;
+    let proposed = relation_plan
+        .preview(&state.db, &reader, &form, None, &mut with_defaults)
+        .await?;
     let calculated = calculate_values(&state, &form, None, with_defaults).await?;
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let ctx = write_context(
@@ -289,17 +288,34 @@ pub async fn preview_form_record_recalculation(
         form.project_id,
         &form.schema,
         validate_create_report(
-            &form.schema,
+            &state.db,
+            &form,
             &ctx,
             calculated.clone(),
             &defaulted,
             RulePolicy::CarryDerived,
+            Some(&proposed),
         ),
     )
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?;
     relation_plan.validate_final(&output.values)?;
     let mut calculated = calculated;
+    if let Some(map) = calculated.as_object_mut() {
+        for key in form
+            .schema
+            .get("fields")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|f| f.get("type").and_then(Value::as_str) == Some("computed"))
+            .filter_map(|f| f.get("key").and_then(Value::as_str))
+        {
+            if let Some(value) = output.values.get(key) {
+                map.insert(key.to_owned(), value.clone());
+            }
+        }
+    }
     crate::forms::relation_v2::strip(&form.schema, &mut calculated);
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(RecalculatePreviewResponse {
@@ -322,7 +338,14 @@ pub async fn get_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     let mut extensions = axum::http::Extensions::new();
     extensions.insert(claims);
@@ -361,7 +384,14 @@ pub async fn verify_form_record_signature_audit(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let denied_read_fields = denied_read_field_keys(&state, form.id, &role).await?;
     let readable_source = signature_audit_source_for_reader(&record.source, &denied_read_fields);
     let readable_values = filter_values_for_read_policy(record.values.clone(), &denied_read_fields);
@@ -394,7 +424,14 @@ pub async fn recalculate_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let updated_by = if is_bot { None } else { Some(actor_id) };
     let source =
         json!({ "type": if is_bot { "bot" } else { "user" }, "actor_id": actor_id, "operation": "recalculate" });
@@ -417,7 +454,16 @@ pub async fn recalculate_form_record(
     signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
     lock_family(tx, &form, record_id, &parents).await?;
     let record = lock_form_record(tx, &form, record_id, false).await?;
-    signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
+    signature_objects::authorize_write(
+        tx,
+        &form,
+        actor_id,
+        &role,
+        is_bot,
+        "record.update",
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
     let with_autonumber = apply_autonumber_values(tx, &form, Some(&record.values), calculated).await?;
     let denied_read_fields = denied_read_field_keys_with_conn(tx, form.id, &role).await?;
@@ -429,12 +475,11 @@ pub async fn recalculate_form_record(
         denied_read_fields.clone(),
     );
     let recalculated = owner
-        .scope(rules.clone().scope(validate_recalculated(
-            &form.schema,
-            &ctx,
-            with_autonumber,
-            &record.values,
-        )))
+        .scope(
+            rules
+                .clone()
+                .scope(validate_recalculated(tx, &form, &ctx, with_autonumber, &record.values)),
+        )
         .await?;
     let mut carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
@@ -454,27 +499,7 @@ pub async fn recalculate_form_record(
         entries,
     )?;
     sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
-    let title = render_title(&form.title_template, record_id, &values);
-
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            UPDATE form_records
-            SET title = $1, values = $2, schema_version = $4, updated_by = $5, updated_at = now(),
-                source = $3
-            WHERE id = $6
-        ",
-        vec![
-            title.into(),
-            values.clone().into(),
-            source.clone().into(),
-            form.schema_version.into(),
-            updated_by.into(),
-            record_id.into(),
-        ],
-    ))
-    .await?;
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    persist_recalculation(tx, &form, record_id, &values, &source, updated_by).await?;
     let event_payload = json!({ "record_id": record_id, "values": values });
     insert_form_event(
         tx,
@@ -579,7 +604,14 @@ pub async fn list_form_record_events(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     list_business_events(
         &form,
@@ -606,7 +638,14 @@ pub async fn list_form_record_comments(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let page = record_comment_page(&query);
     let total = count_record_comments(&state, record_id).await?;
     let items = list_record_comments(&state, record_id, &page).await?;
@@ -631,7 +670,14 @@ pub async fn create_form_record_comment(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let body = required_record_comment_body(&req)?;
     let metadata = ensure_json_object(req.metadata.unwrap_or_else(|| json!({})), "metadata")?;
     let comment_id = Uuid::new_v4();
@@ -679,7 +725,14 @@ pub async fn update_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.update").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let (record, _) = Box::pin(update_record_for_form(
         &state, &form, record, actor_id, &role, is_bot, req,
     ))
@@ -812,19 +865,10 @@ async fn update_record_for_form_internal(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    signature_objects::authorize_write(
-        &state.db,
-        form,
-        actor_id,
-        role,
-        is_bot,
-        "record.update",
-        record.created_by,
-    )
-    .await?;
-    if let Some(values) = &req.values {
-        ensure_field_write_policy_allows(state, form.id, role, values).await?;
-    }
+    binding
+        .authorize(&state.db, form, actor_id, role, is_bot, &record, req.values.as_ref())
+        .await?;
+    let user_id = (!is_bot && binding.visitor().is_none()).then_some(actor_id);
     // A replay still goes through the locked policy checks. Its original drawing needs no new object.
     let replay = find_idempotent_record(&state.db, form, idempotency_key.as_deref(), "form.record.updated")
         .await?
@@ -863,7 +907,7 @@ async fn update_record_for_form_internal(
         &state.db,
         form,
         record_id,
-        Some(actor_id),
+        user_id,
         formula.as_ref().map_or(&Value::Null, |f| &f.values),
         Some(&record.values),
     )
@@ -897,7 +941,7 @@ async fn update_record_for_form_internal(
         locks.records(&records).await?.into_transaction()
     } else {
         let tx = state.db.begin().await?;
-        signature_objects::guard_writer(&tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+        signature_objects::guard_writer(&tx, form.workspace_id, user_id).await?;
         tx
     };
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, transaction);
@@ -907,21 +951,20 @@ async fn update_record_for_form_internal(
         _ => None,
     };
     let write = async {
-        let (event, visible) = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
+        let event = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
         let parents = if event.is_some() {
             recalculate_parents(tx, record_id, actor_id, is_bot, input.parents).await?
         } else {
             Vec::new()
         };
         let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
-        if let (UpdateBinding::Site(site), Some(keys)) = (input.binding, visible) {
+        if let UpdateBinding::Site(site) = input.binding {
             updated.values = site
                 .project_write_values(
                     tx,
                     updated.id,
                     updated.values,
-                    &keys,
-                    None,
+                    binding.visitor().map(|(_, id)| id),
                     Some((updated.created_at, updated.updated_at)),
                 )
                 .await?;
@@ -931,7 +974,7 @@ async fn update_record_for_form_internal(
     let result = owner
         .scope(crate::site::scope_writer(
             locked_operator.as_ref(),
-            None,
+            binding.visitor(),
             Box::pin(write),
         ))
         .await;
@@ -961,6 +1004,73 @@ enum UpdateBinding<'a> {
     Site(&'a crate::site::BindingWrite<'a>),
 }
 
+impl UpdateBinding<'_> {
+    fn visitor(self) -> Option<(Uuid, Uuid)> {
+        if let Self::Site(site) = self
+            && site.caller.operator.is_none()
+        {
+            return Some((site.caller.site.id, site.caller.visitor_id?));
+        }
+        None
+    }
+    fn reader(self, role: &str, actor: Uuid, bot: bool) -> Result<crate::forms::relation_v2::Reader<'_>, ApiError> {
+        if let Self::Site(site) = self {
+            if let Some((site, visitor)) = self.visitor() {
+                return Ok(crate::forms::relation_v2::Reader::SiteVisitor {
+                    site,
+                    visitor: Some(visitor),
+                });
+            }
+            return Ok(crate::forms::relation_v2::Reader::SiteOperator {
+                site: site.caller.site.id,
+                role,
+                user: actor,
+            });
+        }
+        crate::forms::relation_v2::Reader::console(role, actor, bot)
+    }
+    async fn authorize(
+        self,
+        db: &impl ConnectionTrait,
+        form: &FormResponse,
+        actor: Uuid,
+        role: &str,
+        bot: bool,
+        record: &RecordResponse,
+        patch: Option<&Value>,
+    ) -> Result<(), ApiError> {
+        if let Some((site, visitor)) = self.visitor() {
+            use crate::middleware::write_credential::WriteCredential;
+            if !matches!(WriteCredential::current()?, WriteCredential::SiteVisitor{site:s,visitor:v} if (s,v)==(site,visitor))
+            {
+                return Err(ApiError::not_found("record not found"));
+            }
+            return crate::forms::relation_v2::owner::require_action(
+                db,
+                &self.reader(role, actor, bot)?,
+                form,
+                record,
+                "update",
+            )
+            .await;
+        }
+        signature_objects::authorize_write(
+            db,
+            form,
+            actor,
+            role,
+            bot,
+            "record.update",
+            crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+        )
+        .await?;
+        if let Some(patch) = patch {
+            ensure_field_write_policy_allows_with_conn(db, form.id, role, patch).await?;
+        }
+        Ok(())
+    }
+}
+
 struct RecordUpdateInput<'a> {
     formula: Option<crate::plugins::hooks::PreparedFormula>,
     req: UpdateRecordRequest,
@@ -979,7 +1089,7 @@ async fn write_record_update(
     is_bot: bool,
     input: &RecordUpdateInput<'_>,
     staged: &Staged,
-) -> Result<(Option<Value>, Option<Vec<String>>), ApiError> {
+) -> Result<Option<Value>, ApiError> {
     let req = &input.req;
     let source = &input.source;
     let plugin = match input.binding {
@@ -987,7 +1097,7 @@ async fn write_record_update(
         _ => None,
     };
     let record_id = staged.record_id;
-    let updated_by = (!is_bot).then_some(actor_id);
+    let updated_by = (!is_bot && input.binding.visitor().is_none()).then_some(actor_id);
     let apply = if let Some(plugin) = plugin {
         plugin.should_apply(tx).await?
     } else {
@@ -1001,32 +1111,22 @@ async fn write_record_update(
         let records = std::iter::once(record_id)
             .chain(input.parents.iter().map(|p| p.staged.record_id))
             .collect();
-        let reader = match input.binding {
-            UpdateBinding::Site(s) => crate::forms::relation_v2::Reader::SiteOperator {
-                site: s.caller.site.id,
-                role,
-                user: actor_id,
-            },
-            _ => crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
-        };
+        let reader = input.binding.reader(role, actor_id, is_bot)?;
         let records =
             crate::forms::relation_v2::write_rows(tx, form, &reader, records, input.req.values.as_ref()).await?;
         crate::locks::lock_record_rows(tx, &records).await?;
     }
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
-    let visible = match input.binding {
-        UpdateBinding::Site(site) => Some(
-            site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
-                .await?,
-        ),
-        _ => None,
-    };
-    signature_objects::authorize_write(tx, form, actor_id, role, is_bot, "record.update", record.created_by).await?;
-    if let Some(values) = &req.values {
-        ensure_field_write_policy_allows_with_conn(tx, form.id, role, values).await?;
+    if let UpdateBinding::Site(site) = input.binding {
+        site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
+            .await?;
     }
+    input
+        .binding
+        .authorize(tx, form, actor_id, role, is_bot, &record, req.values.as_ref())
+        .await?;
     if !apply {
-        return Ok((None, visible));
+        return Ok(None);
     }
     if let Some(prior) =
         find_idempotent_record(tx, form, input.idempotency_key.as_deref(), "form.record.updated").await?
@@ -1034,7 +1134,7 @@ async fn write_record_update(
         if prior.id != record_id {
             return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
         }
-        return Ok((None, visible));
+        return Ok(None);
     }
     if req.expected_updated_at.is_some_and(|t| t != record.updated_at)
         || req.expected_schema_version.is_some_and(|v| v != form.schema_version)
@@ -1075,18 +1175,19 @@ async fn write_record_update(
             let ctx = write_context(
                 form,
                 Some(record_id),
-                caller(actor_id, role, is_bot),
+                if input.binding.visitor().is_some() {
+                    crate::forms::rules::external::RuleCaller {
+                        actor_id: None,
+                        role: "site_visitor".into(),
+                        is_bot: false,
+                    }
+                } else {
+                    caller(actor_id, role, is_bot)
+                },
                 crate::forms::validation::writer_for_source(source, Writer::Update),
                 denied_read_fields,
             );
-            let reader = match input.binding {
-                UpdateBinding::Site(s) => crate::forms::relation_v2::Reader::SiteOperator {
-                    site: s.caller.site.id,
-                    role,
-                    user: actor_id,
-                },
-                _ => crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?,
-            };
+            let reader = input.binding.reader(role, actor_id, is_bot)?;
             let (normalized, changes) = crate::forms::relation_v2::write(
                 tx,
                 &reader,
@@ -1118,7 +1219,13 @@ async fn write_record_update(
             let mut values = normalized.values;
             signature_audit_entries = annotate_signature_audit_entries(
                 staged.attach(tx, form, &mut values, Some(&record.values)).await?,
-                if is_bot { "bot" } else { "user" },
+                if input.binding.visitor().is_some() {
+                    "site_visitor"
+                } else if is_bot {
+                    "bot"
+                } else {
+                    "user"
+                },
                 actor_id,
                 "record.update",
                 form.id,
@@ -1156,15 +1263,13 @@ async fn write_record_update(
         DbBackend::Postgres,
         r"
             UPDATE form_records
-            SET title = $1, values = $2, source = $3, schema_version = $4, updated_by = $5, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-            WHERE id = $6
-              AND (NOT $9::bool OR archived_at IS NULL)
-              AND ($7::timestamptz IS NULL OR updated_at=$7)
-              AND ($8::int IS NULL OR EXISTS(SELECT 1 FROM project_forms f WHERE f.id=form_records.form_id AND f.schema_version=$8))
+            SET source = $1, schema_version = $2, updated_by = $3, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+            WHERE id = $4
+              AND (NOT $7::bool OR archived_at IS NULL)
+              AND ($5::timestamptz IS NULL OR updated_at=$5)
+              AND ($6::int IS NULL OR EXISTS(SELECT 1 FROM project_forms f WHERE f.id=form_records.form_id AND f.schema_version=$6))
         ",
         vec![
-            title.into(),
-            values.clone().into(),
             source.clone().into(),
             form.schema_version.into(),
             updated_by.into(),
@@ -1178,7 +1283,7 @@ async fn write_record_update(
     if written.rows_affected() != 1 {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
     relation_changes.finish(tx, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
@@ -1222,7 +1327,7 @@ async fn write_record_update(
     if let Some(plugin) = plugin {
         plugin.finish(tx, &previous_values, &values).await?;
     }
-    Ok((Some(event_payload), visible))
+    Ok(Some(event_payload))
 }
 
 fn order_table_change_payload(
@@ -1258,14 +1363,20 @@ pub async fn delete_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.delete").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     set_record_archived(
         &state,
         &form,
         record,
         actor_id,
-        &role,
-        is_bot,
+        ArchiveCaller::Console { role: &role, is_bot },
         true,
         query.idempotency_key,
     )
@@ -1284,14 +1395,20 @@ pub async fn restore_form_record(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "record.delete").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let restored = set_record_archived(
         &state,
         &form,
         record,
         actor_id,
-        &role,
-        is_bot,
+        ArchiveCaller::Console { role: &role, is_bot },
         false,
         query.idempotency_key,
     )
@@ -1308,16 +1425,51 @@ pub async fn restore_form_record(
     ))
 }
 
+enum ArchiveCaller<'a> {
+    Console { role: &'a str, is_bot: bool },
+    Visitor(&'a crate::site::BindingWrite<'a>),
+}
+
+pub async fn archive_record_for_visitor(
+    state: &AppState,
+    site: &crate::site::BindingWrite<'_>,
+    record: RecordResponse,
+) -> Result<(), ApiError> {
+    use crate::middleware::write_credential::WriteCredential;
+    let visitor = match WriteCredential::current()? {
+        WriteCredential::SiteVisitor { site: id, visitor }
+            if id == site.caller.site.id
+                && Some(visitor) == site.caller.visitor_id
+                && site.caller.operator.is_none() =>
+        {
+            visitor
+        }
+        _ => return Err(ApiError::not_found("record not found")),
+    };
+    set_record_archived(
+        state,
+        &site.binding.form,
+        record,
+        visitor,
+        ArchiveCaller::Visitor(site),
+        true,
+        None,
+    )
+    .await
+    .map(|_| ())
+}
+
 async fn set_record_archived(
     state: &AppState,
     form: &FormResponse,
     record: RecordResponse,
     actor_id: Uuid,
-    role: &str,
-    is_bot: bool,
+    caller: ArchiveCaller<'_>,
     archive: bool,
     idempotency_key: Option<String>,
 ) -> Result<RecordResponse, ApiError> {
+    let is_bot = matches!(caller, ArchiveCaller::Console { is_bot: true, .. });
+    let user_id = matches!(caller, ArchiveCaller::Console { is_bot: false, .. }).then_some(actor_id);
     let idempotency_key = normalize_optional_idempotency_key(idempotency_key)?;
     let event = if archive {
         "form.record.archived"
@@ -1338,10 +1490,35 @@ async fn set_record_archived(
             .await?;
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
-    signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
+    signature_objects::guard_writer(tx, form.workspace_id, user_id).await?;
+    if let ArchiveCaller::Visitor(site) = &caller {
+        site.lock(tx).await?;
+    }
     lock_family(tx, form, record.id, &parents).await?;
-    let record = lock_form_record(tx, form, record.id, false).await?;
-    signature_objects::authorize_write(tx, form, actor_id, role, is_bot, "record.delete", record.created_by).await?;
+    let record = lock_form_record(tx, form, record.id, matches!(caller, ArchiveCaller::Visitor(_))).await?;
+    let source = match caller {
+        ArchiveCaller::Console { role, is_bot } => {
+            signature_objects::authorize_write(
+                tx,
+                form,
+                actor_id,
+                role,
+                is_bot,
+                "record.delete",
+                crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+            )
+            .await?;
+            json!({ "type": if is_bot { "bot" } else { "user" } })
+        }
+        ArchiveCaller::Visitor(site) => {
+            let reader = crate::forms::relation_v2::Reader::SiteVisitor {
+                site: site.caller.site.id,
+                visitor: Some(actor_id),
+            };
+            crate::forms::relation_v2::owner::require_action(tx, &reader, form, &record, "delete").await?;
+            json!({"kind":"site","site_id":site.caller.site.id,"binding":site.binding.row.binding_key,"visitor_actor":actor_id})
+        }
+    };
     if let Some(prior) = find_idempotent_record(tx, form, idempotency_key.as_deref(), event).await? {
         if prior.id != record.id {
             return Err(ApiError::Conflict("idempotency key belongs to another record".into()));
@@ -1362,7 +1539,7 @@ async fn set_record_archived(
             form,
             &record,
             !archive && record.archived_at.is_some(),
-            (!is_bot).then_some(actor_id),
+            user_id,
         )))
         .await?;
     insert_form_event_with_idempotency(
@@ -1370,8 +1547,8 @@ async fn set_record_archived(
         form,
         Some(record.id),
         event,
-        (!is_bot).then_some(actor_id),
-        json!({ "type": if is_bot { "bot" } else { "user" } }),
+        user_id,
+        source,
         json!({ "record_id": record.id, "title": title }),
         idempotency_key,
     )
@@ -1394,7 +1571,14 @@ pub async fn list_record_children(
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, _) =
         require_form_action(&state, &claims, bot.as_ref().map(|b| &b.0), &form, "form.view").await?;
-    ensure_record_scope_allows_created_by(&state, form.id, &role, actor_id, record.created_by).await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        form.id,
+        &role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query.per_page.unwrap_or(50).clamp(1, 200);
     let offset = (page - 1) * per_page;
@@ -1479,6 +1663,7 @@ pub async fn list_record_children(
             archived_at: row.archived_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            owned_by_me: false,
             secrets: crate::forms::secrets::markers::RecordSecrets::default(),
         };
         links.push((row.link_id, row.relation_key, row.relation_type, row.record_id));
@@ -1538,8 +1723,14 @@ pub async fn create_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(&state, parent_form.id, &parent_role, actor_id, parent_record.created_by)
-        .await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        parent_form.id,
+        &parent_role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&parent_form.schema, &parent_record.values),
+    )
+    .await?;
     let child_form = resolve_child_form(
         &state,
         parent_form.workspace_id,
@@ -1626,8 +1817,14 @@ pub async fn update_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(&state, child_form.id, &child_role, actor_id, child_record.created_by)
-        .await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        child_form.id,
+        &child_role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&child_form.schema, &child_record.values),
+    )
+    .await?;
     let relation_key = match req.relation_key.as_deref() {
         Some(relation_key) => Some(validate_parent_child_relation(
             &parent_form.schema,
@@ -1689,8 +1886,14 @@ pub async fn archive_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(&state, parent_form.id, &parent_role, actor_id, parent_record.created_by)
-        .await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        parent_form.id,
+        &parent_role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&parent_form.schema, &parent_record.values),
+    )
+    .await?;
     let child_record = find_record(&state, child_record_id).await?;
     let child_form = find_form(&state, child_record.form_id).await?;
     let (_, child_role, _) = require_form_action(
@@ -1701,8 +1904,14 @@ pub async fn archive_child_record(
         "record.delete",
     )
     .await?;
-    ensure_record_scope_allows_created_by(&state, child_form.id, &child_role, actor_id, child_record.created_by)
-        .await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        child_form.id,
+        &child_role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&child_form.schema, &child_record.values),
+    )
+    .await?;
     let relation_key = match query.relation_key.as_deref() {
         Some(relation_key) => Some(validate_parent_child_relation(
             &parent_form.schema,
@@ -1717,8 +1926,10 @@ pub async fn archive_child_record(
         &child_form,
         child_record,
         actor_id,
-        &child_role,
-        is_bot,
+        ArchiveCaller::Console {
+            role: &child_role,
+            is_bot,
+        },
         true,
         None,
     )
@@ -1757,8 +1968,14 @@ pub async fn restore_child_record(
         "record.update",
     )
     .await?;
-    ensure_record_scope_allows_created_by(&state, parent_form.id, &parent_role, actor_id, parent_record.created_by)
-        .await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        parent_form.id,
+        &parent_role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&parent_form.schema, &parent_record.values),
+    )
+    .await?;
     let child_record = find_record(&state, child_record_id).await?;
     let child_form = find_form(&state, child_record.form_id).await?;
     let (_, child_role, _) = require_form_action(
@@ -1769,8 +1986,14 @@ pub async fn restore_child_record(
         "record.delete",
     )
     .await?;
-    ensure_record_scope_allows_created_by(&state, child_form.id, &child_role, actor_id, child_record.created_by)
-        .await?;
+    ensure_record_scope_allows_owner(
+        &state,
+        child_form.id,
+        &child_role,
+        actor_id,
+        crate::forms::relation_v2::owner::user(&child_form.schema, &child_record.values),
+    )
+    .await?;
     let relation_key = match query.relation_key.as_deref() {
         Some(relation_key) => Some(validate_parent_child_relation(
             &parent_form.schema,
@@ -1785,8 +2008,10 @@ pub async fn restore_child_record(
         &child_form,
         child_record,
         actor_id,
-        &child_role,
-        is_bot,
+        ArchiveCaller::Console {
+            role: &child_role,
+            is_bot,
+        },
         false,
         None,
     )
@@ -2442,7 +2667,7 @@ pub(super) async fn prepare_parent(
         &role,
         is_bot,
         "record.update",
-        record.created_by,
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
     )
     .await?;
     // A parent recalculated after a child write: its plugin rules are loaded before its transaction.
@@ -2483,7 +2708,16 @@ pub(super) async fn recalculate_parent(
     let event_type = "form.record.child_aggregate.updated";
     let source = json!({ "type": "system", "operation": event_type });
     let record = lock_form_record(tx, &form, record_id, false).await?;
-    signature_objects::authorize_write(tx, &form, actor_id, &role, is_bot, "record.update", record.created_by).await?;
+    signature_objects::authorize_write(
+        tx,
+        &form,
+        actor_id,
+        &role,
+        is_bot,
+        "record.update",
+        crate::forms::relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
     let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
     let with_autonumber = apply_autonumber_values(tx, &form, Some(&record.values), calculated).await?;
     let ctx = write_context(
@@ -2494,12 +2728,7 @@ pub(super) async fn recalculate_parent(
         BTreeSet::new(),
     );
     let recalculated = rules
-        .scope(validate_recalculated(
-            &form.schema,
-            &ctx,
-            with_autonumber,
-            &record.values,
-        ))
+        .scope(validate_recalculated(tx, &form, &ctx, with_autonumber, &record.values))
         .await?;
     let carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
     log_carried(form.id, &carried);
@@ -2519,26 +2748,7 @@ pub(super) async fn recalculate_parent(
         entries,
     )?;
     sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
-    let title = render_title(&form.title_template, record_id, &values);
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        r"
-            UPDATE form_records
-            SET title = $1, values = $2, schema_version = $4, updated_by = $5, updated_at = now(),
-                source = $3
-            WHERE id = $6
-        ",
-        vec![
-            title.into(),
-            values.clone().into(),
-            source.clone().into(),
-            form.schema_version.into(),
-            updated_by.into(),
-            record_id.into(),
-        ],
-    ))
-    .await?;
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &values).await?;
+    persist_recalculation(tx, &form, record_id, &values, &source, updated_by).await?;
     let event_payload = json!({ "record_id": record_id, "values": values });
     insert_form_event(
         tx,
@@ -2554,4 +2764,28 @@ pub(super) async fn recalculate_parent(
         form_id: form.id,
         carried,
     })
+}
+
+async fn persist_recalculation(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    record_id: Uuid,
+    values: &Value,
+    source: &Value,
+    updated_by: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let title = render_title(&form.title_template, record_id, values);
+    crate::forms::relation_v2::persist_values(tx, form, record_id, values, &title).await?;
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE form_records SET source=$2,schema_version=$3,updated_by=$4,updated_at=now() WHERE id=$1",
+        [
+            record_id.into(),
+            source.clone().into(),
+            form.schema_version.into(),
+            updated_by.into(),
+        ],
+    ))
+    .await?;
+    Ok(())
 }

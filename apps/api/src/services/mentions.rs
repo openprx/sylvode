@@ -246,7 +246,7 @@ struct Gate {
 
 enum FormGate {
     Form { form_id: Uuid },
-    Record { form_id: Uuid, created_by: Option<Uuid> },
+    Record { form_id: Uuid, owner_user: Option<Uuid> },
 }
 
 #[derive(FromQueryResult)]
@@ -260,7 +260,7 @@ struct RecordGate {
     workspace_id: Uuid,
     project_id: Uuid,
     form_id: Uuid,
-    created_by: Option<Uuid>,
+    owner_user: Option<Uuid>,
 }
 
 #[derive(FromQueryResult)]
@@ -342,7 +342,8 @@ async fn gate_of(db: &impl ConnectionTrait, item: ReadableItem) -> Result<Option
         ReadableItem::FormRecord(record_id) => {
             let row = RecordGate::find_by_statement(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT f.workspace_id, f.project_id, f.id AS form_id, r.created_by \
+                "SELECT f.workspace_id, f.project_id, f.id AS form_id, \
+                 CASE WHEN r.owner_principal->>'kind' = 'user' THEN (r.owner_principal->>'id')::uuid END AS owner_user \
                  FROM form_records r JOIN project_forms f ON f.id = r.form_id WHERE r.id = $1",
                 vec![record_id.into()],
             ))
@@ -353,7 +354,7 @@ async fn gate_of(db: &impl ConnectionTrait, item: ReadableItem) -> Result<Option
                 project_id: row.project_id,
                 form: Some(FormGate::Record {
                     form_id: row.form_id,
-                    created_by: row.created_by,
+                    owner_user: row.owner_user,
                 }),
             }))
         }
@@ -483,9 +484,9 @@ async fn form_allows(db: &impl ConnectionTrait, candidate: &Candidate, form: &Fo
     if !permission_policy_allows(&policy, "form.view") {
         return Ok(false);
     }
-    if let FormGate::Record { created_by, .. } = form
+    if let FormGate::Record { owner_user, .. } = form
         && permission_policy_record_scope(&policy) == "owned"
-        && *created_by != Some(candidate.id)
+        && *owner_user != Some(candidate.id)
     {
         return Ok(false);
     }

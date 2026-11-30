@@ -111,6 +111,48 @@ fn apply_revocations(registry: &SessionRegistry, candidates: usize, revoked: &[A
     }
 }
 
+/// Console logout does not advance the workspace epoch. Check its sign-ins on every
+/// authorization poll and use the same disconnect and presence cleanup as a lost grant.
+pub(super) async fn recheck_console_sessions(
+    state: &AppState,
+    registry: &SessionRegistry,
+    workspace: Uuid,
+    sessions: Vec<(Uuid, ActiveSession)>,
+) {
+    #[derive(FromQueryResult)]
+    struct Revoked {
+        session_id: Uuid,
+    }
+    if sessions.is_empty() {
+        return;
+    }
+    let ids: Vec<_> = sessions.iter().map(|(id, _)| *id).collect();
+    let rows = Revoked::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT session_id FROM console_sessions WHERE session_id = ANY($1) AND revoked_at IS NOT NULL",
+        [ids.into()],
+    ))
+    .all(&state.db)
+    .await;
+    match rows {
+        Ok(rows) if rows.is_empty() => {}
+        Ok(rows) => {
+            let ids: HashSet<_> = rows.into_iter().map(|r| r.session_id).collect();
+            let revoked: Vec<_> = sessions
+                .iter()
+                .filter(|(id, _)| ids.contains(id))
+                .map(|(_, socket)| *socket)
+                .collect();
+            apply_revocations(registry, sessions.len(), &revoked);
+        }
+        Err(error) => {
+            tracing::warn!(%workspace, %error, "console sign-in lookup failed; draining collaboration sessions");
+            let uncertain: Vec<_> = sessions.into_iter().map(|(_, socket)| socket).collect();
+            registry.drain_sessions(&uncertain, CONNECTION_LIMIT_RETRY_AFTER_MS);
+        }
+    }
+}
+
 fn partition_user_sessions(
     sessions: Vec<ActiveSession>,
     levels: &HashMap<Uuid, PermissionLevel>,

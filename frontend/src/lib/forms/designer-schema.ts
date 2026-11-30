@@ -147,6 +147,24 @@ export function fieldDraftsFromSchema(schema: Record<string, unknown>): FieldDra
 				conditionalHiddenWhenText: fieldConditionToText(field.conditional?.hidden_when),
 				conditionalReadOnlyWhenText: fieldConditionToText(field.conditional?.read_only_when),
 				readOnly: fieldReadOnly(field),
+				...(field.type === 'owner'
+					? {
+							ownerCanText: JSON.stringify(field.extra?.owner_can ?? { read: true }, null, 2),
+							ownerInherit: typeof field.extra?.inherit === 'string' ? field.extra.inherit : ''
+						}
+					: {}),
+				...(field.type === 'computed'
+					? {
+							computedCel:
+								isRecord(field.extra?.computed) && typeof field.extra.computed.cel === 'string'
+									? field.extra.computed.cel
+									: '',
+							computedResult:
+								isRecord(field.extra?.computed) && typeof field.extra.computed.result === 'string'
+									? field.extra.computed.result
+									: 'string'
+						}
+					: {}),
 				formulaOp: field.formula?.op ?? 'add',
 				formulaArgsText: formulaArgsToText(field.formula?.args),
 				formulaScale:
@@ -520,6 +538,10 @@ export function schemaFromDrafts(
 			conditionalHiddenWhen: parseFieldConditionText(field.conditionalHiddenWhenText),
 			conditionalReadOnlyWhen: parseFieldConditionText(field.conditionalReadOnlyWhenText),
 			readOnly: field.readOnly,
+			ownerInherit: field.ownerInherit?.trim(),
+			ownerCanText: field.ownerCanText,
+			computedCel: field.computedCel?.trim(),
+			computedResult: field.computedResult ?? 'string',
 			formulaOp: field.formulaOp.trim(),
 			formulaArgs: parseFormulaArgsText(field.formulaArgsText),
 			formulaScale: Number.parseInt(field.formulaScale, 10),
@@ -676,6 +698,19 @@ export function schemaFromDrafts(
 		if (Object.keys(conditional).length > 0) schemaField.conditional = conditional;
 		if (field.readOnly && !isSecret) schemaField.read_only = true;
 
+		if (field.type === 'owner') {
+			schemaField.owner_can = JSON.parse(field.ownerCanText ?? '{"read":true}');
+			if (field.ownerInherit) schemaField.inherit = field.ownerInherit;
+			else delete schemaField.inherit;
+		} else {
+			delete schemaField.owner_can;
+			delete schemaField.inherit;
+		}
+		if (field.type === 'computed') {
+			schemaField.computed = { cel: field.computedCel ?? '', result: field.computedResult };
+		} else {
+			delete schemaField.computed;
+		}
 		const isFormulaCapableField = ['formula', 'amount', 'number', 'integer'].includes(field.type);
 		const isChildFormula = field.formulaOp.startsWith('child_');
 		const hasChildFormulaConfig = isChildFormula && field.formulaRelationKey;

@@ -24,7 +24,7 @@ use super::frame::{Frame, PROTOCOL_VERSION};
 use super::registry::SessionRegistry;
 use crate::error::ApiError;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+pub(in crate::flow) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const POLL_BATCH: i64 = 256;
 const FANOUT_CHANNEL: &str = "sylvode_flow_fanout";
 const LOCAL_DELIVERY_CAP: usize = 16_384;
@@ -168,6 +168,25 @@ pub(crate) async fn poll_authorization_after(
     )
 }
 
+/// One authorization tick. Console logout is independent of the workspace epoch.
+pub(crate) async fn poll_authorization(
+    state: &AppState,
+    registry: &SessionRegistry,
+    watermarks: &mut HashMap<Uuid, i64>,
+) {
+    for (workspace_id, sessions) in registry.workspace_sessions() {
+        super::revocation::recheck_console_sessions(state, registry, workspace_id, sessions).await;
+        let epoch = watermarks.get(&workspace_id).copied().unwrap_or_default();
+        match poll_authorization_after(&state.db, workspace_id, epoch).await {
+            Ok(rows) => {
+                let next = relay_authorization_batch(state, registry, workspace_id, rows, epoch).await;
+                watermarks.insert(workspace_id, next);
+            }
+            Err(error) => tracing::warn!(%error, %workspace_id, epoch, "authorization revocation durable poll failed"),
+        }
+    }
+}
+
 pub(crate) async fn relay_authorization_batch(
     state: &AppState,
     registry: &SessionRegistry,
@@ -291,18 +310,7 @@ pub fn spawn_listener(state: AppState, registry: &'static SessionRegistry) {
                 }
                 Err(error) => tracing::warn!(%error, cursor, "flow fanout durable poll failed"),
             }
-            for workspace_id in registry.active_workspace_ids() {
-                let epoch = authorization_watermarks.get(&workspace_id).copied().unwrap_or_default();
-                match poll_authorization_after(db, workspace_id, epoch).await {
-                    Ok(rows) => {
-                        let next = relay_authorization_batch(&state, registry, workspace_id, rows, epoch).await;
-                        authorization_watermarks.insert(workspace_id, next);
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, %workspace_id, epoch, "authorization revocation durable poll failed");
-                    }
-                }
-            }
+            poll_authorization(&state, registry, &mut authorization_watermarks).await;
             // LISTEN is a wake-up. Order stays `ORDER BY id` on the durable table. A dropped
             // listener does not move this cursor; polling continues and the listener reconnects.
             // Slow consumers are accounted for inside `SessionHandle::deliver` and never advance

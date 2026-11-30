@@ -15,6 +15,17 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export function recordOwnedByUser(
+	record: FormRecord,
+	fields: FormField[],
+	userId: string | undefined
+): boolean {
+	if (record.owned_by_me !== undefined) return !!userId && record.owned_by_me;
+	const field = fields.find((field) => field.type === 'owner');
+	const owner = field && record.values[field.key];
+	return !!userId && isRecord(owner) && owner.kind === 'user' && owner.id === userId;
+}
+
 export function recordMatchesViewFilterExpression(
 	record: FormRecord,
 	expression: ParsedViewFilterExpression

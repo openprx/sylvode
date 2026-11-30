@@ -4,7 +4,7 @@ WITH targets AS (
     WHERE user_id = $1 AND workspace_id = $2 AND $3::text IS NULL
     UNION ALL SELECT $3, $4::uuid, 0, now() WHERE $3 IS NOT NULL
 ), readable_records AS MATERIALIZED (
-    SELECT r.id, r.project_id, r.created_by, r.title, r.values, r.archived_at, r.updated_at,
+    SELECT r.id, r.project_id, r.title, r.values, r.archived_at, r.updated_at,
            f.key AS form_key, f.title_template, f.schema, policy.policy
     FROM targets t
     JOIN form_records r ON t.target_kind = 'record' AND r.workspace_id = $2 AND r.id = t.target_id
@@ -16,14 +16,14 @@ WITH targets AS (
         lower(trim(m.role)) = 'member'
         AND (policy.policy #> '{actions,form.view}') IS DISTINCT FROM 'false'::jsonb
         AND (COALESCE(policy.policy->>'record_scope', 'all') NOT IN ('owned', 'own', 'created_by_me')
-             OR r.created_by = $1)
+             OR r.owner_principal = jsonb_build_object('kind','user','id',$1::uuid))
     )
 )
 SELECT t.position, t.target_kind AS kind, t.target_id AS id,
        COALESCE(p.id, r.project_id) AS project_id, m.role,
        CASE WHEN p.id IS NOT NULL THEN p.key || '-' || i.sequence_number END AS issue_key,
        CASE WHEN p.id IS NOT NULL THEN i.title ELSE r.title END AS title,
-       i.state AS issue_state, r.created_by, r.values, r.archived_at IS NOT NULL AS archived,
+       i.state AS issue_state, r.values, r.archived_at IS NOT NULL AS archived,
        r.title_template, r.schema, r.policy, graph.nodes,
        CASE WHEN p.id IS NOT NULL THEN
            i.updated_at > t.last_seen_at OR

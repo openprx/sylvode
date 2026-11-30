@@ -1049,9 +1049,9 @@ pub async fn visitor_submissions_last_hour(
         n: i64,
     }
     Ok(Count::find_by_statement(statement(
-        "SELECT count(*)::bigint AS n FROM form_records \
+        "SELECT count(*)::bigint AS n FROM form_events \
          WHERE form_id = $1 AND source->>'kind' = 'site' AND source->>'site_id' = $2 \
-           AND source->>'site_visitor_id' = $3 AND created_at > now() - interval '1 hour'",
+           AND source->>'visitor_actor' = $3 AND source->>'submission' = 'true' AND event_type IN ('form.record.created','form.record.updated') AND created_at > now() - interval '1 hour'",
         vec![
             form_id.into(),
             site_id.to_string().into(),

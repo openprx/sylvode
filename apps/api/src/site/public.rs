@@ -401,7 +401,7 @@ pub async fn submit_record(
                 return Err(SiteError::not_found());
             }
             let mut new_cookie = None;
-            let (actor, source);
+            let (actor, mut source);
             if let Some(operator) = &caller.operator {
                 source = json!({
                     "kind": "site",
@@ -420,8 +420,6 @@ pub async fn submit_record(
                     audit_id: operator.user_id,
                 };
             } else {
-                // Only the site submit may store a visitor origin (checked by the 0137 trigger).
-                tx.execute_unprepared("SET LOCAL sv.site_writer = 'on'").await?;
                 let visitor_id = if let Some(visitor) = caller.visitor_id {
                     visitor
                 } else {
@@ -434,8 +432,16 @@ pub async fn submit_record(
                     "kind": "site",
                     "site_id": caller.site.id,
                     "binding": binding.row.binding_key,
-                    "site_visitor_id": visitor_id,
+                    "visitor_actor": visitor_id,
+                    "submission": true,
                 });
+                if crate::forms::relation_v2::owner::definition(&locked.schema).is_none() {
+                    source
+                        .as_object_mut()
+                        .ok_or(crate::error::ApiError::Internal)?
+                        .insert("site_visitor_id".to_owned(), json!(visitor_id));
+                    tx.execute_unprepared("SET LOCAL sv.site_writer = 'on'").await?;
+                }
                 actor = CreateActor {
                     caller: rule_caller,
                     binding: Some(&guard),
@@ -471,17 +477,9 @@ pub async fn submit_record(
                 ))
                 .await
                 .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
-            let mut visible = guard
-                .project_write_values(tx, creation.record_id, creation.values.clone(), &allowed, visitor, None)
+            let visible = guard
+                .project_write_values(tx, creation.record_id, creation.values.clone(), visitor, None)
                 .await?;
-            if let Some(operator) = &caller.operator {
-                let policy = crate::forms::reader_context::ReaderContext::new(&operator.workspace_role)
-                    .policy(tx, (&locked).into())
-                    .await?;
-                if let Some(values) = visible.as_object_mut() {
-                    values.retain(|key, _| !policy.excluded_fields().contains(key));
-                }
-            }
             Ok::<_, SiteError>((creation, visible, new_cookie))
         }))
         .await;
@@ -510,22 +508,31 @@ pub async fn update_record(
     SiteJson(body): SiteJson<UpdateRequest>,
 ) -> Result<Response, SiteError> {
     let caller = caller(&state, site, &headers, "site.records.update").await?;
-    let operator = caller.require_operator()?.clone();
     let binding = Binding::load(&state, &caller, &key).await?;
-    let excluded = records::operator_excluded(&state, &binding, &operator).await?;
-    let allowed = records::update_fields(&binding, &excluded);
+    let (actor_id, role, allowed, source) = if let Some(operator) = &caller.operator {
+        let excluded = records::operator_excluded(&state, &binding, operator).await?;
+        (
+            operator.user_id,
+            operator.workspace_role.as_str(),
+            records::update_fields(&binding, &excluded),
+            json!({"kind":"site","site_id":caller.site.id,"binding":binding.row.binding_key,"operator_id":operator.user_id}),
+        )
+    } else {
+        let visitor = caller.visitor_id.ok_or_else(SiteError::not_found)?;
+        (
+            visitor,
+            "member",
+            records::submit_fields(&binding),
+            json!({"kind":"site","site_id":caller.site.id,"binding":binding.row.binding_key,"visitor_actor":visitor}),
+        )
+    };
     records::ensure_writable(&body.values, &allowed)?;
     let access = records::read_access(&state, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
     let record = records::load_for_update(&state, &caller, &binding, &access, id).await?;
-    if !crate::forms::permissions::form_action_allowed(
-        &state,
-        binding.form.id,
-        &operator.workspace_role,
-        "record.update",
-    )
-    .await?
+    if caller.operator.is_some()
+        && !crate::forms::permissions::form_action_allowed(&state, binding.form.id, role, "record.update").await?
     {
         return Err(SiteError::new(
             StatusCode::FORBIDDEN,
@@ -535,7 +542,7 @@ pub async fn update_record(
     }
     let updated = session::scope_writer(
         caller.operator.as_ref(),
-        None,
+        caller.visitor_id.map(|v| (caller.site.id, v)),
         Box::pin(crate::routes::form::update_record_for_site(
             &state,
             &binding.form,
@@ -545,17 +552,12 @@ pub async fn update_record(
                 session_hash: session::operator_hash(&headers),
             },
             record,
-            operator.user_id,
-            &operator.workspace_role,
+            actor_id,
+            role,
             UpdateRecordRequest {
                 values: Some(Value::Object(body.values)),
                 title: None,
-                source: Some(json!({
-                    "kind": "site",
-                    "site_id": caller.site.id,
-                    "binding": binding.row.binding_key,
-                    "operator_id": operator.user_id,
-                })),
+                source: Some(source),
                 idempotency_key: None,
                 expected_updated_at: Some(body.expected_updated_at),
                 expected_schema_version: None,
@@ -572,6 +574,50 @@ pub async fn update_record(
             "updated_at": updated.updated_at,
         }),
     ))
+}
+
+/// Archive an owned record through a visitor's readable, writable binding.
+pub async fn delete_record(
+    State(state): State<AppState>,
+    Extension(site): Extension<SiteRow>,
+    headers: HeaderMap,
+    Path((_slug, key, id)): Path<(String, String, Uuid)>,
+) -> Result<Response, SiteError> {
+    let caller = caller(&state, site, &headers, "site.records.delete").await?;
+    let visitor = caller
+        .visitor_id
+        .filter(|_| caller.operator.is_none())
+        .ok_or_else(SiteError::not_found)?;
+    let binding = Binding::load(&state, &caller, &key).await?;
+    if binding.projection.visitor.submit.is_none() {
+        return Err(SiteError::not_found());
+    }
+    let access = records::read_access(&state, &caller, &binding)
+        .await?
+        .ok_or_else(SiteError::not_found)?;
+    let record = records::load_for_update(&state, &caller, &binding, &access, id).await?;
+    let guard = records::BindingWrite {
+        binding: &binding,
+        caller: &caller,
+        session_hash: None,
+    };
+    session::scope_writer(
+        None,
+        Some((caller.site.id, visitor)),
+        Box::pin(crate::routes::form::archive_record_for_visitor(&state, &guard, record)),
+    )
+    .await
+    .map_err(|error| {
+        use crate::error::{ApiError, ApiErrorKind};
+        if matches!(error.kind(), ApiErrorKind::Forbidden | ApiErrorKind::NotFound)
+            || matches!(error, ApiError::VersionConflict(_))
+        {
+            SiteError::not_found()
+        } else {
+            SiteError::from(error)
+        }
+    })?;
+    Ok(ok(StatusCode::OK, empty_object()))
 }
 
 #[derive(Debug, Deserialize)]

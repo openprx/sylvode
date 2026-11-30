@@ -22,6 +22,7 @@ pub static ENTRIES: &[Entry] = &[
     site("site.fields.read", Get, "/api/site/v1/{slug}/bindings/{binding}/fields", Read),
     site("site.manifest.read", Get, "/api/site/v1/{slug}/manifest", Read),
     site("site.pages.read", Get, "/api/site/v1/{slug}/pages", Read),
+    site("site.records.delete", Delete, "/api/site/v1/{slug}/bindings/{binding}/records/{id}", Destructive),
     site("site.records.read", Get, "/api/site/v1/{slug}/bindings/{binding}/records/{id}", Read),
     site("site.records.read/list", Get, "/api/site/v1/{slug}/bindings/{binding}/records", Read),
     site("site.records.submit", Post, "/api/site/v1/{slug}/bindings/{binding}/records", Write),
