@@ -336,3 +336,6 @@ async fn check_budget(state: &AppState) {
     );
     assert_eq!(find_record(state, id).await.unwrap().values["qty"]["value"], 1);
 }
+
+#[path = "record_rollup_budget_final_tests.rs"]
+mod budget_final;

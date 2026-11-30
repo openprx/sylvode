@@ -1,6 +1,7 @@
 //! Discover the aggregate dependency graph under the project relation fence, before D locks.
-//! One write may visit 2,000 records and read 2,000 matching parent/aggregate edges in total.
-//! Every frontier query asks for at most the remaining edge budget plus one overflow sentinel.
+//! One write (one transaction) may charge 2,000 units in total across every discovery pass:
+//! each planned root and each matching parent/aggregate edge costs one. Every frontier query
+//! asks for at most the remaining budget plus one overflow sentinel.
 use super::{Reader, Refusal, key};
 use crate::{error::ApiError, routes::form::FormResponse};
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
@@ -9,6 +10,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub const MAX_ANCESTORS: usize = 2_000;
+
+/// Charge `n` units against the write's single budget: every discovery pass of one
+/// transaction (relation-v2 and legacy edges at every level, planned roots and the refresh set)
+/// shares it, so the whole write is bounded and refused before its first row write.
+/// The running total is transaction-local (`sv.relation_work`). Returns what remains.
+async fn charge(db: &impl ConnectionTrait, n: usize) -> Result<usize, ApiError> {
+    let n = i64::try_from(n).map_err(|_| ApiError::Internal)?;
+    let total: i64 = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT set_config('sv.relation_work',
+                (COALESCE(NULLIF(current_setting('sv.relation_work', true), ''), '0')::bigint + $1)::text, true)::bigint AS total",
+            [n.into()],
+        ))
+        .await?
+        .ok_or(ApiError::Internal)?
+        .try_get("", "total")?;
+    let total = usize::try_from(total).map_err(|_| ApiError::Internal)?;
+    MAX_ANCESTORS
+        .checked_sub(total)
+        .ok_or_else(|| Refusal::WorkLimit.error())
+}
 type Fields = BTreeSet<String>;
 type Frontier = BTreeMap<Uuid, Fields>;
 
@@ -132,8 +155,11 @@ async fn predicate_inputs(db: &impl ConnectionTrait, project: Uuid) -> Result<Va
     for row in rows {
         let expr: String = row.try_get("", "expr")?;
         // An invalid stored predicate remains the evaluator's typed configuration error.
+        // A predicate that reads the clock can change its result on any member write, so it
+        // depends on every member change (null), as the evaluator re-reads `now` each time.
         let keys = sv_rules::compile(&expr, sv_rules::Env::FieldRule)
             .ok()
+            .filter(|p| p.variable_keys("now").is_some_and(|k| k.is_empty()))
             .and_then(|p| p.record_keys());
         deps.insert(expr, json!(keys));
     }
@@ -150,9 +176,7 @@ impl WritePlan {
         if frontier.is_empty() {
             return Ok(());
         }
-        if frontier.len() > MAX_ANCESTORS {
-            return Err(Refusal::WorkLimit.error());
-        }
+        let mut remaining = charge(db, frontier.len()).await?;
         let mut visited = frontier.clone();
         frontier.retain(|_, keys| !keys.is_empty());
         let predicates = if frontier.is_empty() {
@@ -160,7 +184,6 @@ impl WritePlan {
         } else {
             predicate_inputs(db, project).await?
         };
-        let mut remaining = MAX_ANCESTORS;
         let mut schemas = BTreeMap::new();
         while !frontier.is_empty() {
             if visited.len() > MAX_ANCESTORS {
@@ -174,9 +197,7 @@ impl WritePlan {
                     [json!(frontier).into(), limit.into(), predicates.clone().into()],
                 ))
                 .await?;
-            remaining = remaining
-                .checked_sub(rows.len())
-                .ok_or_else(|| Refusal::WorkLimit.error())?;
+            remaining = charge(db, rows.len()).await?;
             let mut next = Frontier::new();
             for row in rows {
                 let child = row.try_get("", "child")?;

@@ -452,7 +452,37 @@ async fn create_with_changes(
         Some(&req.values),
     )
     .await?;
-    crate::locks::lock_record_rows(tx, &plan.records).await?;
+    // A duplicate create merges into an existing row. Plan that row's ancestors now, in the same
+    // write budget, so an oversized merge is refused before the tentative insert below.
+    let probe = if unique {
+        super::relation_v2::unique::probe(tx, form, &reader, &req.values).await?
+    } else {
+        None
+    };
+    let merge_plan = if let Some((target, field)) = probe {
+        let patch = json!({ (field): Value::Null });
+        let planned = super::relation_v2::plan_write(
+            tx,
+            form,
+            &reader,
+            super::relation_v2::Source::Edit(target, &patch),
+            super::relation_v2::Family::inline(req.inline_parent.as_ref()),
+            Some(&patch),
+        )
+        .await?;
+        Some((target, planned))
+    } else {
+        None
+    };
+    let mut rows = plan.records.clone();
+    rows.extend(
+        merge_plan
+            .iter()
+            .flat_map(|(_, planned)| planned.records.iter().copied()),
+    );
+    rows.sort_unstable();
+    rows.dedup();
+    crate::locks::lock_record_rows(tx, &rows).await?;
     // Insert the new, private row before touching the ledger. A refusal rolls it back with the attachments.
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -529,6 +559,7 @@ async fn create_with_changes(
                 &mut ctx,
                 actor.binding,
                 super::relation_v2::unique::Merge {
+                    planned: merge_plan,
                     id: existing,
                     inline_parent: req.inline_parent,
                     key: field,
