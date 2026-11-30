@@ -243,7 +243,7 @@ async fn reconcile_record(state: &AppState, candidate: &Candidate, expiry: bool,
                     ))
                     .await?;
                 let title = render_title(&form.title_template, id, &values);
-                crate::forms::relation_v2::persist_values(&tx, form, id, &values, &title).await?;
+                crate::forms::relation_v2::persist_values(&tx, form, id, &values, &title, None).await?;
             }
             tx.execute(sql(
                 "UPDATE form_records SET source=$2,schema_version=$3,updated_by=NULL,

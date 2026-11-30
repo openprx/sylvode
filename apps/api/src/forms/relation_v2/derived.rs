@@ -183,7 +183,7 @@ async fn refresh_one(
         super::unique::enforce(tx, form, id, &values).await?;
         return Ok(None);
     }
-    super::write::store_derived(tx, form, id, &values, actor)
+    super::write::store_derived(tx, form, id, &values, actor, None)
         .await
         .map(Some)
 }

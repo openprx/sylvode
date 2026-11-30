@@ -125,7 +125,16 @@ async fn apply(state: &AppState, item: &Due, now: Timestamp) -> Result<bool, Api
                 &std::collections::BTreeSet::new(),
             ))
             .await?;
-            super::write::persist_system_update(tx, state, &form, item.id, &out.values, None).await?;
+            super::write::persist_system_update(
+                tx,
+                state,
+                &form,
+                item.id,
+                &out.values,
+                None,
+                changes.transition_keys.as_ref(),
+            )
+            .await?;
             changes.finish(tx, state, &form, item.id, None).await?;
             let payload = json!({"record_id":item.id,"values":out.values});
             insert_form_event_with_changes(

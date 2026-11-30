@@ -53,3 +53,4 @@ until the owning batch adds the real migration.
 | 0176 | upload objects (added: `0176_upload_objects.sql`; one published owner for multipart and slot uploads) |
 | 0177 | per-site visitor accounts and anonymous cart ownership transfer (added: `0177_site_visitor_accounts.sql`) |
 | 0178 | server-measured dimensions for published images (added: `0178_upload_image_dimensions.sql`) |
+| 0179 | commerce transition keys for plugin events (added: `0179_commerce_event_transitions.sql`) |

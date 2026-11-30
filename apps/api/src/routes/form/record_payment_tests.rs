@@ -288,3 +288,6 @@ mod fix1_tests;
 
 #[path = "record_payment_final_tests.rs"]
 mod final_review;
+
+#[path = "commerce_plugin_event_tests.rs"]
+mod plugin_event_tests;

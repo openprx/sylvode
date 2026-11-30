@@ -207,7 +207,7 @@ pub async fn promote_visitor(
         [id.to_string().into(), from.to_string().into()],
     ))
     .await?;
-    super::write::store_derived(tx, form, id, &values, None).await?;
+    super::write::store_derived(tx, form, id, &values, None, None).await?;
     tx.execute_unprepared("SET LOCAL sv.assign_owner = ''").await?;
     tx.execute_unprepared("SET LOCAL sv.signup_from = ''").await?;
     crate::routes::form::insert_form_event_with_changes(
