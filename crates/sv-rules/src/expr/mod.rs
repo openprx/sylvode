@@ -209,37 +209,78 @@ fn collect_patterns(e: &IdedExpr, out: &mut Vec<(String, Regex)>) -> Result<(), 
     Ok(())
 }
 
-fn record_keys(node: &IdedExpr, keys: &mut std::collections::BTreeSet<String>) -> bool {
+fn selected_keys(root: &str, node: &IdedExpr, keys: &mut std::collections::BTreeSet<String>) -> bool {
     use cel::common::ast::EntryExpr;
     match &node.expr {
-        Expr::Ident(name) => name != "record",
-        Expr::Select(s) if matches!(&s.operand.expr,Expr::Ident(name) if name=="record") => {
+        Expr::Ident(name) => name != root,
+        Expr::Select(s) if matches!(&s.operand.expr,Expr::Ident(name) if name==root) => {
             keys.insert(s.field.clone());
             true
         }
-        Expr::Select(s) => record_keys(&s.operand, keys),
+        Expr::Select(s) => selected_keys(root, &s.operand, keys),
         Expr::Call(c) => {
-            c.target.as_ref().is_none_or(|t| record_keys(t, keys)) && c.args.iter().all(|a| record_keys(a, keys))
+            c.target.as_ref().is_none_or(|t| selected_keys(root, t, keys)) && c.args.iter().all(|a| selected_keys(root, a, keys))
         }
-        Expr::List(l) => l.elements.iter().all(|e| record_keys(e, keys)),
+        Expr::List(l) => l.elements.iter().all(|e| selected_keys(root, e, keys)),
         Expr::Map(m) => m.entries.iter().all(
-            |e| matches!(&e.expr,EntryExpr::MapEntry(me) if record_keys(&me.key,keys) && record_keys(&me.value,keys)),
+            |e| matches!(&e.expr,EntryExpr::MapEntry(me) if selected_keys(root, &me.key,keys) && selected_keys(root, &me.value,keys)),
         ),
         Expr::Comprehension(c) => [&c.iter_range, &c.accu_init, &c.loop_cond, &c.loop_step, &c.result]
             .into_iter()
-            .all(|e| record_keys(e, keys)),
+            .all(|e| selected_keys(root, e, keys)),
         Expr::Literal(_) => true,
         Expr::Struct(_) | Expr::Unspecified => false,
     }
 }
 
+/// Compile a conjunction of record-field equalities into a JSON containment operand.
+fn equalities(node: &IdedExpr, out: &mut serde_json::Map<String, serde_json::Value>) -> Option<()> {
+    let Expr::Call(call) = &node.expr else { return None };
+    let [left, right] = call.args.as_slice() else {
+        return None;
+    };
+    match call.func_name.as_str() {
+        "_&&_" => {
+            equalities(left, out)?;
+            equalities(right, out)
+        }
+        "_==_" => {
+            let Expr::Select(field) = &left.expr else { return None };
+            if field.test || !matches!(&field.operand.expr, Expr::Ident(name) if name == "record") {
+                return None;
+            }
+            let value = match &right.expr {
+                Expr::Literal(LiteralValue::Boolean(v)) => serde_json::Value::Bool(*v.inner()),
+                Expr::Literal(LiteralValue::String(v)) => serde_json::Value::String(v.inner().to_owned()),
+                _ => return None,
+            };
+            out.insert(field.field.clone(), value).is_none().then_some(())
+        }
+        _ => None,
+    }
+}
+
 impl Program {
+    /// Stored string and boolean equality conditions usable as a parameterized SQL predicate.
+    #[must_use]
+    pub fn record_equalities(&self) -> Option<serde_json::Value> {
+        let mut out = serde_json::Map::new();
+        equalities(self.compiled.expression(), &mut out)?;
+        Some(serde_json::Value::Object(out))
+    }
+
     /// Static top-level record keys read by this expression. A whole-record
     /// access (including a dynamic subscript) needs the full record.
     #[must_use]
     pub fn record_keys(&self) -> Option<std::collections::BTreeSet<String>> {
+        self.variable_keys("record")
+    }
+
+    /// Static keys of a named map variable, or none when the entire map is needed.
+    #[must_use]
+    pub fn variable_keys(&self, root: &str) -> Option<std::collections::BTreeSet<String>> {
         let mut keys = std::collections::BTreeSet::new();
-        record_keys(self.compiled.expression(), &mut keys).then_some(keys)
+        selected_keys(root, self.compiled.expression(), &mut keys).then_some(keys)
     }
 
     /// The environment the program was compiled for.

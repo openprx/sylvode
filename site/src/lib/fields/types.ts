@@ -1,25 +1,20 @@
-/**
- * Public field renderers (contract C2 outlets `SiteRead` / `SiteSubmit`). The types below are the
- * MVP set; `member`, `relation`, `child_table`, files, images, `signature`, `location` and `scan`
- * are `Reject` on the site and render nothing (never a placeholder that leaks structure).
- */
-
 const TEXT = new Set(["text", "phone", "email", "address"]);
 const AREA = new Set(["textarea", "rich_text"]);
 const NUMERIC = new Set(["number", "integer", "amount", "rating", "progress"]);
-const READ_ONLY = new Set(["autonumber"]);
-const BLOCKED = new Set([
-  "member",
-  "relation",
-  "child_table",
-  "attachment",
+const READ_ONLY = new Set([
+  "autonumber",
+  "computed",
+  "formula",
+  "lookup",
+  "owner",
+  "reverse",
   "image",
-  "signature",
-  "location",
-  "scan",
+  "payment",
 ]);
+const BLOCKED = new Set(["member", "child_table", "attachment", "signature", "location", "scan"]);
 
 export type InputKind =
+  | "relation"
   | "text"
   | "textarea"
   | "number"
@@ -31,6 +26,7 @@ export type InputKind =
 
 /** The editor a type uses, or null when the type is blocked or read-only on the site. */
 export function inputKind(type: string): InputKind | null {
+  if (type === "relation") return "relation";
   if (TEXT.has(type)) return "text";
   if (AREA.has(type)) return "textarea";
   if (NUMERIC.has(type)) return "number";

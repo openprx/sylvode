@@ -182,3 +182,44 @@ pub fn user(schema: &Value, values: &Value) -> Option<Uuid> {
         .then(|| owner["id"].as_str()?.parse().ok())
         .flatten()
 }
+
+/// Transfer a direct anonymous owner during registration under the relation and record locks.
+/// Derived values, composite uniqueness, the title and the field index use the shared writer.
+pub async fn promote_visitor(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    id: Uuid,
+    mut values: Value,
+    from: Uuid,
+    to: Uuid,
+) -> Result<(), ApiError> {
+    let field = definition(&form.schema).ok_or_else(unavailable)?;
+    let name = key(field, "key")?;
+    if values.get(name) != Some(&json!({"kind":"site_visitor","id":from})) {
+        return Err(unavailable());
+    }
+    let previous = values.clone();
+    *values.get_mut(name).ok_or_else(unavailable)? = json!({"kind":"site_visitor","id":to});
+    let values = super::recalculate_values(tx, form, id, &values, &super::ReverseDeclarations::default()).await?;
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT set_config('sv.assign_owner',$1,true),set_config('sv.signup_from',$2,true)",
+        [id.to_string().into(), from.to_string().into()],
+    ))
+    .await?;
+    super::write::store_derived(tx, form, id, &values, None).await?;
+    tx.execute_unprepared("SET LOCAL sv.assign_owner = ''").await?;
+    tx.execute_unprepared("SET LOCAL sv.signup_from = ''").await?;
+    crate::routes::form::insert_form_event_with_changes(
+        tx,
+        form,
+        Some(id),
+        "form.record.updated",
+        None,
+        json!({"kind":"site","action":"visitor_registration"}),
+        json!({"record_id":id}),
+        None,
+        Some(crate::routes::form::changed_field_keys(&previous, &values)),
+    )
+    .await
+}

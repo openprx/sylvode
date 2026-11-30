@@ -919,14 +919,15 @@ pub async fn find_visitor(
     db: &impl ConnectionTrait,
     site_id: Uuid,
     token_hash: &[u8],
+    account: bool,
 ) -> Result<Option<Uuid>, ApiError> {
     #[derive(FromQueryResult)]
     struct Id {
         id: Uuid,
     }
     Ok(Id::find_by_statement(statement(
-        "UPDATE site_visitors SET last_seen = now() WHERE site_id = $1 AND token_hash = $2 RETURNING id",
-        vec![site_id.into(), token_hash.to_vec().into()],
+        "UPDATE site_visitors SET last_seen = now() WHERE site_id = $1 AND token_hash = $2 AND (account_id IS NOT NULL)=$3 AND (NOT $3 OR created_at > now() - interval '180 days') RETURNING coalesce(account_id,id) AS id",
+        vec![site_id.into(), token_hash.to_vec().into(), account.into()],
     ))
     .one(db)
     .await?
@@ -1076,4 +1077,29 @@ pub async fn remove_member(db: &impl ConnectionTrait, workspace_id: Uuid, user_i
         .await?;
     }
     Ok(())
+}
+
+pub(super) async fn relation_bindings(
+    db: &impl ConnectionTrait,
+    site: Uuid,
+    operator: bool,
+) -> Result<std::collections::BTreeMap<String, String>, ApiError> {
+    let audience = if operator { "operator" } else { "visitor" };
+    let scopes = if operator {
+        vec!["all".to_owned()]
+    } else {
+        vec!["own".to_owned(), "public".to_owned()]
+    };
+    let rows = db
+        .query_all(statement(
+            "SELECT DISTINCT ON (f.key) f.key,b.binding_key FROM site_bindings b
+         JOIN project_forms f ON f.id=b.form_id JOIN sites s ON s.id=b.site_id AND s.project_id=f.project_id
+         WHERE b.site_id=$1 AND f.archived_at IS NULL AND b.projection->$2::text->'read'->>'scope'=ANY($3)
+         ORDER BY f.key,(b.projection->$2::text->'read'->>'scope'='public') DESC,b.binding_key",
+            vec![site.into(), audience.into(), scopes.into()],
+        ))
+        .await?;
+    rows.iter()
+        .map(|r| Ok((r.try_get("", "key")?, r.try_get("", "binding_key")?)))
+        .collect()
 }

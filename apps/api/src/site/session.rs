@@ -18,6 +18,7 @@ use super::store::{self, SiteRow};
 use crate::catalogue::{self, Principal, Resource, SiteRole};
 
 pub const VISITOR_COOKIE: &str = "sv_site_v";
+pub(super) const ACCOUNT_COOKIE: &str = "sv_site_a";
 pub const OPERATOR_COOKIE: &str = "sv_site_op";
 /// 180 days.
 const VISITOR_MAX_AGE_SECS: i64 = 15_552_000;
@@ -48,7 +49,7 @@ pub fn token_hash(value: &str) -> Option<Vec<u8>> {
     (bytes.len() == 32).then(|| Sha256::digest(&bytes).to_vec())
 }
 
-fn cookie_hash(headers: &HeaderMap, name: &str) -> Option<Vec<u8>> {
+pub(super) fn cookie_hash(headers: &HeaderMap, name: &str) -> Option<Vec<u8>> {
     crate::routes::auth::extract_cookie_token(headers, name).and_then(|value| token_hash(&value))
 }
 
@@ -64,6 +65,10 @@ pub fn cookie(name: &str, value: &str, slug: &str, max_age: i64) -> String {
 
 pub fn visitor_cookie(value: &str, slug: &str) -> String {
     cookie(VISITOR_COOKIE, value, slug, VISITOR_MAX_AGE_SECS)
+}
+
+pub(super) fn account_cookie(value: &str, slug: &str) -> String {
+    cookie(ACCOUNT_COOKIE, value, slug, VISITOR_MAX_AGE_SECS)
 }
 
 pub fn operator_cookie(value: &str, slug: &str) -> String {
@@ -92,6 +97,7 @@ pub struct Operator {
 pub struct Caller {
     pub(crate) site: SiteRow,
     pub(crate) visitor_id: Option<Uuid>,
+    pub(super) visitor_session: Option<(Vec<u8>, bool)>,
     pub(crate) operator: Option<Operator>,
 }
 
@@ -105,13 +111,21 @@ impl Caller {
         if !site.is_published() && operator.is_none() {
             return Err(SiteError::not_found());
         }
-        let visitor_id = match cookie_hash(headers, VISITOR_COOKIE) {
-            Some(hash) => store::find_visitor(&state.db, site.id, &hash).await?,
-            None => None,
-        };
+        let mut visitor_id = None;
+        let mut visitor_session = None;
+        for (name, account) in [(ACCOUNT_COOKIE, true), (VISITOR_COOKIE, false)] {
+            if let Some(hash) = cookie_hash(headers, name)
+                && let Some(id) = store::find_visitor(&state.db, site.id, &hash, account).await?
+            {
+                visitor_id = Some(id);
+                visitor_session = Some((hash, account));
+                break;
+            }
+        }
         Ok(Self {
             site,
             visitor_id,
+            visitor_session,
             operator,
         })
     }
@@ -121,6 +135,7 @@ impl Caller {
         Self {
             site,
             visitor_id: None,
+            visitor_session: None,
             operator: None,
         }
     }

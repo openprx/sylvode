@@ -58,6 +58,7 @@ export function waitSeconds(failure: Failure | undefined): number {
 }
 
 const KEYS: Record<string, MessageKey> = {
+  registration_invalid: "account.invalid",
   conflict: "err.conflict",
   version_conflict: "err.conflict",
   unauthorized: "err.signIn",

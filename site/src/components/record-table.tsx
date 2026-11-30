@@ -23,6 +23,7 @@ export interface RecordTableProps {
   sort?: string | undefined;
   onSort?: (field: string) => void;
   /** One action per row: a single "Edit" button in the last column; a click on the row does the same. */
+  actionLabel?: string;
   onRowClick?: (record: SiteRecord) => void;
 }
 
@@ -97,10 +98,14 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                   <button
                     type="button"
                     class="h-[var(--rf-control-height-sm)] w-fit cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
-                    aria-label={site.t("op.editRecord", { name: recordName(row, shown()) })}
+                    aria-label={
+                      props.actionLabel
+                        ? `${props.actionLabel} ${recordName(row, shown())}`
+                        : site.t("op.editRecord", { name: recordName(row, shown()) })
+                    }
                     onClick={() => props.onRowClick?.(row)}
                   >
-                    {site.t("op.edit")}
+                    {props.actionLabel ?? site.t("op.edit")}
                   </button>
                 </Show>
               </li>
@@ -159,9 +164,13 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                         type="button"
                         class="h-[var(--rf-control-height-sm)] cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
                         data-record-id={row.id}
-                        aria-label={site.t("op.editRecord", { name: recordName(row, shown()) })}
+                        aria-label={
+                          props.actionLabel
+                            ? `${props.actionLabel} ${recordName(row, shown())}`
+                            : site.t("op.editRecord", { name: recordName(row, shown()) })
+                        }
                       >
-                        {site.t("op.edit")}
+                        {props.actionLabel ?? site.t("op.edit")}
                       </button>
                     </TD>
                   </Show>

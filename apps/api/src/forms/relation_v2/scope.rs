@@ -99,7 +99,8 @@ const FROM: &str = "FROM form_records r JOIN project_forms f ON f.id=r.form_id
     WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($3::uuid[] IS NULL OR f.id=ANY($3)) AND f.archived_at IS NULL
     AND p.policy#>'{actions,form.view}' IS DISTINCT FROM 'false'::jsonb
     AND (coalesce(p.policy->>'record_scope','all') NOT IN ('own','owned','created_by_me') OR r.owner_principal=jsonb_build_object('kind','user','id',$5::uuid))
-    AND (NOT $6 OR (r.owner_principal=jsonb_build_object('kind','site_visitor','id',$8::jsonb->'visitor') AND jsonb_path_exists(f.schema,'$.fields[*] ? (@.type == \"owner\" && @.owner_can.read == true)')))
+    AND (NOT $6 OR EXISTS (SELECT FROM jsonb_array_elements($8::jsonb->'public'->f.id::text) term WHERE r.values @> term)
+         OR (($8::jsonb->'own') ? f.id::text AND r.owner_principal=jsonb_build_object('kind','site_visitor','id',$8::jsonb->'visitor') AND jsonb_path_exists(f.schema,'$.fields[*] ? (@.type == \"owner\" && @.owner_can.read == true)')))
     AND ($7::uuid IS NULL OR (($8::jsonb->'bindings') ? f.id::text AND NOT EXISTS (
         SELECT FROM jsonb_each($8::jsonb->'bindings'->f.id::text) pinned WHERE NOT EXISTS (
             SELECT FROM site_bindings b JOIN sites s ON s.id=b.site_id WHERE s.id=$7 AND s.project_id=f.project_id
@@ -109,6 +110,8 @@ const FROM: &str = "FROM form_records r JOIN project_forms f ON f.id=r.form_id
 struct SiteReads {
     bindings: std::collections::BTreeMap<Uuid, std::collections::BTreeMap<String, Value>>,
     reads: Vec<ReadProjection>,
+    own: std::collections::BTreeSet<Uuid>,
+    public: std::collections::BTreeMap<Uuid, Vec<Value>>,
 }
 
 impl SiteReads {
@@ -128,7 +131,7 @@ impl SiteReads {
         let rows = db
             .query_all(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT b.form_id,b.binding_key,b.projection FROM site_bindings b JOIN sites s ON s.id=b.site_id
+                "SELECT b.form_id,b.binding_key,b.projection,f.schema FROM site_bindings b JOIN sites s ON s.id=b.site_id JOIN project_forms f ON f.id=b.form_id
              WHERE s.id=$1 AND s.project_id=$2 AND ($3::uuid IS NULL OR b.form_id=$3)",
                 [site.into(), project.into(), form.into()],
             ))
@@ -136,7 +139,19 @@ impl SiteReads {
         for row in rows {
             let raw = row.try_get("", "projection")?;
             let projection = Projection::stored(&raw);
-            if let Some(read) = projection.read(audience).filter(|r| r.scope == scope) {
+            if let Some(read) = projection.read(audience) {
+                let id: Uuid = row.try_get("", "form_id")?;
+                if matches!(audience, Audience::Visitor) && read.scope == "public" {
+                    let fields = crate::site::projection::site_fields(&row.try_get("", "schema")?)?;
+                    let Some(term) = read.public_condition(&fields) else {
+                        continue;
+                    };
+                    result.public.entry(id).or_default().push(term);
+                } else if read.scope != scope {
+                    continue;
+                } else if matches!(audience, Audience::Visitor) {
+                    result.own.insert(id);
+                }
                 result.reads.push(read.clone());
                 result
                     .bindings
@@ -223,17 +238,37 @@ pub async fn relation_read_scope(
         }
         let fields = typed_site_fields(db, &form).await?;
         // Embedded titles and lookup targets read the raw row, before per-row CEL verification.
-        denied.extend(fields.iter().filter(|f| f.verify_computed).map(|f| f.key.clone()));
+        denied.extend(
+            fields
+                .iter()
+                .filter(|f| f.verify_computed || f.field_type == "image")
+                .map(|f| f.key.clone()),
+        );
         let mut visible = BTreeSet::new();
         allow_title = false;
-        for read in &site.reads {
+        // An embedded value has no binding key. Differently scoped grants may only
+        // contribute fields common to every grant that could admit the target.
+        let mixed = site.reads.first().is_some_and(|first| {
+            site.reads
+                .iter()
+                .any(|r| r.scope != first.scope || r.predicate != first.predicate)
+        });
+        for (index, read) in site.reads.iter().enumerate() {
             let effective = effective_read(read, &fields, &form.title_template, &denied);
-            allow_title |= effective.title
+            let title = effective.title
                 && effective
                     .masked
                     .iter()
                     .all(|k| !form.title_template.contains(&format!("{{{k}}}")));
-            visible.extend(effective.fields.into_iter().filter(|k| !effective.masked.contains(k)));
+            let keys = effective.fields.into_iter().filter(|k| !effective.masked.contains(k));
+            if mixed && index > 0 {
+                let keep: BTreeSet<_> = keys.collect();
+                visible.retain(|k| keep.contains(k));
+                allow_title &= title;
+            } else {
+                visible.extend(keys);
+                allow_title |= title;
+            }
         }
         denied.extend(readable.difference(&visible).cloned());
         readable.retain(|k| visible.contains(k));
@@ -415,7 +450,7 @@ fn params(
         reader.user().into(),
         matches!(reader, Reader::SiteVisitor { .. }).into(),
         reader.site().into(),
-        serde_json::json!({"visitor":visitor_id,"bindings":site.bindings}).into(),
+        serde_json::json!({"visitor":visitor_id,"bindings":site.bindings,"public":site.public,"own":site.own}).into(),
     ]
 }
 

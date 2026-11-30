@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use axum::http::StatusCode;
 use platform::app::AppState;
 use platform::timestamp::Timestamp;
-use sea_orm::{DbBackend, FromQueryResult, Statement, Value as SqlValue};
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, Value as SqlValue};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -19,11 +19,11 @@ use super::projection::{
 };
 use super::session::{Caller, Operator};
 use super::store::{self, BindingRow};
-use crate::forms::permissions::{form_action_allowed, form_record_scope};
+use crate::forms::permissions::{form_action_allowed, form_action_allowed_with_conn, form_record_scope_with_conn};
 use crate::forms::read_policy::render_record_title;
 use crate::forms::reader_context::ReaderContext;
 use crate::forms::rules::write_plan;
-use crate::routes::form::{FormResponse, find_form};
+use crate::routes::form::{FormResponse, find_form_with_conn};
 
 /// Largest page of a record list.
 pub const MAX_PER_PAGE: u64 = 100;
@@ -40,17 +40,17 @@ pub struct Binding {
 impl Binding {
     /// The binding `key` of the caller's site; a missing binding, or a form that left the site's
     /// project or was archived, is `404`.
-    pub(crate) async fn load(state: &AppState, caller: &Caller, key: &str) -> Result<Self, SiteError> {
-        let row = store::load_binding(&state.db, caller.site.id, key)
+    pub(crate) async fn load(db: &impl ConnectionTrait, caller: &Caller, key: &str) -> Result<Self, SiteError> {
+        let row = store::load_binding(db, caller.site.id, key)
             .await?
             .ok_or_else(SiteError::not_found)?;
-        let form = find_form(state, row.form_id)
+        let form = find_form_with_conn(db, row.form_id)
             .await
             .map_err(|_| SiteError::not_found())?;
         if form.project_id != caller.site.project_id || form.archived_at.is_some() {
             return Err(SiteError::not_found());
         }
-        let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
+        let reverse = crate::forms::relation_v2::reverses(db, &form).await?;
         let projection = Projection::stored(&row.projection);
         let audience = if caller.operator.is_some() {
             Audience::Operator
@@ -58,8 +58,7 @@ impl Binding {
             Audience::Visitor
         };
         let fields =
-            super::projection::reader_fields(&state.db, &form, &reverse, &reader(caller), projection.read(audience))
-                .await?;
+            super::projection::reader_fields(db, &form, &reverse, &reader(caller), projection.read(audience)).await?;
         Ok(Self {
             row,
             projection,
@@ -91,20 +90,23 @@ pub struct ReadAccess {
 enum Scope {
     /// Records the visitor submitted at this site; no visitor yet means no records.
     Visitor(Option<Uuid>),
+    Public(Value),
     /// Every record, or only the operator's own under an "owned" record scope.
-    Operator { only_owner: Option<Uuid> },
+    Operator {
+        only_owner: Option<Uuid>,
+    },
 }
 
 /// The operator's own read limits on the form: `form.view`, then the fields their policy excludes.
 pub async fn operator_excluded(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     binding: &Binding,
     operator: &Operator,
 ) -> Result<BTreeSet<String>, SiteError> {
-    if !form_action_allowed(state, binding.form.id, &operator.workspace_role, "form.view").await? {
+    if !form_action_allowed_with_conn(db, binding.form.id, &operator.workspace_role, "form.view").await? {
         return Err(SiteError::not_found());
     }
-    Ok(operator_write_exclusions(&state.db, &binding.form, &operator.workspace_role).await?)
+    Ok(operator_write_exclusions(db, &binding.form, &operator.workspace_role).await?)
 }
 
 /// The fields an operator's role policy keeps from them on `form`. A site write never reaches one.
@@ -160,12 +162,12 @@ pub async fn site_write_fields(
 
 /// The read access of the caller; `None` when the audience has no read projection.
 pub async fn read_access(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     caller: &Caller,
     binding: &Binding,
 ) -> Result<Option<ReadAccess>, SiteError> {
     let (audience, excluded) = match &caller.operator {
-        Some(operator) => (Audience::Operator, operator_excluded(state, binding, operator).await?),
+        Some(operator) => (Audience::Operator, operator_excluded(db, binding, operator).await?),
         None => (Audience::Visitor, BTreeSet::new()),
     };
     let Some(read) = binding.projection.read(audience) else {
@@ -175,12 +177,17 @@ pub async fn read_access(
     binding.log_dropped(&effective);
     let scope = match &caller.operator {
         Some(operator) => {
-            let owned = form_record_scope(state, binding.form.id, &operator.workspace_role).await? == "owned";
+            let owned = form_record_scope_with_conn(db, binding.form.id, &operator.workspace_role).await? == "owned";
             Scope::Operator {
                 only_owner: owned.then_some(operator.user_id),
             }
         }
-        None => Scope::Visitor(caller.visitor_id),
+        None if read.scope == "public" => Scope::Public(
+            read.public_condition(&binding.fields)
+                .ok_or_else(SiteError::not_found)?,
+        ),
+        None if read.scope == "own" => Scope::Visitor(caller.visitor_id),
+        None => return Ok(None),
     };
     Ok(Some(ReadAccess { read: effective, scope }))
 }
@@ -188,6 +195,8 @@ pub async fn read_access(
 /// A record as the site shows it.
 #[derive(Debug, Serialize)]
 pub struct SiteRecord {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capabilities: Option<Value>,
     id: Uuid,
     values: Value,
     title: Option<String>,
@@ -226,6 +235,10 @@ fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope)
     let form = sql.bind(binding.form.id);
     let mut clause = format!("form_id = {form} AND archived_at IS NULL");
     match scope {
+        Scope::Public(condition) => {
+            let arg = sql.bind(condition.clone());
+            let _ = write!(clause, " AND values @> {arg}::jsonb");
+        }
         Scope::Visitor(None) => clause.push_str(" AND FALSE"),
         Scope::Visitor(Some(visitor)) => {
             let allowed = crate::forms::relation_v2::owner::definition(&binding.form.schema)
@@ -251,6 +264,8 @@ fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope)
 pub struct ListRequest {
     pub(crate) page: u64,
     pub(crate) per_page: u64,
+    pub(crate) mine: bool,
+    pub(crate) ranges: Vec<(String, bool, String)>,
     pub(crate) filters: Vec<(String, String)>,
     pub(crate) sort: Option<(String, bool)>,
 }
@@ -287,6 +302,35 @@ pub async fn list(
         values: Vec::new(),
     };
     let mut clause = scoped_where(&mut sql, binding, caller.site.id, &access.scope);
+    if request.mine {
+        let owner = caller
+            .operator
+            .as_ref()
+            .map(|op| json!({"kind":"user","id":op.user_id}))
+            .or_else(|| caller.visitor_id.map(|id| json!({"kind":"site_visitor","id":id})));
+        let owner = sql.bind(owner);
+        let _ = write!(clause, " AND owner_principal = {owner}::jsonb");
+    }
+    for (key, lower, value) in &request.ranges {
+        let field = binding
+            .fields
+            .iter()
+            .find(|f| f.key == *key && access.read.filter.contains(key))
+            .ok_or_else(|| not_filterable(key))?;
+        let name = sql.bind(key.clone());
+        let bound = sql.bind(value.clone());
+        let (scalar, ty) = match field.field_type.as_str() {
+            "number" | "amount" => (format!("values->{name}::text->>'decimal'"), "numeric"),
+            "integer" => (format!("values->{name}::text->>'value'"), "numeric"),
+            "date" => (format!("values->>{name}::text"), "date"),
+            _ => return Err(not_filterable(key)),
+        };
+        let op = if *lower { ">=" } else { "<=" };
+        let _ = write!(
+            clause,
+            " AND CASE WHEN pg_input_is_valid({scalar},'{ty}') AND pg_input_is_valid({bound}::text,'{ty}') THEN ({scalar})::{ty} {op} ({bound}::text)::{ty} ELSE false END"
+        );
+    }
     for (key, value) in &request.filters {
         if let Some(f) = crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f["key"] == key.as_str()) {
             let id =
@@ -355,9 +399,11 @@ pub async fn list(
     ))
     .all(&state.db)
     .await?;
+    let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
+    let mut galleries = super::files::galleries(&state.db, binding, &access.read.fields, &ids).await?;
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
-        shown.push(present_scoped(state, caller, binding, &access.read, row, 0).await?);
+        shown.push(present_scoped(state, caller, binding, &access.read, row, 0, &mut galleries).await?);
     }
     Ok((shown, total))
 }
@@ -374,7 +420,54 @@ pub async fn get(
     let row = load_scoped(state, caller, binding, &access.scope, id)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    present_scoped(state, caller, binding, &access.read, row, reverse_offset).await
+    let owner = crate::forms::relation_v2::owner::principal(&reader(caller)).is_some_and(|principal| {
+        crate::forms::relation_v2::owner::definition(&binding.form.schema)
+            .and_then(|f| f.get("key"))
+            .and_then(Value::as_str)
+            .and_then(|key| row.values.get(key))
+            == Some(&principal)
+    });
+    let mut galleries = super::files::galleries(&state.db, binding, &access.read.fields, &[id]).await?;
+    let mut record = present_scoped(
+        state,
+        caller,
+        binding,
+        &access.read,
+        row,
+        reverse_offset,
+        &mut galleries,
+    )
+    .await?;
+    let (update, delete) = if let Some(operator) = &caller.operator {
+        (
+            binding.projection.operator.update.is_some()
+                && form_action_allowed(state, binding.form.id, &operator.workspace_role, "record.update").await?,
+            false,
+        )
+    } else if caller.visitor_id.is_some() && binding.projection.visitor.submit.is_some() {
+        let stored = crate::routes::form::find_record(state, id).await?;
+        let reader = reader(caller);
+        let can = |action| {
+            crate::forms::relation_v2::owner::require_action(&state.db, &reader, &binding.form, &stored, action)
+        };
+        (can("update").await.is_ok(), can("delete").await.is_ok())
+    } else {
+        (false, false)
+    };
+    let writable = if let Some(op) = &caller.operator {
+        if update {
+            update_fields(binding, &operator_excluded(&state.db, binding, op).await?)
+        } else {
+            vec![]
+        }
+    } else {
+        submit_fields(binding)
+    };
+    let (transitions, payment_fields) =
+        super::actions::record_actions(binding, caller, &access.read, &writable, &record.values, owner);
+    record.capabilities =
+        Some(json!({"update":update,"delete":delete,"transitions":transitions,"payment_fields":payment_fields}));
+    Ok(record)
 }
 
 fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
@@ -399,6 +492,7 @@ async fn present_scoped(
     read: &EffectiveRead,
     mut row: RecordRow,
     reverse_offset: u32,
+    galleries: &mut super::files::Galleries,
 ) -> Result<SiteRecord, SiteError> {
     let denied = binding
         .fields
@@ -423,7 +517,48 @@ async fn present_scoped(
         &read.fields,
         &mut row.values,
     )?;
+    galleries.project(row.id, &mut row.values);
     Ok(present(binding, read, &row))
+}
+
+/// Recheck the pinned binding, form and visible row in the statement that selects the attachment.
+pub(super) async fn attachment_url(
+    db: &impl ConnectionTrait,
+    caller: &Caller,
+    binding: &Binding,
+    access: &ReadAccess,
+    record: Uuid,
+    field: &str,
+    file: Uuid,
+) -> Result<String, SiteError> {
+    let mut sql = Sql {
+        text: String::new(),
+        values: Vec::new(),
+    };
+    let scope = scoped_where(&mut sql, binding, caller.site.id, &access.scope);
+    let id = sql.bind(record);
+    let field = sql.bind(field.to_owned());
+    let file = sql.bind(file);
+    let site = sql.bind(caller.site.id);
+    let key = sql.bind(binding.row.binding_key.clone());
+    let projection = sql.bind(binding.row.projection.clone());
+    let version = sql.bind(binding.form.schema_version);
+    let status = sql.bind(caller.site.status.clone());
+    let query = format!(
+        "WITH visible AS (SELECT id,form_id FROM form_records WHERE {scope} AND id={id})
+         SELECT a.url FROM visible r JOIN form_attachments a ON a.record_id=r.id AND a.form_id=r.form_id
+         JOIN project_forms f ON f.id=r.form_id AND f.archived_at IS NULL AND f.schema_version={version}
+         JOIN site_bindings b ON b.form_id=f.id AND b.site_id={site} AND b.binding_key={key} AND b.projection={projection}
+         JOIN sites s ON s.id=b.site_id AND s.project_id=f.project_id AND s.status={status}
+         WHERE a.field_id={field} AND a.id={file} AND a.archived_at IS NULL
+           AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') def
+                       WHERE def->>'field_id'=a.field_id AND def->>'key'=a.field_key AND def->>'type'='image')"
+    );
+    let row = db
+        .query_one(Statement::from_sql_and_values(DbBackend::Postgres, query, sql.values))
+        .await?
+        .ok_or_else(SiteError::not_found)?;
+    Ok(row.try_get("", "url")?)
 }
 
 async fn load_scoped(
@@ -468,6 +603,7 @@ fn present(binding: &Binding, read: &EffectiveRead, row: &RecordRow) -> SiteReco
         render_record_title(&binding.form.title_template, row.id, &row.values, &excluded)
     });
     SiteRecord {
+        capabilities: None,
         id: row.id,
         values,
         title,
@@ -641,7 +777,28 @@ impl BindingWrite<'_> {
             }
             return Ok(Some(live));
         }
+        if let Some(visitor) = self.caller.visitor_id {
+            let (hash, account) = self.caller.visitor_session.as_ref().ok_or_else(changed)?;
+            if super::store::find_visitor(tx, site.id, hash, *account).await? != Some(visitor) {
+                return Err(changed());
+            }
+        }
         Ok(None)
+    }
+
+    pub(crate) fn visitor_can_read(&self, stored: &Value, visitor: Option<Uuid>) -> bool {
+        let Some(read) = self.binding.projection.read(Audience::Visitor) else {
+            return false;
+        };
+        read.visitor_terms(&self.binding.fields, &self.binding.form.schema, visitor)
+            .is_some_and(|terms| super::projection::matches_terms(stored, &terms))
+    }
+
+    pub(crate) fn check_locked_read(&self, stored: &Value) -> Result<(), crate::error::ApiError> {
+        if self.caller.operator.is_none() && !self.visitor_can_read(stored, self.caller.visitor_id) {
+            return Err(crate::error::ApiError::not_found("record not found"));
+        }
+        Ok(())
     }
 
     pub(crate) async fn project_write_values(
@@ -682,6 +839,9 @@ impl BindingWrite<'_> {
             Some(op) => operator_write_exclusions(tx, form, &op.workspace_role).await?,
             None => BTreeSet::new(),
         };
+        if self.caller.operator.is_none() && !self.visitor_can_read(&stored, visitor) {
+            return Ok(json!({}));
+        }
         let keys = effective_read(read, &self.binding.fields, &form.title_template, &excluded).fields;
         let denied = self
             .binding
@@ -701,6 +861,9 @@ impl BindingWrite<'_> {
         )
         .await?;
         crate::forms::relation_v2::verify_site_outputs(&form.schema, &self.binding.fields, &keys, &mut stored)?;
+        super::files::galleries(tx, self.binding, &keys, &[record])
+            .await?
+            .project(record, &mut stored);
         Ok(project_values(self.binding, &keys, &stored, timestamps))
     }
 

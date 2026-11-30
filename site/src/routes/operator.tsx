@@ -11,6 +11,7 @@ import { RecordTable } from "../components/record-table";
 import { Button, FieldLabel, Modal, NativeSelect } from "../components/ui";
 import { createCountdown } from "../lib/countdown";
 import { type Failure, failureMessage, failureOf, waitSeconds } from "../lib/errors";
+import { writeValue } from "../lib/fields/commerce";
 import { issueMessage, verdictMessage } from "../lib/fields/messages";
 import { isBlockedType, isEditableType } from "../lib/fields/types";
 import { validateField } from "../lib/fields/validate";
@@ -117,7 +118,16 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
     setSaving(true);
     setSaveError(() => null);
     try {
-      await site.client.update(props.binding, record.id, edits(), record.updated_at);
+      await site.client.update(
+        props.binding,
+        record.id,
+        Object.fromEntries(
+          editable()
+            .filter((f) => f.key in edits())
+            .map((f) => [f.key, writeValue(f, edits()[f.key], record.values[f.key], true)]),
+        ),
+        record.updated_at,
+      );
       setEditing(() => null);
       await load();
     } catch (error) {

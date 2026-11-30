@@ -28,12 +28,19 @@ export interface ManifestPage {
 
 export interface ManifestBinding {
   key: string;
-  visitor: { read_fields: string[]; submit_fields: string[] };
-  operator: { read_fields: string[]; update_fields: string[] } | null;
+  visitor: {
+    scope?: string;
+    can_submit?: boolean;
+    read_fields: string[];
+    submit_fields: string[];
+    filter_fields?: string[];
+  };
+  operator: { read_fields: string[]; update_fields: string[]; filter_fields?: string[] } | null;
 }
 
 export interface Manifest {
   site: SiteInfo;
+  visitor_account?: boolean;
   operator: SiteOperator | null;
   pages: ManifestPage[];
   bindings: ManifestBinding[];
@@ -50,6 +57,8 @@ export interface SiteField {
   key: string;
   label: string;
   type: string;
+  cardinality?: "one" | "many";
+  target_binding?: string;
   required?: boolean;
   options?: string[];
   /** Help text of the field (optional, additive to C3); shown with the input. */
@@ -63,6 +72,12 @@ export interface FieldsResponse {
 }
 
 export interface SiteRecord {
+  capabilities?: {
+    update?: boolean;
+    delete?: boolean;
+    transitions?: string[];
+    payment_fields?: string[];
+  };
   id: string;
   values: Record<string, unknown>;
   title?: string | null;
@@ -82,6 +97,9 @@ export interface ListQuery {
   page?: number;
   per_page?: number;
   /** `filter[<field>]=<value>` pairs. */
+  mine?: boolean;
+  min?: Record<string, string>;
+  max?: Record<string, string>;
   filter?: Record<string, string>;
   /** `<field>` or `-<field>`. */
   sort?: string;

@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { withBase } from "../../lib/base";
 import { createCountdown } from "../../lib/countdown";
 import { waitSeconds } from "../../lib/errors";
+import { writeValue } from "../../lib/fields/commerce";
 import { issueMessage, verdictMessage } from "../../lib/fields/messages";
 import { isEditableType } from "../../lib/fields/types";
 import { isEmptyValue, validateField } from "../../lib/fields/validate";
@@ -138,7 +139,7 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
     for (const field of fields()) {
       const value = currentValue(field.key);
       if (mode() === "update" ? field.key in edits() : !isEmptyValue(value))
-        values[field.key] = value;
+        values[field.key] = writeValue(field, value, stored()[field.key], mode() === "update");
     }
     const snapshot: Sent = {
       rows: fields()

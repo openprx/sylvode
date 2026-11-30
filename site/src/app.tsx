@@ -16,6 +16,8 @@ const Gallery = showGallery ? lazy(() => import("./routes/gallery")) : null;
 const SitePage = lazy(() => import("./routes/page"));
 const Login = lazy(() => import("./routes/login"));
 const Mine = lazy(() => import("./routes/mine"));
+const List = lazy(async () => ({ default: (await import("./routes/mine")).ListRoute }));
+const Record = lazy(() => import("./routes/record"));
 const Operator = lazy(() => import("./routes/operator"));
 
 /** `VITE_SV_SITE_ROUTING=hash` lets a plain static file server serve every route. */
@@ -32,6 +34,12 @@ export const Router = createRouter({
     { path: "/", component: Home },
     ...(Gallery ? [{ path: "/gallery", component: Gallery }] : []),
     { path: "/login", component: Login },
+    { path: "/records/:binding", component: List },
+    { path: "/records/:binding/:id", component: Record },
+    {
+      path: "/records/:binding/:id/edit",
+      component: lazy(async () => ({ default: (await import("./routes/record")).EditRoute })),
+    },
     { path: "/mine/:binding", component: Mine },
     { path: "/operator/:binding", component: Operator },
     { path: "/p/:slug", component: SitePage },
@@ -100,7 +108,18 @@ function Header(): JSX.Element {
             label: site.t("nav.operator"),
           }))
       : [];
-    return [...pages, ...mine, ...operator];
+    const lists = manifest.bindings
+      .filter(
+        (b) =>
+          b.visitor.scope === "public" ||
+          (b.visitor.can_submit ?? b.visitor.submit_fields.length > 0),
+      )
+      .map((b) => ({
+        href: withBase(`/records/${b.key}`),
+        route: `/records/${b.key}`,
+        label: b.key,
+      }));
+    return [...pages, ...lists, ...mine, ...operator];
   };
   const current = (route: string) =>
     stripBase(location.pathname).replace(/\/+$/, "") === route.replace(/\/+$/, "")
@@ -116,7 +135,7 @@ function Header(): JSX.Element {
   };
   const account = (): JSX.Element => (
     <Show
-      when={site.manifest()?.operator}
+      when={site.manifest()?.operator || site.manifest()?.visitor_account}
       fallback={
         <a href={withBase("/login")} class={`${NAV_LINK} text-button`}>
           {site.t("nav.login")}
@@ -125,7 +144,7 @@ function Header(): JSX.Element {
     >
       {(operator) => (
         <span class="flex items-center gap-2 text-small">
-          {operator().display_name}
+          {typeof operator() === "object" ? site.manifest()?.operator?.display_name : ""}
           <Button variant="ghost" size="sm" onClick={() => void logout()}>
             {site.t("nav.logout")}
           </Button>

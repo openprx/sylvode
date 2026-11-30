@@ -321,6 +321,45 @@ async fn owned_download(
     result.unwrap_or_else(slots::response)
 }
 
+pub(crate) struct SiteImage {
+    key: String,
+    ext: &'static str,
+    owner: ownership::OwnedUpload,
+}
+
+impl SiteImage {
+    /// Read using the same ownership snapshot as the binding, form policy, row and attachment.
+    pub(crate) async fn authorize(
+        db: &impl sea_orm::ConnectionTrait,
+        workspace: Uuid,
+        project: Uuid,
+        key: String,
+    ) -> Result<Self, ApiError> {
+        let missing = || ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE);
+        ensure_upload_file_name(&key).map_err(|_| missing())?;
+        let ext = media::extension(&key)
+            .filter(|ext| matches!(*ext, "png" | "jpg" | "jpeg" | "gif" | "webp"))
+            .ok_or_else(missing)?;
+        let owner = ownership::lookup_with_conn(db, &key)
+            .await?
+            .filter(|o| {
+                o.scope()
+                    .is_some_and(|s| s.workspace_id == workspace && s.project_id == Some(project))
+            })
+            .ok_or_else(missing)?;
+        Ok(Self { key, ext, owner })
+    }
+
+    pub(crate) async fn response(self, state: &AppState) -> Result<Response, ApiError> {
+        let data = ObjectStorage::from_runtime_config()?.get(&self.key).await?;
+        let mime = self.owner.verified_type(state, &self.key, &data).await?;
+        if mime != Some(media::content_type(self.ext)) || !media::matches(self.ext, &data) {
+            return Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE));
+        }
+        download_response(&self.key, mime, None, data)
+    }
+}
+
 /// Response headers of every served upload. Only verified PNG, JPEG, GIF, `WebP`, MP4 and `WebM`
 /// display inline; everything else downloads as an attachment, named when the owner records it.
 fn download_response(

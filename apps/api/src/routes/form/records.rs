@@ -1118,6 +1118,7 @@ async fn write_record_update(
     }
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
     if let UpdateBinding::Site(site) = input.binding {
+        site.check_locked_read(&record.values)?;
         site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
             .await?;
     }
@@ -1515,6 +1516,7 @@ async fn set_record_archived(
                 site: site.caller.site.id,
                 visitor: Some(actor_id),
             };
+            site.check_locked_read(&record.values)?;
             crate::forms::relation_v2::owner::require_action(tx, &reader, form, &record, "delete").await?;
             json!({"kind":"site","site_id":site.caller.site.id,"binding":site.binding.row.binding_key,"visitor_actor":actor_id})
         }
