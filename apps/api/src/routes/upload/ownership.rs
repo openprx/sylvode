@@ -95,7 +95,7 @@ impl OwnedUpload {
         self.original_name.as_deref()
     }
 
-    fn scope(&self) -> Option<UploadScope> {
+    pub(super) fn scope(&self) -> Option<UploadScope> {
         Some(UploadScope {
             workspace_id: self.workspace_id?,
             project_id: self.project_id,
@@ -137,7 +137,13 @@ pub async fn resolve_upload_object_owner(state: &AppState, object_key: &str) -> 
 }
 
 pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<OwnedUpload>, ApiError> {
-    let db = &state.db;
+    lookup_with_conn(&state.db, object_key).await
+}
+
+pub(super) async fn lookup_with_conn(
+    db: &impl ConnectionTrait,
+    object_key: &str,
+) -> Result<Option<OwnedUpload>, ApiError> {
     if object_key.starts_with("signatures/") {
         return Ok(OwnedUpload::find_by_statement(Statement::from_sql_and_values(
             DbBackend::Postgres,

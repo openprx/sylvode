@@ -1,4 +1,4 @@
-import { ApiError, api } from "../api";
+import { ApiError, api, apiBase } from "../api";
 import type {
   FieldIssue,
   FieldsResponse,
@@ -17,6 +17,21 @@ export function siteClient(slug: string) {
   const base = `/${encodeURIComponent(slug)}`;
   const binding = (key: string) => `${base}/bindings/${encodeURIComponent(key)}`;
   return {
+    file: (key: string, id: string, field: string, file: string) =>
+      `${apiBase}${binding(key)}/records/${encodeURIComponent(id)}/files/${encodeURIComponent(field)}/${encodeURIComponent(file)}`,
+    remove: (key: string, id: string) =>
+      api.delete(`${binding(key)}/records/${encodeURIComponent(id)}`),
+    transition: (key: string, id: string, action: string) =>
+      api.post<UpdateResult>(
+        `${binding(key)}/records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(action)}`,
+      ),
+    pay: (key: string, id: string, field: string) =>
+      api.post(
+        `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/start`,
+        { body: {} },
+      ),
+    visitorAuth: (mode: "login" | "register", email: string, password: string) =>
+      api.post(`${base}/auth/visitor/${mode}`, { body: { email, password } }),
     manifest: (signal?: AbortSignal) =>
       api.get<Manifest>(`${base}/manifest`, signal ? { signal } : {}),
     page: (route: string, signal?: AbortSignal) =>
@@ -27,6 +42,11 @@ export function siteClient(slug: string) {
       const q: Record<string, string | number> = {};
       if (query.page !== undefined) q.page = query.page;
       if (query.per_page !== undefined) q.per_page = Math.min(query.per_page, 100);
+      if (query.mine) q.mine = "true";
+      for (const bound of ["min", "max"] as const) {
+        for (const [key, value] of Object.entries(query[bound] ?? {}))
+          q[`${bound}[${key}]`] = value;
+      }
       if (query.sort) q.sort = query.sort;
       for (const [field, value] of Object.entries(query.filter ?? {})) {
         q[`filter[${field}]`] = value;
@@ -36,8 +56,9 @@ export function siteClient(slug: string) {
         ...(signal ? { signal } : {}),
       });
     },
-    getRecord: (key: string, id: string, signal?: AbortSignal) =>
+    getRecord: (key: string, id: string, signal?: AbortSignal, reverseOffset?: number) =>
       api.get<SiteRecord>(`${binding(key)}/records/${encodeURIComponent(id)}`, {
+        ...(reverseOffset === undefined ? {} : { query: { reverse_offset: reverseOffset } }),
         ...(signal ? { signal } : {}),
       }),
     submit: (key: string, values: Record<string, unknown>) =>

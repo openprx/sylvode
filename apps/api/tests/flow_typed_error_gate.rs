@@ -451,7 +451,9 @@ const NON_FLOW_HANDLER_PREFIXES: &[&str] = &[
     "packages::handlers::",
     "packages::search::",
     "site::admin::",
+    "site::files::",
     "site::public::",
+    "site::visitors::",
 ];
 
 fn is_flow_module(module: &str) -> bool {

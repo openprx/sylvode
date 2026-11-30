@@ -11,11 +11,21 @@ import { useSite } from "../lib/site/store";
 /** Operator sign in (`POST /auth/operator/login`); the cookie `sv_site_op` is set by the server. */
 export default function Login(): JSX.Element {
   const site = useSite();
+  const [mode, setMode] = createSignal<"operator" | "login" | "register">("operator");
+  const title = () =>
+    site.t(
+      mode() === "operator"
+        ? "login.title"
+        : mode() === "register"
+          ? "account.register"
+          : "account.login",
+    );
   const navigate = useAppNavigate();
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal<Failure | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [registered, setRegistered] = createSignal(false);
   const countdown = createCountdown();
 
   const submit = async (event: SubmitEvent) => {
@@ -23,9 +33,20 @@ export default function Login(): JSX.Element {
     setBusy(true);
     setError(() => null);
     try {
-      await site.client.login(email(), password());
+      const m = mode();
+      if (m === "operator") await site.client.login(email(), password());
+      else await site.client.visitorAuth(m, email(), password());
       setPassword("");
+      if (m === "register") {
+        setMode("login");
+        setRegistered(true);
+        return;
+      }
       await site.reload();
+      if (m !== "operator") {
+        navigate("/");
+        return;
+      }
       const first = site.manifest()?.bindings.find((binding) => binding.operator);
       navigate(first ? `/operator/${first.key}` : "/");
     } catch (failure) {
@@ -46,8 +67,28 @@ export default function Login(): JSX.Element {
 
   return (
     <section class="max-w-sm mx-auto flex flex-col gap-4">
-      <PageTitle title={site.t("login.title")} />
-      <h1 class="text-page font-semibold m-0">{site.t("login.title")}</h1>
+      <PageTitle title={title()} />
+      <h1 class="text-page font-semibold m-0">{title()}</h1>
+      <label>
+        <select
+          class="rounded-input border border-line bg-input p-2"
+          disabled={busy()}
+          aria-label={title()}
+          value={mode()}
+          onChange={(e) => {
+            setMode(e.currentTarget.value as "operator" | "login" | "register");
+            setRegistered(false);
+            setError(null);
+          }}
+        >
+          <option value="operator">{site.t("login.title")}</option>
+          <option value="login">{site.t("account.login")}</option>
+          <option value="register">{site.t("account.register")}</option>
+        </select>
+      </label>
+      <Show when={registered()}>
+        <p role="status">{site.t("account.signInAfterRegistration")}</p>
+      </Show>
       <Card>
         <form class="flex flex-col gap-3" onSubmit={submit}>
           <Input
@@ -64,7 +105,7 @@ export default function Login(): JSX.Element {
             label={site.t("login.password")}
             type="password"
             name="password"
-            autocomplete="current-password"
+            autocomplete={mode() === "register" ? "new-password" : "current-password"}
             required
             value={password()}
             onChange={(value: string) => setPassword(value)}
@@ -92,7 +133,7 @@ export default function Login(): JSX.Element {
             busy={busy()}
             busyLabel={site.t("login.signingIn")}
           >
-            {site.t("login.submit")}
+            {mode() === "register" ? site.t("account.register") : site.t("login.submit")}
           </Button>
         </form>
       </Card>

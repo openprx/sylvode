@@ -19,6 +19,9 @@ const SITE_BY_ID: Scope = Project(Find::Table("sites", "id"));
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
     // Public site API.
+    site("site.files.read", Get, "/api/site/v1/{slug}/bindings/{binding}/records/{id}/files/{field}/{file_id}", Read),
+    site("site.visitors.create", Post, "/api/site/v1/{slug}/auth/visitor/register", Secret),
+    site("site.sessions.create/visitor", Post, "/api/site/v1/{slug}/auth/visitor/login", Secret),
     site("site.fields.read", Get, "/api/site/v1/{slug}/bindings/{binding}/fields", Read),
     site("site.manifest.read", Get, "/api/site/v1/{slug}/manifest", Read),
     site("site.pages.read", Get, "/api/site/v1/{slug}/pages", Read),

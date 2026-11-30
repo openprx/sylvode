@@ -174,6 +174,37 @@ async fn slot_migration_has_reserved_number() {
 }
 
 #[tokio::test]
+async fn b5_0177_preserves_existing_visitor_and_own_binding() {
+    const MIGRATION: &str = "0177_site_visitor_accounts.sql";
+    let scratch = scratch_or_skip!("b5_legacy");
+    let db = scratch.connection();
+    seed_schema_before(db, Some(MIGRATION)).await;
+    db.execute_unprepared(r#"
+        INSERT INTO users(email,name,password_hash) VALUES ('legacy@example.test','Guest','!');
+        INSERT INTO workspaces(slug,name,created_by) SELECT 'legacy','Legacy',id FROM users WHERE email='legacy@example.test';
+        INSERT INTO projects(workspace_id,key,name,created_by) SELECT id,'OLD','Legacy',created_by FROM workspaces WHERE slug='legacy';
+        INSERT INTO sites(workspace_id,project_id,slug,title,status)
+            SELECT workspace_id,id,'legacy','{}','published' FROM projects WHERE key='OLD';
+        INSERT INTO project_forms(workspace_id,project_id,key,name,schema)
+            SELECT workspace_id,id,'old','Old','{"fields":[]}' FROM projects WHERE key='OLD';
+        INSERT INTO site_bindings(site_id,binding_key,form_id,projection)
+            SELECT s.id,'old',f.id,'{"visitor":{"read":{"scope":"own","fields":[]}}}'
+            FROM sites s JOIN project_forms f ON f.project_id=s.project_id WHERE s.slug='legacy';
+        INSERT INTO site_visitors(site_id,token_hash)
+            SELECT id,sha256('guest'::bytea) FROM sites WHERE slug='legacy';
+    "#).await.expect("seed pre-account site");
+    let original = scalar_text(db, "SELECT id::text AS v FROM site_visitors").await;
+    run_migrations(db).await.expect("upgrade the existing site");
+    db.execute_unprepared(include_str!("../../../../migrations/0177_site_visitor_accounts.sql"))
+        .await
+        .expect("reapply visitor-account migration");
+    let preserved = scalar_text(db, "SELECT v.id::text AS v FROM site_visitors v JOIN site_bindings b USING (site_id)
+        WHERE v.token_hash=sha256('guest'::bytea) AND v.account_id IS NULL AND b.projection#>>'{visitor,read,scope}'='own'").await;
+    assert_eq!(preserved, original);
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
 async fn upload_objects_0176_publishes_only_completed_slots_and_reruns() {
     const MIGRATION: &str = "0176_upload_objects.sql";
     let scratch = scratch_or_skip!("upload_objects");

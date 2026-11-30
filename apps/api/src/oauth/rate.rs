@@ -84,6 +84,7 @@ pub enum RateBucket {
     AuthSetupStatusIp,
     /// Site operator login attempts, per client address. Counted apart from the console login so
     /// the two surfaces never share a counter; the figures are the console's.
+    VisitorRegisterIp,
     SiteLoginIp,
     /// Site operator login attempts, per account and client address together.
     SiteLoginPair,
@@ -98,7 +99,7 @@ pub enum RateBucket {
 }
 
 impl RateBucket {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Authorize,
         Self::Decision,
         Self::TokenIp,
@@ -117,6 +118,7 @@ impl RateBucket {
         Self::AuthRegisterIp,
         Self::AuthRefreshIp,
         Self::AuthSetupStatusIp,
+        Self::VisitorRegisterIp,
         Self::SiteLoginIp,
         Self::SiteLoginPair,
         Self::SiteLoginAccountFail,
@@ -144,6 +146,7 @@ impl RateBucket {
             Self::AuthRegisterIp => "auth_register_ip",
             Self::AuthRefreshIp => "auth_refresh_ip",
             Self::AuthSetupStatusIp => "auth_setup_status_ip",
+            Self::VisitorRegisterIp => "visitor_register_ip",
             Self::SiteLoginIp => "site_login_ip",
             Self::SiteLoginPair => "site_login_pair",
             Self::SiteLoginAccountFail => "site_login_account_fail",
@@ -158,6 +161,7 @@ impl RateBucket {
             Self::InboundSourceDay | Self::AuthLoginKnownFail | Self::SiteLoginKnownFail => DAY_WINDOW_SECS,
             Self::AuthLoginAccountFail | Self::SiteLoginAccountFail => ACCOUNT_FAIL_WINDOW_SECS,
             Self::AuthLoginKnown | Self::SiteLoginKnown => KNOWN_PAIR_WINDOW_SECS,
+            Self::VisitorRegisterIp => 3600,
             _ => WINDOW_SECS,
         }
     }
@@ -169,6 +173,7 @@ impl RateBucket {
             // that face the internet in the same way. A shared address (an office behind one NAT)
             // needs headroom, one account has one owner so its bucket is tight, and register is
             // the tightest per address because each accepted call costs a full password hash.
+            Self::VisitorRegisterIp => 5,
             Self::Authorize
             | Self::Revoke
             | Self::InboundAuthFail
@@ -655,6 +660,7 @@ mod tests {
             (RateBucket::AuthRegisterIp, "auth_register_ip", 10),
             (RateBucket::AuthRefreshIp, "auth_refresh_ip", 60),
             (RateBucket::AuthSetupStatusIp, "auth_setup_status_ip", 30),
+            (RateBucket::VisitorRegisterIp, "visitor_register_ip", 5),
             (RateBucket::SiteLoginIp, "site_login_ip", 30),
             (RateBucket::SiteLoginPair, "site_login_pair", 10),
             (RateBucket::SiteLoginAccountFail, "site_login_account_fail", 50),

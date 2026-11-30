@@ -1,4 +1,4 @@
-# Sylvode front site (skeleton)
+# Sylvode front site
 
 Public-facing site client of the low-code platform (contract C3 section 6, `sv.layout.v1` section 1): build
 setup, router, design tokens, a small UI kit, the layout renderer for the 12 components, public field
@@ -48,10 +48,10 @@ link, including the operator sign-in redirect, keeps `?site=` (and `lang` when i
 ## Application structure (L3.S2m)
 
 - `src/lib/api.ts`, `src/lib/site/client.ts`: typed client of every `/api/site/v1/{slug}` endpoint (manifest,
-  pages, field list, record list/read/submit/update, operator login/logout). Cookies `sv_site_v` and `sv_site_op`
+  pages, field list, record list/read/submit/update, visitor registration, visitor and operator login/logout). Cookies `sv_site_v`, `sv_site_a` and `sv_site_op`
   are set by the server (`credentials: "include"`); writes send `X-SV-Site: 1`. Real HTTP statuses; `ApiError`
   carries `status`, `errorCode`, `details`.
-- Routing: the app's own routes are `/login`, `/mine/:binding`, `/operator/:binding`, `/gallery`; every other
+- Routing: the app's own routes are `/login`, `/mine/:binding`, `/operator/:binding`, `/gallery`, and the generic list, create, detail and edit routes under `/records/:binding`; every other
   path (including `/` and `/p/:slug` = route `/<slug>`) is matched against the manifest pages
   (`src/routes/page.tsx`, static routes win over `:param` routes) and loaded with `GET /pages?route=`.
   Unknown routes show the 404 page. The canonical same-origin address is `{mount}<route>?site=<slug>`
@@ -66,15 +66,24 @@ link, including the operator sign-in redirect, keeps `?site=` (and `lang` when i
   these edits when the console mirror changes. Dependency `@marcbachmann/cel-js` 8.0.0 (no `eval`).
 - `src/lib/fields/`, `src/components/field-input.tsx`, `field-value.tsx`: public renderers. Editable: text,
   phone, email, address, textarea, rich_text (plain textarea), number, integer, amount, rating, progress, date,
-  datetime, single/multi select, boolean. `member`, `relation`, `child_table`, files, images, `signature`,
+  datetime, single/multi select, boolean, and one/many relations to readable bindings. Lookup, rollup, computed,
+  owner, reverse, image gallery and payment outputs are read-only. `member`, `child_table`, files, `signature`,
   `location`, `scan` are blocked (nothing is shown or editable). Client validation is a hint (required and the
   built-in rules of `rules_client`); the server C2 report is the verdict and is shown per field.
 
 ## Records a visitor sees
 
-A visitor sees the records they submitted (their own rows of the binding). A change a staff member makes to
-such a record in the console is stored on that same record, so it appears in the visitor's view the next time
-the page is read; there is no separate visitor copy.
+A binding with `visitor.read.scope: "own"` lists rows owned by the visitor. A binding with
+`scope: "public"` allows anonymous reads of projected fields. Its optional `where` accepts equality
+on boolean, text or single-select fields and conjunctions, for example `record.active == true`.
+The generic list supports relation facets, numeric and date ranges, and card or table display.
+The mine view applies the current principal's ownership filter to the binding scope.
+
+Registration returns the same acknowledgement for new and existing addresses and leaves the guest cart available.
+Signing in with valid credentials can transfer the guest cart and other owned records to the account once. A returning visitor’s account session takes precedence over their
+separate guest cookie. Logging out restores access to any guest cart they created before login. The detail view loads gallery images from the binding's file
+route and pages reverse lists and timelines. Transition and payment buttons use the capabilities
+returned by the record endpoint.
 
 ## Mock mode
 

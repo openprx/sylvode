@@ -2,10 +2,13 @@ DELETE /api/site/v1/{slug}/bindings/{binding}/records/{id} site.records.delete D
 GET /api/site/v1/{slug}/bindings/{binding}/fields site.fields.read Read
 GET /api/site/v1/{slug}/bindings/{binding}/records site.records.read/list Read
 GET /api/site/v1/{slug}/bindings/{binding}/records/{id} site.records.read Read
+GET /api/site/v1/{slug}/bindings/{binding}/records/{id}/files/{field}/{file_id} site.files.read Read
 GET /api/site/v1/{slug}/manifest site.manifest.read Read
 GET /api/site/v1/{slug}/pages site.pages.read Read
 PATCH /api/site/v1/{slug}/bindings/{binding}/records/{id} site.records.update Write
 POST /api/site/v1/{slug}/auth/logout site.sessions.delete Write
 POST /api/site/v1/{slug}/auth/operator/login site.sessions.create Secret
+POST /api/site/v1/{slug}/auth/visitor/login site.sessions.create/visitor Secret
+POST /api/site/v1/{slug}/auth/visitor/register site.visitors.create Secret
 POST /api/site/v1/{slug}/bindings/{binding}/records site.records.submit Write
 POST /api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key} site.records.update/transition Write

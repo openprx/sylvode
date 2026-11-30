@@ -1,9 +1,11 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
+import { scalar } from "../lib/fields/commerce";
 import { fieldDescription } from "../lib/fields/messages";
 import { inputKind } from "../lib/fields/types";
 import { useSite } from "../lib/site/store";
 import type { SiteField } from "../lib/site/types";
+import { RelationInput } from "./relation-input";
 import { Checkbox, Input, NativeSelect, Textarea } from "./ui";
 
 export interface FieldInputProps {
@@ -76,10 +78,11 @@ export function FieldInput(props: FieldInputProps): JSX.Element {
     return undefined;
   };
   const text = () =>
-    inputType() === "datetime-local" ? toLocalInput(props.value) : asString(props.value);
+    inputType() === "datetime-local" ? toLocalInput(props.value) : asString(scalar(props.value));
   const write = (raw: string) => {
     if (kind() === "number") {
       if (raw === "") return props.onChange(undefined);
+      if (decimal()) return props.onChange(raw);
       const n = Number(raw);
       return props.onChange(Number.isFinite(n) ? n : raw);
     }
@@ -88,6 +91,9 @@ export function FieldInput(props: FieldInputProps): JSX.Element {
   return (
     <Show when={kind()}>
       <div data-field={props.field.key} data-field-type={props.field.type}>
+        <Show when={kind() === "relation"}>
+          <RelationInput {...props} />
+        </Show>
         <Show
           when={
             kind() === "text" || kind() === "number" || kind() === "date" || kind() === "datetime"
