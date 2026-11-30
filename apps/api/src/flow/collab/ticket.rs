@@ -10,6 +10,7 @@ pub(super) async fn workspace_member_role<C: ConnectionTrait>(
     conn: &C,
     workspace_id: Uuid,
     user_id: Uuid,
+    console_session_id: Uuid,
 ) -> Result<Option<String>, sea_orm::DbErr> {
     #[derive(FromQueryResult)]
     struct RoleRow {
@@ -17,15 +18,36 @@ pub(super) async fn workspace_member_role<C: ConnectionTrait>(
     }
     Ok(RoleRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
-        vec![workspace_id.into(), user_id.into()],
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM console_sessions WHERE session_id = $3 AND revoked_at IS NOT NULL)",
+        vec![workspace_id.into(), user_id.into(), console_session_id.into()],
     ))
     .one(conn)
     .await?
     .map(|row| row.role))
 }
 
+/// Recheck the credential independently of the object's authorization epoch.
+pub(crate) async fn check_console_sign_in(
+    db: &impl ConnectionTrait,
+    session: Uuid,
+) -> Result<(), crate::error::ApiError> {
+    let revoked = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM console_sessions WHERE session_id = $1 AND revoked_at IS NOT NULL",
+            [session.into()],
+        ))
+        .await?
+        .is_some();
+    if revoked {
+        return Err(crate::error::ApiError::unauthenticated("authorization revoked"));
+    }
+    Ok(())
+}
+
 pub struct ConsumedTicket {
+    pub console_session_id: Uuid,
     pub user_id: Uuid,
     pub workspace_id: Uuid,
     pub document_id: Uuid,

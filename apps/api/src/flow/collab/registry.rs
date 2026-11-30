@@ -23,7 +23,7 @@
 
 #![allow(clippy::too_long_first_doc_paragraph, clippy::struct_field_names)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -39,6 +39,7 @@ use super::limits::{
     PRESENCE_ENTRIES_PER_CONNECTION_MAX, PRESENCE_ENTRIES_PER_DOCUMENT_MAX, SLOW_CONSUMER_QUEUE_BYTES_MAX,
     SLOW_CONSUMER_QUEUE_FRAMES_MAX,
 };
+use super::socket::AuthorizationClose;
 use crate::error::{ApiErrorKind, ServerDrainingReason};
 
 /// `limits-v1.md`: "...或 slow-consumer queue 达限则关闭连接为 4408". Computed once from
@@ -113,6 +114,7 @@ struct QueueState {
 
 #[derive(Clone)]
 pub struct SessionHandle {
+    authorization_close: AuthorizationClose,
     pub session_id: Uuid,
     sender: mpsc::UnboundedSender<OutboundEvent>,
     queue: Arc<QueueState>,
@@ -191,9 +193,10 @@ pub struct AckFrontier {
 
 /// Per-session connection metadata (`limits-v1.md`'s `user_connections`/`document_connections`/
 /// `workspace_connections` accounting dimensions), keyed by `session_id` so
-/// [`SessionRegistry::try_register_authorized`]/[`SessionRegistry::unregister`] can maintain it without a
+/// [`SessionRegistry::register_ticket`]/[`SessionRegistry::unregister`] can maintain it without a
 /// second index.
 struct ConnMeta {
+    console_sign_in: Uuid,
     document_id: Uuid,
     object_id: Uuid,
     user_id: Uuid,
@@ -224,7 +227,7 @@ pub struct ActiveSession {
     pub user_id: Uuid,
 }
 
-/// Which `limits-v1.md` connection ceiling a [`SessionRegistry::try_register_authorized`] admission refused.
+/// Which `limits-v1.md` connection ceiling a [`SessionRegistry::register_ticket`] admission refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionLimit {
     PerUser,
@@ -262,15 +265,29 @@ impl ConnectionLimit {
     }
 }
 
-/// What [`SessionRegistry::try_register_authorized`] hands back on success: the channel the session's
+/// What [`SessionRegistry::register_ticket`] hands back on success: the channel the session's
 /// outbound writer task should drain, plus the shared slow-consumer queue counters so the session
 /// loop can release each frame's charge once it is actually dequeued.
 pub struct RegisteredSession {
+    pub(super) authorization_close: AuthorizationClose,
     pub receiver: mpsc::UnboundedReceiver<OutboundEvent>,
     queue: Arc<QueueState>,
 }
 
 impl RegisteredSession {
+    /// The FIFO close wakes an idle writer. A backlog yields the same terminal decision on
+    /// its first dequeue, and dropping the subscription releases the rest of the queue.
+    pub(super) async fn next_event(&mut self) -> Option<OutboundEvent> {
+        let event = self.receiver.recv().await?;
+        if let Some(close) = self.authorization_close.lock().as_ref() {
+            return Some(OutboundEvent::Close {
+                code: close.code,
+                reason: close.reason.to_string(),
+            });
+        }
+        Some(event)
+    }
+
     /// Releases one previously-[`SessionHandle::deliver`]-charged frame's contribution to the
     /// slow-consumer queue ceiling. The session loop must call this exactly once for every
     /// `OutboundEvent::Frame` it takes off [`Self::receiver`] — whether the frame is forwarded
@@ -327,17 +344,24 @@ impl SessionRegistry {
         Self::default()
     }
 
-    /// Workspaces with live local sessions. The durable authorization listener uses this bounded
-    /// set to poll each workspace's epoch log independently, so a late commit in one workspace
-    /// cannot be hidden behind a process-global cursor.
-    #[must_use]
-    pub fn active_workspace_ids(&self) -> Vec<Uuid> {
+    /// Group active sockets by workspace for the batched authorization poll.
+    pub(super) fn workspace_sessions(&self) -> BTreeMap<Uuid, Vec<(Uuid, ActiveSession)>> {
+        let mut workspaces = BTreeMap::new();
         let connections = self.connections.lock();
-        let mut ids: Vec<_> = connections.by_session.values().map(|meta| meta.workspace_id).collect();
+        for (&session_id, meta) in &connections.by_session {
+            let sessions = workspaces.entry(meta.workspace_id).or_insert_with(Vec::new);
+            sessions.push((
+                meta.console_sign_in,
+                ActiveSession {
+                    session_id,
+                    document_id: meta.document_id,
+                    object_id: meta.object_id,
+                    user_id: meta.user_id,
+                },
+            ));
+        }
         drop(connections);
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        workspaces
     }
 
     /// Atomically checks `connections_per_user_max`/`connections_per_document_max`/
@@ -350,15 +374,16 @@ impl SessionRegistry {
     /// The specific ceiling that was hit, or `StaleAuthorization` when a revocation committed
     /// after this open's permission check.
     #[allow(clippy::significant_drop_tightening)] // guard held across check-then-insert by design
-    pub fn try_register_authorized(
+    pub(super) fn register_ticket(
         &self,
-        document_id: Uuid,
+        ticket: &super::ticket::ConsumedTicket,
         object_id: Uuid,
-        user_id: Uuid,
-        workspace_id: Uuid,
         session_id: Uuid,
         checked_epoch: i64,
     ) -> Result<RegisteredSession, RegistrationError> {
+        let document_id = ticket.document_id;
+        let user_id = ticket.user_id;
+        let workspace_id = ticket.workspace_id;
         let mut connections = self.connections.lock();
         if connections
             .observed_workspace_epochs
@@ -390,9 +415,11 @@ impl SessionRegistry {
 
         let (sender, receiver) = mpsc::unbounded_channel();
         let queue = Arc::new(QueueState::default());
+        let authorization_close = AuthorizationClose::default();
         self.sessions.lock().entry(document_id).or_default().insert(
             session_id,
             SessionHandle {
+                authorization_close: authorization_close.clone(),
                 session_id,
                 sender,
                 queue: queue.clone(),
@@ -401,6 +428,7 @@ impl SessionRegistry {
         connections.by_session.insert(
             session_id,
             ConnMeta {
+                console_sign_in: ticket.console_session_id,
                 document_id,
                 object_id,
                 user_id,
@@ -410,7 +438,11 @@ impl SessionRegistry {
             },
         );
         connections.by_object.entry(object_id).or_default().insert(session_id);
-        Ok(RegisteredSession { receiver, queue })
+        Ok(RegisteredSession {
+            authorization_close,
+            receiver,
+            queue,
+        })
     }
 
     /// Opted-in v2 sessions receive permission metadata, never a fabricated rejected write.
@@ -467,8 +499,28 @@ impl SessionRegistry {
         }
     }
 
+    #[cfg(test)]
+    pub fn try_register_authorized(
+        &self,
+        document_id: Uuid,
+        object_id: Uuid,
+        user_id: Uuid,
+        workspace_id: Uuid,
+        session_id: Uuid,
+        checked_epoch: i64,
+    ) -> Result<RegisteredSession, RegistrationError> {
+        let ticket = super::ticket::ConsumedTicket {
+            console_session_id: Uuid::new_v4(),
+            document_id,
+            user_id,
+            workspace_id,
+            client_id: String::new(),
+        };
+        self.register_ticket(&ticket, object_id, session_id, checked_epoch)
+    }
+
     /// Compact test-only adapter for the registry's pre-v0.5 call shape. Production must always
-    /// pass the real object id and checked epoch through [`Self::try_register_authorized`].
+    /// pass the real object id and checked epoch through [`Self::register_ticket`].
     #[cfg(test)]
     pub fn try_register(
         &self,
@@ -596,7 +648,7 @@ impl SessionRegistry {
     pub fn disconnect_authorization_sessions(&self, revoked: &[ActiveSession], code: u16, reason: &str) -> usize {
         let mut connections = self.connections.lock();
         let mut sessions = self.sessions.lock();
-        let mut handles = Vec::with_capacity(revoked.len());
+        let mut disconnected = 0;
         for revoked_session in revoked {
             let matches = connections
                 .by_session
@@ -616,7 +668,15 @@ impl SessionRegistry {
             }
             if let Some(by_session) = sessions.get_mut(&revoked_session.document_id) {
                 if let Some(handle) = by_session.remove(&revoked_session.session_id) {
-                    handles.push(handle);
+                    *handle.authorization_close.lock() = Some(axum::extract::ws::CloseFrame {
+                        code,
+                        reason: reason.to_owned().into(),
+                    });
+                    handle.send(OutboundEvent::Close {
+                        code,
+                        reason: reason.to_owned(),
+                    });
+                    disconnected += 1;
                 }
                 if by_session.is_empty() {
                     sessions.remove(&revoked_session.document_id);
@@ -625,13 +685,7 @@ impl SessionRegistry {
         }
         drop(sessions);
         drop(connections);
-        for handle in &handles {
-            handle.send(OutboundEvent::Close {
-                code,
-                reason: reason.to_string(),
-            });
-        }
-        handles.len()
+        disconnected
     }
 
     /// Sends `frame` to every session with `document_id` open other than `exclude`, each through
