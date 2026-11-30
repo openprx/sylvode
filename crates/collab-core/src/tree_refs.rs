@@ -293,6 +293,49 @@ mod tests {
     use crate::LoroCollabEngine;
     use crate::engine::CollabEngine;
 
+    #[test]
+    fn maps_only_the_library_tree_cycle_decode_error_to_the_typed_refusal() {
+        let cycle =
+            loro::LoroError::DecodeError("Tree op 1@2 would create a parent cycle in its causal history".into());
+        assert!(
+            matches!(super::import_error(&cycle, "update"),
+            crate::CollabError::OperationFailed { reason } if reason == super::TREE_PARENT_CYCLE_REASON),
+            "library cycle refusals must retain the public reason"
+        );
+        let unrelated = loro::LoroError::DecodeError("invalid update header".into());
+        assert!(
+            matches!(
+                super::import_error(&unrelated, "snapshot"),
+                crate::CollabError::DecodeFailed { input: "snapshot", .. }
+            ),
+            "other decoder errors must retain their input kind"
+        );
+    }
+
+    /// The restored-parent exception needs a tree that holds the parent: a parent whose id is not
+    /// in the history, named in a container without a tree handle, is still refused.
+    #[test]
+    fn a_parent_outside_the_history_in_a_container_without_a_tree_is_missing() {
+        let doc = loro::LoroDoc::new();
+        let refs = super::TreeRefs {
+            ops: vec![super::TreeOp {
+                container: loro::ContainerID::new_normal(loro::ID::new(5, 0), loro::ContainerType::Tree),
+                target: loro::TreeID::new(1, 0),
+                parent: Some(loro::TreeID::new(99, 5)),
+                kind: super::Kind::Create,
+                position: (0, 1),
+            }],
+            ..super::TreeRefs::default()
+        };
+        assert!(
+            matches!(
+                refs.verdict(&doc, &loro::VersionVector::default()),
+                Err(crate::error::CollabError::OperationFailed { reason }) if reason == super::TREE_PARENT_MISSING_REASON
+            ),
+            "no tree handle is no evidence of the parent"
+        );
+    }
+
     fn snapshots(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();

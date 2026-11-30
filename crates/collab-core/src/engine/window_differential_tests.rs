@@ -925,6 +925,7 @@ fn generated_cases_are_deterministic_under_the_full_computation() {
         "already_known",
         "causally_incomplete",
         "concurrent_move_cycle",
+        "create_of_a_parent_an_earlier_move_waits_for",
         "concurrent_delete_then_edit_same_block",
         "edit_then_revert",
     ] {
@@ -1891,11 +1892,23 @@ fn oracle_expected(mutant: &Incremental) -> bool {
     )
 }
 
-/// Every mutant of the incremental window is caught by the harness (a different decision, output
-/// or report from the full computation) and, separately, by the oracle the host runs (the report
-/// against the full projection of the accepted document).
+// Keep the two complementary groups independently runnable within the corpus test budget.
 #[test]
-fn the_harness_detects_every_incremental_mutant() {
+fn the_harness_detects_every_incremental_mutant_with_an_oracle_expectation() {
+    assert_incremental_mutants_detected(incremental_mutants().into_iter().filter(oracle_expected));
+}
+
+#[test]
+fn the_harness_detects_every_incremental_mutant_without_an_oracle_expectation() {
+    assert_incremental_mutants_detected(
+        incremental_mutants()
+            .into_iter()
+            .filter(|mutant| !oracle_expected(mutant)),
+    );
+}
+
+/// Check every supplied mutant against the full corpus and its original oracle expectation.
+fn assert_incremental_mutants_detected(mutants: impl Iterator<Item = Incremental>) {
     let cases = all_cases();
     // The path the worker takes on every case: a mutant that decides the same but along another
     // path (it skips a fallback) is caught by the path.
@@ -1903,7 +1916,7 @@ fn the_harness_detects_every_incremental_mutant() {
         let decided = decide(&Incremental::WORKER, case);
         (decided.reason, decided.direct_refusal, decided.observed.decision.code())
     });
-    for mutant in incremental_mutants() {
+    for mutant in mutants {
         let results = run_parallel(&cases, &|index, case| {
             let decided = decide(&mutant, case);
             let path_differs = (

@@ -608,7 +608,7 @@ fn hostile_update(
     peer: u64,
     build: impl FnOnce(&LoroDoc),
     mutate: impl FnOnce(&mut serde_json::Value),
-) -> Vec<u8> {
+) -> Result<Vec<u8>, loro::LoroError> {
     let author = LoroDoc::new();
     author.import(base).unwrap();
     author.set_peer_id(peer).unwrap();
@@ -621,8 +621,34 @@ fn hostile_update(
     let doc = LoroDoc::new();
     doc.import(base).unwrap();
     let before = doc.oplog_vv();
-    doc.import_json_updates(serde_json::to_string(&json).unwrap()).unwrap();
-    doc.export(loro::ExportMode::updates(&before)).unwrap()
+    if let Err(error) = doc.import_json_updates(serde_json::to_string(&json).expect("test: fixture JSON")) {
+        assert_eq!(doc.oplog_vv(), before, "a refused tree import advanced the history");
+        return Err(error);
+    }
+    Ok(doc
+        .export(loro::ExportMode::updates(&before))
+        .expect("test: an accepted fixture exports"))
+}
+
+/// The library's own import refuses `update` (the encoder of a refused update cannot even produce
+/// its bytes), rolls the document back, and the refusal reaches every path as `reason`: the
+/// decoder error that the window, the host's package check and the client entry all map with
+/// `tree_refs::import_error`.
+fn assert_refused_at_import(label: &str, update: &Result<Vec<u8>, loro::LoroError>, message: &str, reason: &str) {
+    let Err(error) = update else {
+        panic!("{label}: the library accepted the update");
+    };
+    assert!(
+        matches!(error, loro::LoroError::DecodeError(text) if text.contains(message)),
+        "{label}: expected the library's refusal '{message}', got {error:?}"
+    );
+    let mapped = crate::tree_refs::import_error(error, "update");
+    let refused = match &mapped {
+        crate::CollabError::OperationFailed { reason } => reason.as_str(),
+        crate::CollabError::DecodeFailed { .. } => "decode_failed",
+        _ => "other",
+    };
+    assert_eq!(refused, reason, "{label}: the typed refusal: {mapped:?}");
 }
 
 /// Rewrites the parent of every op of `kind` ("create" or "move").
@@ -639,42 +665,6 @@ fn set_parent(json: &mut serde_json::Value, kind: &str, parent: &str) {
     assert!(rewritten > 0, "no {kind} op to rewrite");
 }
 
-/// What every path says about `update`: `next` and the library accept it, the window refuses it
-/// with `reason` whatever the switch and the facts, the host's check over a document that took it
-/// anyway refuses it, and a refusal leaves the base untouched.
-fn assert_refused_everywhere(label: &str, base: &[u8], update: &[u8], reason: &str) {
-    let refusal = Err(format!("operation failed: {reason}"));
-    let judged = judge(base, update);
-    assert_eq!(
-        judged.tree_reference,
-        Some(reason),
-        "{label}: the independent read: {judged:?}"
-    );
-    assert_eq!(judged.window.clone().map(|_| ()), refusal, "{label}: {judged:?}");
-    assert_eq!(judged.full_window, refusal, "{label}: switched off: {judged:?}");
-    assert!(judged.next.is_ok(), "{label}: next accepted it: {judged:?}");
-    // A wrong worker that committed it: the host reads the document it returned.
-    let mut wrong = LoroCollabEngine::load(base).unwrap();
-    wrong.import_update(update).unwrap();
-    let host = LoroCollabEngine::load(&wrong.export_snapshot().unwrap()).unwrap();
-    assert_eq!(
-        host.refuse_unresolved_tree_parents_over(base)
-            .map_err(|e| e.to_string()),
-        refusal,
-        "{label}: the host's check"
-    );
-    // The same refusal on the client import entry that every other caller uses.
-    let mut engine = LoroCollabEngine::load(base).unwrap();
-    assert_eq!(
-        engine
-            .import_client_update(update)
-            .map(|_| ())
-            .map_err(|e| e.to_string()),
-        refusal,
-        "{label}: import_client_update"
-    );
-}
-
 fn assert_accepted_everywhere(label: &str, base: &[u8], update: &[u8]) {
     let judged = judge(base, update);
     assert_eq!(judged.tree_reference, None, "{label}: {judged:?}");
@@ -685,6 +675,9 @@ fn assert_accepted_everywhere(label: &str, base: &[u8], update: &[u8]) {
     engine.import_update(update).unwrap();
     crate::tree_refs::refuse_unresolved_tree_parents(engine.doc(), &before).expect(label);
 }
+
+/// The library's refusal of a parent outside the op's causal history.
+const MISSING_IN_HISTORY: &str = "which is not in the tree's causal history";
 
 /// The create of a node under a parent the base never had, by the head's own peer and by a new
 /// peer, with and without a logical id: the update the report verified crashes a subscribed
@@ -705,11 +698,11 @@ fn r3_8_a_create_under_a_missing_parent_is_refused() {
                 },
                 |json| set_parent(json, "create", "5@9999"),
             );
-            assert_refused_everywhere(
+            assert_refused_at_import(
                 &format!("named={named} peer={peer}"),
-                &base,
                 &update,
-                "tree_parent_missing",
+                "which is not in the tree's causal history",
+                "decode_failed",
             );
         }
     }
@@ -736,7 +729,7 @@ fn r3_8_the_related_shapes_are_refused() {
             ops[0]["content"]["parent"] = later;
         },
     );
-    assert_refused_everywhere("forward reference", &base, &update, "tree_parent_missing");
+    assert_refused_at_import("forward reference", &update, MISSING_IN_HISTORY, "decode_failed");
     // A node that is its own parent.
     let update = hostile_update(
         &base,
@@ -749,7 +742,7 @@ fn r3_8_the_related_shapes_are_refused() {
             op["content"]["parent"] = op["content"]["target"].clone();
         },
     );
-    assert_refused_everywhere("self parent", &base, &update, "tree_parent_missing");
+    assert_refused_at_import("self parent", &update, MISSING_IN_HISTORY, "decode_failed");
     // A move of an existing node to a missing parent, and of a new node.
     let update = hostile_update(
         &base,
@@ -764,7 +757,7 @@ fn r3_8_the_related_shapes_are_refused() {
         },
         |json| set_parent(json, "move", "7@9999"),
     );
-    assert_refused_everywhere("move to a missing parent", &base, &update, "tree_parent_missing");
+    assert_refused_at_import("move to a missing parent", &update, MISSING_IN_HISTORY, "decode_failed");
     // A parent in another tree of the same document: a node created in a second root tree, named
     // as the parent of a node of the engine tree.
     let update = hostile_update(
@@ -799,7 +792,7 @@ fn r3_8_the_related_shapes_are_refused() {
             }
         },
     );
-    assert_refused_everywhere("parent in another tree", &base, &update, "tree_parent_missing");
+    assert_refused_at_import("parent in another tree", &update, MISSING_IN_HISTORY, "decode_failed");
     // A dangling node in a tree the engine does not read at all.
     let update = hostile_update(
         &base,
@@ -824,7 +817,12 @@ fn r3_8_the_related_shapes_are_refused() {
             }
         },
     );
-    assert_refused_everywhere("dangling node in an unread tree", &base, &update, "tree_parent_missing");
+    assert_refused_at_import(
+        "dangling node in an unread tree",
+        &update,
+        MISSING_IN_HISTORY,
+        "decode_failed",
+    );
     // A move below the node's own descendant.
     let update = hostile_update(
         &base,
@@ -857,7 +855,15 @@ fn r3_8_the_related_shapes_are_refused() {
             moves[target]["content"]["parent"] = creates[1].clone();
         },
     );
-    assert_refused_everywhere("move below a descendant", &base, &update, "tree_parent_cycle");
+    // The library refuses it in the author's version and every path maps it to
+    // `tree_parent_cycle`; the end-to-end paths run on stored bytes in
+    // `r3_8_hostile_tree_moves_are_refused_on_every_path`.
+    assert_refused_at_import(
+        "move below a descendant",
+        &update,
+        "would create a parent cycle in its causal history",
+        "tree_parent_cycle",
+    );
 }
 
 /// A parent that exists is never refused: a deleted one (a child of a deleted parent is deleted
@@ -877,7 +883,8 @@ fn r3_8_deleted_and_concurrently_deleted_parents_are_not_dangling() {
             tree.delete(n).unwrap();
         },
         |_| {},
-    );
+    )
+    .expect("test: causally valid tree history");
     assert_accepted_everywhere("delete", &base, &first);
     let deleted_base = accepted(&base, &first);
     let deleted = {
@@ -896,7 +903,8 @@ fn r3_8_deleted_and_concurrently_deleted_parents_are_not_dangling() {
             author.get_tree("tree").create(TreeParentId::Node(deleted)).unwrap();
         },
         |_| {},
-    );
+    )
+    .expect("test: causally valid tree history");
     assert_accepted_everywhere("create under a deleted parent", &deleted_base, &under_deleted);
     // The same on the state: the node is held by the tree and is deleted, not missing.
     let mut after = LoroCollabEngine::load(&deleted_base).unwrap();
@@ -922,7 +930,8 @@ fn r3_8_deleted_and_concurrently_deleted_parents_are_not_dangling() {
             author.get_tree("tree").create(TreeParentId::Node(victim)).unwrap();
         },
         |_| {},
-    );
+    )
+    .expect("test: causally valid tree history");
     let server_delete = hostile_update(
         &base0,
         7_002,
@@ -930,7 +939,8 @@ fn r3_8_deleted_and_concurrently_deleted_parents_are_not_dangling() {
             author.get_tree("tree").delete(victim).unwrap();
         },
         |_| {},
-    );
+    )
+    .expect("test: causally valid tree history");
     let base1 = accepted(&base0, &server_delete);
     assert_accepted_everywhere("concurrent delete of the parent", &base1, &client);
     // A parent created earlier in the same change, and a child created after a move that brought
@@ -944,7 +954,8 @@ fn r3_8_deleted_and_concurrently_deleted_parents_are_not_dangling() {
             tree.create(TreeParentId::Node(x)).unwrap();
         },
         |_| {},
-    );
+    )
+    .expect("test: causally valid tree history");
     assert_accepted_everywhere("parent created earlier", &base, &update);
 }
 
@@ -970,7 +981,8 @@ fn r3_8_the_tree_check_does_not_read_the_document() {
                 tree.create(TreeParentId::Node(anchor)).unwrap();
             },
             |_| {},
-        );
+        )
+        .expect("test: causally valid tree history");
         let mut engine = LoroCollabEngine::load(&base).unwrap();
         engine.prewarm_for_writes();
         let facts = BaseFacts::compute(&engine);
@@ -983,4 +995,374 @@ fn r3_8_the_tree_check_does_not_read_the_document() {
     assert_eq!(small, large, "the check's reads depend on the page");
     assert_eq!(small.0, 3, "three tree ops");
     assert!(small.1 <= 3, "at most one state lookup per op: {small:?}");
+}
+
+// Both moves were legal when authored. Merging them keeps one edge, and re-importing
+// the package must reach that same decision using each author's causal history.
+#[test]
+fn sv14_concurrent_moves_survive_host_and_package_round_trip() {
+    let (base, anchor) = anchored_base();
+    let siblings = raw_edit(&base, 501, |doc| {
+        let tree = doc.get_tree("tree");
+        tree.create(anchor).expect("test: left child");
+        tree.create(anchor).expect("test: right child");
+    });
+    let base = accepted(&base, &siblings);
+    let seed = LoroCollabEngine::load(&base).expect("test: siblings");
+    let [left, right] =
+        <[TreeID; 2]>::try_from(seed.tree.children(anchor).expect("test: children")).expect("test: two siblings");
+    let moves = [(501, left, right), (502, right, left)];
+    let mut engine = seed;
+    for (peer, target, parent) in moves {
+        let update = raw_edit(&base, peer, |doc| {
+            doc.get_tree("tree")
+                .mov(target, parent)
+                .expect("test: legal move on fork");
+        });
+        let before = engine.export_snapshot().expect("test: host base");
+        engine.import_client_update(&update).expect("test: concurrent write");
+        engine = LoroCollabEngine::load(&engine.export_snapshot().expect("test: candidate")).expect("test: reload");
+        engine
+            .refuse_unresolved_tree_parents_over(&before)
+            .expect("test: host accepts concurrent write");
+    }
+    assert_ne!(
+        engine.tree.parent(left) == Some(TreeParentId::Node(right)),
+        engine.tree.parent(right) == Some(TreeParentId::Node(left)),
+        "concurrent moves retain exactly one edge"
+    );
+    engine
+        .refuse_unresolved_tree_parents_in_history()
+        .expect("test: accepted concurrent edits survive package validation");
+}
+
+#[test]
+fn sv14_delete_supersedes_a_move() {
+    let (base, anchor) = anchored_base();
+    let update = raw_edit(&base, 502, |doc| {
+        let tree = doc.get_tree("tree");
+        let a = tree.create(anchor).expect("test: create a");
+        let b = tree.create(anchor).expect("test: create b");
+        tree.mov(a, b).expect("test: move a");
+        tree.delete(a).expect("test: delete a");
+        tree.mov(b, a).expect("test: move b under retained a");
+    });
+    let mut engine = LoroCollabEngine::load(&base).expect("test: load base");
+    crate::window_check::run_window(&mut engine, None, &update, &mut |_| {}).expect("test: window accepts delete");
+    let host = LoroCollabEngine::load(&engine.export_snapshot().expect("test: candidate")).expect("test: reload");
+    host.refuse_unresolved_tree_parents_over(&base)
+        .expect("test: host accepts delete");
+    host.refuse_unresolved_tree_parents_in_history()
+        .expect("test: package accepts delete");
+}
+
+// Exported by Loro 1.18.0 at c3932870, copied verbatim from a164c1d3.
+#[test]
+fn sv14_honest_text_edit_on_legacy_snapshot_with_vanished_node() {
+    let base = include_bytes!("fixtures/legacy_1_18/orphan_2.bin");
+    let mut engine = LoroCollabEngine::load(base).expect("test: legacy snapshot");
+    let vanished = TreeID::new(6_000, 0);
+    assert!(
+        !engine.tree.contains(vanished),
+        "legacy state has already lost the node"
+    );
+    assert!(
+        engine.doc().oplog_vv().includes_id(loro::ID::new(6_000, 0)),
+        "legacy history retains its creation"
+    );
+    let update = raw_edit(base, 510, |doc| {
+        doc.get_text("notes")
+            .insert(0, "hello")
+            .expect("test: edit separate text");
+    });
+    crate::window_check::run_window(&mut engine, None, &update, &mut |_| {}).expect("test: unrelated edit accepted");
+    let host = LoroCollabEngine::load(&engine.export_snapshot().expect("test: candidate")).expect("test: reload");
+    host.refuse_unresolved_tree_parents_over(base)
+        .expect("test: host accepts unrelated edit");
+    assert_eq!(
+        host.doc().get_text("notes").to_string(),
+        "hello",
+        "accepted text survives reload"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sv14_cost_of_first_move_on_ten_thousand_node_history() {
+    use crate::setup_guard::{SetupGuard, thread_cpu_nanos};
+    const NODES: usize = 10_000;
+    let doc = LoroDoc::new();
+    doc.set_peer_id(501).expect("test: fixture peer");
+    let tree = doc.get_tree("tree");
+    tree.enable_fractional_index(0);
+    let root = tree.create(TreeParentId::Root).expect("test: fixture root");
+    let mut children = Vec::with_capacity(NODES - 1);
+    for _ in 1..NODES {
+        children.push(tree.create(root).expect("test: fixture child"));
+    }
+    for child in &children {
+        tree.mov(*child, TreeParentId::Root).expect("test: fixture move");
+    }
+    let first = children[0];
+    tree.mov(first, root).expect("test: move number ten thousand");
+    doc.commit();
+    let base = doc.export(loro::ExportMode::Snapshot).expect("test: cost base");
+    let update = raw_edit(&base, 502, |author| {
+        author
+            .get_tree("tree")
+            .mov(first, children[1])
+            .expect("test: measured move");
+    });
+    let guard = SetupGuard::start();
+    let mut engine = LoroCollabEngine::load(&base).expect("test: cost base loads");
+    engine.prewarm_for_writes();
+    let setup = BaseFacts::compute_guarded(&engine, &guard);
+    if setup.needs_fresh_engine() {
+        drop(engine);
+        engine = LoroCollabEngine::load(&base).expect("test: fresh base");
+        engine.prewarm_for_writes();
+    }
+    let start = thread_cpu_nanos().expect("test: CPU clock");
+    let before = crate::test_alloc::allocated_bytes();
+    let result = crate::window_check::run_window(&mut engine, setup.facts.as_ref(), &update, &mut |_| {});
+    let bytes = crate::test_alloc::allocated_bytes() - before;
+    let cpu_ns = thread_cpu_nanos().expect("test: CPU clock") - start;
+    println!("first move: {cpu_ns} ns thread CPU, {bytes} allocated bytes, {result:?}");
+    result.expect("test: honest first move accepted");
+    assert!(
+        bytes <= 128 * 1024 * 1024 && cpu_ns <= 50_000_000,
+        "first move exceeds window: {cpu_ns} ns, {bytes} bytes"
+    );
+}
+
+// Loro JS 1.18.0, peer 71: create and name a root, delete it, undo the deletion,
+// then export a snapshot. Undo created a new placement generation for the root.
+#[test]
+fn sv14_delete_of_a_node_restored_by_legacy_undo() {
+    let base = include_bytes!("fixtures/legacy_1_18/delete_undo.bin");
+    let mut engine = LoroCollabEngine::load(base).expect("test: legacy undo snapshot");
+    let restored = TreeID::new(71, 3);
+    assert_eq!(engine.tree.roots(), vec![restored], "fixture has the restored root");
+    assert_eq!(
+        engine.tree.parent(TreeID::new(71, 0)),
+        Some(TreeParentId::Deleted),
+        "original generation stays deleted"
+    );
+    let update = raw_edit(base, 511, |doc| {
+        doc.get_tree("tree")
+            .delete(restored)
+            .expect("test: delete restored root");
+    });
+    crate::window_check::run_window(&mut engine, None, &update, &mut |_| {}).expect("test: window accepts delete");
+    let host = LoroCollabEngine::load(&engine.export_snapshot().expect("test: candidate")).expect("test: reload");
+    host.refuse_unresolved_tree_parents_over(base)
+        .expect("test: host accepts delete");
+    host.refuse_unresolved_tree_parents_in_history()
+        .expect("test: package accepts delete");
+    assert_eq!(
+        host.tree.parent(restored),
+        Some(TreeParentId::Deleted),
+        "restored generation is deleted"
+    );
+}
+
+/// Hostile tree moves stored as bytes, because the patched library refuses to produce them. Built
+/// once with Loro 1.18.0 (unpatched) by the collab-core of `ed464f51` through a throwaway dumper
+/// that is not part of the repository: each case is a base snapshot, a hand-encoded update (a JSON
+/// update whose move parent was rewritten, imported and re-exported as binary), and the snapshot a
+/// wrong worker would return after importing it without any check. SHA-256 of the update files:
+/// `a` f2952341ef95cbe46de285dc9c1b5d710f2321f91590757f4b39b0436c224803,
+/// `b` 005a2111b6c623e26007dbbf133d1df4d3d73606438d19337e31ad94e8627128,
+/// `c` 8af613d5b382a1488546896de425667d2bfd5134598683ab1263aebb4640fd88,
+/// `d` ad0564d7c6cb923a5e92977570aca391b5eb047aeaba9abda260db23d8e28818.
+/// An unpatched subscribed `loro-crdt` 1.19.1 panics importing `a`, `b` and `c` on their base;
+/// `d` is cyclic only in its author's version (a client at that version panics).
+mod hostile_1_18 {
+    macro_rules! case {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!("fixtures/hostile_1_18/", $name, "_base.bin")).as_slice(),
+                include_bytes!(concat!("fixtures/hostile_1_18/", $name, "_update.bin")).as_slice(),
+                include_bytes!(concat!("fixtures/hostile_1_18/", $name, "_candidate.bin")).as_slice(),
+            )
+        };
+    }
+    /// `(name, base, update, wrong worker's candidate)`; each name says the shape:
+    /// a: one change moves x below its child y;
+    /// b: one change moves t below its child n, then n to the anchor (a later repair);
+    /// c: t below w, whose ancestor n is t's child, then n to the anchor (repair via an ancestor);
+    /// d: the base has B below A; the server moved B to the anchor; an author at the earlier
+    ///    version moves A below B (valid at the server head, cyclic in the author's version).
+    pub(super) type Case = (&'static str, &'static [u8], &'static [u8], &'static [u8]);
+    pub(super) const CASES: [Case; 4] = [
+        case!("a_cycle_in_one_change"),
+        case!("b_cycle_repaired_later"),
+        case!("c_repair_via_an_ancestor"),
+        case!("d_stale_author_version"),
+    ];
+}
+
+/// Every hostile shape is refused as `tree_parent_cycle` by the window with and without facts, by
+/// the client import entry, and by the package check of a document that holds it, and a refusal
+/// leaves the base untouched. The host's own check of a wrong worker's candidate reads only what
+/// needs no base (the author-version check runs in the worker's import), so it does not see them:
+/// pinned here so that the trust placed in the worker is explicit.
+#[test]
+fn r3_8_hostile_tree_moves_are_refused_on_every_path() {
+    let cycle = Err("operation failed: tree_parent_cycle".to_owned());
+    for (name, base, update, candidate) in hostile_1_18::CASES {
+        for with_facts in [true, false] {
+            let mut engine = LoroCollabEngine::load(base).expect("test: the base loads");
+            engine.prewarm_for_writes();
+            let before = engine.doc().oplog_vv();
+            let computed = BaseFacts::compute(&engine);
+            assert!(
+                !with_facts || computed.is_some(),
+                "{name}: the facts-on run must have facts to pass"
+            );
+            let facts = if with_facts { computed.as_ref() } else { None };
+            let outcome = crate::window_check::run_window(&mut engine, facts, update, &mut |_| {})
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+            assert_eq!(outcome, cycle, "{name}: the window (facts: {with_facts})");
+            assert_eq!(
+                engine.doc().oplog_vv(),
+                before,
+                "{name}: the refusal rolled the import back"
+            );
+        }
+        let mut entry = LoroCollabEngine::load(base).expect("test: the base loads");
+        assert_eq!(
+            entry
+                .import_client_update(update)
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            cycle,
+            "{name}: the client import entry"
+        );
+        let stored = LoroCollabEngine::load(candidate).expect("test: a snapshot loads without its history checked");
+        assert_eq!(
+            stored
+                .refuse_unresolved_tree_parents_in_history()
+                .map_err(|e| e.to_string()),
+            cycle,
+            "{name}: the package check"
+        );
+        // The candidate holds every node (the unchecked import resolved or repaired the cycle), so
+        // the host's base-free rules have nothing to refuse: the cycle is in the history, which
+        // only the worker's import (and the package re-import) checks.
+        assert_eq!(
+            stored
+                .refuse_unresolved_tree_parents_over(base)
+                .map_err(|e| e.to_string()),
+            Ok(()),
+            "{name}: the host's base-free check of a wrong worker's candidate"
+        );
+    }
+}
+
+/// A node restored by an undo or diff build older than loro-dev/loro#468: its placement was
+/// recorded by a move with another id, so its own id (`5@99`) is not in the history. Exported once
+/// with Loro 1.18.0 from `ed464f51` (anchored base, then that move hand-encoded) by a throwaway
+/// dumper; SHA-256 3d26da6876f25055fc41820eccc4bd621cdf281a1e36c7c024316c733eeda435.
+const LEGACY_REVIVED_PARENT: &[u8] = include_bytes!("fixtures/legacy_1_18/revived_parent.bin");
+
+/// An honest child created under that restored node with the library's API is accepted by the
+/// client entry, the window with and without facts, and the package check of the result (the
+/// library finds the parent in the child's causal history through the op that placed it; the
+/// application takes the tree holding it as the evidence). `ed464f51` refused it as
+/// `tree_parent_missing`.
+#[test]
+fn r3_8_a_child_under_a_restored_legacy_node_is_accepted() {
+    let revived = TreeID::new(99, 5);
+    let editor = LoroDoc::new();
+    editor
+        .import(LEGACY_REVIVED_PARENT)
+        .expect("test: the legacy base imports");
+    editor.set_peer_id(3).expect("test: peer id");
+    let from = editor.oplog_vv();
+    editor.get_tree("tree").enable_fractional_index(0);
+    let child = editor
+        .get_tree("tree")
+        .create(TreeParentId::Node(revived))
+        .expect("test: an honest child of the restored node");
+    editor.commit();
+    let update = editor
+        .export(loro::ExportMode::updates(&from))
+        .expect("test: the update exports");
+    let mut entry = LoroCollabEngine::load(LEGACY_REVIVED_PARENT).expect("test: the legacy base loads");
+    entry
+        .import_client_update(&update)
+        .expect("the client entry accepts a child of a restored node");
+    assert_eq!(
+        entry.tree.parent(child),
+        Some(TreeParentId::Node(revived)),
+        "the child is placed"
+    );
+    for with_facts in [true, false] {
+        let mut engine = LoroCollabEngine::load(LEGACY_REVIVED_PARENT).expect("test: the legacy base loads");
+        engine.prewarm_for_writes();
+        let computed = BaseFacts::compute(&engine);
+        assert!(
+            !with_facts || computed.is_some(),
+            "the facts-on run must have facts to pass"
+        );
+        let facts = if with_facts { computed.as_ref() } else { None };
+        crate::window_check::run_window(&mut engine, facts, &update, &mut |_| {})
+            .unwrap_or_else(|error| panic!("the window (facts: {with_facts}) accepts it: {error}"));
+    }
+    let stored = LoroCollabEngine::load(&entry.export_snapshot().expect("test: exports")).expect("test: reloads");
+    stored
+        .refuse_unresolved_tree_parents_in_history()
+        .expect("the package check accepts the history");
+    stored
+        .refuse_unresolved_tree_parents_over(LEGACY_REVIVED_PARENT)
+        .expect("the host check accepts the candidate");
+}
+
+/// A snapshot sent as the first write on an empty document is loaded without the library's
+/// history check, so the client entry checks the whole history itself: a stored cycle is refused.
+#[test]
+fn r3_8_a_hostile_snapshot_on_an_empty_base_is_refused() {
+    for (name, _, _, candidate) in hostile_1_18::CASES {
+        let mut empty = LoroCollabEngine::new_empty(7);
+        assert!(empty.doc().oplog_vv().is_empty(), "test: the base has no history");
+        assert_eq!(
+            empty
+                .import_client_update(candidate)
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            Err("operation failed: tree_parent_cycle".to_owned()),
+            "{name}: the empty-base client entry"
+        );
+    }
+}
+
+/// The replay import the package worker runs on each tail update, on the stored worker fixtures of
+/// `tests/import_worker.rs` (Linux-only there): the missing parent is the library's decode refusal,
+/// the repaired cycle is `tree_parent_cycle`.
+#[test]
+fn r3_8_the_stored_package_tails_are_refused_by_the_replay_import() {
+    let replay = |snapshot: &[u8], tail: &[u8]| {
+        let mut engine = LoroCollabEngine::load(snapshot).expect("test: the upload's snapshot loads");
+        engine.import_update_causally_complete(tail).map(|_| ())
+    };
+    let missing = replay(
+        include_bytes!("fixtures/hostile_1_18/worker_missing_parent_snapshot.bin"),
+        include_bytes!("fixtures/hostile_1_18/worker_missing_parent_tail.bin"),
+    );
+    assert!(
+        matches!(&missing, Err(crate::CollabError::DecodeFailed { input: "update", reason })
+            if reason.contains("which is not in the tree's causal history")),
+        "the missing parent: {missing:?}"
+    );
+    let cycle = replay(
+        include_bytes!("fixtures/hostile_1_18/worker_repaired_cycle_snapshot.bin"),
+        include_bytes!("fixtures/hostile_1_18/worker_repaired_cycle_tail.bin"),
+    );
+    assert!(
+        matches!(&cycle, Err(crate::CollabError::OperationFailed { reason }) if reason == "tree_parent_cycle"),
+        "the repaired cycle: {cycle:?}"
+    );
 }
