@@ -44,6 +44,18 @@ impl Binding {
         let row = store::load_binding(db, caller.site.id, key)
             .await?
             .ok_or_else(SiteError::not_found)?;
+        Self::from_row(db, caller, row).await
+    }
+
+    /// Resolve the form and relation metadata for a binding already read from this site.
+    pub(super) async fn from_row(
+        db: &impl ConnectionTrait,
+        caller: &Caller,
+        row: BindingRow,
+    ) -> Result<Self, SiteError> {
+        if row.site_id != caller.site.id {
+            return Err(SiteError::not_found());
+        }
         let form = find_form_with_conn(db, row.form_id)
             .await
             .map_err(|_| SiteError::not_found())?;

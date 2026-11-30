@@ -37,12 +37,16 @@ async fn site(state: &AppState, form: &FormResponse) -> SiteRow {
 }
 
 async fn bind(s: &AppState, site: &SiteRow, form: &FormResponse, read: &[&str], write: &[&str]) {
+    bind_scoped(s, site, form, "own", read, write).await;
+}
+
+async fn bind_scoped(s: &AppState, site: &SiteRow, form: &FormResponse, scope: &str, read: &[&str], write: &[&str]) {
     store::insert_binding(
         &s.db,
         site.id,
         &form.key,
         form.id,
-        &json!({"visitor":{"read":{"fields":read,"scope":"own"},"submit":{"fields":write}}}),
+        &json!({"visitor":{"read":{"fields":read,"scope":scope},"submit":{"fields":write}}}),
     )
     .await
     .unwrap()
@@ -137,7 +141,7 @@ async fn b1b_fix1_site_formula_keeps_its_input_policy() {
     let orders = add_field(&s, &orders, json!({"field_id":"fld_base","key":"base","type":"number"})).await;
     let orders = add_field(&s,&orders,json!({"field_id":"fld_copy","key":"copy","type":"number","formula":{"op":"add","args":["base","1"],"reverse":"lines"}})).await;
     let site = site(&s, &orders).await;
-    bind(&s, &site, &orders, &["copy", "total"], &[]).await;
+    bind_scoped(&s, &site, &orders, "public", &["copy", "total"], &[]).await;
     let visible = fields(&s, &site, &orders).await;
     assert_eq!(visible.iter().map(|f| &f["key"]).collect::<Vec<_>>(), vec!["total"]);
     // A reverse can sum the stored subtotal. The live product quote has no stored operand.
@@ -181,10 +185,10 @@ async fn b1b_fix1_live_lookup_options_follow_each_hop() {
     .await;
     let orders = add_field(&s,&orders,json!({"field_id":"fld_tier","key":"tier","type":"lookup","lookup":{"mode":"live","via":"line","field":"tier"}})).await;
     let site = site(&s, &orders).await;
-    bind(&s, &site, &orders, &["line", "tier"], &[]).await;
-    bind(&s, &site, &lines, &["tier", "product"], &[]).await;
+    bind_scoped(&s, &site, &orders, "public", &["line", "tier"], &[]).await;
+    bind_scoped(&s, &site, &lines, "public", &["tier", "product"], &[]).await;
     assert!(fields(&s, &site, &orders).await.iter().all(|f| f["key"] != "tier"));
-    bind(&s, &site, &products, &["tier"], &[]).await;
+    bind_scoped(&s, &site, &products, "public", &["tier"], &[]).await;
     let allowed = fields(&s, &site, &orders).await;
     assert_eq!(
         allowed.iter().find(|f| f["key"] == "tier").unwrap()["options"],
@@ -195,7 +199,7 @@ async fn b1b_fix1_live_lookup_options_follow_each_hop() {
         site.id,
         &lines.key,
         lines.id,
-        &json!({"visitor":{"read":{"fields":["tier"],"scope":"own"}}}),
+        &json!({"visitor":{"read":{"fields":["tier"],"scope":"public"}}}),
     )
     .await
     .unwrap()

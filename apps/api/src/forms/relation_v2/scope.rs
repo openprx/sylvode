@@ -150,7 +150,11 @@ impl SiteReads {
                     result.public.entry(id).or_default().push(term);
                 } else if read.scope != scope {
                     continue;
-                } else if matches!(audience, Audience::Visitor) {
+                } else if let Reader::SiteVisitor { visitor, .. } = reader {
+                    let schema = row.try_get("", "schema")?;
+                    if read.visitor_terms(&[], &schema, *visitor).is_none() {
+                        continue;
+                    }
                     result.own.insert(id);
                 }
                 result.reads.push(read.clone());

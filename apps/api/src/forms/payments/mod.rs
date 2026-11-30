@@ -112,6 +112,52 @@ fn expiry_key<'a>(state: &'a Value, success: &Value, failure: &Value, config: &V
     .then_some(timer.get("key")?.as_str()?)
 }
 
+/// The worker's expiry write must be accepted whatever the record holds, or reserved stock
+/// would stay reserved. The schema can only promise that when nothing configured on the form
+/// can refuse the state change: every rule on the state field is a built-in validate rule that
+/// accepts the expiry option (CEL and plugin rules cannot be decided at save, and normalize or
+/// transform rules could rewrite the option), and no unique tuple contains the state field or a
+/// computed value that may follow it.
+fn expiry_cannot_be_refused(state: &Value, destination: &Value, schema: &Value) -> bool {
+    use sv_rules::{Operand, RuleKind, RuleSpecKind, check_builtin, parse_rule};
+    let Some(option) = destination.as_str() else {
+        return false;
+    };
+    let rules_accept = state.get("rules").is_none_or(|stages| {
+        stages.as_object().is_some_and(|stages| {
+            stages.iter().all(|(stage, rules)| {
+                let Some(rules) = rules.as_array() else {
+                    return false;
+                };
+                rules.is_empty()
+                    || (stage == "validate"
+                        && rules.iter().all(|rule| {
+                            parse_rule(rule, RuleKind::ALL).is_ok_and(|spec| match spec.kind {
+                                RuleSpecKind::Builtin(rule) => {
+                                    check_builtin(&rule, &Operand::Str(option.to_owned())).is_ok()
+                                }
+                                RuleSpecKind::Cel(_) | RuleSpecKind::Plugin(_) => false,
+                            })
+                        }))
+            })
+        })
+    });
+    let state_key = state.get("key");
+    let follows_state = |key: &Value| {
+        Some(key) == state_key
+            || fields(schema)
+                .any(|f| f.get("key") == Some(key) && f.get("type").and_then(Value::as_str) == Some("computed"))
+    };
+    let unique_free = schema
+        .get("unique")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| rule.get("fields").and_then(Value::as_array))
+        .all(|keys| !keys.iter().any(follows_state));
+    rules_accept && unique_free
+}
+
 pub(super) fn validate(f: &Value, schema: &Value) -> Result<(), DefError> {
     if f["type"] != "payment" {
         return Ok(());
@@ -136,7 +182,9 @@ pub(super) fn validate(f: &Value, schema: &Value) -> Result<(), DefError> {
                     .any(|t| t.get("key") == other.pointer("/payment/on_success"))
         });
     if cfg["provider"] != "mock"
-        || expiry_key(state, success, failure, cfg).is_none()
+        || expiry_key(state, success, failure, cfg)
+            .and_then(|key| transitions.iter().find(|t| t["key"] == key))
+            .is_none_or(|timer| !expiry_cannot_be_refused(state, &timer["to"], schema))
         || overlap
         || state != other
         || success["to"] == failure["to"]
@@ -241,8 +289,19 @@ pub(super) async fn transitioned(
         let change = transition(schema, key)
             .ok_or_else(|| refused("payment_configuration"))?
             .1;
-        let (from, to) = if change["to"] == success["to"] || change["to"] == failure["to"] {
-            if callback.map(|settlement| settlement.field) != Some(field) || (change != success && change != failure) {
+        let settling = callback.map(|settlement| settlement.field) == Some(field);
+        let (from, to) = if change["to"] == failure["to"] && !settling {
+            // A transition the table permits (an owner or operator cancelling) reaches the failure
+            // state without a provider outcome. An open intent closes as failed, so no later
+            // success can fulfil it; B3 releases the reservation through its receipt. Without an
+            // open intent there is nothing to close.
+            if values.get(field).and_then(|v| v.get("status")).and_then(Value::as_str) != Some("pending") {
+                continue;
+            }
+            ("pending", "failed")
+        } else if change["to"] == success["to"] || change["to"] == failure["to"] {
+            // Only the provider outcome may settle: success is never reachable without a callback.
+            if !settling || (change != success && change != failure) {
                 return Err(relation_v2::transitions::denied());
             }
             ("pending", if change == success { "succeeded" } else { "failed" })
@@ -263,13 +322,15 @@ pub(super) async fn transitioned(
                 "UPDATE form_payment_intents SET status=$4,
                  paid_at=CASE WHEN $4='succeeded' THEN clock_timestamp() ELSE paid_at END
              WHERE record_id=$1 AND field_id=$2 AND status=$3
-               AND ($4 NOT IN ('succeeded','failed') OR (expires_at>clock_timestamp() AND amount=$5))",
+               AND ($6 OR $4 NOT IN ('succeeded','failed') OR (expires_at>clock_timestamp() AND amount=$5))",
                 [
                     record.into(),
                     text(f, "field_id")?.into(),
                     from.into(),
                     to.into(),
                     callback.map(|settlement| settlement.amount.clone()).into(),
+                    // A permitted cancellation closes the intent; only provider outcomes compare price and time.
+                    (to == "failed" && !settling).into(),
                 ],
             ))
             .await?;

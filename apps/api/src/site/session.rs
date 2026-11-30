@@ -139,7 +139,6 @@ impl Caller {
         operation: &str,
     ) -> Result<(Self, DatabaseTransaction), SiteError> {
         let caller = Self::load(state, site, headers).await?;
-        caller.admit(operation)?;
         let tx = state
             .db
             .begin_with_config(Some(IsolationLevel::RepeatableRead), Some(AccessMode::ReadOnly))
@@ -165,6 +164,8 @@ impl Caller {
                 return Err(SiteError::not_found());
             }
         }
+        let caller = Self { site: fresh, ..caller };
+        caller.admit(operation)?;
         Ok((caller, tx))
     }
 
