@@ -6,6 +6,7 @@ the signed `.svpkg` files are build output and are not committed.
 | Directory | Package id | Kind | Content |
 |---|---|---|---|
 | `code-delivery` | `sv/code-delivery` | form-template | code task, change record, release check |
+| `commerce` | `sv/commerce` | app | catalogue, cart lines, orders, shipments and site pages |
 | `contract-review` | `sv/contract-review` | form-template | contract, risk clause, approval record |
 | `equipment-maintenance` | `sv/equipment-maintenance` | form-template | equipment, repair order, inspection record |
 | `quality-corrective-action` | `sv/quality-corrective-action` | form-template | defect, root cause analysis, corrective action |

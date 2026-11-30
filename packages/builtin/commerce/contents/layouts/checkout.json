@@ -1,0 +1,35 @@
+{
+  "schema": "sv.layout.v1",
+  "key": "commerce.checkout",
+  "title": {
+    "en": "Checkout",
+    "zh": "结算"
+  },
+  "data": {
+    "order": {
+      "source": "form",
+      "form": "$bind.order",
+      "fields": [
+        "address"
+      ]
+    }
+  },
+  "actions": {
+    "place": {
+      "kind": "submit",
+      "data": "order",
+      "mode": "create"
+    }
+  },
+  "root": {
+    "type": "form",
+    "props": {
+      "data": "order",
+      "submit": "place",
+      "submit_label": {
+        "en": "Place order",
+        "zh": "提交订单"
+      }
+    }
+  }
+}

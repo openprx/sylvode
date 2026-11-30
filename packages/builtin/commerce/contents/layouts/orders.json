@@ -1,0 +1,60 @@
+{
+  "schema": "sv.layout.v1",
+  "key": "commerce.orders",
+  "title": {
+    "en": "My orders",
+    "zh": "我的订单"
+  },
+  "actions": {
+    "mine_order": {
+      "kind": "navigate",
+      "to": {
+        "route": "/mine/order"
+      }
+    }
+  },
+  "root": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "table",
+        "props": {
+          "rows": "$data.rows.items",
+          "columns": [
+            {
+              "field": "status"
+            },
+            {
+              "field": "total"
+            },
+            {
+              "field": "tracking_no"
+            }
+          ]
+        }
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "View my orders",
+            "zh": "查看我的订单"
+          }
+        },
+        "on_click": "mine_order"
+      }
+    ]
+  },
+  "data": {
+    "rows": {
+      "source": "query",
+      "form": "$bind.order",
+      "fields": [
+        "status",
+        "total",
+        "tracking_no"
+      ],
+      "page_size": 30
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "schema": "sv.layout.v1",
+  "key": "commerce.cart",
+  "title": {
+    "en": "Shopping cart",
+    "zh": "购物车"
+  },
+  "actions": {
+    "mine_order_line": {
+      "kind": "navigate",
+      "to": {
+        "route": "/mine/order_line"
+      }
+    },
+    "records_order_new": {
+      "kind": "navigate",
+      "to": {
+        "route": "/checkout"
+      }
+    },
+    "add": {
+      "kind": "submit",
+      "data": "line",
+      "mode": "create"
+    }
+  },
+  "root": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "form",
+        "props": {
+          "data": "line",
+          "submit": "add",
+          "submit_label": {
+            "en": "Add to cart",
+            "zh": "加入购物车"
+          }
+        }
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "My lines",
+            "zh": "我的商品"
+          }
+        },
+        "on_click": "mine_order_line"
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "Checkout",
+            "zh": "结算"
+          }
+        },
+        "on_click": "records_order_new"
+      }
+    ]
+  },
+  "data": {
+    "line": {
+      "source": "form",
+      "form": "$bind.order_line",
+      "fields": [
+        "variant",
+        "quantity"
+      ]
+    }
+  }
+}

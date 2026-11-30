@@ -1,0 +1,92 @@
+{
+  "schema": "sv.layout.v1",
+  "key": "commerce.catalogue",
+  "title": {
+    "en": "Catalogue",
+    "zh": "商品目录"
+  },
+  "actions": {
+    "records_category": {
+      "kind": "navigate",
+      "to": {
+        "route": "/records/category"
+      }
+    },
+    "records_product": {
+      "kind": "navigate",
+      "to": {
+        "route": "/records/product"
+      }
+    },
+    "records_variant": {
+      "kind": "navigate",
+      "to": {
+        "route": "/records/variant"
+      }
+    }
+  },
+  "root": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "table",
+        "props": {
+          "rows": "$data.rows.items",
+          "columns": [
+            {
+              "field": "title"
+            },
+            {
+              "field": "category"
+            },
+            {
+              "field": "price"
+            }
+          ]
+        }
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "Categories",
+            "zh": "分类"
+          }
+        },
+        "on_click": "records_category"
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "Products",
+            "zh": "商品"
+          }
+        },
+        "on_click": "records_product"
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "Variants",
+            "zh": "规格"
+          }
+        },
+        "on_click": "records_variant"
+      }
+    ]
+  },
+  "data": {
+    "rows": {
+      "source": "query",
+      "form": "$bind.product",
+      "fields": [
+        "title",
+        "category",
+        "price"
+      ],
+      "page_size": 30
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "key": "variant",
+  "name": "Variant",
+  "title_template": "{title}",
+  "schema": {
+    "version": "sv.form.schema.v2",
+    "fields": [
+      {
+        "field_id": "fld_title",
+        "key": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "field_id": "fld_product",
+        "key": "product",
+        "label": "Product",
+        "type": "relation",
+        "relation": {
+          "form_key": "product",
+          "cardinality": "one",
+          "reverse": {
+            "key": "variants",
+            "label": "Variants",
+            "display": "table"
+          }
+        },
+        "required": true
+      },
+      {
+        "field_id": "fld_price",
+        "key": "price",
+        "label": "Price",
+        "type": "amount",
+        "amount": {
+          "currency": "CNY",
+          "scale": 2
+        },
+        "required": true,
+        "rules": {
+          "validate": [
+            {
+              "rule": "min",
+              "value": "0.00"
+            }
+          ]
+        }
+      },
+      {
+        "field_id": "fld_stock",
+        "key": "stock",
+        "label": "Stock",
+        "type": "integer",
+        "counter": {
+          "min": 0
+        },
+        "default": {
+          "value": 0
+        }
+      }
+    ]
+  }
+}
