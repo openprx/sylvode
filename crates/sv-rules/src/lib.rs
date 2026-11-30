@@ -28,7 +28,7 @@ mod text;
 pub use builtin::{
     Bound, BuiltinRule, Operand, PluginRuleRef, RuleKind, RuleSpec, RuleSpecKind, check_builtin, parse_rule,
 };
-pub use decimal::compare_canonical_decimal;
+pub use decimal::{checked_decimal, compare_canonical_decimal};
 pub use error::{RuleDefError, RuleEvalError};
 pub use expr::{Env, Program, Vars, compile};
 pub use regex_subset::{check_pattern, compile_pattern};

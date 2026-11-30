@@ -54,6 +54,10 @@ pub async fn discover(
         let scope = relation_read_scope(tx, reader, form, source)
             .await?
             .ok_or_else(|| Refusal::NotReadable.error())?;
+        // A stored schema that predates the owner rule refuses loudly instead of claiming nothing.
+        if super::owner::definition(&scope.form.schema).is_none() {
+            return Err(Refusal::Configuration.error());
+        }
         let max = cfg["max"]
             .as_i64()
             .filter(|n| (1..=200).contains(n))
@@ -130,7 +134,7 @@ impl PendingLine {
             calculate_with_declarations(tx, &self.form, Some(self.id), Some(&self.prior), values, declarations).await?;
         let validated = PreparedRules::scope_form(
             self.form.id,
-            validate_update(&self.form.schema, &self.ctx, values, &self.prior, &BTreeSet::new()),
+            validate_update(tx, &self.form, &self.ctx, values, &self.prior, &BTreeSet::new()),
         )
         .await?;
         Ok(validated.values)
@@ -202,10 +206,11 @@ pub(super) async fn finish_order_snapshots(
         .into_iter()
         .flatten()
         .any(|f| {
-            f.get("formula").is_some()
-                && f.get("key")
-                    .and_then(Value::as_str)
-                    .is_some_and(|key| fields.contains(key))
+            f.get("type").and_then(Value::as_str) == Some("computed")
+                || f.get("formula").is_some()
+                    && f.get("key")
+                        .and_then(Value::as_str)
+                        .is_some_and(|key| fields.contains(key))
         });
     let input = if computed {
         calculate_with_declarations(tx, form, ctx.record_id, None, scalars, declarations).await?
@@ -213,9 +218,7 @@ pub(super) async fn finish_order_snapshots(
         scalars
     };
     let input = apply_autonumber_values(tx, form, None, input).await?;
-    let values = validate_recalculated(&form.schema, ctx, input, &json!({}))
-        .await?
-        .values;
+    let values = validate_recalculated(tx, form, ctx, input, &json!({})).await?.values;
     for line in lines {
         line.finish(tx, Some(&values), declarations).await?;
     }
@@ -286,6 +289,9 @@ pub(super) async fn apply(
             }
         }
         let patch = Value::Object(patch);
+        if matches!(reader, Reader::SiteVisitor { .. }) {
+            super::owner::require_action(tx, reader, &source, &row, "update").await?;
+        }
         if let Some(role) = reader.role() {
             authorize_write(
                 tx,
@@ -294,7 +300,7 @@ pub(super) async fn apply(
                 role,
                 ctx.caller.is_bot,
                 "record.update",
-                row.created_by,
+                super::owner::user(&source.schema, &row.values),
             )
             .await?;
             ensure_field_write_policy_allows_with_conn(tx, source.id, role, &patch).await?;

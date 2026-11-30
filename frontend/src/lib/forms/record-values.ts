@@ -315,6 +315,8 @@ const FIELD_CODECS: Record<FormFieldType, FieldCodec> = {
 	image: jsonishCodec,
 	relation: relationCodec,
 	child_table: childTableCodec,
+	owner: { ...jsonishCodec, toValue: () => undefined },
+	computed: { ...jsonishCodec, toValue: () => undefined },
 	lookup: { ...jsonishCodec, toValue: () => undefined },
 	formula: jsonishCodec,
 	ai_summary: textCodec,
@@ -384,6 +386,8 @@ export function isMissingRequiredValue(field: FormField, value: unknown): boolea
 	if (!field.required) return false;
 	if (
 		field.type === 'autonumber' ||
+		field.type === 'owner' ||
+		field.type === 'computed' ||
 		field.type === 'lookup' ||
 		field.formula?.op?.startsWith('rollup_')
 	)

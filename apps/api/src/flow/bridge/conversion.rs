@@ -107,14 +107,13 @@ async fn prepare_signatures(
         ));
     }
     let values = run.preview.mapping.get("values").cloned().unwrap_or_else(|| json!({}));
-    crate::forms::signature_objects::authorize_write(
+    crate::forms::signature_objects::authorize_form_action(
         &state.db,
         &form,
         actor.id,
         &actor.role,
         actor.is_bot,
         "record.create",
-        (!actor.is_bot).then_some(actor.id),
     )
     .await?;
     crate::forms::permissions::ensure_field_write_policy_allows(state, id, &actor.role, &values).await?;

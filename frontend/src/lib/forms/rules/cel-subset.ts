@@ -55,6 +55,11 @@ export const GLOBAL_FUNCTIONS: ReadonlyMap<string, number> = new Map([
 	['trim', 1],
 	['is_empty', 1],
 	['decimal_cmp', 2],
+	['decimal_add', 2],
+	['decimal_sub', 2],
+	['decimal_mul', 2],
+	['decimal_div', 2],
+	['decimal_round', 2],
 	['date', 1],
 	['days_between', 2]
 ]);

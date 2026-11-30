@@ -1,12 +1,17 @@
 //! Field-owned relation links and their caller-scoped presentation.
 mod claim;
+mod computed;
+pub use computed::{apply as compute_values, finish_schema_change, verify_site_outputs};
 mod derived;
 mod lookup;
 mod members;
+pub mod owner;
 mod rollup;
+pub mod unique;
 #[cfg(test)]
 pub use claim::Claims;
 pub use claim::discover as plan_claims;
+pub use derived::recalculate_values;
 pub use derived::refresh_archive_change;
 pub use derived::{is_rollup, parent_ids, refresh_parents, write_rows};
 pub use lookup::lookup_definitions;
@@ -19,7 +24,7 @@ mod write;
 pub use projection::{ReverseDeclarations, ReversePage, present, present_page, reverses};
 pub use scope::{Reader, relation_read_scope, resolve_record, verify_filter};
 pub use write::{Changes, WriteMode, write};
-pub use write::{plan, retire};
+pub use write::{persist_values, plan, retire};
 
 use crate::error::ApiError;
 use serde_json::Value;
@@ -88,6 +93,8 @@ pub fn validated_rollup(field: &Value) -> bool {
 
 pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::DefError> {
     derived::check_field(field)?;
+    computed::check_field(field)?;
+    owner::check_field(field, schema)?;
     if field["type"] == "lookup" {
         let cfg = &field["lookup"];
         if cfg["via"]
@@ -125,6 +132,14 @@ pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::De
     {
         return Err(bad("/relation"));
     }
+    // Claim candidates are the caller's own rows by record owner (F7): a claim on a form without
+    // an owner field could never match and would silently refuse every checkout as `claim_empty`.
+    if rel.get("claim").is_some() && owner::definition(schema).is_none() {
+        return Err(super::types::DefError::invalid(
+            "/relation/claim",
+            "a claim requires an owner field on its form",
+        ));
+    }
     if let Some(reverse) = rel.get("reverse") {
         if !valid(&reverse["key"])
             || !matches!(reverse["display"].as_str(), Some("list" | "table" | "timeline"))
@@ -153,7 +168,7 @@ fn output_fields(schema: &Value) -> impl Iterator<Item = &Value> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|f| f["type"] == "lookup" || is_rollup(&f["formula"]))
+        .filter(|f| matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner")) || is_rollup(&f["formula"]))
 }
 
 pub fn check_output_input(schema: &Value, input: &Value) -> Result<(), ApiError> {
@@ -206,6 +221,25 @@ pub async fn check_reverse_keys(
     schema: &Value,
 ) -> Result<(), ApiError> {
     use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    // Owned scope (console policy or site visitor read) compares the owner field: removing it
+    // would hide every record from those readers, so the save is refused instead.
+    if owner::definition(schema).is_none()
+        && tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM form_permissions WHERE form_id=$1 AND policy->>'record_scope' IN ('own','owned','created_by_me')
+                 UNION ALL SELECT 1 FROM site_bindings WHERE form_id=$1 AND projection#>>'{visitor,read,scope}'='own'
+                 LIMIT 1",
+                [form.into()],
+            ))
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::bad_request_coded(
+            "owner_field_required",
+            "owned record scope requires an owner field on the form",
+        ));
+    }
     let project_fields = "WITH forms AS (
         SELECT key, schema, false AS proposed FROM project_forms
         WHERE project_id=$1 AND archived_at IS NULL AND id<>$2

@@ -2,6 +2,7 @@
 
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
+	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import { onMount } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
@@ -60,6 +61,17 @@
 </script>
 
 {#if s.selectedForm}
+	<details class="rounded-card border border-line p-3">
+		<summary class="cursor-pointer text-support font-medium"
+			>{$t('forms.uniqueConstraints')}</summary
+		>
+		<Textarea
+			label={$t('forms.uniqueConstraints')}
+			rows={4}
+			value={s.designerUniqueText}
+			oninput={(event) => (s.designerUniqueText = event.currentTarget.value)}
+		/>
+	</details>
 	<FormDesignerWorkspace
 		form={s.selectedForm}
 		fieldDrafts={s.designerFieldDrafts}

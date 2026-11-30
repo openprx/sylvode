@@ -88,7 +88,10 @@ pub(super) fn matches(
         );
     }
     program
-        .eval_bool(&sv_rules::Vars::new().with("record", Value::Object(record)))
+        .eval_bool(&sv_rules::Vars::new().with("record", Value::Object(record)).with(
+            "now",
+            serde_json::json!(crate::forms::rules::WriteContext::now_seconds()),
+        ))
         .map_err(|_| Refusal::Configuration.error())
 }
 
@@ -115,16 +118,18 @@ pub async fn parent_ids(db: &impl ConnectionTrait, children: &[Uuid]) -> Result<
     .collect()
 }
 
-async fn normalize_recalculation(
+pub async fn recalculate_values(
+    tx: &DatabaseTransaction,
     form: &FormResponse,
     id: Uuid,
-    calculated: Value,
     old: &Value,
+    declarations: &super::ReverseDeclarations,
 ) -> Result<Value, ApiError> {
     use crate::forms::{
         rules::external::{RuleCaller, Writer},
         validation::{validate_recalculated, write_context},
     };
+    let calculated = calculate_with_declarations(tx, form, Some(id), None, old.clone(), declarations).await?;
     let ctx = write_context(
         form,
         Some(id),
@@ -135,7 +140,7 @@ async fn normalize_recalculation(
     // A parent runs its own prepared rule set, not the one of the record whose edit reached it.
     let validated = crate::extensions::rules::PreparedRules::scope_form(
         form.id,
-        validate_recalculated(&form.schema, &ctx, calculated, old),
+        validate_recalculated(tx, form, &ctx, calculated, old),
     )
     .await?;
     Ok(validated.values)
@@ -149,9 +154,9 @@ async fn refresh_one(
     actor: Option<Uuid>,
     declarations: &super::ReverseDeclarations,
 ) -> Result<Option<String>, ApiError> {
-    let calculated = calculate_with_declarations(tx, form, Some(id), None, old.clone(), declarations).await?;
-    let values = normalize_recalculation(form, id, calculated, old).await?;
+    let values = recalculate_values(tx, form, id, old, declarations).await?;
     if &values == old {
+        super::unique::enforce(tx, form, id, &values).await?;
         return Ok(None);
     }
     super::write::store_derived(tx, form, id, &values, actor)

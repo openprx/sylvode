@@ -61,6 +61,18 @@ pub fn is_canonical_decimal(s: &str) -> bool {
     parse(s).is_some()
 }
 
+/// Reads an exact decimal operand within the 96-bit coefficient and scale-28 bounds.
+pub fn checked_decimal(value: &str) -> Result<rust_decimal::Decimal, &'static str> {
+    let parts = parse(value).ok_or("cel_error")?;
+    if parts.int.len() + parts.frac.len() > 29 || parts.frac.len() > 28 {
+        return Err("decimal_overflow");
+    }
+    let sign = if parts.negative { "-" } else { "" };
+    let int = if parts.int.is_empty() { "0" } else { parts.int };
+    let point = if parts.frac.is_empty() { "" } else { "." };
+    rust_decimal::Decimal::from_str_exact(&format!("{sign}{int}{point}{}", parts.frac)).map_err(|_| "decimal_overflow")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

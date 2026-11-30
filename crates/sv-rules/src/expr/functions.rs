@@ -338,6 +338,37 @@ pub fn register(ctx: &mut Context<'_>, patterns: Arc<Vec<(String, Regex)>>) {
     ctx.add_function("trim", trim);
     ctx.add_function("is_empty", is_empty);
     ctx.add_function("decimal_cmp", decimal_cmp);
+    for name in [
+        "decimal_add",
+        "decimal_sub",
+        "decimal_mul",
+        "decimal_div",
+        "decimal_round",
+    ] {
+        ctx.add_function(name, move |This(a): This<Value>, b: Value| -> FnResult {
+            let operand = |v: &Value| {
+                crate::checked_decimal(&one_string(name, v)?).map_err(|e| ExecutionError::function_error(name, e))
+            };
+            let left = operand(&a)?;
+            let value = if name == "decimal_round" {
+                let Value::Int(scale @ 0..=28) = b else {
+                    return Err(type_error(name));
+                };
+                left.round_dp(u32::try_from(scale).map_err(|_| type_error(name))?)
+            } else {
+                let right = operand(&b)?;
+                match name {
+                    "decimal_add" => left.checked_add(right),
+                    "decimal_sub" => left.checked_sub(right),
+                    "decimal_mul" => left.checked_mul(right),
+                    "decimal_div" if !right.is_zero() => left.checked_div(right),
+                    _ => return Err(type_error(name)),
+                }
+                .ok_or_else(|| ExecutionError::function_error(name, "decimal_overflow"))?
+            };
+            Ok(Value::from(value.normalize().to_string()))
+        });
+    }
     ctx.add_function("date", date);
     ctx.add_function("days_between", days_between);
     ctx.add_function("getFullYear", get_full_year);

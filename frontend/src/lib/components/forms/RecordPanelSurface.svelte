@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	import type { FormField } from '#lib/api/forms.js';
 	import { parseSchema } from '#lib/forms/types/index.js';
+	import { recordOwnedByUser } from '#lib/forms/record-format.js';
 	import { fieldRevealAllowed } from '#lib/forms/secret.js';
 
 	/** The fields of a form schema, as the record panel reads them (the same shape the record page builds). */
@@ -117,7 +118,7 @@
 		if (!effective) return false;
 		return (
 			effective.actions['record.update'] &&
-			(effective.record_scope !== 'owned' || item.created_by === $authStore.user?.id)
+			(effective.record_scope !== 'owned' || recordOwnedByUser(item, fields, $authStore.user?.id))
 		);
 	}
 	const canEdit = $derived(!!record && status === 'ready' && canEditRecord(record));

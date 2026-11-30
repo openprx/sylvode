@@ -149,6 +149,9 @@ pub fn check_schema(schema: &Value, scope: Option<SchemaScope>) -> SchemaIssues 
             .push(SchemaIssue::new("", "limit_exceeded", "schema is larger than 512 KiB"));
         return issues;
     }
+    if let Err(e) = crate::forms::relation_v2::unique::check_config(schema) {
+        issues.errors.push(SchemaIssue::new(e.path, e.code, e.detail));
+    }
     if let Err(detail) = parse_plan(schema, Mode::Strict(scope), &mut issues) {
         // `parse_plan` only fails on the shape of `fields`; the issue is already recorded.
         tracing::debug!(%detail, "schema check stopped early");
@@ -216,7 +219,10 @@ fn parse_plan(schema: &Value, mode: Mode, issues: &mut SchemaIssues) -> Result<F
     if structure_failed {
         return Ok(FormPlan { fields: Vec::new() });
     }
-    let mut counters = Counters { cel: 0, plugins: 0 };
+    let mut counters = Counters {
+        cel: raw_fields.iter().filter(|f| f["type"] == "computed").count(),
+        plugins: 0,
+    };
     let mut plans = Vec::with_capacity(fields.len());
     for (field, (index, object)) in fields.iter().zip(&objects) {
         let base = format!("/fields/{index}");
@@ -330,7 +336,7 @@ fn parse_field_plan(
         transform: Vec::new(),
         mask: None,
         derived,
-        exclusive_output: ty.name() == "lookup"
+        exclusive_output: matches!(ty.name(), "lookup" | "computed" | "owner")
             || object.get("formula").is_some_and(crate::forms::relation_v2::is_rollup),
     };
     match object.get("rules") {

@@ -367,7 +367,7 @@ struct TargetView {
     title_template: String,
     status: String,
     summary: Value,
-    created_by: Option<Uuid>,
+    scope_user: Option<Uuid>,
 }
 
 pub(crate) async fn bridge_enabled<C: ConnectionTrait>(conn: &C, workspace_id: Uuid) -> Result<bool, ApiError> {
@@ -472,14 +472,14 @@ async fn target_view<C: ConnectionTrait>(
         title: String,
         title_template: String,
         summary: Value,
-        created_by: Option<Uuid>,
+        scope_user: Option<Uuid>,
     }
     let row = match target_type {
         "form" => {
             Row::find_by_statement(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT id AS form_id, name AS title, '' AS title_template, \
-             jsonb_build_object('description', description) AS summary, created_by \
+             jsonb_build_object('description', description) AS summary, created_by AS scope_user \
              FROM project_forms WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL",
                 vec![target_id.into(), workspace_id.into()],
             ))
@@ -489,7 +489,8 @@ async fn target_view<C: ConnectionTrait>(
         "form_record" => {
             Row::find_by_statement(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT r.form_id, r.title, f.title_template, r.values AS summary, r.created_by \
+                "SELECT r.form_id, r.title, f.title_template, r.values AS summary, \
+                 CASE WHEN r.owner_principal->>'kind' = 'user' THEN (r.owner_principal->>'id')::uuid END AS scope_user \
              FROM form_records r INNER JOIN project_forms f ON f.id = r.form_id \
              WHERE r.id = $1 AND r.workspace_id = $2 AND r.archived_at IS NULL AND f.archived_at IS NULL",
                 vec![target_id.into(), workspace_id.into()],
@@ -509,7 +510,7 @@ async fn target_view<C: ConnectionTrait>(
         title_template: row.title_template,
         status: "active".to_string(),
         summary: row.summary,
-        created_by: row.created_by,
+        scope_user: row.scope_user,
     }))
 }
 
@@ -554,7 +555,7 @@ async fn target_permission<C: ConnectionTrait>(
     Ok(bridge_permission(
         actor.flow_level,
         forms_policy,
-        Some(target.created_by == Some(actor.id)),
+        Some(target.scope_user == Some(actor.id)),
     ))
 }
 

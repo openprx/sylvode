@@ -17,7 +17,6 @@ use crate::{
     error::ApiError,
     forms::{
         permissions::{denied_read_field_keys_with_conn, ensure_field_write_policy_allows_with_conn},
-        projections::refresh_record_projection,
         rules::{
             SchemaScope, apply_defaults, ensure_read_only_untouched, ensure_title_template,
             external::{RuleCaller, Writer},
@@ -243,6 +242,7 @@ pub struct NativeRecordCreation {
     pub created_by: Option<Uuid>,
     pub event_payload: Value,
     pub was_created: bool,
+    pub was_merged: bool,
 }
 
 /// Who a record create runs for.
@@ -384,7 +384,7 @@ pub async fn create_record_as(
                 role,
                 actor.audit_kind == "bot",
                 "record.create",
-                record.created_by,
+                super::relation_v2::owner::user(&form.schema, &record.values),
             )
             .await?;
             ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
@@ -395,9 +395,14 @@ pub async fn create_record_as(
             created_by: record.created_by,
             event_payload: json!({"record_id":record.id,"values":record.values}),
             was_created: false,
+            was_merged: false,
         });
     }
 
+    let unique = form.schema.get("unique").is_some();
+    if unique {
+        tx.execute_unprepared("SAVEPOINT unique_create").await?;
+    }
     let claims = super::relation_v2::plan_claims(tx, &reader, form, record_id, actor.claim_bindings).await?;
     let mut records = claims.record_ids();
     records.extend(req.inline_parent);
@@ -424,14 +429,13 @@ pub async fn create_record_as(
         binding.check_submit_fields(&req.values)?;
     }
     if let Some(role) = actor.policy_role {
-        super::signature_objects::authorize_write(
+        super::signature_objects::authorize_form_action(
             tx,
             form,
             actor.audit_id,
             role,
             actor.audit_kind == "bot",
             "record.create",
-            actor.created_by,
         )
         .await?;
         ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
@@ -455,7 +459,7 @@ pub async fn create_record_as(
         Some(role) => denied_read_field_keys_with_conn(tx, form.id, role).await?,
         None => BTreeSet::new(),
     };
-    let ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);
+    let mut ctx = write_context(form, Some(record_id), actor.caller, writer, denied_read_fields);
     let (normalized, changed) = super::relation_v2::write(
         tx,
         &reader,
@@ -469,6 +473,33 @@ pub async fn create_record_as(
     .boxed()
     .await?;
     let mut normalized = normalized.values;
+    if unique {
+        if let Some((existing, field)) = super::relation_v2::unique::conflict(tx, form, record_id, &normalized).await? {
+            tx.execute_unprepared("ROLLBACK TO SAVEPOINT unique_create").await?;
+            let merged = super::relation_v2::unique::merge(
+                tx,
+                state,
+                form,
+                &reader,
+                &mut ctx,
+                actor.binding,
+                super::relation_v2::unique::Merge {
+                    id: existing,
+                    key: field,
+                    incoming: &normalized,
+                    source: &source,
+                    receipt: req.idempotency_key.clone(),
+                },
+            )
+            .await?;
+            if let Some(key) = req.idempotency_key {
+                record_receipt(tx, form, existing, key, principal_kind, actor.audit_id).await?;
+            }
+            tx.execute_unprepared("RELEASE SAVEPOINT unique_create").await?;
+            return Ok(merged);
+        }
+        tx.execute_unprepared("RELEASE SAVEPOINT unique_create").await?;
+    }
     let signature_audit_entries = annotate_signature_audit_entries(
         req.staged.signatures.attach(tx, form, &mut normalized, None).await?,
         actor.audit_kind,
@@ -497,17 +528,12 @@ pub async fn create_record_as(
 
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "UPDATE form_records SET title=$2,values=$3,source=$4 WHERE id=$1",
-        [
-            record_id.into(),
-            title.into(),
-            normalized.clone().into(),
-            source.clone().into(),
-        ],
+        "UPDATE form_records SET source=$2 WHERE id=$1",
+        [record_id.into(), source.clone().into()],
     ))
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
-    refresh_record_projection(tx, form.project_id, form.id, record_id, &form.schema, &normalized).await?;
+    super::relation_v2::persist_values(tx, form, record_id, &normalized, &title).await?;
     changed.finish(tx, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,
@@ -535,22 +561,7 @@ pub async fn create_record_as(
     )
     .await?;
     if let Some(key) = req.idempotency_key {
-        let sql = "INSERT INTO form_create_receipts(event_id,record_id,principal_kind,principal_id)
-            SELECT id,$3,$4,$5 FROM business_events WHERE workspace_id=$1 AND idempotency_key=$2 AND aggregate_id=$3::uuid::text";
-        let args = [
-            form.workspace_id.into(),
-            key.into(),
-            record_id.into(),
-            principal_kind.into(),
-            actor.audit_id.into(),
-        ];
-        let n = tx
-            .execute(Statement::from_sql_and_values(DbBackend::Postgres, sql, args))
-            .await?
-            .rows_affected();
-        if n != 1 {
-            return Err(ApiError::Internal);
-        }
+        record_receipt(tx, form, record_id, key, principal_kind, actor.audit_id).await?;
     }
 
     Ok(NativeRecordCreation {
@@ -559,7 +570,35 @@ pub async fn create_record_as(
         created_by,
         event_payload,
         was_created: true,
+        was_merged: false,
     })
+}
+
+async fn record_receipt(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    record_id: Uuid,
+    key: String,
+    principal_kind: String,
+    actor_id: Uuid,
+) -> Result<(), ApiError> {
+    let sql = "INSERT INTO form_create_receipts(event_id,record_id,principal_kind,principal_id)
+            SELECT id,$3,$4,$5 FROM business_events WHERE workspace_id=$1 AND idempotency_key=$2 AND aggregate_id=$3::uuid::text";
+    let args = [
+        form.workspace_id.into(),
+        key.into(),
+        record_id.into(),
+        principal_kind.into(),
+        actor_id.into(),
+    ];
+    let n = tx
+        .execute(Statement::from_sql_and_values(DbBackend::Postgres, sql, args))
+        .await?
+        .rows_affected();
+    if n != 1 {
+        return Err(ApiError::Internal);
+    }
+    Ok(())
 }
 
 /// Runs native post-commit hooks only after the caller atomically commits its transaction.
@@ -568,7 +607,7 @@ pub async fn finish_record_creation(
     form: &FormResponse,
     creation: &NativeRecordCreation,
 ) -> Result<RecordResponse, ApiError> {
-    if creation.was_created {
+    if creation.was_created || creation.was_merged {
         run_event_handler_hooks(
             state,
             form.workspace_id,
@@ -576,7 +615,11 @@ pub async fn finish_record_creation(
             form.id,
             &form.key,
             Some(creation.record_id),
-            "form.record.created",
+            if creation.was_merged {
+                "form.record.updated"
+            } else {
+                "form.record.created"
+            },
             creation.event_payload.clone(),
         )
         .await;

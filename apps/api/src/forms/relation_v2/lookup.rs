@@ -63,7 +63,7 @@ async fn resolve(
     field: &Value,
     denied: &BTreeSet<String>,
 ) -> Result<Option<Value>, ApiError> {
-    match follow(db, reader, source, record, field, denied, None).await? {
+    match follow(db, reader, source, record, field, denied, None, None).await? {
         Some(Found::Value(v)) => Ok(Some(v)),
         None => Ok(None),
         Some(Found::OrderField(_)) => Err(ApiError::Internal),
@@ -83,6 +83,7 @@ async fn follow(
     field: &Value,
     denied: &BTreeSet<String>,
     pending_order: Option<Uuid>,
+    mut proposed_target: Option<Uuid>,
 ) -> Result<Option<Found>, ApiError> {
     let mut form = source.clone();
     let mut record = record;
@@ -120,12 +121,16 @@ async fn follow(
         if def.get("mask").is_some() && !matches!(reader, Reader::System) {
             return Ok(None);
         }
-        if let Some(id) = record {
-            let linked = "EXISTS (SELECT FROM form_record_links l
-                WHERE l.source_record_id=$9 AND l.field_id=$10 AND l.target_id=r.id::text)";
-            let rows = scope
-                .records(db, linked, vec![id.into(), key(rel, "field_id")?.into()], "LIMIT 1")
-                .await?;
+        if record.is_some() || proposed_target.is_some() {
+            let rows = if let Some(id) = proposed_target.take() {
+                scope.records(db, "r.id=$9", vec![id.into()], "").await?
+            } else {
+                let linked = "EXISTS (SELECT FROM form_record_links l
+                    WHERE l.source_record_id=$9 AND l.field_id=$10 AND l.target_id=r.id::text)";
+                scope
+                    .records(db, linked, vec![record.into(), key(rel, "field_id")?.into()], "LIMIT 1")
+                    .await?
+            };
             let Some(row) = rows.first() else { return Ok(None) };
             if super::is_relation(def) {
                 return super::projection::forward_value(db, reader, &scope.form, row.id, def)
@@ -238,6 +243,7 @@ pub(super) async fn snapshots(
             field,
             &BTreeSet::new(),
             pending_order,
+            None,
         )
         .await?
         {
@@ -332,4 +338,56 @@ pub async fn lookup_definitions<C: ConnectionTrait>(
         types.insert(row.try_get("", "origin")?, def);
     }
     Ok(types)
+}
+
+pub(super) async fn proposed_value(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    field: &Value,
+    target: Option<Uuid>,
+) -> Result<Value, ApiError> {
+    let Some(target) = target else { return Ok(Value::Null) };
+    let value = match follow(
+        db,
+        &Reader::System,
+        form,
+        None,
+        field,
+        &BTreeSet::new(),
+        None,
+        Some(target),
+    )
+    .await?
+    {
+        Some(Found::Value(value)) => value,
+        None => Value::Null,
+        Some(Found::OrderField(_)) => return Err(ApiError::Internal),
+    };
+    if field.pointer("/lookup/mode").and_then(Value::as_str) == Some("snapshot") {
+        let types = lookup_definitions(db, form).await?;
+        snapshot_scalar(
+            types
+                .get(key(field, "key")?)
+                .ok_or_else(|| Refusal::Configuration.error())?,
+            value,
+        )
+    } else {
+        Ok(value)
+    }
+}
+
+pub(super) async fn stored_snapshot(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    id: Uuid,
+    field: &Value,
+) -> Result<Value, ApiError> {
+    let captured = value(db, &Reader::System, form, id, field, &BTreeSet::new()).await?;
+    let types = lookup_definitions(db, form).await?;
+    snapshot_scalar(
+        types
+            .get(key(field, "key")?)
+            .ok_or_else(|| Refusal::Configuration.error())?,
+        captured,
+    )
 }

@@ -7,7 +7,7 @@
 
 import { Environment, type ASTNode, type ParseResult } from '@marcbachmann/cel-js';
 
-import { compareCanonicalDecimal } from './decimal.ts';
+import { compareCanonicalDecimal, decimalArithmetic, DecimalOverflow } from './decimal.ts';
 import { hasBadHas, precheck, walk, type CompileCode } from './cel-subset.ts';
 import {
 	MAX_LIST_LEN,
@@ -20,13 +20,14 @@ import {
 } from './limits.ts';
 import { parseIsoDate } from './text.ts';
 
-export type CelEnv = 'field_rule' | 'default' | 'layout_when';
-export type EvalCode = 'cel_error' | 'cel_limit';
+export type CelEnv = 'field_rule' | 'default' | 'layout_when' | 'computed';
+export type EvalCode = 'cel_error' | 'cel_limit' | 'decimal_overflow';
 
 /** Variables per environment (contract C2 §5.2). */
 export const ENV_VARIABLES: Readonly<Record<CelEnv, readonly string[]>> = {
 	field_rule: ['value', 'record', 'now', 'user'],
 	default: ['now', 'user'],
+	computed: ['record', 'now'],
 	layout_when: ['params', 'data', 'slot', 'viewer']
 };
 
@@ -85,6 +86,14 @@ function environment(env: CelEnv): Environment {
 		if (r === null) fail();
 		return BigInt(r);
 	});
+	for (const op of ['add', 'sub', 'mul', 'div'] as const) {
+		e.registerFunction(`decimal_${op}(string, string): string`, (a: string, b: string) =>
+			decimalArithmetic(op, a, b)
+		);
+	}
+	e.registerFunction('decimal_round(string, int): string', (a: string, scale: bigint) =>
+		decimalArithmetic('round', a, scale)
+	);
 	e.registerFunction('date(string): int', (s: string) => {
 		const days = parseIsoDate(s);
 		if (days === null) fail();
@@ -180,8 +189,14 @@ export class CelProgram {
 		}
 		try {
 			return { ok: true, value: this.parsed(ctx) };
-		} catch {
-			return { ok: false, code: 'cel_error' };
+		} catch (e) {
+			return {
+				ok: false,
+				code:
+					e instanceof DecimalOverflow || (e instanceof Error && e.cause instanceof DecimalOverflow)
+						? 'decimal_overflow'
+						: 'cel_error'
+			};
 		}
 	}
 

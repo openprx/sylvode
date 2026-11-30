@@ -76,6 +76,15 @@ function event(
 	};
 }
 
+suite.check('owner controls use the server decision when field policy hides the owner', () => {
+	assertEqual(m.recordOwnedByUser(record({}, { owned_by_me: true }), [], 'member'), true, 'owner');
+	assertEqual(
+		m.recordOwnedByUser(record({}, { owned_by_me: false }), [], 'member'),
+		false,
+		'other member'
+	);
+});
+
 suite.check('formsReviewText pretty-prints objects and stringifies scalars', () => {
 	assertEqual(
 		m.formsReviewText({ a: 1, b: [2] }),

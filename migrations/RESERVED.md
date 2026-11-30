@@ -35,7 +35,7 @@ until the owning batch adds the real migration.
 | 0157 | form_secret_hard_delete_audit (added: `0157_form_secret_hard_delete_audit.sql`; M18 follow-up F5: audit `cleared` per stored secret on record/form hard deletes, including project/workspace cascades) |
 | 0158 | rename_stored_identifiers (added: `0158_rename_stored_identifiers.sql`; Sylvode plugin manifest ids and v3 CHECKs; retire old form protocols and disable/unbind/archive stored plugins for the renamed WASM ABI) |
 | 0159 | relation field membership and create receipts (added: `0159_relation_links.sql`) |
-| 0160 | reserved: commerce card B2 (owner field, unique) |
+| 0160 | form record ownership and unique keys (added: `0160_form_record_owner.sql`) |
 | 0161 | reserved: commerce card B3 (transitions, counters) |
 | 0162 | reserved: commerce card B4 (payment intents) |
 | 0163 | audit_report_generated_by (added: `0163_audit_report_generated_by.sql`; `decision_audit_reports.generated_by` varchar(30) → text so a user UUID fits) |

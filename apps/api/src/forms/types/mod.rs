@@ -433,6 +433,8 @@ static REGISTRY: &[&dyn FieldType] = &[
     &reference::ChildTable,
     &reference::Formula,
     &reference::Lookup,
+    &reference::Computed,
+    &reference::Owner,
     &secret::Secret,
 ];
 
@@ -545,6 +547,8 @@ mod tests {
         "child_table",
         "formula",
         "lookup",
+        "computed",
+        "owner",
         "ai_summary",
         "secret",
     ];

@@ -13,7 +13,7 @@ import {
 	recordFieldHiddenByCondition,
 	recordFieldReadOnlyByCondition
 } from '#lib/forms/field-conditions.js';
-import { isRecord } from '#lib/forms/record-format.js';
+import { isRecord, recordOwnedByUser } from '#lib/forms/record-format.js';
 import { carriedSummary } from '#lib/forms/field-errors.js';
 import { currentLocale, translate } from '#lib/forms/i18n.js';
 import { FormsController } from '#lib/forms/state/controller.js';
@@ -214,7 +214,8 @@ export class RecordPanelController extends FormsController {
 		if (!effective) return true;
 		return (
 			effective.actions[action] &&
-			(effective.record_scope !== 'owned' || record.created_by === this.s.currentUserId)
+			(effective.record_scope !== 'owned' ||
+				recordOwnedByUser(record, this.s.fields, this.s.currentUserId))
 		);
 	};
 

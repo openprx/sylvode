@@ -114,7 +114,7 @@ pub fn normalize_record_values_report(
         .filter_map(|f| f["key"].as_str())
         .collect();
     for field in &fields {
-        if relation_keys.contains(field.key.as_str()) {
+        if field.field_type == "computed" || relation_keys.contains(field.key.as_str()) {
             normalized.remove(&field.key);
             continue;
         }

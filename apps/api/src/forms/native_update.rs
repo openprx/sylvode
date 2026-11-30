@@ -44,6 +44,7 @@ pub async fn update_form_schema_in_transaction(
     tx: &DatabaseTransaction,
     req: NativeFormSchemaUpdate,
 ) -> Result<FormResponse, ApiError> {
+    let mut old_schema = None;
     let schema = match req.schema {
         Some(schema) => {
             // Lock order: the form row, then the policy rows (taken in `on_schema_change`).
@@ -61,6 +62,7 @@ pub async fn update_form_schema_in_transaction(
                 .await?;
             crate::forms::relation_v2::retire(tx, &current, &schema).await?;
             crate::forms::secrets::schema::on_schema_change(tx, &current, &schema, req.secret_caller).await?;
+            old_schema = Some(current.schema);
             Some(schema)
         }
         None => None,
@@ -89,6 +91,9 @@ pub async fn update_form_schema_in_transaction(
         return Err(ApiError::VersionConflict("form_schema_version_conflict"));
     }
     let form = find_form_with_conn(tx, req.form_id).await?;
+    if let Some(old) = old_schema {
+        crate::forms::relation_v2::finish_schema_change(tx, &form, &old).await?;
+    }
     insert_form_event_with_idempotency(
         tx,
         &form,

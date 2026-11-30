@@ -24,6 +24,7 @@ export class SessionController extends FormsController {
 			record: { recordDraft: this.s.recordDraft, recordTitle: this.s.recordTitle },
 			view: this.s.viewDraft,
 			design: {
+				designerUniqueText: this.s.designerUniqueText,
 				designerFieldDrafts: this.s.designerFieldDrafts,
 				detailHeaderDraft: this.s.detailHeaderDraft,
 				detailHighlightDraft: this.s.detailHighlightDraft,
@@ -101,6 +102,7 @@ export class SessionController extends FormsController {
 			showCreateForm: this.s.showCreateForm,
 			viewDraft: this.s.viewDraft,
 			viewToolsExpanded: this.s.viewToolsExpanded,
+			designerUniqueText: this.s.designerUniqueText,
 			designerFieldDrafts: this.s.designerFieldDrafts,
 			selectedDesignerFieldIndex: this.s.selectedDesignerFieldIndex,
 			showAdvancedSchema: this.s.showAdvancedSchema,
@@ -197,6 +199,7 @@ export class SessionController extends FormsController {
 				showCreateForm: this.s.showCreateForm,
 				viewDraft: this.s.viewDraft,
 				viewToolsExpanded: this.s.viewToolsExpanded,
+				designerUniqueText: this.s.designerUniqueText,
 				designerFieldDrafts: this.s.designerFieldDrafts,
 				selectedDesignerFieldIndex: this.s.selectedDesignerFieldIndex,
 				showAdvancedSchema: this.s.showAdvancedSchema,
@@ -210,6 +213,11 @@ export class SessionController extends FormsController {
 				pinnedTimelineEventIds: this.s.pinnedTimelineEventIds,
 				formsSessionConflict: this.s.formsSessionConflict
 			} = saved);
+			this.s.designerUniqueText ??= JSON.stringify(
+				this.s.selectedForm?.schema?.unique ?? [],
+				null,
+				2
+			);
 			const restoredPageSize = parseListPageSize(saved.listPageSize);
 			if (restoredPageSize) this.s.listPageSize = restoredPageSize;
 			if (this.s.activeMode === 'detail') this.s.activeMode = 'data';

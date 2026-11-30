@@ -1,4 +1,20 @@
 {
+	"forms": {
+		"fieldTypes": {
+			"secret": "Secret",
+			"owner": "Owner"
+		},
+		"modes": {
+			"secretAudit": "Secret access log"
+		},
+		"modeContext": {
+			"secretAudit": "Who set, revealed or was refused a secret in {name}."
+		},
+		"ownerInherit": "Inherit from relation",
+		"ownerCan": "Owner permissions (JSON)",
+		"uniqueConstraints": "Unique constraints (JSON)",
+		"uniqueArray": "Unique constraints must be a JSON array."
+	},
 	"lowcode": {
 		"forms": {
 			"errors": {
@@ -238,17 +254,6 @@
 				},
 				"importNotMappable": "Secret fields cannot be imported."
 			}
-		}
-	},
-	"forms": {
-		"fieldTypes": {
-			"secret": "Secret"
-		},
-		"modes": {
-			"secretAudit": "Secret access log"
-		},
-		"modeContext": {
-			"secretAudit": "Who set, revealed or was refused a secret in {name}."
 		}
 	}
 }

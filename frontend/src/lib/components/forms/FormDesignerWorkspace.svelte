@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import {
 		AlertTriangle,
@@ -202,11 +204,11 @@
 		},
 		{
 			label: $t('forms.fieldGroups.relation'),
-			types: ['relation', 'child_table'] as FormFieldType[]
+			types: ['relation', 'child_table', 'owner'] as FormFieldType[]
 		},
 		{
 			label: $t('forms.fieldGroups.automation'),
-			types: ['formula', 'ai_summary'] as FormFieldType[]
+			types: ['computed', 'formula', 'ai_summary'] as FormFieldType[]
 		}
 	]);
 
@@ -714,6 +716,36 @@
 							/>
 						{/if}
 					</div>
+				{/if}
+				{#if selectedField.type === 'owner'}
+					<TextField
+						label={$t('forms.ownerInherit')}
+						value={selectedField.ownerInherit ?? ''}
+						oninput={(event) => updateSelected({ ownerInherit: event.currentTarget.value })}
+					/>
+					<Textarea
+						label={$t('forms.ownerCan')}
+						rows={4}
+						value={selectedField.ownerCanText ?? '{"read":true}'}
+						oninput={(event) => updateSelected({ ownerCanText: event.currentTarget.value })}
+					/>
+				{/if}
+				{#if selectedField.type === 'computed'}
+					<Textarea
+						label="CEL"
+						rows={3}
+						value={selectedField.computedCel ?? ''}
+						oninput={(event) => updateSelected({ computedCel: event.currentTarget.value })}
+					/>
+					<Select
+						label={$t('forms.computedResult')}
+						options={['int', 'decimal', 'string', 'bool', 'timestamp'].map((value) => ({
+							value,
+							label: value
+						}))}
+						value={selectedField.computedResult ?? 'string'}
+						onchange={(next) => next !== null && updateSelected({ computedResult: next })}
+					/>
 				{/if}
 				{#if selectedField.type === 'relation' || selectedField.type === 'child_table'}
 					<div class="space-y-3 rounded-card border border-line p-3">

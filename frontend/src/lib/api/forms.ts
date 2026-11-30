@@ -26,6 +26,8 @@ export type FormFieldType =
 	| 'image'
 	| 'relation'
 	| 'child_table'
+	| 'owner'
+	| 'computed'
 	| 'lookup'
 	| 'formula'
 	| 'ai_summary'
@@ -262,6 +264,7 @@ export interface FormSecretMarker {
 }
 
 export interface FormRecord {
+	owned_by_me?: boolean;
 	id: string;
 	workspace_id: string;
 	project_id: string;

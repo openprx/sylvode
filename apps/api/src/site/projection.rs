@@ -117,6 +117,8 @@ pub struct SiteField {
     /// The fields a derived value is computed from; `None` when they cannot be named, which
     /// keeps the field off the site.
     pub(crate) inputs: Option<BTreeSet<String>>,
+    /// Reading this stored CEL result needs the relation projection for this particular row.
+    pub(crate) verify_computed: bool,
     /// Masked on the site (`mask.outlets` lists `site`).
     pub(crate) masked: bool,
     /// The mask rule applied on the site (`{keep_first, keep_last, char}`), when masked.
@@ -152,7 +154,14 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
         };
         let formula = raw.and_then(|raw| raw.get("formula")).and_then(Value::as_object);
         let derived = field_plan.derived || formula.is_some();
-        let inputs = if field.field_type == "lookup" || raw.is_some_and(crate::forms::relation_v2::validated_rollup) {
+        let inputs = if field.field_type == "computed" {
+            raw.and_then(|f| f.pointer("/computed/cel"))
+                .and_then(Value::as_str)
+                .and_then(|s| sv_rules::compile(s, sv_rules::Env::Computed).ok())
+                .and_then(|p| p.record_keys())
+        } else if matches!(field.field_type.as_str(), "lookup" | "owner")
+            || raw.is_some_and(crate::forms::relation_v2::validated_rollup)
+        {
             Some(BTreeSet::new())
         } else if derived {
             derived_inputs(&field.field_type, formula)
@@ -194,6 +203,7 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
             filter: outlet(Outlet::Filter),
             sort: outlet(Outlet::Sort),
             inputs,
+            verify_computed: false,
             masked: field_plan
                 .mask
                 .as_ref()
@@ -208,6 +218,41 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
             rules_client,
             description,
         });
+    }
+    // A stored CEL result has no record of which related rows or titles were readable
+    // when it was computed. A later owner or link change cannot authorize that history.
+    let mut scoped_inputs: BTreeSet<String> = raw_fields
+        .iter()
+        .filter(|f| {
+            crate::forms::relation_v2::is_relation(f)
+                || f.pointer("/lookup/mode").and_then(Value::as_str) == Some("live")
+        })
+        .filter_map(|f| f["key"].as_str().map(str::to_owned))
+        .collect();
+    loop {
+        let count = scoped_inputs.len();
+        for field in &out {
+            if field
+                .inputs
+                .as_ref()
+                .is_some_and(|deps| !deps.is_disjoint(&scoped_inputs))
+            {
+                scoped_inputs.insert(field.key.clone());
+            }
+        }
+        if scoped_inputs.len() == count {
+            break;
+        }
+    }
+    for field in &mut out {
+        if scoped_inputs.contains(&field.key) && field.inputs.as_ref().is_some_and(|deps| !deps.is_empty()) {
+            if field.field_type == "computed" {
+                field.verify_computed = true;
+            } else {
+                // Ordinary stored formulas have no scoped relation evaluator.
+                field.site_read = false;
+            }
+        }
     }
     Ok(out)
 }
@@ -349,6 +394,7 @@ fn with_reverses(mut fields: Vec<SiteField>, reverse: &[(String, Value)]) -> Res
             filter: false,
             sort: false,
             inputs: Some(BTreeSet::new()),
+            verify_computed: false,
             masked: false,
             mask_rule: None,
             rules_client: Vec::new(),
@@ -552,7 +598,14 @@ pub fn effective_read(
                 if is_record_column(fields, key) {
                     return true;
                 }
-                find(fields, key).is_some_and(|field| field.site_read && inputs_listed(field, &listed))
+                find(fields, key).is_some_and(|field| {
+                    field.site_read
+                        && inputs_listed(field, &listed)
+                        && field
+                            .inputs
+                            .as_ref()
+                            .is_some_and(|inputs| inputs.iter().all(|k| find(fields, k).is_some_and(|f| !f.masked)))
+                })
             })
             .collect();
         if next.len() == candidates.len() {
@@ -588,7 +641,7 @@ pub fn effective_read(
         .collect();
     let title = template_keys(title_template)
         .iter()
-        .all(|key| key == "id" || (kept.contains(key) && !is_record_column(fields, key)));
+        .all(|key| key == "id" || (kept.contains(key) && find(fields, key).is_some_and(|f| !f.masked)));
     EffectiveRead {
         fields: kept,
         filter,
