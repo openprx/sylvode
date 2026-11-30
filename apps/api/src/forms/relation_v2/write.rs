@@ -689,17 +689,21 @@ pub async fn persist_system_update(
     actor: Option<Uuid>,
     transition_keys: Option<&Value>,
 ) -> Result<(), ApiError> {
-    crate::plugins::hooks::run_field_validator_hooks_with_conn(
-        tx,
-        state,
-        form.workspace_id,
-        form.project_id,
-        form.id,
-        &form.key,
-        &form.schema,
-        values,
-    )
-    .await?;
+    // A system timer write (and the counter targets it releases) skips installed plugin
+    // validators; the caller records that in the write's event source.
+    if !super::timers::timer_write() {
+        crate::plugins::hooks::run_field_validator_hooks_with_conn(
+            tx,
+            state,
+            form.workspace_id,
+            form.project_id,
+            form.id,
+            &form.key,
+            &form.schema,
+            values,
+        )
+        .await?;
+    }
     store_derived(tx, form, id, values, actor, transition_keys).await?;
     Ok(())
 }
