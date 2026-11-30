@@ -356,6 +356,12 @@ async fn migration_clears_every_value_at_a_canonical_reused_relation_key() {
         .execute_unprepared(include_str!("../../../../../migrations/0159_relation_links.sql"))
         .await
         .expect("convert 0159");
+    // The current read and export paths read the owner principal introduced in 0160.
+    state
+        .db
+        .execute_unprepared(include_str!("../../../../../migrations/0160_form_record_owner.sql"))
+        .await
+        .expect("apply 0160 before current readback");
     for &record in &records {
         let row=state.db.query_one(Statement::from_sql_and_values(DbBackend::Postgres,
             "SELECT values ? 'customer' AS cell,title,EXISTS(SELECT FROM form_record_field_index i WHERE i.record_id=r.id) AS indexed FROM form_records r WHERE id=$1",
