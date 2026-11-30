@@ -2,6 +2,7 @@ import { type Accessor, createSignal } from "solid-js";
 import { failureCode, failureOf } from "../errors";
 import type { SiteClient } from "../site/client";
 import { fieldIssues } from "../site/client";
+import { firstThumbnail, type Thumbnail } from "../site/thumbnail";
 import type { FieldIssue, Manifest, SiteField, SiteRecord } from "../site/types";
 import { displayValue, resolveDeep, resolveText, resolveValue } from "./refs";
 import type { ActionSpec, DataSourceSpec, FilterSpec, LayoutSpec, RefScope, Viewer } from "./types";
@@ -29,6 +30,12 @@ export interface RuntimeEnv {
   notify: (message: string, tone: "success" | "danger") => void;
   /** Called after a write succeeded, so surrounding views can refetch. */
   onWritten?: () => void;
+}
+
+export interface QueryPreview {
+  binding: string;
+  imageKeys: string[];
+  thumbnails: Record<string, Thumbnail | undefined>;
 }
 
 export type SourceResult = { ok: true; value: unknown } | { ok: false; code: string };
@@ -209,17 +216,31 @@ export class LayoutRuntime {
           client_side.every(({ filter, value }) => matchesFilter(record, filter, value)),
         );
         // Keep the rows usable even when the optional field metadata request fails.
-        const fields = await this.#bindingFields(key)
-          .then((all) =>
-            all
-              .filter((field) => (spec.fields ? spec.fields.includes(field.key) : true))
-              .map(readField),
-          )
-          .catch(() => []);
+        const all = await this.#bindingFields(key).catch(() => []);
+        const fields = all
+          .filter((field) => !spec.fields || spec.fields.includes(field.key))
+          .map(readField);
+        // A table's text columns can omit media. Only the active audience's readable projection
+        // supplies previews, since /fields also describes submit and update fields.
+        const binding = this.#env.manifest.bindings.find((item) => item.key === key);
+        const audience = this.#env.manifest.operator ? binding?.operator : binding?.visitor;
+        const images = all.filter(
+          (field) => field.type === "image" && audience?.read_fields.includes(field.key),
+        );
+        const preview: QueryPreview | undefined = images.length
+          ? {
+              binding: key,
+              imageKeys: images.map((field) => field.key),
+              thumbnails: Object.fromEntries(
+                items.map((row) => [row.id, firstThumbnail(client, key, images, row)]),
+              ),
+            }
+          : undefined;
         return {
           ok: true,
           value: {
             items: items.map((record) => recordRow(record, spec.fields)),
+            ...(preview ? { preview } : {}),
             total: client_side.length ? items.length : result.total,
             fields,
           },

@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { Check, Minus } from "lucide";
 import { createMemo, For, Loading, Match, onCleanup, Show, Switch } from "solid-js";
 import { ApiError } from "../lib/api";
-import { isHashRouting, withBase } from "../lib/base";
+import { routeHref } from "../lib/base";
 import { fieldText, object } from "../lib/fields/commerce";
 import { isBlockedType } from "../lib/fields/types";
 import { formatValue, isValueFormat } from "../lib/layout/format";
@@ -24,10 +24,8 @@ function RelationTitle(props: { item: unknown; bindings?: string[] }): JSX.Eleme
     const id = object(props.item).id;
     const bindings = props.bindings;
     if (typeof id !== "string" || !id || !bindings?.length) return undefined;
-    const link = (binding: string) => {
-      const path = withBase(`/records/${encodeURIComponent(binding)}/${encodeURIComponent(id)}`);
-      return isHashRouting ? `#${path}` : path;
-    };
+    const link = (binding: string) =>
+      routeHref(`/records/${encodeURIComponent(binding)}/${encodeURIComponent(id)}`);
     const [first] = bindings;
     if (bindings.length === 1 && first) return link(first);
     // Multiple projections of the same form can admit different records.

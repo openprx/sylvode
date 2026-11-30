@@ -48,6 +48,12 @@ export function withBase(route: string): string {
   return `${routerBase}${path}${selectionSearch(extra)}${hash}`;
 }
 
+/** Native anchor target in either history mode. */
+export function routeHref(route: string): string {
+  const path = withBase(route);
+  return isHashRouting ? `#${path}` : path;
+}
+
 /**
  * Full-page navigation. Hash routing keeps `?site=` on the document (the hash holds the
  * route); history routing carries it on the path `withBase` builds.

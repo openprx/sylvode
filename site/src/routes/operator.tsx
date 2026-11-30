@@ -179,6 +179,7 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
           )}
         </Show>
         <RecordTable
+          binding={props.binding}
           fields={fields()}
           rows={result()?.items ?? []}
           locale={site.locale}

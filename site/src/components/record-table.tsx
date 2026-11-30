@@ -4,12 +4,16 @@ import { For, Match, Show, Switch } from "solid-js";
 import { isBlockedType } from "../lib/fields/types";
 import { createMedia } from "../lib/media";
 import { useSite } from "../lib/site/store";
+import { firstThumbnail } from "../lib/site/thumbnail";
 import type { SiteField, SiteRecord } from "../lib/site/types";
 import { FieldValue } from "./field-value";
 import { ListFailed, ListSkeleton, type ListStatus } from "./list-state";
+import { RecordCards } from "./record-cards";
 import { FieldLabel, Icon, type SortDirection, Table, TBody, TD, TH, THead, TR } from "./ui";
 
 export interface RecordTableProps {
+  binding: string;
+  cards?: boolean;
   fields: SiteField[];
   rows: SiteRecord[];
   locale: string;
@@ -24,6 +28,7 @@ export interface RecordTableProps {
   onSort?: (field: string) => void;
   /** One action per row: a single "Edit" button in the last column; a click on the row does the same. */
   actionLabel?: string;
+  recordHref?: (record: SiteRecord) => string;
   onRowClick?: (record: SiteRecord) => void;
 }
 
@@ -41,6 +46,8 @@ function recordName(row: SiteRecord, fields: SiteField[]): string {
 export function RecordTable(props: RecordTableProps): JSX.Element {
   const site = useSite();
   const shown = () => props.fields.filter((field) => !isBlockedType(field.type));
+  const images = () => shown().filter((field) => field.type === "image");
+  const details = () => shown().filter((field) => field.type !== "image");
   /** Below `sm` a record is a stacked row with labeled fields, not a cramped table row. */
   const narrow = createMedia("(max-width: 639px)");
   const sortOf = (key: string): SortDirection =>
@@ -61,58 +68,89 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
           {props.empty}
         </p>
       </Match>
-      <Match when={narrow()}>
-        <ul class="m-0 flex list-none flex-col gap-3 p-0" data-list-state="stacked">
-          <For each={props.rows}>
-            {(row) => (
-              <li
-                class="flex min-w-0 flex-col gap-2 rounded-card border border-line bg-surface-white p-4"
-                data-record-id={row.id}
-              >
-                <p class="m-0 break-words text-body font-semibold text-text">
-                  {recordName(row, shown())}
-                </p>
-                <dl class="m-0 flex flex-col gap-1">
-                  <For
-                    each={shown().filter(
-                      (field) => row.values[field.key] !== recordName(row, shown()),
-                    )}
-                  >
-                    {(field) => (
-                      <div class="flex min-w-0 flex-col">
-                        <dt>
-                          <FieldLabel>{field.label}</FieldLabel>
-                        </dt>
-                        <dd class="m-0 min-w-0 text-body text-text">
-                          <FieldValue
-                            type={field.type}
-                            targetBindings={field.target_bindings}
-                            value={row.values[field.key]}
-                            locale={props.locale}
-                          />
-                        </dd>
-                      </div>
-                    )}
-                  </For>
-                </dl>
-                <Show when={props.onRowClick}>
-                  <button
-                    type="button"
-                    class="h-[var(--rf-control-height-sm)] w-fit cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
-                    aria-label={
-                      props.actionLabel
-                        ? `${props.actionLabel} ${recordName(row, shown())}`
-                        : site.t("op.editRecord", { name: recordName(row, shown()) })
-                    }
-                    onClick={() => props.onRowClick?.(row)}
-                  >
-                    {props.actionLabel ?? site.t("op.edit")}
-                  </button>
+      <Match when={images().length || props.cards || narrow()}>
+        <Show when={props.onSort && images().length}>
+          <div class="flex flex-wrap items-center gap-3 text-small">
+            <span>{site.t("op.sort")}</span>
+            <For each={details()}>
+              {(field) => (
+                <button
+                  type="button"
+                  class="cursor-pointer underline"
+                  onClick={() => props.onSort?.(field.key)}
+                >
+                  {field.label}{" "}
+                  {sortOf(field.key) === "ascending"
+                    ? "↑"
+                    : sortOf(field.key) === "descending"
+                      ? "↓"
+                      : ""}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <RecordCards
+          grid={!!images().length || !!props.cards}
+          rows={props.rows}
+          id={(row) => row.id}
+          preview={
+            images().length
+              ? (row) => firstThumbnail(site.client, props.binding, images(), row)
+              : undefined
+          }
+        >
+          {(row) => (
+            <>
+              <p class="m-0 break-words text-body font-semibold text-text">
+                <Show when={props.recordHref} fallback={recordName(row, details())}>
+                  {(href) => (
+                    <a class="hover:underline" href={href()(row)}>
+                      {recordName(row, details())}
+                    </a>
+                  )}
                 </Show>
-              </li>
-            )}
-          </For>
-        </ul>
+              </p>
+              <dl class="m-0 flex flex-col gap-1">
+                <For
+                  each={details().filter(
+                    (field) => row.values[field.key] !== recordName(row, details()),
+                  )}
+                >
+                  {(field) => (
+                    <div class="flex min-w-0 flex-col">
+                      <dt>
+                        <FieldLabel>{field.label}</FieldLabel>
+                      </dt>
+                      <dd class="m-0 min-w-0 text-body text-text">
+                        <FieldValue
+                          type={field.type}
+                          targetBindings={field.target_bindings}
+                          value={row.values[field.key]}
+                          locale={props.locale}
+                        />
+                      </dd>
+                    </div>
+                  )}
+                </For>
+              </dl>
+              <Show when={props.onRowClick && !props.recordHref}>
+                <button
+                  type="button"
+                  class="h-[var(--rf-control-height-sm)] w-fit cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
+                  aria-label={
+                    props.actionLabel
+                      ? `${props.actionLabel} ${recordName(row, details())}`
+                      : site.t("op.editRecord", { name: recordName(row, details()) })
+                  }
+                  onClick={() => props.onRowClick?.(row)}
+                >
+                  {props.actionLabel ?? site.t("op.edit")}
+                </button>
+              </Show>
+            </>
+          )}
+        </RecordCards>
       </Match>
       <Match when={true}>
         <Table>
@@ -168,8 +206,8 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                         data-record-id={row.id}
                         aria-label={
                           props.actionLabel
-                            ? `${props.actionLabel} ${recordName(row, shown())}`
-                            : site.t("op.editRecord", { name: recordName(row, shown()) })
+                            ? `${props.actionLabel} ${recordName(row, details())}`
+                            : site.t("op.editRecord", { name: recordName(row, details()) })
                         }
                       >
                         {props.actionLabel ?? site.t("op.edit")}

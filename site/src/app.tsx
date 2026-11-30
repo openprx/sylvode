@@ -16,6 +16,7 @@ const Gallery = showGallery ? lazy(() => import("./routes/gallery")) : null;
 const SitePage = lazy(() => import("./routes/page"));
 const Login = lazy(() => import("./routes/login"));
 const Mine = lazy(() => import("./routes/mine"));
+const AllMine = lazy(async () => ({ default: (await import("./routes/mine")).AllMineRoute }));
 const List = lazy(async () => ({ default: (await import("./routes/mine")).ListRoute }));
 const Record = lazy(() => import("./routes/record"));
 const Operator = lazy(() => import("./routes/operator"));
@@ -40,6 +41,7 @@ export const Router = createRouter({
       path: "/records/:binding/:id/edit",
       component: lazy(async () => ({ default: (await import("./routes/record")).EditRoute })),
     },
+    { path: "/mine/~all", component: AllMine },
     { path: "/mine/:binding", component: Mine },
     { path: "/operator/:binding", component: Operator },
     { path: "/p/:slug", component: SitePage },
@@ -92,13 +94,14 @@ function Header(): JSX.Element {
         route: entry.page.route,
         label: entry.label,
       }));
-    const mine = manifest.bindings
-      .filter((binding) => binding.visitor.read_fields.length > 0)
-      .map((binding) => ({
-        href: withBase(`/mine/${binding.key}`),
-        route: `/mine/${binding.key}`,
-        label: site.t("nav.mine"),
-      }));
+    const readable = manifest.bindings.filter((binding) => binding.visitor.read_fields.length);
+    // A binding key cannot contain "~". Keep the standalone /mine path free for site pages.
+    const [first] = readable;
+    const mineRoute = first && readable.length === 1 ? `/mine/${first.key}` : "/mine/~all";
+    const mine =
+      readable.length && !pages.some((page) => page.route === mineRoute)
+        ? [{ href: withBase(mineRoute), route: mineRoute, label: site.t("nav.mine") }]
+        : [];
     const operator = manifest.operator
       ? manifest.bindings
           .filter((binding) => binding.operator)
@@ -108,18 +111,7 @@ function Header(): JSX.Element {
             label: site.t("nav.operator"),
           }))
       : [];
-    const lists = manifest.bindings
-      .filter(
-        (b) =>
-          b.visitor.scope === "public" ||
-          (b.visitor.can_submit ?? b.visitor.submit_fields.length > 0),
-      )
-      .map((b) => ({
-        href: withBase(`/records/${b.key}`),
-        route: `/records/${b.key}`,
-        label: b.key,
-      }));
-    return [...pages, ...lists, ...mine, ...operator];
+    return [...pages, ...mine, ...operator];
   };
   const current = (route: string) =>
     stripBase(location.pathname).replace(/\/+$/, "") === route.replace(/\/+$/, "")
