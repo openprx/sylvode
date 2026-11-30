@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! Real concurrent creates and state writes through both public record surfaces.
 use super::*;
 
