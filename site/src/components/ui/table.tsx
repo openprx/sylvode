@@ -43,7 +43,9 @@ export function TR(props: { onClick?: () => void; children?: JSX.Element }): JSX
         "border-b border-line last:border-b-0 hover:bg-hover",
         props.onClick ? "cursor-pointer" : "",
       )}
-      onClick={props.onClick}
+      onClick={(event) => {
+        if (!(event.target instanceof Element && event.target.closest("a"))) props.onClick?.();
+      }}
     >
       {props.children}
     </tr>

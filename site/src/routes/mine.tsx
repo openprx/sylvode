@@ -174,6 +174,7 @@ function Mine(props: { binding: string; manifest: Manifest; mine: boolean }): JS
                           <dd class="m-0">
                             <FieldValue
                               type={f.type}
+                              targetBindings={f.target_bindings}
                               value={r.values[f.key]}
                               locale={site.locale}
                             />

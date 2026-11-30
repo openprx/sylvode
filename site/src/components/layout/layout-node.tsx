@@ -19,6 +19,8 @@ import { dataSource, displayValue, resolveText, resolveValue } from "../../lib/l
 import type { LayoutNode as NodeSpec } from "../../lib/layout/types";
 import { evaluateWhen } from "../../lib/layout/when";
 import { useSite } from "../../lib/site/store";
+import type { SiteField } from "../../lib/site/types";
+import { FieldValue } from "../field-value";
 import { ListFailed, ListSkeleton } from "../list-state";
 import { Button, FieldLabel, Table, TBody, TD, TH, THead, TR } from "../ui";
 import { useRuntime } from "./context";
@@ -203,13 +205,9 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
   };
   const fieldRecord = () => value(cfg.record) as Record<string, unknown> | undefined;
   const fieldKey = typeof cfg.field === "string" ? cfg.field : "";
-  const fieldLabel = () => {
-    const list = fieldRecord()?.fields;
-    const found = Array.isArray(list)
-      ? (list as { key: string; label?: string }[]).find((item) => item.key === fieldKey)
-      : undefined;
-    return found?.label ?? humanize(fieldKey);
-  };
+  const sourceField = (source: unknown, key: string) =>
+    (source as { fields?: SiteField[] } | undefined)?.fields?.find((field) => field.key === key);
+  const recordField = () => sourceField(fieldRecord(), fieldKey);
   /** Where a node's data stands: its own source is loading, failed, or its value is usable. */
   const sourceState = (raw: unknown): "loading" | "failed" | "ready" => {
     const name = dataSource(raw);
@@ -229,15 +227,11 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
       />
     );
   };
-  const sourceLabels = () => {
-    const name = dataSource(cfg.rows);
-    const found = name ? (runtime.data()[name] as { fields?: unknown } | undefined)?.fields : null;
-    return Array.isArray(found) ? (found as { key: string; label?: string }[]) : [];
-  };
+  const columnField = (key: string) => sourceField(runtime.data()[dataSource(cfg.rows) ?? ""], key);
   const columnLabel = (column: { field: string; label?: unknown }) =>
     column.label
       ? text(column.label)
-      : (sourceLabels().find((item) => item.key === column.field)?.label ?? humanize(column.field));
+      : (columnField(column.field)?.label ?? humanize(column.field));
   const buttonId = `lb${++buttonCounter}`;
   const unavailable = () => runtime.unavailable(node.on_click);
   const running = () =>
@@ -452,6 +446,11 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                   <THead>
                     <tr>
                       <For each={columns()}>{(column) => <TH>{columnLabel(column)}</TH>}</For>
+                      <Show when={rowClick}>
+                        <TH>
+                          <span class="sr-only">{site.t("op.actions")}</span>
+                        </TH>
+                      </Show>
                     </tr>
                   </THead>
                   <TBody>
@@ -459,27 +458,31 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                       {(row) => (
                         <TR onClick={rowClick ? () => void runtime.run(rowClick) : undefined}>
                           <For each={columns()}>
-                            {(column, columnIndex) => (
+                            {(column) => (
                               <TD>
-                                <Show
-                                  when={rowClick && columnIndex() === 0}
-                                  fallback={formatValue(
-                                    cell(row, column.field),
-                                    column.format,
-                                    loc,
-                                  )}
-                                >
-                                  {/* Keyboard entry to the row: the click bubbles to the row handler. */}
-                                  <button
-                                    type="button"
-                                    class="cursor-pointer border-0 bg-transparent p-0 text-left text-primary underline underline-offset-2"
-                                  >
-                                    {formatValue(cell(row, column.field), column.format, loc)}
-                                  </button>
-                                </Show>
+                                <span class="layout-cell-label" aria-hidden="true">
+                                  {columnLabel(column)}
+                                </span>
+                                <FieldValue
+                                  type={columnField(column.field)?.type ?? "text"}
+                                  targetBindings={columnField(column.field)?.target_bindings}
+                                  value={cell(row, column.field)}
+                                  format={column.format}
+                                  locale={loc}
+                                />
                               </TD>
                             )}
                           </For>
+                          <Show when={rowClick}>
+                            <TD>
+                              <button
+                                type="button"
+                                class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
+                              >
+                                {site.t("record.open")}
+                              </button>
+                            </TD>
+                          </Show>
                         </TR>
                       )}
                     </For>
@@ -492,7 +495,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         <Match when={node.type === "field-display"}>
           <div class="min-w-0 text-body" data-layout-node="field-display">
             <Show when={cfg.label !== false && sourceState(cfg.record) === "ready"}>
-              <FieldLabel>{fieldLabel()}</FieldLabel>
+              <FieldLabel>{recordField()?.label ?? humanize(fieldKey)}</FieldLabel>
             </Show>
             <Show
               when={sourceState(cfg.record) === "ready"}
@@ -510,9 +513,12 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
               }
             >
               <div class="tabular break-words text-text">
-                {displayValue(
-                  (fieldRecord()?.values as Record<string, unknown> | undefined)?.[fieldKey],
-                )}
+                <FieldValue
+                  type={recordField()?.type ?? "text"}
+                  targetBindings={recordField()?.target_bindings}
+                  value={(fieldRecord()?.values as Record<string, unknown> | undefined)?.[fieldKey]}
+                  locale={loc}
+                />
               </div>
             </Show>
           </div>

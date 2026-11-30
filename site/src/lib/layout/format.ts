@@ -21,7 +21,10 @@ export function formatValue(value: unknown, format: unknown, locale: string): st
     const date = new Date(String(value));
     if (Number.isNaN(date.getTime())) return displayValue(value);
     return format === "date"
-      ? date.toLocaleDateString(tag(locale))
+      ? date.toLocaleDateString(
+          tag(locale),
+          /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? { timeZone: "UTC" } : undefined,
+        )
       : date.toLocaleString(tag(locale));
   }
   const number = typeof value === "number" ? value : Number(value);
