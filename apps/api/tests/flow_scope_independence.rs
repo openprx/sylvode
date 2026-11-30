@@ -167,9 +167,21 @@ async fn direct_guest_ticket_matches_read_acl_and_revocation_fences_commit() {
     assert!(guest_view.get("parent_id").is_none());
     let origin = "http://127.0.0.1:18080";
     let guest_client = Uuid::new_v4();
-    let ticket = scope_collab::issue(db, guest, object, document, guest_client, origin, &[origin.to_string()])
-        .await
-        .unwrap();
+    let ticket = scope_collab::issue(
+        db,
+        guest,
+        object,
+        document,
+        guest_client,
+        origin,
+        &[origin.to_string()],
+        scope_collab::TicketOptions {
+            authorization_notifications: false,
+            console_session_id: Uuid::new_v4(),
+        },
+    )
+    .await
+    .unwrap();
     assert!(ticket.field("websocket_path").as_str().unwrap().contains("?ticket="));
     assert_eq!(count(db, "workspace_members").await, 0);
     let tx = db.begin().await.unwrap();
@@ -1192,15 +1204,27 @@ async fn authorization_notifications_are_explicitly_bound_to_the_one_use_ticket(
     let origin = "http://127.0.0.1:18080";
     let old_client = Uuid::new_v4();
     let new_client = Uuid::new_v4();
-    let old = scope_collab::issue(db, owner, page, document, old_client, origin, &[origin.into()])
-        .await
-        .unwrap();
+    let old = scope_collab::issue(
+        db,
+        owner,
+        page,
+        document,
+        old_client,
+        origin,
+        &[origin.into()],
+        scope_collab::TicketOptions {
+            authorization_notifications: false,
+            console_session_id: Uuid::new_v4(),
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(*old.field("authorization_notifications"), false);
     let old = scope_collab::consume(db, old.field("ticket").as_str().unwrap(), old_client, origin)
         .await
         .unwrap();
     assert!(!old.authorization_notifications);
-    let new = scope_collab::issue_with_options(
+    let new = scope_collab::issue(
         db,
         owner,
         page,
@@ -1210,7 +1234,7 @@ async fn authorization_notifications_are_explicitly_bound_to_the_one_use_ticket(
         &[origin.into()],
         scope_collab::TicketOptions {
             authorization_notifications: true,
-            ..scope_collab::TicketOptions::default()
+            console_session_id: Uuid::new_v4(),
         },
     )
     .await

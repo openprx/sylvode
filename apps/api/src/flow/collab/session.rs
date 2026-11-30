@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use axum::extract::ws::{CloseFrame, Message};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use platform::app::AppState;
@@ -29,6 +29,7 @@ use super::limits::{
 };
 use super::registry::{ConnectionLimit, OutboundEvent, PresenceLimit, RegistrationError};
 use super::runtime;
+use super::socket::SessionSocket;
 use super::ticket::{ConsumedTicket, workspace_member_role};
 use super::write::{self, AcceptOutcome, UpdateRequest};
 use super::{COLLAB_SESSION_PRINCIPAL_KIND, MINIMUM_COLLAB_SESSION_LEVEL, MINIMUM_COLLAB_WRITE_LEVEL};
@@ -358,7 +359,7 @@ const fn ws_close_code_for(code: RejectedCode) -> u16 {
 /// per-call-site literal, so it stays in lockstep with `error-mapping-v1.md`'s own table (e.g.
 /// `resync_required` is `true` there even though this module always closes right after sending it
 /// during the handshake).
-async fn reject_and_close(socket: &mut WebSocket, document_id: Uuid, code: RejectedCode, reason: &str) {
+async fn reject_and_close(socket: &mut SessionSocket, document_id: Uuid, code: RejectedCode, reason: &str) {
     let recoverable = rejected_code_to_api_kind(code).recoverable();
     send(socket, &rejected_frame(document_id, code, recoverable, None)).await;
     close(socket, ws_close_code_for(code), reason).await;
@@ -367,7 +368,7 @@ async fn reject_and_close(socket: &mut WebSocket, document_id: Uuid, code: Rejec
 /// Sends the structured drain discriminator before the frozen 4410 close. Active sessions receive
 /// the same frame through [`super::registry::SessionRegistry::drain_workspace`]; using it during
 /// handshake too ensures a UI never has to infer maintenance from close prose.
-async fn reject_drain_and_close(socket: &mut WebSocket, document_id: Uuid, signal: DrainSignal) {
+pub(super) async fn reject_drain_and_close(socket: &mut SessionSocket, document_id: Uuid, signal: DrainSignal) {
     send(
         socket,
         &Frame::Rejected {
@@ -722,7 +723,7 @@ fn encode(frame: &Frame) -> Option<Message> {
     serde_json::to_string(frame).ok().map(Message::text)
 }
 
-async fn send(socket: &mut WebSocket, frame: &Frame) {
+async fn send(socket: &mut SessionSocket, frame: &Frame) {
     if let Some(msg) = encode(frame)
         && let Err(err) = socket.send(msg).await
     {
@@ -730,7 +731,7 @@ async fn send(socket: &mut WebSocket, frame: &Frame) {
     }
 }
 
-async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
+async fn close(socket: &mut SessionSocket, code: u16, reason: &str) {
     let _ = socket
         .send(Message::Close(Some(CloseFrame {
             code,
@@ -782,24 +783,19 @@ fn authorization_churn_frame(document_id: Uuid) -> Frame {
 /// failure this function can observe is either a clean protocol-level `rejected`/close (sent on
 /// the wire) or a best-effort log, because by the time this runs the HTTP upgrade has already
 /// completed and there is no more "the request failed" response left to give.
-pub async fn run(socket: WebSocket, state: AppState, consumed: ConsumedTicket) {
-    run_inner(socket, state, consumed, false).await;
-}
-pub async fn run_with_authorization_metadata(socket: WebSocket, state: AppState, consumed: ConsumedTicket) {
-    run_inner(socket, state, consumed, true).await;
-}
-async fn run_inner(
-    mut socket: WebSocket,
+pub(in crate::flow) async fn run(
+    socket: &mut SessionSocket,
     state: AppState,
     consumed: ConsumedTicket,
     authorization_notifications: bool,
+    ready: tokio::sync::oneshot::Sender<()>,
 ) {
     let session_id = Uuid::new_v4();
     let document_id = consumed.document_id;
     let collab = runtime::runtime();
 
     // ---- hello ----
-    let Some(hello) = read_handshake_frame(&mut socket, document_id, HandshakePhase::Hello).await else {
+    let Some(hello) = read_handshake_frame(socket, document_id, HandshakePhase::Hello).await else {
         return;
     };
     let Frame::Hello {
@@ -808,18 +804,12 @@ async fn run_inner(
         ..
     } = hello
     else {
-        reject_and_close(
-            &mut socket,
-            document_id,
-            RejectedCode::UnsupportedProtocol,
-            "expected hello",
-        )
-        .await;
+        reject_and_close(socket, document_id, RejectedCode::UnsupportedProtocol, "expected hello").await;
         return;
     };
     if protocol_version != PROTOCOL_VERSION {
         reject_and_close(
-            &mut socket,
+            socket,
             document_id,
             RejectedCode::UnsupportedProtocol,
             "unsupported protocol_version",
@@ -830,7 +820,7 @@ async fn run_inner(
     if let Some(unknown) = first_unknown_capability(&capabilities) {
         tracing::debug!(capability = %unknown, "collab session: rejecting hello with an unknown capability");
         reject_and_close(
-            &mut socket,
+            socket,
             document_id,
             RejectedCode::UnsupportedProtocol,
             "unknown hello capability",
@@ -846,7 +836,7 @@ async fn run_inner(
         1
     };
     send(
-        &mut socket,
+        socket,
         &Frame::Hello {
             protocol_version: PROTOCOL_VERSION,
             capabilities: vec!["presence".to_string(), "rich_page_v4".into(), "rich_page_v5".into()],
@@ -860,9 +850,12 @@ async fn run_inner(
     // Repeated epoch churn rejects this one `open`, not the connection. The client can wait for
     // the supplied backoff and send `open` again without spending a new one-shot ticket.
     let (mut registered, ctx, boot) = loop {
-        let Some(open) = read_handshake_frame(&mut socket, document_id, HandshakePhase::Open).await else {
+        let Some(open) = read_handshake_frame(socket, document_id, HandshakePhase::Open).await else {
             return;
         };
+        if !socket.sign_in_is_live(&state.db, consumed.console_session_id).await {
+            return;
+        }
         let Frame::Open {
             document_id: opened_document_id,
             known_seq,
@@ -870,12 +863,12 @@ async fn run_inner(
             ..
         } = open
         else {
-            reject_and_close(&mut socket, document_id, RejectedCode::InvalidUpdate, "expected open").await;
+            reject_and_close(socket, document_id, RejectedCode::InvalidUpdate, "expected open").await;
             return;
         };
         if opened_document_id != document_id {
             reject_and_close(
-                &mut socket,
+                socket,
                 document_id,
                 RejectedCode::Forbidden,
                 "open.document_id does not match the ticket",
@@ -887,19 +880,15 @@ async fn run_inner(
         let ctx = match reverify_open(&state, &consumed).await {
             Ok(ctx) => ctx,
             Err(failure) => {
-                reject_open_failure(&mut socket, document_id, failure).await;
+                if socket.sign_in_is_live(&state.db, consumed.console_session_id).await {
+                    reject_open_failure(socket, document_id, failure).await;
+                }
                 return;
             }
         };
 
         let Ok(boot) = bootstrap::load(&state.db, document_id).await else {
-            reject_and_close(
-                &mut socket,
-                document_id,
-                RejectedCode::ResyncRequired,
-                "bootstrap failed",
-            )
-            .await;
+            reject_and_close(socket, document_id, RejectedCode::ResyncRequired, "bootstrap failed").await;
             return;
         };
 
@@ -907,7 +896,7 @@ async fn run_inner(
             let value = serde_json::json!({"snapshot_base64":BASE64.encode(&boot.snapshot),"tail_updates":boot.tail_updates.iter().map(|update|serde_json::json!({"bytes":BASE64.encode(&update.bytes)})).collect::<Vec<_>>()});
             if super::super::scope_editor::require_bootstrap_model(&value, editor_model).is_err() {
                 reject_and_close(
-                    &mut socket,
+                    socket,
                     document_id,
                     RejectedCode::UnsupportedProtocol,
                     "editor_upgrade_required",
@@ -954,7 +943,7 @@ async fn run_inner(
         if let Err(error) = super::compaction::begin_client_view(&state.db, document_id, &consumed.client_id).await {
             tracing::error!(%document_id, %error, "collab open could not persist its compaction lease");
             reject_and_close(
-                &mut socket,
+                socket,
                 document_id,
                 RejectedCode::ResyncRequired,
                 "client view durability failed",
@@ -965,6 +954,12 @@ async fn run_inner(
 
         match register_after_bootstrap(&state, &collab.registry, &consumed, session_id, ctx).await {
             Ok((registered, ctx)) => {
+                socket.authorization_close = registered.authorization_close.clone();
+                let _ = ready.send(());
+                if !socket.sign_in_is_live(&state.db, consumed.console_session_id).await {
+                    collab.registry.unregister(document_id, session_id);
+                    return;
+                }
                 if authorization_notifications {
                     let Ok(proof) = crate::flow::scope::authorize(
                         &state.db,
@@ -975,7 +970,7 @@ async fn run_inner(
                     .await
                     else {
                         collab.registry.unregister(document_id, session_id);
-                        close(&mut socket, 4403, "authorization revoked").await;
+                        close(socket, 4403, "authorization revoked").await;
                         return;
                     };
                     let metadata = super::frame::ResourceAuthorization {
@@ -990,7 +985,7 @@ async fn run_inner(
                         .registry
                         .initialize_resource_authorization(session_id, metadata.clone());
                     send(
-                        &mut socket,
+                        socket,
                         &Frame::Resync {
                             protocol_version: PROTOCOL_VERSION,
                             document_id,
@@ -1002,21 +997,23 @@ async fn run_inner(
                     .await;
                 }
                 for frame in &opening_frames {
-                    send(&mut socket, frame).await;
+                    send(socket, frame).await;
                 }
                 break (registered, ctx, boot);
             }
             Err(RegisterAfterBootstrapFailure::Limit(limit)) => {
-                send(&mut socket, &connection_limit_frame(document_id, limit)).await;
-                close(&mut socket, LIMIT_EXCEEDED_CLOSE_CODE, "connection limit exceeded").await;
+                send(socket, &connection_limit_frame(document_id, limit)).await;
+                close(socket, LIMIT_EXCEEDED_CLOSE_CODE, "connection limit exceeded").await;
                 return;
             }
             Err(RegisterAfterBootstrapFailure::Reverify(failure)) => {
-                reject_open_failure(&mut socket, document_id, failure).await;
+                if socket.sign_in_is_live(&state.db, consumed.console_session_id).await {
+                    reject_open_failure(socket, document_id, failure).await;
+                }
                 return;
             }
             Err(RegisterAfterBootstrapFailure::RepeatedStale) => {
-                send(&mut socket, &authorization_churn_frame(document_id)).await;
+                send(socket, &authorization_churn_frame(document_id)).await;
             }
         }
     };
@@ -1037,7 +1034,7 @@ async fn run_inner(
     // below starts so it can never overtake a live `presence` broadcast for the same peer.
     for peer in collab.registry.presence_snapshot(document_id, Some(session_id)) {
         send(
-            &mut socket,
+            socket,
             &Frame::Presence {
                 protocol_version: PROTOCOL_VERSION,
                 document_id,
@@ -1095,18 +1092,18 @@ async fn run_inner(
                 match heartbeat.evaluate_at(Instant::now()) {
                     HeartbeatAction::Idle => {}
                     HeartbeatAction::SendPing => {
-                        send(&mut socket, &Frame::Ping {
+                        send(socket, &Frame::Ping {
                             protocol_version: PROTOCOL_VERSION,
                             nonce: Uuid::new_v4().to_string(),
                         }).await;
                     }
                     HeartbeatAction::Close => {
-                        close(&mut socket, CLOSE_GOING_AWAY, "heartbeat timeout").await;
+                        close(socket, CLOSE_GOING_AWAY, "heartbeat timeout").await;
                         break;
                     }
                 }
             }
-            event = registered.receiver.recv() => {
+            event = registered.next_event() => {
                 match event {
                     Some(OutboundEvent::Frame(frame, encoded_len)) => {
                         // Releases this frame's slow-consumer queue charge (`registry.rs`'s
@@ -1115,11 +1112,11 @@ async fn run_inner(
                         // a stale duplicate below -- the ceiling bounds channel backlog, not any
                         // further in-process buffering.
                         registered.record_dequeued(encoded_len);
-                        if editor_model < 5 && matches!(*frame,Frame::Update{..}) && super::super::scope_editor::require_model(&state.db,ctx.object_id,editor_model).await.is_err() {reject_and_close(&mut socket,document_id,RejectedCode::UnsupportedProtocol,"editor_upgrade_required").await;return;}
+                        if editor_model < 5 && matches!(*frame,Frame::Update{..}) && super::super::scope_editor::require_model(&state.db,ctx.object_id,editor_model).await.is_err() {reject_and_close(socket,document_id,RejectedCode::UnsupportedProtocol,"editor_upgrade_required").await;return;}
                         handle_outbound_frame(
                             &state.db,
                             document_id,
-                            &mut socket,
+                            socket,
                             &mut sequencer,
                             &mut pending_updates,
                             *frame,
@@ -1130,7 +1127,7 @@ async fn run_inner(
                         handle_outbound_frame(
                             &state.db,
                             document_id,
-                            &mut socket,
+                            socket,
                             &mut sequencer,
                             &mut pending_updates,
                             *frame,
@@ -1138,7 +1135,8 @@ async fn run_inner(
                         .await;
                     }
                     Some(OutboundEvent::Close { code, reason }) => {
-                        close(&mut socket, code, &reason).await;
+                        drop(registered);
+                        close(socket, code, &reason).await;
                         break;
                     }
                     None => break,
@@ -1160,24 +1158,24 @@ async fn run_inner(
                         let mut streak_effect = StreakEffect::OtherAnswer;
                         'answered: {
                         if text.len() > WEBSOCKET_FRAME_BYTES_MAX {
-                            send(&mut socket, &limit_exceeded_frame(document_id, "websocket_frame_bytes", WEBSOCKET_FRAME_BYTES_MAX as u64, Some(text.len() as u64), None)).await;
+                            send(socket, &limit_exceeded_frame(document_id, "websocket_frame_bytes", WEBSOCKET_FRAME_BYTES_MAX as u64, Some(text.len() as u64), None)).await;
                             break 'answered;
                         }
                         // `limits-v1.md`: "frames_per_connection_per_second... 持续洪泛在 decode 前
                         // 限流" -- checked before the frame is even parsed.
                         let frame_outcome = frame_limiter.take();
                         if !frame_outcome.admitted {
-                            send(&mut socket, &answering_update(limit_exceeded_frame(document_id, "frame_rate", FRAMES_PER_CONNECTION_PER_SECOND, None, Some(RATE_LIMIT_RETRY_AFTER_MS)), peek_update_id(text.as_str()))).await;
+                            send(socket, &answering_update(limit_exceeded_frame(document_id, "frame_rate", FRAMES_PER_CONNECTION_PER_SECOND, None, Some(RATE_LIMIT_RETRY_AFTER_MS)), peek_update_id(text.as_str()))).await;
                         }
                         if frame_outcome.force_close {
-                            close(&mut socket, LIMIT_EXCEEDED_CLOSE_CODE, "sustained frame rate exceeded").await;
+                            close(socket, LIMIT_EXCEEDED_CLOSE_CODE, "sustained frame rate exceeded").await;
                             break 'session;
                         }
                         if !frame_outcome.admitted {
                             break 'answered;
                         }
                         let Ok(frame) = serde_json::from_str::<Frame>(text.as_str()) else {
-                            send(&mut socket, &rejected_frame(document_id, RejectedCode::InvalidUpdate, false, peek_update_id(text.as_str()))).await;
+                            send(socket, &rejected_frame(document_id, RejectedCode::InvalidUpdate, false, peek_update_id(text.as_str()))).await;
                             break 'answered;
                         };
                         if !matches!(frame, Frame::Update { .. }) {
@@ -1195,7 +1193,7 @@ async fn run_inner(
                             // drain refuses, and this is a process-global lock, not something to
                             // take on every `ping`/`presence` frame at 30/s per connection.
                             if let Some(signal) = collab.workspace_drain_signal(consumed.workspace_id) {
-                                reject_drain_and_close(&mut socket, document_id, signal).await;
+                                reject_drain_and_close(socket, document_id, signal).await;
                                 break 'session;
                             }
                             let update_outcome = update_limiter.take();
@@ -1204,10 +1202,10 @@ async fn run_inner(
                                     Frame::Update { update_id, .. } => Some(*update_id),
                                     _ => None,
                                 };
-                                send(&mut socket, &answering_update(limit_exceeded_frame(document_id, "update_rate", UPDATES_PER_CONNECTION_PER_SECOND, None, Some(RATE_LIMIT_RETRY_AFTER_MS)), refused_update_id)).await;
+                                send(socket, &answering_update(limit_exceeded_frame(document_id, "update_rate", UPDATES_PER_CONNECTION_PER_SECOND, None, Some(RATE_LIMIT_RETRY_AFTER_MS)), refused_update_id)).await;
                             }
                             if update_outcome.force_close {
-                                close(&mut socket, LIMIT_EXCEEDED_CLOSE_CODE, "sustained update rate exceeded").await;
+                                close(socket, LIMIT_EXCEEDED_CLOSE_CODE, "sustained update rate exceeded").await;
                                 break 'session;
                             }
                             if !update_outcome.admitted {
@@ -1230,7 +1228,7 @@ async fn run_inner(
                             &consumed,
                             &mut authorization,
                             frame,
-                            &mut socket,
+                            socket,
                             &mut sequencer,
                             &mut pending_updates,
                             &mut open_attempts,
@@ -1245,7 +1243,7 @@ async fn run_inner(
                         // the socket at this point (contract: "先把第 3 条 rejected 帧发出去再关").
                         if let Some(close_code) = server_rejected_streak.close_code_if_exhausted() {
                             close(
-                                &mut socket,
+                                socket,
                                 close_code,
                                 "three consecutive updates were permanently refused",
                             )
@@ -1255,10 +1253,10 @@ async fn run_inner(
                     }
                     Message::Binary(bytes) => {
                         if bytes.len() > WEBSOCKET_FRAME_BYTES_MAX {
-                            send(&mut socket, &limit_exceeded_frame(document_id, "websocket_frame_bytes", WEBSOCKET_FRAME_BYTES_MAX as u64, Some(bytes.len() as u64), None)).await;
+                            send(socket, &limit_exceeded_frame(document_id, "websocket_frame_bytes", WEBSOCKET_FRAME_BYTES_MAX as u64, Some(bytes.len() as u64), None)).await;
                         } else {
-                            send(&mut socket, &rejected_frame(document_id, RejectedCode::UnsupportedProtocol, false, None)).await;
-                            close(&mut socket, ws_close_code_for(RejectedCode::UnsupportedProtocol), "binary frames are not supported").await;
+                            send(socket, &rejected_frame(document_id, RejectedCode::UnsupportedProtocol, false, None)).await;
+                            close(socket, ws_close_code_for(RejectedCode::UnsupportedProtocol), "binary frames are not supported").await;
                             break 'session;
                         }
                     }
@@ -1282,7 +1280,7 @@ async fn run_inner(
 async fn handle_outbound_frame(
     db: &sea_orm::DatabaseConnection,
     document_id: Uuid,
-    socket: &mut WebSocket,
+    socket: &mut SessionSocket,
     sequencer: &mut EgressSequencer,
     pending_updates: &mut HashMap<Uuid, Frame>,
     frame: Frame,
@@ -1343,7 +1341,7 @@ async fn handle_outbound_frame(
 
 /// What [`plan_gap_resolution`] decided to do about one [`SeqDecision::Gap`], separated from
 /// actually sending anything so the decision itself -- including the real `collab_updates` read --
-/// is testable without a live [`WebSocket`].
+/// is testable without a live [`SessionSocket`].
 enum GapResolution {
     /// Every frame to send, in order: one synthesized `update`+`accepted` pair per backfilled row,
     /// then the paired `update` (if any) and the notice that revealed the gap. `advance_to` is the
@@ -1638,7 +1636,14 @@ async fn reverify_open(state: &AppState, consumed: &ConsumedTicket) -> Result<Do
             reason: "flow is not enabled",
         });
     }
-    let role = match workspace_member_role(&state.db, consumed.workspace_id, consumed.user_id).await {
+    let role = match workspace_member_role(
+        &state.db,
+        consumed.workspace_id,
+        consumed.user_id,
+        consumed.console_session_id,
+    )
+    .await
+    {
         Ok(Some(role)) => role,
         Ok(None) => {
             return Err(OpenReverifyFailure::Rejected {
@@ -1689,14 +1694,7 @@ async fn register_after_bootstrap(
 ) -> Result<(super::registry::RegisteredSession, DocumentContext), RegisterAfterBootstrapFailure> {
     let mut stale_rechecks = 0usize;
     loop {
-        match registry.try_register_authorized(
-            consumed.document_id,
-            context.object_id,
-            consumed.user_id,
-            consumed.workspace_id,
-            session_id,
-            context.checked_epoch,
-        ) {
+        match registry.register_ticket(consumed, context.object_id, session_id, context.checked_epoch) {
             Ok(registered) => return Ok((registered, context)),
             Err(RegistrationError::Limit(limit)) => return Err(RegisterAfterBootstrapFailure::Limit(limit)),
             Err(RegistrationError::StaleAuthorization) => {
@@ -1712,7 +1710,7 @@ async fn register_after_bootstrap(
     }
 }
 
-async fn reject_open_failure(socket: &mut WebSocket, document_id: Uuid, failure: OpenReverifyFailure) {
+async fn reject_open_failure(socket: &mut SessionSocket, document_id: Uuid, failure: OpenReverifyFailure) {
     match failure {
         OpenReverifyFailure::Rejected { code, reason } => {
             reject_and_close(socket, document_id, code, reason).await;
@@ -1739,7 +1737,7 @@ async fn handle_client_frame(
     consumed: &ConsumedTicket,
     authorization: &mut ConnectionAuthorization,
     frame: Frame,
-    socket: &mut WebSocket,
+    socket: &mut SessionSocket,
     sequencer: &mut EgressSequencer,
     pending_updates: &mut HashMap<Uuid, Frame>,
     open_attempts: &mut u64,
@@ -2262,7 +2260,7 @@ impl HandshakeReadFailure {
 
 /// Reads one frame under the handshake bound and classifies what it got. A transport-level ping or
 /// pong is not a protocol frame; it is skipped and the bound keeps running.
-async fn read_frame(socket: &mut WebSocket, timeout: Duration) -> Result<Frame, HandshakeReadFailure> {
+async fn read_frame(socket: &mut SessionSocket, timeout: Duration) -> Result<Frame, HandshakeReadFailure> {
     let read = async {
         loop {
             match socket.recv().await {
@@ -2288,7 +2286,7 @@ async fn read_frame(socket: &mut WebSocket, timeout: Duration) -> Result<Frame, 
 /// client like a transport fault and cannot be told apart from a healthy slow server), and the
 /// reason is logged by name with the document id only.
 pub(in crate::flow) async fn read_handshake_frame(
-    socket: &mut WebSocket,
+    socket: &mut SessionSocket,
     document_id: Uuid,
     phase: HandshakePhase,
 ) -> Option<Frame> {

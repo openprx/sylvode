@@ -193,6 +193,7 @@ async fn stale_but_still_authorized_open_rechecks_and_registers_before_snapshot(
     let (workspace_id, owner_id) = seed_workspace(&state).await;
     let (object_id, document_id) = create_page(&state, workspace_id, owner_id).await;
     let consumed = ConsumedTicket {
+        console_session_id: Uuid::new_v4(),
         user_id: owner_id,
         workspace_id,
         document_id,

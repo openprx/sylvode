@@ -42,6 +42,7 @@ pub mod revocation;
 pub mod runtime;
 pub mod session;
 pub mod snapshot;
+pub(super) mod socket;
 pub mod ticket;
 pub mod write;
 

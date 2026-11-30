@@ -726,7 +726,7 @@ pub async fn post_flow_v2_ticket(
     .await?;
     crate::flow::scope_editor::require_model(&state.db, req.object_id, req.editor_model).await?;
     Ok(ApiResponse::success(
-        crate::flow::scope_collab::issue_with_options(
+        crate::flow::scope_collab::issue(
             &state.db,
             user(&claims, bot.as_ref())?,
             req.object_id,
@@ -736,7 +736,8 @@ pub async fn post_flow_v2_ticket(
             &state.cfg.collab_allowed_origins,
             crate::flow::scope_collab::TicketOptions {
                 authorization_notifications: req.authorization_notifications,
-                console_session_id: crate::routes::auth::session_id(&claims)?,
+                console_session_id: crate::routes::auth::session_id(&claims)?
+                    .ok_or_else(|| ApiError::unauthenticated("console sign-in required"))?,
             },
         )
         .await?,

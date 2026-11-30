@@ -24,7 +24,7 @@ use super::frame::{Frame, PROTOCOL_VERSION};
 use super::registry::SessionRegistry;
 use crate::error::ApiError;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+pub(in crate::flow) const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const POLL_BATCH: i64 = 256;
 const FANOUT_CHANNEL: &str = "sylvode_flow_fanout";
 const LOCAL_DELIVERY_CAP: usize = 16_384;

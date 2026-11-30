@@ -595,6 +595,33 @@ mod collab_database_tests {
         snapshot
     }
 
+    async fn personal_page(state: &AppState, owner: Uuid) -> (Uuid, Uuid) {
+        exec(
+            state,
+            "UPDATE flow_runtime_capabilities SET personal_provisioning=true, personal_writes=true WHERE singleton",
+            vec![],
+        )
+        .await;
+        let (_, roots) = crate::flow::scope::personal_home(&state.db, owner).await.unwrap();
+        let object = roots.first().unwrap().object_id;
+        let view = crate::flow::scope::object_view(&state.db, object, owner).await.unwrap();
+        let document = Uuid::parse_str(view["document_id"].as_str().unwrap()).unwrap();
+        (object, document)
+    }
+
+    async fn logout(addr: SocketAddr, token: &str) {
+        let logout: Value = reqwest::Client::new()
+            .post(format!("http://{addr}/api/v1/auth/logout"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(logout["code"], 0, "{logout}");
+    }
+
     async fn verify_logout_on_sockets(
         state: AppState,
         owner: Uuid,
@@ -617,16 +644,7 @@ mod collab_database_tests {
         let pending_client = Uuid::new_v4().to_string();
         let pending = issue_ticket(addr, &gone_token, object, document, &pending_client).await;
 
-        let logout: Value = reqwest::Client::new()
-            .post(format!("http://{addr}/api/v1/auth/logout"))
-            .bearer_auth(gone_token)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(logout["code"], 0, "{logout}");
+        logout(addr, &gone_token).await;
 
         // Drive exactly one production authorization tick for the workspace. Personal sockets
         // run their own 200 ms tick. Neither socket receives any client traffic to trigger it.
@@ -678,17 +696,158 @@ mod collab_database_tests {
         let scratch = scratch_or_skip!("logout-personal");
         let state = state_for(scratch.db.clone());
         let (_, owner) = seed_workspace(&state).await;
-        exec(
-            &state,
-            "UPDATE flow_runtime_capabilities SET personal_provisioning=true, personal_writes=true WHERE singleton",
-            vec![],
-        )
-        .await;
-        let (_, roots) = crate::flow::scope::personal_home(&state.db, owner).await.unwrap();
-        let object = roots.first().unwrap().object_id;
-        let view = crate::flow::scope::object_view(&state.db, object, owner).await.unwrap();
-        let document = Uuid::parse_str(view["document_id"].as_str().unwrap()).unwrap();
+        let (object, document) = personal_page(&state, owner).await;
         verify_logout_on_sockets(state, owner, object, document, false).await;
+        scratch.drop_self().await;
+    }
+
+    #[tokio::test]
+    async fn console_logout_consumption_refuses_unbound_tickets_in_both_scopes() {
+        let scratch = scratch_or_skip!("logout-unbound");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let addr = spawn_server(state.clone()).await;
+        let token = jwt_for(owner);
+        for (object, document) in [
+            create_page(&state, workspace, owner).await,
+            personal_page(&state, owner).await,
+        ] {
+            let client = Uuid::new_v4();
+            let ticket = issue_ticket(addr, &token, object, document, &client.to_string()).await;
+            let changed = state.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+                "UPDATE collab_tickets SET console_session_id = NULL WHERE client_id = $1 AND console_session_id IS NOT NULL",
+                [client.to_string().into()])).await.unwrap();
+            assert_eq!(changed.rows_affected(), 1);
+            let (_, body) = raw_upgrade_request(addr, &ticket, &client.to_string()).await;
+            assert_eq!(body["code"], 401, "{body}");
+            let spent = state
+                .db
+                .query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT consumed_at IS NOT NULL AS spent FROM collab_tickets WHERE client_id = $1",
+                    [client.to_string().into()],
+                ))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(spent.try_get::<bool>("", "spent").unwrap());
+        }
+        scratch.drop_self().await;
+    }
+
+    async fn expect_logout_close(ws: &mut WsStream) {
+        let closing = tokio::time::timeout(Duration::from_secs(1), ws.next())
+            .await
+            .expect("logout close deadline");
+        let Some(Ok(TMessage::Close(Some(close)))) = closing else {
+            panic!("expected immediate credential loss, got {closing:?}");
+        };
+        assert_eq!(u16::from(close.code), 4403);
+        assert_eq!(close.reason, "authorization revoked");
+    }
+
+    #[tokio::test]
+    async fn console_logout_closes_idle_handshakes_before_open_in_both_scopes() {
+        let scratch = scratch_or_skip!("logout-handshake");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let addr = spawn_server(state.clone()).await;
+        let token = jwt_for(owner);
+        let mut waiting = Vec::new();
+        for (object, document) in [
+            create_page(&state, workspace, owner).await,
+            personal_page(&state, owner).await,
+        ] {
+            for send_hello in [false, true] {
+                let client = Uuid::new_v4().to_string();
+                let ticket = issue_ticket(addr, &token, object, document, &client).await;
+                let mut ws = connect(addr, &ticket, &client).await;
+                if send_hello {
+                    send_frame(
+                        &mut ws,
+                        &Frame::Hello {
+                            protocol_version: PROTOCOL_VERSION,
+                            capabilities: vec![],
+                            client_id: client,
+                            session_id: Uuid::new_v4(),
+                        },
+                    )
+                    .await;
+                    assert!(matches!(recv_frame(&mut ws).await, Frame::Hello { .. }));
+                }
+                waiting.push(ws);
+            }
+        }
+        logout(addr, &token).await;
+        futures_util::future::join_all(waiting.iter_mut().map(expect_logout_close)).await;
+        scratch.drop_self().await;
+    }
+
+    #[tokio::test]
+    async fn console_logout_close_preempts_dequeued_and_queued_document_frames() {
+        use crate::flow::collab::{fanout, runtime};
+        let scratch = scratch_or_skip!("logout-queued");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let (object, document) = create_page(&state, workspace, owner).await;
+        let addr = spawn_server(state.clone()).await;
+        let token = jwt_for(owner);
+        let client = Uuid::new_v4().to_string();
+        let ticket = issue_ticket(addr, &token, object, document, &client).await;
+        let mut ws = connect(addr, &ticket, &client).await;
+        hello_open_snapshot(&mut ws, &client, document).await;
+        let registry = &runtime::runtime().registry;
+        assert_eq!(registry.session_count(document), 1);
+
+        // Hold this writer inside the database read for an egress gap. Establish that it
+        // has dequeued the first frame before queuing more document frames and revoking it.
+        let blocker = state.db.begin().await.unwrap();
+        blocker
+            .execute_unprepared("LOCK TABLE collab_updates IN ACCESS EXCLUSIVE MODE")
+            .await
+            .unwrap();
+        let notice = Frame::Accepted {
+            protocol_version: PROTOCOL_VERSION,
+            document_id: document,
+            update_id: Uuid::new_v4(),
+            head_seq: 2,
+            head_frontier: String::new(),
+            projection_seq: 2,
+            event_id: Uuid::new_v4(),
+        };
+        registry.broadcast(document, &notice, None);
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let row = blocker.query_one(Statement::from_string(DbBackend::Postgres,
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation = 'collab_updates'::regclass AND NOT granted AND mode = 'AccessShareLock' AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting"))
+                    .await.unwrap().unwrap();
+                if row.try_get::<bool>("", "waiting").unwrap() { break; }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("the writer reached its gap read");
+        for _ in 0..3 {
+            registry.broadcast(
+                document,
+                &Frame::Snapshot {
+                    protocol_version: PROTOCOL_VERSION,
+                    document_id: document,
+                    snapshot_seq: 0,
+                    head_seq: 0,
+                    snapshot: String::new(),
+                    tail_updates: vec![],
+                    head_frontier: String::new(),
+                },
+                None,
+            );
+        }
+        logout(addr, &token).await;
+        fanout::poll_authorization(&state, registry, &mut std::collections::HashMap::new()).await;
+        assert_eq!(registry.session_count(document), 0, "poll confirmed revocation");
+        blocker.commit().await.unwrap();
+        expect_logout_close(&mut ws).await;
+        // A WebSocket terminates after its close. No trailing document frame is accepted.
+        let end = tokio::time::timeout(Duration::from_secs(1), ws.next()).await.unwrap();
+        assert!(end.is_none(), "{end:?}");
         scratch.drop_self().await;
     }
 
@@ -1863,6 +2022,10 @@ mod collab_database_tests {
                 Uuid::new_v5(&Uuid::NAMESPACE_OID, b"epoch-fenced-client"),
                 TEST_ORIGIN,
                 &[TEST_ORIGIN.to_string()],
+                crate::flow::scope_collab::TicketOptions {
+                    authorization_notifications: false,
+                    console_session_id: Uuid::new_v4(),
+                },
             )
             .await
         });
@@ -1921,6 +2084,10 @@ mod collab_database_tests {
                 Uuid::new_v5(&Uuid::NAMESPACE_OID, b"delayed-expiry-client"),
                 TEST_ORIGIN,
                 &[TEST_ORIGIN.to_string()],
+                crate::flow::scope_collab::TicketOptions {
+                    authorization_notifications: false,
+                    console_session_id: Uuid::new_v4(),
+                },
             )
             .await
         });
