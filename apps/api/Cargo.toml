@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.cargo-machete]
-ignored = ["jsonwebtoken"]  # used via jwt module, machete false positive
-
 [dependencies]
 sv-credential = { path = "../../crates/sv-credential" }
 anyhow.workspace = true
@@ -53,7 +50,7 @@ url = "2"
 wasmtime.workspace = true
 unicode-casefold.workspace = true
 unicode-normalization.workspace = true
-xml-rs = "0.8"
+xml = { package = "xml-rs", version = "0.8" }
 zip.workspace = true
 
 [dev-dependencies]
