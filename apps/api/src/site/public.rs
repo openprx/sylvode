@@ -22,7 +22,7 @@ use uuid::Uuid;
 use super::access::{LayoutViewer, require_layout_viewable};
 use super::http::{Bucket, ClientAddress, HOUR, SiteError, SiteJson, WINDOWS, empty_object, ok, set_cookie};
 use super::layouts;
-use super::projection::{Audience, effective_read, field_items};
+use super::projection::{Audience, ReadProjection, effective_read, field_items};
 use super::records::{self, Binding, ListRequest, MAX_PER_PAGE};
 use super::session::{self, Caller, operator_required};
 use super::store::{self, SiteRow};
@@ -37,6 +37,20 @@ async fn caller(state: &AppState, site: SiteRow, headers: &HeaderMap, op: &str) 
     let caller = Caller::load(state, site, headers).await?;
     caller.admit(op)?;
     Ok(caller)
+}
+
+/// A visitor can discover the read projection once its row scope is available to them.
+fn discovery_read<'a>(caller: &Caller, binding: &'a Binding) -> Result<Option<&'a ReadProjection>, SiteError> {
+    let read = binding.projection.read(Audience::Visitor).filter(|read| {
+        caller.operator.is_some()
+            || read
+                .visitor_terms(&binding.fields, &binding.form.schema, caller.visitor_id)
+                .is_some()
+    });
+    if caller.operator.is_none() && read.is_none() && binding.projection.visitor.submit.is_none() {
+        return Err(SiteError::not_found());
+    }
+    Ok(read)
 }
 
 /// `GET /manifest`
@@ -73,9 +87,10 @@ pub async fn manifest(
         let Ok(binding) = Binding::load(&state.db, &caller, &row.binding_key).await else {
             continue;
         };
-        let visitor_read = binding
-            .projection
-            .read(Audience::Visitor)
+        let Ok(read) = discovery_read(&caller, &binding) else {
+            continue;
+        };
+        let visitor_read = read
             .map(|read| effective_read(read, &binding.fields, &binding.form.title_template, &BTreeSet::new()))
             .unwrap_or_default();
         let operator_block = match operator {
@@ -97,7 +112,7 @@ pub async fn manifest(
         bindings.push(json!({
             "key": binding.row.binding_key,
             "visitor": {
-                "scope": binding.projection.visitor.read.as_ref().map(|r| &r.scope),
+                "scope": read.map(|r| &r.scope),
                 "read_fields": visitor_read.fields,
                 "can_submit": binding.projection.visitor.submit.is_some(),
                 "submit_fields": records::submit_fields(&binding),
@@ -184,7 +199,7 @@ pub async fn fields(
             }
         }
     };
-    if let Some(read) = binding.projection.read(Audience::Visitor) {
+    if let Some(read) = discovery_read(&caller, &binding)? {
         add(effective_read(read, &binding.fields, &binding.form.title_template, &BTreeSet::new()).fields);
     }
     add(records::submit_fields(&binding));

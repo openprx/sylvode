@@ -113,9 +113,9 @@ async fn b1b_final_live_lookup_of_snapshot_keeps_its_type() {
     .await;
     let orders = add_field(&s,&orders,json!({"field_id":"fld_unit_copy","key":"unit_copy","type":"lookup","lookup":{"mode":"live","via":"line","field":"unit"}})).await;
     let site = site(&s, &orders).await;
-    bind(&s, &site, &orders, &["line", "unit_copy"], &[]).await;
+    bind_scoped(&s, &site, &orders, "public", &["line", "unit_copy"], &[]).await;
     // The captured price is published; the product form has no binding at all.
-    bind(&s, &site, &lines, &["unit"], &[]).await;
+    bind_scoped(&s, &site, &lines, "public", &["unit"], &[]).await;
     let listed = fields(&s, &site, &orders).await;
     let copy = listed
         .iter()

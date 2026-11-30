@@ -472,3 +472,6 @@ async fn restricted_projection(api: &Api) {
         assert_eq!(reply.data().pointer(pointer), Some(&json!({"name":"Updated"})));
     }
 }
+
+#[path = "site_commerce_followup_tests.rs"]
+mod followups;
