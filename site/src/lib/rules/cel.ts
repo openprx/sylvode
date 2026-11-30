@@ -25,7 +25,7 @@ export type EvalCode = "cel_error" | "cel_limit";
 
 /** Variables per environment (contract C2 §5.2). */
 export const ENV_VARIABLES: Readonly<Record<CelEnv, readonly string[]>> = {
-  field_rule: ["value", "record", "now", "user"],
+  field_rule: ["value", "record", "prior", "now", "user"],
   default: ["now", "user"],
   layout_when: ["params", "data", "slot", "viewer"],
 };

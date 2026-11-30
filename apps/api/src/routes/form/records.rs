@@ -721,6 +721,25 @@ pub async fn update_form_record(
     Path(record_id): Path<Uuid>,
     Json(req): Json<UpdateRecordRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    update_action(state, claims, bot, record_id, Some(req), None).await
+}
+
+pub async fn transition_form_record(
+    State(state): State<AppState>,
+    Extension(claims): Extension<JwtClaims>,
+    Path((id, key)): Path<(Uuid, String)>,
+) -> Result<impl IntoResponse, ApiError> {
+    update_action(state, claims, None, id, None, Some(&key)).await
+}
+
+async fn update_action(
+    state: AppState,
+    claims: JwtClaims,
+    bot: Option<Extension<BotAuthContext>>,
+    record_id: Uuid,
+    req: Option<UpdateRecordRequest>,
+    transition: Option<&str>,
+) -> Result<impl IntoResponse + use<>, ApiError> {
     let record = find_record(&state, record_id).await?;
     let form = find_form(&state, record.form_id).await?;
     let (actor_id, role, is_bot) =
@@ -733,8 +752,22 @@ pub async fn update_form_record(
         crate::forms::relation_v2::owner::user(&form.schema, &record.values),
     )
     .await?;
+    let req = match req {
+        Some(req) => req,
+        None => UpdateRecordRequest {
+            values: Some(crate::forms::relation_v2::transitions::patch(
+                &form.schema,
+                transition.ok_or(ApiError::Internal)?,
+            )?),
+            source: None,
+            title: None,
+            idempotency_key: None,
+            expected_updated_at: None,
+            expected_schema_version: Some(form.schema_version),
+        },
+    };
     let (record, _) = Box::pin(update_record_for_form(
-        &state, &form, record, actor_id, &role, is_bot, req,
+        &state, &form, record, actor_id, &role, is_bot, req, transition,
     ))
     .await?;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
@@ -757,6 +790,7 @@ async fn update_record_for_form(
     role: &str,
     is_bot: bool,
     req: UpdateRecordRequest,
+    transition: Option<&str>,
 ) -> Result<(RecordResponse, Vec<RecalculatedParent>), ApiError> {
     if let Some(source) = &req.source {
         crate::forms::validation::ensure_no_site_origin(source)?;
@@ -775,7 +809,7 @@ async fn update_record_for_form(
             role,
             is_bot,
             req,
-            UpdateBinding::None,
+            UpdateBinding::Console(transition),
         ))))
         .await
 }
@@ -822,6 +856,7 @@ pub async fn update_record_for_site(
     actor_id: Uuid,
     role: &str,
     req: UpdateRecordRequest,
+    transition: Option<&str>,
 ) -> Result<RecordResponse, ApiError> {
     // The site operator update opens its transaction inside; its plugin rules are loaded first.
     Box::pin(crate::extensions::rules::PreparedRules::around(
@@ -837,7 +872,7 @@ pub async fn update_record_for_site(
             role,
             false,
             req,
-            UpdateBinding::Site(site),
+            UpdateBinding::Site(site, transition),
         ),
     ))
     .await?
@@ -947,7 +982,7 @@ async fn update_record_for_form_internal(
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, transaction);
     let tx = owner.connection()?;
     let locked_operator = match binding {
-        UpdateBinding::Site(site) => site.lock(tx).await?,
+        UpdateBinding::Site(site, _) => site.lock(tx).await?,
         _ => None,
     };
     let write = async {
@@ -958,7 +993,7 @@ async fn update_record_for_form_internal(
             Vec::new()
         };
         let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
-        if let UpdateBinding::Site(site) = input.binding {
+        if let UpdateBinding::Site(site, _) = input.binding {
             updated.values = site
                 .project_write_values(
                     tx,
@@ -999,14 +1034,20 @@ async fn update_record_for_form_internal(
 
 #[derive(Clone, Copy)]
 enum UpdateBinding<'a> {
-    None,
+    Console(Option<&'a str>),
     Plugin(&'a crate::routes::plugin_package::ApplyCommit),
-    Site(&'a crate::site::BindingWrite<'a>),
+    Site(&'a crate::site::BindingWrite<'a>, Option<&'a str>),
 }
 
-impl UpdateBinding<'_> {
+impl<'a> UpdateBinding<'a> {
+    const fn transition(self) -> Option<&'a str> {
+        match self {
+            Self::Console(key) | Self::Site(_, key) => key,
+            Self::Plugin(_) => None,
+        }
+    }
     fn visitor(self) -> Option<(Uuid, Uuid)> {
-        if let Self::Site(site) = self
+        if let Self::Site(site, _) = self
             && site.caller.operator.is_none()
         {
             return Some((site.caller.site.id, site.caller.visitor_id?));
@@ -1014,7 +1055,7 @@ impl UpdateBinding<'_> {
         None
     }
     fn reader(self, role: &str, actor: Uuid, bot: bool) -> Result<crate::forms::relation_v2::Reader<'_>, ApiError> {
-        if let Self::Site(site) = self {
+        if let Self::Site(site, _) = self {
             if let Some((site, visitor)) = self.visitor() {
                 return Ok(crate::forms::relation_v2::Reader::SiteVisitor {
                     site,
@@ -1044,6 +1085,16 @@ impl UpdateBinding<'_> {
             if !matches!(WriteCredential::current()?, WriteCredential::SiteVisitor{site:s,visitor:v} if (s,v)==(site,visitor))
             {
                 return Err(ApiError::not_found("record not found"));
+            }
+            if let Some(key) = self.transition() {
+                return crate::forms::relation_v2::transitions::owner_allows(
+                    &form.schema,
+                    &self.reader(role, actor, bot)?,
+                    &record.values,
+                    key,
+                )
+                .then_some(())
+                .ok_or_else(|| ApiError::not_found("record not found"));
             }
             return crate::forms::relation_v2::owner::require_action(
                 db,
@@ -1116,8 +1167,8 @@ async fn write_record_update(
             crate::forms::relation_v2::write_rows(tx, form, &reader, records, input.req.values.as_ref()).await?;
         crate::locks::lock_record_rows(tx, &records).await?;
     }
-    let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::None)).await?;
-    if let UpdateBinding::Site(site) = input.binding {
+    let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::Console(_))).await?;
+    if let UpdateBinding::Site(site, _) = input.binding {
         site.check_locked_read(&record.values)?;
         site.update_projection(tx, req.values.as_ref().ok_or(ApiError::Internal)?)
             .await?;
@@ -1194,7 +1245,12 @@ async fn write_record_update(
                 &reader,
                 form,
                 &ctx,
-                crate::forms::relation_v2::WriteMode::Update(&record.values),
+                input
+                    .binding
+                    .transition()
+                    .map_or(crate::forms::relation_v2::WriteMode::Update(&record.values), |key| {
+                        crate::forms::relation_v2::WriteMode::Transition(&record.values, key)
+                    }),
                 &values,
                 values_with_formula,
                 &submitted_denied,
@@ -1285,7 +1341,7 @@ async fn write_record_update(
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
     crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
-    relation_changes.finish(tx, form, record_id, updated_by).await?;
+    relation_changes.finish(tx, state, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
         crate::forms::secrets::write::Target {
@@ -1851,6 +1907,7 @@ pub async fn update_child_record(
             expected_updated_at: None,
             expected_schema_version: None,
         },
+        None,
     ))
     .await?;
     let read_policy = ReaderContext::new(&child_role)

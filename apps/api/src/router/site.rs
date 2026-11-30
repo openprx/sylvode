@@ -138,6 +138,7 @@ pub(super) fn public_routes(auth_state: &AppState) -> Router<AppState> {
         .route("/api/site/v1/{slug}/bindings/{binding}/records/{id}/files/{field}/{file_id}", get(site::files::download))
         .route("/api/site/v1/{slug}/auth/visitor/register", post(site::visitors::register))
         .route("/api/site/v1/{slug}/auth/visitor/login", post(site::visitors::login))
+        .route("/api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key}",post(site::public::transition_record))
         .route("/api/site/v1/{slug}/auth/operator/login", post(site::public::login))
         .route("/api/site/v1/{slug}/auth/logout", post(site::public::logout))
         // `route_layer`, not `layer`: a router-wide layer also wraps this router's fallback, and

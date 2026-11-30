@@ -380,7 +380,7 @@ export class SessionController extends FormsController {
 		const result = await formsApi.updateRecord(recordId, { ...data, ...version });
 		if (result.code === 0 && result.data)
 			refreshWatchedTarget(result.data.workspace_id, { kind: 'record', id: recordId });
-		if (result.code === 409) {
+		if (result.code === 409 && result.error_code !== 'unique_conflict') {
 			this.s.formsSessionConflict = true;
 			this.s.formsSessionRemoteChanged = true;
 			window.setTimeout(() => {

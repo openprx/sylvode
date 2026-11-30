@@ -132,6 +132,7 @@ pub const FORM_EVENT_PAYLOAD_POLICIES: &[(&str, EventPayloadPolicy)] = &[
     // `title` is rendered from every field of the record, so it never survives a read denial.
     ("form.record.archived", public_payload(&["record_id"])),
     ("form.record.restored", public_payload(&["record_id"])),
+    ("form.record.transitioned", record_payload(&["record_id"], &["values"])),
     ("form.record.relation_changed", public_payload(&["record_id"])),
     ("form.record.linked", public_payload(&["link_id"])),
     (

@@ -17,6 +17,9 @@ type Translate = (key: string, options?: { values?: Record<string, string | numb
 /** Codes with their own text under `lowcode.forms.errors`. */
 const KNOWN_CODES: ReadonlySet<string> = new Set([
 	'required',
+	'unique_conflict',
+	'counter_bound',
+	'relation_cardinality',
 	'read_only',
 	'min',
 	'max',

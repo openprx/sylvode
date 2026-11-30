@@ -209,6 +209,13 @@ const CASES: Record<FormFieldType, Case> = {
 		kind: 'children',
 		copy: null
 	},
+	payment: {
+		field: field('payment', 'payment'),
+		value: { status: 'pending' },
+		kind: 'text',
+		copy: 'pending',
+		text: 'pending'
+	},
 	owner: {
 		field: field('owner', 'owner'),
 		value: { kind: 'user', id: '123' },
@@ -261,7 +268,7 @@ suite.check('every field type the product defines has a presentation', () => {
 		[...FORM_FIELD_TYPES].sort(),
 		'renderer table matches FORM_FIELD_TYPES'
 	);
-	assertEqual(FORM_FIELD_TYPES.length, 31, 'the union has 31 members');
+	assertEqual(FORM_FIELD_TYPES.length, 32, 'the union has 32 members');
 });
 
 for (const type of FORM_FIELD_TYPES) {

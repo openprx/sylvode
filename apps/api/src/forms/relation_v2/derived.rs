@@ -118,6 +118,30 @@ pub async fn parent_ids(db: &impl ConnectionTrait, children: &[Uuid]) -> Result<
     .collect()
 }
 
+/// Legacy child aggregates use the opposite link direction from field-owned rollups.
+pub(super) async fn legacy_parents(db: &impl ConnectionTrait, children: &[Uuid]) -> Result<BTreeSet<Uuid>, ApiError> {
+    if children.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let rows = db
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT DISTINCT p.id FROM form_records c JOIN form_record_links l
+         ON l.target_type='form_record' AND l.relation_type='parent_child' AND l.target_id=c.id::text
+         JOIN form_records p ON p.id=l.source_record_id AND p.project_id=c.project_id AND p.archived_at IS NULL
+         JOIN project_forms f ON f.id=p.form_id AND f.archived_at IS NULL
+         WHERE c.id=ANY($1) AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d
+           WHERE d#>>'{formula,op}' IN ('child_sum','child_count','child_min','child_max')
+           AND lower(btrim(d#>>'{formula,relation_key}'))=l.relation_key) LIMIT 2001",
+            [children.to_vec().into()],
+        ))
+        .await?;
+    if rows.len() > 2000 {
+        return Err(Refusal::WorkLimit.error());
+    }
+    rows.iter().map(|r| Ok(r.try_get("", "id")?)).collect()
+}
+
 pub async fn recalculate_values(
     tx: &DatabaseTransaction,
     form: &FormResponse,
@@ -221,6 +245,7 @@ pub(super) async fn refresh_with_declarations(
             }
         }
         pending = parent_ids(tx, &changed).await?;
+        pending.extend(legacy_parents(tx, &changed).await?);
     }
     if pending.is_empty() {
         Ok(())
@@ -238,8 +263,17 @@ pub async fn write_rows(
     mut records: Vec<Uuid>,
     input: Option<&Value>,
 ) -> Result<Vec<Uuid>, ApiError> {
+    let existing = super::effects::existing_rows(tx, &records).await?;
+    records.extend(existing.lines);
+    records.extend(&existing.targets);
+    // Only counter rows changed by effects (and the parents refresh recalculates) reach legacy
+    // `child_*` parents here. The written record keeps the legacy aggregate path it had before
+    // (its own parent family), so an ordinary write never inherits this planner's ancestor limit.
+    let mut legacy: Vec<Uuid> = existing.targets;
     if let Some(input) = input {
-        for rel in super::fields(&form.schema).filter(|f| f["relation"].get("reverse").is_some()) {
+        for rel in
+            super::fields(&form.schema).filter(|f| f.get("effects").is_some() || f["relation"].get("reverse").is_some())
+        {
             let Some(value) = input.get(key(rel, "key")?) else {
                 continue;
             };
@@ -263,28 +297,38 @@ pub async fn write_rows(
             else {
                 continue;
             };
-            if scope
-                .form
-                .schema
-                .get("fields")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .any(|f| {
-                    is_rollup(&f["formula"]) && f.pointer("/formula/reverse") == rel.pointer("/relation/reverse/key")
-                })
+            let effects = rel.get("effects").is_some();
+            if effects
+                || scope
+                    .form
+                    .schema
+                    .get("fields")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .any(|f| {
+                        is_rollup(&f["formula"])
+                            && f.pointer("/formula/reverse") == rel.pointer("/relation/reverse/key")
+                    })
             {
                 let rows = scope
                     .records(tx, "r.id=ANY($9)", vec![ids.into_iter().collect::<Vec<_>>().into()], "")
                     .await?;
                 records.extend(rows.iter().map(|r| r.id));
+                if effects {
+                    legacy.extend(rows.iter().map(|r| r.id));
+                }
             }
         }
     }
     let mut planned = records.iter().copied().collect::<BTreeSet<_>>();
     for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
-        let parents = parent_ids(tx, &records).await?;
+        // Refresh follows legacy parents only from rows it recalculates (rollup parents and
+        // counter targets), never from the written record itself; plan exactly those.
+        let mut parents = parent_ids(tx, &records).await?;
+        parents.extend(legacy_parents(tx, &legacy).await?);
         records = parents.difference(&planned).copied().collect();
+        legacy.clone_from(&records);
         if records.is_empty() {
             return Ok(planned.into_iter().collect());
         }

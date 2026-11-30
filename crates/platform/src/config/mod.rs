@@ -810,8 +810,27 @@ pub struct McpConfig {
     pub allowed_origins: Option<Vec<String>>,
     /// Process wide cap on open listen streams of the HTTP transport. `None` means the default.
     pub max_listen_streams: Option<u32>,
+    pub http_limits: McpHttpLimits,
     /// Peers whose `X-Real-IP` header names the real client. `None` means loopback only.
     pub trusted_proxies: Option<Vec<TrustedProxy>>,
+}
+
+/// Read and response-head budgets shared by both network transports.
+#[derive(Debug, Clone, Copy)]
+pub struct McpHttpLimits {
+    pub large_body_deadline: std::time::Duration,
+    pub large_body_min_bytes_per_sec: std::num::NonZeroU32,
+    pub request_timeout: std::time::Duration,
+}
+
+impl Default for McpHttpLimits {
+    fn default() -> Self {
+        Self {
+            large_body_deadline: std::time::Duration::from_mins(2),
+            large_body_min_bytes_per_sec: std::num::NonZeroU32::new(64 * 1024).unwrap_or(std::num::NonZeroU32::MIN),
+            request_timeout: std::time::Duration::from_mins(3),
+        }
+    }
 }
 
 /// A peer the MCP server believes about the client address: a reverse proxy in front of it.
@@ -897,6 +916,7 @@ impl McpConfig {
             listen: self.listen.unwrap_or(true),
             allowed_origins: self.allowed_origins.clone().unwrap_or_default(),
             max_listen_streams: self.max_listen_streams.unwrap_or(DEFAULT_MCP_MAX_LISTEN_STREAMS),
+            http_limits: self.http_limits,
             trusted_proxies: self
                 .trusted_proxies
                 .clone()
@@ -971,6 +991,7 @@ pub struct McpRuntime {
     pub allowed_origins: Vec<String>,
     /// Open listen streams the HTTP transport accepts in total.
     pub max_listen_streams: u32,
+    pub http_limits: McpHttpLimits,
     /// Peers whose `X-Real-IP` header names the real client; loopback by default.
     pub trusted_proxies: Vec<TrustedProxy>,
 }

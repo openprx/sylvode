@@ -11,3 +11,4 @@ POST /api/site/v1/{slug}/auth/operator/login site.sessions.create Secret
 POST /api/site/v1/{slug}/auth/visitor/login site.sessions.create/visitor Secret
 POST /api/site/v1/{slug}/auth/visitor/register site.visitors.create Secret
 POST /api/site/v1/{slug}/bindings/{binding}/records site.records.submit Write
+POST /api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key} site.records.update/transition Write

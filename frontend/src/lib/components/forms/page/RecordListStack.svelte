@@ -4,6 +4,7 @@
 	import { t } from 'svelte-i18n';
 	import { page } from '$app/state';
 	import LayoutSettingsSheet from '#lib/components/forms/LayoutSettingsSheet.svelte';
+	import RecordCommerceActions from '../RecordCommerceActions.svelte';
 	import RecordSidePanel from '#lib/components/forms/RecordSidePanel.svelte';
 	import LayoutSettingsContent from '#lib/components/forms/page/LayoutSettingsContent.svelte';
 	import RecordEditorDrawer from '#lib/components/forms/page/RecordEditorDrawer.svelte';
@@ -131,6 +132,21 @@
 				s.activeMode = 'detail';
 				void loadSelectedRecordComments();
 			}}
-		/>
+		>
+			{#snippet commerceActions()}
+				{#if s.panelRecord}
+					{#key s.panelRecord.id}
+						<RecordCommerceActions
+							record={s.panelRecord}
+							fields={s.fields}
+							caps={s.commerce}
+							permissions={s.formPermissions}
+							onchanged={(updated) =>
+								updated ? fp.records.replaceLocalRecord(updated) : reloadSelectedRecord()}
+						/>
+					{/key}
+				{/if}
+			{/snippet}
+		</RecordSidePanel>
 	{/if}
 </div>

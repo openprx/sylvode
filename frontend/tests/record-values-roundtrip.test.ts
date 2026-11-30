@@ -141,6 +141,7 @@ const CASES: Record<FormFieldType, RoundTripCase> = {
 		draft: [{ record_id: 'child-1' }],
 		context: { existingValue: [{ record_id: 'child-1' }] }
 	},
+	payment: { field: field('payment', 'payment'), stored: undefined, draft: '' },
 	owner: { field: field('owner', 'owner'), stored: undefined, draft: '' },
 	computed: { field: field('fee', 'computed'), stored: undefined, draft: '' },
 	lookup: { field: field('price', 'lookup'), stored: undefined, draft: '' },
@@ -200,7 +201,7 @@ for (const type of FORM_FIELD_TYPES) {
 
 check('every field type has a round-trip case', () => {
 	assert.deepEqual(Object.keys(CASES).sort(), [...FORM_FIELD_TYPES].sort());
-	assert.equal(FORM_FIELD_TYPES.length, 31);
+	assert.equal(FORM_FIELD_TYPES.length, 32);
 });
 
 check('a required field without a value is reported instead of dropped', () => {

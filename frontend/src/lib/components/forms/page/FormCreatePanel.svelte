@@ -3,6 +3,10 @@
 <script lang="ts">
 	import { Plus, RefreshCw, Trash2 } from '@lucide/svelte';
 	import { t } from 'svelte-i18n';
+	import ConfigRows from '../ConfigRows.svelte';
+	import CommerceFieldSettings from '../CommerceFieldSettings.svelte';
+	import TextField from '#lib/ui/text-field/TextField.svelte';
+	import Select from '#lib/ui/select/Select.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { onMount } from 'svelte';
 	import { fieldTypeOptions } from '#lib/forms/page-constants.js';
@@ -32,6 +36,10 @@
 		return summary[(language ?? 'en').slice(0, 2)] ?? summary.en ?? '';
 	}
 	const { buildSchemaFromDrafts } = fp.designer;
+	const availableTypes = $derived([
+		...fieldTypeOptions,
+		...(s.commerce.payment ? ['payment' as const] : [])
+	]);
 </script>
 
 <section class="rounded-card border border-line bg-raised p-4">
@@ -197,7 +205,7 @@
 							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							bind:value={field.type}
 						>
-							{#each fieldTypeOptions as type, idx (idx)}
+							{#each availableTypes as type, idx (idx)}
 								<option
 									value={type}
 									disabled={type === 'secret' && !secretConfigured && field.type !== 'secret'}
@@ -244,6 +252,29 @@
 						</label>
 					{/if}
 
+					{#if ['relation', 'lookup', 'owner', 'computed', 'payment', 'image', 'integer', 'address', 'single_select'].includes(field.type)}
+						<div class="grid gap-2 md:col-span-5 sm:grid-cols-2">
+							{#if field.type === 'relation'}
+								<TextField label={$t('forms.targetForm')} bind:value={field.relationFormKey} />
+							{:else if field.type === 'computed'}
+								<TextField label={$t('forms.commerce.expression')} bind:value={field.computedCel} />
+								<Select
+									label={$t('forms.computedResult')}
+									value={field.computedResult ?? 'string'}
+									options={['int', 'decimal', 'string', 'bool', 'timestamp'].map((value) => ({
+										value,
+										label: value
+									}))}
+									onchange={(v) => v && (field.computedResult = v)}
+								/>
+							{/if}
+							<CommerceFieldSettings
+								{field}
+								caps={s.commerce}
+								update={(patch) => Object.assign(field, patch)}
+							/>
+						</div>
+					{/if}
 					{#if field.type === 'amount'}
 						<div class="grid gap-3 md:col-span-5 md:grid-cols-[160px_120px]">
 							<label class="space-y-1">
@@ -274,6 +305,16 @@
 		</div>
 	</div>
 
+	<details class="mt-4 rounded-card border border-line p-3">
+		<summary class="cursor-pointer text-support font-medium"
+			>{$t('forms.uniqueConstraints')}</summary
+		>
+		<ConfigRows
+			kind="unique"
+			items={s.formDraft.unique ?? []}
+			onchange={(v) => (s.formDraft.unique = v)}
+		/>
+	</details>
 	<div class="mt-4 rounded-card border border-line">
 		<button
 			type="button"

@@ -1,8 +1,11 @@
 //! Field-owned relation links and their caller-scoped presentation.
 mod claim;
 mod computed;
+pub mod timers;
+pub mod transitions;
 pub use computed::{apply as compute_values, finish_schema_change, verify_site_outputs};
 mod derived;
+mod effects;
 mod lookup;
 mod members;
 pub mod owner;
@@ -92,6 +95,7 @@ pub fn validated_rollup(field: &Value) -> bool {
 }
 
 pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::DefError> {
+    transitions::check_field(field, schema)?;
     derived::check_field(field)?;
     computed::check_field(field)?;
     owner::check_field(field, schema)?;
@@ -279,6 +283,26 @@ pub async fn check_reverse_keys(
         *seen = true;
         *had_proposed |= proposed;
         *had_reverse |= reverse;
+    }
+    // Check existing targets when either endpoint changes. Form packages may declare the
+    // source first, so an absent target is checked when its form is created.
+    let effects = format!(
+        "{project_fields} SELECT 1 FROM fields rel JOIN forms target ON target.key=rel.d#>>'{{relation,form_key}}'
+        CROSS JOIN LATERAL jsonb_array_elements(rel.d->'effects') e
+        WHERE (rel.proposed OR target.proposed) AND NOT EXISTS (SELECT FROM fields counter
+            WHERE counter.form_key=target.key AND counter.d->>'key'=e->>'target_field'
+              AND counter.d->>'type'='integer' AND counter.d ? 'counter') LIMIT 1"
+    );
+    if tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            effects,
+            [project.into(), form.into(), key.into(), schema.clone().into()],
+        ))
+        .await?
+        .is_some()
+    {
+        return Err(Refusal::Configuration.error());
     }
     // Validate both ends on a schema edit. A form may be declared before its reverse.
     let operands = format!("{project_fields}

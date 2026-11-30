@@ -2,8 +2,15 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
+	import type { FormField } from '#lib/api/forms.js';
+	import { recordOwnedByUser } from '#lib/forms/record-format.js';
 	import { directoryName } from '#lib/people/display.js';
 	import { FileDown, FileText, FileUp, Pencil, Plus, X } from '@lucide/svelte';
+	import RelationPicker from '../RelationPicker.svelte';
+	import AddressInput from '../AddressInput.svelte';
+	import ImageGalleryInput from '../ImageGalleryInput.svelte';
+	import FieldValue from '../FieldValue.svelte';
+	import { managedInput, rows, strings, transitionActorAllowed } from '#lib/forms/commerce.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import DialogFeedbackBar from '#lib/ui/dialog/DialogFeedbackBar.svelte';
 	import {
@@ -36,15 +43,16 @@
 	import { inputValue, selectValue } from '#lib/forms/record-format.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
+	let uploading = $state<string[]>([]);
+	function galleryBusy(key: string, busy: boolean) {
+		uploading = busy ? [...uploading, key] : uploading.filter((k) => k !== key);
+	}
 	const fp = getFormsPageContext();
 	const s = fp.state;
 	const recordEditorAction = fp.deps.recordEditorAction;
 	const {
 		handleSaveRecord,
 		closeRecordEditorDrawer,
-		relationTargetOptions,
-		relationDraftValue,
-		draftArray,
 		setDraftValue,
 		isDraftOptionSelected,
 		toggleDraftOption,
@@ -69,13 +77,14 @@
 		setSignatureValue
 	} = fp.attachments;
 	const { memberFieldHidden, memberFieldLocked } = fp.permissions;
-	const hints = $derived(draftHints(s.fields, s.recordDraft, editedRecordValues()));
 	// The record being edited (secret markers come from it; a secret's value is never loaded).
 	const editedRecord = $derived(
 		s.editingRecordId
 			? (s.records.find((record) => record.id === s.editingRecordId) ?? s.selectedRecord)
 			: null
 	);
+
+	const hints = $derived(draftHints(s.fields, s.recordDraft, editedRecordValues(), !!editedRecord));
 
 	// The drawer's scrim covers the page, so an error reported while it is open appears inside it.
 	let reported = $state<{ message: string; tone: DialogFeedbackTone } | null>(null);
@@ -87,6 +96,21 @@
 			}
 		})
 	);
+
+	function canSelectState(field: FormField, option: string): boolean {
+		const transitions = field.extra?.transitions;
+		if (!Array.isArray(transitions) || !editedRecord) return true;
+		const current = editedRecord.values[field.key];
+		if (option === current) return true;
+		const role = s.formPermissions?.effective.role;
+		const owned = recordOwnedByUser(editedRecord, s.fields, s.currentUserId ?? undefined);
+		return rows(transitions).some(
+			(step) =>
+				step.to === option &&
+				strings(step.from).includes(String(current)) &&
+				transitionActorAllowed(step, s.fields, role, owned)
+		);
+	}
 
 	function memberLabel(userId: string | null | undefined): string {
 		if (!userId) return '';
@@ -154,7 +178,11 @@
 
 				{#each s.fields as field (field.key)}
 					<svelte:element
-						this={fieldType(field) === 'secret' ? 'div' : 'label'}
+						this={['secret', 'address', 'relation', 'image', 'multi_select'].includes(
+							fieldType(field)
+						) || managedInput(field, s.commerce, s.isFormAdministrator, !!editedRecord)
+							? 'div'
+							: 'label'}
 						class="space-y-1 {fieldType(field) === 'textarea' ||
 						fieldType(field) === 'rich_text' ||
 						fieldType(field) === 'signature' ||
@@ -193,7 +221,30 @@
 							{/if}
 						</span>
 
-						{#if fieldType(field) === 'boolean'}
+						{#if managedInput(field, s.commerce, s.isFormAdministrator, !!editedRecord)}
+							<FieldValue
+								{field}
+								value={editedRecord?.values[field.key] ??
+									(field.type === 'single_select' ? field.extra?.initial : undefined)}
+								ctx={s.fieldCtx}
+								variant="panel"
+							/>
+						{:else if field.type === 'address' && s.commerce.address}
+							<AddressInput
+								{field}
+								value={s.recordDraft[field.key]}
+								disabled={fieldReadOnlyByCondition(field, s.recordDraft)}
+								onchange={(next) => setDraftValue(field.key, next)}
+							/>
+						{:else if field.type === 'image' && field.extra?.multiple === true && s.commerce.gallery}
+							<ImageGalleryInput
+								project={s.projectId}
+								value={s.recordDraft[field.key]}
+								disabled={fieldReadOnlyByCondition(field, s.recordDraft)}
+								onchange={(next) => setDraftValue(field.key, next)}
+								onbusy={(b) => galleryBusy(field.key, b)}
+							/>
+						{:else if fieldType(field) === 'boolean'}
 							<input
 								type="checkbox"
 								checked={Boolean(s.recordDraft[field.key])}
@@ -214,12 +265,15 @@
 								onchange={(event) => setDraftValue(field.key, selectValue(event))}
 								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
-								<option value="">{$t('forms.selectPlaceholder')}</option>
+								{#if !Array.isArray(field.extra?.transitions)}<option value=""
+										>{$t('forms.selectPlaceholder')}</option
+									>{/if}
 
 								{#each recordSelectOptions(field, s.recordDraft) as option, index (index)}
 									<option
 										value={option}
-										disabled={optionDisabledForSingleDraft(field, option)}
+										disabled={optionDisabledForSingleDraft(field, option) ||
+											!canSelectState(field, option)}
 										data-option-disabled={optionDisabled(field, option) ? option : undefined}
 										data-option-archived={optionArchived(field, option) ? option : undefined}
 										data-option-description={optionDescription(field, option) || undefined}
@@ -266,43 +320,17 @@
 									</label>
 								{/each}
 							</div>
-						{:else if fieldType(field) === 'relation' && field.relation?.cardinality === 'many'}
-							{#each relationTargetOptions(field) as target (target.record_id)}
-								<label
-									><input
-										type="checkbox"
-										checked={draftArray(field.key).includes(target.record_id)}
-										disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
-											s.relationTargetsLoading}
-										onchange={(event) =>
-											setDraftValue(
-												field.key,
-												event.currentTarget.checked
-													? [...draftArray(field.key), target.record_id]
-													: draftArray(field.key).filter((id) => id !== target.record_id)
-											)}
-									/>
-									{target.display || target.title}</label
-								>
-							{/each}
-						{:else if fieldType(field) === 'relation' && field.relation?.form_key}
-							<select
-								value={relationDraftValue(field)}
-								disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
-									s.relationTargetsLoading}
-								onchange={(event) => setDraftValue(field.key, selectValue(event))}
-								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-							>
-								<option value="">
-									{s.relationTargetsLoading
-										? $t('forms.loadingRelationTargets')
-										: $t('forms.selectRelationTarget')}
-								</option>
-
-								{#each relationTargetOptions(field) as target, index (index)}
-									<option value={target.record_id}>{target.display || target.title}</option>
-								{/each}
-							</select>
+						{:else if field.type === 'relation' && field.relation?.form_key}
+							{#key s.selectedForm.id + field.key}
+								<RelationPicker
+									formId={s.selectedForm.id}
+									{field}
+									value={s.recordDraft[field.key]}
+									stored={editedRecord?.values[field.key]}
+									disabled={fieldReadOnlyByCondition(field, s.recordDraft)}
+									onchange={(next) => setDraftValue(field.key, next)}
+								/>
+							{/key}
 						{:else if fieldType(field) === 'child_table'}
 							<div
 								class="rounded-card border border-line bg-nav px-3 py-2 text-support text-fg-muted"
@@ -616,7 +644,12 @@
 			</div>
 
 			<div class="mt-4 flex justify-end">
-				<Button variant="primary" loading={s.recordSubmitting} onclick={handleSaveRecord}>
+				<Button
+					variant="primary"
+					disabled={uploading.length > 0}
+					loading={s.recordSubmitting}
+					onclick={handleSaveRecord}
+				>
 					{#if s.editingRecordId}
 						<Pencil class="mr-2 h-4 w-4" aria-hidden="true" />
 						{$t('forms.saveRecord')}

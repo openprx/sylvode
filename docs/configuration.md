@@ -165,6 +165,9 @@ command line in [integrations/cli.md](integrations/cli.md).
 | `allow_write_call` | boolean | `true` | `false` disables every write tool except the task lifecycle tools. Reads are not affected. |
 | `listen` | boolean | `true` | `false` turns push off: the server stops declaring `tools.listChanged` and `resources.subscribe` and answers `subscriptions/listen` with `-32601`. |
 | `allowed_origins` | array of strings | `[]` | `Origin` values the MCP routes accept, exact `scheme://host[:port]`. A request without `Origin` is always served; a request with an unlisted `Origin` gets `403`. |
+| `large_body_deadline_secs` | positive integer | `120` | Total seconds to read an admitted request larger than 2 MiB. |
+| `large_body_min_bytes_per_sec` | positive integer | `65536` | Minimum average rate for the same requests. Five seconds of startup grace plus the time earned by bytes received is capped at the total read deadline. |
+| `request_timeout_secs` | positive integer | `180` | Seconds to produce response headers on any HTTP or SSE route. Established streams may continue. |
 | `max_listen_streams` | integer | `10000` | At least 1. Open listen streams the `http` transport accepts in total (one credential may hold 1,000). |
 | `trusted_proxies` | array of strings | `["loopback"]` | Peers whose `X-Real-IP` header names the real client, for the per-address limit on refused credentials. Each entry is `loopback` (any loopback address) or an IP address. The proxy must overwrite the header (nginx: `proxy_set_header X-Real-IP $remote_addr;`). A peer not listed is the client itself and its headers are ignored; a listed peer that sends no valid header is counted only against one shared ceiling. |
 

@@ -58,6 +58,7 @@
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
 	import RecordPluginActions from '#lib/components/plugins/RecordPluginActions.svelte';
 	import RecordPluginPanels from '#lib/components/plugins/RecordPluginPanels.svelte';
+	import type { Snippet } from 'svelte';
 	import FieldValue from './FieldValue.svelte';
 	import Popover from './Popover.svelte';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
@@ -81,6 +82,7 @@
 		recordUrl: string;
 		memberName: (userId: string | null | undefined) => string;
 		canEdit: boolean;
+		commerceActions?: Snippet;
 		canDelete: boolean;
 		canRestore: boolean;
 		showConfigBadges: boolean;
@@ -140,6 +142,7 @@
 		recordUrl,
 		memberName,
 		canEdit,
+		commerceActions,
 		canDelete,
 		canRestore,
 		showConfigBadges,
@@ -941,6 +944,7 @@
 						</dl>
 					{/if}
 
+					{@render commerceActions?.()}
 					{#if noValues}
 						<div class="space-y-2 px-4 py-4 text-support text-fg-muted">
 							<p>{$t('forms.recordPanel.noValues')}</p>

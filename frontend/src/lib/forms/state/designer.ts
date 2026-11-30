@@ -59,7 +59,9 @@ export class DesignerController extends FormsController {
 	buildSchemaFromDrafts = (
 		drafts: FieldDraft[] = this.s.fieldDrafts,
 		syncFormDraft = true,
-		schemaExtra: Record<string, unknown> = {}
+		schemaExtra: Record<string, unknown> = syncFormDraft && this.s.formDraft.unique?.length
+			? { unique: this.s.formDraft.unique }
+			: {}
 	): Record<string, unknown> => {
 		const schema = schemaFromDrafts(drafts, schemaExtra);
 
@@ -500,6 +502,36 @@ export class DesignerController extends FormsController {
 		return extra;
 	}
 
+	validateDraftSchema = async () => {
+		const form = this.s.selectedForm;
+		if (!form) return;
+		try {
+			const draft = () =>
+				this.buildSchemaFromDrafts(
+					this.s.designerFieldDrafts,
+					false,
+					this.designerSchemaExtra(form)
+				);
+			const schema = draft();
+			const sent = JSON.stringify(schema);
+			const response = await formsApi.validateSchema(form.project_id, schema);
+			if (form.id !== this.s.selectedForm?.id || sent !== JSON.stringify(draft())) return;
+			if (response.code !== 0 || !response.data) {
+				toast.error(describeResult(response));
+				return;
+			}
+			this.s.designerSchemaIssues = issuesByField(response.data.errors, schema);
+			if (response.data.valid) toast.success(translate('forms.commerce.valid'));
+			else
+				toast.error(
+					translate('lowcode.forms.designer.schemaInvalid', {
+						values: { count: response.data.errors.length }
+					})
+				);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : translate('forms.invalidSchema'));
+		}
+	};
 	saveDesignerSchema = async () => {
 		if (!this.s.selectedForm) return;
 

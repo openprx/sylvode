@@ -34,6 +34,7 @@ import {
 import * as precedence from '#lib/forms/view-precedence.js';
 import type { FormWorkflowMode } from '#lib/components/forms/FormWorkflowTabs.svelte';
 import { page } from '$app/state';
+import { commerceCapabilities } from '#lib/forms/commerce.js';
 import type { FieldDisplayContext } from '#lib/forms/field-display.js';
 import { fieldRevealAllowed, isSecretField, type SecretRevealRole } from '#lib/forms/secret.js';
 import * as arrangement from '#lib/forms/view-arrangement.js';
@@ -352,6 +353,7 @@ export class FormsPageState {
 
 	// owner: create-form
 	formDraft = $state({
+		unique: [] as Record<string, unknown>[],
 		key: '',
 		name: '',
 		description: '',
@@ -626,12 +628,13 @@ export class FormsPageState {
 	);
 
 	/** Only a signed-in owner or admin sets who may reveal a secret; the server refuses anyone else. */
-	readonly canEditReveal = $derived(
+	readonly isFormAdministrator = $derived(
 		this.formPermissions !== null &&
 			!this.formPermissions.effective.is_bot &&
 			['owner', 'admin'].includes(this.formPermissions.effective.role)
 	);
 
+	readonly canEditReveal = $derived(this.isFormAdministrator);
 	readonly secretFields = $derived(this.fields.filter((field) => isSecretField(field)));
 
 	readonly canDesign = $derived(this.formPermissions?.effective.actions['form.design'] ?? true);
@@ -929,6 +932,7 @@ export class FormsPageState {
 			: -1
 	);
 
+	commerce = $state(commerceCapabilities());
 	readonly fieldCtx = $derived<FieldDisplayContext>({
 		locale: currentLocale() ?? 'en',
 		formKey: this.selectedForm?.key ?? '',

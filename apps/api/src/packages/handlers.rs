@@ -653,6 +653,42 @@ mod tests {
     use serde_json::json;
     use sv_package::Manifest;
 
+    #[tokio::test]
+    async fn busy_bot_verification_returns_retry_after_before_reading_the_package() {
+        use crate::routes::context::tenant_fixture::{
+            bot_context_for, claims_for, seed_bot_user, seed_tenant, state_for,
+        };
+        use axum::{
+            Extension, Router,
+            body::Body,
+            http::{Request, StatusCode, header},
+            routing::post,
+        };
+        use tower::ServiceExt;
+
+        let scratch = crate::scratch_or_skip!("busy_bot_package");
+        let tenant = seed_tenant(&scratch.db, "busy-package").await;
+        let bot = seed_bot_user(&scratch.db, &tenant).await;
+        let app = Router::new()
+            .route("/workspaces/{id}", post(super::submit_package_upload))
+            .layer(Extension(claims_for(bot)))
+            .layer(Extension(bot_context_for(bot, tenant.workspace_id, &["write"])))
+            .with_state(state_for(scratch.db.clone()));
+        let slot = super::try_bot_slot().expect("reserve bot verification");
+        let request = Request::post(format!("/workspaces/{}", tenant.workspace_id))
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=fixture")
+            .body(Body::empty())
+            .expect("multipart request");
+        let response = tokio::time::timeout(std::time::Duration::from_secs(5), app.oneshot(request))
+            .await
+            .expect("bounded refusal")
+            .expect("infallible router");
+        drop(slot);
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers().get(header::RETRY_AFTER).expect("retry delay"), "15");
+        scratch.drop_self().await;
+    }
+
     #[test]
     fn the_analysis_lists_each_page_with_its_menu_label() {
         let manifest: Manifest = serde_json::from_value(json!({

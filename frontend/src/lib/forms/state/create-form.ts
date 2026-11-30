@@ -55,6 +55,7 @@ export class CreateFormController extends FormsController {
 
 	resetFormDraft = () => {
 		this.s.formDraft = {
+			unique: [],
 			key: '',
 			name: '',
 			description: '',

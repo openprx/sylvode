@@ -17,6 +17,8 @@ use uuid::Uuid;
 pub enum WriteMode<'a> {
     Create(super::claim::Claims),
     Update(&'a Value),
+    CounterEffect(&'a Value),
+    Transition(&'a Value, &'a str),
 }
 
 /// The source is locked (or private on create). Normalize scalar inputs, apply authorized link
@@ -36,17 +38,45 @@ pub async fn write(
         values::NormalizedValues,
     };
     use crate::routes::form::{apply_autonumber_values, calculate_with_declarations};
-    crate::middleware::write_credential::WriteCredential::presented_for_write()?;
+    let effect = matches!(&mode, WriteMode::CounterEffect(_));
+    if effect
+        && (!matches!(reader, Reader::System)
+            || input.as_object().is_none_or(|patch| {
+                patch.keys().any(|k| {
+                    !super::transitions::fields(&form.schema).any(|f| f["key"] == *k && f.get("counter").is_some())
+                })
+            }))
+    {
+        return Err(Refusal::Configuration.error());
+    }
+    if !matches!(
+        (reader, &mode),
+        (Reader::System, WriteMode::Transition(..) | WriteMode::CounterEffect(_))
+    ) {
+        crate::middleware::write_credential::WriteCredential::presented_for_write()?;
+    }
+    let requested = match &mode {
+        WriteMode::Transition(_, key) => Some(*key),
+        _ => None,
+    };
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
     let record = ctx.record_id.ok_or(ApiError::Internal)?;
     let (prior, claims) = match mode {
         WriteMode::Create(claims) => (None, claims),
-        WriteMode::Update(old) => (Some(old), super::claim::Claims::default()),
+        WriteMode::Update(old) | WriteMode::Transition(old, _) | WriteMode::CounterEffect(old) => {
+            (Some(old), super::claim::Claims::default())
+        }
     };
     super::check_output_input(&form.schema, input)?;
+    if !effect {
+        super::transitions::prepare(&form.schema, reader, prior, input, &mut scalars)?;
+    }
     super::strip_outputs(&form.schema, &mut scalars);
     let plan = plan(tx, reader, form, prior.map(|values| (record, values)), input, &scalars).await??;
     let mut parents = super::parent_ids(tx, &[record]).await?;
+    let prior_view = super::transitions::prior_view(tx, reader, form, ctx, prior, &scalars)
+        .boxed()
+        .await?;
     let links = plan.sync(tx, form, record, actor).await?;
     super::owner::assign(tx, reader, form, record, prior, &mut scalars).await?;
     if prior.is_none()
@@ -105,7 +135,88 @@ pub async fn write(
             unmet_required_fields: Vec::new(),
         }
     };
+    // Only visit relation-backed values for an update which actually enters a new state.
+    // These values participate in guards and requirements but never enter stored record JSON.
+    let view = if prior_view.is_some() {
+        let mut current = out.values.clone();
+        super::present(tx, reader, form, record, &mut current, &ctx.denied_read_fields, &[])
+            .boxed()
+            .await?;
+        Some(current)
+    } else {
+        None
+    };
+    let transitions = super::transitions::check(
+        &form.schema,
+        reader,
+        ctx,
+        prior_view.as_ref().or(prior),
+        view.as_ref().unwrap_or(&out.values),
+        requested,
+        effect.then_some(input),
+    )?;
+    let states = transitions
+        .iter()
+        .filter_map(|t| t.to.as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    let mut effects = super::effects::Effects::default();
+    effects.reverse(tx, record, &states).await?;
+    effects
+        .collect(
+            tx,
+            form,
+            record,
+            &out.values,
+            super::effects::Triggers {
+                subject: record,
+                create: prior.is_none(),
+                links: &links.added,
+                states: &states,
+            },
+            ctx.now,
+        )
+        .await?;
+    effects.collect_lines(tx, record, &states, ctx.now).await?;
+    for (id, (line, fields)) in &claimed {
+        if super::fields(&line.schema).any(|f| f.get("effects").is_some()) {
+            let row = crate::routes::form::find_record_with_lock(tx, *id, "").await?;
+            let added = fields
+                .iter()
+                .map(|key| (key.clone(), BTreeSet::from([record])))
+                .collect();
+            effects
+                .collect(
+                    tx,
+                    line,
+                    *id,
+                    &row.values,
+                    super::effects::Triggers {
+                        subject: record,
+                        create: false,
+                        links: &added,
+                        states: &[],
+                    },
+                    ctx.now,
+                )
+                .await?;
+        }
+    }
+    for change in transitions {
+        let detail = json!({"key":change.key,"from":change.from,"to":change.to});
+        insert_form_event_with_idempotency(
+            tx,
+            form,
+            Some(record),
+            "form.record.transitioned",
+            actor,
+            json!({"kind":ctx.caller.role}),
+            json!({"record_id":record,"field":change.field,"values":{(change.field):detail}}),
+            None,
+        )
+        .await?;
+    }
     let changes = Changes {
+        effects,
         declarations: claims.declarations,
         parents,
         claimed,
@@ -117,6 +228,7 @@ pub async fn write(
 
 #[derive(Default, Debug)]
 pub struct Changes {
+    effects: super::effects::Effects,
     declarations: super::ReverseDeclarations,
     changed: Vec<String>,
     parents: BTreeSet<Uuid>,
@@ -124,11 +236,21 @@ pub struct Changes {
 }
 
 impl Changes {
+    // A counter patch contains only scalar fields. Its parents can be refreshed once, after
+    // the entire effect batch has persisted, so rollups see the final set of counters.
+    pub(super) fn counter_parents(self) -> Result<BTreeSet<Uuid>, ApiError> {
+        if !self.changed.is_empty() || !self.claimed.is_empty() || !self.effects.is_empty() {
+            return Err(Refusal::Configuration.error());
+        }
+        Ok(self.parents)
+    }
+
     /// The caller has persisted the source. Recalculate from its committed-in-transaction values
     /// before emitting any of the relation events.
     pub async fn finish(
         self,
         tx: &DatabaseTransaction,
+        state: &platform::app::AppState,
         form: &FormResponse,
         id: Uuid,
         actor: Option<Uuid>,
@@ -137,12 +259,14 @@ impl Changes {
         for (member, (source, fields)) in self.claimed {
             emit(tx, &source, member, actor, &fields).await?;
         }
-        emit(tx, form, id, actor, &self.changed).await
+        emit(tx, form, id, actor, &self.changed).await?;
+        self.effects.apply(tx, state, actor, &self.declarations).await
     }
 }
 
 #[derive(Default)]
 pub(super) struct Links {
+    added: BTreeMap<String, BTreeSet<Uuid>>,
     pub changed: Vec<String>,
     pub inserted: BTreeSet<String>,
 }
@@ -196,6 +320,7 @@ async fn sync(
             .query_all(Statement::from_sql_and_values(DbBackend::Postgres, insert, args))
             .await?;
         if !added.is_empty() {
+            links.added.insert(name.to_owned(), delta.add.clone());
             links.inserted.insert(name.to_owned());
         }
         if !added.is_empty() || removed != 0 {
@@ -521,6 +646,30 @@ pub(super) async fn store_projection(
     ))
     .await?;
     refresh_record_projection(tx, form.project_id, form.id, id, &form.schema, values).await
+}
+
+/// Validate the final system-generated patch before persisting its unique keys and projections.
+pub(super) async fn persist_system_update(
+    tx: &DatabaseTransaction,
+    state: &platform::app::AppState,
+    form: &FormResponse,
+    id: Uuid,
+    values: &Value,
+    actor: Option<Uuid>,
+) -> Result<(), ApiError> {
+    crate::plugins::hooks::run_field_validator_hooks_with_conn(
+        tx,
+        state,
+        form.workspace_id,
+        form.project_id,
+        form.id,
+        &form.key,
+        &form.schema,
+        values,
+    )
+    .await?;
+    store_derived(tx, form, id, values, actor).await?;
+    Ok(())
 }
 
 pub(super) async fn store_derived(

@@ -268,6 +268,20 @@ async fn legacy_requests_need_no_mcp_headers_and_the_version_header_alone_stays_
 }
 
 #[tokio::test]
+async fn the_configured_request_timeout_bounds_a_small_rpc_waiting_for_the_api() -> TestResult {
+    let server = Server::start("request_timeout_secs = 1\n").await?;
+    let uri = "sylvode://issues/SLOW-1";
+    let body = modern_body(1, "resources/read", json!({"uri": uri}));
+    let response = tokio::time::timeout(
+        Duration::from_secs(4),
+        server.modern(TOKEN, &body, &[("Mcp-Name", uri)]),
+    )
+    .await??;
+    assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_modern_response_carries_no_session_id_and_get_is_405() -> TestResult {
     let server = Server::start("").await?;
     let response = server

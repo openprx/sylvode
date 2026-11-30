@@ -4,7 +4,7 @@
 //! operators `! - * / % + < <= > >= == != && || ?: in`, index and field select; the macros `has`,
 //! `all` and `exists` (no nesting; the range is a list literal or a variable path); the functions in
 //! `subset::GLOBAL_FUNCTIONS` and `subset::MEMBER_FUNCTIONS`. `matches` takes a string literal from
-//! the regex subset. Unary minus applies to numeric literals only (write `0 - x`), because the
+//! the regex subset. Unary minus accepts numeric literals and directly bound record fields, because the
 //! `cel` crate negates integers without an overflow check; `has()` takes a variable path.
 //!
 //! Timestamps are integers: Unix seconds, UTC. `now`, datetime field values, `date('YYYY-MM-DD')`
@@ -58,7 +58,7 @@ impl Env {
     #[must_use]
     pub const fn variables(self) -> &'static [&'static str] {
         match self {
-            Self::FieldRule => &["value", "record", "now", "user"],
+            Self::FieldRule => &["value", "record", "prior", "now", "user"],
             Self::Computed => &["record", "now"],
             Self::Default => &["now", "user"],
             Self::LayoutWhen => &["params", "data", "slot", "viewer"],
@@ -129,6 +129,7 @@ impl Vars {
 /// A checked expression, ready to evaluate. `Send + Sync`, so callers can cache it.
 #[derive(Debug)]
 pub struct Program {
+    uses_prior: bool,
     compiled: cel::Program,
     env: Env,
     source: String,
@@ -157,6 +158,7 @@ pub fn compile(src: &str, env: Env) -> Result<Program, RuleDefError> {
     let mut patterns = Vec::new();
     collect_patterns(program.expression(), &mut patterns)?;
     Ok(Program {
+        uses_prior: checked.uses_prior,
         compiled: program,
         env,
         source: src.to_owned(),
@@ -283,6 +285,47 @@ impl Program {
         selected_keys(root, self.compiled.expression(), &mut keys).then_some(keys)
     }
 
+    /// Whether two computed deltas are a literal integer pair or the positive and
+    /// negative forms of the same record field (the subset's permitted negation).
+    /// A field reference is canonical: `record.f` and `record['f']` name the same field,
+    /// compared under the form-key normalization (trimmed, ASCII lowercase).
+    #[must_use]
+    pub fn opposite_delta(&self, other: &Self) -> bool {
+        use cel::common::ast::operators;
+        fn field(expr: &Expr) -> Option<String> {
+            let record = |e: &Expr| matches!(e, Expr::Ident(n) if n == "record");
+            let name = match expr {
+                Expr::Select(s) if !s.test && record(&s.operand.expr) => s.field.as_str(),
+                Expr::Call(c) if c.func_name == operators::INDEX => match c.args.as_slice() {
+                    [target, index] if record(&target.expr) => match &index.expr {
+                        Expr::Literal(LiteralValue::String(name)) => name.inner(),
+                        _ => return None,
+                    },
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            Some(name.trim().to_ascii_lowercase())
+        }
+        let a = &self.compiled.expression().expr;
+        let b = &other.compiled.expression().expr;
+        match (a, b) {
+            (Expr::Literal(LiteralValue::Int(a)), Expr::Literal(LiteralValue::Int(b))) => {
+                a.inner().checked_neg().as_ref() == Some(b.inner())
+            }
+            (Expr::Call(c), operand) | (operand, Expr::Call(c)) if c.func_name == operators::NEGATE => {
+                matches!(c.args.as_slice(), [arg] if field(&arg.expr).is_some_and(|name| field(operand) == Some(name)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the expression reads the outer prior record.
+    #[must_use]
+    pub const fn uses_prior(&self) -> bool {
+        self.uses_prior
+    }
+
     /// The environment the program was compiled for.
     #[must_use]
     pub const fn env(&self) -> Env {
@@ -315,7 +358,9 @@ impl Program {
         let mut ctx = Context::with_env(Arc::new(cel::Env::default()));
         functions::register(&mut ctx, Arc::clone(&self.patterns));
         for name in self.env.variables() {
-            if let Some(v) = vars.values.get(*name) {
+            if (*name != "prior" || self.uses_prior)
+                && let Some(v) = vars.values.get(*name)
+            {
                 ctx.add_variable_from_value(*name, bind::to_value(v)?);
             }
         }
@@ -375,6 +420,25 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn opposite_deltas_name_one_field_however_it_is_spelled() {
+        let delta = |src: &str| compile(src, Env::Computed).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        let forward = delta("-record.quantity");
+        for reverse in [
+            "record.quantity",
+            "record['quantity']",
+            "record['Quantity']",
+            "record[' quantity ']",
+        ] {
+            assert!(forward.opposite_delta(&delta(reverse)), "{reverse}");
+            assert!(delta(reverse).opposite_delta(&forward), "{reverse}");
+        }
+        assert!(!forward.opposite_delta(&delta("record.amount")));
+        assert!(!forward.opposite_delta(&delta("record['amount']")));
+        assert!(!forward.opposite_delta(&delta("-record.quantity")));
+        assert!(delta("-2").opposite_delta(&delta("2")));
+    }
 
     fn verdict(src: &str, env: Env, vars: &Vars) -> String {
         match compile(src, env) {

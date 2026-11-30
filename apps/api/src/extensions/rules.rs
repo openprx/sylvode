@@ -391,7 +391,7 @@ async fn related_forms(
          WHERE workspace_id = $1 AND project_id = $2 AND archived_at IS NULL AND (schema = $3::jsonb OR EXISTS (
             SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(f.schema->'fields') = 'array'
                 THEN f.schema->'fields' ELSE '[]'::jsonb END) x
-            WHERE x#>>'{formula,op}' LIKE 'rollup!_%' ESCAPE '!' OR x#>'{relation,claim}' IS NOT NULL))",
+            WHERE x#>>'{formula,op}' LIKE 'rollup!_%' ESCAPE '!' OR x#>'{relation,claim}' IS NOT NULL OR x ? 'counter' OR x#>>'{formula,op}' IN ('child_sum','child_count','child_min','child_max')))",
         vec![workspace_id.into(), project_id.into(), schema.clone().into()],
     ))
     .all(db)
@@ -403,9 +403,16 @@ async fn related_forms(
         .collect();
     let mut related: HashMap<Uuid, &FormRow> = HashMap::new();
     for row in &rows {
-        if relations(&row.schema).iter().any(|f| {
-            f.pointer("/relation/claim").is_some() && text(f, "/relation/form_key").is_some_and(|k| own.contains(k))
-        }) {
+        // A receipt can still reach a counter after a schema or claim link changes,
+        // and legacy parents need no declared reverse. Prepare these schemas ahead
+        // of the transaction so a newly linked parent has its own plugin rule set.
+        let effect_target_or_parent = schema_fields(&row.schema)
+            .any(|f| f.get("counter").is_some() || text(f, "/formula/op").is_some_and(|op| op.starts_with("child_")));
+        if effect_target_or_parent
+            || relations(&row.schema).iter().any(|f| {
+                f.pointer("/relation/claim").is_some() && text(f, "/relation/form_key").is_some_and(|k| own.contains(k))
+            })
+        {
             related.insert(row.id, row);
         }
     }
@@ -416,16 +423,17 @@ async fn related_forms(
         let mut next = Vec::new();
         for current in frontier {
             for rel in relations(current) {
-                let (Some(target), Some(reverse)) =
-                    (text(&rel, "/relation/form_key"), text(&rel, "/relation/reverse/key"))
-                else {
+                let Some(target) = text(&rel, "/relation/form_key") else {
                     continue;
                 };
                 for row in rows.iter().filter(|row| row.key == target) {
-                    let parent = schema_fields(&row.schema).any(|f| {
-                        text(f, "/formula/op").is_some_and(|op| op.starts_with("rollup_"))
-                            && text(f, "/formula/reverse") == Some(reverse)
-                    });
+                    let reverse = text(&rel, "/relation/reverse/key");
+                    let parent = rel.get("effects").is_some()
+                        || reverse.is_some()
+                            && schema_fields(&row.schema).any(|f| {
+                                text(f, "/formula/op").is_some_and(|op| op.starts_with("rollup_"))
+                                    && text(f, "/formula/reverse") == reverse
+                            });
                     if parent && related.insert(row.id, row).is_none() {
                         next.push(&row.schema);
                     }

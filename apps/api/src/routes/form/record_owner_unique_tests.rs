@@ -396,3 +396,6 @@ async fn b2_mentions_owned_record_is_readable_by_its_owner() {
 
 #[path = "record_owner_fix1_tests.rs"]
 mod fix1;
+
+#[path = "record_transition_tests.rs"]
+mod transition_tests;

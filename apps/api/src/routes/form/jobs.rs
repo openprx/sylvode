@@ -2382,6 +2382,13 @@ async fn preview_import_row(
     )
     .await?;
     let reader = crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?;
+    crate::forms::relation_v2::transitions::prepare(
+        &form.schema,
+        &reader,
+        None,
+        &row.values,
+        &mut values_with_formula,
+    )?;
     let relation_plan =
         crate::forms::relation_v2::plan(&state.db, &reader, form, None, &row.values, &values_with_formula).await??;
     let proposed = relation_plan
@@ -2414,6 +2421,7 @@ async fn preview_import_row(
     .await??
     .map_err(crate::forms::rules::FieldErrors::into_api_error)?
     .values;
+    crate::forms::relation_v2::transitions::validate_preview(&form.schema, &reader, &ctx, None, &calculated)?;
     relation_plan.validate_final(&calculated)?;
     run_field_validator_hooks(
         state,
