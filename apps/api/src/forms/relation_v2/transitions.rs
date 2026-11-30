@@ -123,11 +123,35 @@ pub(super) fn check_field(f: &Value, schema: &Value) -> Result<(), DefError> {
         && (!super::is_relation(f)
             || effects
                 .as_array()
-                .is_none_or(|a| a.is_empty() || a.len() > 200 || !a.iter().all(valid_effect)))
+                .is_none_or(|a| a.is_empty() || a.len() > 200 || !a.iter().all(valid_effect) || !reversals_pair(a)))
     {
         return Err(bad("/effects"));
     }
     Ok(())
+}
+
+/// A state effect on the counter a create/link effect changes undoes that recorded application,
+/// so it must be recognisably its opposite. An unpaired one would apply a fresh delta on top of
+/// the receipt instead, so the schema refuses it.
+fn reversals_pair(effects: &[Value]) -> bool {
+    let program = |e: &Value| sv_rules::compile(e["delta"].as_str().unwrap_or_default(), Env::Computed).ok();
+    effects
+        .iter()
+        .filter(|e| e["when"].as_str().is_some_and(|w| w.starts_with("state:")))
+        .all(|reverse| {
+            let target = super::effects::canonical(reverse.get("target_field"));
+            let forwards: Vec<_> = effects
+                .iter()
+                .filter(|e| matches!(e["when"].as_str(), Some("create" | "link")))
+                .filter(|e| super::effects::canonical(e.get("target_field")) == target)
+                .collect();
+            forwards.is_empty()
+                || program(reverse).is_some_and(|r| {
+                    forwards
+                        .iter()
+                        .any(|e| program(e).is_some_and(|p| p.opposite_delta(&r)))
+                })
+        })
 }
 
 fn valid_effect(effect: &Value) -> bool {

@@ -621,7 +621,7 @@ async fn lock_forms(tx: &DatabaseTransaction, ids: &[Uuid], autonumber: bool, ex
             AND l.relation_type='parent_child' AND l.target_type='form_record'
             JOIN form_records p ON p.id=l.source_record_id WHERE c.form_id=here.id AND p.form_id=adjacent.id
             AND EXISTS (SELECT FROM jsonb_array_elements(adjacent.schema->'fields') d
-                WHERE d#>>'{formula,relation_key}'=l.relation_key AND d#>>'{formula,op}' IN ('child_sum','child_count','child_min','child_max')))
+                WHERE lower(btrim(d#>>'{formula,relation_key}'))=l.relation_key AND d#>>'{formula,op}' IN ('child_sum','child_count','child_min','child_max')))
         ) SELECT id FROM family ORDER BY id";
     let rows = tx.query_all(sql(family, vec![ids.to_vec().into()])).await?;
     let ids = rows

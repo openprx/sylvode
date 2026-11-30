@@ -41,10 +41,17 @@ async fn lines(db: &impl ConnectionTrait, parents: &[Uuid]) -> Result<Vec<Uuid>,
         AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d WHERE d ? 'effects') LIMIT 2001",parents).await
 }
 
-pub(super) async fn existing_rows(tx: &DatabaseTransaction, rows: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
-    let mut sources = lines(tx, rows).await?;
-    let mut locks = sources.clone();
+/// Claim lines that carry effects and the counter rows this write can change (`targets`).
+pub(super) struct ExistingRows {
+    pub lines: Vec<Uuid>,
+    pub targets: Vec<Uuid>,
+}
+
+pub(super) async fn existing_rows(tx: &DatabaseTransaction, rows: &[Uuid]) -> Result<ExistingRows, ApiError> {
+    let lines = lines(tx, rows).await?;
+    let mut sources = lines.clone();
     sources.extend_from_slice(rows);
+    let mut locks = Vec::new();
     locks.extend(ids(tx,"SELECT DISTINCT t.id FROM form_record_links l JOIN form_records s ON s.id=l.source_record_id
         JOIN project_forms f ON f.id=s.form_id JOIN form_records t ON t.id::text=l.target_id AND t.project_id=s.project_id
         JOIN project_forms tf ON tf.id=t.form_id
@@ -59,7 +66,7 @@ pub(super) async fn existing_rows(tx: &DatabaseTransaction, rows: &[Uuid]) -> Re
         )
         .await?,
     );
-    Ok(locks)
+    Ok(ExistingRows { lines, targets: locks })
 }
 
 #[derive(Default, Debug)]
@@ -157,7 +164,7 @@ impl Effects {
                     continue;
                 };
                 let sql = "SELECT l.target_id::uuid AS id, (SELECT d->>'field_id' FROM jsonb_array_elements(f.schema->'fields') d
-                    WHERE d->>'key'=$4 AND d->>'type'='integer' AND d ? 'counter') AS counter_id FROM form_record_links l
+                    WHERE lower(btrim(d->>'key'))=lower(btrim($4)) AND d->>'type'='integer' AND d ? 'counter') AS counter_id FROM form_record_links l
                     LEFT JOIN form_records t ON t.id::text=l.target_id AND t.project_id=l.project_id AND t.archived_at IS NULL
                     LEFT JOIN project_forms f ON f.id=t.form_id AND f.key=$3 AND f.archived_at IS NULL
                     WHERE l.source_record_id=$1 AND l.field_id=$2";
@@ -302,6 +309,11 @@ impl Effects {
     }
 }
 
+/// Field keys compare under the form-key normalization everywhere (trimmed, ASCII lowercase).
+pub(super) fn canonical(name: Option<&Value>) -> Option<String> {
+    name.and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase())
+}
+
 fn compile_delta(effect: &Value) -> Result<sv_rules::Program, ApiError> {
     sv_rules::compile(key(effect, "delta")?, sv_rules::Env::Computed).map_err(|_| Refusal::Configuration.error())
 }
@@ -320,7 +332,7 @@ fn reverse_states(
     for (other_index, other) in definitions.iter().enumerate() {
         let trigger = key(other, "when")?;
         if trigger == when
-            || other.get("target_field") != effect.get("target_field")
+            || canonical(other.get("target_field")) != canonical(effect.get("target_field"))
             || !program.opposite_delta(&compile_delta(other)?)
         {
             continue;

@@ -246,16 +246,25 @@ impl Program {
 
     /// Whether two computed deltas are a literal integer pair or the positive and
     /// negative forms of the same record field (the subset's permitted negation).
+    /// A field reference is canonical: `record.f` and `record['f']` name the same field,
+    /// compared under the form-key normalization (trimmed, ASCII lowercase).
     #[must_use]
     pub fn opposite_delta(&self, other: &Self) -> bool {
         use cel::common::ast::operators;
-        fn field(expr: &Expr) -> Option<&str> {
-            match expr {
-                Expr::Select(s) if !s.test && matches!(&s.operand.expr, Expr::Ident(n) if n == "record") => {
-                    Some(&s.field)
-                }
-                _ => None,
-            }
+        fn field(expr: &Expr) -> Option<String> {
+            let record = |e: &Expr| matches!(e, Expr::Ident(n) if n == "record");
+            let name = match expr {
+                Expr::Select(s) if !s.test && record(&s.operand.expr) => s.field.as_str(),
+                Expr::Call(c) if c.func_name == operators::INDEX => match c.args.as_slice() {
+                    [target, index] if record(&target.expr) => match &index.expr {
+                        Expr::Literal(LiteralValue::String(name)) => name.inner(),
+                        _ => return None,
+                    },
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            Some(name.trim().to_ascii_lowercase())
         }
         let a = &self.compiled.expression().expr;
         let b = &other.compiled.expression().expr;
@@ -370,6 +379,25 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn opposite_deltas_name_one_field_however_it_is_spelled() {
+        let delta = |src: &str| compile(src, Env::Computed).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        let forward = delta("-record.quantity");
+        for reverse in [
+            "record.quantity",
+            "record['quantity']",
+            "record['Quantity']",
+            "record[' quantity ']",
+        ] {
+            assert!(forward.opposite_delta(&delta(reverse)), "{reverse}");
+            assert!(delta(reverse).opposite_delta(&forward), "{reverse}");
+        }
+        assert!(!forward.opposite_delta(&delta("record.amount")));
+        assert!(!forward.opposite_delta(&delta("record['amount']")));
+        assert!(!forward.opposite_delta(&delta("-record.quantity")));
+        assert!(delta("-2").opposite_delta(&delta("2")));
+    }
 
     fn verdict(src: &str, env: Env, vars: &Vars) -> String {
         match compile(src, env) {
