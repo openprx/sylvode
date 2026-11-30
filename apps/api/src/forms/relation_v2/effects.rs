@@ -339,7 +339,11 @@ pub async fn event(
         Some(row.id),
         "form.record.updated",
         actor,
-        json!({"kind":"counter_effect"}),
+        if super::timers::timer_write() {
+            json!({"kind":"counter_effect","plugin_validators":super::timers::VALIDATORS_SKIPPED})
+        } else {
+            json!({"kind":"counter_effect"})
+        },
         json!({"record_id":row.id,"values":values}),
         None,
         Some(crate::routes::form::changed_field_keys(&row.values, values)),

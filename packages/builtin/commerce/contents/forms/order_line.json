@@ -1,0 +1,122 @@
+{
+  "key": "order_line",
+  "name": "Order Line",
+  "title_template": "{id}",
+  "schema": {
+    "version": "sv.form.schema.v2",
+    "fields": [
+      {
+        "field_id": "fld_owner",
+        "key": "owner",
+        "label": "Owner",
+        "type": "owner",
+        "owner_can": {
+          "read": true,
+          "update": "record.order == null",
+          "delete": "record.order == null"
+        }
+      },
+      {
+        "field_id": "fld_variant",
+        "key": "variant",
+        "label": "Variant",
+        "type": "relation",
+        "relation": {
+          "form_key": "variant",
+          "cardinality": "one"
+        },
+        "required": true,
+        "effects": [
+          {
+            "when": "link",
+            "target_field": "stock",
+            "delta": "-record.quantity"
+          },
+          {
+            "when": "state:cancelled",
+            "target_field": "stock",
+            "delta": "record.quantity"
+          },
+          {
+            "when": "state:expired",
+            "target_field": "stock",
+            "delta": "record.quantity"
+          }
+        ]
+      },
+      {
+        "field_id": "fld_quantity",
+        "key": "quantity",
+        "label": "Quantity",
+        "type": "integer",
+        "required": true,
+        "rules": {
+          "validate": [
+            {
+              "rule": "min",
+              "value": 1
+            }
+          ]
+        }
+      },
+      {
+        "field_id": "fld_order",
+        "key": "order",
+        "label": "Order",
+        "type": "relation",
+        "relation": {
+          "form_key": "order",
+          "cardinality": "one",
+          "reverse": {
+            "key": "lines",
+            "label": "Lines",
+            "display": "table"
+          },
+          "claim": {
+            "form_key": "order_line",
+            "scope": "own",
+            "min": 1,
+            "max": 100,
+            "match": "record.order == null"
+          }
+        }
+      },
+      {
+        "field_id": "fld_unit_price",
+        "key": "unit_price",
+        "label": "Unit price",
+        "type": "lookup",
+        "lookup": {
+          "via": "variant",
+          "field": "price",
+          "mode": "snapshot",
+          "snapshot_on": "link"
+        }
+      },
+      {
+        "field_id": "fld_line_total",
+        "key": "line_total",
+        "label": "Line total",
+        "type": "formula",
+        "formula": {
+          "op": "multiply",
+          "args": [
+            "quantity",
+            "unit_price"
+          ],
+          "scale": 2
+        }
+      }
+    ],
+    "unique": [
+      {
+        "fields": [
+          "owner",
+          "variant",
+          "order"
+        ],
+        "on_conflict": "merge:quantity"
+      }
+    ]
+  }
+}

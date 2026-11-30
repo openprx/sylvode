@@ -288,3 +288,6 @@ mod fix1_tests;
 
 #[path = "record_payment_final_tests.rs"]
 mod final_review;
+
+#[path = "record_timer_validator_tests.rs"]
+mod timer_validators;

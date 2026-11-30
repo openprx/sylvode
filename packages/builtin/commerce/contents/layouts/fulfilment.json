@@ -1,0 +1,72 @@
+{
+  "schema": "sv.layout.v1",
+  "key": "commerce.fulfilment",
+  "title": {
+    "en": "Fulfilment",
+    "zh": "订单履约"
+  },
+  "actions": {
+    "operator_order": {
+      "kind": "navigate",
+      "to": {
+        "route": "/operator/order"
+      }
+    },
+    "records_shipment_event_new": {
+      "kind": "navigate",
+      "to": {
+        "route": "/records/shipment_event/new"
+      }
+    }
+  },
+  "root": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "table",
+        "props": {
+          "rows": "$data.rows.items",
+          "columns": [
+            {
+              "field": "status"
+            },
+            {
+              "field": "tracking_no"
+            }
+          ]
+        }
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "Manage orders",
+            "zh": "订单管理"
+          }
+        },
+        "on_click": "operator_order"
+      },
+      {
+        "type": "button",
+        "props": {
+          "label": {
+            "en": "Add tracking event",
+            "zh": "添加物流事件"
+          }
+        },
+        "on_click": "records_shipment_event_new"
+      }
+    ]
+  },
+  "data": {
+    "rows": {
+      "source": "query",
+      "form": "$bind.order",
+      "fields": [
+        "status",
+        "tracking_no"
+      ],
+      "page_size": 30
+    }
+  }
+}

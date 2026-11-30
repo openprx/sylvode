@@ -1,0 +1,32 @@
+{
+  "key": "category",
+  "name": "Category",
+  "title_template": "{title}",
+  "schema": {
+    "version": "sv.form.schema.v2",
+    "fields": [
+      {
+        "field_id": "fld_title",
+        "key": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "field_id": "fld_parent",
+        "key": "parent",
+        "label": "Parent",
+        "type": "relation",
+        "relation": {
+          "form_key": "category",
+          "cardinality": "one",
+          "reverse": {
+            "key": "children",
+            "label": "Children",
+            "display": "list"
+          }
+        }
+      }
+    ]
+  }
+}

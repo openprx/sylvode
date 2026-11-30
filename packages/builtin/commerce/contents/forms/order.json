@@ -1,0 +1,169 @@
+{
+  "key": "order",
+  "name": "Order",
+  "title_template": "{id}",
+  "schema": {
+    "version": "sv.form.schema.v2",
+    "fields": [
+      {
+        "field_id": "fld_owner",
+        "key": "owner",
+        "label": "Owner",
+        "type": "owner",
+        "owner_can": {
+          "read": true,
+          "transitions": [
+            "cancel"
+          ]
+        }
+      },
+      {
+        "field_id": "fld_address",
+        "key": "address",
+        "label": "Address",
+        "type": "address",
+        "required": true,
+        "address": {
+          "required": {
+            "recipient": true,
+            "phone": true,
+            "line1": true,
+            "city": true,
+            "region": true,
+            "postcode": true,
+            "country": true
+          }
+        }
+      },
+      {
+        "field_id": "fld_total",
+        "key": "total",
+        "label": "Total",
+        "type": "formula",
+        "formula": {
+          "op": "rollup_sum",
+          "reverse": "lines",
+          "field": "line_total",
+          "scale": 2
+        }
+      },
+      {
+        "field_id": "fld_shipping_fee",
+        "key": "shipping_fee",
+        "label": "Shipping fee",
+        "type": "computed",
+        "computed": {
+          "cel": "decimal_cmp(record.total, '199.00') >= 0 ? '0.00' : '12.00'",
+          "result": "decimal"
+        }
+      },
+      {
+        "field_id": "fld_tracking_no",
+        "key": "tracking_no",
+        "label": "Tracking no",
+        "type": "text"
+      },
+      {
+        "field_id": "fld_status",
+        "key": "status",
+        "label": "Status",
+        "type": "single_select",
+        "options": [
+          "pending",
+          "paid",
+          "cancelled",
+          "expired",
+          "shipped",
+          "delivered",
+          "refunded"
+        ],
+        "initial": "pending",
+        "transitions": [
+          {
+            "key": "pay",
+            "from": [
+              "pending"
+            ],
+            "to": "paid",
+            "actors": [
+              "system"
+            ]
+          },
+          {
+            "key": "cancel",
+            "from": [
+              "pending"
+            ],
+            "to": "cancelled",
+            "actors": [
+              "system",
+              "owner"
+            ]
+          },
+          {
+            "key": "expire",
+            "from": [
+              "pending"
+            ],
+            "to": "expired",
+            "actors": [
+              "system"
+            ],
+            "after": "15m"
+          },
+          {
+            "key": "ship",
+            "from": [
+              "paid"
+            ],
+            "to": "shipped",
+            "actors": [
+              "member",
+              "admin"
+            ],
+            "requires": [
+              "tracking_no"
+            ]
+          },
+          {
+            "key": "deliver",
+            "from": [
+              "shipped"
+            ],
+            "to": "delivered",
+            "actors": [
+              "member",
+              "admin"
+            ]
+          },
+          {
+            "key": "refund",
+            "from": [
+              "paid",
+              "shipped",
+              "delivered"
+            ],
+            "to": "refunded",
+            "actors": [
+              "member",
+              "admin"
+            ]
+          }
+        ]
+      },
+      {
+        "field_id": "fld_payment",
+        "key": "payment",
+        "label": "Payment",
+        "type": "payment",
+        "payment": {
+          "provider": "mock",
+          "amount": "total",
+          "on_success": "pay",
+          "on_failure": "cancel",
+          "expires": "15m"
+        }
+      }
+    ]
+  }
+}
