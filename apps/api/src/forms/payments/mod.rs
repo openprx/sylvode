@@ -289,8 +289,19 @@ pub(super) async fn transitioned(
         let change = transition(schema, key)
             .ok_or_else(|| refused("payment_configuration"))?
             .1;
-        let (from, to) = if change["to"] == success["to"] || change["to"] == failure["to"] {
-            if callback.map(|settlement| settlement.field) != Some(field) || (change != success && change != failure) {
+        let settling = callback.map(|settlement| settlement.field) == Some(field);
+        let (from, to) = if change["to"] == failure["to"] && !settling {
+            // A transition the table permits (an owner or operator cancelling) reaches the failure
+            // state without a provider outcome. An open intent closes as failed, so no later
+            // success can fulfil it; B3 releases the reservation through its receipt. Without an
+            // open intent there is nothing to close.
+            if values.get(field).and_then(|v| v.get("status")).and_then(Value::as_str) != Some("pending") {
+                continue;
+            }
+            ("pending", "failed")
+        } else if change["to"] == success["to"] || change["to"] == failure["to"] {
+            // Only the provider outcome may settle: success is never reachable without a callback.
+            if !settling || (change != success && change != failure) {
                 return Err(relation_v2::transitions::denied());
             }
             ("pending", if change == success { "succeeded" } else { "failed" })
@@ -311,13 +322,15 @@ pub(super) async fn transitioned(
                 "UPDATE form_payment_intents SET status=$4,
                  paid_at=CASE WHEN $4='succeeded' THEN clock_timestamp() ELSE paid_at END
              WHERE record_id=$1 AND field_id=$2 AND status=$3
-               AND ($4 NOT IN ('succeeded','failed') OR (expires_at>clock_timestamp() AND amount=$5))",
+               AND ($6 OR $4 NOT IN ('succeeded','failed') OR (expires_at>clock_timestamp() AND amount=$5))",
                 [
                     record.into(),
                     text(f, "field_id")?.into(),
                     from.into(),
                     to.into(),
                     callback.map(|settlement| settlement.amount.clone()).into(),
+                    // A permitted cancellation closes the intent; only provider outcomes compare price and time.
+                    (to == "failed" && !settling).into(),
                 ],
             ))
             .await?;
