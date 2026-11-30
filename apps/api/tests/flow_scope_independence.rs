@@ -1200,9 +1200,21 @@ async fn authorization_notifications_are_explicitly_bound_to_the_one_use_ticket(
         .await
         .unwrap();
     assert!(!old.authorization_notifications);
-    let new = scope_collab::issue_with_options(db, owner, page, document, new_client, origin, &[origin.into()], true)
-        .await
-        .unwrap();
+    let new = scope_collab::issue_with_options(
+        db,
+        owner,
+        page,
+        document,
+        new_client,
+        origin,
+        &[origin.into()],
+        scope_collab::TicketOptions {
+            authorization_notifications: true,
+            ..scope_collab::TicketOptions::default()
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(*new.field("authorization_notifications"), true);
     let context = scope_collab::consume(db, new.field("ticket").as_str().unwrap(), new_client, origin)
         .await

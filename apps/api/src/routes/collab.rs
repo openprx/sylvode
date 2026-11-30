@@ -449,6 +449,13 @@ mod collab_database_tests {
         let auth_state = state.clone();
         let app = Router::new()
             .route(
+                "/api/v1/auth/logout",
+                post(crate::routes::auth::logout).route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    bot_or_user_auth_middleware,
+                )),
+            )
+            .route(
                 "/api/v2/flow/collab/tickets",
                 post(post_flow_v2_ticket).route_layer(axum_middleware::from_fn_with_state(
                     auth_state.clone(),
@@ -554,6 +561,135 @@ mod collab_database_tests {
                 other => panic!("unexpected non-text frame: {other:?}"),
             }
         }
+    }
+
+    async fn hello_open_snapshot(ws: &mut WsStream, client_id: &str, document_id: Uuid) -> String {
+        send_frame(
+            ws,
+            &Frame::Hello {
+                protocol_version: PROTOCOL_VERSION,
+                capabilities: vec![],
+                client_id: client_id.to_string(),
+                session_id: Uuid::new_v4(),
+            },
+        )
+        .await;
+        let hello_reply = recv_frame(ws).await;
+        assert!(matches!(hello_reply, Frame::Hello { .. }), "{hello_reply:?}");
+
+        send_frame(
+            ws,
+            &Frame::Open {
+                protocol_version: PROTOCOL_VERSION,
+                document_id,
+                known_seq: None,
+                known_frontier: None,
+            },
+        )
+        .await;
+        let snapshot_frame = recv_frame(ws).await;
+        let Frame::Snapshot { snapshot, head_seq, .. } = snapshot_frame else {
+            panic!("expected a snapshot frame, got {snapshot_frame:?}");
+        };
+        assert_eq!(head_seq, 0, "a brand-new document starts at head_seq 0");
+        snapshot
+    }
+
+    async fn verify_logout_on_sockets(
+        state: AppState,
+        owner: Uuid,
+        object: Uuid,
+        document: Uuid,
+        workspace_socket: bool,
+    ) {
+        let addr = spawn_server(state.clone()).await;
+        let gone_token = jwt_for(owner);
+        let kept_token = jwt_for(owner);
+        let open = |token: String| async move {
+            let client = Uuid::new_v4().to_string();
+            let ticket = issue_ticket(addr, &token, object, document, &client).await;
+            let mut socket = connect(addr, &ticket, &client).await;
+            hello_open_snapshot(&mut socket, &client, document).await;
+            socket
+        };
+        let mut gone = open(gone_token.clone()).await;
+        let mut kept = open(kept_token).await;
+        let pending_client = Uuid::new_v4().to_string();
+        let pending = issue_ticket(addr, &gone_token, object, document, &pending_client).await;
+
+        let logout: Value = reqwest::Client::new()
+            .post(format!("http://{addr}/api/v1/auth/logout"))
+            .bearer_auth(gone_token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(logout["code"], 0, "{logout}");
+
+        // Drive exactly one production authorization tick for the workspace. Personal sockets
+        // run their own 200 ms tick. Neither socket receives any client traffic to trigger it.
+        if workspace_socket {
+            use crate::flow::collab::{fanout, runtime};
+            fanout::poll_authorization(
+                &state,
+                &runtime::runtime().registry,
+                &mut std::collections::HashMap::new(),
+            )
+            .await;
+        }
+        let closing = tokio::time::timeout(Duration::from_millis(350), gone.next())
+            .await
+            .expect("next tick");
+        let Some(Ok(TMessage::Close(Some(close)))) = closing else {
+            panic!("expected credential loss, got {closing:?}")
+        };
+        assert_eq!(u16::from(close.code), 4403);
+        assert_eq!(close.reason, "authorization revoked");
+        let (_, refused) = raw_upgrade_request(addr, &pending, &pending_client).await;
+        assert_eq!(refused["code"], 401, "{refused}");
+
+        let nonce = Uuid::new_v4().to_string();
+        send_frame(
+            &mut kept,
+            &Frame::Ping {
+                protocol_version: PROTOCOL_VERSION,
+                nonce: nonce.clone(),
+            },
+        )
+        .await;
+        assert!(matches!(recv_frame(&mut kept).await, Frame::Pong { nonce: received, .. } if received == nonce));
+        kept.close(None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn console_logout_closes_only_its_workspace_socket() {
+        let scratch = scratch_or_skip!("logout-workspace");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let (object, document) = create_page(&state, workspace, owner).await;
+        verify_logout_on_sockets(state, owner, object, document, true).await;
+        scratch.drop_self().await;
+    }
+
+    #[tokio::test]
+    async fn console_logout_closes_only_its_personal_socket() {
+        let scratch = scratch_or_skip!("logout-personal");
+        let state = state_for(scratch.db.clone());
+        let (_, owner) = seed_workspace(&state).await;
+        exec(
+            &state,
+            "UPDATE flow_runtime_capabilities SET personal_provisioning=true, personal_writes=true WHERE singleton",
+            vec![],
+        )
+        .await;
+        let (_, roots) = crate::flow::scope::personal_home(&state.db, owner).await.unwrap();
+        let object = roots.first().unwrap().object_id;
+        let view = crate::flow::scope::object_view(&state.db, object, owner).await.unwrap();
+        let document = Uuid::parse_str(view["document_id"].as_str().unwrap()).unwrap();
+        verify_logout_on_sockets(state, owner, object, document, false).await;
+        scratch.drop_self().await;
     }
 
     #[tokio::test]
@@ -1190,38 +1326,6 @@ mod collab_database_tests {
         let (object_id, document_id) = create_page(&state, workspace_id, owner_id).await;
         let token = jwt_for(owner_id);
         let addr = spawn_server(state.clone()).await;
-
-        async fn hello_open_snapshot(ws: &mut WsStream, client_id: &str, document_id: Uuid) -> String {
-            send_frame(
-                ws,
-                &Frame::Hello {
-                    protocol_version: PROTOCOL_VERSION,
-                    capabilities: vec![],
-                    client_id: client_id.to_string(),
-                    session_id: Uuid::new_v4(),
-                },
-            )
-            .await;
-            let hello_reply = recv_frame(ws).await;
-            assert!(matches!(hello_reply, Frame::Hello { .. }), "{hello_reply:?}");
-
-            send_frame(
-                ws,
-                &Frame::Open {
-                    protocol_version: PROTOCOL_VERSION,
-                    document_id,
-                    known_seq: None,
-                    known_frontier: None,
-                },
-            )
-            .await;
-            let snapshot_frame = recv_frame(ws).await;
-            let Frame::Snapshot { snapshot, head_seq, .. } = snapshot_frame else {
-                panic!("expected a snapshot frame, got {snapshot_frame:?}");
-            };
-            assert_eq!(head_seq, 0, "a brand-new document starts at head_seq 0");
-            snapshot
-        }
 
         // Tab A and tab B: two independent WebSocket connections open on the exact same document,
         // exactly like two browser tabs.

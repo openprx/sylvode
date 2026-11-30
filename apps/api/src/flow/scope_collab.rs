@@ -55,9 +55,11 @@ struct Document {
     user_id: Uuid,
     client_id: String,
     authorization_notifications: bool,
+    console_session_id: Option<Uuid>,
 }
 #[derive(Clone)]
 pub struct TicketContext {
+    pub console_session_id: Option<Uuid>,
     pub user_id: Uuid,
     pub scope_id: Uuid,
     pub workspace_id: Option<Uuid>,
@@ -66,9 +68,22 @@ pub struct TicketContext {
     pub client_id: String,
     pub authorization_notifications: bool,
 }
+impl TicketContext {
+    async fn authorize(&self, db: &DatabaseConnection) -> Result<scope::AuthorizationProof, ApiError> {
+        collab::ticket::check_console_sign_in(db, self.console_session_id).await?;
+        scope::authorize(db, self.object_id, self.user_id, PermissionLevel::View).await
+    }
+}
+
 fn digest(raw: &str) -> String {
     hex::encode(Sha256::digest(raw.as_bytes()))
 }
+#[derive(Default)]
+pub struct TicketOptions {
+    pub authorization_notifications: bool,
+    pub console_session_id: Option<Uuid>,
+}
+
 pub async fn issue(
     db: &DatabaseConnection,
     user: Uuid,
@@ -78,7 +93,17 @@ pub async fn issue(
     raw_origin: &str,
     allowed: &[String],
 ) -> Result<Value, ApiError> {
-    issue_with_options(db, user, object, document, client, raw_origin, allowed, false).await
+    issue_with_options(
+        db,
+        user,
+        object,
+        document,
+        client,
+        raw_origin,
+        allowed,
+        TicketOptions::default(),
+    )
+    .await
 }
 #[allow(clippy::too_many_arguments)]
 pub async fn issue_with_options(
@@ -89,8 +114,9 @@ pub async fn issue_with_options(
     client: Uuid,
     raw_origin: &str,
     allowed: &[String],
-    authorization_notifications: bool,
+    options: TicketOptions,
 ) -> Result<Value, ApiError> {
+    let authorization_notifications = options.authorization_notifications;
     let client = client.to_string();
     let origin =
         collab::origin::normalize(raw_origin).ok_or_else(|| ApiError::invalid_update("invalid collab origin"))?;
@@ -130,7 +156,28 @@ pub async fn issue_with_options(
     rand::rngs::OsRng.fill_bytes(&mut secret);
     let ticket = URL_SAFE_NO_PAD.encode(secret);
 
-    let expiry=TicketExpiry::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres,"INSERT INTO collab_tickets(ticket_hash,user_id,workspace_id,scope_id,authz_revision,document_id,client_id,origin,authorization_notifications,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),now()+interval '60 seconds') RETURNING expires_at",vec![digest(&ticket).into(),user.into(),identity.workspace_id.into(),identity.scope_id.into(),proof.revision.into(),document.into(),client.clone().into(),origin.into(),authorization_notifications.into()])).one(&tx).await?.ok_or_else(ApiError::internal)?;
+    let expiry = TicketExpiry::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO collab_tickets (ticket_hash, user_id, workspace_id, scope_id, authz_revision,
+             document_id, client_id, origin, authorization_notifications, console_session_id, created_at, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now()+interval '60 seconds')
+         RETURNING expires_at",
+        [
+            digest(&ticket).into(),
+            user.into(),
+            identity.workspace_id.into(),
+            identity.scope_id.into(),
+            proof.revision.into(),
+            document.into(),
+            client.clone().into(),
+            origin.into(),
+            authorization_notifications.into(),
+            options.console_session_id.into(),
+        ],
+    ))
+    .one(&tx)
+    .await?
+    .ok_or_else(ApiError::internal)?;
     tx.commit().await?;
     let websocket_url = format!(
         "/api/v2/flow/collab/ws?ticket={ticket}&client_id={}",
@@ -160,10 +207,22 @@ pub async fn consume(
     let client = client.to_string();
     let normalized = collab::origin::normalize(origin).ok_or_else(|| ApiError::unauthenticated("invalid ticket"))?;
     let tx = db.begin().await?;
-    let row=Document::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres,"UPDATE collab_tickets t SET consumed_at=now() FROM collab_documents d WHERE t.ticket_hash=$1 AND t.client_id=$2 AND t.origin=$3 AND t.consumed_at IS NULL AND t.expires_at>now() AND t.document_id=d.id AND t.authz_revision IS NOT NULL RETURNING d.id,d.object_id,t.scope_id,t.workspace_id,t.authz_revision,t.user_id,t.client_id,t.authorization_notifications",vec![digest(ticket).into(),client.into(),normalized.into()])).one(&tx).await?.ok_or_else(||ApiError::unauthenticated("invalid ticket"))?;
+    let row = Document::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE collab_tickets t SET consumed_at=now() FROM collab_documents d
+         WHERE t.ticket_hash=$1 AND t.client_id=$2 AND t.origin=$3 AND t.consumed_at IS NULL
+           AND t.expires_at>now() AND t.document_id=d.id AND t.authz_revision IS NOT NULL
+         RETURNING d.id, d.object_id, t.scope_id, t.workspace_id, t.authz_revision,
+             t.user_id, t.client_id, t.authorization_notifications, t.console_session_id",
+        [digest(ticket).into(), client.into(), normalized.into()],
+    ))
+    .one(&tx)
+    .await?
+    .ok_or_else(|| ApiError::unauthenticated("invalid ticket"))?;
     // The ticket is spent by the upgrade attempt whatever the outcome (`ADR-0007`): a refusal below commits
     // the consumption, so a refused handshake cannot be replayed if the refusal is later lifted.
     let admitted = async {
+        collab::ticket::check_console_sign_in(&tx, row.console_session_id).await?;
         let proof = scope::authorize(&tx, row.object_id, row.user_id, PermissionLevel::View).await?;
         let scope_changed = proof.scope_id != row.scope_id;
         let revision_changed = proof.revision != row.authz_revision;
@@ -182,6 +241,7 @@ pub async fn consume(
     tx.commit().await?;
     Ok(TicketContext {
         user_id: row.user_id,
+        console_session_id: row.console_session_id,
         scope_id: row.scope_id,
         workspace_id: row.workspace_id,
         object_id: row.object_id,
@@ -310,11 +370,15 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
             document_id: context.document_id,
             client_id: context.client_id,
         };
-        if context.authorization_notifications {
-            collab::session::run_with_authorization_metadata(socket, state, consumed).await;
-        } else {
-            collab::session::run(socket, state, consumed).await;
-        }
+        collab::ticket::CONSOLE_SIGN_IN
+            .scope(context.console_session_id, async {
+                if context.authorization_notifications {
+                    collab::session::run_with_authorization_metadata(socket, state, consumed).await;
+                } else {
+                    collab::session::run(socket, state, consumed).await;
+                }
+            })
+            .await;
         return;
     }
     let Ok(_permit) = admit(&context) else {
@@ -402,9 +466,7 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
         close(&mut socket, "authorization revoked").await;
         return;
     };
-    let Ok(mut last_proof) =
-        scope::authorize(&state.db, context.object_id, context.user_id, PermissionLevel::View).await
-    else {
+    let Ok(mut last_proof) = context.authorize(&state.db).await else {
         close(&mut socket, "authorization revoked").await;
         return;
     };
@@ -466,10 +528,7 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
     if let Some(hub) = &presence_hub {
         for event in hub.snapshot(context.document_id) {
             if event.session != session_id && event.object == context.object_id {
-                if scope::authorize(&state.db, context.object_id, context.user_id, PermissionLevel::View)
-                    .await
-                    .is_err()
-                {
+                if context.authorize(&state.db).await.is_err() {
                     close(&mut socket, "authorization revoked").await;
                     return;
                 }
@@ -490,7 +549,7 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
                  event=async { match &mut presence_rx { Some(receiver) => receiver.recv().await, None => std::future::pending().await } } => {
                     match event {
                         Ok(event) if event.document == context.document_id && event.object == context.object_id && event.session != session_id => {
-                            if scope::authorize(&state.db,context.object_id,context.user_id,PermissionLevel::View).await.is_err() { close(&mut socket,"authorization revoked").await;return; }
+                            if context.authorize(&state.db).await.is_err() { close(&mut socket,"authorization revoked").await;return; }
                             if !send(&mut socket,&event.frame()).await { return; }
                         },
                         Ok(_) => {},
@@ -501,7 +560,7 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
                   if presence_hub.as_ref().is_some_and(|hub|!hub.ready()) { close(&mut socket,"presence transport unavailable").await;return; }
                   if super::scope_editor::require_model(&state.db,context.object_id,editor_model).await.is_err(){close(&mut socket,"editor_upgrade_required").await;return;}
                   if last_inbound.elapsed()>Duration::from_mins(1){close(&mut socket,"heartbeat timeout").await;return;}
-                  let Ok(current)=scope::authorize(&state.db,context.object_id,context.user_id,PermissionLevel::View).await else {close(&mut socket,"authorization revoked").await;return;};
+                  let Ok(current)=context.authorize(&state.db).await else {close(&mut socket,"authorization revoked").await;return;};
                   if context.authorization_notifications&&(current.revision!=last_proof.revision||current.level!=last_proof.level||current.audience_revisions!=last_proof.audience_revisions||current.resource_active!=last_proof.resource_active){
                     authority_sequence=authority_sequence.saturating_add(1);
                     let metadata=collab::frame::ResourceAuthorization{scope_id:context.scope_id,object_id:context.object_id,authz_revision:current.revision,authority_sequence,session_id,permitted_actions:collab::frame::permitted_actions(current.level,current.resource_active)};
@@ -513,7 +572,7 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
                   for row in rows{
                    if row.seq!=sent_seq+1{let _=send(&mut socket,&Frame::Resync{protocol_version:1,document_id:context.document_id,reason:"retained update gap".to_string(),minimum_snapshot_seq:None, authorization:None,
         }).await;return;}
-                   if scope::authorize(&state.db,context.object_id,context.user_id,PermissionLevel::View).await.is_err(){close(&mut socket,"authorization revoked").await;return;}
+                   if context.authorize(&state.db).await.is_err(){close(&mut socket,"authorization revoked").await;return;}
                    if !send(&mut socket,&Frame::Update{protocol_version:1,document_id:context.document_id,update_id:row.update_id,base_frontier:BASE64.encode(&row.before_frontier),bytes:BASE64.encode(&row.bytes),idempotency_key:None,origin:row.origin_client_id.unwrap_or_else(||"remote".to_string()),message:None}).await{return;}
                    if !send(&mut socket,&Frame::Accepted{protocol_version:1,document_id:context.document_id,update_id:row.update_id,head_seq:row.seq,head_frontier:BASE64.encode(&row.after_frontier),projection_seq:row.seq,event_id:row.event_id}).await{return;}sent_seq=row.seq;
                   }
@@ -524,6 +583,10 @@ pub async fn run(mut socket: WebSocket, state: AppState, context: TicketContext)
                   if frames>limits::FRAME_BURST_MAX{close(&mut socket,"frame rate exceeded").await;return;}
                   let text=match message{Message::Text(text)if text.len()<=limits::WEBSOCKET_FRAME_BYTES_MAX=>text,Message::Ping(bytes)=>{let _=socket.send(Message::Pong(bytes)).await;continue;},Message::Pong(_)=>continue,Message::Close(_)=>return,_=>{close(&mut socket,"invalid frame").await;return;}};
                   let Ok(frame)=serde_json::from_str::<Frame>(&text)else{close(&mut socket,"invalid protocol frame").await;return;};if frame.protocol_version()!=1{close(&mut socket,"unsupported protocol").await;return;}
+                  if collab::ticket::check_console_sign_in(&state.db, context.console_session_id).await.is_err() {
+                      close(&mut socket, "authorization revoked").await;
+                      return;
+                  }
                   match frame{
                    Frame::Update{document_id,update_id,bytes,idempotency_key,..}=>{
                     updates+=1;if document_id!=context.document_id||updates>limits::UPDATE_BURST_MAX{close(&mut socket,"invalid update admission").await;return;}

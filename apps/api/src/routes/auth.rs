@@ -421,6 +421,40 @@ pub async fn refresh(
     Ok(resp)
 }
 
+/// Verify a console request, preserving the access credential's precedence and refusal.
+pub(crate) async fn authenticate_console_request(
+    state: &AppState,
+    access: Option<&str>,
+    logout_headers: Option<&HeaderMap>,
+) -> Result<JwtClaims, ApiError> {
+    let jwt = jwt_manager(state);
+    let access = access
+        .ok_or_else(|| ApiError::Unauthorized("missing access token".into()))
+        .and_then(|token| {
+            jwt.verify_access_token(token)
+                .map_err(|_| ApiError::Unauthorized("invalid access token".into()))
+        });
+    let result = match access {
+        Ok(claims) => load_live_user_session(state, &claims).await.map(|_| claims),
+        Err(error) => Err(error),
+    };
+    let error = match result {
+        Err(error @ ApiError::Unauthorized(_)) => error,
+        other => return other,
+    };
+    let Some(refresh) = logout_headers
+        .and_then(|headers| extract_cookie_token(headers, "refresh_token"))
+        .and_then(|token| jwt.verify_refresh_token(&token).ok())
+    else {
+        return Err(error);
+    };
+    match load_live_user_session(state, &refresh).await {
+        Ok(_) => Ok(refresh),
+        Err(ApiError::Unauthorized(_)) => Err(error),
+        Err(db_error) => Err(db_error),
+    }
+}
+
 /// Ends the presented console sign-in only.
 ///
 /// Its access and refresh tokens and the streams opened with them stop working. Other console

@@ -49,3 +49,4 @@ until the owning batch adds the real migration.
 | 0172 | console sessions (added: `0172_console_sessions.sql`; per-sign-in console logout and its retention) |
 | 0173 | upload slots (added: `0173_upload_slots.sql`; SV-41 single-use project file uploads) |
 | 0174 | reserved: fu-files upload ownership |
+| 0175 | collaboration ticket sign-in binding (`0175_collab_ticket_console_session.sql`) |

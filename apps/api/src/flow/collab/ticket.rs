@@ -6,6 +6,16 @@
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
+// The workspace actor assigns its socket id during the opening handshake. Registration
+// copies the issuing sign-in from this actor's scope while reserving that socket's slot.
+tokio::task_local! {
+    pub(crate) static CONSOLE_SIGN_IN: Option<Uuid>;
+}
+
+pub(super) fn current_console_sign_in() -> Option<Uuid> {
+    CONSOLE_SIGN_IN.try_with(|session| *session).ok().flatten()
+}
+
 pub(super) async fn workspace_member_role<C: ConnectionTrait>(
     conn: &C,
     workspace_id: Uuid,
@@ -17,12 +27,33 @@ pub(super) async fn workspace_member_role<C: ConnectionTrait>(
     }
     Ok(RoleRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
-        vec![workspace_id.into(), user_id.into()],
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM console_sessions WHERE session_id = $3 AND revoked_at IS NOT NULL)",
+        vec![workspace_id.into(), user_id.into(), current_console_sign_in().into()],
     ))
     .one(conn)
     .await?
     .map(|row| row.role))
+}
+
+/// Recheck the credential independently of the object's authorization epoch.
+pub(crate) async fn check_console_sign_in(
+    db: &impl ConnectionTrait,
+    session: Option<Uuid>,
+) -> Result<(), crate::error::ApiError> {
+    let Some(session) = session else { return Ok(()) };
+    let revoked = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM console_sessions WHERE session_id = $1 AND revoked_at IS NOT NULL",
+            [session.into()],
+        ))
+        .await?
+        .is_some();
+    if revoked {
+        return Err(crate::error::ApiError::unauthenticated("authorization revoked"));
+    }
+    Ok(())
 }
 
 pub struct ConsumedTicket {

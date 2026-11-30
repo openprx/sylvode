@@ -734,7 +734,10 @@ pub async fn post_flow_v2_ticket(
             req.client_id,
             &req.origin,
             &state.cfg.collab_allowed_origins,
-            req.authorization_notifications,
+            crate::flow::scope_collab::TicketOptions {
+                authorization_notifications: req.authorization_notifications,
+                console_session_id: crate::routes::auth::session_id(&claims)?,
+            },
         )
         .await?,
     ))

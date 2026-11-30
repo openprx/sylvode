@@ -19,7 +19,7 @@ use axum::{
 use platform::timestamp::Timestamp;
 use platform::{
     app::AppState,
-    auth::{JwtClaims, JwtManager, TokenType},
+    auth::{JwtClaims, TokenType},
 };
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
 use serde::Serialize;
@@ -695,13 +695,12 @@ pub async fn bot_or_user_auth_middleware(
     } else {
         TokenSource::Cookie
     };
-    let token = header_token
-        .or_else(|| extract_cookie_token(req.headers(), "access_token"))
-        .ok_or_else(|| ApiError::Unauthorized("missing access token".to_string()))?;
+    let access = header_token.or_else(|| extract_cookie_token(req.headers(), "access_token"));
+    let token = access.as_deref().unwrap_or_default();
 
     let credential;
     if let Some(bot_token) =
-        BotToken::classify(&token).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))?
+        BotToken::classify(token).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))?
     {
         // ── Bot Token path ──
         let token_hash = bot_token.lookup_hash_hex();
@@ -829,18 +828,21 @@ pub async fn bot_or_user_auth_middleware(
         // ── Delegated path: an `sva_` access token issued to a connected application. Reached
         // only after the bot prefix has failed to claim the token; a delegated token is never
         // handed to the JWT verifier below, and neither older kind is ever handed to this branch.
-        return Ok(delegated::handle(&state, req, next, &token, token_source).await);
+        return Ok(delegated::handle(&state, req, next, token, token_source).await);
     } else {
         // ── JWT path. Live sessions are re-checked against users.session_version. ──
-        let jwt = JwtManager::new(
-            state.cfg.jwt_secret.expose(),
-            state.cfg.jwt_access_ttl_seconds,
-            state.cfg.jwt_refresh_ttl_seconds,
-        );
-        let claims: JwtClaims = jwt
-            .verify_access_token(&token)
-            .map_err(|_| ApiError::Unauthorized("invalid access token".to_string()))?;
-        crate::routes::auth::load_live_user_session(&state, &claims).await?;
+        // Only this registered operation may consume a refresh cookie as sign-in proof.
+        let is_logout = req.method() == axum::http::Method::POST
+            && req
+                .extensions()
+                .get::<axum::extract::MatchedPath>()
+                .is_some_and(|path| path.as_str() == "/api/v1/auth/logout");
+        let claims = crate::routes::auth::authenticate_console_request(
+            &state,
+            access.as_deref(),
+            is_logout.then_some(req.headers()),
+        )
+        .await?;
 
         credential = crate::middleware::write_credential::WriteCredential::session(&claims)?;
         req.extensions_mut().insert(claims);

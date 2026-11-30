@@ -23,7 +23,7 @@
 
 #![allow(clippy::too_long_first_doc_paragraph, clippy::struct_field_names)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -194,6 +194,7 @@ pub struct AckFrontier {
 /// [`SessionRegistry::try_register_authorized`]/[`SessionRegistry::unregister`] can maintain it without a
 /// second index.
 struct ConnMeta {
+    console_sign_in: Option<Uuid>,
     document_id: Uuid,
     object_id: Uuid,
     user_id: Uuid,
@@ -327,17 +328,27 @@ impl SessionRegistry {
         Self::default()
     }
 
-    /// Workspaces with live local sessions. The durable authorization listener uses this bounded
-    /// set to poll each workspace's epoch log independently, so a late commit in one workspace
-    /// cannot be hidden behind a process-global cursor.
-    #[must_use]
-    pub fn active_workspace_ids(&self) -> Vec<Uuid> {
+    /// Snapshot each active workspace once per authorization poll. Even a workspace with
+    /// only non-console sockets still needs its epoch log checked.
+    pub(super) fn workspace_sessions(&self) -> BTreeMap<Uuid, Vec<(Uuid, ActiveSession)>> {
+        let mut workspaces = BTreeMap::new();
         let connections = self.connections.lock();
-        let mut ids: Vec<_> = connections.by_session.values().map(|meta| meta.workspace_id).collect();
+        for (&session_id, meta) in &connections.by_session {
+            let sessions = workspaces.entry(meta.workspace_id).or_insert_with(Vec::new);
+            if let Some(sign_in) = meta.console_sign_in {
+                sessions.push((
+                    sign_in,
+                    ActiveSession {
+                        session_id,
+                        document_id: meta.document_id,
+                        object_id: meta.object_id,
+                        user_id: meta.user_id,
+                    },
+                ));
+            }
+        }
         drop(connections);
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        workspaces
     }
 
     /// Atomically checks `connections_per_user_max`/`connections_per_document_max`/
@@ -401,6 +412,7 @@ impl SessionRegistry {
         connections.by_session.insert(
             session_id,
             ConnMeta {
+                console_sign_in: super::ticket::current_console_sign_in(),
                 document_id,
                 object_id,
                 user_id,
