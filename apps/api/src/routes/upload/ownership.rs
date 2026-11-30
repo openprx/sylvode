@@ -78,7 +78,7 @@ impl OwnedUpload {
             .db
             .execute(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "UPDATE multipart_uploads SET size_bytes=$2,content_type=$3
+                "UPDATE upload_objects SET size_bytes=$2,content_type=$3
              WHERE object_key=$1 AND uploader_kind='unknown' AND content_type IS NULL",
                 [key.into(), size.into(), mime.into()],
             ))
@@ -146,17 +146,12 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
             [object_key.into(), ObjectStorage::from_runtime_config()?.store_id().into()],
         )).one(db).await?);
     }
-    // Multipart owners and completed slots answer through the same row shape. Their keys never
-    // collide: slot ids are UUIDv8, multipart ids UUIDv4.
     let mut owners = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT workspace_id, project_id, avatar_user_id, (uploader_kind='unknown' AND content_type IS NULL) AS measure_legacy,
-             CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END AS content_type, NULL::text AS original_name
-         FROM multipart_uploads WHERE object_key=$1 OR thumbnail_key=$1
-         UNION ALL
-         SELECT workspace_id, project_id, NULL::uuid, false, CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END,
-             CASE WHEN object_key=$1 THEN original_name END
-         FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1)
+             CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END AS content_type,
+             CASE WHEN object_key=$1 THEN original_name END AS original_name
+         FROM upload_objects WHERE object_key=$1 OR thumbnail_key=$1
          LIMIT 2",
         [object_key.into()],
     ))
@@ -166,16 +161,16 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
         return Ok(None);
     }
     let owner = owners.pop();
-    // A slot object never inherits an owner: it is served only while its slot is complete.
+    // A slot key can only be served through its published object.
     if owner.is_some() || !object_key.contains('/') || super::slots::is_slot_key(object_key) {
         return Ok(owner);
     }
-    // Only server-generated form media can inherit a source's owner. Client-supplied
-    // URLs and storage labels cannot grant a new derivative an independent scope.
+    // Only server-generated form media derived from multipart sources can inherit ownership.
+    // Slot sources always have an original name and publish their own thumbnail key.
     let owners = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT DISTINCT u.workspace_id, u.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, NULL::text AS content_type, NULL::text AS original_name FROM form_attachments a
-         JOIN multipart_uploads u ON a.workspace_id=u.workspace_id AND a.project_id=u.project_id AND
+         JOIN upload_objects u ON u.original_name IS NULL AND a.workspace_id=u.workspace_id AND a.project_id=u.project_id AND
              split_part(trim(a.url),'?',1) IN ('/api/v1/uploads/' || u.object_key, '/uploads/' || u.object_key)
          WHERE NOT EXISTS (SELECT 1 FROM multipart_legacy_conflicts WHERE object_key=$4) AND (a.media_metadata @> $1::text::jsonb OR a.media_metadata @> $2::text::jsonb
             OR a.media_metadata @> $3::text::jsonb) LIMIT 2",
