@@ -1001,16 +1001,7 @@ async fn run_form_import_job(
         return Ok(());
     }
     let import_req_result = async {
-        signature_objects::authorize_write(
-            &state.db,
-            &form,
-            actor_id,
-            &role,
-            is_bot,
-            "record.create",
-            (!is_bot).then_some(actor_id),
-        )
-        .await?;
+        signature_objects::authorize_form_action(&state.db, &form, actor_id, &role, is_bot, "record.create").await?;
         import_records_request_from_job(&state, &form, req, actor_id, &role, is_bot).await
     }
     .await;

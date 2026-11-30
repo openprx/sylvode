@@ -49,6 +49,19 @@ pub async fn write(
     let mut parents = super::parent_ids(tx, &[record]).await?;
     let links = plan.sync(tx, form, record, actor).await?;
     super::owner::assign(tx, reader, form, record, prior, &mut scalars).await?;
+    if prior.is_none()
+        && let Some(role) = reader.role()
+    {
+        // Inherited ownership is known only after the relation and its owner have been assigned.
+        crate::forms::permissions::ensure_record_scope_allows_owner_with_conn(
+            tx,
+            form.id,
+            role,
+            reader.user().ok_or(ApiError::Internal)?,
+            super::owner::user(&form.schema, &scalars),
+        )
+        .await?;
+    }
     let mut pending = Vec::new();
     let claimed = super::claim::apply(tx, reader, &claims, ctx, record, &mut pending)
         .boxed()

@@ -158,6 +158,36 @@ async fn cart_and_shipment(s: &AppState) {
         get(s, &site, &shipment, b, event.id).await.unwrap_err().code(),
         "not_found"
     );
+    // The same creator is now restricted to owned shipments. Both orders remain readable.
+    set_member_policy(s, tenant, shipment.id, json!({"record_scope":"owned"})).await;
+    s.db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE workspace_members SET role='member' WHERE workspace_id=$1 AND user_id=$2",
+        [tenant.0.into(), staff.into()],
+    ))
+    .await
+    .unwrap();
+    let member_create = |form, values| {
+        let req = serde_json::from_value(json!({"values":values})).unwrap();
+        session(staff).scope(Box::pin(create_record_for_form(s, form, staff, "member", false, req)))
+    };
+    let own_order = member_create(&orders, json!({})).await.unwrap();
+    let own = member_create(&shipment, json!({"order":own_order.id})).await.unwrap();
+    assert_eq!(own.values["recipient"], json!({"kind":"user","id":staff}));
+    let denied = member_create(&shipment, json!({"order":order})).await;
+    assert!(
+        matches!(denied, Err(ApiError::Forbidden(ref message)) if message == "form record ownership policy denied access")
+    );
+    let count =
+        s.db.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT count(*) AS count FROM form_records WHERE form_id=$1",
+            [shipment.id.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(count.try_get::<i64>("", "count").unwrap(), 2);
 }
 
 #[tokio::test]
@@ -291,14 +321,41 @@ async fn b2_watching_and_legacy_plugin_use_owner_for_owned_scope() {
     }
     let db = scratch_or_skip!("b2_watching_plugin");
     let s = state_for(&db);
-    let owner = create_user(&s, "owner").await;
-    let creator = create_user(&s, "creator").await;
-    let tenant = create_tenant(&s, "watch", owner, "owner").await;
+    let (workspace, record, owner, creator) = owned_member_record(&s).await;
+    for user in [owner, creator] {
+        s.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+            "INSERT INTO nav_watch_items(user_id,workspace_id,target_kind,target_id,position) VALUES($1,$2,'record',$3,0)",
+            [user.into(),workspace.into(),record.into()])).await.unwrap();
+        let watched = data(
+            watching::list(State(s.clone()), Extension(claims_for(user)), Path(workspace))
+                .await
+                .unwrap()
+                .into_response(),
+        )
+        .await;
+        let plugin = record_contributions(State(s.clone()), Extension(claims_for(user)), Path(record)).await;
+        assert_eq!(watched.as_array().unwrap().len(), 1);
+        if user == owner {
+            assert_eq!(watched[0]["id"], json!(record));
+            assert!(watched[0]["href"].as_str().unwrap().contains(&record.to_string()));
+            assert_eq!(data(plugin.unwrap().into_response()).await["items"], json!([]));
+        } else {
+            assert_eq!(watched[0], json!({"kind":"record","id":record,"accessible":false}));
+            assert!(matches!(plugin, Err(ApiError::Forbidden(_))));
+        }
+    }
+    db.drop_self().await;
+}
+
+async fn owned_member_record(s: &AppState) -> (Uuid, Uuid, Uuid, Uuid) {
+    let owner = create_user(s, "owner").await;
+    let creator = create_user(s, "creator").await;
+    let tenant = create_tenant(s, "watch", owner, "owner").await;
     let schema = json!({"fields":[{"field_id":"fld_customer","key":"customer","type":"owner"}]});
-    let form = find_form(&s, create_form(&s, tenant, "orders", schema).await)
+    let form = find_form(s, create_form(s, tenant, "orders", schema).await)
         .await
         .unwrap();
-    let record = create(&s, &form, owner, json!({})).await.unwrap();
+    let record = create(s, &form, owner, json!({})).await.unwrap();
     s.db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "UPDATE form_records SET created_by=$2 WHERE id=$1",
@@ -320,28 +377,18 @@ async fn b2_watching_and_legacy_plugin_use_owner_for_owned_scope() {
     ))
     .await
     .unwrap();
-    set_member_policy(&s, tenant, form.id, json!({"record_scope":"owned"})).await;
-    for user in [owner, creator] {
-        s.db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
-            "INSERT INTO nav_watch_items(user_id,workspace_id,target_kind,target_id,position) VALUES($1,$2,'record',$3,0)",
-            [user.into(),tenant.0.into(),record.id.into()])).await.unwrap();
-        let watched = data(
-            watching::list(State(s.clone()), Extension(claims_for(user)), Path(tenant.0))
-                .await
-                .unwrap()
-                .into_response(),
-        )
-        .await;
-        let plugin = record_contributions(State(s.clone()), Extension(claims_for(user)), Path(record.id)).await;
-        assert_eq!(watched.as_array().unwrap().len(), 1);
-        if user == owner {
-            assert_eq!(watched[0]["id"], json!(record.id));
-            assert!(watched[0]["href"].as_str().unwrap().contains(&record.id.to_string()));
-            assert_eq!(data(plugin.unwrap().into_response()).await["items"], json!([]));
-        } else {
-            assert_eq!(watched[0], json!({"kind":"record","id":record.id,"accessible":false}));
-            assert!(matches!(plugin, Err(ApiError::Forbidden(_))));
-        }
-    }
+    set_member_policy(s, tenant, form.id, json!({"record_scope":"owned"})).await;
+    (tenant.0, record.id, owner, creator)
+}
+
+#[tokio::test]
+async fn b2_mentions_owned_record_is_readable_by_its_owner() {
+    use crate::services::mentions::{ReadableItem, can_read_item_now};
+    let db = scratch_or_skip!("b2_mentions");
+    let s = state_for(&db);
+    let (_, record, owner, creator) = owned_member_record(&s).await;
+    let item = ReadableItem::FormRecord(record);
+    assert!(can_read_item_now(&s.db, owner, item).await.unwrap());
+    assert!(!can_read_item_now(&s.db, creator, item).await.unwrap());
     db.drop_self().await;
 }

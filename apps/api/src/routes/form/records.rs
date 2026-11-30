@@ -195,8 +195,7 @@ async fn create_record_for_form_in_slots(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
-    signature_objects::authorize_write(&state.db, form, actor_id, role, is_bot, "record.create", Some(actor_id))
-        .await?;
+    signature_objects::authorize_form_action(&state.db, form, actor_id, role, is_bot, "record.create").await?;
     ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
     let staged = crate::forms::native_create::prepare_record_create(
         state,

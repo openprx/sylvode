@@ -397,6 +397,23 @@ pub async fn writer_role(
     Ok(row.try_get("", "role")?)
 }
 
+pub async fn authorize_form_action(
+    db: &impl ConnectionTrait,
+    form: &FormResponse,
+    actor: Uuid,
+    role: &str,
+    is_bot: bool,
+    action: &str,
+) -> Result<(), ApiError> {
+    use super::permissions::form_action_allowed_with_conn;
+    if writer_role(db, form, actor, is_bot).await? != role
+        || !form_action_allowed_with_conn(db, form.id, role, action).await?
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+
 pub async fn authorize_write(
     db: &impl ConnectionTrait,
     form: &FormResponse,
@@ -406,13 +423,8 @@ pub async fn authorize_write(
     action: &str,
     owner_user: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    use super::permissions::{ensure_record_scope_allows_owner_with_conn, form_action_allowed_with_conn};
-    if writer_role(db, form, actor, is_bot).await? != role
-        || !form_action_allowed_with_conn(db, form.id, role, action).await?
-    {
-        return Err(denied());
-    }
-    ensure_record_scope_allows_owner_with_conn(db, form.id, role, actor, owner_user).await
+    authorize_form_action(db, form, actor, role, is_bot, action).await?;
+    super::permissions::ensure_record_scope_allows_owner_with_conn(db, form.id, role, actor, owner_user).await
 }
 
 pub async fn check_changed_fields(

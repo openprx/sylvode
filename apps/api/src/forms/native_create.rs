@@ -430,14 +430,13 @@ pub async fn create_record_as(
         binding.check_submit_fields(&req.values)?;
     }
     if let Some(role) = actor.policy_role {
-        super::signature_objects::authorize_write(
+        super::signature_objects::authorize_form_action(
             tx,
             form,
             actor.audit_id,
             role,
             actor.audit_kind == "bot",
             "record.create",
-            actor.created_by,
         )
         .await?;
         ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;

@@ -109,6 +109,12 @@ const orderLineForm = {
 		version: 'sv.form.schema.v2',
 		fields: [
 			{
+				field_id: 'fld_customer',
+				key: 'customer',
+				label: 'Customer',
+				type: 'owner'
+			},
+			{
 				field_id: 'fld_order_id',
 				key: 'order_id',
 				label: 'Order',
@@ -401,6 +407,7 @@ const comparisonRecord = {
 	form_id: orderLineForm.id,
 	title: 'Green Tea x1',
 	values: {
+		customer: { kind: 'user', id: 'user-other' },
 		order_id: { record_id: 'order-1', title: 'Order 1', form_key: 'order' },
 		sku_id: { record_id: 'sku-2', title: 'Green Tea', form_key: 'sku' },
 		sku_name: 'Green Tea',
@@ -413,7 +420,7 @@ const comparisonRecord = {
 		service_end_date: '2026-05-30'
 	},
 	source: { type: 'smoke' },
-	created_by: 'user-other',
+	created_by: 'user-smoke',
 	updated_by: 'user-other',
 	created_at: now,
 	updated_at: now
@@ -428,6 +435,7 @@ function seedCreatedRecord() {
 			form_id: orderLineForm.id,
 			title: 'Beef Noodles x2',
 			values: {
+				customer: { kind: 'user', id: 'user-smoke' },
 				order_id: { record_id: 'order-1', title: 'Order 1', form_key: 'order' },
 				sku_id: { record_id: 'sku-1', title: 'Beef Noodles', form_key: 'sku' },
 				sku_name: 'Beef Noodles',
@@ -599,12 +607,18 @@ function recordMatchesFilterExpression(record, expression) {
 	return expression.logic === 'any' ? matches.some(Boolean) : matches.every(Boolean);
 }
 
+function smokeMemberCanAccessRecord(record) {
+	const owner = record.values.customer;
+	return (
+		memberPermissionPolicy.record_scope !== 'owned' ||
+		(owner?.kind === 'user' && owner.id === 'user-smoke')
+	);
+}
+
 function orderLineRecordsForUrl(url) {
 	let records = createdRecord ? [comparisonRecord, createdRecord] : [comparisonRecord];
 	const view = viewById(url.searchParams.get('view_id'));
-	if (memberPermissionPolicy.record_scope === 'owned') {
-		records = records.filter((record) => record.created_by === 'user-smoke');
-	}
+	records = records.filter(smokeMemberCanAccessRecord);
 	if (view?.config?.filter_expression) {
 		records = records.filter(
 			(record) => recordMatchesFilterExpression(record, view.config.filter_expression) !== false
@@ -1109,6 +1123,7 @@ location.replace(${JSON.stringify(target)});
 			title: createdRecordPayload.title || 'Beef Noodles x2',
 			values: {
 				...createdRecordPayload.values,
+				customer: { kind: 'user', id: 'user-smoke' },
 				quantity: { type: 'integer', value: 2 },
 				unit_price: { type: 'amount', decimal: '9.99', currency: 'CNY', scale: 2 },
 				line_total: { type: 'amount', decimal: '19.98', currency: 'CNY', scale: 2 },
@@ -1154,7 +1169,7 @@ location.replace(${JSON.stringify(target)});
 	if (pathname === '/api/v1/form-records/record-order-line-comparison' && req.method === 'PATCH') {
 		updatedRecordPayload = await readBody(req);
 		updatedRecordPayloads.push(updatedRecordPayload);
-		if (memberPermissionPolicy.record_scope === 'owned') {
+		if (!smokeMemberCanAccessRecord(comparisonRecord)) {
 			json(res, 403, {
 				code: 403,
 				message: 'form record ownership policy denied access',
@@ -1162,7 +1177,10 @@ location.replace(${JSON.stringify(target)});
 			});
 			return;
 		}
-		comparisonRecord.values = updatedRecordPayload.values || comparisonRecord.values;
+		comparisonRecord.values = {
+			...(updatedRecordPayload.values ?? comparisonRecord.values),
+			customer: comparisonRecord.values.customer
+		};
 		comparisonRecord.source = updatedRecordPayload.source || comparisonRecord.source;
 		comparisonRecord.updated_by = 'user-smoke';
 		comparisonRecord.updated_at = now;
@@ -1190,7 +1208,10 @@ location.replace(${JSON.stringify(target)});
 		createdRecord = {
 			...createdRecord,
 			title: updatedRecordPayload.title || createdRecord.title,
-			values: updatedRecordPayload.values || createdRecord.values,
+			values: {
+				...(updatedRecordPayload.values ?? createdRecord.values),
+				customer: createdRecord.values.customer
+			},
 			source: updatedRecordPayload.source || createdRecord.source,
 			updated_by: 'user-smoke',
 			updated_at: now
