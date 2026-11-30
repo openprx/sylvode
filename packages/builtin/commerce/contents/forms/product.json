@@ -1,0 +1,68 @@
+{
+  "key": "product",
+  "name": "Product",
+  "title_template": "{title}",
+  "schema": {
+    "version": "sv.form.schema.v2",
+    "fields": [
+      {
+        "field_id": "fld_title",
+        "key": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true
+      },
+      {
+        "field_id": "fld_category",
+        "key": "category",
+        "label": "Category",
+        "type": "relation",
+        "relation": {
+          "form_key": "category",
+          "cardinality": "one",
+          "reverse": {
+            "key": "products",
+            "label": "Products",
+            "display": "list"
+          }
+        },
+        "required": true
+      },
+      {
+        "field_id": "fld_price",
+        "key": "price",
+        "label": "Price",
+        "type": "amount",
+        "amount": {
+          "currency": "CNY",
+          "scale": 2
+        },
+        "required": true,
+        "rules": {
+          "validate": [
+            {
+              "rule": "min",
+              "value": "0.00"
+            }
+          ]
+        }
+      },
+      {
+        "field_id": "fld_active",
+        "key": "active",
+        "label": "Active",
+        "type": "boolean",
+        "default": {
+          "value": true
+        }
+      },
+      {
+        "field_id": "fld_images",
+        "key": "images",
+        "label": "Images",
+        "type": "image",
+        "multiple": true
+      }
+    ]
+  }
+}

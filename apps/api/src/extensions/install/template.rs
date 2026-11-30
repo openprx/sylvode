@@ -568,7 +568,7 @@ mod tests {
         let packages = packages();
         assert_eq!(
             packages.len(),
-            8,
+            9,
             "{:?}",
             packages.iter().map(|(n, _)| n).collect::<Vec<_>>()
         );

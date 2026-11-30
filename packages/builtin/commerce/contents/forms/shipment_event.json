@@ -1,0 +1,72 @@
+{
+  "key": "shipment_event",
+  "name": "Shipment Event",
+  "title_template": "{title}",
+  "schema": {
+    "version": "sv.form.schema.v2",
+    "fields": [
+      {
+        "field_id": "fld_owner",
+        "key": "owner",
+        "label": "Owner",
+        "type": "owner",
+        "owner_can": {
+          "read": true
+        },
+        "inherit": "order"
+      },
+      {
+        "field_id": "fld_order",
+        "key": "order",
+        "label": "Order",
+        "type": "relation",
+        "relation": {
+          "form_key": "order",
+          "cardinality": "one",
+          "reverse": {
+            "key": "events",
+            "label": "Events",
+            "display": "timeline",
+            "time_field": "occurred_at",
+            "title_field": "title",
+            "body_field": "body",
+            "sort": "occurred_at:asc"
+          }
+        },
+        "required": true
+      },
+      {
+        "field_id": "fld_occurred_at",
+        "key": "occurred_at",
+        "label": "Occurred at",
+        "type": "datetime",
+        "required": true
+      },
+      {
+        "field_id": "fld_title",
+        "key": "title",
+        "label": "Title",
+        "type": "text",
+        "required": true,
+        "rules": {
+          "validate": [
+            {
+              "cel": "user.role == 'member' || user.role == 'admin' || user.role == 'owner'",
+              "code": "operator_required",
+              "message": {
+                "en": "A staff account is required",
+                "zh": "需要工作人员账号"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "field_id": "fld_body",
+        "key": "body",
+        "label": "Body",
+        "type": "textarea"
+      }
+    ]
+  }
+}

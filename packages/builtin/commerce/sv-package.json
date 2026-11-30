@@ -1,0 +1,120 @@
+{
+  "schema": "sv.package.v1",
+  "publisher": {
+    "id": "sv",
+    "key_id": "ed25519:00000000000000000000000000000000"
+  },
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "files": {},
+  "kind": "app",
+  "sv": {
+    "min": "0.6.0",
+    "layout": "sv.layout.v1",
+    "form_schema": "sv.form.schema.v2"
+  },
+  "project": {
+    "type_key": "custom_form"
+  },
+  "id": "sv/commerce",
+  "summary": {
+    "en": "Catalogue, cart, checkout and shipment tracking",
+    "zh": "商品目录、购物车、结算及物流跟踪"
+  },
+  "binds": {
+    "category": {
+      "kind": "form",
+      "create_from": "contents/forms/category.json"
+    },
+    "product": {
+      "kind": "form",
+      "create_from": "contents/forms/product.json"
+    },
+    "variant": {
+      "kind": "form",
+      "create_from": "contents/forms/variant.json"
+    },
+    "order_line": {
+      "kind": "form",
+      "create_from": "contents/forms/order_line.json"
+    },
+    "order": {
+      "kind": "form",
+      "create_from": "contents/forms/order.json"
+    },
+    "shipment_event": {
+      "kind": "form",
+      "create_from": "contents/forms/shipment_event.json"
+    }
+  },
+  "layouts": [
+    {
+      "key": "commerce.catalogue",
+      "path": "contents/layouts/catalogue.json",
+      "slots": []
+    },
+    {
+      "key": "commerce.cart",
+      "path": "contents/layouts/cart.json",
+      "slots": []
+    },
+    {
+      "key": "commerce.orders",
+      "path": "contents/layouts/orders.json",
+      "slots": []
+    },
+    {
+      "key": "commerce.fulfilment",
+      "path": "contents/layouts/fulfilment.json",
+      "slots": []
+    },
+    {
+      "key": "commerce.checkout",
+      "path": "contents/layouts/checkout.json",
+      "slots": []
+    }
+  ],
+  "pages": [
+    {
+      "route": "/catalogue",
+      "layout": "commerce.catalogue",
+      "audience": "visitor",
+      "nav": {
+        "en": "Catalogue",
+        "zh": "商品目录"
+      }
+    },
+    {
+      "route": "/cart",
+      "layout": "commerce.cart",
+      "audience": "visitor",
+      "nav": {
+        "en": "Shopping cart",
+        "zh": "购物车"
+      }
+    },
+    {
+      "route": "/orders",
+      "layout": "commerce.orders",
+      "audience": "visitor",
+      "nav": {
+        "en": "My orders",
+        "zh": "我的订单"
+      }
+    },
+    {
+      "route": "/fulfilment",
+      "layout": "commerce.fulfilment",
+      "audience": "operator",
+      "nav": {
+        "en": "Fulfilment",
+        "zh": "订单履约"
+      }
+    },
+    {
+      "route": "/checkout",
+      "layout": "commerce.checkout",
+      "audience": "visitor"
+    }
+  ]
+}
