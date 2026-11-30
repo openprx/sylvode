@@ -298,7 +298,11 @@ impl Effects {
                 Some(id),
                 "form.record.updated",
                 actor,
-                json!({"kind":"counter_effect"}),
+                if super::timers::timer_write() {
+                    json!({"kind":"counter_effect","plugin_validators":super::timers::VALIDATORS_SKIPPED})
+                } else {
+                    json!({"kind":"counter_effect"})
+                },
                 json!({"record_id":id,"values":checked.values}),
                 None,
                 Some(crate::routes::form::changed_field_keys(&row.values, &checked.values)),
