@@ -68,7 +68,8 @@ async fn discovery(api: &Api) {
     assert_eq!(catalog["visitor"]["read_fields"], json!(["name"]));
     let hidden = request(api, Method::GET, "bindings/private_rows/fields", "", Value::Null).await;
     let missing = request(api, Method::GET, "bindings/absent/fields", "", Value::Null).await;
-    assert_eq!((hidden.status, hidden.bytes), (404, missing.bytes));
+    assert_eq!((hidden.status, missing.status), (404, 404));
+    assert_eq!(hidden.bytes, missing.bytes);
     for key in ["catalog", "intake"] {
         let fields = request(api, Method::GET, &format!("bindings/{key}/fields"), "", Value::Null).await;
         let fields = fields.data()["fields"].as_array().unwrap();

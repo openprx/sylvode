@@ -14,12 +14,12 @@ use axum::{
 };
 use platform::app::AppState;
 use platform::timestamp::Timestamp;
-use sea_orm::{ConnectionTrait, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseTransaction, TransactionTrait};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use super::access::{LayoutViewer, require_layout_viewable};
+use super::access::require_site_layout_viewable;
 use super::http::{Bucket, ClientAddress, HOUR, SiteError, SiteJson, WINDOWS, empty_object, ok, set_cookie};
 use super::layouts;
 use super::projection::{Audience, ReadProjection, effective_read, field_items};
@@ -59,20 +59,23 @@ pub async fn manifest(
     Extension(site): Extension<SiteRow>,
     headers: HeaderMap,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.manifest.read").await?;
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.manifest.read").await?;
+    let body = manifest_body(&tx, &caller).await?;
+    tx.commit().await?;
+    Ok(ok(StatusCode::OK, body))
+}
+
+async fn manifest_body(tx: &DatabaseTransaction, caller: &Caller) -> Result<Value, SiteError> {
     let operator = caller.operator.as_ref();
     let mut pages = Vec::new();
-    for page in store::list_pages(&state.db, caller.site.id).await? {
+    for page in store::list_pages(tx, caller.site.id).await? {
         if page.audience == "operator" && operator.is_none() {
             continue;
         }
-        let Some(layout) = store::load_page_layout(&state.db, &caller.site, &page).await? else {
+        let Some(layout) = store::load_page_layout(tx, &caller.site, &page).await? else {
             continue;
         };
-        if require_layout_viewable(&state, LayoutViewer::Site(&caller), &caller.site, &layout)
-            .await
-            .is_err()
-        {
+        if require_site_layout_viewable(tx, caller, &layout).await.is_err() {
             continue;
         }
         pages.push(json!({
@@ -83,11 +86,11 @@ pub async fn manifest(
         }));
     }
     let mut bindings = Vec::new();
-    for row in store::list_bindings(&state.db, caller.site.id).await? {
-        let Ok(binding) = Binding::load(&state.db, &caller, &row.binding_key).await else {
+    for row in store::list_bindings(tx, caller.site.id).await? {
+        let Ok(binding) = Binding::from_row(tx, caller, row).await else {
             continue;
         };
-        let Ok(read) = discovery_read(&caller, &binding) else {
+        let Ok(read) = discovery_read(caller, &binding) else {
             continue;
         };
         let visitor_read = read
@@ -95,9 +98,9 @@ pub async fn manifest(
             .unwrap_or_default();
         let operator_block = match operator {
             Some(operator) => {
-                let access = records::read_access(&state.db, &caller, &binding).await.ok().flatten();
+                let access = records::read_access(tx, caller, &binding).await.ok().flatten();
                 let read = access.map(|access| access.read).unwrap_or_default();
-                let update = records::operator_excluded(&state.db, &binding, operator)
+                let update = records::operator_excluded(tx, &binding, operator)
                     .await
                     .map_or_else(|_| Vec::new(), |excluded| records::update_fields(&binding, &excluded));
                 json!({
@@ -123,24 +126,21 @@ pub async fn manifest(
         }));
     }
     let site = &caller.site;
-    Ok(ok(
-        StatusCode::OK,
-        json!({
-            "site": {
-                "slug": site.slug,
-                "title": site.title,
-                "theme": site.settings.get("theme").cloned().unwrap_or(Value::Null),
-            },
-            "visitor_account": caller.visitor_session.as_ref().is_some_and(|(_, account)| *account),
-            "operator": operator.map(|operator| json!({
-                "user_id": operator.user_id,
-                "display_name": operator.display_name,
-                "role": operator.role.as_str(),
-            })),
-            "pages": pages,
-            "bindings": bindings,
-        }),
-    ))
+    Ok(json!({
+        "site": {
+            "slug": site.slug,
+            "title": site.title,
+            "theme": site.settings.get("theme").cloned().unwrap_or(Value::Null),
+        },
+        "visitor_account": caller.visitor_session.as_ref().is_some_and(|(_, account)| *account),
+        "operator": operator.map(|operator| json!({
+            "user_id": operator.user_id,
+            "display_name": operator.display_name,
+            "role": operator.role.as_str(),
+        })),
+        "pages": pages,
+        "bindings": bindings,
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -165,7 +165,7 @@ pub async fn page(
     let layout = store::load_page_layout(&state.db, &caller.site, page)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    require_layout_viewable(&state, LayoutViewer::Site(&caller), &caller.site, &layout)
+    require_site_layout_viewable(&state.db, &caller, &layout)
         .await
         .map_err(|_| SiteError::not_found())?;
     let bindings = layouts::binding_keys(&state.db, caller.site.id).await?;
@@ -858,3 +858,7 @@ pub async fn logout(
     set_cookie(&mut response, &session::clear_operator_cookie(&site.slug));
     Ok(response)
 }
+
+#[cfg(test)]
+#[path = "discovery_snapshot_tests.rs"]
+mod discovery_snapshot_tests;
