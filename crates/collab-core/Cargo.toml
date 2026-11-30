@@ -7,7 +7,7 @@ publish = false
 description = "Production Loro CRDT adapter for Sylvode Flow (selected in v0.3; see spikes/collab-loro for the evaluation evidence)"
 
 [dependencies]
-loro = "=1.18.0"
+loro = "=1.19.1"
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1806,7 +1806,8 @@ impl LoroCollabEngine {
 
     /// The host's check of the document a worker returned for an update on `base_snapshot`: the ops
     /// it gained over the base are read with the rules of [`crate::tree_refs`]. The base's version
-    /// is read from the snapshot header, so the base is not loaded.
+    /// is read from the snapshot header, so the base is not loaded; the author-version cycle check
+    /// ran in the worker's import.
     ///
     /// # Errors
     /// `tree_parent_missing`, `tree_parent_cycle`, or a header that cannot be read.
@@ -1827,6 +1828,7 @@ impl LoroCollabEngine {
                 reason: crate::reserved_roots::SCAN_INCOMPLETE_REASON.into(),
             });
         }
+        crate::tree_refs::validate_updates(&self.doc, &LoroDoc::new())?;
         crate::tree_refs::refuse_unresolved_tree_parents(&self.doc, &loro::VersionVector::default())
     }
 
@@ -1926,10 +1928,20 @@ impl LoroCollabEngine {
         let before_ops = self.doc.oplog_vv();
         self.invalidate_editor_model_floor();
         let before = self.doc.state_vv();
-        let status = self.doc.import(update).map_err(|e| CollabError::DecodeFailed {
-            input: "update",
-            reason: e.to_string(),
-        })?;
+        let status = self
+            .doc
+            .import(update)
+            .map_err(|e| crate::tree_refs::import_error(&e, "update"))?;
+        // On an empty base Loro can load a snapshot directly, skipping update validation.
+        if matches!(mode, ImportMode::Client)
+            && before_ops.is_empty()
+            && LoroDoc::decode_import_blob_meta(update, false)
+                .map_err(|e| crate::tree_refs::import_error(&e, "update"))?
+                .mode
+                .is_snapshot()
+        {
+            self.refuse_unresolved_tree_parents_in_history()?;
+        }
         if causal && status.pending.is_some() {
             return Err(CollabError::CausalDependencyMissing);
         }
@@ -2039,10 +2051,8 @@ impl CollabEngine for LoroCollabEngine {
         InputLimits::default().validate_snapshot(snapshot)?;
         let doc = LoroDoc::new();
         crate::page_inline::configure(&doc);
-        doc.import(snapshot).map_err(|e| CollabError::DecodeFailed {
-            input: "snapshot",
-            reason: e.to_string(),
-        })?;
+        doc.import(snapshot)
+            .map_err(|e| crate::tree_refs::import_error(&e, "snapshot"))?;
         let tree = Self::attach_tree(&doc);
         let meta = Self::attach_meta(&doc);
         let mut engine = Self {

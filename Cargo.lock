@@ -2415,9 +2415,8 @@ dependencies = [
 
 [[package]]
 name = "loro"
-version = "1.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f310fb0c57a01a6de7e233926dbf19b25d49630b4f33b4ea55f47cfad825389c"
+version = "1.19.1"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "bytes",
  "enum-as-inner 0.6.1",
@@ -2432,9 +2431,8 @@ dependencies = [
 
 [[package]]
 name = "loro-common"
-version = "1.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc76e378b98f08fd308eeff42461d60566053076f4884a881d3429a29081e0e"
+version = "1.19.0"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "arbitrary",
  "enum-as-inner 0.6.1",
@@ -2451,9 +2449,8 @@ dependencies = [
 
 [[package]]
 name = "loro-delta"
-version = "1.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c36a724d99ddb1ec26036545db181c2b623c78d356385016a73f93e98c8d38d"
+version = "1.19.0"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "arrayvec",
  "enum-as-inner 0.5.1",
@@ -2463,9 +2460,8 @@ dependencies = [
 
 [[package]]
 name = "loro-internal"
-version = "1.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d55e9581255de97cf6e66fafff019f79fa0fb005fdb5197195bc6f5048381b74"
+version = "1.19.2"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "append-only-bytes",
  "arref",
@@ -2508,9 +2504,8 @@ dependencies = [
 
 [[package]]
 name = "loro-kv-store"
-version = "1.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a169f32c2d2d6ffe67d03603b61bd17d8d90b1a7f8c2f2585304f3181be8089"
+version = "1.19.1"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "bytes",
  "ensure-cov",
@@ -2526,8 +2521,7 @@ dependencies = [
 [[package]]
 name = "loro-rle"
 version = "1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76400c3eea6bb39b013406acce964a8db39311534e308286c8d8721baba8ee20"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "append-only-bytes",
  "num",
@@ -2543,8 +2537,7 @@ checksum = "3f3d053a135388e6b1df14e8af1212af5064746e9b87a06a345a7a779ee9695a"
 [[package]]
 name = "loro_fractional_index"
 version = "1.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab66fa924d1686474de690d7842dc27a19aed96fd35308d3d6d4355c27d3f4d3"
+source = "git+https://github.com/g1e2x87/loro?rev=f779e2b4800d0940c1318d50abb186debb205f37#f779e2b4800d0940c1318d50abb186debb205f37"
 dependencies = [
  "once_cell",
  "rand 0.8.6",
