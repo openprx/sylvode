@@ -285,3 +285,6 @@ async fn fields_case(s: &AppState, u: Uuid, tenant: (Uuid, Uuid)) {
 
 #[path = "record_payment_fix1_tests.rs"]
 mod fix1_tests;
+
+#[path = "record_payment_final_tests.rs"]
+mod final_review;
