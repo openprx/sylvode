@@ -44,29 +44,58 @@ async fn lines(db: &impl ConnectionTrait, parents: &[Uuid]) -> Result<Vec<Uuid>,
 /// Claim lines that carry effects and the counter rows this write can change (`targets`).
 pub(super) struct ExistingRows {
     pub lines: Vec<Uuid>,
-    pub targets: Vec<Uuid>,
+    pub targets: BTreeMap<(Uuid, Uuid), BTreeSet<String>>,
 }
 
-pub(super) async fn existing_rows(tx: &DatabaseTransaction, rows: &[Uuid]) -> Result<ExistingRows, ApiError> {
-    let lines = lines(tx, rows).await?;
+pub(super) async fn existing_rows(
+    tx: &DatabaseTransaction,
+    subjects: &[Uuid],
+    states: &[String],
+    linked: &[String],
+    claiming: bool,
+) -> Result<ExistingRows, ApiError> {
+    let lines = if states.is_empty() {
+        Vec::new()
+    } else {
+        lines(tx, subjects).await?
+    };
     let mut sources = lines.clone();
-    sources.extend_from_slice(rows);
-    let mut locks = Vec::new();
-    locks.extend(ids(tx,"SELECT DISTINCT t.id FROM form_record_links l JOIN form_records s ON s.id=l.source_record_id
-        JOIN project_forms f ON f.id=s.form_id JOIN form_records t ON t.id::text=l.target_id AND t.project_id=s.project_id
-        JOIN project_forms tf ON tf.id=t.form_id
-        WHERE s.id=ANY($1) AND l.field_id IS NOT NULL AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') d
-          WHERE d->>'field_id'=l.field_id AND d ? 'effects' AND d#>>'{relation,form_key}'=tf.key) LIMIT 2001",&sources).await?);
-    locks.extend(
-        ids(
-            tx,
-            "SELECT DISTINCT target_id AS id FROM form_counter_applications
-        WHERE subject_id=ANY($1) AND NOT reversed AND cardinality(reverse_states)>0 LIMIT 2001",
-            rows,
-        )
-        .await?,
-    );
-    Ok(ExistingRows { lines, targets: locks })
+    sources.extend_from_slice(subjects);
+    let sql="SELECT DISTINCT t.id,t.form_id,lower(btrim(e->>'target_field')) AS field FROM form_record_links l
+        JOIN form_records s ON s.id=l.source_record_id JOIN project_forms f ON f.id=s.form_id
+        JOIN form_records t ON t.id::text=l.target_id AND t.project_id=s.project_id JOIN project_forms tf ON tf.id=t.form_id
+        CROSS JOIN LATERAL jsonb_array_elements(f.schema->'fields') d CROSS JOIN LATERAL jsonb_array_elements(d->'effects') e
+        WHERE s.id=ANY($1) AND l.field_id=d->>'field_id' AND d#>>'{relation,form_key}'=tf.key
+        AND ((e->>'when' LIKE 'state:%' AND substring(e->>'when' from 7)=ANY($2))
+          OR (e->>'when'='link' AND s.id=ANY($3) AND ($4 OR l.field_id=ANY($5))))
+        UNION SELECT t.id,t.form_id,d->>'key' FROM form_counter_applications a
+        JOIN form_records t ON t.id=a.target_id JOIN project_forms f ON f.id=t.form_id
+        CROSS JOIN LATERAL jsonb_array_elements(f.schema->'fields') d
+        WHERE a.subject_id=ANY($3) AND NOT a.reversed AND a.reverse_states && $2 AND d->>'field_id'=a.target_field_id LIMIT 2001";
+    let rows = tx
+        .query_all(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            sql,
+            [
+                sources.into(),
+                states.to_vec().into(),
+                subjects.to_vec().into(),
+                claiming.into(),
+                linked.to_vec().into(),
+            ],
+        ))
+        .await?;
+    if rows.len() > super::MAX_ANCESTORS {
+        return Err(Refusal::WorkLimit.error());
+    }
+    let mut targets = BTreeMap::new();
+    for row in rows {
+        targets
+            .entry((row.try_get("", "id")?, row.try_get("", "form_id")?))
+            .or_insert_with(BTreeSet::new)
+            .insert(row.try_get("", "field")?);
+    }
+    Ok(ExistingRows { lines, targets })
 }
 
 #[derive(Default, Debug)]
@@ -241,71 +270,82 @@ impl Effects {
         Ok(())
     }
 
-    pub(super) async fn apply(
-        self,
-        tx: &DatabaseTransaction,
-        state: &platform::app::AppState,
-        actor: Option<Uuid>,
-        parents: &mut BTreeSet<Uuid>,
-    ) -> Result<(), ApiError> {
-        for (id, deltas) in self.deltas {
-            let row = find_record_with_lock(tx, id, "").await?;
-            let form = find_form_with_conn(tx, row.form_id).await?;
-            let mut patch = serde_json::Map::new();
-            for (field_id, delta) in deltas {
-                let def = transitions::fields(&form.schema)
-                    .find(|f| f["field_id"] == field_id && f["type"] == "integer" && f.get("counter").is_some())
-                    .ok_or_else(|| Refusal::Configuration.error())?;
-                let name = key(def, "key")?;
-                let old = row
-                    .values
-                    .get(name)
-                    .and_then(|v| v.get("value"))
-                    .and_then(Value::as_i64)
-                    .ok_or_else(|| transitions::bound(id, name))?;
-                let n = i64::try_from(
-                    i128::from(old)
-                        .checked_add(delta)
-                        .ok_or_else(|| transitions::bound(id, name))?,
-                )
-                .map_err(|_| transitions::bound(id, name))?;
-                transitions::check_bound(def, n, id)?;
-                patch.insert(name.to_owned(), json!(n));
-            }
-            let ctx = write_context(&form, Some(id), RuleCaller::system(), Writer::Update, BTreeSet::new());
-            let patch = Value::Object(patch);
-            let (checked, changes) = crate::extensions::rules::PreparedRules::scope_form(
-                form.id,
-                Box::pin(super::write(
-                    tx,
-                    &super::Reader::System,
-                    &form,
-                    &ctx,
-                    super::WriteMode::CounterEffect(&row.values),
-                    &patch,
-                    patch.clone(),
-                    &BTreeSet::new(),
-                )),
-            )
-            .await?;
-            parents.extend(changes.counter_parents()?);
-            parents.extend(super::derived::legacy_parents(tx, &[id]).await?);
-            super::write::persist_system_update(tx, state, &form, id, &checked.values, actor).await?;
-            crate::routes::form::insert_form_event_with_changes(
-                tx,
-                &form,
-                Some(id),
-                "form.record.updated",
-                actor,
-                json!({"kind":"counter_effect"}),
-                json!({"record_id":id,"values":checked.values}),
-                None,
-                Some(crate::routes::form::changed_field_keys(&row.values, &checked.values)),
-            )
-            .await?;
-        }
-        Ok(())
+    pub(super) fn targets(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.deltas.keys().copied()
     }
+
+    pub(super) async fn values(
+        &mut self,
+        tx: &DatabaseTransaction,
+        form: &FormResponse,
+        row: &crate::routes::form::RecordResponse,
+    ) -> Result<Option<Value>, ApiError> {
+        let id = row.id;
+        let Some(deltas) = self.deltas.remove(&id) else {
+            return Ok(None);
+        };
+        let mut patch = serde_json::Map::new();
+        for (field_id, delta) in deltas {
+            let def = transitions::fields(&form.schema)
+                .find(|f| f["field_id"] == field_id && f["type"] == "integer" && f.get("counter").is_some())
+                .ok_or_else(|| Refusal::Configuration.error())?;
+            let name = key(def, "key")?;
+            let old = row
+                .values
+                .get(name)
+                .and_then(|v| v.get("value"))
+                .and_then(Value::as_i64)
+                .ok_or_else(|| transitions::bound(id, name))?;
+            let n = i64::try_from(
+                i128::from(old)
+                    .checked_add(delta)
+                    .ok_or_else(|| transitions::bound(id, name))?,
+            )
+            .map_err(|_| transitions::bound(id, name))?;
+            transitions::check_bound(def, n, id)?;
+            patch.insert(name.to_owned(), json!(n));
+        }
+        let ctx = write_context(form, Some(id), RuleCaller::system(), Writer::Update, BTreeSet::new());
+        let patch = Value::Object(patch);
+        let (checked, changes) = crate::extensions::rules::PreparedRules::scope_form(
+            form.id,
+            Box::pin(super::write(
+                tx,
+                &super::Reader::System,
+                form,
+                &ctx,
+                super::WriteMode::CounterEffect(&row.values),
+                &patch,
+                patch.clone(),
+                &BTreeSet::new(),
+            )),
+        )
+        .await?;
+        changes.check_scalar_effect()?;
+        Ok(Some(checked.values))
+    }
+}
+
+pub async fn event(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    row: &crate::routes::form::RecordResponse,
+    values: &Value,
+    actor: Option<Uuid>,
+) -> Result<(), ApiError> {
+    crate::routes::form::insert_form_event_with_changes(
+        tx,
+        form,
+        Some(row.id),
+        "form.record.updated",
+        actor,
+        json!({"kind":"counter_effect"}),
+        json!({"record_id":row.id,"values":values}),
+        None,
+        Some(crate::routes::form::changed_field_keys(&row.values, values)),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Field keys compare under the form-key normalization everywhere (trimmed, ASCII lowercase).

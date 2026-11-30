@@ -128,7 +128,7 @@ pub(super) async fn check_existing(tx: &DatabaseTransaction, form: Uuid, schema:
 
 pub struct Merge<'a> {
     pub id: Uuid,
-    pub inline_parent: Option<Uuid>,
+    pub inline_parent: Option<(Uuid, String)>,
     pub key: &'a str,
     pub incoming: &'a Value,
     pub source: &'a Value,
@@ -157,9 +157,6 @@ pub async fn merge(
     let scope = super::relation_read_scope(tx, reader, form, &form.key)
         .await?
         .ok_or_else(refused)?;
-    let changed_rows = std::iter::once(id).chain(inline_parent).collect();
-    let locks = super::write_rows_with_legacy(tx, form, reader, vec![], changed_rows, None).await?;
-    crate::locks::lock_record_rows(tx, &locks).await?;
     let existing = scope
         .records(tx, "r.id=$9", vec![id.into()], "")
         .await?
@@ -180,6 +177,16 @@ pub async fn merge(
         .checked_add(read_number(incoming)?)
         .ok_or_else(|| super::Refusal::DecimalOverflow.error())?;
     let patch = json!({(key):total.to_string()});
+    let plan = super::plan_write(
+        tx,
+        form,
+        reader,
+        super::Source::Edit(id, &patch),
+        super::Family::inline(inline_parent.as_ref()),
+        Some(&patch),
+    )
+    .await?;
+    crate::locks::lock_record_rows(tx, &plan.records).await?;
     if let Some(site) = site {
         if matches!(reader, super::Reader::SiteVisitor { .. }) {
             site.check_submit_fields(&patch)?;
@@ -210,7 +217,7 @@ pub async fn merge(
     } else {
         crate::forms::rules::external::Writer::Update
     };
-    let (values, mut changes) = Box::pin(super::write(
+    let (values, changes) = Box::pin(super::write(
         tx,
         reader,
         form,
@@ -223,8 +230,7 @@ pub async fn merge(
     .await?;
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
     super::write::persist_system_update(tx, state, form, id, &values.values, actor).await?;
-    changes.include_legacy_parents(tx, &[id]).await?;
-    let rollups = changes.apply(tx, state, form, id, actor).await?;
+    let rollups = changes.apply(tx, plan, form, id, actor).await?;
     let payload = json!({"record_id":id,"values":values.values});
     crate::routes::form::insert_form_event_with_changes(
         tx,

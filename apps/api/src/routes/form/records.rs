@@ -234,7 +234,9 @@ async fn create_record_for_form_in_slots(
                 is_bot,
                 crate::forms::native_create::NativeRecordCreateRequest {
                     staged,
-                    inline_parent: family.first().map(|p| p.staged.record_id),
+                    inline_parent: parent
+                        .as_ref()
+                        .map(|link| (link.parent.staged.record_id, link.relation.clone())),
                     values: req.values,
                     title: req.title,
                     source,
@@ -243,13 +245,12 @@ async fn create_record_for_form_in_slots(
             )
             .await?;
             let family = if let Some(link) = parent {
-                rollups.parents.insert(link.parent.staged.record_id);
                 rollups.actor = (!is_bot).then_some(actor_id);
                 vec![create_parent_child_link(conn, link, creation.record_id, actor_id, is_bot).await?]
             } else {
                 Vec::new()
             };
-            let parents = refresh_prepared_parents(conn, actor_id, is_bot, family, rollups).await?;
+            let parents = refresh_prepared_parents(state, conn, actor_id, is_bot, family, rollups).await?;
             Ok::<_, ApiError>((creation, parents))
         }))
         .await;
@@ -457,7 +458,7 @@ pub async fn recalculate_form_record(
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
     let tx = owner.connection()?;
     signature_objects::guard_writer(tx, form.workspace_id, (!is_bot).then_some(actor_id)).await?;
-    lock_family(tx, &form, record_id, &parents).await?;
+    let plan = lock_family(tx, &form, record_id, &parents, false).await?;
     let record = lock_form_record(tx, &form, record_id, false).await?;
     signature_objects::authorize_write(
         tx,
@@ -516,10 +517,10 @@ pub async fn recalculate_form_record(
         event_payload.clone(),
     )
     .await?;
-    let rollups = PendingRefresh::from_child(tx, record_id, (!is_bot).then_some(actor_id)).await?;
+    let rollups = PendingRefresh::from_plan(plan, (!is_bot).then_some(actor_id))?;
     let result = owner
         .scope(rules.scope(Box::pin(refresh_record_family(
-            tx, record_id, actor_id, is_bot, parents, rollups,
+            &state, tx, record_id, actor_id, is_bot, parents, rollups,
         ))))
         .await;
     let parents = owner.finish(result).await?;
@@ -953,6 +954,7 @@ async fn update_record_for_form_internal(
         prepare_parents(state, record_id, actor_id, is_bot).await?
     };
     let input = RecordUpdateInput {
+        staged,
         formula,
         req,
         source,
@@ -960,24 +962,19 @@ async fn update_record_for_form_internal(
         binding,
         parents,
     };
-    let transaction = if let UpdateBinding::Plugin(plugin) = binding {
+    let (transaction, plugin_plan) = if let UpdateBinding::Plugin(plugin) = binding {
         let forms = std::iter::once(form.id)
             .chain(input.parents.iter().map(|p| p.form.id))
             .collect::<Vec<_>>();
         let locks = plugin.begin(&state.db, &forms).await?;
         crate::extensions::rules::PreparedRules::revalidate(locks.tx()).await?;
-        let records = std::iter::once(record_id)
-            .chain(input.parents.iter().map(|p| p.staged.record_id))
-            .collect::<Vec<_>>();
-        let reader = crate::forms::relation_v2::Reader::console(role, actor_id, is_bot)?;
-        let records =
-            crate::forms::relation_v2::write_rows(locks.tx(), form, &reader, records, input.req.values.as_ref())
-                .await?;
-        locks.records(&records).await?.into_transaction()
+        let reader = relation_v2::Reader::console(role, actor_id, is_bot)?;
+        let plan = input.plan(locks.tx(), form, &reader, record_id).await?;
+        (locks.records(&plan.records).await?.into_transaction(), Some(plan))
     } else {
         let tx = state.db.begin().await?;
         signature_objects::guard_writer(&tx, form.workspace_id, user_id).await?;
-        tx
+        (tx, None)
     };
     let owner = crate::forms::deferred_audits::WriteTransaction::new(&state.db, transaction);
     let tx = owner.connection()?;
@@ -986,9 +983,9 @@ async fn update_record_for_form_internal(
         _ => None,
     };
     let write = async {
-        let result = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
+        let result = write_record_update(state, tx, form, actor_id, role, is_bot, &input, plugin_plan).await?;
         let (event, parents) = if let Some((event, rollups)) = result {
-            let parents = refresh_record_family(tx, record_id, actor_id, is_bot, input.parents, rollups).await?;
+            let parents = refresh_record_family(state, tx, record_id, actor_id, is_bot, input.parents, rollups).await?;
             (Some(event), parents)
         } else {
             (None, Vec::new())
@@ -1124,12 +1121,35 @@ impl<'a> UpdateBinding<'a> {
 }
 
 struct RecordUpdateInput<'a> {
+    staged: Staged,
     formula: Option<crate::plugins::hooks::PreparedFormula>,
     req: UpdateRecordRequest,
     source: Value,
     idempotency_key: Option<String>,
     binding: UpdateBinding<'a>,
     parents: Vec<PreparedParent>,
+}
+
+impl RecordUpdateInput<'_> {
+    async fn plan(
+        &self,
+        tx: &DatabaseTransaction,
+        form: &FormResponse,
+        reader: &relation_v2::Reader<'_>,
+        id: Uuid,
+    ) -> Result<relation_v2::WritePlan, ApiError> {
+        let family = self.parents.iter().map(|p| p.staged.record_id).collect::<Vec<_>>();
+        let input = self.req.values.as_ref();
+        relation_v2::plan_write(
+            tx,
+            form,
+            reader,
+            relation_v2::Source::Edit(id, self.formula.as_ref().map_or(&Value::Null, |f| &f.values)),
+            relation_v2::Family::Prepared(&family),
+            input,
+        )
+        .await
+    }
 }
 
 async fn write_record_update(
@@ -1140,8 +1160,9 @@ async fn write_record_update(
     role: &str,
     is_bot: bool,
     input: &RecordUpdateInput<'_>,
-    staged: &Staged,
+    plugin_plan: Option<relation_v2::WritePlan>,
 ) -> Result<Option<(Value, PendingRefresh)>, ApiError> {
+    let staged = &input.staged;
     let req = &input.req;
     let source = &input.source;
     let plugin = match input.binding {
@@ -1155,19 +1176,18 @@ async fn write_record_update(
     } else {
         true
     };
-    if plugin.is_none() {
+    let plan = if let Some(plan) = plugin_plan {
+        plan
+    } else {
         let forms = std::iter::once(form.id)
             .chain(input.parents.iter().map(|p| p.form.id))
             .collect::<Vec<_>>();
         crate::locks::lock_relation_forms(tx, &forms).await?;
-        let records = std::iter::once(record_id)
-            .chain(input.parents.iter().map(|p| p.staged.record_id))
-            .collect();
         let reader = input.binding.reader(role, actor_id, is_bot)?;
-        let records =
-            crate::forms::relation_v2::write_rows(tx, form, &reader, records, input.req.values.as_ref()).await?;
-        crate::locks::lock_record_rows(tx, &records).await?;
-    }
+        let plan = input.plan(tx, form, &reader, record_id).await?;
+        crate::locks::lock_record_rows(tx, &plan.records).await?;
+        plan
+    };
     let mut record = lock_form_record(tx, form, record_id, !matches!(input.binding, UpdateBinding::Console(_))).await?;
     if let UpdateBinding::Site(site, _) = input.binding {
         site.check_locked_read(&record.values)?;
@@ -1342,7 +1362,7 @@ async fn write_record_update(
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
     crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
-    let rollups = relation_changes.apply(tx, state, form, record_id, updated_by).await?;
+    let rollups = relation_changes.apply(tx, plan, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
         crate::forms::secrets::write::Target {
@@ -1552,7 +1572,7 @@ async fn set_record_archived(
     if let ArchiveCaller::Visitor(site) = &caller {
         site.lock(tx).await?;
     }
-    lock_family(tx, form, record.id, &parents).await?;
+    let plan = lock_family(tx, form, record.id, &parents, true).await?;
     let record = lock_form_record(tx, form, record.id, matches!(caller, ArchiveCaller::Visitor(_))).await?;
     let source = match caller {
         ArchiveCaller::Console { role, is_bot } => {
@@ -1611,10 +1631,10 @@ async fn set_record_archived(
         idempotency_key,
     )
     .await?;
-    let rollups = PendingRefresh::from_child(tx, record.id, user_id).await?;
+    let rollups = PendingRefresh::from_plan(plan, user_id)?;
     let result = owner
         .scope(rules.scope(Box::pin(refresh_record_family(
-            tx, record.id, actor_id, is_bot, parents, rollups,
+            state, tx, record.id, actor_id, is_bot, parents, rollups,
         ))))
         .await;
     owner.finish(result).await?;
@@ -2219,6 +2239,11 @@ pub async fn calculate_values_with_existing<C: ConnectionTrait>(
     .await
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRACK_EVALUATIONS: (Uuid,std::cell::Cell<usize>);
+}
+
 pub async fn calculate_with_declarations<C: ConnectionTrait>(
     db: &C,
     form: &FormResponse,
@@ -2227,6 +2252,12 @@ pub async fn calculate_with_declarations<C: ConnectionTrait>(
     values: Value,
     declarations: &crate::forms::relation_v2::ReverseDeclarations,
 ) -> Result<Value, ApiError> {
+    #[cfg(test)]
+    let _ = TRACK_EVALUATIONS.try_with(|(tracked, count)| {
+        if record_id == Some(*tracked) {
+            count.set(count.get() + 1);
+        }
+    });
     let seeded = merge_values_for_calculation(&form.schema, &values, existing_values).map_err(ApiError::BadRequest)?;
     let mut input = seeded.clone();
     Box::pin(crate::forms::relation_v2::rollup_values(
@@ -2610,7 +2641,7 @@ pub(super) const RECALCULATE_PARENT_RECORDS_SQL: &str = r"
       AND links.target_id = $1
       AND parent.workspace_id = child.workspace_id
       AND parent.project_id = child.project_id
-    ORDER BY links.source_record_id
+    ORDER BY links.source_record_id LIMIT 2001
 ";
 
 /// The outcome of one parent recalculation: its form and the rule failures it carried.
@@ -2639,22 +2670,23 @@ async fn parents_carried_for_reader(
 }
 
 async fn parent_ids(db: &impl ConnectionTrait, child: Uuid) -> Result<Vec<Uuid>, ApiError> {
-    Ok(ParentRecordRow::find_by_statement(Statement::from_sql_and_values(
+    let rows = ParentRecordRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         RECALCULATE_PARENT_RECORDS_SQL,
         [child.to_string().into()],
     ))
     .all(db)
-    .await?
-    .into_iter()
-    .map(|row| row.source_record_id)
-    .collect())
+    .await?;
+    if rows.len() > relation_v2::MAX_ANCESTORS {
+        return Err(relation_v2::Refusal::WorkLimit.error());
+    }
+    Ok(rows.into_iter().map(|row| row.source_record_id).collect())
 }
 
 pub(super) struct PreparedParent {
     form: FormResponse,
     staged: Staged,
-    rules: crate::extensions::rules::PreparedRules,
+    pub(super) rules: crate::extensions::rules::PreparedRules,
     role: String,
 }
 
@@ -2678,21 +2710,57 @@ pub(super) async fn lock_family(
     form: &FormResponse,
     child: Uuid,
     parents: &[PreparedParent],
-) -> Result<(), ApiError> {
+    membership: bool,
+) -> Result<relation_v2::WritePlan, ApiError> {
     let forms = std::iter::once(form.id)
         .chain(parents.iter().map(|p| p.form.id))
         .collect::<Vec<_>>();
-    let records = std::iter::once(child)
-        .chain(parents.iter().map(|p| p.staged.record_id))
-        .collect::<Vec<_>>();
+    let family = parents.iter().map(|p| p.staged.record_id).collect::<Vec<_>>();
     crate::locks::lock_relation_forms(tx, &forms).await?;
-    let records =
-        crate::forms::relation_v2::write_rows(tx, form, &crate::forms::relation_v2::Reader::System, records, None)
-            .await?;
-    crate::locks::lock_record_rows(tx, &records).await
+    let source = if membership {
+        relation_v2::Source::Membership(child)
+    } else {
+        relation_v2::Source::Recalculate(child)
+    };
+    let plan = relation_v2::plan_write(
+        tx,
+        form,
+        &relation_v2::Reader::System,
+        source,
+        relation_v2::Family::Prepared(&family),
+        None,
+    )
+    .await?;
+    crate::locks::lock_record_rows(tx, &plan.records).await?;
+    Ok(plan)
+}
+
+/// Before the new legacy edge exists, seed its parent with the outputs that membership changes.
+pub(super) async fn plan_parent_link(
+    tx: &DatabaseTransaction,
+    child_form: &FormResponse,
+    child: Uuid,
+    parent: &PreparedParent,
+    relation: &str,
+) -> Result<PendingRefresh, ApiError> {
+    let id = parent.staged.record_id;
+    crate::locks::lock_relation_forms(tx, &[child_form.id, parent.form.id]).await?;
+    let mut plan = relation_v2::plan_write(
+        tx,
+        &parent.form,
+        &relation_v2::Reader::System,
+        relation_v2::Source::Create(None),
+        relation_v2::Family::NewLink(id, relation),
+        None,
+    )
+    .await?;
+    plan.records.push(child);
+    crate::locks::lock_record_rows(tx, &plan.records).await?;
+    PendingRefresh::from_plan(plan, None)
 }
 
 async fn refresh_record_family(
+    state: &AppState,
     tx: &DatabaseTransaction,
     child: Uuid,
     actor: Uuid,
@@ -2707,29 +2775,24 @@ async fn refresh_record_family(
     {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    refresh_prepared_parents(tx, actor, is_bot, parents, rollups).await
+    refresh_prepared_parents(state, tx, actor, is_bot, parents, rollups).await
 }
 
-async fn refresh_prepared_parents(
+pub(super) async fn refresh_prepared_parents(
+    state: &AppState,
     tx: &DatabaseTransaction,
     actor: Uuid,
     is_bot: bool,
     parents: Vec<PreparedParent>,
-    rollups: PendingRefresh,
+    mut rollups: PendingRefresh,
 ) -> Result<Vec<RecalculatedParent>, ApiError> {
-    if parents.is_empty() {
-        rollups.finish(tx).await?;
-        return Ok(Vec::new());
-    }
-    let family = parents.iter().map(|p| p.staged.record_id).collect::<Vec<_>>();
-    let order = relation_v2::family_refresh_order(tx, rollups.parents, &family).await?;
+    let mut results = Vec::with_capacity(parents.len());
     let mut prepared: HashMap<_, _> = parents.into_iter().map(|p| (p.staged.record_id, p)).collect();
-    let mut results = Vec::with_capacity(family.len());
-    for id in order {
+    for id in std::mem::take(&mut rollups.order) {
         if let Some(parent) = prepared.remove(&id) {
-            results.push(recalculate_parent(tx, parent, actor, is_bot).await?);
+            results.push(recalculate_parent(state, tx, parent, actor, is_bot, Some(&mut rollups)).await?);
         } else {
-            relation_v2::refresh_record(tx, id, rollups.actor, &rollups.declarations).await?;
+            rollups.refresh(tx, state, id).await?;
         }
     }
     Ok(results)
@@ -2776,10 +2839,12 @@ pub(super) async fn prepare_parent(
 }
 
 pub(super) async fn recalculate_parent(
+    state: &AppState,
     tx: &DatabaseTransaction,
     parent: PreparedParent,
     actor_id: Uuid,
     is_bot: bool,
+    rollups: Option<&mut PendingRefresh>,
 ) -> Result<RecalculatedParent, ApiError> {
     let PreparedParent {
         form,
@@ -2802,21 +2867,43 @@ pub(super) async fn recalculate_parent(
         crate::forms::relation_v2::owner::user(&form.schema, &record.values),
     )
     .await?;
-    let calculated = calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
-    let with_autonumber = apply_autonumber_values(tx, &form, Some(&record.values), calculated).await?;
-    let ctx = write_context(
-        &form,
-        Some(record_id),
-        RuleCaller::system(),
-        Writer::Recalculate,
-        BTreeSet::new(),
-    );
-    let recalculated = rules
-        .scope(validate_recalculated(tx, &form, &ctx, with_autonumber, &record.values))
+    let counter = if let Some(rollups) = rollups {
+        rules.clone().scope(rollups.counter_values(tx, &form, &record)).await?
+    } else {
+        None
+    };
+    let is_counter = counter.is_some();
+    let (mut values, carried) = if let Some(values) = counter {
+        crate::plugins::hooks::run_field_validator_hooks_with_conn(
+            tx,
+            state,
+            form.workspace_id,
+            form.project_id,
+            form.id,
+            &form.key,
+            &form.schema,
+            &values,
+        )
         .await?;
-    let carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
-    log_carried(form.id, &carried);
-    let mut values = recalculated.values;
+        (values, Vec::new())
+    } else {
+        let calculated =
+            calculate_values_with_existing(tx, &form, Some(record_id), None, record.values.clone()).await?;
+        let with_autonumber = apply_autonumber_values(tx, &form, Some(&record.values), calculated).await?;
+        let ctx = write_context(
+            &form,
+            Some(record_id),
+            RuleCaller::system(),
+            Writer::Recalculate,
+            BTreeSet::new(),
+        );
+        let recalculated = rules
+            .scope(validate_recalculated(tx, &form, &ctx, with_autonumber, &record.values))
+            .await?;
+        let carried = CarriedError::for_reader(recalculated.carried, Some(record_id), &BTreeSet::new());
+        log_carried(form.id, &carried);
+        (recalculated.values, carried)
+    };
     signature_objects::check_changed_fields(tx, &form, &role, &record.values, &values).await?;
     let entries = annotate_signature_audit_entries(
         staged.attach(tx, &form, &mut values, Some(&record.values)).await?,
@@ -2833,17 +2920,21 @@ pub(super) async fn recalculate_parent(
     )?;
     sync_attachments(tx, record_id, &values, &form.schema, Some(&record.values)).await?;
     persist_recalculation(tx, &form, record_id, &values, &source, updated_by).await?;
-    let event_payload = json!({ "record_id": record_id, "values": values });
-    insert_form_event(
-        tx,
-        &form,
-        Some(record_id),
-        event_type,
-        updated_by,
-        source,
-        event_payload,
-    )
-    .await?;
+    if is_counter {
+        relation_v2::counter_event(tx, &form, &record, &values, updated_by).await?;
+    } else {
+        let event_payload = json!({ "record_id": record_id, "values": values });
+        insert_form_event(
+            tx,
+            &form,
+            Some(record_id),
+            event_type,
+            updated_by,
+            source,
+            event_payload,
+        )
+        .await?;
+    }
     Ok(RecalculatedParent {
         form_id: form.id,
         carried,

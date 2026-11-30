@@ -177,7 +177,7 @@ async fn sign_in(
     };
     let forms = if let Some(guest) = guest {
         let ids = owned_records(&state.db, site, guest).await?;
-        let plan = relation_v2::refresh_order(&state.db, &ids).await?;
+        let plan = relation_v2::refresh_order(&state.db, site.project_id, &ids).await?;
         affected_forms(&state.db, &plan).await?
     } else {
         vec![]
@@ -222,7 +222,7 @@ async fn transfer_owned(
     prepared: &[(Uuid, Value)],
 ) -> Result<(), ApiError> {
     let ids = owned_records(tx, site, guest).await?;
-    let planned = relation_v2::refresh_order(tx, &ids).await?;
+    let planned = relation_v2::refresh_order(tx, site.project_id, &ids).await?;
     let form_ids = prepared.iter().map(|(id, _)| *id).collect::<Vec<_>>();
     locks::lock_relation_forms(tx, &form_ids).await?;
     let forms = affected_forms(tx, &planned).await?;

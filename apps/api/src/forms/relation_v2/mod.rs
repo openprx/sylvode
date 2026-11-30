@@ -6,6 +6,7 @@ pub mod transitions;
 pub use computed::{apply as compute_values, finish_schema_change, verify_site_outputs};
 mod derived;
 mod effects;
+pub use effects::event as counter_event;
 mod lookup;
 mod members;
 pub mod owner;
@@ -15,10 +16,9 @@ pub mod unique;
 pub use claim::Claims;
 pub use claim::discover as plan_claims;
 pub use derived::recalculate_values;
-pub use derived::{
-    PendingRefresh, family_refresh_order, refresh_order, refresh_record, restore_values, write_rows_with_legacy,
-};
-pub use derived::{is_rollup, parent_ids, write_rows};
+mod ancestors;
+pub use ancestors::{Family, MAX_ANCESTORS, Source, WritePlan, plan_write, refresh_order};
+pub use derived::{PendingRefresh, is_rollup, restore_values};
 pub use lookup::lookup_definitions;
 pub use lookup::reader_definitions;
 pub use rollup::apply as rollup_values;

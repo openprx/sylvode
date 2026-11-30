@@ -103,7 +103,7 @@ async fn b2_fix1_recalculation_checks_final_unique_tuple() {
         crate::locks::lock_record_rows(&tx, &[second.id]).await.unwrap();
         let parent_result = session(user)
             .scope(Box::pin(crate::routes::form::records::recalculate_parent(
-                &tx, parent, user, false,
+                s, &tx, parent, user, false, None,
             )))
             .await;
         assert!(matches!(

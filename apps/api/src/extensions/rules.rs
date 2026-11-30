@@ -206,7 +206,12 @@ pub struct PreparedRules {
     entries: Arc<HashMap<(String, String), Prepared>>,
     /// The own rule sets of the other forms a write of this schema validates in its transaction
     /// (relation rollup parents and claimed lines), by form id; see [`Self::scope_form`].
-    related: Arc<HashMap<Uuid, Arc<RuleSet>>>,
+    related: Arc<HashMap<Uuid, FormRules>>,
+}
+
+struct FormRules {
+    schema: Value,
+    entries: Arc<RuleSet>,
 }
 
 /// The prepared entries of one form's rules.
@@ -265,7 +270,13 @@ impl PreparedRules {
         let mut related = HashMap::new();
         for (form_id, form_schema) in related_forms(&state.db, workspace_id, project_id, schema).await? {
             let set = load_set(state, workspace_id, project_id, &form_schema).await;
-            related.insert(form_id, Arc::new(set));
+            related.insert(
+                form_id,
+                FormRules {
+                    schema: form_schema,
+                    entries: Arc::new(set),
+                },
+            );
         }
         Ok(Self {
             workspace_id,
@@ -284,7 +295,13 @@ impl PreparedRules {
     ) -> Self {
         let mut related = HashMap::new();
         for (id, schema) in forms {
-            related.insert(*id, Arc::new(load_set(state, workspace_id, project_id, schema).await));
+            related.insert(
+                *id,
+                FormRules {
+                    schema: schema.clone(),
+                    entries: Arc::new(load_set(state, workspace_id, project_id, schema).await),
+                },
+            );
         }
         Self {
             workspace_id,
@@ -294,15 +311,24 @@ impl PreparedRules {
         }
     }
 
+    pub(crate) fn check_related_schema(form: &crate::routes::form::FormResponse) -> Result<(), crate::error::ApiError> {
+        let prepared = PREPARED.try_with(|p| p.related.get(&form.id).is_some_and(|set| set.schema == form.schema));
+        if matches!(prepared, Ok(true)) {
+            Ok(())
+        } else {
+            Err(crate::error::ApiError::VersionConflict("form_schema_version_conflict"))
+        }
+    }
+
     /// Runs `future` under the own rule set of `form_id` when the current write prepared that form
     /// as a related form; otherwise under the current scope (the written form's own set, or none).
     pub async fn scope_form<F: std::future::Future>(form_id: Uuid, future: F) -> F::Output {
         let own = PREPARED
             .try_with(|current| {
-                current.related.get(&form_id).map(|entries| Self {
+                current.related.get(&form_id).map(|set| Self {
                     workspace_id: current.workspace_id,
                     project_id: current.project_id,
-                    entries: Arc::clone(entries),
+                    entries: Arc::clone(&set.entries),
                     related: Arc::clone(&current.related),
                 })
             })
@@ -438,7 +464,7 @@ async fn related_forms(
     let mut frontier: Vec<&Value> = std::iter::once(schema)
         .chain(related.values().map(|row| &row.schema))
         .collect();
-    for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
+    while !frontier.is_empty() {
         let mut next = Vec::new();
         for current in frontier {
             for rel in relations(current) {
@@ -458,9 +484,6 @@ async fn related_forms(
                     }
                 }
             }
-        }
-        if next.is_empty() {
-            break;
         }
         frontier = next;
     }

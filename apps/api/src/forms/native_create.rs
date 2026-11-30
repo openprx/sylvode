@@ -229,7 +229,7 @@ pub(crate) async fn prepare_record_create(
 /// The id of the new record is always generated here: no caller supplies one, so a create can't collide with an existing record.
 pub struct NativeRecordCreateRequest {
     pub(crate) staged: PreparedCreate,
-    pub(crate) inline_parent: Option<Uuid>,
+    pub(crate) inline_parent: Option<(Uuid, String)>,
     pub values: Value,
     pub title: Option<String>,
     pub source: Value,
@@ -275,7 +275,7 @@ pub async fn create_record_in_transaction(
     req: NativeRecordCreateRequest,
 ) -> Result<NativeRecordCreation, ApiError> {
     let (creation, rollups) = Box::pin(create_for_family(state, tx, form, actor_id, role, is_bot, req)).await?;
-    Box::pin(rollups.finish(tx)).await?;
+    Box::pin(rollups.finish(tx, state)).await?;
     Ok(creation)
 }
 
@@ -311,7 +311,7 @@ pub async fn create_record_as(
     req: NativeRecordCreateRequest,
 ) -> Result<NativeRecordCreation, ApiError> {
     let (creation, rollups) = Box::pin(create_with_changes(state, tx, form, actor, req)).await?;
-    Box::pin(rollups.finish(tx)).await?;
+    Box::pin(rollups.finish(tx, state)).await?;
     Ok(creation)
 }
 
@@ -415,11 +415,16 @@ async fn create_with_changes(
             .await?;
             ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
         }
-        if let Some(parent) = req.inline_parent {
-            let records =
-                super::relation_v2::write_rows_with_legacy(tx, form, &reader, vec![], vec![parent], None).await?;
-            crate::locks::lock_record_rows(tx, &records).await?;
-        }
+        let plan = super::relation_v2::plan_write(
+            tx,
+            form,
+            &reader,
+            super::relation_v2::Source::Create(None),
+            super::relation_v2::Family::inline(req.inline_parent.as_ref()),
+            None,
+        )
+        .await?;
+        crate::locks::lock_record_rows(tx, &plan.records).await?;
         return Ok((
             NativeRecordCreation {
                 record_id: record.id,
@@ -429,7 +434,7 @@ async fn create_with_changes(
                 was_created: false,
                 was_merged: false,
             },
-            super::relation_v2::PendingRefresh::default(),
+            super::relation_v2::PendingRefresh::from_plan(plan, created_by)?,
         ));
     }
 
@@ -438,11 +443,16 @@ async fn create_with_changes(
         tx.execute_unprepared("SAVEPOINT unique_create").await?;
     }
     let claims = super::relation_v2::plan_claims(tx, &reader, form, record_id, actor.claim_bindings).await?;
-    let mut changed_rows = claims.record_ids();
-    changed_rows.extend(req.inline_parent);
-    let records =
-        super::relation_v2::write_rows_with_legacy(tx, form, &reader, vec![], changed_rows, Some(&req.values)).await?;
-    crate::locks::lock_record_rows(tx, &records).await?;
+    let plan = super::relation_v2::plan_write(
+        tx,
+        form,
+        &reader,
+        super::relation_v2::Source::Create(Some(&claims)),
+        super::relation_v2::Family::inline(req.inline_parent.as_ref()),
+        Some(&req.values),
+    )
+    .await?;
+    crate::locks::lock_record_rows(tx, &plan.records).await?;
     // Insert the new, private row before touching the ledger. A refusal rolls it back with the attachments.
     tx.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
@@ -570,7 +580,7 @@ async fn create_with_changes(
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
     super::relation_v2::persist_values(tx, form, record_id, &normalized, &title).await?;
-    let rollups = changed.apply(tx, state, form, record_id, created_by).await?;
+    let rollups = changed.apply(tx, plan, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,
         SecretTarget {
