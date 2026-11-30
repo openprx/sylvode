@@ -96,7 +96,7 @@ impl Publication<'_> {
                 DELETE FROM pending_multipart_uploads WHERE object_key=$1 AND workspace_id=$2
                 AND project_id IS NOT DISTINCT FROM $3 AND uploader_id=$4
                 AND NOT discarding AND cleanup_after>clock_timestamp() RETURNING *
-             ) INSERT INTO multipart_uploads (object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type)
+             ) INSERT INTO upload_objects (object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type)
                SELECT object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type FROM staged",
             [
                 self.upload.object_key.as_str().into(),

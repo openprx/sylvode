@@ -106,7 +106,7 @@ async fn multipart_ownership_and_download_headers() {
     let url = uploaded["data"]["url"].as_str().expect("url");
     let recorded = count(
         &state.db,
-        "SELECT count(*) AS count FROM multipart_uploads
+        "SELECT count(*) AS count FROM upload_objects
          WHERE object_key=$1 AND workspace_id=$2 AND project_id=$3 AND uploader_id=$4
            AND uploader_kind='user' AND content_type='application/xml' AND size_bytes=9",
         vec![
@@ -167,7 +167,7 @@ async fn multipart_ownership_and_download_headers() {
     // Simulate the data reset boundary: the original bytes still exist in storage.
     exec(
         &state.db,
-        "DELETE FROM multipart_uploads WHERE object_key=$1",
+        "DELETE FROM upload_objects WHERE object_key=$1",
         vec![key.into()],
     )
     .await;
@@ -334,7 +334,7 @@ async fn historical_references_restore_unambiguous_owners_and_shared_avatars() {
     use crate::routes::context::tenant_fixture::seed_work_item;
     use sea_orm::ConnectionTrait;
     const MIGRATION: &str = include_str!("../../../../../migrations/0174_multipart_uploads.sql");
-    let scratch = crate::scratch_or_skip!("multipart_backfill");
+    let scratch = crate::scratch_or_skip!("multipart_backfill", Some("0174_multipart_uploads.sql"));
     let state = state_for(scratch.db.clone());
     let db = &state.db;
     let tenant = seed_tenant(db, "history").await;
@@ -399,6 +399,9 @@ async fn historical_references_restore_unambiguous_owners_and_shared_avatars() {
     for _ in 0..2 {
         db.execute_unprepared(MIGRATION).await.expect("0174 backfill");
     }
+    db.execute_unprepared(include_str!("../../../../../migrations/0176_upload_objects.sql"))
+        .await
+        .expect("0176 preserves historical owners");
     for (key, expected) in [
         (key.as_str(), &tenant),
         ("form.png", &tenant),
@@ -436,7 +439,7 @@ async fn historical_references_restore_unambiguous_owners_and_shared_avatars() {
     assert_eq!(
         count(
             db,
-            "SELECT count(*) AS count FROM multipart_uploads WHERE object_key=$1 AND size_bytes=10
+            "SELECT count(*) AS count FROM upload_objects WHERE object_key=$1 AND size_bytes=10
          AND content_type='text/plain; charset=utf-8' AND uploader_id IS NULL",
             vec![key.as_str().into()],
         )
@@ -460,6 +463,6 @@ async fn historical_references_restore_unambiguous_owners_and_shared_avatars() {
         };
         assert_eq!(avatar.authorize(&state, &access).await.is_ok(), allowed);
     }
-    assert_eq!(count(db,"SELECT count(*) AS count FROM multipart_uploads WHERE uploader_kind='unknown' AND uploader_id IS NULL AND owner_kind='avatar' AND workspace_id IS NULL",vec![]).await,2);
+    assert_eq!(count(db,"SELECT count(*) AS count FROM upload_objects WHERE uploader_kind='unknown' AND uploader_id IS NULL AND owner_kind='avatar' AND workspace_id IS NULL",vec![]).await,2);
     scratch.drop_self().await;
 }

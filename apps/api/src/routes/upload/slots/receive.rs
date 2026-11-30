@@ -154,8 +154,8 @@ async fn discard(state: &AppState, id: Uuid, slot: &Slot, store: &ObjectStorage)
             && locks
                 .tx()
                 .query_one(sql(
-                    "SELECT 1 FROM upload_slots WHERE id=$1 AND state='complete'",
-                    vec![id.into()],
+                    "SELECT 1 FROM upload_objects WHERE object_key=$1",
+                    vec![slot.object_key.as_str().into()],
                 ))
                 .await?
                 .is_some()
@@ -265,7 +265,17 @@ async fn finalize(state: &AppState, id: Uuid, slot: &Slot, sha: Vec<u8>) -> Resu
     let done = locks
         .tx()
         .execute(sql(
-            "UPDATE upload_slots SET state='complete',sha256=$2,completed_at=now() WHERE id=$1 AND state='receiving'",
+            "WITH published AS (
+                 INSERT INTO upload_objects (object_key,thumbnail_key,workspace_id,project_id,
+                     uploader_id,uploader_kind,size_bytes,content_type,original_name)
+                 SELECT object_key,thumbnail_key,workspace_id,project_id,
+                     actor_id,actor_kind,size_bytes,content_type,original_name
+                 FROM upload_slots WHERE id=$1 AND state='receiving'
+                 RETURNING object_key
+             )
+             UPDATE upload_slots SET state='complete',sha256=$2,completed_at=now(),
+                 published_key=published.object_key,object_key=NULL,thumbnail_key=NULL,original_name=NULL
+             FROM published WHERE id=$1 AND state='receiving'",
             vec![id.into(), sha.into()],
         ))
         .await?;

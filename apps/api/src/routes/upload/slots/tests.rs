@@ -594,6 +594,13 @@ async fn slot_and_multipart_downloads_share_ownership_and_headers() {
         let slot = new_slot(&app, a.project_id, &token, name, data.len()).await;
         let done = transfer(&app, &slot, Some(data.len()), data.clone()).await;
         assert_eq!(done.status, 201, "{}", done.json());
+        // Retiring the transfer record must leave the published bytes and file name readable.
+        exec(
+            &state.db,
+            "DELETE FROM upload_slots WHERE id=$1",
+            vec![Uuid::parse_str(slot["file_id"].as_str().unwrap()).unwrap().into()],
+        )
+        .await;
         let posted = send(&app, multipart(name, &data)).await;
         assert_eq!(posted.json()["code"], 0, "{}", posted.json());
         let urls = [

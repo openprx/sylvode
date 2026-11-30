@@ -952,6 +952,11 @@ pub mod tenant_fixture {
     /// A scratch database with every migration applied, or `None` when the test database is not
     /// configured. Callers must report the skip themselves so a skipped run is visible.
     pub async fn scratch(label: &str) -> Option<Scratch> {
+        scratch_before(label, None).await
+    }
+
+    /// Stop before the named migration to exercise an upgrade with historical data.
+    pub async fn scratch_before(label: &str, stop_before: Option<&str>) -> Option<Scratch> {
         let admin_url = std::env::var(TEST_DATABASE_URL_ENV).ok()?;
         let admin = Database::connect(&admin_url)
             .await
@@ -974,12 +979,12 @@ pub mod tenant_fixture {
             .await
             .unwrap_or_else(|err| panic!("could not connect to scratch database {name}: {err}"));
 
-        migrate(&db).await;
+        migrate(&db, stop_before).await;
 
         Some(Scratch { db, name, admin_url })
     }
 
-    async fn migrate(db: &DatabaseConnection) {
+    async fn migrate(db: &DatabaseConnection, stop_before: Option<&str>) {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations");
         let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
             .expect("migrations directory is readable")
@@ -989,7 +994,11 @@ pub mod tenant_fixture {
             .collect();
         files.sort();
         assert!(!files.is_empty(), "no migration file was found in {dir}");
+        let stop_before = stop_before.map(|name| std::path::Path::new(dir).join(name));
         for path in files {
+            if stop_before.as_ref().is_some_and(|limit| &path >= limit) {
+                break;
+            }
             let sql = std::fs::read_to_string(&path).expect("a migration file is readable");
             db.execute_unprepared(&sql)
                 .await
@@ -1001,7 +1010,10 @@ pub mod tenant_fixture {
     #[macro_export]
     macro_rules! scratch_or_skip {
         ($label:expr) => {
-            match $crate::routes::context::tenant_fixture::scratch($label).await {
+            $crate::scratch_or_skip!($label, None)
+        };
+        ($label:expr, $stop_before:expr) => {
+            match $crate::routes::context::tenant_fixture::scratch_before($label, $stop_before).await {
                 Some(scratch) => scratch,
                 None => {
                     eprintln!(
