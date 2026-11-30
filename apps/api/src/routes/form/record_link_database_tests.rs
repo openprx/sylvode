@@ -802,3 +802,6 @@ mod fix2;
 
 #[path = "record_link_commerce_tests.rs"]
 mod commerce;
+
+#[path = "signature_retention_tests.rs"]
+mod signature_retention;
