@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::*;
+use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use platform::config::SylvodeConfig;
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
@@ -34,7 +35,14 @@ fn accepted(mut answer: Answer) -> Value {
     answer.body["data"].take()
 }
 
-async fn visitor(api: &Api, method: Method, path: &str, cookie: &mut String, body: Value) -> Value {
+async fn visitor(
+    api: &Api,
+    method: Method,
+    path: &str,
+    cookie: &mut String,
+    body: Value,
+    expected: StatusCode,
+) -> Value {
     let req = Request::builder()
         .method(method)
         .uri(format!("/api/site/v1/shop/bindings/{path}"))
@@ -51,8 +59,76 @@ async fn visitor(api: &Api, method: Method, path: &str, cookie: &mut String, bod
     let status = response.status();
     let reply: Value =
         serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
-    assert!(status.is_success() && reply["code"] == 0, "{path}: {status} {reply}");
+    assert_eq!(status, expected, "{path}: {reply}");
+    assert_eq!(reply["code"], 0, "{path}: {reply}");
     reply["data"].clone()
+}
+
+async fn assert_stock(api: &Api, variant: &str, expected: i64) {
+    let row = accepted(api.get(&format!("/api/v1/form-records/{variant}"), api.alice).await);
+    assert_eq!(row["values"]["stock"]["value"], expected, "stock for {variant}");
+}
+
+async fn cancel_pending_order(api: &Api, variant: &str, address: &Value) {
+    let mut cookie = String::new();
+    visitor(
+        api,
+        Method::POST,
+        "order_line/records",
+        &mut cookie,
+        json!({"values":{"variant":variant,"quantity":2}}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let order = visitor(
+        api,
+        Method::POST,
+        "order/records",
+        &mut cookie,
+        json!({"values":{"address":address}}),
+        StatusCode::CREATED,
+    )
+    .await;
+    assert_eq!(order["values"]["status"], "pending");
+    let path = format!("order/records/{}", order["id"].as_str().unwrap());
+    let pay = format!("{path}/fields/payment/payment");
+    let intent = visitor(
+        api,
+        Method::POST,
+        &format!("{pay}/start"),
+        &mut cookie,
+        json!({}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(intent["status"], "pending");
+    assert_stock(api, variant, 1).await;
+
+    let cancelled = visitor(
+        api,
+        Method::POST,
+        &format!("{path}/transitions/cancel"),
+        &mut cookie,
+        json!({}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(cancelled["values"]["status"], "cancelled");
+    assert_stock(api, variant, 3).await;
+
+    let late = visitor(
+        api,
+        Method::POST,
+        &format!("{pay}/mock"),
+        &mut cookie,
+        json!({"outcome":"success"}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(late["status"], "failed");
+    let stored = visitor(api, Method::GET, &path, &mut cookie, Value::Null, StatusCode::OK).await;
+    assert_eq!(stored["values"]["status"], "cancelled");
+    assert_stock(api, variant, 3).await;
 }
 
 async fn checkout(api: &Api) {
@@ -106,7 +182,7 @@ async fn checkout(api: &Api) {
         ),
         (
             "order",
-            json!({"read":{"scope":"own","fields":["lines","total","status","payment","address","shipping_fee"]},"submit":{"fields":["address"]}}),
+            json!({"read":{"scope":"own","fields":["lines","total","status","payment","address","shipping_fee"]},"submit":{"fields":["address","status"]}}),
         ),
     ] {
         accepted(
@@ -144,6 +220,7 @@ async fn checkout(api: &Api) {
             "order_line/records",
             &mut cookie,
             json!({"values":{"variant":id,"quantity":2}}),
+            StatusCode::CREATED,
         )
         .await;
         assert!(!cookie.is_empty());
@@ -157,6 +234,7 @@ async fn checkout(api: &Api) {
         "order/records",
         &mut cookie,
         json!({"values":{"address":address}}),
+        StatusCode::CREATED,
     )
     .await;
     let id = order["id"].as_str().unwrap();
@@ -168,12 +246,21 @@ async fn checkout(api: &Api) {
             &format!("order_line/records/{}", line.as_str().unwrap()),
             &mut cookie,
             Value::Null,
+            StatusCode::OK,
         )
         .await;
         assert_eq!(row["values"]["order"]["id"], id);
     }
     let pay = format!("{path}/fields/payment/payment");
-    visitor(api, Method::POST, &format!("{pay}/start"), &mut cookie, json!({})).await;
+    visitor(
+        api,
+        Method::POST,
+        &format!("{pay}/start"),
+        &mut cookie,
+        json!({}),
+        StatusCode::OK,
+    )
+    .await;
     for _ in 0..2 {
         visitor(
             api,
@@ -181,22 +268,17 @@ async fn checkout(api: &Api) {
             &format!("{pay}/mock"),
             &mut cookie,
             json!({"outcome":"success"}),
+            StatusCode::OK,
         )
         .await;
     }
-    let row = visitor(api, Method::GET, &path, &mut cookie, Value::Null).await;
+    let row = visitor(api, Method::GET, &path, &mut cookie, Value::Null, StatusCode::OK).await;
     assert_eq!(row["values"]["status"], "paid");
     assert_eq!(row["values"]["total"], "16.00");
-    for variant in variants {
-        let stock = accepted(
-            api.get(
-                &format!("/api/v1/form-records/{}", variant.as_str().unwrap()),
-                api.alice,
-            )
-            .await,
-        );
-        assert_eq!(stock["values"]["stock"]["value"], 3);
+    for variant in &variants {
+        assert_stock(api, variant.as_str().unwrap(), 3).await;
     }
+    cancel_pending_order(api, variants[0].as_str().unwrap(), &address).await;
 }
 
 #[allow(clippy::print_stderr, reason = "distinguish a skipped database test from a checkout")]
