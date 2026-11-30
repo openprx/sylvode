@@ -132,6 +132,14 @@ pub fn check_field(field: &Value, schema: &Value) -> Result<(), super::types::De
     {
         return Err(bad("/relation"));
     }
+    // Claim candidates are the caller's own rows by record owner (F7): a claim on a form without
+    // an owner field could never match and would silently refuse every checkout as `claim_empty`.
+    if rel.get("claim").is_some() && owner::definition(schema).is_none() {
+        return Err(super::types::DefError::invalid(
+            "/relation/claim",
+            "a claim requires an owner field on its form",
+        ));
+    }
     if let Some(reverse) = rel.get("reverse") {
         if !valid(&reverse["key"])
             || !matches!(reverse["display"].as_str(), Some("list" | "table" | "timeline"))
@@ -213,6 +221,25 @@ pub async fn check_reverse_keys(
     schema: &Value,
 ) -> Result<(), ApiError> {
     use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    // Owned scope (console policy or site visitor read) compares the owner field: removing it
+    // would hide every record from those readers, so the save is refused instead.
+    if owner::definition(schema).is_none()
+        && tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM form_permissions WHERE form_id=$1 AND policy->>'record_scope' IN ('own','owned','created_by_me')
+                 UNION ALL SELECT 1 FROM site_bindings WHERE form_id=$1 AND projection#>>'{visitor,read,scope}'='own'
+                 LIMIT 1",
+                [form.into()],
+            ))
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::bad_request_coded(
+            "owner_field_required",
+            "owned record scope requires an owner field on the form",
+        ));
+    }
     let project_fields = "WITH forms AS (
         SELECT key, schema, false AS proposed FROM project_forms
         WHERE project_id=$1 AND archived_at IS NULL AND id<>$2

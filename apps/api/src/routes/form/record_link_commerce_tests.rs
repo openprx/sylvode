@@ -48,7 +48,11 @@ async fn setup(state: &AppState, hidden: bool) -> (Uuid, FormResponse, FormRespo
     if hidden {
         order["conditional"] = json!({"hidden_when":{"field":"status","equals":"closed"}});
     }
-    let line_schema = json!({"fields":[order,
+    // Cart lines and orders carry the record owner (F7): a claim matches the caller's own lines.
+    // A visitor's claim updates its cart line, which the owner may do until the line is ordered.
+    let line_owner = json!({"field_id":"fld_customer","key":"customer","type":"owner","owner_can":{"read":true,"update":"record.order == null"}});
+    let owner = json!({"field_id":"fld_customer","key":"customer","type":"owner","owner_can":{"read":true}});
+    let line_schema = json!({"fields":[order, line_owner,
         {"field_id":"fld_status","key":"status","type":"text"},
         {"field_id":"fld_product","key":"product","type":"relation","relation":{"form_key":"products"}},
         {"field_id":"fld_quote","key":"quote","type":"lookup","lookup":{"via":"product","field":"price","mode":"live"}},
@@ -59,7 +63,7 @@ async fn setup(state: &AppState, hidden: bool) -> (Uuid, FormResponse, FormRespo
     let order_schema = json!({"fields":[{
         "field_id":"fld_total","key":"total","type":"formula",
         "formula":{"op":"rollup_sum","reverse":"lines","field":"subtotal","scale":2}
-    }]});
+    }, owner]});
     let lines = create_form(state, tenant, "lines", line_schema).await;
     let orders = create_form(state, tenant, "orders", order_schema).await;
     (

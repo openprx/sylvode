@@ -327,3 +327,6 @@ async fn b2_fix1_ownerless_source_only_update_retains_site_origin() {
     })
     .await;
 }
+
+#[path = "record_owner_upgrade_tests.rs"]
+mod upgrade;

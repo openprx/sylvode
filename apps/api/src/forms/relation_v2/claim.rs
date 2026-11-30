@@ -54,6 +54,10 @@ pub async fn discover(
         let scope = relation_read_scope(tx, reader, form, source)
             .await?
             .ok_or_else(|| Refusal::NotReadable.error())?;
+        // A stored schema that predates the owner rule refuses loudly instead of claiming nothing.
+        if super::owner::definition(&scope.form.schema).is_none() {
+            return Err(Refusal::Configuration.error());
+        }
         let max = cfg["max"]
             .as_i64()
             .filter(|n| (1..=200).contains(n))

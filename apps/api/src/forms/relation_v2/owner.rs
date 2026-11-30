@@ -60,9 +60,11 @@ pub(super) fn check_field(f: &Value, schema: &Value) -> Result<(), DefError> {
 pub fn principal(reader: &Reader<'_>) -> Option<Value> {
     match reader {
         Reader::SiteVisitor { visitor: Some(id), .. } => Some(json!({"kind":"site_visitor","id":id})),
-        Reader::ConsoleUser { user, .. } | Reader::Plugin { user, .. } | Reader::SiteOperator { user, .. } => {
-            Some(json!({"kind":"user","id":user}))
-        }
+        // A bot writes as its own user account, so owned scope and claims treat it as that user.
+        Reader::ConsoleUser { user, .. }
+        | Reader::Plugin { user, .. }
+        | Reader::SiteOperator { user, .. }
+        | Reader::Bot { id: user, .. } => Some(json!({"kind":"user","id":user})),
         _ => None,
     }
 }

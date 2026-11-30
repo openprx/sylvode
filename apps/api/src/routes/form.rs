@@ -1658,6 +1658,16 @@ pub async fn update_form_permissions(
         let subject_type = normalize_permission_subject_type(&policy.subject_type)?;
         let subject_id = normalize_permission_subject_id(&policy.subject_id)?;
         let policy = validate_permission_policy(policy.policy)?;
+        // Owned scope compares the record owner (F7). Without an owner field nobody would own a
+        // record, so the scope is refused rather than saved as an empty view.
+        if crate::forms::permissions::permission_policy_record_scope(&policy) == "owned"
+            && crate::forms::relation_v2::owner::definition(&form.schema).is_none()
+        {
+            return Err(ApiError::bad_request_coded(
+                "owner_field_required",
+                "owned record scope requires an owner field on the form",
+            ));
+        }
         let previous = crate::forms::permissions::stored_policy(tx, form.id, &subject_id).await?;
         crate::forms::permissions::ensure_reveal_grants(
             &form.schema,
