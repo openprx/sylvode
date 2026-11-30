@@ -238,8 +238,11 @@ pub async fn write_rows(
     mut records: Vec<Uuid>,
     input: Option<&Value>,
 ) -> Result<Vec<Uuid>, ApiError> {
+    records.extend(super::effects::existing_rows(tx, &records).await?);
     if let Some(input) = input {
-        for rel in super::fields(&form.schema).filter(|f| f["relation"].get("reverse").is_some()) {
+        for rel in
+            super::fields(&form.schema).filter(|f| f.get("effects").is_some() || f["relation"].get("reverse").is_some())
+        {
             let Some(value) = input.get(key(rel, "key")?) else {
                 continue;
             };
@@ -263,16 +266,18 @@ pub async fn write_rows(
             else {
                 continue;
             };
-            if scope
-                .form
-                .schema
-                .get("fields")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .any(|f| {
-                    is_rollup(&f["formula"]) && f.pointer("/formula/reverse") == rel.pointer("/relation/reverse/key")
-                })
+            if rel.get("effects").is_some()
+                || scope
+                    .form
+                    .schema
+                    .get("fields")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .any(|f| {
+                        is_rollup(&f["formula"])
+                            && f.pointer("/formula/reverse") == rel.pointer("/relation/reverse/key")
+                    })
             {
                 let rows = scope
                     .records(tx, "r.id=ANY($9)", vec![ids.into_iter().collect::<Vec<_>>().into()], "")

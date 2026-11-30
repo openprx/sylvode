@@ -178,7 +178,7 @@ pub async fn merge(
         if matches!(reader, super::Reader::SiteVisitor { .. }) {
             site.check_submit_fields(&patch)?;
         } else {
-            site.update_projection(tx, &patch).await?;
+            site.update_projection(tx, &patch, false).await?;
         }
     }
     if matches!(reader, super::Reader::SiteVisitor { .. }) {

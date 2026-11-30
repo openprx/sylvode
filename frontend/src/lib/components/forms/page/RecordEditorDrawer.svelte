@@ -2,6 +2,7 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
+	import type { FormField } from '#lib/api/forms.js';
 	import { directoryName } from '#lib/people/display.js';
 	import { FileDown, FileText, FileUp, Pencil, Plus, X } from '@lucide/svelte';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -87,6 +88,40 @@
 			}
 		})
 	);
+
+	function canSelectState(field: FormField, option: string): boolean {
+		const transitions = field.extra?.transitions;
+		if (!Array.isArray(transitions) || !editedRecord) return true;
+		const current = editedRecord.values[field.key];
+		if (option === current) return true;
+		const role = s.formPermissions?.effective.role;
+		const ownerField = s.fields.find((field) => field.type === 'owner');
+		const owner = ownerField && editedRecord.values[ownerField.key];
+		const allowed = ownerField?.extra?.owner_can;
+		const ownerActions =
+			allowed && typeof allowed === 'object' && 'transitions' in allowed ? allowed.transitions : [];
+		return transitions.some(
+			(step) =>
+				step?.to === option &&
+				Array.isArray(step.from) &&
+				step.from.includes(current) &&
+				Array.isArray(step.actors) &&
+				step.actors.some((actor: string) => {
+					if (actor === 'owner')
+						return (
+							owner &&
+							typeof owner === 'object' &&
+							'kind' in owner &&
+							owner.kind === 'user' &&
+							'id' in owner &&
+							owner.id === s.currentUserId &&
+							Array.isArray(ownerActions) &&
+							ownerActions.includes(step.key)
+						);
+					return actor !== 'system' && actor === role;
+				})
+		);
+	}
 
 	function memberLabel(userId: string | null | undefined): string {
 		if (!userId) return '';
@@ -193,7 +228,11 @@
 							{/if}
 						</span>
 
-						{#if fieldType(field) === 'boolean'}
+						{#if !editedRecord && Array.isArray(field.extra?.transitions)}
+							<span>{String(field.extra?.initial ?? '')}</span>
+						{:else if field.extra?.counter && !s.isFormAdministrator}
+							<span>{draftString(field.key)}</span>
+						{:else if fieldType(field) === 'boolean'}
 							<input
 								type="checkbox"
 								checked={Boolean(s.recordDraft[field.key])}
@@ -214,12 +253,15 @@
 								onchange={(event) => setDraftValue(field.key, selectValue(event))}
 								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
-								<option value="">{$t('forms.selectPlaceholder')}</option>
+								{#if !Array.isArray(field.extra?.transitions)}<option value=""
+										>{$t('forms.selectPlaceholder')}</option
+									>{/if}
 
 								{#each recordSelectOptions(field, s.recordDraft) as option, index (index)}
 									<option
 										value={option}
-										disabled={optionDisabledForSingleDraft(field, option)}
+										disabled={optionDisabledForSingleDraft(field, option) ||
+											!canSelectState(field, option)}
 										data-option-disabled={optionDisabled(field, option) ? option : undefined}
 										data-option-archived={optionArchived(field, option) ? option : undefined}
 										data-option-description={optionDescription(field, option) || undefined}

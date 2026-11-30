@@ -278,13 +278,18 @@ class Walk {
 			case '!_':
 			case '-_': {
 				// The Rust parser drops an even run of one unary operator and folds `-<number>` into
-				// the literal, so the run counts as zero or one node. Any other unary minus is
-				// refused: the Rust interpreter negates integers without an overflow check.
+				// the literal, so the run counts as zero or one node. A bound record field can also be negated.
+				// Bound integers are within the safe-integer range.
 				const { length, operand } = unaryRun(n);
 				const folded = length === 1 && isFoldedNegative(n);
 				if (length % 2 === 1 && !folded) {
 					this.count(1);
-					if (n.op === '-_') this.refuse();
+					const boundField =
+						this.scope !== 'record' &&
+						operand.op === '.' &&
+						operand.args[0].op === 'id' &&
+						operand.args[0].args === 'record';
+					if (n.op === '-_' && !boundField) this.refuse();
 				}
 				this.expr(operand);
 				return;

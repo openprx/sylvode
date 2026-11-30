@@ -543,6 +543,16 @@ pub(crate) async fn lock_form_rows(tx: &DatabaseTransaction, ids: &[Uuid], exclu
     Ok(())
 }
 
+pub(crate) async fn try_record_rows(tx: &DatabaseTransaction, ids: &[Uuid]) -> Result<bool, ApiError> {
+    let rows = tx
+        .query_all(sql(
+            "SELECT id FROM form_records WHERE id=ANY($1) ORDER BY id FOR UPDATE SKIP LOCKED",
+            vec![ids.to_vec().into()],
+        ))
+        .await?;
+    Ok(rows.len() == ids.len())
+}
+
 pub(crate) async fn lock_record_rows(tx: &DatabaseTransaction, ids: &[Uuid]) -> Result<(), ApiError> {
     tx.query_all(sql(
         "SELECT id FROM form_records WHERE id=ANY($1) ORDER BY id FOR UPDATE",
@@ -559,6 +569,22 @@ pub(crate) async fn lock_relation_project(tx: &DatabaseTransaction, project: Uui
     ))
     .await?;
     Ok(())
+}
+
+/// Timers leave a busy project's records for a later tick, before entering F or D.
+pub(crate) async fn try_timer_form(tx: &DatabaseTransaction, project: Uuid, form: Uuid) -> Result<bool, ApiError> {
+    let acquired = tx
+        .query_one(sql(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired",
+            vec![format!("form-relations:{project}").into()],
+        ))
+        .await?
+        .ok_or(ApiError::Internal)?
+        .try_get::<bool>("", "acquired")?;
+    if acquired {
+        lock_forms(tx, &[form], true, true).await?;
+    }
+    Ok(acquired)
 }
 
 /// Forms and Flow callers that already own the transaction acquire every R fence before entering F.
@@ -582,10 +608,10 @@ async fn lock_forms(tx: &DatabaseTransaction, ids: &[Uuid], autonumber: bool, ex
         JOIN project_forms here ON here.id=family.id
         JOIN project_forms adjacent ON adjacent.project_id=here.project_id AND adjacent.archived_at IS NULL
         WHERE EXISTS (SELECT FROM jsonb_array_elements(here.schema->'fields') d
-            WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=adjacent.key AND EXISTS (
+            WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=adjacent.key AND (d ? 'effects' OR EXISTS (
                 SELECT FROM jsonb_array_elements(adjacent.schema->'fields') agg
                 WHERE agg#>>'{formula,op}' LIKE 'rollup!_%' ESCAPE '!'
-                  AND agg#>>'{formula,reverse}'=d#>>'{relation,reverse,key}'))
+                  AND agg#>>'{formula,reverse}'=d#>>'{relation,reverse,key}')))
         OR EXISTS (SELECT FROM jsonb_array_elements(adjacent.schema->'fields') d
             WHERE d->>'type'='relation' AND d#>>'{relation,form_key}'=here.key AND d#>'{relation,claim}' IS NOT NULL)
         ) SELECT id FROM family ORDER BY id";

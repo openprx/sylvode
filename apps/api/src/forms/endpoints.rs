@@ -144,6 +144,7 @@ pub async fn validate_form_record(
         apply_defaults(&schema, submitted, &ctx.caller)?
     };
     let reader = super::relation_v2::Reader::console(&role, actor_id, is_bot)?;
+    super::relation_v2::transitions::prepare(&schema, &reader, existing.as_ref(), &condition_input, &mut scalars)?;
     let relation_plan = super::relation_v2::plan(
         &state.db,
         &reader,
@@ -191,6 +192,10 @@ pub async fn validate_form_record(
                     }
                 }
                 plan.validate_final(&finals)?;
+                if let Some(record) = finals.as_object_mut() {
+                    record.extend(proposed.clone());
+                }
+                super::relation_v2::transitions::validate_preview(&schema, &reader, &ctx, existing.as_ref(), &finals)?;
             }
             outcome
         }

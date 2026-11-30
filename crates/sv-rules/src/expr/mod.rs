@@ -4,7 +4,7 @@
 //! operators `! - * / % + < <= > >= == != && || ?: in`, index and field select; the macros `has`,
 //! `all` and `exists` (no nesting; the range is a list literal or a variable path); the functions in
 //! `subset::GLOBAL_FUNCTIONS` and `subset::MEMBER_FUNCTIONS`. `matches` takes a string literal from
-//! the regex subset. Unary minus applies to numeric literals only (write `0 - x`), because the
+//! the regex subset. Unary minus accepts numeric literals and directly bound record fields, because the
 //! `cel` crate negates integers without an overflow check; `has()` takes a variable path.
 //!
 //! Timestamps are integers: Unix seconds, UTC. `now`, datetime field values, `date('YYYY-MM-DD')`
@@ -58,7 +58,7 @@ impl Env {
     #[must_use]
     pub const fn variables(self) -> &'static [&'static str] {
         match self {
-            Self::FieldRule => &["value", "record", "now", "user"],
+            Self::FieldRule => &["value", "record", "prior", "now", "user"],
             Self::Computed => &["record", "now"],
             Self::Default => &["now", "user"],
             Self::LayoutWhen => &["params", "data", "slot", "viewer"],

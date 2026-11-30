@@ -112,7 +112,8 @@ pub use records::{
     aggregate_form_records, archive_child_record, create_child_record, create_form_record, create_form_record_comment,
     delete_form_record, get_form_record, list_form_events, list_form_record_comments, list_form_record_events,
     list_record_children, preview_form_record_recalculation, recalculate_form_record, restore_child_record,
-    restore_form_record, update_child_record, update_form_record, verify_form_record_signature_audit,
+    restore_form_record, transition_form_record, update_child_record, update_form_record,
+    verify_form_record_signature_audit,
 };
 pub(crate) use records::{
     apply_autonumber_values, archive_record_for_visitor, autonumber_keys, calculate_values,

@@ -70,7 +70,7 @@ fn typed_result(kind: &str, value: Value) -> Result<Value, ApiError> {
     }
 }
 
-fn operand(def: &Value, stored: &Value) -> Result<Value, ApiError> {
+pub(super) fn operand(def: &Value, stored: &Value) -> Result<Value, ApiError> {
     let field = parse_field_at(def).map_err(|_| error("computed_configuration"))?;
     let ty = field_type(&field.field_type).ok_or(ApiError::Internal)?;
     Ok(if ty.cel_type().is_some() && !stored.is_null() {

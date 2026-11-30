@@ -113,7 +113,21 @@ pub async fn run(
         }));
     };
     let creating = input.existing.is_none();
-    let record = cel_record(&plan, &values, &ctx.denied_read_fields);
+    let record = Vars::new()
+        .with(
+            "record",
+            Value::Object(cel_record(&plan, &values, &ctx.denied_read_fields)),
+        )
+        .with(
+            "prior",
+            Value::Object(
+                input
+                    .existing
+                    .and_then(Value::as_object)
+                    .map(|v| cel_record(&plan, v, &ctx.denied_read_fields))
+                    .unwrap_or_default(),
+            ),
+        );
     let mut errors = FieldErrors::default();
     let mut carried = Vec::new();
     for field_plan in plan
@@ -247,7 +261,7 @@ enum FieldOutcome {
 async fn field_stages(
     plan: &FieldPlan,
     ctx: &WriteContext,
-    record: &Map<String, Value>,
+    record: &Vars,
     values: &Map<String, Value>,
     value: Value,
     stored: Option<&Value>,
@@ -358,7 +372,7 @@ async fn run_ops(
 async fn validate_value(
     plan: &FieldPlan,
     ctx: &WriteContext,
-    record: &Map<String, Value>,
+    record: &Vars,
     values: &Map<String, Value>,
     value: &Value,
 ) -> FieldErrors {
@@ -372,12 +386,7 @@ async fn validate_value(
 }
 
 /// Stage 6 for an empty value: only `cel` and `plugin` rules with `run_on_empty`.
-async fn run_on_empty(
-    plan: &FieldPlan,
-    ctx: &WriteContext,
-    record: &Map<String, Value>,
-    values: &Map<String, Value>,
-) -> FieldErrors {
+async fn run_on_empty(plan: &FieldPlan, ctx: &WriteContext, record: &Vars, values: &Map<String, Value>) -> FieldErrors {
     let mut failures = FieldErrors::default();
     for step in plan.validate.iter().filter(|step| step.spec.run_on_empty) {
         if let Some(failure) = validate_step(plan, ctx, record, values, step, None).await {
@@ -390,7 +399,7 @@ async fn run_on_empty(
 async fn validate_step(
     plan: &FieldPlan,
     ctx: &WriteContext,
-    record: &Map<String, Value>,
+    record: &Vars,
     values: &Map<String, Value>,
     step: &ValidateStep,
     value: Option<&Value>,
@@ -411,9 +420,9 @@ async fn validate_step(
             let bound = value
                 .and_then(|value| plan.ty.cel_value(&plan.field, value))
                 .unwrap_or(Value::Null);
-            let vars = Vars::new()
+            let vars = record
+                .clone()
                 .with("value", bound)
-                .with("record", Value::Object(record.clone()))
                 .with("now", json!(ctx.now))
                 .with("user", cel_user(&ctx.caller));
             let code: Cow<'static, str> = match program.eval_bool(&vars) {

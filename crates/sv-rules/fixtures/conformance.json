@@ -2,6 +2,20 @@
  "version": 1,
  "cases": [
   {
+   "id": "counter-delta",
+   "env": "computed",
+   "expr": "-record.quantity",
+   "vars": {"record": {"quantity": 3}},
+   "expect": {"value": -3}
+  },
+  {
+   "id": "transition-prior",
+   "env": "field_rule",
+   "expr": "prior.status == 'pending' && record.status == 'cancelled'",
+   "vars": {"prior": {"status": "pending"}, "record": {"status": "cancelled"}},
+   "expect": {"value": true}
+  },
+  {
    "id": "rt1-f3-01",
    "env": "field_rule",
    "expr": "size(value) <= 16",
