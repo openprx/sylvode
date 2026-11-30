@@ -371,6 +371,13 @@ transport = "stdio"
 # 1000 of them.
 # max_listen_streams = 10000
 
+# Large authenticated uploads get five seconds of startup grace. Each byte received earns
+# more read time at this rate, up to the total body deadline. Values must be positive.
+# large_body_deadline_secs = 120
+# large_body_min_bytes_per_sec = 65536
+# Time to the response headers on all HTTP/SSE routes. Open response streams may continue.
+# request_timeout_secs = 180
+
 
 # ---------------------------------------------------------------------------------------------
 # [oauth] — authorization server for the API and the MCP server. Optional; off by default.

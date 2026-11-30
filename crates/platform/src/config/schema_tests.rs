@@ -197,6 +197,25 @@ fn listed_by_the_script() -> BTreeMap<String, BTreeSet<String>> {
 }
 
 #[test]
+fn mcp_http_budgets_are_positive_and_reach_the_runtime() {
+    let origin = std::path::Path::new("config.toml");
+    let base = "[mcp]\ntransport = 'http'\n";
+    let values = "large_body_deadline_secs = 12\nlarge_body_min_bytes_per_sec = 4096\nrequest_timeout_secs = 19";
+    let parse = |settings: &str| super::SylvodeConfig::parse(&format!("{base}{settings}"), origin);
+    let limits = parse(values)
+        .expect("valid settings")
+        .mcp_runtime()
+        .expect("HTTP runtime")
+        .http_limits;
+    assert_eq!(limits.large_body_deadline.as_secs(), 12);
+    assert_eq!(limits.large_body_min_bytes_per_sec.get(), 4096);
+    assert_eq!(limits.request_timeout.as_secs(), 19);
+    for (key, _) in values.lines().filter_map(|line| line.split_once('=')) {
+        assert!(parse(&format!("{key}= 0")).is_err(), "{key} accepted zero");
+    }
+}
+
+#[test]
 fn start_script_schema_lists_exactly_the_keys_the_binaries_accept() {
     let accepted = accepted_by_the_binaries();
     assert!(

@@ -22,7 +22,7 @@ use mcp_server::listen::{Client, ListenAuth, ListenConfig, ListenRegistry, STALL
 use mcp_server::oauth::{self, Caller, InboundAuth};
 use mcp_server::protocol::{self, JsonRpcRequest, JsonRpcResponse};
 use mcp_server::server::{McpServer, ToolSurface, requested_tool_mode};
-use platform::config::{McpRuntime, McpToolMode, McpTransport, TrustedProxy};
+use platform::config::{McpHttpLimits, McpRuntime, McpToolMode, McpTransport, TrustedProxy};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::HashMap, convert::Infallible, sync::Arc, time::Duration};
@@ -43,6 +43,7 @@ struct NetOptions {
     /// Peers whose `X-Real-IP` names the real client (`[mcp] trusted_proxies`).
     trusted_proxies: Arc<Vec<TrustedProxy>>,
     listen: ListenRegistry,
+    http_limits: McpHttpLimits,
     /// Who holds a place among the large-body requests.
     large_bodies: Arc<LargeBodies>,
 }
@@ -50,6 +51,7 @@ struct NetOptions {
 impl NetOptions {
     fn from_runtime(mcp: &McpRuntime) -> Self {
         Self {
+            http_limits: mcp.http_limits,
             allowed_origins: Arc::new(mcp.allowed_origins.clone()),
             trusted_proxies: Arc::new(mcp.trusted_proxies.clone()),
             listen: ListenRegistry::new(ListenConfig::new(
@@ -65,6 +67,7 @@ impl Default for NetOptions {
     /// No allowed origins and no listen: what Flow-only serves with (it declares no push).
     fn default() -> Self {
         Self {
+            http_limits: McpHttpLimits::default(),
             allowed_origins: Arc::new(Vec::new()),
             trusted_proxies: Arc::new(vec![TrustedProxy::Loopback]),
             listen: ListenRegistry::new(ListenConfig::new(false, ListenConfig::default().max_streams)),
@@ -197,7 +200,10 @@ async fn run() -> anyhow::Result<()> {
                         client,
                         Arc::new(InboundAuth::legacy(&settings.api_url).map_err(anyhow::Error::msg)?),
                         surface,
-                        NetOptions::default(),
+                        NetOptions {
+                            http_limits: settings.http_limits,
+                            ..NetOptions::default()
+                        },
                         shutdown,
                     )
                     .await
@@ -208,7 +214,10 @@ async fn run() -> anyhow::Result<()> {
                         client,
                         Arc::new(InboundAuth::legacy(&settings.api_url).map_err(anyhow::Error::msg)?),
                         surface,
-                        NetOptions::default(),
+                        NetOptions {
+                            http_limits: settings.http_limits,
+                            ..NetOptions::default()
+                        },
                         shutdown,
                     )
                     .await
@@ -466,7 +475,10 @@ fn serve_router(state: SseState, protected: Router<SseState>) -> Router {
     }
     router
         .route("/health", get(health_check))
-        .layer(middleware::from_fn(head_timeout))
+        .layer(middleware::from_fn_with_state(
+            state.net.http_limits.request_timeout,
+            head_timeout,
+        ))
         .with_state(state)
 }
 
@@ -481,19 +493,23 @@ static LARGE_BODIES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(
 
 /// Total time a request body may take to arrive when it is at most [`SMALL_BODY_LIMIT`].
 const SMALL_BODY_DEADLINE: Duration = Duration::from_secs(30);
-/// Total time a large body (a permit holder) may take to arrive. A trickling client cannot hold
-/// one of the [`LARGE_BODIES`] permits longer than this.
-const LARGE_BODY_DEADLINE: Duration = Duration::from_mins(2);
-/// Longest a request may run before its response head is produced, for every route. Streams
-/// (`GET /sse`, `subscriptions/listen`) answer with their head at once and keep streaming after
-/// it, so the limit never ends one; their request body read is bounded by the body deadline.
-const REQUEST_HEAD_TIMEOUT: Duration = Duration::from_mins(3);
+/// Initial time to make progress before the minimum average rate applies.
+const LARGE_BODY_GRACE: Duration = Duration::from_secs(5);
 
 /// A request body that fails once a total deadline passes, recording that it did.
 struct DeadlineBody {
     inner: axum::body::Body,
+    total_deadline: tokio::time::Instant,
+    // The start, minimum bytes per second and cumulative bytes for a permit holder.
+    progress: Option<TransferProgress>,
     sleep: std::pin::Pin<Box<tokio::time::Sleep>>,
     expired: Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct TransferProgress {
+    grace_end: tokio::time::Instant,
+    rate: std::num::NonZeroU32,
+    bytes: u64,
 }
 
 impl http_body::Body for DeadlineBody {
@@ -509,7 +525,18 @@ impl http_body::Body for DeadlineBody {
             self.expired.store(true, std::sync::atomic::Ordering::Release);
             return Poll::Ready(Some(Err("the request body did not arrive in time".into())));
         }
-        std::pin::Pin::new(&mut self.inner).poll_frame(cx).map_err(Into::into)
+        let frame = std::pin::Pin::new(&mut self.inner).poll_frame(cx).map_err(Into::into);
+        if let (Some(progress), Poll::Ready(Some(Ok(frame)))) = (&mut self.progress, &frame)
+            && let Some(data) = frame.data_ref()
+        {
+            // Limited bounds the sum by RPC_BODY_LIMIT. Compute credit from the sum so
+            // splitting one frame into small pieces does not lose fractional read time.
+            progress.bytes += data.len() as u64;
+            let credit = Duration::from_secs(progress.bytes) / progress.rate.get();
+            let deadline = (progress.grace_end + credit).min(self.total_deadline);
+            self.sleep.as_mut().reset(deadline);
+        }
+        frame
     }
 }
 
@@ -520,13 +547,23 @@ async fn run_with_body(
     body: axum::body::Body,
     limit: usize,
     deadline: Duration,
+    rate: Option<std::num::NonZeroU32>,
     next: middleware::Next,
 ) -> Response {
     let expired = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let limited = axum::body::Body::new(http_body_util::Limited::new(body, limit));
+    let now = tokio::time::Instant::now();
+    let total_deadline = now + deadline;
+    let first_deadline = rate.map_or(total_deadline, |_| total_deadline.min(now + LARGE_BODY_GRACE));
     let body = axum::body::Body::new(DeadlineBody {
         inner: limited,
-        sleep: Box::pin(tokio::time::sleep(deadline)),
+        sleep: Box::pin(tokio::time::sleep_until(first_deadline)),
+        total_deadline,
+        progress: rate.map(|rate| TransferProgress {
+            grace_end: now + LARGE_BODY_GRACE,
+            rate,
+            bytes: 0,
+        }),
         expired: Arc::clone(&expired),
     });
     let response = next.run(axum::extract::Request::from_parts(parts, body)).await;
@@ -545,8 +582,8 @@ async fn run_with_body(
 /// without trusting the caller. A larger one is admitted only when its `Content-Length` (at most
 /// [`RPC_BODY_LIMIT`]) is declared, its client address holds no other large body, its credential is
 /// authorized by the API to submit packages (see [`large_body`]) and a
-/// permit of the small process-wide pool is free, all before a byte of it is read; it then has 120 s
-/// in total. The permit and the address slot are held until the request is answered, so a body that
+/// permit of the small process-wide pool is free, all before a byte of it is read; its read must meet the configured
+/// minimum rate and total deadline. The permit and the address slot are held until the request is answered, so a body that
 /// does not arrive in time frees both. A body without a length (chunked) stays capped at 2 MiB,
 /// whatever it declares later.
 async fn body_gate(
@@ -615,11 +652,20 @@ async fn body_gate(
                 );
             };
             let (parts, body) = request.into_parts();
-            run_with_body(parts, body, RPC_BODY_LIMIT, LARGE_BODY_DEADLINE, next).await
+            let limits = state.net.http_limits;
+            run_with_body(
+                parts,
+                body,
+                RPC_BODY_LIMIT,
+                limits.large_body_deadline,
+                Some(limits.large_body_min_bytes_per_sec),
+                next,
+            )
+            .await
         }
         _ => {
             let (parts, body) = request.into_parts();
-            run_with_body(parts, body, SMALL_BODY_LIMIT, SMALL_BODY_DEADLINE, next).await
+            run_with_body(parts, body, SMALL_BODY_LIMIT, SMALL_BODY_DEADLINE, None, next).await
         }
     }
 }
@@ -642,10 +688,14 @@ fn large_body_refusal(status: StatusCode, message: &str) -> Response {
     response
 }
 
-/// Answers `408` for a request that has produced no response head within
-/// [`REQUEST_HEAD_TIMEOUT`]; applies to every route of the HTTP transports.
-async fn head_timeout(request: axum::extract::Request, next: middleware::Next) -> Response {
-    tokio::time::timeout(REQUEST_HEAD_TIMEOUT, next.run(request))
+/// Answers `408` for a request that has produced no response head within the configured
+/// timeout. An established response stream may continue.
+async fn head_timeout(
+    State(timeout): State<Duration>,
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    tokio::time::timeout(timeout, next.run(request))
         .await
         .unwrap_or_else(|_| {
             (
@@ -1028,6 +1078,9 @@ async fn handle_sse_message(
 async fn health_check() -> impl IntoResponse {
     (StatusCode::OK, "OK")
 }
+
+#[cfg(test)]
+mod body_gate_tests;
 
 #[cfg(test)]
 mod sse_delivery_tests {
