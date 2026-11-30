@@ -664,3 +664,55 @@ async fn slot_and_multipart_downloads_share_ownership_and_headers() {
     }
     scratch.drop_self().await;
 }
+
+#[tokio::test]
+async fn swept_slot_source_and_thumbnail_refuse_download_after_0176() {
+    let scratch = crate::scratch_or_skip!("swept_slot_download", Some("0176_upload_objects.sql"));
+    let db = &scratch.db;
+    db.execute_unprepared(include_str!("../../../migrate/db_tests/upload_objects.sql"))
+        .await
+        .expect("pre-upgrade transfers and inferred owners");
+
+    let swept = db
+        .query_one(super::sql(
+            "SELECT o.object_key, w.created_by FROM multipart_uploads o JOIN workspaces w ON w.id=o.workspace_id
+             WHERE o.uploader_kind='unknown' AND o.object_key NOT LIKE '%/%'
+               AND NOT EXISTS (SELECT 1 FROM upload_slots s WHERE s.object_key=o.object_key)",
+            vec![],
+        ))
+        .await
+        .unwrap()
+        .expect("inferred source whose transfer was swept");
+    let source: String = swept.try_get("", "object_key").unwrap();
+    let thumbnail = format!("thumbnails/{}", upload::thumbnail_file_name(&source));
+    assert_eq!(
+        count(
+            db,
+            "SELECT count(*) AS count FROM multipart_uploads WHERE object_key=$1 AND uploader_kind='unknown'",
+            vec![thumbnail.as_str().into()]
+        )
+        .await,
+        1
+    );
+
+    let storage = ObjectStorage::from_runtime_config().unwrap();
+    for key in [&source, &thumbnail] {
+        storage.put(key, b"remaining bytes").await.unwrap();
+    }
+    db.execute_unprepared(include_str!("../../../../../../migrations/0176_upload_objects.sql"))
+        .await
+        .expect("upgrade swept transfers");
+
+    let state = state_for(db.clone());
+    let member = jwt(&state, swept.try_get("", "created_by").unwrap());
+    let app = router(&state);
+    let missing = read(&app, "/api/v1/uploads/missing.png", &member).await;
+    missing.refused(404, "not_found");
+    for key in [&source, &thumbnail] {
+        assert!(upload::ownership::lookup(&state, key).await.unwrap().is_none());
+        let refused = read(&app, &format!("/api/v1/uploads/{key}"), &member).await;
+        assert_eq!((refused.status, &refused.bytes), (missing.status, &missing.bytes));
+        storage.delete(key).await.unwrap();
+    }
+    scratch.drop_self().await;
+}

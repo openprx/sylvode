@@ -19,10 +19,11 @@ BEGIN
         ALTER COLUMN original_name DROP NOT NULL;
 
     SELECT count(*) INTO existing FROM upload_objects;
-    -- 0174 may have inferred owners from links to SV-41 keys. Only a completed transfer
-    -- can publish these keys, including its thumbnail. Actual multipart uploads use UUIDv4.
-    DELETE FROM upload_objects o USING upload_slots s
-     WHERE o.uploader_kind='unknown' AND o.object_key IN (s.object_key, s.thumbnail_key);
+    -- 0174 stored linked sources and thumbnails as separate inferred owners. Their UUIDv8
+    -- namespace survives the expiry sweep even when the transfer row is already gone.
+    DELETE FROM upload_objects
+     WHERE uploader_kind='unknown'
+       AND object_key ~* '^(thumbnails/thumb-)?[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}([.][a-z0-9_-]+)+$';
     GET DIAGNOSTICS inferred = ROW_COUNT;
 
     INSERT INTO upload_objects

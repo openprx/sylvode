@@ -198,14 +198,14 @@ async fn upload_objects_0176_publishes_only_completed_slots_and_reruns() {
 async fn assert_published_uploads(db: &DatabaseConnection) {
     let completed = "SELECT count(*)::text AS v FROM upload_objects o
         JOIN upload_slots s ON s.published_key=o.object_key
-        WHERE s.state='complete' AND o.object_key='complete.png'
+        WHERE s.state='complete' AND o.object_key=s.id || '.png'
           AND (o.workspace_id,o.project_id,o.uploader_kind,o.uploader_id)
               =(s.workspace_id,s.project_id,s.actor_kind,s.actor_id)
-          AND o.thumbnail_key='thumbnails/complete.png' AND o.original_name='complete image.png'
+          AND o.thumbnail_key='thumbnails/thumb-' || s.id || '.png' AND o.original_name='complete image.png'
           AND o.content_type='image/png' AND o.size_bytes=123 AND s.sha256=sha256('bytes')
           AND s.object_key IS NULL AND s.original_name IS NULL AND s.thumbnail_key IS NULL";
     let pending = "SELECT count(*)::text AS v FROM upload_slots WHERE published_key IS NULL
-        AND state<>'complete' AND object_key=state || '.png' AND original_name=state || ' image.png'";
+        AND state<>'complete' AND object_key=id || '.png' AND original_name=state || ' image.png'";
     let multipart = "SELECT count(*)::text AS v FROM upload_objects WHERE object_key='multi.png'
         AND thumbnail_key='thumbnails/multi.png' AND uploader_kind='user' AND size_bytes=321
         AND original_name IS NULL AND content_type='image/png'";
