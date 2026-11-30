@@ -39,7 +39,9 @@ async function createTemporaryForm(
 		title_template: '{title}',
 		schema: schemaV2([
 			formField('fld_title', 'title', 'Title', 'text', { required: true }),
-			formField('fld_secret', 'secret', 'Secret', 'text', { required: false })
+			formField('fld_secret', 'secret', 'Secret', 'text', { required: false }),
+			// Owned record scope needs an owner field (commerce B2, `owner_field_required`).
+			formField('fld_owner', 'owner', 'Owner', 'owner', { owner_can: { read: true } })
 		])
 	});
 }
