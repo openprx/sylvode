@@ -23,9 +23,8 @@
 //! * `Admin`: workspace administration (members, roles, bots, tokens, webhooks, connections and
 //!   execution settings, workspace settings, project creation and deletion, alert sources and
 //!   rules, ...): refused;
-//! * `Filtered`: a workspace-level read (the project list, search, the caller's own issues and
-//!   activities) that a scoped bot may make with safe methods only; its handler limits the rows to
-//!   [`readable_projects`], so what the bot sees is exactly what it could read project by project;
+//! * `Filtered`: a safe read whose handler enforces visibility, such as a list limited to
+//!   [`readable_projects`] or a download authorized against the object's owner;
 //! * `Refused`: everything else that spans projects or belongs to none (workspace-wide listings,
 //!   workspace-scoped Flow, trust scores, ...): refused, except that a project-scoped bot whose
 //!   default level is at least `read` may make safe requests to them.
@@ -1034,12 +1033,14 @@ mod tests {
         // The workspace's Flow scope is the one lookup every workspace Flow route starts from: the
         // handler answers the bot's own workspace only.
         assert_eq!(class("GET", "/api/v2/flow/workspaces/{workspace_id}/scope"), NoProject);
-        // Filtered: the workspace-level reads whose handler limits the rows to the readable projects.
+        // Filtered: the handler checks which rows or uploaded objects the bot may read.
         for (method, pattern) in [
             ("GET", "/api/v1/workspaces/{workspace_id}/projects"),
             ("GET", "/api/v1/search"),
             ("GET", "/api/v1/my/issues"),
             ("GET", "/api/v1/my/activities"),
+            ("GET", "/api/v1/projects/{project_id}/uploads/{file_name}"),
+            ("GET", "/api/v1/uploads/{file_name}"),
         ] {
             assert_eq!(class(method, pattern), Filtered, "{method} {pattern}");
         }

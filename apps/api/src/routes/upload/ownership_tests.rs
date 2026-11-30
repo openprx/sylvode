@@ -43,7 +43,7 @@ async fn get_file(app: &Router, url: &str, token: &str) -> (HeaderMap, Bytes) {
     .await
 }
 
-async fn post_file(app: &Router, scope: &str, token: &str, name: &str, bytes: &[u8]) -> Value {
+pub(super) async fn post_file(app: &Router, scope: &str, token: &str, name: &str, bytes: &[u8]) -> Value {
     let boundary = "upload-ownership-boundary";
     let data = super::tests::multipart_body(boundary, name, "application/octet-stream", bytes);
     let (_, bytes) = request(

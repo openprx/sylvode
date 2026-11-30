@@ -23,7 +23,8 @@ pub static ENTRIES: &[Entry] = &[
     bot("integrations.search.read", Get, "/api/v1/search", Filtered, Read),
     bot("integrations.transfer.export", Get, "/api/v1/projects/{project_id}/export", Project(Find::Project("project_id")), Write),
     bot("integrations.transfer.import", Post, "/api/v1/workspaces/{workspace_id}/import/project", WorkspaceAdmin, Admin),
-    bot("files.upload_slots.read", Get, "/api/v1/projects/{project_id}/uploads/{file_name}", Project(Find::Project("project_id")), Read).no_plugin(),
+    // The download handler checks the object's project and the bot's read grant with a uniform 404.
+    bot("files.upload_slots.read", Get, "/api/v1/projects/{project_id}/uploads/{file_name}", Filtered, Read).no_plugin(),
     bot("files.upload_slots.create", Post, "/api/v1/projects/{project_id}/upload-slots", Project(Find::Project("project_id")), Write).no_plugin(),
     bot("integrations.uploads.create", Post, "/api/v1/upload", Project(Find::Query("project_id")), Write),
     bot("integrations.webhooks.create", Post, "/api/v1/workspaces/{workspace_id}/webhooks", WorkspaceAdmin, Secret),
@@ -49,9 +50,9 @@ mod tests {
             bot_class_counts(ENTRIES),
             BTreeMap::from([
                 ("admin", 15),
-                ("filtered", 1),
+                ("filtered", 2),
                 ("own resource", 7),
-                ("project-resolved", 4)
+                ("project-resolved", 3)
             ]),
             "the classes of the integrations routes changed"
         );
