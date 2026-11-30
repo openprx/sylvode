@@ -31,6 +31,8 @@ pub enum WriteCredential {
         user: Uuid,
         version: i64,
         expires_at: i64,
+        /// The console sign-in; `None` only for in-process synthetic claims.
+        session: Option<Uuid>,
     },
     Bot {
         context: BotAuthContext,
@@ -58,6 +60,7 @@ impl WriteCredential {
             user,
             version: claims.sv,
             expires_at: i64::try_from(claims.exp).map_err(|_| invalid())?,
+            session: crate::routes::auth::session_id(claims)?,
         })
     }
 
@@ -135,6 +138,7 @@ impl Locks<W> {
             user: actor,
             version,
             expires_at,
+            session,
         } = *credential
         else {
             return Err(ApiError::Internal);
@@ -144,6 +148,7 @@ impl Locks<W> {
                 actor,
                 version,
                 expires_at,
+                session,
                 matches!(scope, WriterScope::Flow | WriterScope::FlowMember),
             )
             .await?;

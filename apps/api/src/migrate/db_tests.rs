@@ -154,6 +154,25 @@ async fn a_fresh_database_applies_every_migration() {
     scratch.drop_self().await;
 }
 
+#[tokio::test]
+async fn slot_migration_has_reserved_number() {
+    const SLOT_MIGRATION: &str = "0173_upload_slots.sql";
+    let scratch = scratch_or_skip!("upload_slot_number");
+    let db = scratch.connection();
+    seed_schema_before(db, Some(SLOT_MIGRATION)).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        run_migrations(db).await.expect("apply upload slots");
+        assert_eq!(status_of(&ledger(db).await, SLOT_MIGRATION), "applied");
+        assert_eq!(
+            scalar_text(db, "SELECT to_regclass('upload_slots')::text AS v").await,
+            "upload_slots"
+        );
+    })
+    .await
+    .expect("upload slot migration exceeded five seconds");
+    scratch.drop_self().await;
+}
+
 /// Files are applied in name order on a fresh database.
 #[tokio::test]
 async fn a_fresh_database_applies_the_files_in_name_order() {

@@ -20,6 +20,10 @@ A `[Sylvode reminder]` means a step is missing. Do the step it names now.
 
 If the same task id arrives with a higher attempt, the earlier attempt has ended. Start again from step 1 with the new attempt number.
 
+#### Attach a local file to a comment
+
+Call `files.upload` with the item's `project_id`, the filename, and the byte count from `wc -c < file`. Run the returned curl command after replacing `<LOCAL_PATH>` with the shell-quoted path. The PUT token is single-use, expires in 15 minutes, and accepts up to 50 MiB. After the PUT succeeds, pass the returned `file_id` in the `attachments` array of `comments.create`. Images preview inline, and other files appear as download links.
+
 ### What Sylvode does when you finish
 
 Sylvode posts the reply where the task came from. Do not post your own summary comment, vote or state change for the same task. Passing no `mentions` notifies nobody, and a typed @name never does. Mentions are delivered only when this table posts a comment, and on failure only when the failure is terminal. The task you read carries `reply_policy`, which says what will happen:
@@ -136,7 +140,7 @@ Sylvode has 164 tools in 20 categories. Find a tool with `sylvode_search`, call 
 | `plugins`: Plugins | 6 | 3 | 3 | Install, inspect and invoke WASM plugins; submit signed packages |
 | `work_items`: Work items | 16 | 6 | 10 | Issues of a project: list, read, create, update, label |
 | `comments`: Comments | 3 | 1 | 2 | Discuss work items |
-| `files`: Files | 1 | 0 | 1 | Upload files and get their URLs |
+| `files`: Files | 1 | 0 | 1 | Upload project files for comment attachments |
 | `labels`: Labels | 5 | 2 | 3 | Workspace and project labels |
 | `sprints`: Sprints | 5 | 2 | 3 | Plan iterations of a project |
 | `milestones`: Milestones | 6 | 2 | 4 | Workspace milestones that span projects |

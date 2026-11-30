@@ -82,6 +82,7 @@ use crate::error::ApiError;
 use crate::middleware::bot_auth::{BotAuthContext, BotPermission, bot_permissions_allow};
 use crate::middleware::scoped_bot::{ProjectFilter, readable_projects};
 use crate::routes::auth::{extract_bearer_token, extract_cookie_token};
+use crate::routes::plugin_package::events::stream::Hub as PluginEventHub;
 
 /// Path of the stream endpoint.
 pub const HINTS_PATH: &str = "/api/v1/bot/change-hints";
@@ -524,6 +525,7 @@ impl Drop for BodyPermit {
 
 /// The per-process state shared by every hint stream.
 pub struct HintHub {
+    pub(crate) plugin: PluginEventHub,
     limits: HintLimits,
     tuning: HintTuning,
     registry: Mutex<Registry>,
@@ -557,6 +559,7 @@ pub fn begin_shutdown() {
 impl HintHub {
     pub fn new(limits: HintLimits, tuning: HintTuning) -> Arc<Self> {
         let hub = Arc::new(Self {
+            plugin: PluginEventHub::default(),
             limits,
             tuning,
             registry: Mutex::new(Registry::default()),
@@ -711,9 +714,12 @@ impl HintHub {
         let _ = self.signals.send(signal);
     }
 
-    /// Starts the shared listener once. A timeout cannot establish delivery readiness: token
-    /// timers cover revocation, but cannot recover object hints lost before the first LISTEN.
-    async fn ensure_listening(self: &Arc<Self>, db: &DatabaseConnection) -> bool {
+    pub(crate) fn plugin_shutdown(&self) -> watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
+    /// Starts the shared listener once and waits for all LISTEN subscriptions.
+    pub(crate) async fn ensure_listening(self: &Arc<Self>, db: &DatabaseConnection) -> bool {
         if !self.tuning.listen {
             return true;
         }
@@ -747,7 +753,17 @@ impl HintHub {
                     continue;
                 }
             };
-            if let Err(error) = listener.listen_all([HINT_CHANNEL, ACCESS_CHANNEL, TOKEN_CHANNEL]).await {
+            if let Err(error) = listener
+                .listen_all([
+                    HINT_CHANNEL,
+                    ACCESS_CHANNEL,
+                    TOKEN_CHANNEL,
+                    "sv_plugin_event",
+                    "sv_plugin_binding_changed",
+                    "sv_plugin_resync",
+                ])
+                .await
+            {
                 tracing::warn!(error = %error, "change hint LISTEN failed");
                 self.ready.send_replace(false);
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -755,6 +771,7 @@ impl HintHub {
             }
             // Notifications sent while no listener was connected are gone.
             if connected_before {
+                self.plugin.reset();
                 self.signal(Signal::Reset);
             }
             connected_before = true;
@@ -767,6 +784,7 @@ impl HintHub {
                         Ok(Some(notification)) => self.dispatch(notification.channel(), notification.payload()),
                         Ok(None) => {
                             tracing::warn!("change hint LISTEN connection lost; streams are told to re-read");
+                            self.plugin.reset();
                             self.signal(Signal::Reset);
                         }
                         Err(error) => {
@@ -838,6 +856,13 @@ impl HintHub {
     }
 
     fn dispatch(self: &Arc<Self>, channel: &str, payload: &str) {
+        if matches!(
+            channel,
+            "sv_plugin_event" | "sv_plugin_binding_changed" | "sv_plugin_resync"
+        ) {
+            self.plugin.dispatch(channel, payload);
+            return;
+        }
         let signal = match channel {
             HINT_CHANNEL => match parse_hint(payload) {
                 Some(hint) => return self.dispatch_hint(hint),

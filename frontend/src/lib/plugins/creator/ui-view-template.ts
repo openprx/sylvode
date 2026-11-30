@@ -33,7 +33,8 @@ export interface UiViewDraft {
 	text: string;
 }
 
-export const uiViewSlots: PluginSlotV3[] = [
+type VisibleSlot = Exclude<PluginSlotV3, 'workspace.background'>;
+export const uiViewSlots: VisibleSlot[] = [
 	'project.view',
 	'form.list.toolbar',
 	'form.record.detail',
@@ -41,7 +42,7 @@ export const uiViewSlots: PluginSlotV3[] = [
 ];
 
 const slotMeta: Record<
-	PluginSlotV3,
+	VisibleSlot,
 	{ id: string; kind: PluginContributionV3['kind']; view: string }
 > = {
 	'project.view': { id: 'project_view', kind: 'view', view: 'view' },
@@ -59,7 +60,7 @@ const releasePattern = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 const control = /[\u0000-\u001f\u007f-\u009f]/;
 const encoder = new TextEncoder();
 const defaultFormKey = 'order_line';
-const defaultLabels: Record<PluginSlotV3, string> = {
+const defaultLabels: Record<VisibleSlot, string> = {
 	'project.view': 'Data view',
 	'form.list.toolbar': 'Data summary',
 	'form.record.detail': 'Record data',

@@ -425,6 +425,7 @@ fn the_consent_token_binds_request_and_user() {
         name: "A".to_owned(),
         email: "a@example.test".to_owned(),
         version: 0,
+        sign_in: None,
     };
     let token = "ab".repeat(32);
     let request = stored(user, &token);

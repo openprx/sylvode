@@ -523,7 +523,7 @@ The MCP server registers 164 tools in 20 categories. By default it lists nine of
 | `plugins`: Plugins | 6 | 3 | 3 | Install, inspect and invoke WASM plugins; submit signed packages |
 | `work_items`: Work items | 16 | 6 | 10 | Issues of a project: list, read, create, update, label |
 | `comments`: Comments | 3 | 1 | 2 | Discuss work items |
-| `files`: Files | 1 | 0 | 1 | Upload files and get their URLs |
+| `files`: Files | 1 | 0 | 1 | Upload project files for comment attachments |
 | `labels`: Labels | 5 | 2 | 3 | Workspace and project labels |
 | `sprints`: Sprints | 5 | 2 | 3 | Plan iterations of a project |
 | `milestones`: Milestones | 6 | 2 | 4 | Workspace milestones that span projects |

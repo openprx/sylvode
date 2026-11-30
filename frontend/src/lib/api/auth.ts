@@ -57,7 +57,9 @@ export interface NotificationPreferences {
 }
 
 export interface PreferencesAnswer {
-	notification_prefs: NotificationPreferences;
+	notification_prefs: NotificationPreferences & {
+		plugin_sound?: { muted: boolean; volume: number };
+	};
 	/** False when the server has no e-mail delivery set up. */
 	email_available: boolean;
 }
@@ -116,6 +118,11 @@ export const authApi = {
 	},
 
 	async logout(): Promise<ApiResult<null>> {
+		if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+			const channel = new BroadcastChannel('sv-session');
+			channel.postMessage({ type: 'signout', user: apiClient.getAuthPrincipal() });
+			channel.close();
+		}
 		const epoch = apiClient.beginAuthSession();
 		const result = await apiClient.request<null>('POST', '/api/v1/auth/logout', undefined, false);
 		if (!apiClient.isAuthSessionEpoch(epoch))

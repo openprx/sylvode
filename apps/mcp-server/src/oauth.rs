@@ -467,6 +467,97 @@ impl TokenContextSource for HttpTokenContextSource {
     }
 }
 
+// ---- Console sign-in check -------------------------------------------------------------------
+
+/// Whether a console bearer still belongs to a live sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsoleOutcome {
+    Live,
+    /// The API refuses the credential (signed out, expired, disabled, or not a console token).
+    Refused,
+    /// No verdict could be had.
+    Unavailable,
+}
+
+/// The live check every console bearer passes before admission.
+///
+/// Console means neither a bot nor a delegated token. A signed-out console credential gets no
+/// local answer and no stream. The shipped implementation asks the API; a test replaces it.
+pub trait ConsoleSessionCheck: Send + Sync {
+    fn check<'a>(&'a self, token: &'a Secret) -> BoxFuture<'a, ConsoleOutcome>;
+}
+
+/// Asks `GET {api}/api/v1/auth/me` with the caller's bearer: `200` with envelope code `0` is
+/// live; `401`/`403` (as HTTP status or envelope code) is refused; anything else is unavailable.
+pub struct HttpConsoleSessionCheck {
+    client: reqwest::Client,
+    url: String,
+}
+
+const CONSOLE_CHECK_PATH: &str = "/api/v1/auth/me";
+const MAX_CONSOLE_CHECK_BODY: usize = 64 * 1024;
+
+impl HttpConsoleSessionCheck {
+    pub fn new(api_base_url: &str) -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .timeout(CONTEXT_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| format!("Failed to build the console check HTTP client: {error}"))?;
+        Ok(Self {
+            client,
+            url: format!("{}{CONSOLE_CHECK_PATH}", api_base_url.trim_end_matches('/')),
+        })
+    }
+
+    async fn ask(&self, token: &Secret) -> ConsoleOutcome {
+        let Ok(mut authorization) = HeaderValue::from_str(&format!("Bearer {}", token.expose())) else {
+            return ConsoleOutcome::Refused;
+        };
+        authorization.set_sensitive(true);
+        let Ok(mut response) = self
+            .client
+            .get(&self.url)
+            .header(header::AUTHORIZATION, authorization)
+            .send()
+            .await
+        else {
+            return ConsoleOutcome::Unavailable;
+        };
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return ConsoleOutcome::Refused;
+        }
+        if status != StatusCode::OK {
+            return ConsoleOutcome::Unavailable;
+        }
+        let mut body = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) if body.len().saturating_add(chunk.len()) <= MAX_CONSOLE_CHECK_BODY => {
+                    body.extend_from_slice(&chunk);
+                }
+                Ok(Some(_)) | Err(_) => return ConsoleOutcome::Unavailable,
+                Ok(None) => break,
+            }
+        }
+        match serde_json::from_slice::<Value>(&body)
+            .ok()
+            .and_then(|value| value.get("code").and_then(Value::as_i64))
+        {
+            Some(0) => ConsoleOutcome::Live,
+            Some(401 | 403) => ConsoleOutcome::Refused,
+            _ => ConsoleOutcome::Unavailable,
+        }
+    }
+}
+
+impl ConsoleSessionCheck for HttpConsoleSessionCheck {
+    fn check<'a>(&'a self, token: &'a Secret) -> BoxFuture<'a, ConsoleOutcome> {
+        Box::pin(self.ask(token))
+    }
+}
+
 // ---- Inbound authentication ------------------------------------------------------------------
 
 /// The caller an inbound request was authenticated as. Placed in the request extensions by
@@ -512,6 +603,7 @@ pub struct DelegatedGrant {
 /// `[mcp] oauth_*` is configured on a transport that serves it.
 pub struct InboundAuth {
     delegated: Option<DelegatedAuth>,
+    console: Arc<dyn ConsoleSessionCheck>,
 }
 
 struct DelegatedAuth {
@@ -520,18 +612,32 @@ struct DelegatedAuth {
 }
 
 impl InboundAuth {
-    /// No delegated access: a `sva_` token is refused with `401`, never forwarded.
-    pub const fn legacy_only() -> Self {
-        Self { delegated: None }
+    /// No delegated access: a `sva_` token is refused with `401`, never forwarded. Console
+    /// bearers pass `console` before admission.
+    pub fn legacy_only(console: Arc<dyn ConsoleSessionCheck>) -> Self {
+        Self {
+            delegated: None,
+            console,
+        }
     }
 
-    /// Delegated access with an explicit token-context source.
-    pub fn delegated(settings: OAuthSettings, source: Arc<dyn TokenContextSource>) -> Self {
+    /// [`Self::legacy_only`] with console bearers checked by the API at `api_base_url`.
+    pub fn legacy(api_base_url: &str) -> Result<Self, String> {
+        Ok(Self::legacy_only(Arc::new(HttpConsoleSessionCheck::new(api_base_url)?)))
+    }
+
+    /// Delegated access with an explicit token-context source and console check.
+    pub fn delegated(
+        settings: OAuthSettings,
+        source: Arc<dyn TokenContextSource>,
+        console: Arc<dyn ConsoleSessionCheck>,
+    ) -> Self {
         Self {
             delegated: Some(DelegatedAuth {
                 settings: Arc::new(settings),
                 source,
             }),
+            console,
         }
     }
 
@@ -539,7 +645,8 @@ impl InboundAuth {
     pub fn from_runtime(runtime: &McpOAuthRuntime, api_base_url: &str) -> Result<Self, String> {
         let settings = OAuthSettings::from_runtime(runtime)?;
         let source = HttpTokenContextSource::new(api_base_url, runtime.forward_secret.clone())?;
-        Ok(Self::delegated(settings, Arc::new(source)))
+        let console = HttpConsoleSessionCheck::new(api_base_url)?;
+        Ok(Self::delegated(settings, Arc::new(source), Arc::new(console)))
     }
 
     /// The settings, when delegated access is on.
@@ -625,6 +732,31 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
 
     let token = match caller {
         Caller::User(token) if token.expose().starts_with(DELEGATED_TOKEN_PREFIX) => token,
+        // A console bearer is admitted only while its sign-in is live: local answers and
+        // streams never reach a signed-out credential.
+        Caller::User(token) => {
+            return match auth.console.check(&token).await {
+                ConsoleOutcome::Live => {
+                    request.extensions_mut().insert(Caller::User(token));
+                    next.run(request).await
+                }
+                ConsoleOutcome::Refused => {
+                    tracing::warn!(path = %request.uri().path(), "Rejected a console bearer the API refuses");
+                    invalid_token_response(settings)
+                }
+                ConsoleOutcome::Unavailable => {
+                    tracing::warn!(path = %request.uri().path(), "Refused a console bearer: no live check verdict");
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({
+                            "error": "server_error",
+                            "error_description": "the access token could not be verified; try again later",
+                        })),
+                    )
+                        .into_response()
+                }
+            };
+        }
         caller => {
             request.extensions_mut().insert(caller);
             return next.run(request).await;

@@ -261,6 +261,7 @@ async fn mcp_object_export_of_a_secret_record_is_redacted_and_its_package_refuse
                 user: owner_id,
                 version: 0,
                 expires_at: i64::MAX,
+                session: None,
             },
             object_type: "collection".to_string(),
             project_id: None,

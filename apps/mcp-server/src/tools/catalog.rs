@@ -96,7 +96,7 @@ pub static CATEGORIES: &[Category] = &[
     Category {
         name: "files",
         title: "Files",
-        summary: "Upload files and get their URLs",
+        summary: "Upload project files for comment attachments",
     },
     Category {
         name: "labels",
@@ -712,7 +712,7 @@ pub static CATALOG: &[ToolMeta] = &[
         name: "files.upload",
         category: "files",
         access: Access::Write,
-        summary: "Upload a file and return its URL",
+        summary: "Get a single-use project upload slot and curl PUT command (50 MiB maximum)",
         keywords: &["attachment", "screenshot", "image", "log file"],
     },
     ToolMeta {

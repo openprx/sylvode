@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sylvode MCP core regression - 3 transports with snapshot-derived registry checks."""
-import json, subprocess, time, threading, sys, queue, base64, os, atexit, shutil, tempfile
+import json, subprocess, time, threading, sys, queue, os, atexit, shutil, tempfile
 
 token_check = subprocess.run(
     ["bash", "-c", 'source "$1"; sv_require_bot_token SYLVODE_MCP_REGRESSION_TOKEN',
@@ -356,9 +356,13 @@ for proto, call in CALLERS.items():
 
     # === Files Upload ===
     print(f"\n📎 Files (upload)")
-    b64 = base64.b64encode(b"regression test log content").decode()
-    fup = call("files.upload", {"filename": f"{proto}-test.log", "content_base64": b64})
-    file_ok = check(proto, "files.upload", fup, lambda r: isinstance(r, dict) and "url" in r)
+    content = b"regression test log content"
+    slot = call("files.upload", {"project_id": PID, "filename": f"{proto}-test.log", "size_bytes": len(content)})
+    issued = isinstance(slot, dict) and all(k in slot for k in ("file_id", "upload_url", "upload_token", "content_type"))
+    if check(proto, "files.upload", issued, bool):
+        reply = requests.put(slot["upload_url"], data=content, timeout=15, allow_redirects=False,
+                             headers={"X-Upload-Token": slot["upload_token"], "Content-Type": slot["content_type"]})
+        check(proto, "file PUT", reply.status_code, lambda status: status == 201)
 
     # === Labels ===
     print(f"\n🏷️ Labels (list/list_by_project/create/update/delete)")

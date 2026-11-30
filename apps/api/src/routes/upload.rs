@@ -29,7 +29,9 @@ use crate::{
     services::object_storage::ObjectStorage,
 };
 
-const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
+mod media;
+pub mod slots;
+pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 pub(crate) const THUMBNAIL_MAX_DIMENSION: u32 = 320;
 const SIGNATURE_SIGNED_DOWNLOAD_TTL_MINUTES: i64 = 10;
 const SUPPORTED_FILE_TYPES_MESSAGE: &str =
@@ -235,7 +237,7 @@ async fn upload_file_from_multipart(headers: HeaderMap, body: Bytes) -> Result<U
     if part.data.is_empty() {
         return Err(ApiError::BadRequest("file is empty".to_string()));
     }
-    if part.data.len() > MAX_FILE_SIZE {
+    if part.data.len() > MAX_UPLOAD_BYTES {
         return Err(ApiError::BadRequest(
             "file size must be less than or equal to 50MB".to_string(),
         ));
@@ -277,6 +279,9 @@ pub async fn get_uploaded_file(
     access: UploadAccess,
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
+    if slots::is_slot_key(&file_name) {
+        return Ok(slot_download(&state, &access, &file_name, false, None).await);
+    }
     ensure_upload_file_name(&file_name)?;
     access.authorize(&state, &file_name).await?;
 
@@ -321,7 +326,7 @@ pub async fn get_uploaded_file(
         HeaderValue::from_static("application/octet-stream")
     };
 
-    Ok(([(axum::http::header::CONTENT_TYPE, content_type)], data))
+    Ok(([(axum::http::header::CONTENT_TYPE, content_type)], data).into_response())
 }
 
 /// GET /`uploads/thumbnails/:file_name` - Serve uploaded thumbnail derivative
@@ -330,12 +335,59 @@ pub async fn get_uploaded_thumbnail(
     access: UploadAccess,
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let key = format!("thumbnails/{file_name}");
+    if slots::is_slot_key(&key) {
+        return Ok(slot_download(&state, &access, &key, true, None).await);
+    }
     let data = read_derivative_object(&state, &access, "thumbnails", &file_name).await?;
-
     Ok((
         [(axum::http::header::CONTENT_TYPE, derivative_content_type(&file_name))],
         data,
-    ))
+    )
+        .into_response())
+}
+
+pub async fn get_project_upload(
+    State(state): State<AppState>,
+    access: UploadAccess,
+    Path((project, file_name)): Path<(Uuid, String)>,
+) -> Response {
+    if !is_safe_upload_file_name(&file_name) {
+        return slots::response(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE));
+    }
+    let thumbnail = file_name.starts_with("thumb-");
+    let key = if thumbnail {
+        format!("thumbnails/{file_name}")
+    } else {
+        file_name
+    };
+    slot_download(&state, &access, &key, thumbnail, Some(project)).await
+}
+
+async fn slot_download(
+    state: &AppState,
+    access: &UploadAccess,
+    key: &str,
+    thumbnail: bool,
+    project: Option<Uuid>,
+) -> Response {
+    let result: Result<_, ApiError> = async {
+        let file = slots::download(&state.db, key, project).await?;
+        access.authorize(state, key).await?;
+        let data = ObjectStorage::from_runtime_config()?.get(key).await.map_err(|error| {
+            if error.kind() == crate::error::ApiErrorKind::NotFound {
+                ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE)
+            } else {
+                error
+            }
+        })?;
+        Ok((file.headers(thumbnail)?, data))
+    }
+    .await;
+    match result {
+        Ok(file) => file.into_response(),
+        Err(error) => slots::response(error),
+    }
 }
 
 /// GET /`uploads/previews/:file_name` - Serve uploaded preview derivative
@@ -867,12 +919,14 @@ async fn resolve_attachment_object_owner<C: ConnectionTrait>(
         DbBackend::Postgres,
         r"SELECT DISTINCT workspace_id
             FROM form_attachments
-           WHERE storage_key = $1
+           WHERE (storage_key = $1
               OR url IN ($2, $3)
               OR thumbnail_url IN ($2, $3)
               OR media_metadata @> $4::text::jsonb
               OR media_metadata @> $5::text::jsonb
-              OR media_metadata @> $6::text::jsonb
+              OR media_metadata @> $6::text::jsonb)
+             AND (NOT $7 OR EXISTS (SELECT 1 FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1)))
+           UNION SELECT workspace_id FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1)
            LIMIT 2",
         vec![
             object_key.to_string().into(),
@@ -881,10 +935,14 @@ async fn resolve_attachment_object_owner<C: ConnectionTrait>(
             thumbnail_match.into(),
             preview_match.into(),
             variant_match.into(),
+            slots::is_slot_key(object_key).into(),
         ],
     ))
     .all(db)
     .await?;
+    if rows.is_empty() && slots::is_slot_key(object_key) {
+        return Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE));
+    }
     Ok(UploadObjectOwner::from_workspace_ids(
         rows.into_iter().map(|row| row.workspace_id).collect(),
     ))
@@ -1013,6 +1071,7 @@ mod tests {
             iat: 0,
             exp: 0,
             sv: 0,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         }
     }
 

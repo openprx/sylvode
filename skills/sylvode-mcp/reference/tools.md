@@ -119,9 +119,9 @@ Discuss work items
 
 ## files: Files
 
-Upload files and get their URLs
+Upload project files for comment attachments
 
-- `files.upload` (write) — Upload a file and return its URL
+- `files.upload` (write) — Get a single-use project upload slot and curl PUT command (50 MiB maximum)
 
 ## labels: Labels
 

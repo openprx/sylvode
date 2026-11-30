@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[package.metadata.cargo-machete]
-ignored = ["jsonwebtoken"]  # used via jwt module, machete false positive
-
 [dependencies]
 sv-credential = { path = "../../crates/sv-credential" }
 anyhow.workspace = true
@@ -28,6 +25,7 @@ sv-index = { path = "../../crates/sv-index", default-features = false }
 sv-layout = { path = "../../crates/sv-layout" }
 sv-package = { path = "../../crates/sv-package" }
 sv-rules = { path = "../../crates/sv-rules" }
+http-body-util = "0.1"
 rand = "0.8"
 reqwest.workspace = true
 ring.workspace = true
@@ -39,6 +37,7 @@ serde_json.workspace = true
 serde_jcs.workspace = true
 semver.workspace = true
 sha2 = "0.10"
+subtle = "2.6"
 thiserror.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
@@ -51,6 +50,7 @@ url = "2"
 wasmtime.workspace = true
 unicode-casefold.workspace = true
 unicode-normalization.workspace = true
+xml = { package = "xml-rs", version = "0.8" }
 zip.workspace = true
 
 [dev-dependencies]

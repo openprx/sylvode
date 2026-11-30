@@ -12,6 +12,7 @@ fn session(user: Uuid) -> WriteCredential {
         subject: user.to_string(),
         version: 0,
         expires: None,
+        session: Uuid::new_v4(),
     }
 }
 async fn create(state: &AppState, form: &FormResponse, user: Uuid, values: Value) -> Result<RecordResponse, ApiError> {

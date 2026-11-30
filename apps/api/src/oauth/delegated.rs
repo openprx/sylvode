@@ -1077,6 +1077,7 @@ pub async fn handle(state: &AppState, req: Request, next: Next, token: &str, sou
         iat: 0,
         exp: usize::try_from(validated.expires_at.unix_timestamp()).unwrap_or(0),
         sv: validated.user_session_version,
+        sid: None,
     });
     parts.extensions.insert((*context).clone());
     note_use(&state.db, validated.token_id, validated.grant_id);

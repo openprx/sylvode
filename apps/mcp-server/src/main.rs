@@ -195,7 +195,7 @@ async fn run() -> anyhow::Result<()> {
                     run_http(
                         &settings.bind_addr,
                         client,
-                        Arc::new(InboundAuth::legacy_only()),
+                        Arc::new(InboundAuth::legacy(&settings.api_url).map_err(anyhow::Error::msg)?),
                         surface,
                         NetOptions::default(),
                         shutdown,
@@ -206,7 +206,7 @@ async fn run() -> anyhow::Result<()> {
                     run_sse(
                         &settings.bind_addr,
                         client,
-                        Arc::new(InboundAuth::legacy_only()),
+                        Arc::new(InboundAuth::legacy(&settings.api_url).map_err(anyhow::Error::msg)?),
                         surface,
                         NetOptions::default(),
                         shutdown,
@@ -270,7 +270,7 @@ async fn serve(mcp: &McpRuntime) -> anyhow::Result<()> {
             // Delegated (OAuth) callers are served on `POST /mcp/rpc` of this transport only.
             let inbound = match &mcp.oauth {
                 Some(oauth) => InboundAuth::from_runtime(oauth, &mcp.api_url).map_err(anyhow::Error::msg)?,
-                None => InboundAuth::legacy_only(),
+                None => InboundAuth::legacy(&mcp.api_url).map_err(anyhow::Error::msg)?,
             };
             run_http(
                 &mcp.bind_addr,
@@ -292,7 +292,7 @@ async fn serve(mcp: &McpRuntime) -> anyhow::Result<()> {
             run_sse(
                 &mcp.bind_addr,
                 cli::build_client(mcp, None)?,
-                Arc::new(InboundAuth::legacy_only()),
+                Arc::new(InboundAuth::legacy(&mcp.api_url).map_err(anyhow::Error::msg)?),
                 surface,
                 NetOptions::from_runtime(mcp),
                 shutdown,
@@ -1048,6 +1048,17 @@ mod sse_delivery_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// These tests send bot callers; a console bearer would be admitted.
+    struct LiveConsole;
+    impl mcp_server::oauth::ConsoleSessionCheck for LiveConsole {
+        fn check<'a>(
+            &'a self,
+            _token: &'a platform::config::Secret,
+        ) -> mcp_server::oauth::BoxFuture<'a, mcp_server::oauth::ConsoleOutcome> {
+            Box::pin(async { mcp_server::oauth::ConsoleOutcome::Live })
+        }
+    }
     use tokio::sync::{Mutex, mpsc};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -1090,7 +1101,7 @@ mod sse_delivery_tests {
         SseState {
             client,
             sessions,
-            inbound: Arc::new(InboundAuth::legacy_only()),
+            inbound: Arc::new(InboundAuth::legacy_only(Arc::new(LiveConsole))),
             surface,
             net: super::NetOptions::default(),
         }
@@ -1333,7 +1344,7 @@ mod sse_delivery_tests {
         let state = SseState {
             client,
             sessions: Arc::clone(&sessions),
-            inbound: Arc::new(InboundAuth::legacy_only()),
+            inbound: Arc::new(InboundAuth::legacy_only(Arc::new(LiveConsole))),
             surface: ToolSurface::new(McpToolMode::Full, true),
             net: super::NetOptions::default(),
         };
