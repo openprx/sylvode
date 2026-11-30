@@ -2,13 +2,15 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
+	import type { FormField } from '#lib/api/forms.js';
+	import { recordOwnedByUser } from '#lib/forms/record-format.js';
 	import { directoryName } from '#lib/people/display.js';
 	import { FileDown, FileText, FileUp, Pencil, Plus, X } from '@lucide/svelte';
 	import RelationPicker from '../RelationPicker.svelte';
 	import AddressInput from '../AddressInput.svelte';
 	import ImageGalleryInput from '../ImageGalleryInput.svelte';
 	import FieldValue from '../FieldValue.svelte';
-	import { managedInput } from '#lib/forms/commerce.js';
+	import { managedInput, rows, strings, transitionActorAllowed } from '#lib/forms/commerce.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import DialogFeedbackBar from '#lib/ui/dialog/DialogFeedbackBar.svelte';
 	import {
@@ -75,13 +77,14 @@
 		setSignatureValue
 	} = fp.attachments;
 	const { memberFieldHidden, memberFieldLocked } = fp.permissions;
-	const hints = $derived(draftHints(s.fields, s.recordDraft, editedRecordValues()));
 	// The record being edited (secret markers come from it; a secret's value is never loaded).
 	const editedRecord = $derived(
 		s.editingRecordId
 			? (s.records.find((record) => record.id === s.editingRecordId) ?? s.selectedRecord)
 			: null
 	);
+
+	const hints = $derived(draftHints(s.fields, s.recordDraft, editedRecordValues(), !!editedRecord));
 
 	// The drawer's scrim covers the page, so an error reported while it is open appears inside it.
 	let reported = $state<{ message: string; tone: DialogFeedbackTone } | null>(null);
@@ -93,6 +96,21 @@
 			}
 		})
 	);
+
+	function canSelectState(field: FormField, option: string): boolean {
+		const transitions = field.extra?.transitions;
+		if (!Array.isArray(transitions) || !editedRecord) return true;
+		const current = editedRecord.values[field.key];
+		if (option === current) return true;
+		const role = s.formPermissions?.effective.role;
+		const owned = recordOwnedByUser(editedRecord, s.fields, s.currentUserId ?? undefined);
+		return rows(transitions).some(
+			(step) =>
+				step.to === option &&
+				strings(step.from).includes(String(current)) &&
+				transitionActorAllowed(step, s.fields, role, owned)
+		);
+	}
 
 	function memberLabel(userId: string | null | undefined): string {
 		if (!userId) return '';
@@ -162,7 +180,7 @@
 					<svelte:element
 						this={['secret', 'address', 'relation', 'image', 'multi_select'].includes(
 							fieldType(field)
-						) || managedInput(field, s.commerce, s.formPermissions?.effective.role)
+						) || managedInput(field, s.commerce, s.isFormAdministrator, !!editedRecord)
 							? 'div'
 							: 'label'}
 						class="space-y-1 {fieldType(field) === 'textarea' ||
@@ -203,7 +221,7 @@
 							{/if}
 						</span>
 
-						{#if managedInput(field, s.commerce, s.formPermissions?.effective.role)}
+						{#if managedInput(field, s.commerce, s.isFormAdministrator, !!editedRecord)}
 							<FieldValue
 								{field}
 								value={editedRecord?.values[field.key] ??
@@ -247,12 +265,15 @@
 								onchange={(event) => setDraftValue(field.key, selectValue(event))}
 								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 							>
-								<option value="">{$t('forms.selectPlaceholder')}</option>
+								{#if !Array.isArray(field.extra?.transitions)}<option value=""
+										>{$t('forms.selectPlaceholder')}</option
+									>{/if}
 
 								{#each recordSelectOptions(field, s.recordDraft) as option, index (index)}
 									<option
 										value={option}
-										disabled={optionDisabledForSingleDraft(field, option)}
+										disabled={optionDisabledForSingleDraft(field, option) ||
+											!canSelectState(field, option)}
 										data-option-disabled={optionDisabled(field, option) ? option : undefined}
 										data-option-archived={optionArchived(field, option) ? option : undefined}
 										data-option-description={optionDescription(field, option) || undefined}

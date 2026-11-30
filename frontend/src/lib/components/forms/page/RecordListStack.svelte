@@ -141,7 +141,8 @@
 							fields={s.fields}
 							caps={s.commerce}
 							permissions={s.formPermissions}
-							onchanged={reloadSelectedRecord}
+							onchanged={(updated) =>
+								updated ? fp.records.replaceLocalRecord(updated) : reloadSelectedRecord()}
 						/>
 					{/key}
 				{/if}

@@ -65,7 +65,8 @@
 				fields={s.fields}
 				caps={s.commerce}
 				permissions={s.formPermissions}
-				onchanged={fp.recordPanel.reloadSelectedRecord}
+				onchanged={(updated) =>
+					updated ? fp.records.replaceLocalRecord(updated) : fp.recordPanel.reloadSelectedRecord()}
 			/>
 		{/key}
 		{#each detailLayoutSections() as section, index (index)}

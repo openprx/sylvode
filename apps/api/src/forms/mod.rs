@@ -17,6 +17,7 @@ pub mod record_export;
 pub mod record_import;
 pub mod record_query;
 pub(crate) mod relation_v2;
+pub use relation_v2::timers::tick as run_timed_transitions;
 pub mod relations;
 pub mod rules;
 pub mod schema;

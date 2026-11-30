@@ -55,6 +55,19 @@ export function commerceCapabilities(
 }
 export type CommerceCapabilities = ReturnType<typeof commerceCapabilities>;
 
+export function transitionActorAllowed(
+	row: Config,
+	fields: FormField[],
+	role: string | undefined,
+	owned: boolean
+) {
+	const ownerField = fields.find((f) => f.type === 'owner');
+	const permitted = strings(config(ownerField?.extra?.owner_can).transitions);
+	return strings(row.actors).some((a) =>
+		a === 'owner' ? owned && permitted.includes(String(row.key)) : a !== 'system' && a === role
+	);
+}
+
 /** Missing unreadable requirements are decided on the server against the stored record. */
 export function transitionAvailability(
 	row: Config,
@@ -64,21 +77,14 @@ export function transitionAvailability(
 	owned: boolean,
 	canRead: (key: string) => boolean
 ) {
-	const ownerField = fields.find((f) => f.type === 'owner');
-	const permitted = strings(config(ownerField?.extra?.owner_can).transitions);
-	const allowed = strings(row.actors).some((a) =>
-		a === 'owner'
-			? owned && (!ownerField || permitted.includes(String(row.key)))
-			: a !== 'system' && a === role
-	);
 	const missing = strings(row.requires).filter(
 		(key) =>
 			canRead(key) &&
 			(values[key] == null ||
-				values[key] === '' ||
+				(typeof values[key] === 'string' && values[key].trim() === '') ||
 				(Array.isArray(values[key]) && values[key].length === 0))
 	);
-	return { allowed, missing };
+	return { allowed: transitionActorAllowed(row, fields, role, owned), missing };
 }
 
 export function serverManaged(field: FormField) {
@@ -87,7 +93,12 @@ export function serverManaged(field: FormField) {
 		!!field.formula?.op?.startsWith('rollup_')
 	);
 }
-export function managedInput(field: FormField, caps: CommerceCapabilities, role?: string) {
+export function managedInput(
+	field: FormField,
+	caps: CommerceCapabilities,
+	isAdministrator = false,
+	editingState = false
+) {
 	if (serverManaged(field)) return true;
 	if (
 		(field.type === 'address' && isRecord(field.extra?.address) && !caps.address) ||
@@ -95,11 +106,12 @@ export function managedInput(field: FormField, caps: CommerceCapabilities, role?
 	)
 		return true;
 	return (
-		(field.type === 'single_select' && rows(field.extra?.transitions).length > 0) ||
+		(field.type === 'single_select' &&
+			Array.isArray(field.extra?.transitions) &&
+			!(caps.transitions && editingState)) ||
 		(field.type === 'integer' &&
 			isRecord(field.extra?.counter) &&
-			role !== 'admin' &&
-			role !== 'owner')
+			(!caps.transitions || !isAdministrator))
 	);
 }
 export function sourcePath(field: FormField) {
@@ -115,11 +127,14 @@ export function conflictFields(
 	response: { error_code?: string; details?: unknown },
 	fields: FormField[],
 	unique: unknown,
-	values: Config
+	values: Config,
+	recordId: string | null = null
 ): FormFieldErrorItem[] | null {
 	const code = response.error_code;
-	if (code !== 'unique_conflict' && code !== 'relation_cardinality') return null;
-	const named = config(response.details).field;
+	const { field: named, record } = config(response.details);
+	if (code === 'counter_bound') {
+		if (record !== recordId || typeof named !== 'string') return null;
+	} else if (code !== 'unique_conflict' && code !== 'relation_cardinality') return null;
 	const keys = rows(unique).flatMap((row) => strings(row.fields));
 	const matches = fields.filter((f) =>
 		typeof named === 'string'

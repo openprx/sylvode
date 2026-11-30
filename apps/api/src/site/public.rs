@@ -507,7 +507,38 @@ pub async fn update_record(
     Path((_slug, key, id)): Path<(String, String, Uuid)>,
     SiteJson(body): SiteJson<UpdateRequest>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.records.update").await?;
+    record_action(state, site, headers, key, id, Some(body), None).await
+}
+
+pub async fn transition_record(
+    State(state): State<AppState>,
+    Extension(site): Extension<SiteRow>,
+    headers: HeaderMap,
+    Path((_slug, binding, id, key)): Path<(String, String, Uuid, String)>,
+) -> Result<Response, SiteError> {
+    record_action(state, site, headers, binding, id, None, Some(&key)).await
+}
+
+async fn record_action(
+    state: AppState,
+    site: SiteRow,
+    headers: HeaderMap,
+    key: String,
+    id: Uuid,
+    body: Option<UpdateRequest>,
+    transition: Option<&str>,
+) -> Result<Response, SiteError> {
+    let caller = caller(
+        &state,
+        site,
+        &headers,
+        if transition.is_some() {
+            "site.records.update/transition"
+        } else {
+            "site.records.update"
+        },
+    )
+    .await?;
     let binding = Binding::load(&state, &caller, &key).await?;
     let (actor_id, role, allowed, source) = if let Some(operator) = &caller.operator {
         let excluded = records::operator_excluded(&state, &binding, operator).await?;
@@ -526,7 +557,17 @@ pub async fn update_record(
             json!({"kind":"site","site_id":caller.site.id,"binding":binding.row.binding_key,"visitor_actor":visitor}),
         )
     };
-    records::ensure_writable(&body.values, &allowed)?;
+    let (values, expected) = match body {
+        Some(body) => (Value::Object(body.values), Some(body.expected_updated_at)),
+        None => (
+            crate::forms::relation_v2::transitions::patch(
+                &binding.form.schema,
+                transition.ok_or(crate::error::ApiError::Internal)?,
+            )?,
+            None,
+        ),
+    };
+    records::ensure_writable(values.as_object().ok_or(crate::error::ApiError::Internal)?, &allowed)?;
     let access = records::read_access(&state, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
@@ -555,13 +596,14 @@ pub async fn update_record(
             actor_id,
             role,
             UpdateRecordRequest {
-                values: Some(Value::Object(body.values)),
+                values: Some(values),
                 title: None,
                 source: Some(source),
                 idempotency_key: None,
-                expected_updated_at: Some(body.expected_updated_at),
-                expected_schema_version: None,
+                expected_updated_at: expected,
+                expected_schema_version: Some(binding.form.schema_version),
             },
+            transition,
         )),
     )
     .await

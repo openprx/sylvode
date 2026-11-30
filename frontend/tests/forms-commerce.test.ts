@@ -126,13 +126,13 @@ assert.ok(
 	]).transitions
 );
 assert.ok(
-	managedInput({ type: 'integer', key: 'stock', extra: { counter: { min: 0 } } }, caps, 'member')
+	managedInput({ type: 'integer', key: 'stock', extra: { counter: { min: 0 } } }, caps, false)
 );
 assert.ok(
-	!managedInput({ type: 'integer', key: 'stock', extra: { counter: { min: 0 } } }, caps, 'admin')
+	!managedInput({ type: 'integer', key: 'stock', extra: { counter: { min: 0 } } }, caps, true)
 );
 assert.ok(
-	managedInput({ type: 'single_select', key: 'state', extra: { transitions: [{}] } }, caps, 'admin')
+	managedInput({ type: 'single_select', key: 'state', extra: { transitions: [{}] } }, caps, true)
 );
 for (const type of ['payment', 'owner', 'computed', 'lookup'] as const)
 	assert.ok(managedInput({ key: 'out', type }, off));
@@ -178,4 +178,26 @@ assert.equal(
 	transitionAvailability({ ...ship, key: 'refund' }, [owner], {}, 'member', true, () => true)
 		.allowed,
 	false
+);
+
+const stateField: FormField = {
+	type: 'single_select',
+	key: 'state',
+	extra: { transitions: [ship] }
+};
+assert.equal(managedInput(stateField, caps, false, true), false);
+assert.equal(managedInput(stateField, off, true, true), true);
+const stock: FormField = { type: 'integer', key: 'stock', extra: { counter: {} } };
+assert.equal(managedInput(stock, off, true), true);
+const bound = { error_code: 'counter_bound', details: { record: id, field: stock.key } };
+assert.deepEqual(
+	conflictFields(bound, [stock], [], {}, id)?.map((e) => e.field),
+	['stock']
+);
+assert.equal(conflictFields(bound, [stock], [], {}, 'other'), null);
+assert.equal(transitionAvailability(ship, [], {}, 'member', true, () => true).allowed, false);
+assert.deepEqual(
+	transitionAvailability(ship, [owner], { tracking: '  ' }, 'member', true, (k) => k === 'tracking')
+		.missing,
+	['tracking']
 );

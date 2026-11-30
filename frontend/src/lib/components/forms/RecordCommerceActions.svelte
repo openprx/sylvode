@@ -29,7 +29,7 @@
 		fields: FormField[];
 		caps: CommerceCapabilities;
 		permissions: FormPermissions | null;
-		onchanged: () => void | Promise<void>;
+		onchanged: (updated?: FormRecord) => void | Promise<void>;
 	} = $props();
 	let pending = $state('');
 	let refusal = $state('');
@@ -51,18 +51,21 @@
 		pending = key;
 		refusal = '';
 		try {
-			const result = payment
-				? await formsApi.startPayment(id, caps.paymentStart === 'payment' ? 'payment' : key)
-				: await formsApi.transitionRecord(id, key);
+			const transition = payment ? null : await formsApi.transitionRecord(id, key);
+			const result =
+				transition ??
+				(await formsApi.startPayment(id, caps.paymentStart === 'payment' ? 'payment' : key));
 			if (id !== record.id) return;
 			if (result.code !== 0) {
 				refusal =
 					result.error_code === 'transition_not_allowed'
 						? $t('forms.commerce.transitionRefused')
-						: describeResult(result);
+						: result.error_code === 'counter_bound'
+							? $t('lowcode.forms.errors.counter_bound')
+							: describeResult(result);
 				return;
 			}
-			await onchanged();
+			await onchanged(transition?.data ?? undefined);
 		} finally {
 			pending = '';
 		}

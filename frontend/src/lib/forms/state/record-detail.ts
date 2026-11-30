@@ -216,7 +216,8 @@ export class RecordDetailController extends FormsController {
 				(errors) => (this.s.childFieldErrors = errors),
 				parseFields(childForm.schema),
 				childForm.schema.unique,
-				values
+				values,
+				editedChild?.record.id ?? null
 			);
 
 			return;

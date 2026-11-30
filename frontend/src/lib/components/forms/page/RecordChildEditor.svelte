@@ -99,7 +99,7 @@
 				<svelte:element
 					this={['secret', 'address', 'relation', 'image', 'multi_select'].includes(
 						fieldType(childField)
-					) || managedInput(childField, s.commerce, s.formPermissions?.effective.role)
+					) || managedInput(childField, s.commerce, s.isFormAdministrator)
 						? 'div'
 						: 'label'}
 					class="space-y-1 text-support {fieldHiddenByCondition(childField, s.childEditor.draft)
@@ -121,7 +121,7 @@
 						{/if}
 					</span>
 
-					{#if managedInput(childField, s.commerce, s.formPermissions?.effective.role)}
+					{#if managedInput(childField, s.commerce, s.isFormAdministrator)}
 						<FieldValue
 							field={childField}
 							value={editedChildRecord?.values[childField.key] ??

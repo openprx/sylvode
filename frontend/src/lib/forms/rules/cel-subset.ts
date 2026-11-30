@@ -203,11 +203,13 @@ interface Found {
 }
 
 export interface Checked {
+	usesPrior: boolean;
 	nodes: number;
 	cost: number;
 }
 
 class Walk {
+	usesPrior = false;
 	private scope: string | null = null;
 	private inPredicate = false;
 	nodes = 0;
@@ -231,6 +233,7 @@ class Walk {
 	}
 
 	private ident(name: string): void {
+		if (name === 'prior' && this.scope !== name) this.usesPrior = true;
 		if (this.scope === name || this.variables.includes(name)) return;
 		if (TYPE_NAMES.has(name)) this.refuse();
 		else this.found.unknownVariable = true;
@@ -278,13 +281,18 @@ class Walk {
 			case '!_':
 			case '-_': {
 				// The Rust parser drops an even run of one unary operator and folds `-<number>` into
-				// the literal, so the run counts as zero or one node. Any other unary minus is
-				// refused: the Rust interpreter negates integers without an overflow check.
+				// the literal, so the run counts as zero or one node. A bound record field can also be negated.
+				// Bound integers are within the safe-integer range.
 				const { length, operand } = unaryRun(n);
 				const folded = length === 1 && isFoldedNegative(n);
 				if (length % 2 === 1 && !folded) {
 					this.count(1);
-					if (n.op === '-_') this.refuse();
+					const boundField =
+						this.scope !== 'record' &&
+						operand.op === '.' &&
+						operand.args[0].op === 'id' &&
+						operand.args[0].args === 'record';
+					if (n.op === '-_' && !boundField) this.refuse();
 				}
 				this.expr(operand);
 				return;
@@ -390,5 +398,5 @@ export function walk(
 	if (f.unknownVariable) return 'cel_unknown_variable';
 	if (w.nodes > MAX_AST_NODES || w.cost > MAX_STATIC_COST) return 'cel_too_complex';
 	if (boolResult && !mayBeBool(root)) return 'cel_result_type';
-	return { nodes: w.nodes, cost: w.cost };
+	return { nodes: w.nodes, cost: w.cost, usesPrior: w.usesPrior };
 }

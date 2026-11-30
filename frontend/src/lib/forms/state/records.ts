@@ -116,7 +116,8 @@ export class RecordsController extends FormsController {
 				(errors) => (this.s.recordFieldErrors = errors),
 				this.s.fields,
 				this.s.selectedForm.schema.unique,
-				values
+				values,
+				this.s.editingRecordId
 			);
 
 			return;
@@ -166,9 +167,11 @@ export class RecordsController extends FormsController {
 		setErrors: (errors: Record<string, FormFieldErrorItem[]>) => void,
 		fields: FormField[],
 		unique: unknown,
-		values: Record<string, unknown>
+		values: Record<string, unknown>,
+		recordId: string | null
 	) => {
-		const errors = validationErrorsOf(response) ?? conflictFields(response, fields, unique, values);
+		const errors =
+			validationErrorsOf(response) ?? conflictFields(response, fields, unique, values, recordId);
 
 		if (!errors?.length) {
 			setErrors({});
@@ -189,12 +192,13 @@ export class RecordsController extends FormsController {
 	draftHints = (
 		formFields: FormField[],
 		draft: Record<string, unknown>,
-		existingValues?: Record<string, unknown>
+		existingValues?: Record<string, unknown>,
+		editingState = false
 	): Record<string, RuleHint[]> => {
 		const values: Record<string, unknown> = {};
 
 		for (const field of formFields) {
-			if (managedInput(field, this.s.commerce, this.s.formPermissions?.effective.role)) continue;
+			if (managedInput(field, this.s.commerce, this.s.isFormAdministrator, editingState)) continue;
 			if (fieldHiddenByCondition(field, draft)) continue;
 
 			const value = recordValueFromDraftValue(field, draft[field.key], {
@@ -438,7 +442,8 @@ export class RecordsController extends FormsController {
 			this.editedRecordValues(),
 			this.loadedDraft && this.loadedDraft.id === this.s.editingRecordId
 				? this.loadedDraft.values
-				: undefined
+				: undefined,
+			!!this.s.editingRecordId
 		);
 	};
 
@@ -471,12 +476,13 @@ export class RecordsController extends FormsController {
 		formFields: FormField[],
 		draft: Record<string, unknown>,
 		existingValues?: Record<string, unknown>,
-		loadedDraft?: Record<string, unknown>
+		loadedDraft?: Record<string, unknown>,
+		editingState = false
 	): Record<string, unknown> => {
 		const values: Record<string, unknown> = {};
 
 		for (const field of formFields) {
-			if (managedInput(field, this.s.commerce, this.s.formPermissions?.effective.role)) continue;
+			if (managedInput(field, this.s.commerce, this.s.isFormAdministrator, editingState)) continue;
 			if (fieldHiddenByCondition(field, draft)) continue;
 
 			const value = recordValueFromDraftValue(field, draft[field.key], {

@@ -1142,8 +1142,7 @@ export const formsApi = {
 	},
 	transitionRecord(id: string, key: string) {
 		return apiClient.post<FormRecord>(
-			`/api/v1/form-records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(key)}`,
-			{}
+			`/api/v1/form-records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(key)}`
 		);
 	},
 	startPayment(id: string, field: string) {

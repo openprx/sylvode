@@ -60,8 +60,7 @@ pub const MEMBER_FUNCTIONS: &[(&str, usize)] = &[
     ("getHours", 0),
 ];
 
-/// Unary minus is refused on anything but a numeric literal (which the parser folds into the
-/// literal): the `cel` crate negates integers without an overflow check.
+/// Negation has a separate operand check because the interpreter negates integers unchecked.
 const UNARY_OPERATORS: &[&str] = &[operators::LOGICAL_NOT];
 const BINARY_OPERATORS: &[&str] = &[
     operators::LOGICAL_AND,
@@ -129,11 +128,13 @@ pub struct Walk<'a> {
     in_predicate: bool,
     nodes: usize,
     cost: u64,
+    uses_prior: bool,
     found: Found,
 }
 
 /// The result of a successful walk.
 pub struct Checked {
+    pub uses_prior: bool,
     pub nodes: usize,
     pub cost: u64,
 }
@@ -146,6 +147,7 @@ impl<'a> Walk<'a> {
             in_predicate: false,
             nodes: 0,
             cost: 0,
+            uses_prior: false,
             found: Found::default(),
         }
     }
@@ -186,6 +188,7 @@ impl<'a> Walk<'a> {
             return Err("cel_result_type");
         }
         Ok(Checked {
+            uses_prior: self.uses_prior,
             nodes: self.nodes,
             cost: self.cost,
         })
@@ -246,6 +249,7 @@ impl<'a> Walk<'a> {
     }
 
     fn ident(&mut self, name: &str) {
+        self.uses_prior |= name == "prior" && self.scope.as_deref() != Some(name);
         if self.scope.as_deref() == Some(name) || self.variables.contains(&name) {
             return;
         }
@@ -262,6 +266,12 @@ impl<'a> Walk<'a> {
         let arity = call.args.len();
         let allowed = match &call.target {
             None if name == operators::CONDITIONAL => arity == 3,
+            // JSON record operands have already passed the safe-integer bound in bind::to_value.
+            // An arithmetic expression or a comprehension-local variable lacks that guarantee.
+            None if name == operators::NEGATE => {
+                self.scope.as_deref() != Some("record")
+                    && matches!(call.args.as_slice(), [arg] if matches!(&arg.expr, Expr::Select(s) if matches!(&s.operand.expr, Expr::Ident(n) if n == "record")))
+            }
             None if UNARY_OPERATORS.contains(&name) => arity == 1,
             None if BINARY_OPERATORS.contains(&name) => arity == 2,
             None => GLOBAL_FUNCTIONS.contains(&(name, arity)),
