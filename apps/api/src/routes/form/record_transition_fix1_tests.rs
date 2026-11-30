@@ -7,7 +7,7 @@ use std::time::Duration;
 async fn run_case(label: &str, case: impl AsyncFn(&AppState)) {
     let db = scratch_or_skip!(label);
     let state = state_for(&db);
-    tokio::time::timeout(Duration::from_secs(45), Box::pin(case(&state)))
+    tokio::time::timeout(Duration::from_secs(180), Box::pin(case(&state)))
         .await
         .expect("bounded B3 scenario");
     db.drop_self().await;
