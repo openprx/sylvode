@@ -50,6 +50,7 @@ fn router(state: &AppState) -> Router {
         .with_state(state.clone())
 }
 
+#[derive(Debug, PartialEq, Eq)]
 struct Answer {
     status: StatusCode,
     headers: HeaderMap,
@@ -420,7 +421,7 @@ async fn slot_length_type_expiry_quota_and_revocation() {
     )
     .await;
     for url in [path, thumb_path] {
-        assert_eq!(read(&app, url, raw.expose_secret()).await.json()["code"], 403);
+        read(&app, url, raw.expose_secret()).await.refused(404, "not_found");
     }
     exec(
         &state.db,
@@ -690,6 +691,69 @@ async fn slot_and_multipart_downloads_share_ownership_and_headers() {
     for key in keys {
         storage.delete(&key).await.unwrap();
     }
+    scratch.drop_self().await;
+}
+
+#[tokio::test]
+async fn scoped_bot_downloads_own_file_and_gets_uniform_refusals() {
+    use crate::services::bot_connection_tests::{second_project, world};
+
+    let scratch = crate::scratch_or_skip!("bot_downloads");
+    let db = &scratch.db;
+    let w = world(db, "downloads").await;
+    let app = router(&w.state);
+    let home = w.tenant.project_id;
+    let foreign = second_project(db, &w, "OTHER").await;
+    let member = jwt(&w.state, w.owner);
+    let bot = seed_bot_user(db, &w.tenant).await;
+    let reader = sv_credential::BotToken::from_random_bytes(&[46; 32]);
+    exec(
+        db,
+        r#"UPDATE workspace_bots SET token_hash=$2, transport_surface='rest', permissions='["read"]',
+           project_scope='projects', default_project_level='none' WHERE id=$1"#,
+        vec![bot.into(), reader.lookup_hash_hex().into()],
+    )
+    .await;
+    exec(
+        db,
+        "INSERT INTO bot_project_grants(bot_id,project_id,level) VALUES($1,$2,'read')",
+        vec![bot.into(), home.into()],
+    )
+    .await;
+    let token = reader.expose_secret();
+    let home_prefix = format!("/api/v1/projects/{home}/uploads");
+    let foreign_prefix = format!("/api/v1/projects/{foreign}/uploads");
+    let missing = read(&app, &format!("{home_prefix}/missing.txt"), token).await;
+    missing.refused(404, "not_found");
+
+    let store = ObjectStorage::from_runtime_config().unwrap();
+    for (project, prefix) in [(home, &home_prefix), (foreign, &foreign_prefix)] {
+        let slot = new_slot(&app, project, &member, "note.txt", 4).await;
+        let key = format!("{}.txt", slot["file_id"].as_str().unwrap());
+        let path = format!("{prefix}/{key}");
+        let pending = read(&app, &path, token).await;
+        assert_eq!(pending, missing);
+        assert_eq!(transfer(&app, &slot, Some(4), "note").await.status, 201);
+        let answer = read(&app, &path, token).await;
+        if project == home {
+            assert_eq!(answer.status, 200);
+            assert_eq!(answer.bytes.as_ref(), b"note");
+        } else {
+            assert_eq!(answer, missing);
+            assert_eq!(read(&app, &format!("{home_prefix}/{key}"), token).await, missing);
+            assert_eq!(read(&app, &format!("/api/v1/uploads/{key}"), token).await, missing);
+        }
+        store.delete(&key).await.unwrap();
+    }
+
+    let scope = format!("workspace_id={}&project_id={foreign}", w.tenant.workspace_id);
+    let multipart = upload::ownership_tests::post_file(&app, &scope, &member, "note.txt", b"note").await;
+    assert_eq!(multipart["code"], 0, "{multipart}");
+    let url = multipart["data"]["url"].as_str().unwrap();
+    let key = multipart["data"]["object_key"].as_str().unwrap();
+    assert_eq!(read(&app, url, token).await, missing);
+    assert_eq!(read(&app, &format!("{foreign_prefix}/{key}"), token).await, missing);
+    store.delete(key).await.unwrap();
     scratch.drop_self().await;
 }
 

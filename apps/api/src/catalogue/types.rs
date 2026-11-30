@@ -135,7 +135,7 @@ pub enum Scope {
     Own,
     /// The target resolves to a project.
     Project(Find),
-    /// A workspace-level read whose handler limits the rows to the readable projects.
+    /// A read whose handler filters results or authorizes the requested object.
     Filtered,
     /// Spans projects of a workspace.
     Workspace,
