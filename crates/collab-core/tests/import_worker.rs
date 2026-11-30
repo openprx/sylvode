@@ -23,7 +23,7 @@ use collab_core::isolation::{
     isolated_import_observed,
 };
 use collab_core::{CollabEngine, CollabError, LoroCollabEngine, NodeId, NodeKind, Operation};
-use loro::{LoroDoc, TreeID, TreeParentId};
+use loro::LoroDoc;
 
 fn use_the_built_worker() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -354,60 +354,63 @@ fn an_uploaded_history_with_a_shadow_root_is_refused() {
     assert_eq!(reason, "reserved_root_container_type");
 }
 
-/// The tail of an upload names a tree parent that does not exist when the op runs: a library
-/// client would panic on it, so the replay refuses it as `tree_parent_missing`.
+/// An upload stored as bytes built with the unpatched Loro 1.18.0 by a throwaway dumper on
+/// `ed464f51` (the patched library refuses to build these tails): its snapshot, its one tail update
+/// and the frontier the tail replays to. Under `src/engine/fixtures/hostile_1_18/`.
+macro_rules! stored_upload {
+    ($name:literal) => {
+        Upload {
+            snapshot: include_bytes!(concat!(
+                "../src/engine/fixtures/hostile_1_18/worker_",
+                $name,
+                "_snapshot.bin"
+            ))
+            .to_vec(),
+            tail: vec![
+                include_bytes!(concat!(
+                    "../src/engine/fixtures/hostile_1_18/worker_",
+                    $name,
+                    "_tail.bin"
+                ))
+                .to_vec(),
+            ],
+            frontier: include_bytes!(concat!(
+                "../src/engine/fixtures/hostile_1_18/worker_",
+                $name,
+                "_frontier.bin"
+            ))
+            .to_vec(),
+        }
+    };
+}
+
+/// The tail of an upload names a tree parent that does not exist when the op runs (`5@9999`): a
+/// library client would panic on it, so the replay refuses it. The patched library refuses it at
+/// decode, as a parent outside the op's causal history.
 #[test]
 fn an_uploaded_tail_with_a_tree_op_under_a_missing_parent_is_refused() {
-    let engine = navigator(1, 1);
-    let snapshot = engine.export_snapshot().expect("snapshot exports");
-    let author = LoroDoc::new();
-    author.import(&snapshot).expect("snapshot imports");
-    author.set_peer_id(91).expect("peer id");
-    let from = author.oplog_vv();
-    let tree = author.get_tree("tree");
-    tree.enable_fractional_index(0);
-    let anchor: TreeID = tree.roots().first().copied().expect("the anchor node");
-    tree.create(TreeParentId::Node(anchor)).expect("child creates");
-    author.commit();
-    let mut json = serde_json::to_value(
-        author
-            .export_json_updates_without_peer_compression(&from, &author.oplog_vv())
-            .expect("json updates export"),
-    )
-    .expect("json updates serialise");
-    let mut rewritten = 0;
-    for change in json["changes"].as_array_mut().expect("changes") {
-        for op in change["ops"].as_array_mut().expect("ops") {
-            if op["content"]["type"] == "create" {
-                op["content"]["parent"] = serde_json::Value::String("5@9999".to_owned());
-                rewritten += 1;
-            }
-        }
-    }
-    assert!(rewritten > 0, "no create op to rewrite");
-    let hostile = LoroDoc::new();
-    hostile.import(&snapshot).expect("snapshot imports");
-    let before = hostile.oplog_vv();
-    hostile
-        .import_json_updates(serde_json::to_string(&json).expect("json"))
-        .expect("the hand-encoded update imports");
-    let tail = hostile
-        .export(loro::ExportMode::updates(&before))
-        .expect("update exports");
-    let frontier = LoroCollabEngine::load(&hostile.export(loro::ExportMode::Snapshot).expect("exports"))
-        .expect("loads")
-        .frontier()
-        .as_bytes()
-        .to_vec();
-    let upload = Upload {
-        snapshot,
-        tail: vec![tail],
-        frontier,
+    let CollabError::DecodeFailed { input, reason } = refused_collab(&stored_upload!("missing_parent")) else {
+        panic!("expected the library's refusal of the tree reference");
     };
-    let CollabError::OperationFailed { reason } = refused_collab(&upload) else {
-        panic!("expected a refusal of the tree reference");
+    assert_eq!(input, "update", "the tail update is refused");
+    assert!(
+        reason.contains("which is not in the tree's causal history"),
+        "the library's missing-parent refusal: {reason}"
+    );
+}
+
+/// The tail of an upload moves a node below its own child and repairs the cycle with a later move
+/// of the same change: the final tree is valid, but a subscribed client panics on the first move.
+/// The worker's replay refuses it as `tree_parent_cycle`.
+#[test]
+fn an_uploaded_tail_with_a_repaired_tree_cycle_is_refused() {
+    let CollabError::OperationFailed { reason } = refused_collab(&stored_upload!("repaired_cycle")) else {
+        panic!("expected a refusal of the tree cycle");
     };
-    assert_eq!(reason, "tree_parent_missing");
+    assert_eq!(
+        reason, "tree_parent_cycle",
+        "the replay refuses the cycle by its reason"
+    );
 }
 
 /// The round trip at documented sizes in a build that a debug worker can carry: a page the product

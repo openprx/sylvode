@@ -2943,3 +2943,4 @@ mod busy_tests;
 mod timing_tests;
 
 mod publication_tests;
+mod tree_history_scan_tests;

@@ -1,63 +1,14 @@
-//! The refusal of tree operations that name a parent the tree does not hold at that point.
+//! Parent existence and retained tree membership for the ops added by an import.
 //!
-//! A client's Loro document subscribes to its own events. When it imports an update whose change
-//! continues the document's head (the library's `Linear` import mode), the tree state applies each
-//! `create` and `move` without checking the parent and then unwraps the result
-//! (`tree_state.rs`, `apply_diff_and_convert`): a parent that does not exist when the op runs, a
-//! node made its own parent, or a move under one of its own descendants panics inside the WASM
-//! module, and the document object is dead for good. The server's engine never subscribes, so it
-//! applies the same ops without panicking and used to accept, store and fan out such an update.
-//!
-//! Every shape the check refuses is one a client library cannot author: the editor and the engine
-//! create a node under a node that exists, and move one to a place that is not below itself.
-//!
-//! # What is refused
-//!
-//! For every `create` or `move` op of the update, in any tree container of any root or nesting
-//! (every tree the update names, not only the engine's), whose parent is a node `p`:
-//!
-//! 1. `p` is the target itself (`tree_parent_missing`: a node does not exist before its own create).
-//! 2. `p` is created by an op of the same update in the same tree, and that op is not applied
-//!    before this one (in `(lamport, peer)` order, the order the library applies ops in). This is
-//!    the forward reference: the final state is well formed, but a client that applies the ops one
-//!    by one meets the parent before it exists (`tree_parent_missing`).
-//! 3. `p` is not created by the update and is not a node the tree held before it: its own id is not
-//!    in the version the document had before the import (a legitimate node is created by the op
-//!    whose id it carries) and no earlier move of the update brought it into the tree, or the tree
-//!    does not hold it after the import (the parent is in another
-//!    tree, or was never created). A node that was **deleted** is still held by the tree (the
-//!    library keeps it under the deleted root), so a parent that a concurrent update deleted is not
-//!    refused: that is a node that existed, not one that never did (`tree_parent_missing`).
-//! 4. The last move of a node in a change that was made on the head would put it below itself
-//!    (`tree_parent_cycle`): the library refuses such a move when it checks, and unwraps the
-//!    refusal when it does not. The state after the import has no cycle, so a refused move shows as
-//!    the target being an ancestor of the new parent. Only changes that depend on the whole of the
-//!    previous head are examined: a move that closes a cycle only together with an op of a
-//!    concurrent change is Loro's own conflict resolution (the move is dropped), not an error of
-//!    the client.
-//!
-//! A parent that is the deleted root is a deleted node and is not refused.
-//!
-//! # Cost
-//!
-//! One pass over the ops the import added (the pass the write window makes anyway), a hash lookup
-//! per tree op and, for the last move of each node, a walk up from its new parent. Nothing reads the
-//! document beyond the nodes the ops name, so the cost is O(nodes the update creates or moves) plus
-//! the depth of the moves' new parents (the base is within the depth limit), and it does not depend
-//! on the size of the document. It does not depend on the shape of the import either: a concurrent
-//! update is checked by the same rules, because they read only the update's own ops, the version
-//! before the import and whether the tree holds a node, and none of those is a function of how the
-//! library orders the import.
-//!
-//! The check runs in the window (`LoroCollabEngine::import_client_update`), so a worker that
-//! skipped it would be caught by the host, which runs [`refuse_unresolved_tree_parents`] over the
-//! document the worker returned.
+//! Patched Loro checks acyclicity in the causal version of each placement. The application
+//! also checks self and forward references, parents held by the named tree, and whether a
+//! snapshot reload lost a node touched by this update. Legacy nodes outside the update
+//! are not scanned in the write window.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use loro::{
-    ContainerID, ID, JsonChange, JsonOp, JsonOpContent, JsonTreeOp, LoroDoc, LoroTree, TreeID, TreeParentId,
-    VersionVector,
+    ContainerID, ID, IdSpan, JsonChange, JsonOp, JsonOpContent, JsonTreeOp, LoroDoc, LoroTree, TreeID, VersionVector,
 };
 
 use crate::error::CollabError;
@@ -78,6 +29,19 @@ fn refusal(reason: &str) -> CollabError {
     CollabError::OperationFailed { reason: reason.into() }
 }
 
+/// Whether the history of `doc` holds the create of `node` in `container`. Read only for a parent
+/// the state does not hold, so one change is decoded at most once per refused update.
+fn created_in(doc: &LoroDoc, container: &ContainerID, node: TreeID) -> bool {
+    let span = IdSpan::new(node.peer, node.counter, node.counter.saturating_add(1));
+    doc.export_json_in_id_span(span)
+        .iter()
+        .flat_map(|change| &change.ops)
+        .any(|op| {
+            &op.container == container
+                && matches!(&op.content, JsonOpContent::Tree(JsonTreeOp::Create { target, .. }) if *target == node)
+        })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Create,
@@ -94,8 +58,6 @@ struct TreeOp {
     kind: Kind,
     /// The library applies ops in `(lamport, peer)` order.
     position: (u32, u64),
-    /// Index into [`TreeRefs::deps`].
-    change: usize,
 }
 
 /// The tree ops of one import, collected by [`Self::visit_change`] and [`Self::visit`] during the
@@ -103,29 +65,14 @@ struct TreeOp {
 #[derive(Debug, Default)]
 pub(crate) struct TreeRefs {
     ops: Vec<TreeOp>,
-    /// The deps of every change that carries a tree op.
-    deps: Vec<Vec<ID>>,
-    /// The change being read: its first counter, lamport and deps, until a tree op needs a slot.
-    current: Option<CurrentChange>,
-}
-
-#[derive(Debug)]
-struct CurrentChange {
-    start: i32,
-    lamport: u32,
-    deps: Vec<ID>,
-    slot: Option<usize>,
+    /// First counter and Lamport timestamp of the current change.
+    current: Option<(i32, u32)>,
 }
 
 impl TreeRefs {
     /// A change of the import, before its ops.
-    pub(crate) fn visit_change(&mut self, change: &JsonChange) {
-        self.current = Some(CurrentChange {
-            start: change.id.counter,
-            lamport: change.lamport,
-            deps: change.deps.clone(),
-            slot: None,
-        });
+    pub(crate) const fn visit_change(&mut self, change: &JsonChange) {
+        self.current = Some((change.id.counter, change.lamport));
     }
 
     /// An op of the change last given to [`Self::visit_change`]; `peer` is the change's peer.
@@ -138,21 +85,16 @@ impl TreeRefs {
             JsonTreeOp::Move { target, parent, .. } => (*target, *parent, Kind::Move),
             JsonTreeOp::Delete { .. } => return,
         };
-        let Some(current) = self.current.as_mut() else {
+        let Some((start, lamport)) = self.current else {
             return;
         };
-        let change = *current.slot.get_or_insert_with(|| {
-            self.deps.push(std::mem::take(&mut current.deps));
-            self.deps.len() - 1
-        });
-        let offset = u32::try_from(i64::from(op.counter).saturating_sub(i64::from(current.start))).unwrap_or(0);
+        let offset = u32::try_from(i64::from(op.counter).saturating_sub(i64::from(start))).unwrap_or(0);
         self.ops.push(TreeOp {
             container: op.container.clone(),
             target,
             parent,
             kind,
-            position: (current.lamport.saturating_add(offset), peer),
-            change,
+            position: (lamport.saturating_add(offset), peer),
         });
         #[cfg(test)]
         crate::walk_counter::record_tree_op();
@@ -172,8 +114,6 @@ impl TreeRefs {
         // The earliest move of every node of the update, per tree: a node the base never had is
         // brought into the tree by a move (hand-encoded input), and from then on it can be a parent.
         let mut first_move: HashMap<(&ContainerID, TreeID), (u32, u64)> = HashMap::new();
-        // The last move of every node of the update, per tree, for the cycle rule.
-        let mut last_move: HashMap<(&ContainerID, TreeID), &TreeOp> = HashMap::new();
         for op in &self.ops {
             match op.kind {
                 Kind::Create => {
@@ -183,12 +123,14 @@ impl TreeRefs {
                 Kind::Move => {
                     let slot = first_move.entry((&op.container, op.target)).or_insert(op.position);
                     *slot = (*slot).min(op.position);
-                    let slot = last_move.entry((&op.container, op.target)).or_insert(op);
-                    if slot.position < op.position {
-                        *slot = op;
-                    }
                 }
             }
+        }
+        // The ops of the update per node, per tree: a node the update creates and does not touch
+        // again is a new node whose place is its create's parent (rule 5).
+        let mut touched: HashMap<(&ContainerID, TreeID), usize> = HashMap::new();
+        for op in &self.ops {
+            *touched.entry((&op.container, op.target)).or_default() += 1;
         }
         // The trees the update names, by container. A container that is not a reachable tree has
         // no state to consult (`None`).
@@ -201,6 +143,22 @@ impl TreeRefs {
                     _ => None,
                 });
         }
+        // Each node's membership is read once: siblings share their parent's read.
+        let mut membership: HashMap<(&ContainerID, TreeID), bool> = HashMap::new();
+        let mut holds = |container, node| {
+            *membership.entry((container, node)).or_insert_with(|| {
+                #[cfg(test)]
+                crate::walk_counter::record_tree_lookup();
+                trees
+                    .get(container)
+                    .and_then(Option::as_ref)
+                    .is_none_or(|tree| tree.contains(node))
+            })
+        };
+        // A parent of this tree that the state no longer holds was dropped by a snapshot reload
+        // (rule 5); it is decided after every parent of another tree (rule 3), so that the first
+        // refusal does not depend on whether the state was reloaded.
+        let mut vanished = false;
         for op in &self.ops {
             let Some(parent) = op.parent else { continue };
             if parent.is_deleted_root() {
@@ -217,67 +175,47 @@ impl TreeRefs {
                     return Err(refusal(TREE_PARENT_MISSING_REASON));
                 }
             } else {
-                #[cfg(test)]
-                crate::walk_counter::record_tree_lookup();
                 // A node the base never had exists once an earlier move of the update has
                 // brought it into the tree.
                 let moved_in = first_move
                     .get(&(&op.container, parent))
                     .is_some_and(|position| *position < op.position);
                 let known_before = moved_in || before.includes_id(ID::new(parent.peer, parent.counter));
-                let held = trees
-                    .get(&op.container)
-                    .and_then(Option::as_ref)
-                    .is_none_or(|tree| tree.contains(parent));
-                if !known_before || !held {
+                // A node restored by an old undo or diff build is held by the tree although its own
+                // id is not in the history: its placement was recorded by an op with another id.
+                // The library has already checked that such a parent is in the op's causal history
+                // (`is_visible_tree_parent_by_target`), so holding it is the evidence here.
+                // Only a tree that is actually there counts: a container without a tree handle
+                // has no state to consult, which is not evidence that it holds the parent.
+                let held_by_a_tree = || {
+                    trees
+                        .get(&op.container)
+                        .and_then(Option::as_ref)
+                        .is_some_and(|tree| tree.contains(parent))
+                };
+                if !known_before && !held_by_a_tree() {
                     return Err(refusal(TREE_PARENT_MISSING_REASON));
                 }
+                if !holds(&op.container, parent) {
+                    if moved_in || created_in(doc, &op.container, parent) {
+                        vanished = true;
+                    } else {
+                        return Err(refusal(TREE_PARENT_MISSING_REASON));
+                    }
+                }
             }
         }
-        self.refuse_cycles(doc, before, &last_move, &trees)
-    }
-
-    /// Rule 4: the last move of each node, in a change made on the head, whose new parent has the
-    /// node among its ancestors in the state after the import.
-    fn refuse_cycles(
-        &self,
-        doc: &LoroDoc,
-        before: &VersionVector,
-        last_move: &HashMap<(&ContainerID, TreeID), &TreeOp>,
-        trees: &HashMap<&ContainerID, Option<LoroTree>>,
-    ) -> Result<(), CollabError> {
-        if last_move.is_empty() {
-            return Ok(());
+        if vanished {
+            return Err(refusal(TREE_PARENT_CYCLE_REASON));
         }
-        let head = doc.vv_to_frontiers(before);
-        for op in last_move.values() {
-            let Some(parent) = op.parent else { continue };
-            if parent.is_deleted_root() {
-                continue;
-            }
-            let deps = self.deps.get(op.change).map_or(&[][..], Vec::as_slice);
-            let on_head = head.iter().all(|id| deps.contains(&id));
-            if !on_head {
-                continue;
-            }
-            let Some(tree) = trees.get(&op.container).and_then(Option::as_ref) else {
-                continue;
-            };
-            let mut seen: HashSet<TreeID> = HashSet::new();
-            let mut at = parent;
-            loop {
-                if at == op.target {
-                    return Err(refusal(TREE_PARENT_CYCLE_REASON));
-                }
-                if !seen.insert(at) {
-                    break;
-                }
-                #[cfg(test)]
-                crate::walk_counter::record_tree_lookup();
-                match tree.parent(at) {
-                    Some(TreeParentId::Node(next)) => at = next,
-                    _ => break,
-                }
+        // Every other target must be held. A new node created once by the update is placed below
+        // its create's parent, which is a held node, the root, or a node this pass reads itself.
+        for op in &self.ops {
+            let new_node = op.kind == Kind::Create
+                && touched.get(&(&op.container, op.target)) == Some(&1)
+                && !before.includes_id(ID::new(op.target.peer, op.target.counter));
+            if !new_node && !holds(&op.container, op.target) {
+                return Err(refusal(TREE_PARENT_CYCLE_REASON));
             }
         }
         Ok(())
@@ -293,19 +231,28 @@ impl TreeRefs {
 /// # Errors
 /// `tree_parent_missing`, `tree_parent_cycle`, or an update whose ops cannot all be read.
 pub fn refuse_unresolved_tree_parents(doc: &LoroDoc, before: &VersionVector) -> Result<(), CollabError> {
+    collect_refs(doc, before)?.verdict(doc, before)
+}
+
+fn collect_refs(doc: &LoroDoc, before: &VersionVector) -> Result<TreeRefs, CollabError> {
     let mut refs = TreeRefs::default();
     crate::floor_guard::scan_imported_ops_visiting(doc, before, true, &mut |scanned| match scanned {
         crate::floor_guard::Scanned::Change(change) => refs.visit_change(change),
         crate::floor_guard::Scanned::Op(peer, op, _) => refs.visit(peer, op),
     })?;
-    refs.verdict(doc, before)
+    Ok(refs)
 }
 
-/// [`refuse_unresolved_tree_parents`] for a base given as snapshot bytes: its version is read from
-/// the blob header, so the base is not loaded.
+/// The host's check of the document a worker returned, for a base given as snapshot bytes: the
+/// base's version is read from the blob header, so the base is not loaded.
+///
+/// The worker imported the update with the patched library, which refuses a placement that is
+/// cyclic in its author's version (`OpLog::validate_tree_edge`), so that check is not repeated
+/// here: the host re-reads only what does not need the base, rules 1-3 and the nodes a snapshot
+/// reload dropped.
 ///
 /// # Errors
-/// As [`refuse_unresolved_tree_parents`], and `decode_failed` for a header that cannot be read.
+/// `tree_parent_missing`, `tree_parent_cycle`, or a header that cannot be read.
 pub fn refuse_unresolved_tree_parents_over(doc: &LoroDoc, base_snapshot: &[u8]) -> Result<(), CollabError> {
     let meta = LoroDoc::decode_import_blob_meta(base_snapshot, false).map_err(|e| CollabError::DecodeFailed {
         input: "snapshot",
@@ -314,11 +261,80 @@ pub fn refuse_unresolved_tree_parents_over(doc: &LoroDoc, base_snapshot: &[u8]) 
     refuse_unresolved_tree_parents(doc, &meta.partial_end_vv)
 }
 
+/// Re-imports the operations of `doc` that `base` lacks into `base`, so the library checks every
+/// one of them. With an empty `base` it validates a whole package history, including the
+/// operations an uploaded snapshot carries (loading a snapshot does not check its history).
+pub(crate) fn validate_updates(doc: &LoroDoc, base: &LoroDoc) -> Result<(), CollabError> {
+    let updates = doc
+        .export(loro::ExportMode::updates(&base.oplog_vv()))
+        .map_err(|e| CollabError::OperationFailed { reason: e.to_string() })?;
+    let status = base.import(&updates).map_err(|e| import_error(&e, "update"))?;
+    if status.pending.is_some() || base.oplog_vv() != doc.oplog_vv() {
+        return Err(CollabError::CausalDependencyMissing);
+    }
+    Ok(())
+}
+
+pub(crate) fn import_error(error: &loro::LoroError, input: &'static str) -> CollabError {
+    if matches!(error, loro::LoroError::DecodeError(reason)
+        if reason.starts_with("Tree op ") && reason.ends_with(" would create a parent cycle in its causal history"))
+    {
+        return refusal(TREE_PARENT_CYCLE_REASON);
+    }
+    CollabError::DecodeFailed {
+        input,
+        reason: error.to_string(),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 mod tests {
     use crate::LoroCollabEngine;
     use crate::engine::CollabEngine;
+
+    #[test]
+    fn maps_only_the_library_tree_cycle_decode_error_to_the_typed_refusal() {
+        let cycle =
+            loro::LoroError::DecodeError("Tree op 1@2 would create a parent cycle in its causal history".into());
+        assert!(
+            matches!(super::import_error(&cycle, "update"),
+            crate::CollabError::OperationFailed { reason } if reason == super::TREE_PARENT_CYCLE_REASON),
+            "library cycle refusals must retain the public reason"
+        );
+        let unrelated = loro::LoroError::DecodeError("invalid update header".into());
+        assert!(
+            matches!(
+                super::import_error(&unrelated, "snapshot"),
+                crate::CollabError::DecodeFailed { input: "snapshot", .. }
+            ),
+            "other decoder errors must retain their input kind"
+        );
+    }
+
+    /// The restored-parent exception needs a tree that holds the parent: a parent whose id is not
+    /// in the history, named in a container without a tree handle, is still refused.
+    #[test]
+    fn a_parent_outside_the_history_in_a_container_without_a_tree_is_missing() {
+        let doc = loro::LoroDoc::new();
+        let refs = super::TreeRefs {
+            ops: vec![super::TreeOp {
+                container: loro::ContainerID::new_normal(loro::ID::new(5, 0), loro::ContainerType::Tree),
+                target: loro::TreeID::new(1, 0),
+                parent: Some(loro::TreeID::new(99, 5)),
+                kind: super::Kind::Create,
+                position: (0, 1),
+            }],
+            ..super::TreeRefs::default()
+        };
+        assert!(
+            matches!(
+                refs.verdict(&doc, &loro::VersionVector::default()),
+                Err(crate::error::CollabError::OperationFailed { reason }) if reason == super::TREE_PARENT_MISSING_REASON
+            ),
+            "no tree handle is no evidence of the parent"
+        );
+    }
 
     fn snapshots(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {

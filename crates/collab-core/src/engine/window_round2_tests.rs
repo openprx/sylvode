@@ -440,11 +440,10 @@ fn r2_2b_text_over_the_block_limit_on_a_live_node_with_a_foreign_meta_parent_is_
 // R2-4: nodes a concurrent import materialises are never named
 // ---------------------------------------------------------------------------------------------
 
-/// Peer 6000 creates C under `Y = (6001, 0)` and a chain of `hidden` named navigators under C;
-/// peer 6001 creates Y under `anchor`; both depend on the base alone. The library applies C's
-/// create before Y exists (equal lamports, peer order) and drops it from the state. Returns the
-/// base before and after, and C.
-fn orphan_base(hidden: usize) -> (Vec<u8>, Vec<u8>, TreeID) {
+/// A child and its parent are present in the batch but are causally concurrent.
+#[test]
+fn a_child_of_a_concurrent_parent_is_rejected_on_import() {
+    const CHILDREN: usize = 3;
     const PB: u64 = 6_001;
     const PA: u64 = 6_000;
     let mut engine = LoroCollabEngine::new_empty(71);
@@ -465,7 +464,7 @@ fn orphan_base(hidden: usize) -> (Vec<u8>, Vec<u8>, TreeID) {
     let c = tree.create(TreeParentId::Node(y)).unwrap();
     set_node(&author, c, "c", "navigator_node");
     let mut parent = c;
-    for i in 0..hidden {
+    for i in 0..CHILDREN {
         let n = tree.create(TreeParentId::Node(parent)).unwrap();
         set_node(&author, n, &format!("h{i}"), "navigator_node");
         parent = n;
@@ -492,15 +491,96 @@ fn orphan_base(hidden: usize) -> (Vec<u8>, Vec<u8>, TreeID) {
             };
         }
     }
-    let u1 = import_json(&base0, &json);
-    let judged = judge(&base0, &u1);
+    assert_tree_decode_error(&base0, &json);
+}
+
+fn assert_tree_decode_error(base: &[u8], json: &serde_json::Value) {
+    let doc = LoroDoc::new();
+    doc.import(base).expect("test: valid base");
+    let before = doc.oplog_vv();
+    let result = doc.import_json_updates(serde_json::to_string(json).expect("test: fixture JSON"));
     assert!(
-        judged.next.is_ok(),
-        "the building update is accepted by next: {judged:?}"
+        matches!(result, Err(loro::LoroError::DecodeError(_))),
+        "expected a tree import decode error, got {result:?}"
     );
-    judged.assert_sound("orphan base: building update");
-    let base1 = accepted(&base0, &u1).as_ref().clone();
-    (base0, base1, c)
+    assert_eq!(doc.oplog_vv(), before, "rejected tree import advanced the history");
+}
+
+/// Documents stored before the Loro 1.19 upgrade. Loro 1.19 refuses the updates that built them
+/// (their tree parents are concurrent with the ops that name them, see the two tests above), but
+/// it loads the snapshots, whose decoding does not validate the history. The sequential gate and
+/// the oracle must keep deciding the concurrent imports such a document still accepts.
+///
+/// Exported once with Loro 1.18.0 from `c3932870dbcf4f881595f33963214e8899d9fa21` by the builders
+/// of that revision (`orphan_base` and the base of `r2_4b` here, and the adopting move of
+/// `window_regression_tests::a_create_that_makes_an_earlier_move_apply_is_not_decided_incrementally`),
+/// through a throwaway dumper that is not part of the repository. SHA-256:
+///
+/// | file | sha256 |
+/// |---|---|
+/// | `base0.bin` | `ab14455267eeec40c603dacb2309d142a2af03650f8203681e0f8af57a85ad9b` |
+/// | `orphan_2.bin` | `059d46bc5110feb72c960a2bb96aed422bfbb0464c229e22bc652f54b66401a1` |
+/// | `orphan_3.bin` | `0e9d791ed26abe3ee0ed30d888881c08aadcb282e97eca7f8f76bae9dc1bc863` |
+/// | `orphan_12.bin` | `f21b8d7ba9d9c8f2ef1d28e087a31a93ba63047616123038fd2e623c0d05f011` |
+/// | `orphan_40.bin` | `bc0d7de11dbc0485391656f2945825ed2d05034027cbee861e4b1345a9ded9ca` |
+/// | `dropped_move_base0.bin` | `1967b23c6d212be71cee9a2c30723b07af9b9111f6460b752ba79f3cdf85fe18` |
+/// | `dropped_move_base1.bin` | `99cb1f27d101495e03d814260d0c2dce5aba552811f2cfc1fa076f9c46c6f549` |
+/// | `adopt_base1.bin` | `021dd7d68d930cbd1094753972ab4f83db1565e08865d5b1edccee60adb84365` |
+pub(super) mod legacy_1_18 {
+    /// `orphan_base`'s base: `LoroCollabEngine::new_empty(71)` with the navigator `anchor`.
+    pub const BASE0: &[u8] = include_bytes!("fixtures/legacy_1_18/base0.bin");
+    /// `orphan_base(hidden)` after its building update, for `hidden` in 2, 3, 12 and 40.
+    pub const ORPHAN_2: &[u8] = include_bytes!("fixtures/legacy_1_18/orphan_2.bin");
+    pub const ORPHAN_3: &[u8] = include_bytes!("fixtures/legacy_1_18/orphan_3.bin");
+    pub const ORPHAN_12: &[u8] = include_bytes!("fixtures/legacy_1_18/orphan_12.bin");
+    pub const ORPHAN_40: &[u8] = include_bytes!("fixtures/legacy_1_18/orphan_40.bin");
+    /// `r2_4b`'s base before and after the move of `m` (`90@82`) under `y` (`0@6101`).
+    pub const DROPPED_MOVE_BASE0: &[u8] = include_bytes!("fixtures/legacy_1_18/dropped_move_base0.bin");
+    pub const DROPPED_MOVE_BASE1: &[u8] = include_bytes!("fixtures/legacy_1_18/dropped_move_base1.bin");
+    /// The base after `a` (`0@19`) was moved under the unborn `x` (`0@4246`).
+    pub const ADOPT_BASE1: &[u8] = include_bytes!("fixtures/legacy_1_18/adopt_base1.bin");
+}
+
+/// Peer 6000 created C under `Y = (6001, 0)` and a chain of `hidden` named navigators under C;
+/// peer 6001 created Y under `anchor`; both depended on the base alone. Loro 1.18 applied C's
+/// create before Y existed (equal lamports, peer order) and dropped it from the state. Returns the
+/// base before and after (legacy snapshots), and C.
+fn orphan_base(hidden: usize) -> (Vec<u8>, Vec<u8>, TreeID) {
+    let base1 = match hidden {
+        2 => legacy_1_18::ORPHAN_2,
+        3 => legacy_1_18::ORPHAN_3,
+        12 => legacy_1_18::ORPHAN_12,
+        40 => legacy_1_18::ORPHAN_40,
+        _ => panic!("test: no legacy orphan base with {hidden} hidden nodes"),
+    };
+    (legacy_1_18::BASE0.to_vec(), base1.to_vec(), TreeID::new(6_000, 0))
+}
+
+/// The assumption the legacy fixtures stand for: Loro 1.19 loads a 1.18 snapshot whose state
+/// dropped C, and a stale concurrent create on it still materialises C and its hidden chain.
+#[test]
+fn a_legacy_orphan_base_still_materialises_its_hidden_chain() {
+    for hidden in [2, 3, 12, 40] {
+        let (base0, base1, c) = orphan_base(hidden);
+        let mut engine = LoroCollabEngine::load(&base1).expect("test: a 1.18 snapshot loads under 1.19");
+        assert!(
+            !engine.tree.contains(c),
+            "hidden {hidden}: C is dropped from the base's state"
+        );
+        let before = engine.tree.nodes().len();
+        engine
+            .import_update(&stale_create(&base1, &base0, 6_003))
+            .expect("test: the stale create imports");
+        assert!(
+            engine.tree.contains(c),
+            "hidden {hidden}: the stale create materialises C"
+        );
+        assert_eq!(
+            engine.tree.nodes().len(),
+            before + 2 + hidden,
+            "hidden {hidden}: z, C and the hidden chain appear"
+        );
+    }
 }
 
 /// A plain create of `z` from a client that has seen only `stale` (the version before U1).
@@ -554,10 +634,36 @@ fn r2_4_a_dropped_node_materialised_by_a_concurrent_import_is_decided_as_next_do
     }
 }
 
-/// The base move of `m` (with a chain of 5 below it) under Y ran before Y existed and was dropped;
-/// a stale client's plain create replays Y's create and, with it, the move.
+/// The base move of `m` (with a chain of 5 below it) under Y ran before Y existed and was dropped
+/// (a legacy 1.18 base); a stale client's plain create replays Y's create and, with it, the move.
 #[test]
 fn r2_4b_a_dropped_move_replayed_by_a_concurrent_import_is_decided_as_next_does() {
+    let base0 = legacy_1_18::DROPPED_MOVE_BASE0;
+    let base1 = legacy_1_18::DROPPED_MOVE_BASE1.to_vec();
+    let base_deps = deps_of(base0);
+    let author = LoroDoc::new();
+    author.import(&base1).unwrap();
+    author.set_peer_id(6_102).unwrap();
+    let from = author.oplog_vv();
+    let tree = author.get_tree("tree");
+    tree.enable_fractional_index(0);
+    let z = tree.create(TreeParentId::Root).unwrap();
+    set_node(&author, z, "z", "navigator_node");
+    author.commit();
+    let mut json = json_of(&author, &from);
+    for change in json["changes"].as_array_mut().unwrap() {
+        change["deps"] = serde_json::Value::from(base_deps.clone());
+    }
+    let u2 = import_json(&base1, &json);
+    let judged = judge(&base1, &u2);
+    println!("{judged:?}");
+    judged.assert_sound("dropped move replayed");
+    assert!(!judged.incremental, "{judged:?}");
+}
+
+/// A move and its destination arrive together, but the move did not observe the destination.
+#[test]
+fn a_move_to_a_concurrent_parent_is_rejected_on_import() {
     const PB: u64 = 6_101;
     const PA: u64 = 6_100;
     let mut engine = LoroCollabEngine::new_empty(81);
@@ -590,26 +696,7 @@ fn r2_4b_a_dropped_move_replayed_by_a_concurrent_import_is_decided_as_next_does(
     for change in json["changes"].as_array_mut().unwrap() {
         change["deps"] = serde_json::Value::from(base_deps.clone());
     }
-    let u1 = import_json(&base0, &json);
-    let base1 = accepted(&base0, &u1).as_ref().clone();
-    let author = LoroDoc::new();
-    author.import(&base1).unwrap();
-    author.set_peer_id(6_102).unwrap();
-    let from = author.oplog_vv();
-    let tree = author.get_tree("tree");
-    tree.enable_fractional_index(0);
-    let z = tree.create(TreeParentId::Root).unwrap();
-    set_node(&author, z, "z", "navigator_node");
-    author.commit();
-    let mut json = json_of(&author, &from);
-    for change in json["changes"].as_array_mut().unwrap() {
-        change["deps"] = serde_json::Value::from(base_deps.clone());
-    }
-    let u2 = import_json(&base1, &json);
-    let judged = judge(&base1, &u2);
-    println!("{judged:?}");
-    judged.assert_sound("dropped move replayed");
-    assert!(!judged.incremental, "{judged:?}");
+    assert_tree_decode_error(&base0, &json);
 }
 
 /// The full computation after a fallback reads the id caches, so a window that rebuilt them from

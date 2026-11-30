@@ -1015,8 +1015,9 @@ fn window_attempt(
     candidate_load_step.finish();
     // A wrong worker must not be able to commit an update whose tree ops name a parent that does
     // not exist when they run (it panics every subscribed client): the host reads the ops the
-    // document gained over the base with the same rules the window applies. The base's version
-    // comes from the blob header, so the base is not loaded a second time.
+    // document gained over the base with the parent rules the window applies (the worker's import
+    // already refused a placement that is cyclic in its author's version). The base's version comes
+    // from the blob header, so the base is not loaded a second time.
     if let Err(err) = candidate.refuse_unresolved_tree_parents_over(base_snapshot) {
         return Ok(WindowAttempt::Rejected(RefusedAttempt {
             error: collab_core::isolation::IsolatedApplyError::Collab(err),

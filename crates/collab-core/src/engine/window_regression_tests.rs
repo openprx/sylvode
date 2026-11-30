@@ -243,22 +243,13 @@ fn a_create_of_a_node_the_base_held_without_its_create_is_not_a_new_unit() {
 #[test]
 fn a_create_that_makes_an_earlier_move_apply_is_not_decided_incrementally() {
     const PEER_X: u64 = 4_246;
-    let mut engine = LoroCollabEngine::new_empty(18);
-    create(&mut engine, "a", None, NodeKind::NavigatorNode);
-    create(&mut engine, "b", None, NodeKind::NavigatorNode);
-    let base0 = engine.export_snapshot().unwrap();
-    let a = *engine.id_to_tree.get("a").unwrap();
-    // Peer 96 moves `a` under X, which the base does not hold: the move cannot apply.
-    let (update1, x) = unborn_update(&base0, PEER_X, 96, |author, x| {
-        let tree = author.get_tree("tree");
-        tree.enable_fractional_index(0);
-        tree.mov(a, TreeParentId::Node(x)).unwrap();
-    });
-    let base1 = accepted(&base0, &update1);
-    let parent_before = LoroCollabEngine::load(&base1).unwrap().tree.parent(a);
-    let update2 = create_unborn(&base1, PEER_X, None, "x", x);
-    let judged = judge(&base1, &update2);
-    let after = accepted(&base1, &update2);
+    let base1 = super::window_round2_tests::legacy_1_18::ADOPT_BASE1;
+    let a = TreeID::new(19, 0);
+    let x = TreeID::new(PEER_X, 0);
+    let parent_before = LoroCollabEngine::load(base1).unwrap().tree.parent(a);
+    let update2 = create_unborn(base1, PEER_X, None, "x", x);
+    let judged = judge(base1, &update2);
+    let after = accepted(base1, &update2);
     let parent_after = LoroCollabEngine::load(&after).unwrap().tree.parent(a);
     println!("parent of a: {parent_before:?} -> {parent_after:?}; {judged:?}");
     judged.assert_agrees("adopting create");

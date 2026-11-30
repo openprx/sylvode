@@ -169,22 +169,16 @@ pub(super) fn class_cases(built: &Built, rng: &mut Rng) -> Vec<Case> {
                 &base1,
                 create_unborn(&base1, px, Some(host2), "revived", x),
             ));
-            // An existing node moves under a parent that does not exist yet (the move cannot
-            // apply); the parent is created later.
-            let (px, p) = (next_peer(), next_peer());
-            let (update1, x) = unborn_update(base, px, p, |author, x| {
-                let tree = author.get_tree("tree");
-                tree.enable_fractional_index(0);
-                if tree.contains(host) {
-                    let _ = tree.mov(host, TreeParentId::Node(x));
-                }
-            });
-            let base1 = accepted(base, &update1);
+            // Loro 1.18 stored a move that was waiting for the first create by peer 4246.
+            // Load that history and generate the ordinary create for this corpus entry.
+            let adopt_base = Arc::new(super::window_round2_tests::legacy_1_18::ADOPT_BASE1.to_vec());
+            let waiting_parent = TreeID::new(4_246, 0);
+            let logical_id = format!("waited_for_{peer_base}");
             cases.push(case_on(
                 built,
                 "create_of_a_parent_an_earlier_move_waits_for",
-                &base1,
-                create_unborn(&base1, px, None, "waited_for", x),
+                &adopt_base,
+                create_unborn(&adopt_base, waiting_parent.peer, None, &logical_id, waiting_parent),
             ));
 
             // Identity and kind of nodes that exist.

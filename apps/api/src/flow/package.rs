@@ -82,7 +82,7 @@ pub fn semantic_model(manifest: &ExportPackageManifest) -> Result<PackageSemanti
 }
 pub const FLOW_SCHEMA_VERSION: u32 = 1;
 pub const ENGINE_NAME: &str = "loro";
-pub const ENGINE_CRATE_VERSION: &str = "1.18.0";
+pub const ENGINE_CRATE_VERSION: &str = "1.19.1";
 pub const ENGINE_WIRE_FORMAT_VERSION: u32 = 1;
 
 pub fn inner_reference_refusal() -> ApiError {
@@ -664,7 +664,10 @@ fn validate_manifest_compatibility(manifest: &ExportPackageManifest) -> Result<(
         ));
     }
     if manifest.engine.name != ENGINE_NAME
-        || !matches!(manifest.engine.crate_version.as_str(), "1.13.9" | ENGINE_CRATE_VERSION)
+        || !matches!(
+            manifest.engine.crate_version.as_str(),
+            "1.13.9" | "1.18.0" | ENGINE_CRATE_VERSION
+        )
         || manifest.engine.wire_format_version != ENGINE_WIRE_FORMAT_VERSION
     {
         return Err(ApiError::unsupported_format(

@@ -175,3 +175,7 @@ opt-level = 3
 # Preserve SeaORM JSON decoding with its unused Chrono edge removed from the lockfile.
 [patch.crates-io]
 sea-orm = { path = "crates/vendor/sea-orm" }
+loro = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
+loro-common = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
+loro-delta = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
+loro-internal = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }

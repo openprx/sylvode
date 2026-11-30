@@ -1,20 +1,22 @@
 /**
- * A writer can send one Loro update that continues the document's head and creates a tree node under
- * a parent that does not exist. The server refuses it (`tree_refs` in `collab-core`); this suite is
- * the client's defence for the case where one is stored or relayed anyway: importing it into a doc
- * that has subscribed to its events panics the WASM engine (`tree_state.rs`) and leaves the doc dead.
+ * A writer can send one Loro update that continues the document's head and moves a tree node below
+ * its own descendant. Loro 1.19 accepts it (the parents are in its causal history; the library
+ * checks cycles only when it is asked to). The server refuses it (`tree_refs` in `collab-core`);
+ * this suite is the client's defence for the case where one is stored or relayed anyway: importing
+ * it into a doc that has subscribed to its events panics the WASM engine (`tree_state.rs`, "tree
+ * parent cycle") and leaves the doc dead.
  *
  * The real `FlowObjectRepository` and `LoroObjectSession` run against the fake collaboration server
  * (`tests/support/collab-fakes.ts`) and a real `loro-crdt` doc, so the panic is the real one:
  *
  *  A. a relayed hostile update: the doc is discarded, a fresh one is built from the bootstrap and
  *     rebound, the applied sequence did not advance past it, and the next ordinary update applies;
- *  B. a stored hostile node arriving in the snapshot of a reconnect onto a subscribed doc: the same
- *     recovery;
+ *  B. a stored hostile cycle arriving in the snapshot of a reconnect onto a subscribed doc: the
+ *     same recovery;
  *  C. repeated failures are bounded: after two rebuilds within a minute the editor's load error is
  *     reported and nothing loops;
- *  D. a fresh doc that imports the hostile history before subscribing is fine (the order every
- *     bootstrap uses).
+ *  D. a subscribed doc rejects an update whose tree parent is outside its causal history (the
+ *     shape Loro 1.19 refuses at import) and stays editable.
  *
  * Run standalone: `bun tests/flow-dangling-parent.test.ts`
  */
@@ -46,14 +48,49 @@ function seedServer(server: FakeCollabServer): void {
 	server.doc.commit();
 }
 
-/** One update by the peer of the server doc's head, depending on the head, that creates a node
- * under a parent that exists nowhere (the hand-encoded shape the library's API refuses to author). */
+/** One update by the peer of the server doc's head, depending on the head, that creates `x`, `y`
+ * under `x` and `q`, then moves `x` below `y` (the hand-encoded shape the library's API refuses to
+ * author: its own move checks the cycle). */
 function hostileUpdate(server: FakeCollabServer, clientHead?: LoroDoc): Uint8Array {
 	// With `clientHead`, the update extends that doc's head (an unsent local edit on top of the
 	// server state) instead of the server's own.
 	const source = new LoroDoc();
 	source.import(server.doc.export({ mode: 'snapshot' }));
 	if (clientHead) source.import(clientHead.export({ mode: 'update' }));
+	const head = source.frontiers()[0];
+	const base = source.export({ mode: 'snapshot' });
+	const from = source.version();
+	const attacker = new LoroDoc();
+	attacker.import(base);
+	attacker.setPeerId(head.peer);
+	const tree = attacker.getTree('tree');
+	const anchor = tree.roots()[0].id;
+	const x = tree.createNode(anchor);
+	const y = tree.createNode(x.id);
+	const q = tree.createNode(anchor);
+	attacker.commit();
+	tree.move(q.id, y.id);
+	tree.move(q.id, x.id);
+	attacker.commit();
+	const json = attacker.exportJsonUpdates(from, attacker.oplogVersion(), false);
+	const last = json.changes[json.changes.length - 1];
+	const move = last.ops[last.ops.length - 1] as {
+		content: { type: string; target?: string; parent?: string };
+	};
+	assert(move.content.type === 'move', 'the last op is a move');
+	move.content.target = x.id;
+	move.content.parent = y.id;
+	const forge = new LoroDoc();
+	forge.import(base);
+	forge.setPeerId(head.peer);
+	forge.importJsonUpdates(json);
+	return forge.export({ mode: 'update', from });
+}
+
+/** One update by the peer of the server doc's head, depending on the head, that creates a node
+ * under a parent that exists nowhere, as JSON: Loro 1.19 refuses it at import. */
+function danglingParentJson(server: FakeCollabServer) {
+	const source = server.doc;
 	const head = source.frontiers()[0];
 	const base = source.export({ mode: 'snapshot' });
 	const from = source.version();
@@ -75,11 +112,7 @@ function hostileUpdate(server: FakeCollabServer, clientHead?: LoroDoc): Uint8Arr
 		}
 	}
 	assert(rewritten === 1, 'one create rewritten');
-	const forge = new LoroDoc();
-	forge.import(base);
-	forge.setPeerId(head.peer);
-	forge.importJsonUpdates(json);
-	return forge.export({ mode: 'update', from });
+	return json;
 }
 
 /** An ordinary text edit by another peer on top of the server's head. */
@@ -306,12 +339,18 @@ async function scenarioG(): Promise<void> {
 function scenarioD(): void {
 	const server = new FakeCollabServer();
 	seedServer(server);
-	server.doc.import(hostileUpdate(server));
 	const doc = new LoroDoc();
-	doc.setPeerId(7);
 	doc.import(server.doc.export({ mode: 'snapshot' }));
+	const before = JSON.stringify(doc.frontiers());
 	doc.subscribe(() => {});
-	assert(usable(doc), 'import first, subscribe afterwards');
+	let error: unknown;
+	try {
+		doc.importJsonUpdates(danglingParentJson(server));
+	} catch (cause) {
+		error = cause;
+	}
+	assert(String(error).includes('causal history'), 'the missing parent is rejected at import');
+	assertEqual(JSON.stringify(doc.frontiers()), before, 'rejection preserves the frontier');
 	doc.getTree('tree').roots()[0].createNode();
 	doc.commit();
 	assert(usable(doc), 'a local edit after it');
@@ -323,7 +362,7 @@ await suite.checkAsync(
 	scenarioA
 );
 await suite.checkAsync(
-	'B. a stored hostile node in a reconnect snapshot: the doc is rebuilt',
+	'B. a stored hostile cycle in a reconnect snapshot: the doc is rebuilt',
 	scenarioB
 );
 await suite.checkAsync('C. repeated failures are bounded and end in the load error', scenarioC);
@@ -336,5 +375,5 @@ await suite.checkAsync(
 	'G. a rebuilt doc that cannot import stops with the error state and no loop',
 	scenarioG
 );
-suite.check('D. importing before subscribing is safe', scenarioD);
+suite.check('D. a subscribed doc rejects a dangling parent and stays editable', scenarioD);
 finish(suite.result());
