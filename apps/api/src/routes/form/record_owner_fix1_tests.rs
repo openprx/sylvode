@@ -4,7 +4,7 @@ use super::*;
 use crate::routes::form::recalculate_form_record;
 use axum::response::IntoResponse;
 
-async fn scenario(label: &str, test: impl AsyncFnOnce(&AppState, Uuid, (Uuid, Uuid))) {
+pub(super) async fn scenario(label: &str, test: impl AsyncFnOnce(&AppState, Uuid, (Uuid, Uuid))) {
     let db = scratch_or_skip!(label);
     let state = state_for(&db);
     let user = create_user(&state, "staff").await;
@@ -23,11 +23,16 @@ fn owner() -> Value {
     json!({"field_id":"fld_owner","key":"customer","type":"owner","owner_can":{"read":true,"update":true}})
 }
 
-async fn form(s: &AppState, tenant: (Uuid, Uuid), name: &str, schema: Value) -> FormResponse {
+pub(super) async fn form(s: &AppState, tenant: (Uuid, Uuid), name: &str, schema: Value) -> FormResponse {
     find_form(s, create_form(s, tenant, name, schema).await).await.unwrap()
 }
 
-async fn first_submission(s: &AppState, site: &SiteRow, form: &FormResponse, values: Value) -> (HeaderMap, Value) {
+pub(super) async fn first_submission(
+    s: &AppState,
+    site: &SiteRow,
+    form: &FormResponse,
+    values: Value,
+) -> (HeaderMap, Value) {
     let req = serde_json::from_value(json!({"values":values})).unwrap();
     let response = public::submit_record(
         State(s.clone()),

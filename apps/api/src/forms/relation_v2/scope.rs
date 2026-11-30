@@ -60,7 +60,7 @@ impl<'a> Reader<'a> {
             Self::ConsoleUser { role, user }
         })
     }
-    pub(super) const fn role(&self) -> Option<&str> {
+    pub(crate) const fn role(&self) -> Option<&str> {
         match self {
             Self::ConsoleUser { role, .. }
             | Self::Bot { role, .. }
@@ -69,7 +69,7 @@ impl<'a> Reader<'a> {
             _ => None,
         }
     }
-    pub(super) const fn user(&self) -> Option<Uuid> {
+    pub(crate) const fn user(&self) -> Option<Uuid> {
         match self {
             Self::ConsoleUser { user, .. } | Self::Plugin { user, .. } | Self::SiteOperator { user, .. } => Some(*user),
             Self::Bot { id, .. } => Some(*id),

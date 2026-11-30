@@ -40,6 +40,8 @@ pub struct FormsSecretsConfig {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawForms {
     #[serde(default)]
+    pub(super) mock_payments: bool,
+    #[serde(default)]
     secrets: RawFormsSecrets,
 }
 

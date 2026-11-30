@@ -235,6 +235,8 @@ pub struct SylvodeConfig {
     pub oauth: Option<OAuthConfig>,
     /// `[forms.secrets]`: the key ring of the `secret` field type; no keys means the feature is off.
     pub forms_secrets: FormsSecretsConfig,
+    /// Explicit opt-in to the mock payment provider.
+    pub mock_payments: bool,
     /// `[inbound]`: the alert chain's inbound endpoint, off unless `enabled = true`.
     pub inbound: InboundConfig,
     /// `[packages]`: the built-in publisher key and the built-in package directory.

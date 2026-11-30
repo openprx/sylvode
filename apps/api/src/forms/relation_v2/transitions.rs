@@ -26,7 +26,7 @@ pub fn denied() -> ApiError {
     }
 }
 
-pub(super) fn seconds(after: &str) -> Option<i64> {
+pub fn seconds(after: &str) -> Option<i64> {
     let n = after.get(..after.len().checked_sub(1)?)?;
     let unit = match after.as_bytes().last()? {
         b's' => 1,

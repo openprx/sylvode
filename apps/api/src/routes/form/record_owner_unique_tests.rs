@@ -399,3 +399,6 @@ mod fix1;
 
 #[path = "record_transition_tests.rs"]
 mod transition_tests;
+
+#[path = "record_payment_tests.rs"]
+mod payment_tests;

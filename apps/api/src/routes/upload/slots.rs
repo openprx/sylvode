@@ -31,6 +31,8 @@ mod receive;
 pub use receive::put;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::publish_gallery_fixture;
 
 pub(super) fn refusal(status: StatusCode, code: &'static str) -> ApiError {
     ApiError::Coded {

@@ -17,6 +17,7 @@
  */
 
 import type { FormField, FormFieldType } from '#lib/api/forms.js';
+import { addressParts, config } from '#lib/forms/commerce.js';
 import { isSecretClearDraft } from '#lib/forms/secret.js';
 
 export interface RelationTargetInfo {
@@ -400,6 +401,11 @@ export function titleForSave(edited: string, loaded: string | undefined): string
 
 /** True when omitting the field from the payload would fail backend validation. */
 export function isMissingRequiredValue(field: FormField, value: unknown): boolean {
+	if (field.type === 'address') {
+		const required = config(config(field.extra?.address).required);
+		const parts = config(value);
+		if (addressParts.some((key) => required[key] === true && !trimmedText(parts[key]))) return true;
+	}
 	if (!field.required) return false;
 	if (
 		field.type === 'autonumber' ||

@@ -19,6 +19,7 @@ pub enum WriteMode<'a> {
     Update(&'a Value),
     CounterEffect(&'a Value),
     Transition(&'a Value, &'a str),
+    PaymentOutcome(&'a Value, &'a str, crate::forms::payments::Settlement<'a>),
 }
 
 /// The source is locked (or private on create). Normalize scalar inputs, apply authorized link
@@ -51,21 +52,30 @@ pub async fn write(
     }
     if !matches!(
         (reader, &mode),
-        (Reader::System, WriteMode::Transition(..) | WriteMode::CounterEffect(_))
+        (
+            Reader::System,
+            WriteMode::Transition(..) | WriteMode::PaymentOutcome(..) | WriteMode::CounterEffect(_)
+        )
     ) {
         crate::middleware::write_credential::WriteCredential::presented_for_write()?;
     }
+    let callback = if let WriteMode::PaymentOutcome(_, _, settlement) = &mode {
+        Some(*settlement)
+    } else {
+        None
+    };
     let requested = match &mode {
-        WriteMode::Transition(_, key) => Some(*key),
+        WriteMode::Transition(_, key) | WriteMode::PaymentOutcome(_, key, _) => Some(*key),
         _ => None,
     };
     let actor = ctx.caller.actor_id.filter(|_| !ctx.caller.is_bot);
     let record = ctx.record_id.ok_or(ApiError::Internal)?;
     let (prior, claims) = match mode {
         WriteMode::Create(claims) => (None, claims),
-        WriteMode::Update(old) | WriteMode::Transition(old, _) | WriteMode::CounterEffect(old) => {
-            (Some(old), super::claim::Claims::default())
-        }
+        WriteMode::Update(old)
+        | WriteMode::PaymentOutcome(old, _, _)
+        | WriteMode::Transition(old, _)
+        | WriteMode::CounterEffect(old) => (Some(old), super::claim::Claims::default()),
     };
     super::check_output_input(&form.schema, input)?;
     if !effect {
@@ -155,6 +165,10 @@ pub async fn write(
         requested,
         effect.then_some(input),
     )?;
+    for change in &transitions {
+        crate::forms::payments::transitioned(tx, form, record, change.field, change.key, callback, &mut out.values)
+            .await?;
+    }
     let states = transitions
         .iter()
         .filter_map(|t| t.to.as_str().map(str::to_owned))
@@ -397,7 +411,7 @@ pub async fn plan<'a>(
         defs.retain(|f| {
             f.get("formula").is_none()
                 && f["type"] != "autonumber"
-                && !matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner"))
+                && !matches!(f["type"].as_str(), Some("lookup" | "computed" | "owner" | "payment"))
         });
     }
     let normalized = crate::forms::values::normalize_record_values_with_existing(
@@ -674,7 +688,7 @@ pub(super) async fn store_projection(
 }
 
 /// Validate the final system-generated patch before persisting its unique keys and projections.
-pub(super) async fn persist_system_update(
+pub async fn persist_system_update(
     tx: &DatabaseTransaction,
     state: &platform::app::AppState,
     form: &FormResponse,

@@ -53,6 +53,7 @@ pub struct RuntimeConfig {
     pub public_url: Option<String>,
     /// `[forms.secrets]`: the key ring of the `secret` field type and its switches; no ring when unset.
     pub forms_secrets: Arc<SecretsRuntime>,
+    pub mock_payments: bool,
 }
 
 impl RuntimeConfig {
@@ -79,6 +80,7 @@ impl RuntimeConfig {
             site: config.site.clone(),
             public_url: config.server.public_url.clone(),
             forms_secrets: Arc::new(forms_secrets),
+            mock_payments: config.mock_payments,
         })
     }
 
@@ -113,6 +115,7 @@ impl RuntimeConfig {
             site: SiteConfig::default(),
             public_url: None,
             forms_secrets: Arc::new(SecretsRuntime::default()),
+            mock_payments: false,
         }
     }
 }

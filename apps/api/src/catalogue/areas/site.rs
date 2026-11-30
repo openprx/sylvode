@@ -29,6 +29,8 @@ pub static ENTRIES: &[Entry] = &[
     site("site.records.read", Get, "/api/site/v1/{slug}/bindings/{binding}/records/{id}", Read),
     site("site.records.read/list", Get, "/api/site/v1/{slug}/bindings/{binding}/records", Read),
     site("site.records.submit", Post, "/api/site/v1/{slug}/bindings/{binding}/records", Write),
+    site("site.records.update/payment_start", Post, "/api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/{field}/payment/start", Write),
+    site("site.records.update/payment_mock", Post, "/api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/{field}/payment/mock", Write),
     site("site.records.update/transition", Post, "/api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key}", Write),
     site("site.records.update", Patch, "/api/site/v1/{slug}/bindings/{binding}/records/{id}", Write),
     site("site.sessions.create", Post, "/api/site/v1/{slug}/auth/operator/login", Secret),

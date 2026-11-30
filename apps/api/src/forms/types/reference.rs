@@ -140,7 +140,7 @@ macro_rules! opaque_type {
                 rule(outlet)
             }
             fn server_written(&self) -> bool {
-                matches!($name, "formula" | "lookup" | "computed" | "owner")
+                matches!($name, "formula" | "lookup" | "computed" | "owner" | "payment")
             }
             fn import_cell(&self, trimmed: &str) -> Value {
                 serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(trimmed.to_string()))
@@ -177,8 +177,8 @@ opaque_type!(
     files: true, conversion_target: true, portable: true, {}
 );
 opaque_type!(
-    Image, "image", StorageKind::Blob, opaque_outlet,
-    files: true, conversion_target: true, portable: true, {}
+    Payment, "payment", StorageKind::Json, lookup_outlet,
+    files: false, conversion_target: false, portable: true, {}
 );
 opaque_type!(
     Relation, "relation", StorageKind::Ref, relation_outlet,

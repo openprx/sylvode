@@ -128,6 +128,30 @@ async fn read(app: &Router, path: &str, token: &str) -> Answer {
     .await
 }
 
+pub async fn publish_gallery_fixture(state: &AppState, project: Uuid, user: Uuid) -> Uuid {
+    let app = router(state);
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(64, 48)
+        .write_to(&mut image, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = image.into_inner();
+    let slot = new_slot(&app, project, &jwt(state, user), "product.png", bytes.len()).await;
+    let response = transfer(&app, &slot, Some(bytes.len()), bytes).await;
+    assert_eq!(response.status, StatusCode::CREATED, "{}", response.json());
+    let id = serde_json::from_value(slot["file_id"].clone()).unwrap();
+    let storage = ObjectStorage::from_runtime_config().unwrap();
+    for field in ["url", "thumbnail_url"] {
+        let uploaded = response.json();
+        let key = uploaded[field]
+            .as_str()
+            .unwrap()
+            .strip_prefix("/api/v1/uploads/")
+            .unwrap();
+        storage.delete(key).await.unwrap();
+    }
+    id
+}
+
 fn sample_gif() -> Vec<u8> {
     let mut gif = std::io::Cursor::new(Vec::new());
     image::RgbaImage::new(1, 1)
@@ -178,6 +202,10 @@ async fn slot_upload_and_attachment_boundaries() {
     assert_eq!(done.status, 201, "{}", done.json());
     used.refused(404, "upload_slot_unavailable");
     let uploaded = done.json();
+    assert_eq!(
+        (uploaded["width"].as_u64(), uploaded["height"].as_u64()),
+        (Some(1), Some(1))
+    );
     let thumb = uploaded["thumbnail_url"].as_str().unwrap();
     let inline = read(&app, uploaded["url"].as_str().unwrap(), &token).await;
     assert_eq!(inline.headers["content-type"], "image/gif");

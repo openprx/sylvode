@@ -732,6 +732,8 @@ mod tests {
             conditional: None,
             amount: None,
             signature: None,
+            address_required: Vec::new(),
+            multiple_images: false,
         }
     }
 }

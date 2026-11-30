@@ -82,6 +82,111 @@ async fn bind(api: &Api, site: Uuid, key: &str, fields: Value, projection: Value
 }
 
 #[tokio::test]
+async fn b4_fix2_legacy_single_image_and_measured_gallery_read_and_download() {
+    let Some(api) = Api::new("b4_legacy_image").await else {
+        return;
+    };
+    let site = shop(&api).await;
+    let fields = json!([
+        {"field_id":"fld_cover", "key":"cover", "type":"image"},
+        {"field_id":"fld_gallery", "key":"gallery", "type":"image", "multiple":true}
+    ]);
+    let form = bind(
+        &api,
+        site,
+        "pictures",
+        fields,
+        json!({"visitor":{"read":{"scope":"public","fields":["cover","gallery"]}}}),
+    )
+    .await;
+    let storage = api::services::object_storage::ObjectStorage::from_runtime_config().unwrap();
+    let legacy_id = Uuid::new_v4();
+    let legacy = format!("{legacy_id}.gif");
+    let measured = Uuid::new_v4();
+    let gallery_key = format!("{measured}.gif");
+    let bytes = b"GIF89a1234";
+    for (key, size) in [(&legacy, None), (&gallery_key, Some(4_i64))] {
+        storage.put(key, bytes).await.unwrap();
+        exec(&api.db, "INSERT INTO upload_objects(object_key,workspace_id,project_id,uploader_kind,content_type,original_name,image_width,image_height)
+              VALUES ($1,$2,$3,'unknown','image/gif','photo.gif',$4,$4)",
+              vec![key.clone().into(),api.ws.into(),api.project.into(),size.into()]).await;
+    }
+    let id = Uuid::new_v4();
+    let values = json!({
+        "cover":{"url":format!("/api/v1/uploads/{legacy}")},
+        "gallery":[{"file_id":measured,"name":"client.gif","width":99,"height":99}]
+    });
+    exec(
+        &api.db,
+        "INSERT INTO form_records(id,workspace_id,project_id,form_id,values) VALUES ($1,$2,$3,$4,$5)",
+        vec![id.into(), api.ws.into(), api.project.into(), form.into(), values.into()],
+    )
+    .await;
+    let detail = format!("bindings/pictures/records/{id}");
+    let row = request(&api, Method::GET, &detail, "", Value::Null).await;
+    assert_eq!(row.status, 200, "{}", row.json);
+    let values = &row.data()["values"];
+    let cover = &values["cover"][0];
+    let file = cover["file_id"].as_str().expect("legacy image has a scoped file ID");
+    assert_eq!(cover["name"], "photo.gif");
+    assert!(cover["width"].is_null() && cover["height"].is_null());
+    assert_eq!(
+        values["gallery"],
+        json!([{"file_id":measured,"name":"photo.gif","width":4,"height":4}])
+    );
+    let list = request(&api, Method::GET, "bindings/pictures/records", "", Value::Null).await;
+    assert_eq!(&list.data()["items"][0]["values"], values);
+    for (field, file) in [("cover", file.to_owned()), ("gallery", measured.to_string())] {
+        let response = request(
+            &api,
+            Method::GET,
+            &format!("{detail}/files/{field}/{file}"),
+            "",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(response.status, 200, "{}", response.json);
+        assert_eq!(response.bytes, bytes);
+    }
+    let wrong = request(
+        &api,
+        Method::GET,
+        &format!("{detail}/files/gallery/{file}"),
+        "",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(wrong.status, 404);
+    // A single-image field may also contain an old upload ID without an attachment row.
+    exec(
+        &api.db,
+        "UPDATE form_records SET values=jsonb_set(values,ARRAY['cover'],$2) WHERE id=$1",
+        vec![
+            id.into(),
+            json!([{"file_id":legacy_id,"name":"client.gif","width":99,"height":99}]).into(),
+        ],
+    )
+    .await;
+    let row = request(&api, Method::GET, &detail, "", Value::Null).await;
+    assert_eq!(
+        row.data()["values"]["cover"],
+        json!([{"file_id":legacy_id,"name":"photo.gif","width":null,"height":null}])
+    );
+    let download = request(
+        &api,
+        Method::GET,
+        &format!("{detail}/files/cover/{legacy_id}"),
+        "",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(download.bytes, bytes);
+    storage.delete(&legacy).await.unwrap();
+    storage.delete(&gallery_key).await.unwrap();
+    api.finish().await;
+}
+
+#[tokio::test]
 async fn b5_public_projection_and_scoped_images() {
     let Some(api) = Api::new("b5_public").await else { return };
     let site = shop(&api).await;

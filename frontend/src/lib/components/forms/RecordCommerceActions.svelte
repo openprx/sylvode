@@ -52,9 +52,7 @@
 		refusal = '';
 		try {
 			const transition = payment ? null : await formsApi.transitionRecord(id, key);
-			const result =
-				transition ??
-				(await formsApi.startPayment(id, caps.paymentStart === 'payment' ? 'payment' : key));
+			const result = transition ?? (await formsApi.startPayment(id, key));
 			if (id !== record.id) return;
 			if (result.code !== 0) {
 				refusal =
@@ -104,7 +102,7 @@
 					>{/if}
 			</div>
 		{/each}
-	{:else if field.type === 'payment' && caps.payment && caps.paymentStart && (!config(record.values[field.key]).status || config(record.values[field.key]).status === 'none')}
+	{:else if field.type === 'payment' && record.owned_by_me && caps.payment && caps.paymentStart && (!config(record.values[field.key]).status || config(record.values[field.key]).status === 'none')}
 		<Button
 			size="sm"
 			variant="secondary"

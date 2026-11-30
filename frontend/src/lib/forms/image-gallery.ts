@@ -8,9 +8,6 @@ export const galleryLimit = 12;
 export async function uploadGalleryImage(project: string, file: File) {
 	if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))
 		throw new Error(translate('forms.commerce.imageType'));
-	const bitmap = await createImageBitmap(file);
-	const { width, height } = bitmap;
-	bitmap.close();
 	const slot = await apiClient.post<{
 		file_id: string;
 		content_type: string;
@@ -32,5 +29,10 @@ export async function uploadGalleryImage(project: string, file: File) {
 	const body = await result.json();
 	if (!result.ok || body.code !== 0 || body.data?.file_id !== slot.data.file_id)
 		throw new Error(describeResult(body, translate('toast.uploadFail')));
-	return { file_id: slot.data.file_id, name: file.name, width, height };
+	return {
+		file_id: slot.data.file_id,
+		name: body.data.filename,
+		width: body.data.width,
+		height: body.data.height
+	};
 }

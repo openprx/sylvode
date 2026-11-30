@@ -411,7 +411,7 @@ pub async fn list(
     .all(db)
     .await?;
     let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
-    let mut galleries = super::files::galleries(db, binding, &access.read.fields, &ids).await?;
+    let mut galleries = super::files::galleries(db, binding, &access.read.fields, &ids, None).await?;
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
         shown.push(present_scoped(db, caller, binding, &access.read, row, 0, &mut galleries).await?);
@@ -438,7 +438,7 @@ pub async fn get(
             .and_then(|key| row.values.get(key))
             == Some(&principal)
     });
-    let mut galleries = super::files::galleries(db, binding, &access.read.fields, &[id]).await?;
+    let mut galleries = super::files::galleries(db, binding, &access.read.fields, &[id], None).await?;
     let mut record = present_scoped(db, caller, binding, &access.read, row, reverse_offset, &mut galleries).await?;
     let (update, delete) = if let Some(operator) = &caller.operator {
         (
@@ -519,48 +519,22 @@ async fn present_scoped(
         &read.fields,
         &mut row.values,
     )?;
-    galleries.project(row.id, &mut row.values);
+    galleries.project(db, &binding.form, row.id, &mut row.values).await?;
     Ok(present(binding, read, &row))
 }
 
-/// Recheck the pinned binding, form and visible row in the statement that selects the attachment.
-pub(super) async fn attachment_url(
+/// Load the visible record in the caller's read snapshot for a field download.
+pub(super) async fn image_values(
     db: &impl ConnectionTrait,
     caller: &Caller,
     binding: &Binding,
     access: &ReadAccess,
     record: Uuid,
-    field: &str,
-    file: Uuid,
-) -> Result<String, SiteError> {
-    let mut sql = Sql {
-        text: String::new(),
-        values: Vec::new(),
-    };
-    let scope = scoped_where(&mut sql, binding, caller.site.id, &access.scope);
-    let id = sql.bind(record);
-    let field = sql.bind(field.to_owned());
-    let file = sql.bind(file);
-    let site = sql.bind(caller.site.id);
-    let key = sql.bind(binding.row.binding_key.clone());
-    let projection = sql.bind(binding.row.projection.clone());
-    let version = sql.bind(binding.form.schema_version);
-    let status = sql.bind(caller.site.status.clone());
-    let query = format!(
-        "WITH visible AS (SELECT id,form_id FROM form_records WHERE {scope} AND id={id})
-         SELECT a.url FROM visible r JOIN form_attachments a ON a.record_id=r.id AND a.form_id=r.form_id
-         JOIN project_forms f ON f.id=r.form_id AND f.archived_at IS NULL AND f.schema_version={version}
-         JOIN site_bindings b ON b.form_id=f.id AND b.site_id={site} AND b.binding_key={key} AND b.projection={projection}
-         JOIN sites s ON s.id=b.site_id AND s.project_id=f.project_id AND s.status={status}
-         WHERE a.field_id={field} AND a.id={file} AND a.archived_at IS NULL
-           AND EXISTS (SELECT FROM jsonb_array_elements(f.schema->'fields') def
-                       WHERE def->>'field_id'=a.field_id AND def->>'key'=a.field_key AND def->>'type'='image')"
-    );
-    let row = db
-        .query_one(Statement::from_sql_and_values(DbBackend::Postgres, query, sql.values))
+) -> Result<Value, SiteError> {
+    load_scoped(db, caller, binding, &access.scope, record)
         .await?
-        .ok_or_else(SiteError::not_found)?;
-    Ok(row.try_get("", "url")?)
+        .map(|row| row.values)
+        .ok_or_else(SiteError::not_found)
 }
 
 async fn load_scoped(
@@ -866,9 +840,10 @@ impl BindingWrite<'_> {
         )
         .await?;
         crate::forms::relation_v2::verify_site_outputs(&form.schema, &self.binding.fields, &keys, &mut stored)?;
-        super::files::galleries(tx, self.binding, &keys, &[record])
+        super::files::galleries(tx, self.binding, &keys, &[record], None)
             .await?
-            .project(record, &mut stored);
+            .project(tx, form, record, &mut stored)
+            .await?;
         Ok(project_values(self.binding, &keys, &stored, timestamps))
     }
 

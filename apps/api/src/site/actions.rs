@@ -12,12 +12,7 @@ pub(super) fn record_actions(
     values: &Value,
     owner: bool,
 ) -> (Vec<String>, Vec<String>) {
-    let payments = crate::catalogue::entries().any(|e| {
-        e.method == crate::catalogue::Method::Post
-            && e.path
-                .starts_with("/api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/")
-            && e.path.ends_with("/start")
-    });
+    let payments = caller.admit("site.records.update/payment_start").is_ok() && crate::forms::payments::mock_enabled();
     let mut choices = Vec::new();
     let mut charges = Vec::new();
     let owner_actions = crate::forms::relation_v2::owner::definition(&binding.form.schema)
