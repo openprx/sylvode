@@ -231,6 +231,9 @@ struct RawMcp {
     listen: Option<bool>,
     allowed_origins: Option<Vec<String>>,
     max_listen_streams: Option<u32>,
+    large_body_deadline_secs: Option<std::num::NonZeroU32>,
+    large_body_min_bytes_per_sec: Option<std::num::NonZeroU32>,
+    request_timeout_secs: Option<std::num::NonZeroU32>,
     trusted_proxies: Option<Vec<String>>,
 }
 
@@ -1054,7 +1057,18 @@ impl RawMcp {
                 .filter_map(|entry| issues.record(TrustedProxy::parse(entry)))
                 .collect()
         });
+        let defaults = super::McpHttpLimits::default();
+        let seconds = |n: std::num::NonZeroU32| std::time::Duration::from_secs(u64::from(n.get()));
         McpConfig {
+            http_limits: super::McpHttpLimits {
+                large_body_deadline: self
+                    .large_body_deadline_secs
+                    .map_or(defaults.large_body_deadline, seconds),
+                large_body_min_bytes_per_sec: self
+                    .large_body_min_bytes_per_sec
+                    .unwrap_or(defaults.large_body_min_bytes_per_sec),
+                request_timeout: self.request_timeout_secs.map_or(defaults.request_timeout, seconds),
+            },
             api_url,
             bot_token,
             workspace_id,
