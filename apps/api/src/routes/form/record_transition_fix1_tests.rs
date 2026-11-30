@@ -218,3 +218,6 @@ async fn b3_fix1_named_transition_requires_binding_write_authority() {
 
 #[path = "record_transition_final_tests.rs"]
 mod final_review;
+
+#[path = "record_rollup_propagation_tests.rs"]
+mod rollup_propagation;

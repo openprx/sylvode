@@ -246,9 +246,8 @@ impl Effects {
         tx: &DatabaseTransaction,
         state: &platform::app::AppState,
         actor: Option<Uuid>,
-        decls: &super::ReverseDeclarations,
+        parents: &mut BTreeSet<Uuid>,
     ) -> Result<(), ApiError> {
-        let mut parents = BTreeSet::new();
         for (id, deltas) in self.deltas {
             let row = find_record_with_lock(tx, id, "").await?;
             let form = find_form_with_conn(tx, row.form_id).await?;
@@ -305,7 +304,7 @@ impl Effects {
             )
             .await?;
         }
-        super::derived::refresh_with_declarations(tx, &parents, actor, decls).await
+        Ok(())
     }
 }
 

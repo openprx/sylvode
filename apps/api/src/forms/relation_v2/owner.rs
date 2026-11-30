@@ -3,6 +3,7 @@ use super::{Reader, key};
 use crate::{error::ApiError, forms::types::DefError, routes::form::FormResponse};
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub fn definition(schema: &Value) -> Option<&Value> {
@@ -183,43 +184,65 @@ pub fn user(schema: &Value, values: &Value) -> Option<Uuid> {
         .flatten()
 }
 
-/// Transfer a direct anonymous owner on authenticated sign-in under the relation and record locks.
-/// Derived values, composite uniqueness, the title and the field index use the shared writer.
-pub async fn promote_visitor(
+/// Apply every ownership change before evaluating rules or aggregates. The caller holds the
+/// sorted form and record locks for the entire ordered plan, including unowned ancestors.
+pub async fn promote_visitors(
     tx: &DatabaseTransaction,
-    form: &FormResponse,
-    id: Uuid,
-    mut values: Value,
+    owned: &BTreeSet<Uuid>,
+    ordered: &[Uuid],
     from: Uuid,
     to: Uuid,
 ) -> Result<(), ApiError> {
-    let field = definition(&form.schema).ok_or_else(unavailable)?;
-    let name = key(field, "key")?;
-    if values.get(name) != Some(&json!({"kind":"site_visitor","id":from})) {
-        return Err(unavailable());
+    let previous_owner = json!({"kind":"site_visitor","id":from});
+    let account = json!({"kind":"site_visitor","id":to});
+    for &id in owned {
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT set_config('sv.assign_owner',$1,true),set_config('sv.signup_from',$2,true)",
+            [id.to_string().into(), from.to_string().into()],
+        ))
+        .await?;
+        let changed = tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE form_records r SET values=jsonb_set(r.values,ARRAY[field->>'key'],$3)
+             FROM project_forms f, jsonb_array_elements(f.schema->'fields') field
+             WHERE r.id=$1 AND f.id=r.form_id AND field->>'type'='owner' AND r.values->(field->>'key')=$2",
+                [id.into(), previous_owner.clone().into(), account.clone().into()],
+            ))
+            .await?;
+        if changed.rows_affected() != 1 {
+            return Err(unavailable());
+        }
     }
-    let previous = values.clone();
-    *values.get_mut(name).ok_or_else(unavailable)? = json!({"kind":"site_visitor","id":to});
-    let values = super::recalculate_values(tx, form, id, &values, &super::ReverseDeclarations::default()).await?;
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT set_config('sv.assign_owner',$1,true),set_config('sv.signup_from',$2,true)",
-        [id.to_string().into(), from.to_string().into()],
-    ))
-    .await?;
-    super::write::store_derived(tx, form, id, &values, None).await?;
     tx.execute_unprepared("SET LOCAL sv.assign_owner = ''").await?;
     tx.execute_unprepared("SET LOCAL sv.signup_from = ''").await?;
-    crate::routes::form::insert_form_event_with_changes(
-        tx,
-        form,
-        Some(id),
-        "form.record.updated",
-        None,
-        json!({"kind":"site","action":"visitor_sign_in"}),
-        json!({"record_id":id}),
-        None,
-        Some(crate::routes::form::changed_field_keys(&previous, &values)),
-    )
-    .await
+
+    let declarations = super::ReverseDeclarations::default();
+    for &id in ordered {
+        let row = crate::routes::form::find_record_with_lock(tx, id, "").await?;
+        let form = crate::routes::form::find_form_with_conn(tx, row.form_id).await?;
+        if !owned.contains(&id) {
+            super::derived::refresh_one(tx, &form, id, &row.values, None, &declarations).await?;
+            continue;
+        }
+        let values = super::recalculate_values(tx, &form, id, &row.values, &declarations).await?;
+        super::write::store_derived(tx, &form, id, &values, None).await?;
+        let mut previous = row.values;
+        let name = key(definition(&form.schema).ok_or_else(unavailable)?, "key")?;
+        *previous.get_mut(name).ok_or_else(unavailable)? = previous_owner.clone();
+        crate::routes::form::insert_form_event_with_changes(
+            tx,
+            &form,
+            Some(id),
+            "form.record.updated",
+            None,
+            json!({"kind":"site","action":"visitor_sign_in"}),
+            json!({"record_id":id}),
+            None,
+            Some(crate::routes::form::changed_field_keys(&previous, &values)),
+        )
+        .await?;
+    }
+    Ok(())
 }

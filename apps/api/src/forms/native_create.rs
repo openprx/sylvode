@@ -274,6 +274,20 @@ pub async fn create_record_in_transaction(
     is_bot: bool,
     req: NativeRecordCreateRequest,
 ) -> Result<NativeRecordCreation, ApiError> {
+    let (creation, rollups) = Box::pin(create_for_family(state, tx, form, actor_id, role, is_bot, req)).await?;
+    Box::pin(rollups.finish(tx)).await?;
+    Ok(creation)
+}
+
+pub(crate) async fn create_for_family(
+    state: &AppState,
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    actor_id: Uuid,
+    role: &str,
+    is_bot: bool,
+    req: NativeRecordCreateRequest,
+) -> Result<(NativeRecordCreation, super::relation_v2::PendingRefresh), ApiError> {
     let actor = CreateActor {
         caller: caller(actor_id, role, is_bot),
         binding: None,
@@ -284,7 +298,7 @@ pub async fn create_record_in_transaction(
         audit_kind: if is_bot { "bot" } else { "user" },
         audit_id: actor_id,
     };
-    Box::pin(create_record_as(state, tx, form, actor, req)).await
+    Box::pin(create_with_changes(state, tx, form, actor, req)).await
 }
 
 /// [`create_record_in_transaction`] for an explicit actor (the public site's visitors and
@@ -296,6 +310,18 @@ pub async fn create_record_as(
     actor: CreateActor<'_>,
     req: NativeRecordCreateRequest,
 ) -> Result<NativeRecordCreation, ApiError> {
+    let (creation, rollups) = Box::pin(create_with_changes(state, tx, form, actor, req)).await?;
+    Box::pin(rollups.finish(tx)).await?;
+    Ok(creation)
+}
+
+async fn create_with_changes(
+    state: &AppState,
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    actor: CreateActor<'_>,
+    req: NativeRecordCreateRequest,
+) -> Result<(NativeRecordCreation, super::relation_v2::PendingRefresh), ApiError> {
     // Schema saves lock this row FOR UPDATE before checking/removing stored secrets. Keep the
     // caller's schema stable through the insert, refusing a revision that changed before the lock.
     let locked = tx
@@ -389,14 +415,22 @@ pub async fn create_record_as(
             .await?;
             ensure_field_write_policy_allows_with_conn(tx, form.id, role, &req.values).await?;
         }
-        return Ok(NativeRecordCreation {
-            record_id: record.id,
-            values: record.values.clone(),
-            created_by: record.created_by,
-            event_payload: json!({"record_id":record.id,"values":record.values}),
-            was_created: false,
-            was_merged: false,
-        });
+        if let Some(parent) = req.inline_parent {
+            let records =
+                super::relation_v2::write_rows_with_legacy(tx, form, &reader, vec![], vec![parent], None).await?;
+            crate::locks::lock_record_rows(tx, &records).await?;
+        }
+        return Ok((
+            NativeRecordCreation {
+                record_id: record.id,
+                values: record.values.clone(),
+                created_by: record.created_by,
+                event_payload: json!({"record_id":record.id,"values":record.values}),
+                was_created: false,
+                was_merged: false,
+            },
+            super::relation_v2::PendingRefresh::default(),
+        ));
     }
 
     let unique = form.schema.get("unique").is_some();
@@ -404,9 +438,10 @@ pub async fn create_record_as(
         tx.execute_unprepared("SAVEPOINT unique_create").await?;
     }
     let claims = super::relation_v2::plan_claims(tx, &reader, form, record_id, actor.claim_bindings).await?;
-    let mut records = claims.record_ids();
-    records.extend(req.inline_parent);
-    let records = super::relation_v2::write_rows(tx, form, &reader, records, Some(&req.values)).await?;
+    let mut changed_rows = claims.record_ids();
+    changed_rows.extend(req.inline_parent);
+    let records =
+        super::relation_v2::write_rows_with_legacy(tx, form, &reader, vec![], changed_rows, Some(&req.values)).await?;
     crate::locks::lock_record_rows(tx, &records).await?;
     // Insert the new, private row before touching the ledger. A refusal rolls it back with the attachments.
     tx.execute(Statement::from_sql_and_values(
@@ -485,6 +520,7 @@ pub async fn create_record_as(
                 actor.binding,
                 super::relation_v2::unique::Merge {
                     id: existing,
+                    inline_parent: req.inline_parent,
                     key: field,
                     incoming: &normalized,
                     source: &source,
@@ -534,7 +570,7 @@ pub async fn create_record_as(
     .await?;
     super::signature_objects::sync_attachments(tx, record_id, &normalized, &form.schema, None).await?;
     super::relation_v2::persist_values(tx, form, record_id, &normalized, &title).await?;
-    changed.finish(tx, state, form, record_id, created_by).await?;
+    let rollups = changed.apply(tx, state, form, record_id, created_by).await?;
     let secret_changes = write_secrets(
         tx,
         SecretTarget {
@@ -564,14 +600,17 @@ pub async fn create_record_as(
         record_receipt(tx, form, record_id, key, principal_kind, actor.audit_id).await?;
     }
 
-    Ok(NativeRecordCreation {
-        record_id,
-        values: normalized,
-        created_by,
-        event_payload,
-        was_created: true,
-        was_merged: false,
-    })
+    Ok((
+        NativeRecordCreation {
+            record_id,
+            values: normalized,
+            created_by,
+            event_payload,
+            was_created: true,
+            was_merged: false,
+        },
+        rollups,
+    ))
 }
 
 async fn record_receipt(

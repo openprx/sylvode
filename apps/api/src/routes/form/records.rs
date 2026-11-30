@@ -25,6 +25,7 @@ use super::{
     validate_parent_child_relation, validate_recalculated, verify_signature_audit_source, with_stored_signature_media,
     write_context,
 };
+use crate::forms::relation_v2::{self, PendingRefresh};
 use futures_util::FutureExt;
 
 pub async fn aggregate_form_records(
@@ -224,7 +225,7 @@ async fn create_record_for_form_in_slots(
             if let Some(link) = &parent {
                 validate_parent_child_relation(&link.parent.form.schema, &form.key, &link.relation)?;
             }
-            let creation = crate::forms::native_create::create_record_in_transaction(
+            let (creation, mut rollups) = crate::forms::native_create::create_for_family(
                 state,
                 conn,
                 form,
@@ -241,10 +242,14 @@ async fn create_record_for_form_in_slots(
                 },
             )
             .await?;
-            let mut parents = Vec::new();
-            if let Some(link) = parent {
-                parents.push(create_parent_child_link(conn, link, creation.record_id, actor_id, is_bot).await?);
-            }
+            let family = if let Some(link) = parent {
+                rollups.parents.insert(link.parent.staged.record_id);
+                rollups.actor = (!is_bot).then_some(actor_id);
+                vec![create_parent_child_link(conn, link, creation.record_id, actor_id, is_bot).await?]
+            } else {
+                Vec::new()
+            };
+            let parents = refresh_prepared_parents(conn, actor_id, is_bot, family, rollups).await?;
             Ok::<_, ApiError>((creation, parents))
         }))
         .await;
@@ -511,16 +516,11 @@ pub async fn recalculate_form_record(
         event_payload.clone(),
     )
     .await?;
-    let rollups = crate::forms::relation_v2::parent_ids(tx, &[record_id]).await?;
-    rules
-        .scope(Box::pin(crate::forms::relation_v2::refresh_parents(
-            tx,
-            &rollups,
-            (!is_bot).then_some(actor_id),
-        )))
-        .await?;
+    let rollups = PendingRefresh::from_child(tx, record_id, (!is_bot).then_some(actor_id)).await?;
     let result = owner
-        .scope(recalculate_parents(tx, record_id, actor_id, is_bot, parents))
+        .scope(rules.scope(Box::pin(refresh_record_family(
+            tx, record_id, actor_id, is_bot, parents, rollups,
+        ))))
         .await;
     let parents = owner.finish(result).await?;
     run_event_handler_hooks(
@@ -986,11 +986,12 @@ async fn update_record_for_form_internal(
         _ => None,
     };
     let write = async {
-        let event = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
-        let parents = if event.is_some() {
-            recalculate_parents(tx, record_id, actor_id, is_bot, input.parents).await?
+        let result = write_record_update(state, tx, form, actor_id, role, is_bot, &input, &staged).await?;
+        let (event, parents) = if let Some((event, rollups)) = result {
+            let parents = refresh_record_family(tx, record_id, actor_id, is_bot, input.parents, rollups).await?;
+            (Some(event), parents)
         } else {
-            Vec::new()
+            (None, Vec::new())
         };
         let mut updated = super::find_record_with_lock(tx, record_id, "").await?;
         if let UpdateBinding::Site(site, _) = input.binding {
@@ -1140,7 +1141,7 @@ async fn write_record_update(
     is_bot: bool,
     input: &RecordUpdateInput<'_>,
     staged: &Staged,
-) -> Result<Option<Value>, ApiError> {
+) -> Result<Option<(Value, PendingRefresh)>, ApiError> {
     let req = &input.req;
     let source = &input.source;
     let plugin = match input.binding {
@@ -1341,7 +1342,7 @@ async fn write_record_update(
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
     crate::forms::relation_v2::persist_values(tx, form, record_id, &values, &title).await?;
-    relation_changes.finish(tx, state, form, record_id, updated_by).await?;
+    let rollups = relation_changes.apply(tx, state, form, record_id, updated_by).await?;
     let secret_changes = crate::forms::secrets::write::apply(
         tx,
         crate::forms::secrets::write::Target {
@@ -1384,7 +1385,7 @@ async fn write_record_update(
     if let Some(plugin) = plugin {
         plugin.finish(tx, &previous_values, &values).await?;
     }
-    Ok(Some(event_payload))
+    Ok(Some((event_payload, rollups)))
 }
 
 fn order_table_change_payload(
@@ -1591,15 +1592,14 @@ async fn set_record_archived(
         "UPDATE form_records SET archived_at = CASE WHEN $2 THEN COALESCE(archived_at, now()) END, updated_at=now() WHERE id=$1",
         [record.id.into(), archive.into()],
     )).await?;
-    let title = rules
-        .scope(Box::pin(crate::forms::relation_v2::refresh_archive_change(
-            tx,
-            form,
-            &record,
-            !archive && record.archived_at.is_some(),
-            user_id,
-        )))
-        .await?;
+    let title = if !archive && record.archived_at.is_some() {
+        rules
+            .clone()
+            .scope(Box::pin(relation_v2::restore_values(tx, form, &record, user_id)))
+            .await?
+    } else {
+        record.title.clone()
+    };
     insert_form_event_with_idempotency(
         tx,
         form,
@@ -1611,8 +1611,11 @@ async fn set_record_archived(
         idempotency_key,
     )
     .await?;
+    let rollups = PendingRefresh::from_child(tx, record.id, user_id).await?;
     let result = owner
-        .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
+        .scope(rules.scope(Box::pin(refresh_record_family(
+            tx, record.id, actor_id, is_bot, parents, rollups,
+        ))))
         .await;
     owner.finish(result).await?;
     find_record(state, record.id).await
@@ -2132,7 +2135,7 @@ async fn create_parent_child_link(
     child_record_id: Uuid,
     actor_id: Uuid,
     is_bot: bool,
-) -> Result<RecalculatedParent, ApiError> {
+) -> Result<PreparedParent, ApiError> {
     let ParentLink {
         parent,
         relation: relation_key,
@@ -2177,7 +2180,7 @@ async fn create_parent_child_link(
         }),
     )
     .await?;
-    recalculate_parent(tx, parent, actor_id, is_bot).await
+    Ok(parent)
 }
 
 pub async fn calculate_values(
@@ -2689,12 +2692,13 @@ pub(super) async fn lock_family(
     crate::locks::lock_record_rows(tx, &records).await
 }
 
-async fn recalculate_parents(
+async fn refresh_record_family(
     tx: &DatabaseTransaction,
     child: Uuid,
     actor: Uuid,
     is_bot: bool,
     parents: Vec<PreparedParent>,
+    rollups: PendingRefresh,
 ) -> Result<Vec<RecalculatedParent>, ApiError> {
     if !parent_ids(tx, child)
         .await?
@@ -2703,9 +2707,30 @@ async fn recalculate_parents(
     {
         return Err(ApiError::VersionConflict("record_version_conflict"));
     }
-    let mut results = Vec::with_capacity(parents.len());
-    for parent in parents {
-        results.push(recalculate_parent(tx, parent, actor, is_bot).await?);
+    refresh_prepared_parents(tx, actor, is_bot, parents, rollups).await
+}
+
+async fn refresh_prepared_parents(
+    tx: &DatabaseTransaction,
+    actor: Uuid,
+    is_bot: bool,
+    parents: Vec<PreparedParent>,
+    rollups: PendingRefresh,
+) -> Result<Vec<RecalculatedParent>, ApiError> {
+    if parents.is_empty() {
+        rollups.finish(tx).await?;
+        return Ok(Vec::new());
+    }
+    let family = parents.iter().map(|p| p.staged.record_id).collect::<Vec<_>>();
+    let order = relation_v2::family_refresh_order(tx, rollups.parents, &family).await?;
+    let mut prepared: HashMap<_, _> = parents.into_iter().map(|p| (p.staged.record_id, p)).collect();
+    let mut results = Vec::with_capacity(family.len());
+    for id in order {
+        if let Some(parent) = prepared.remove(&id) {
+            results.push(recalculate_parent(tx, parent, actor, is_bot).await?);
+        } else {
+            relation_v2::refresh_record(tx, id, rollups.actor, &rollups.declarations).await?;
+        }
     }
     Ok(results)
 }

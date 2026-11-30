@@ -6,7 +6,7 @@ use crate::{
 };
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, Statement};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub fn is_rollup(formula: &Value) -> bool {
@@ -170,7 +170,7 @@ pub async fn recalculate_values(
     Ok(validated.values)
 }
 
-async fn refresh_one(
+pub(super) async fn refresh_one(
     tx: &DatabaseTransaction,
     form: &FormResponse,
     id: Uuid,
@@ -188,70 +188,117 @@ async fn refresh_one(
         .map(Some)
 }
 
-/// A newly active child contributes to its parents even if its own values stay equal.
-pub async fn refresh_archive_change(
+/// Restore the row's own values before refreshing its family in dependency order.
+pub async fn restore_values(
     tx: &DatabaseTransaction,
     form: &FormResponse,
     record: &crate::routes::form::RecordResponse,
-    restoring: bool,
     actor: Option<Uuid>,
 ) -> Result<String, ApiError> {
-    let declarations = super::ReverseDeclarations::default();
-    let changed_title = if restoring {
-        refresh_one(tx, form, record.id, &record.values, actor, &declarations).await?
-    } else {
-        None
-    };
-    let parents = parent_ids(tx, &[record.id]).await?;
-    refresh_with_declarations(tx, &parents, actor, &declarations).await?;
-    Ok(changed_title.unwrap_or_else(|| record.title.clone()))
+    Ok(refresh_one(
+        tx,
+        form,
+        record.id,
+        &record.values,
+        actor,
+        &super::ReverseDeclarations::default(),
+    )
+    .await?
+    .unwrap_or_else(|| record.title.clone()))
 }
 
-pub async fn refresh_parents(
-    tx: &DatabaseTransaction,
-    parents: &BTreeSet<Uuid>,
-    actor: Option<Uuid>,
-) -> Result<(), ApiError> {
-    refresh_with_declarations(tx, parents, actor, &super::ReverseDeclarations::default()).await
+#[derive(Default)]
+pub struct PendingRefresh {
+    pub(crate) parents: BTreeSet<Uuid>,
+    pub(crate) actor: Option<Uuid>,
+    pub(crate) declarations: super::ReverseDeclarations,
 }
 
-pub(super) async fn refresh_with_declarations(
+impl PendingRefresh {
+    pub(crate) async fn from_child(tx: &DatabaseTransaction, id: Uuid, actor: Option<Uuid>) -> Result<Self, ApiError> {
+        Ok(Self {
+            parents: parent_ids(tx, &[id]).await?,
+            actor,
+            ..Self::default()
+        })
+    }
+
+    pub(crate) async fn finish(self, tx: &DatabaseTransaction) -> Result<(), ApiError> {
+        for id in refresh_order(tx, &self.parents).await? {
+            refresh_record(tx, id, self.actor, &self.declarations).await?;
+        }
+        Ok(())
+    }
+}
+
+pub async fn refresh_record(
     tx: &DatabaseTransaction,
-    parents: &BTreeSet<Uuid>,
+    id: Uuid,
     actor: Option<Uuid>,
     declarations: &super::ReverseDeclarations,
 ) -> Result<(), ApiError> {
-    let mut pending = parents.clone();
-    for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let mut changed = Vec::new();
-        for id in pending {
-            let Some(row) = tx
-                .query_one(Statement::from_sql_and_values(
-                    DbBackend::Postgres,
-                    "SELECT form_id,values FROM form_records WHERE id=$1 AND archived_at IS NULL",
-                    [id.into()],
-                ))
-                .await?
-            else {
-                continue;
-            };
-            let form = find_form_with_conn(tx, row.try_get("", "form_id")?).await?;
-            let old: Value = row.try_get("", "values")?;
-            if refresh_one(tx, &form, id, &old, actor, declarations).await?.is_some() {
-                changed.push(id);
-            }
-        }
-        pending = parent_ids(tx, &changed).await?;
-        pending.extend(legacy_parents(tx, &changed).await?);
+    let Some(row) = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT form_id,values FROM form_records WHERE id=$1 AND archived_at IS NULL",
+            [id.into()],
+        ))
+        .await?
+    else {
+        return Ok(());
+    };
+    let form = find_form_with_conn(tx, row.try_get("", "form_id")?).await?;
+    refresh_one(tx, &form, id, &row.try_get("", "values")?, actor, declarations).await?;
+    Ok(())
+}
+
+/// Under R, every path from a root to a dependent row is stable. Use the *last* layer
+/// reaching each row: every child then precedes every parent, including overlapping roots.
+pub async fn refresh_order(db: &impl ConnectionTrait, roots: &BTreeSet<Uuid>) -> Result<Vec<Uuid>, ApiError> {
+    order_within(db, roots, None).await
+}
+
+/// Legacy family writers authorize and stage their direct parents separately. Include them in
+/// the ordering, but keep their existing lock family for ordinary legacy-only edits.
+pub async fn family_refresh_order(
+    db: &impl ConnectionTrait,
+    mut roots: BTreeSet<Uuid>,
+    family: &[Uuid],
+) -> Result<Vec<Uuid>, ApiError> {
+    if roots.is_empty() && family.len() == 1 && parent_ids(db, family).await?.is_empty() {
+        return Ok(family.to_vec());
     }
-    if pending.is_empty() {
-        Ok(())
-    } else {
-        Err(Refusal::WorkLimit.error())
+    let derived = roots.iter().copied().collect();
+    roots.extend(family);
+    let planned = ancestor_rows(db, roots.iter().copied().collect(), derived).await?;
+    order_within(db, &roots, Some(&planned)).await
+}
+
+async fn order_within(
+    db: &impl ConnectionTrait,
+    roots: &BTreeSet<Uuid>,
+    planned: Option<&[Uuid]>,
+) -> Result<Vec<Uuid>, ApiError> {
+    let mut layer = roots.clone();
+    let mut depths = BTreeMap::new();
+    for depth in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
+        if layer.is_empty() {
+            break;
+        }
+        depths.extend(layer.iter().map(|id| (*id, depth)));
+        let children = layer.into_iter().collect::<Vec<_>>();
+        layer = parent_ids(db, &children).await?;
+        layer.extend(legacy_parents(db, &children).await?);
+        if let Some(planned) = planned {
+            layer.retain(|id| planned.binary_search(id).is_ok());
+        }
     }
+    if !layer.is_empty() {
+        return Err(Refusal::WorkLimit.error());
+    }
+    let mut ordered = depths.into_iter().collect::<Vec<_>>();
+    ordered.sort_unstable_by_key(|&(id, depth)| (depth, id));
+    Ok(ordered.into_iter().map(|(id, _)| id).collect())
 }
 
 /// Determine D keys while R and F are held, before any record is locked. Only authorized
@@ -260,16 +307,28 @@ pub async fn write_rows(
     tx: &DatabaseTransaction,
     form: &FormResponse,
     reader: &super::Reader<'_>,
-    mut records: Vec<Uuid>,
+    records: Vec<Uuid>,
     input: Option<&Value>,
 ) -> Result<Vec<Uuid>, ApiError> {
+    write_rows_with_legacy(tx, form, reader, records, vec![], input).await
+}
+
+/// Claims and unique merges also refresh the legacy parents of their directly changed rows.
+pub async fn write_rows_with_legacy(
+    tx: &DatabaseTransaction,
+    form: &FormResponse,
+    reader: &super::Reader<'_>,
+    mut records: Vec<Uuid>,
+    mut legacy: Vec<Uuid>,
+    input: Option<&Value>,
+) -> Result<Vec<Uuid>, ApiError> {
+    records.extend(&legacy);
     let existing = super::effects::existing_rows(tx, &records).await?;
     records.extend(existing.lines);
     records.extend(&existing.targets);
-    // Only counter rows changed by effects (and the parents refresh recalculates) reach legacy
-    // `child_*` parents here. The written record keeps the legacy aggregate path it had before
-    // (its own parent family), so an ordinary write never inherits this planner's ancestor limit.
-    let mut legacy: Vec<Uuid> = existing.targets;
+    // Direct console edits handle their legacy parents through the authorized family writer.
+    // Claims, counter effects and refreshed rollup targets use the derived writer instead.
+    legacy.extend(existing.targets);
     if let Some(input) = input {
         for rel in
             super::fields(&form.schema).filter(|f| f.get("effects").is_some() || f["relation"].get("reverse").is_some())
@@ -315,9 +374,7 @@ pub async fn write_rows(
                     .records(tx, "r.id=ANY($9)", vec![ids.into_iter().collect::<Vec<_>>().into()], "")
                     .await?;
                 records.extend(rows.iter().map(|r| r.id));
-                if effects {
-                    legacy.extend(rows.iter().map(|r| r.id));
-                }
+                legacy.extend(rows.iter().map(|r| r.id));
             }
         }
     }
@@ -325,7 +382,7 @@ pub async fn write_rows(
 }
 
 /// Include every rollup ancestor and each legacy ancestor that refresh may write.
-pub async fn ancestor_rows(
+async fn ancestor_rows(
     db: &impl ConnectionTrait,
     mut records: Vec<Uuid>,
     mut legacy: Vec<Uuid>,
@@ -333,8 +390,6 @@ pub async fn ancestor_rows(
     let mut planned = records.iter().copied().collect::<BTreeSet<_>>();
     let mut expanded_legacy = legacy.iter().copied().collect::<BTreeSet<_>>();
     for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
-        // Refresh follows legacy parents only from rows it recalculates (rollup parents and
-        // counter targets), never from the written record itself; plan exactly those.
         let mut parents = parent_ids(db, &records).await?;
         parents.extend(legacy_parents(db, &legacy).await?);
         records = parents.difference(&planned).copied().collect();

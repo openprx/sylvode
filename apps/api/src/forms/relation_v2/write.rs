@@ -101,9 +101,9 @@ pub async fn write(
             .boxed()
             .await?;
     }
-    let affected = std::iter::once(record)
-        .chain(claimed.keys().copied())
-        .collect::<Vec<_>>();
+    let mut affected = claimed.keys().copied().collect::<Vec<_>>();
+    parents.extend(super::derived::legacy_parents(tx, &affected).await?);
+    affected.push(record);
     parents.extend(super::parent_ids(tx, &affected).await?);
     parents.remove(&record);
     let staged = if pending.is_empty() {
@@ -236,6 +236,15 @@ pub struct Changes {
 }
 
 impl Changes {
+    pub(super) async fn include_legacy_parents(
+        &mut self,
+        tx: &DatabaseTransaction,
+        ids: &[Uuid],
+    ) -> Result<(), ApiError> {
+        self.parents.extend(super::derived::legacy_parents(tx, ids).await?);
+        Ok(())
+    }
+
     // A counter patch contains only scalar fields. Its parents can be refreshed once, after
     // the entire effect batch has persisted, so rollups see the final set of counters.
     pub(super) fn counter_parents(self) -> Result<BTreeSet<Uuid>, ApiError> {
@@ -245,8 +254,8 @@ impl Changes {
         Ok(self.parents)
     }
 
-    /// The caller has persisted the source. Recalculate from its committed-in-transaction values
-    /// before emitting any of the relation events.
+    /// The caller has persisted the source. Refresh its ancestors and the counters' ancestors
+    /// together once all changes are visible in the transaction.
     pub async fn finish(
         self,
         tx: &DatabaseTransaction,
@@ -255,12 +264,28 @@ impl Changes {
         id: Uuid,
         actor: Option<Uuid>,
     ) -> Result<(), ApiError> {
-        super::derived::refresh_with_declarations(tx, &self.parents, actor, &self.declarations).await?;
+        self.apply(tx, state, form, id, actor).await?.finish(tx).await
+    }
+
+    pub(crate) async fn apply(
+        self,
+        tx: &DatabaseTransaction,
+        state: &platform::app::AppState,
+        form: &FormResponse,
+        id: Uuid,
+        actor: Option<Uuid>,
+    ) -> Result<super::PendingRefresh, ApiError> {
         for (member, (source, fields)) in self.claimed {
             emit(tx, &source, member, actor, &fields).await?;
         }
         emit(tx, form, id, actor, &self.changed).await?;
-        self.effects.apply(tx, state, actor, &self.declarations).await
+        let mut parents = self.parents;
+        self.effects.apply(tx, state, actor, &mut parents).await?;
+        Ok(super::PendingRefresh {
+            parents,
+            declarations: self.declarations,
+            actor,
+        })
     }
 }
 
