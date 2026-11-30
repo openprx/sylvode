@@ -1957,6 +1957,7 @@ mod flow_database_tests {
             iat: 0,
             exp: 4_102_444_800,
             sv: 0,
+            sid: Some(uuid::Uuid::new_v4().to_string()),
         })
     }
 
@@ -1968,6 +1969,7 @@ mod flow_database_tests {
             subject: user_id.to_string(),
             version: 0,
             expires: None,
+            session: uuid::Uuid::new_v4(),
         }
     }
 
@@ -11023,6 +11025,7 @@ mod flow_database_tests {
             subject: owner_id.to_string(),
             version: 0,
             expires: None,
+            session: uuid::Uuid::new_v4(),
         };
         let commit = |input| {
             credential().scope(Box::pin(post_flow_conversion(

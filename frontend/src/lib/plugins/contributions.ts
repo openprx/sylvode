@@ -14,6 +14,7 @@ export const slotLimits: Record<PluginSlotV3, number> = {
 	'form.record.detail': 6,
 	'form.record.actions': 4,
 	'form.list.toolbar': 4,
+	'workspace.background': 0,
 	'project.view': 12
 };
 

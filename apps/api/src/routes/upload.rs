@@ -36,7 +36,8 @@ use crate::{
     services::object_storage::ObjectStorage,
 };
 
-const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
+pub mod slots;
+pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 pub(crate) const THUMBNAIL_MAX_DIMENSION: u32 = 320;
 const SIGNATURE_SIGNED_DOWNLOAD_TTL_MINUTES: i64 = 10;
 const SUPPORTED_FILE_TYPES_MESSAGE: &str =
@@ -106,9 +107,16 @@ where
 }
 
 impl UploadAccess {
-    async fn authorize(&self, state: &AppState, object_key: &str) -> Result<ownership::OwnedUpload, ApiError> {
+    /// The one ownership check of every download. `project` pins the project-bound readback route.
+    async fn authorize(
+        &self,
+        state: &AppState,
+        object_key: &str,
+        project: Option<Uuid>,
+    ) -> Result<ownership::OwnedUpload, ApiError> {
         let owner = ownership::lookup(state, object_key)
             .await?
+            .filter(|owner| project.is_none_or(|p| owner.project_id() == Some(p)))
             .ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
         owner.authorize(state, self).await.map_err(|err| match err {
             ApiError::Database(_) | ApiError::Internal => err,
@@ -179,7 +187,7 @@ async fn upload_file_from_multipart(
     if part.data.is_empty() {
         return Err(ApiError::BadRequest("file is empty".to_string()));
     }
-    if part.data.len() > MAX_FILE_SIZE {
+    if part.data.len() > MAX_UPLOAD_BYTES {
         return Err(ApiError::BadRequest(
             "file size must be less than or equal to 50MB".to_string(),
         ));
@@ -244,43 +252,8 @@ pub async fn get_uploaded_file(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
-) -> Result<impl IntoResponse, ApiError> {
-    ensure_upload_file_name(&file_name)?;
-    read_owned_object(&state, &access, &file_name).await
-}
-
-async fn read_owned_object(state: &AppState, access: &UploadAccess, key: &str) -> Result<Response, ApiError> {
-    let owner = access.authorize(state, key).await?;
-    let data = ObjectStorage::from_runtime_config()?
-        .get(key)
-        .await
-        .map_err(|_| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
-    let mime = owner.verified_type(state, key, &data).await?;
-    Ok(download_response(key, mime, data))
-}
-
-fn download_response(name: &str, stored_type: Option<&str>, data: Vec<u8>) -> Response {
-    // Sources carry their verified MIME from publication. Derivatives are encoded by the server.
-    let ext = extension_from_filename(name).filter(|ext| {
-        stored_type.is_none_or(|mime| mime == media::content_type(ext))
-            && (!media::inline(ext) || media::matches(ext, &data))
-    });
-    let inline = ext.is_some_and(media::inline);
-    let mime = ext.map_or("application/octet-stream", media::content_type);
-    (
-        [
-            (header::CONTENT_TYPE, mime),
-            (
-                header::CONTENT_DISPOSITION,
-                if inline { "inline" } else { "attachment" },
-            ),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'"),
-            (header::CACHE_CONTROL, "private, no-store"),
-        ],
-        data,
-    )
-        .into_response()
+) -> Response {
+    owned_download(&state, &access, &file_name, None, None).await
 }
 
 /// GET /`uploads/thumbnails/:file_name` - Serve uploaded thumbnail derivative
@@ -288,9 +261,8 @@ pub async fn get_uploaded_thumbnail(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
-) -> Result<impl IntoResponse, ApiError> {
-    ensure_upload_file_name(&file_name)?;
-    read_owned_object(&state, &access, &format!("thumbnails/{file_name}")).await
+) -> Response {
+    owned_download(&state, &access, &file_name, Some("thumbnails/"), None).await
 }
 
 /// GET /`uploads/previews/:file_name` - Serve uploaded preview derivative
@@ -298,9 +270,8 @@ pub async fn get_uploaded_preview(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
-) -> Result<impl IntoResponse, ApiError> {
-    ensure_upload_file_name(&file_name)?;
-    read_owned_object(&state, &access, &format!("previews/{file_name}")).await
+) -> Response {
+    owned_download(&state, &access, &file_name, Some("previews/"), None).await
 }
 
 /// GET /`uploads/variants/:file_name` - Serve uploaded configured variant derivative
@@ -308,9 +279,90 @@ pub async fn get_uploaded_variant(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
-) -> Result<impl IntoResponse, ApiError> {
-    ensure_upload_file_name(&file_name)?;
-    read_owned_object(&state, &access, &format!("variants/{file_name}")).await
+) -> Response {
+    owned_download(&state, &access, &file_name, Some("variants/"), None).await
+}
+
+/// GET /`projects/:project_id/uploads/:file_name` - Project-bound readback of an upload
+/// (thumbnails are named `thumb-*`); an object of another project is not found.
+pub async fn get_project_upload(
+    State(state): State<AppState>,
+    access: UploadAccess,
+    Path((project, file_name)): Path<(Uuid, String)>,
+) -> Response {
+    let directory = file_name.starts_with("thumb-").then_some("thumbnails/");
+    owned_download(&state, &access, &file_name, directory, Some(project)).await
+}
+
+/// The single download path of every multipart and slot object and their derivatives: one
+/// ownership lookup, one refusal (HTTP 404 with the coded `not_found` body) and one header set.
+async fn owned_download(
+    state: &AppState,
+    access: &UploadAccess,
+    file_name: &str,
+    directory: Option<&str>,
+    project: Option<Uuid>,
+) -> Response {
+    let result: Result<Response, ApiError> = async {
+        ensure_upload_file_name(file_name)?;
+        let key = format!("{}{file_name}", directory.unwrap_or_default());
+        let owner = access.authorize(state, &key, project).await?;
+        let data = ObjectStorage::from_runtime_config()?.get(&key).await.map_err(|error| {
+            if error.kind() == crate::error::ApiErrorKind::NotFound {
+                ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE)
+            } else {
+                error
+            }
+        })?;
+        let mime = owner.verified_type(state, &key, &data).await?;
+        download_response(&key, mime, owner.original_name(), data)
+    }
+    .await;
+    result.unwrap_or_else(slots::response)
+}
+
+/// Response headers of every served upload. Only verified PNG, JPEG, GIF, `WebP`, MP4 and `WebM`
+/// display inline; everything else downloads as an attachment, named when the owner records it.
+fn download_response(
+    name: &str,
+    stored_type: Option<&str>,
+    original_name: Option<&str>,
+    data: Vec<u8>,
+) -> Result<Response, ApiError> {
+    use axum::http::HeaderValue;
+    // Sources carry their verified MIME from publication. Derivatives are encoded by the server.
+    let ext = media::extension(name).filter(|ext| {
+        stored_type.is_none_or(|mime| mime == media::content_type(ext))
+            && (!media::inline(ext) || media::matches(ext, &data))
+    });
+    let inline = ext.is_some_and(media::inline);
+    let mime = ext.map_or("application/octet-stream", media::content_type);
+    let disposition = match (inline, original_name) {
+        (true, _) => HeaderValue::from_static("inline"),
+        (false, None) => HeaderValue::from_static("attachment"),
+        (false, Some(original)) => {
+            let encoded: String = url::form_urlencoded::byte_serialize(original.as_bytes()).collect();
+            let value = format!(
+                "attachment; filename*=UTF-8''{}",
+                encoded.replace('+', "%20").replace('*', "%2A")
+            );
+            HeaderValue::from_str(&value).map_err(|_| ApiError::Internal)?
+        }
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static("sandbox; default-src 'none'"),
+            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("private, no-store")),
+        ],
+        data,
+    )
+        .into_response())
 }
 
 /// GET /`uploads/signatures/:file_name` - Serve stored signature image
@@ -320,10 +372,12 @@ pub async fn get_uploaded_signature(
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     ensure_signature_file_name(&file_name)?;
-    access.authorize(&state, &format!("signatures/{file_name}")).await?;
+    access
+        .authorize(&state, &format!("signatures/{file_name}"), None)
+        .await?;
     let data = read_signature_object(&file_name).await?;
 
-    Ok(download_response(&file_name, None, data))
+    download_response(&file_name, None, None, data)
 }
 
 /// POST /api/v1/uploads/signatures/:file_name/signed-url - Create signed signature download URL
@@ -333,7 +387,9 @@ pub async fn create_uploaded_signature_signed_url(
     Path(file_name): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     ensure_signature_file_name(&file_name)?;
-    access.authorize(&state, &format!("signatures/{file_name}")).await?;
+    access
+        .authorize(&state, &format!("signatures/{file_name}"), None)
+        .await?;
     let _ = read_signature_object(&file_name).await?;
     let expires_at = Timestamp::now() + Duration::minutes(SIGNATURE_SIGNED_DOWNLOAD_TTL_MINUTES);
     Ok(ApiResponse::success(signature_signed_download_response(
@@ -364,7 +420,7 @@ pub async fn download_signed_uploaded_signature(
         .ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
     let data = read_signature_object(&file_name).await?;
 
-    Ok(download_response(&file_name, None, data))
+    download_response(&file_name, None, None, data)
 }
 
 pub(crate) fn is_image_extension(ext: &str) -> bool {
@@ -1094,10 +1150,7 @@ mod tests {
             bot: None,
             bot_access: None,
         };
-        let source_response = get_uploaded_file(State(state.clone()), reader(), Path(uploaded.filename.clone()))
-            .await
-            .expect("source GET should succeed")
-            .into_response();
+        let source_response = get_uploaded_file(State(state.clone()), reader(), Path(uploaded.filename.clone())).await;
         assert_eq!(source_response.status(), axum::http::StatusCode::OK);
         let source_response_bytes = to_bytes(source_response.into_body(), usize::MAX)
             .await
@@ -1108,10 +1161,7 @@ mod tests {
             .strip_prefix("thumbnails/")
             .expect("thumbnail key should include prefix");
         let thumbnail_response =
-            get_uploaded_thumbnail(State(state.clone()), reader(), Path(thumbnail_file_name.to_string()))
-                .await
-                .expect("thumbnail GET should succeed")
-                .into_response();
+            get_uploaded_thumbnail(State(state.clone()), reader(), Path(thumbnail_file_name.to_string())).await;
         assert_eq!(thumbnail_response.status(), axum::http::StatusCode::OK);
         let thumbnail_response_bytes = to_bytes(thumbnail_response.into_body(), usize::MAX)
             .await

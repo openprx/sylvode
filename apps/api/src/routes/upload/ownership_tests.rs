@@ -17,7 +17,12 @@ async fn request(app: &Router, request: Request<Body>) -> (HeaderMap, Bytes) {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let response = app.clone().oneshot(request).await.expect("router");
         let (parts, body) = response.into_parts();
-        assert!(parts.status.is_success(), "{}", parts.status);
+        // Download refusals carry HTTP 404 with the coded body; everything else succeeds.
+        assert!(
+            parts.status.is_success() || parts.status == axum::http::StatusCode::NOT_FOUND,
+            "{}",
+            parts.status
+        );
         (parts.headers, to_bytes(body, 128 * 1024).await.expect("body"))
     })
     .await

@@ -58,6 +58,8 @@ async fn spawn_api() -> Result<(String, Seen, Surfaces), BoxError> {
                 .unwrap_or_default()
                 .to_string();
             surface_log.lock().await.push(declared);
+            let slot_header = request.headers().get("x-upload-token").is_some_and(|v| v=="fixture-slot");
+            let bearer = request.headers().contains_key("authorization");
             let method = request.method().to_string();
             let target = request
                 .uri()
@@ -66,7 +68,7 @@ async fn spawn_api() -> Result<(String, Seen, Surfaces), BoxError> {
             let body = axum::body::to_bytes(request.into_body(), 1 << 20)
                 .await
                 .unwrap_or_else(|_| Bytes::new());
-            let body = normalized_multipart(&String::from_utf8_lossy(&body));
+            let body = String::from_utf8_lossy(&body).into_owned();
             log.lock().await.push((method.clone(), target.clone(), body.clone()));
             if target.contains(MISSING) || body.contains(MISSING) {
                 return (
@@ -74,6 +76,21 @@ async fn spawn_api() -> Result<(String, Seen, Surfaces), BoxError> {
                     Json(json!({"code": 404, "message": "Resource not found", "data": null})),
                 )
                     .into_response();
+            }
+            if target.ends_with("/upload-slots") {
+                let expected = json!({"filename":"upload.txt","size_bytes":b"shared command upload\n".len()});
+                assert_eq!(serde_json::from_str::<Value>(&body).ok(),Some(expected));
+                assert!(bearer);
+                return (StatusCode::CREATED,Json(json!({"code":0,"data":{
+                    "file_id":WORK_ITEM,"content_type":"text/plain; charset=utf-8","upload_token":"fixture-slot",
+                    "upload_url":"https://public.example.invalid/api/v1/upload-slots/33333333-3333-4333-8333-333333333333"
+                }}))).into_response();
+            }
+            if target == format!("/api/v1/upload-slots/{WORK_ITEM}") {
+                assert_eq!(method, "PUT");
+                assert!(slot_header && !bearer);
+                assert_eq!(body,"shared command upload\n");
+                return (StatusCode::CREATED, Json(json!({"file_id":WORK_ITEM,"url":"/uploads/upload.txt"}))).into_response();
             }
             let echoed: Value = serde_json::from_str(&body).unwrap_or(Value::String(body));
             Json(json!({
@@ -101,15 +118,6 @@ async fn spawn_api() -> Result<(String, Seen, Surfaces), BoxError> {
         let _ = axum::serve(listener, router).await;
     });
     Ok((format!("http://{addr}"), seen, surfaces))
-}
-
-/// A multipart body with its random boundary replaced by a fixed token, so two uploads of the
-/// same file compare equal. Any other body is returned unchanged.
-fn normalized_multipart(body: &str) -> String {
-    match body.split_once("\r\n") {
-        Some((first, _)) if first.starts_with("--") && first.len() > 2 => body.replace(first, "--BOUNDARY"),
-        _ => body.to_string(),
-    }
 }
 
 /// A loopback URL nothing listens on, for the network-failure path.
@@ -453,20 +461,25 @@ async fn files_commands() -> TestResult {
     assert_help(&fixture, "files").await?;
     let upload = fixture.upload.display().to_string();
     let upload_missing = fixture.upload_missing.display().to_string();
-    assert_command(&fixture, &["files", "upload", "--file", &upload], Expect::Success).await?;
     assert_command(
         &fixture,
-        &["files", "upload", "--file", &upload_missing],
+        &["files", "upload", &upload, "--project-id", PROJECT],
+        Expect::Success,
+    )
+    .await?;
+    assert_command(
+        &fixture,
+        &["files", "upload", &upload_missing, "--project-id", PROJECT],
         Expect::ApiError,
     )
     .await?;
     assert_command(
         &fixture,
-        &["files", "upload", "--file", "/nonexistent/sylvode-upload"],
+        &["files", "upload", "missing-file", "--project-id", PROJECT],
         Expect::LocalFailure,
     )
     .await?;
-    assert_network_failure(&fixture, &["files", "upload", "--file", &upload]).await
+    assert_network_failure(&fixture, &["files", "upload", &upload, "--project-id", PROJECT]).await
 }
 
 #[tokio::test]

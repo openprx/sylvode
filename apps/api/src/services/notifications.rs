@@ -43,6 +43,24 @@ pub struct NotificationPreferences {
     pub daily_digest: bool,
     #[serde(default)]
     pub language: Language,
+    #[serde(default)]
+    pub plugin_sound: PluginSound,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSound {
+    pub muted: bool,
+    pub volume: u8,
+}
+
+impl Default for PluginSound {
+    fn default() -> Self {
+        Self {
+            muted: false,
+            volume: 70,
+        }
+    }
 }
 
 impl Default for NotificationPreferences {
@@ -53,6 +71,7 @@ impl Default for NotificationPreferences {
             mention_only: false,
             daily_digest: true,
             language: Language::En,
+            plugin_sound: PluginSound::default(),
         }
     }
 }

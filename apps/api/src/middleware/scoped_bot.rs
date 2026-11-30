@@ -1050,6 +1050,7 @@ mod tests {
         // Project-resolved: every route whose target is a project's resource.
         for (method, pattern) in [
             ("GET", "/api/v1/projects/{id}"),
+            ("POST", "/api/v1/projects/{project_id}/upload-slots"),
             ("POST", "/api/v1/projects/{project_id}/issues"),
             ("POST", "/api/v1/issues/{issue_id}/comments"),
             ("PATCH", "/api/v1/forms/{form_id}"),

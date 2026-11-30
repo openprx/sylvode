@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { t } from 'svelte-i18n';
@@ -108,12 +110,15 @@
 								<ul class="list-disc pl-5">
 									{#each manifest.contributions as contribution (contribution.id)}
 										<li>
-											{contribution.label} · {$t(slotLabelKey(contribution.slot))} ·
-											{contribution.route
-												? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
-												: $t('plugins.layoutV3.form', {
-														values: { form: contribution.form_key }
-													})}
+											{contribution.label} · {$t(
+												slotLabelKey(contribution.slot)
+											)}{#if contribution.slot !== 'workspace.background'}
+												·
+												{contribution.route
+													? $t('plugins.layoutV3.route', { values: { route: contribution.route } })
+													: $t('plugins.layoutV3.form', {
+															values: { form: contribution.form_key }
+														})}{/if}
 										</li>
 									{/each}
 								</ul>
@@ -123,6 +128,10 @@
 										<li>
 											{#if option.kind === 'display'}
 												{$t('plugins.layoutV3.grant.display')}
+											{:else if option.kind === 'events'}{$t('pluginEvents.grantEvents', {
+													values: { id: option.grant.slice(7) }
+												})}
+											{:else if option.kind === 'notify'}{$t('pluginEvents.grantNotify')}
 											{:else if option.kind === 'read' && option.read}
 												{$t('plugins.layoutV3.grant.read', {
 													values: {

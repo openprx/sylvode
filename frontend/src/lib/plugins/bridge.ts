@@ -31,6 +31,7 @@ export const bridgeProtocolV2 = 2;
 /** Port methods a protocol 2 plugin may request. Anything else is `method_unavailable`. */
 export const bridgeMethods = [
 	'host.context',
+	'host.notify',
 	'data.describe',
 	'data.query',
 	'data.record',

@@ -344,16 +344,6 @@ pub struct ListRecordsQuery<'a> {
     pub filter_value: Option<&'a str>,
 }
 
-#[derive(Debug, Clone)]
-pub struct UploadedFile {
-    pub url: String,
-    pub filename: String,
-    pub storage_backend: Option<String>,
-    pub object_key: Option<String>,
-    pub thumbnail_url: Option<String>,
-    pub thumbnail_object_key: Option<String>,
-}
-
 impl SylvodeClient {
     /// Builds a client from settings the caller has already resolved.
     ///
@@ -1482,75 +1472,20 @@ impl SylvodeClient {
 
     // ---- Uploads ----
 
-    pub async fn upload_file(
+    pub async fn create_upload_slot(
         &self,
-        project_id: Option<&str>,
+        project_id: uuid::Uuid,
         filename: &str,
-        content: Vec<u8>,
-    ) -> Result<UploadedFile, String> {
-        let url = format!("{}/api/v1/upload", self.base_url);
-        let part = multipart::Part::bytes(content)
-            .file_name(filename.to_string())
-            .mime_str(detect_mime_type_from_filename(filename))
-            .map_err(|e| format!("Failed to build multipart part: {e}"))?;
-        let form = multipart::Form::new().part("file", part);
-
-        let mut query = vec![("workspace_id", self.workspace().await?)];
-        if let Some(project) = project_id {
-            query.push(("project_id", project.to_string()));
-        }
-        let resp = self
-            .operation_headers(self.client.post(&url))
-            .query(&query)
-            .header("Authorization", self.authorization()?)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| format!("Request failed: {e}"))?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(rejected_request_error(status, "/api/v1/upload", &body));
-        }
-
-        let payload: Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("Failed to deserialize response: {e}"))?;
-
-        check_response_envelope(&payload, "/api/v1/upload")?;
-
-        let data = payload
-            .get("data")
-            .ok_or_else(|| "Missing data in /api/v1/upload response".to_string())?;
-
-        let url = data
-            .get("url")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "Missing data.url in /api/v1/upload response".to_string())?
-            .to_string();
-        let filename = data
-            .get("filename")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "Missing data.filename in /api/v1/upload response".to_string())?
-            .to_string();
-        let storage_backend = data.get("storage_backend").and_then(Value::as_str).map(str::to_string);
-        let object_key = data.get("object_key").and_then(Value::as_str).map(str::to_string);
-        let thumbnail_url = data.get("thumbnail_url").and_then(Value::as_str).map(str::to_string);
-        let thumbnail_object_key = data
-            .get("thumbnail_object_key")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-
-        Ok(UploadedFile {
-            url,
-            filename,
-            storage_backend,
-            object_key,
-            thumbnail_url,
-            thumbnail_object_key,
-        })
+        size_bytes: u64,
+    ) -> Result<Value, String> {
+        let path = format!("/api/v1/projects/{project_id}/upload-slots");
+        let mut envelope: Value = self
+            .post(&path, &serde_json::json!({"filename":filename,"size_bytes":size_bytes}))
+            .await?;
+        envelope
+            .get_mut("data")
+            .map(Value::take)
+            .ok_or_else(|| "Missing upload slot in response".to_owned())
     }
 
     // ---- Proposals ----
@@ -2071,51 +2006,6 @@ impl SylvodeClient {
     // compilation, `cli_app::dispatch` calls the generic `get`/`post` below directly for these
     // two endpoints — which are already exercised, in both compiled copies, by every other
     // domain method in this `impl` block.
-}
-
-fn detect_mime_type_from_filename(filename: &str) -> &'static str {
-    use std::path::Path;
-    let path = Path::new(filename);
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-
-    // Special case: .tar.gz is a compound extension not handled by Path::extension
-    if filename.to_ascii_lowercase().ends_with(".tar.gz") {
-        return "application/gzip";
-    }
-
-    if ext.eq_ignore_ascii_case("png") {
-        "image/png"
-    } else if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") {
-        "image/jpeg"
-    } else if ext.eq_ignore_ascii_case("gif") {
-        "image/gif"
-    } else if ext.eq_ignore_ascii_case("webp") {
-        "image/webp"
-    } else if ext.eq_ignore_ascii_case("mp4") {
-        "video/mp4"
-    } else if ext.eq_ignore_ascii_case("webm") {
-        "video/webm"
-    } else if ext.eq_ignore_ascii_case("mov") {
-        "video/quicktime"
-    } else if ext.eq_ignore_ascii_case("avi") {
-        "video/x-msvideo"
-    } else if ext.eq_ignore_ascii_case("zip") {
-        "application/zip"
-    } else if ext.eq_ignore_ascii_case("gz") {
-        "application/gzip"
-    } else if ext.eq_ignore_ascii_case("log") || ext.eq_ignore_ascii_case("txt") {
-        "text/plain"
-    } else if ext.eq_ignore_ascii_case("pdf") {
-        "application/pdf"
-    } else if ext.eq_ignore_ascii_case("json") {
-        "application/json"
-    } else if ext.eq_ignore_ascii_case("csv") {
-        "text/csv"
-    } else if ext.eq_ignore_ascii_case("xml") {
-        "application/xml"
-    } else {
-        "application/octet-stream"
-    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 	import { authApi } from '#lib/api/auth.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { toast } from '#lib/stores/toast.js';
+	import PluginSoundSettings from './plugin-events/PluginSoundSettings.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Switch from '#lib/ui/switch/Switch.svelte';
@@ -104,4 +105,5 @@
 			>{$t('notificationPrefs.save')}</Button
 		>
 	</div>
+	<PluginSoundSettings />
 </Card>

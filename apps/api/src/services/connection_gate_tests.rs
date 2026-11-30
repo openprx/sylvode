@@ -228,19 +228,21 @@ async fn mentioning_a_bot_that_is_not_connected_here_creates_no_task_and_the_com
         let bot = c.bot;
         let text = text.to_owned();
         async move {
-            crate::routes::comment::create_comment(
-                State(state),
-                Extension(claims_for(owner)),
-                None,
-                HeaderMap::new(),
-                Path(issue),
-                Json(crate::routes::comment::CreateCommentRequest {
-                    content: Some(text),
-                    body: None,
-                    mentions: Some(vec![bot]),
-                }),
-            )
-            .await
+            crate::middleware::write_credential::WriteCredential::session(&claims_for(owner))?
+                .scope(Box::pin(crate::routes::comment::create_comment(
+                    State(state),
+                    Extension(claims_for(owner)),
+                    None,
+                    HeaderMap::new(),
+                    Path(issue),
+                    Json(crate::routes::comment::CreateCommentRequest {
+                        attachments: Vec::new(),
+                        content: Some(text),
+                        body: None,
+                        mentions: Some(vec![bot]),
+                    }),
+                )))
+                .await
         }
     };
     comment("@Gate bot please look")

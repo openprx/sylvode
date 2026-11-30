@@ -1,7 +1,13 @@
 import type { PluginUploadV3 } from '../api/plugin-packages';
 
-const slots = ['form.record.detail', 'form.record.actions', 'form.list.toolbar', 'project.view'];
-const kinds = ['panel', 'action', 'view'];
+const slots = [
+	'form.record.detail',
+	'form.record.actions',
+	'form.list.toolbar',
+	'project.view',
+	'workspace.background'
+];
+const kinds = ['panel', 'action', 'view', 'background'];
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -15,6 +21,8 @@ function isContributionV3(value: unknown): boolean {
 		typeof value.view === 'string' &&
 		kinds.includes(value.kind as string) &&
 		slots.includes(value.slot as string) &&
+		(value.slot === 'workspace.background') === (value.kind === 'background') &&
+		(value.kind !== 'background' || (value.form_key === null && value.route === null)) &&
 		(value.route === null || typeof value.route === 'string') &&
 		(value.form_key === null || typeof value.form_key === 'string')
 	);
@@ -50,6 +58,27 @@ function validV3(value: Record<string, unknown>): boolean {
 		typeof entry.sha256 === 'string' &&
 		Array.isArray(manifest.contributions) &&
 		manifest.contributions.every(isContributionV3) &&
+		(manifest.events === undefined ||
+			(Array.isArray(manifest.events) &&
+				manifest.events.every(
+					(s) =>
+						isObject(s) &&
+						typeof s.id === 'string' &&
+						typeof s.read === 'string' &&
+						Array.isArray(s.on) &&
+						Array.isArray(s.fields)
+				))) &&
+		(manifest.kinds === undefined ||
+			(Array.isArray(manifest.kinds) &&
+				manifest.kinds.every(
+					(k) =>
+						isObject(k) &&
+						typeof k.key === 'string' &&
+						typeof k.subscription === 'string' &&
+						Array.isArray(k.templates) &&
+						isObject(k.label) &&
+						typeof k.label.en === 'string'
+				))) &&
 		Array.isArray(manifest.reads) &&
 		manifest.reads.every(isReadV3) &&
 		Array.isArray(manifest.capabilities) &&

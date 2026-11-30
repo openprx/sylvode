@@ -157,6 +157,18 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                 middleware::bot_auth::bot_or_user_auth_middleware,
             )),
         )
+        .route(
+            "/api/v1/projects/{project_id}/upload-slots",
+            post(routes::upload::slots::create).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(), middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/uploads/{file_name}",
+            get(routes::upload::get_project_upload).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(), middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
         // Upload route (protected)
         .route(
             "/api/v1/upload",

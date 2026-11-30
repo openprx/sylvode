@@ -150,6 +150,7 @@ dependencies = [
  "hashlink",
  "hex",
  "hmac",
+ "http-body-util",
  "image",
  "jsonwebtoken",
  "loro",
@@ -167,6 +168,7 @@ dependencies = [
  "serde_jcs",
  "serde_json",
  "sha2",
+ "subtle",
  "sv-credential",
  "sv-index",
  "sv-layout",
@@ -187,6 +189,7 @@ dependencies = [
  "uuid",
  "wasmtime",
  "wat",
+ "xml-rs",
  "zeroize",
  "zip",
 ]
@@ -6178,6 +6181,12 @@ checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
 dependencies = [
  "tap",
 ]
+
+[[package]]
+name = "xml-rs"
+version = "0.8.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xxhash-rust"

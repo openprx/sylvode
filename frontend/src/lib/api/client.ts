@@ -44,7 +44,10 @@ export interface PaginatedData<T> {
 	total_pages: number;
 }
 
-function normalizeEnvelope<T>(parsed: Partial<ApiResult<T>>): ApiResult<T> {
+function normalizeEnvelope<T>(parsed: Partial<ApiResult<T>>, status?: number): ApiResult<T> {
+	if (status && status >= 400 && typeof parsed.code === 'string') {
+		return { code: status, error_code: parsed.code, data: null, message: '' };
+	}
 	return {
 		code: typeof parsed.code === 'number' ? parsed.code : 500,
 		message: typeof parsed.message === 'string' ? parsed.message : '',
@@ -132,6 +135,11 @@ export class ApiClient {
 		// mutations. Until that lands, Bearer tokens remain in localStorage and any XSS on
 		// this origin can read them. SameSite=Lax cookies are still set alongside.
 		if (typeof window !== 'undefined') {
+			// Older consoles stored withdrawn plugin identities for every signed-in account.
+			for (let i = localStorage.length - 1; i >= 0; i--) {
+				const key = localStorage.key(i);
+				if (key?.startsWith('sv-plugin-hidden:')) localStorage.removeItem(key);
+			}
 			this.token = localStorage.getItem('auth_token');
 			this.refreshTokenValue = localStorage.getItem('refresh_token');
 			this.principal = authPrincipal(this.token);
@@ -399,7 +407,8 @@ export class ApiClient {
 			if (!this.isAuthSessionEpoch(epoch))
 				return this.bindAuthResult(authSessionChanged<T>(), epoch);
 			const parsed = (await res.json()) as Partial<ApiResult<T>>;
-			const result = res.status === 429 ? rateLimited<T>(res) : normalizeEnvelope<T>(parsed);
+			const result =
+				res.status === 429 ? rateLimited<T>(res) : normalizeEnvelope<T>(parsed, res.status);
 			if (!this.isAuthSessionEpoch(epoch))
 				return this.bindAuthResult(authSessionChanged<T>(), epoch);
 

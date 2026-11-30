@@ -93,6 +93,20 @@ export function hostMethodParams(
 	params: Record<string, unknown>
 ): Record<string, unknown> | null {
 	switch (method) {
+		case 'host.notify':
+			if (
+				!onlyKeys(params, ['handle', 'template', 'sound']) ||
+				typeof params.handle !== 'string' ||
+				!/^h_[A-Za-z0-9_-]{22}$/.test(params.handle) ||
+				(params.template !== undefined && typeof params.template !== 'string') ||
+				(params.sound !== undefined && typeof params.sound !== 'boolean')
+			)
+				return null;
+			return {
+				handle: params.handle,
+				template: params.template ?? 'default',
+				sound: params.sound ?? true
+			};
 		case 'host.context':
 		case 'amount.preview':
 		case 'amount.apply':
@@ -128,6 +142,7 @@ export function hostMethodParams(
 
 /** The grant a method needs, given its validated params. */
 export function requiredGrant(method: BridgeMethod, params: Record<string, unknown>): string {
+	if (method === 'host.notify') return 'ui.notify';
 	if (isDataMethod(method)) return `read:${String(params.read)}`;
 	if (isAmountMethod(method)) return method;
 	return 'ui.display';
@@ -160,7 +175,8 @@ const fail = (code: BridgeErrorCode): HostOutcome => ({ ok: false, code });
  */
 export function createHostDispatcher(options: HostDispatcherOptions): HostDispatcher {
 	const timeoutMs = options.timeoutMs ?? 10_000;
-	const seen = new Set<string>();
+	const seen = new Map<string, number>();
+	const recent: number[] = [];
 	let dataInFlight = 0;
 	let navigating = false;
 	let amountBusy = false;
@@ -231,9 +247,27 @@ export function createHostDispatcher(options: HostDispatcherOptions): HostDispat
 		method: BridgeMethod | undefined,
 		raw: Record<string, unknown> | undefined
 	): Promise<HostOutcome> {
+		const background = options.context()?.contribution.slot === 'workspace.background';
+		const now = Date.now();
+		if (background) {
+			while (recent.length && recent[0] <= now - 60_000) recent.shift();
+			if (recent.length >= 60) return fail('rate_limited');
+			recent.push(now);
+			for (const [id, at] of seen) {
+				if (at > now - 600_000) break;
+				seen.delete(id);
+			}
+		}
 		if (seen.has(requestId)) return fail('invalid_params');
-		if (seen.size >= bridgeLimits.requestsPerFrame) return fail('busy');
-		seen.add(requestId);
+		if (!background && seen.size >= bridgeLimits.requestsPerFrame) return fail('busy');
+		if (background && seen.size >= 1024) return fail('rate_limited');
+		seen.set(requestId, now);
+		if (
+			(method === 'host.notify' && !background) ||
+			(background && (method === 'host.navigate' || method?.startsWith('amount.')))
+		)
+			return fail('method_unavailable');
+		if (method === 'host.notify' && !options.grants().includes('ui.notify')) return fail('denied');
 		if (!method) return fail('method_unavailable');
 		const grants = options.grants();
 		const reachable = isDataMethod(method)
@@ -248,6 +282,7 @@ export function createHostDispatcher(options: HostDispatcherOptions): HostDispat
 			const context = options.context();
 			return context ? { ok: true, result: context } : fail('failed');
 		}
+		if (method === 'host.notify') return call(method, params, requestId);
 		if (isAmountMethod(method)) return amountBusy ? fail('busy') : amount(method, requestId);
 		if (method === 'host.navigate') {
 			if (navigating) return fail('busy');

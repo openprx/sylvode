@@ -267,10 +267,12 @@ impl FromRequestParts<AppState> for Session {
             .verify_access_token(&token)
             .map_err(|_| ManageError::unauthorized())?;
         let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ManageError::unauthorized())?;
+        let session = crate::routes::auth::session_id(&claims).map_err(|_| ManageError::unauthorized())?;
         let account = AccountRow::find_by_statement(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT role, is_active, entity_type, session_version FROM users WHERE id = $1",
-            vec![user_id.into()],
+            "SELECT role, is_active, entity_type, session_version FROM users WHERE id = $1
+             AND NOT EXISTS (SELECT 1 FROM console_sessions r WHERE r.session_id=$2::uuid AND r.revoked_at IS NOT NULL)",
+            vec![user_id.into(), session.into()],
         ))
         .one(&state.db)
         .await?;

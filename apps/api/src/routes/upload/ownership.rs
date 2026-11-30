@@ -56,6 +56,7 @@ pub(super) struct OwnedUpload {
     avatar_user_id: Option<Uuid>,
     content_type: Option<String>,
     measure_legacy: bool,
+    original_name: Option<String>,
 }
 
 impl OwnedUpload {
@@ -83,6 +84,15 @@ impl OwnedUpload {
             ))
             .await?;
         Ok(Some(mime))
+    }
+
+    pub(super) const fn project_id(&self) -> Option<Uuid> {
+        self.project_id
+    }
+
+    /// The uploader's file name, recorded for slot uploads only.
+    pub(super) fn original_name(&self) -> Option<&str> {
+        self.original_name.as_deref()
     }
 
     fn scope(&self) -> Option<UploadScope> {
@@ -131,27 +141,40 @@ pub(super) async fn lookup(state: &AppState, object_key: &str) -> Result<Option<
     if object_key.starts_with("signatures/") {
         return Ok(OwnedUpload::find_by_statement(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT o.workspace_id, o.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, 'image/png'::text AS content_type FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
+            "SELECT o.workspace_id, o.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, 'image/png'::text AS content_type, NULL::text AS original_name FROM form_signature_objects o JOIN form_records r ON r.id=o.record_id AND r.form_id=o.form_id
              WHERE o.object_key=$1 AND o.state='attached' AND o.store_id=$2",
             [object_key.into(), ObjectStorage::from_runtime_config()?.store_id().into()],
         )).one(db).await?);
     }
-    let owner = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
+    // Multipart owners and completed slots answer through the same row shape. Their keys never
+    // collide: slot ids are UUIDv8, multipart ids UUIDv4.
+    let mut owners = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT workspace_id, project_id, avatar_user_id, (uploader_kind='unknown' AND content_type IS NULL) AS measure_legacy, CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END AS content_type
-         FROM multipart_uploads WHERE object_key=$1 OR thumbnail_key=$1",
+        "SELECT workspace_id, project_id, avatar_user_id, (uploader_kind='unknown' AND content_type IS NULL) AS measure_legacy,
+             CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END AS content_type, NULL::text AS original_name
+         FROM multipart_uploads WHERE object_key=$1 OR thumbnail_key=$1
+         UNION ALL
+         SELECT workspace_id, project_id, NULL::uuid, false, CASE WHEN object_key=$1 THEN content_type ELSE 'image/png' END,
+             CASE WHEN object_key=$1 THEN original_name END
+         FROM upload_slots WHERE state='complete' AND (object_key=$1 OR thumbnail_key=$1)
+         LIMIT 2",
         [object_key.into()],
     ))
-    .one(db)
+    .all(db)
     .await?;
-    if owner.is_some() || !object_key.contains('/') {
+    if owners.len() > 1 {
+        return Ok(None);
+    }
+    let owner = owners.pop();
+    // A slot object never inherits an owner: it is served only while its slot is complete.
+    if owner.is_some() || !object_key.contains('/') || super::slots::is_slot_key(object_key) {
         return Ok(owner);
     }
     // Only server-generated form media can inherit a source's owner. Client-supplied
     // URLs and storage labels cannot grant a new derivative an independent scope.
     let owners = OwnedUpload::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT DISTINCT u.workspace_id, u.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, NULL::text AS content_type FROM form_attachments a
+        "SELECT DISTINCT u.workspace_id, u.project_id, false AS measure_legacy, NULL::uuid AS avatar_user_id, NULL::text AS content_type, NULL::text AS original_name FROM form_attachments a
          JOIN multipart_uploads u ON a.workspace_id=u.workspace_id AND a.project_id=u.project_id AND
              split_part(trim(a.url),'?',1) IN ('/api/v1/uploads/' || u.object_key, '/uploads/' || u.object_key)
          WHERE NOT EXISTS (SELECT 1 FROM multipart_legacy_conflicts WHERE object_key=$4) AND (a.media_metadata @> $1::text::jsonb OR a.media_metadata @> $2::text::jsonb

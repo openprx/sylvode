@@ -14,6 +14,11 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
 
     Router::new()
         .route(
+            "/api/v1/upload-slots/{file_id}",
+            axum::routing::put(routes::upload::slots::put)
+                .layer(axum::extract::DefaultBodyLimit::max(routes::upload::MAX_UPLOAD_BYTES)),
+        )
+        .route(
             "/uploads/{file_name}",
             get(routes::upload::get_uploaded_file).route_layer(uploads_access_layer()),
         )

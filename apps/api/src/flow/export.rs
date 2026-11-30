@@ -1580,6 +1580,7 @@ mod tests {
                     user: tenant.member_id,
                     version: 0,
                     expires_at: i64::MAX,
+                    session: None,
                 },
                 object_type: "page".to_string(),
                 project_id: None,

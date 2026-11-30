@@ -862,6 +862,15 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
     ),
     (
         "CreateCommentRequest",
+        "attachments",
+        Checked(
+            "routes/comment.rs",
+            "create_comment",
+            "slot_upload_and_attachment_boundaries",
+        ),
+    ),
+    (
+        "CreateCommentRequest",
         "mentions",
         Exempt("user ids, not project objects (audit F5)"),
     ),
