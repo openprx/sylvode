@@ -8,7 +8,7 @@
 
 use axum::Extension;
 use platform::{app::AppState, auth::JwtClaims};
-use sea_orm::{FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, FromQueryResult, Statement};
 use uuid::Uuid;
 
 use super::store::{self, LayoutRow, SiteRow};
@@ -208,17 +208,10 @@ pub async fn admin_site(state: &AppState, who: &Who, site_id: Uuid) -> Result<Si
     }
 }
 
-pub enum LayoutViewer<'a> {
-    Console(&'a Who),
-    Site(&'a super::session::Caller),
-}
-
-/// A page may show a form-scope layout only to a caller who holds `form.view` on that form (person
-/// or bot, by the workspace role; bots are bound by their project level first). A caller without it
-/// gets the same `not_found` as for a missing layout. Layouts of other scopes pass.
+/// Console page access also requires `form.view` when the layout belongs to a form.
 pub async fn require_layout_viewable(
     state: &AppState,
-    viewer: LayoutViewer<'_>,
+    who: &Who,
     site: &SiteRow,
     layout: &LayoutRow,
 ) -> Result<(), ApiError> {
@@ -226,16 +219,37 @@ pub async fn require_layout_viewable(
         return Ok(());
     }
     let denied = || ApiError::not_found("layout not found");
-    let role = match viewer {
-        LayoutViewer::Console(who) => {
-            bot_level(state, who, site.project_id, Level::Read)
-                .await
-                .map_err(|_| denied())?;
-            member(state, who, site.workspace_id).await.map_err(|_| denied())?
-        }
-        LayoutViewer::Site(caller) => caller.operator.as_ref().ok_or_else(denied)?.workspace_role.clone(),
-    };
+    bot_level(state, who, site.project_id, Level::Read)
+        .await
+        .map_err(|_| denied())?;
+    let role = member(state, who, site.workspace_id).await.map_err(|_| denied())?;
     require_form_view(state, &role, layout.scope_id)
         .await
         .map_err(|_| denied())
+}
+
+/// A form-scoped site page requires an operator with `form.view` on its form.
+pub(super) async fn require_site_layout_viewable(
+    db: &impl ConnectionTrait,
+    caller: &super::session::Caller,
+    layout: &LayoutRow,
+) -> Result<(), ApiError> {
+    if layout.scope_kind != "form" {
+        return Ok(());
+    }
+    let denied = || ApiError::not_found("layout not found");
+    let operator = caller.operator.as_ref().ok_or_else(denied)?;
+    if crate::forms::permissions::form_action_allowed_with_conn(
+        db,
+        layout.scope_id,
+        &operator.workspace_role,
+        "form.view",
+    )
+    .await
+    .map_err(|_| denied())?
+    {
+        Ok(())
+    } else {
+        Err(denied())
+    }
 }

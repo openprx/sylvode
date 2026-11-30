@@ -331,17 +331,21 @@ pub async fn ancestor_rows(
     mut legacy: Vec<Uuid>,
 ) -> Result<Vec<Uuid>, ApiError> {
     let mut planned = records.iter().copied().collect::<BTreeSet<_>>();
+    let mut expanded_legacy = legacy.iter().copied().collect::<BTreeSet<_>>();
     for _ in 0..crate::forms::reader_context::MAX_EXPLORED_FORMS {
         // Refresh follows legacy parents only from rows it recalculates (rollup parents and
         // counter targets), never from the written record itself; plan exactly those.
         let mut parents = parent_ids(db, &records).await?;
         parents.extend(legacy_parents(db, &legacy).await?);
         records = parents.difference(&planned).copied().collect();
-        legacy.clone_from(&records);
-        if records.is_empty() {
+        // A parent may already have a record lock planned as a directly written row.
+        // Its legacy edges still need visiting the first time refresh can reach it.
+        legacy = parents.difference(&expanded_legacy).copied().collect();
+        if records.is_empty() && legacy.is_empty() {
             return Ok(planned.into_iter().collect());
         }
         planned.extend(&records);
+        expanded_legacy.extend(&legacy);
     }
     Err(Refusal::WorkLimit.error())
 }
