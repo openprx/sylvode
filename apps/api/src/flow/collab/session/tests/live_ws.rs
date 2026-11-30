@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use axum::Router;
 use axum::middleware as axum_middleware;
 use axum::routing::get;

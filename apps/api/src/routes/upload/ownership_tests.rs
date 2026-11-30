@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! Exercise multipart publication and download policy through the authenticated routes.
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 use super::*;
