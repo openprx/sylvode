@@ -116,10 +116,13 @@ async fn claim_and_write(
         return Err(unavailable());
     }
     locks.commit().await?;
-    if let Err(error) = write(state, id, slot, headers, body, store).await {
-        discard(state, id, slot, store).await?;
-        return Err(error);
-    }
+    let dimensions = match write(state, id, slot, headers, body, store).await {
+        Ok(dimensions) => dimensions,
+        Err(error) => {
+            discard(state, id, slot, store).await?;
+            return Err(error);
+        }
+    };
     let download_url = |key: &str| {
         if slot.actor_kind == "bot" {
             let name = key.strip_prefix("thumbnails/").unwrap_or(key);
@@ -134,6 +137,10 @@ async fn claim_and_write(
     });
     if let (Some(key), Some(object)) = (&slot.thumbnail_key, result.as_object_mut()) {
         object.insert("thumbnail_url".into(), json!(download_url(key)));
+    }
+    if let (Some((width, height)), Some(object)) = (dimensions, result.as_object_mut()) {
+        object.insert("width".into(), json!(width));
+        object.insert("height".into(), json!(height));
     }
     Ok(result)
 }
@@ -179,7 +186,7 @@ async fn write(
     headers: &HeaderMap,
     body: Body,
     store: &ObjectStorage,
-) -> Result<(), ApiError> {
+) -> Result<Option<(u32, u32)>, ApiError> {
     if headers.get("content-type").and_then(|v| v.to_str().ok()) != Some(&slot.content_type) {
         return Err(wrong_type());
     }
@@ -205,17 +212,27 @@ async fn write(
         tokio::task::spawn_blocking(move || media::matches(&ext, &bytes).then_some(bytes).ok_or_else(wrong_type))
             .await
             .map_err(|_| ApiError::Internal)??;
-    if let Some(key) = &slot.thumbnail_key {
-        let thumb = super::super::build_thumbnail_derivative(bytes.to_vec())
+    let dimensions = if let Some(key) = &slot.thumbnail_key {
+        let thumb = super::super::build_upload_thumbnail(bytes.to_vec())
             .await
             .map_err(|_| wrong_type())?;
-        store.put(key, &thumb).await?;
-    }
+        store.put(key, &thumb.bytes).await?;
+        Some(thumb.dimensions)
+    } else {
+        None
+    };
     store.put(&slot.object_key, &bytes).await?;
-    finalize(state, id, slot, Sha256::digest(bytes).to_vec()).await
+    finalize(state, id, slot, Sha256::digest(bytes).to_vec(), dimensions).await?;
+    Ok(dimensions)
 }
 
-async fn finalize(state: &AppState, id: Uuid, slot: &Slot, sha: Vec<u8>) -> Result<(), ApiError> {
+async fn finalize(
+    state: &AppState,
+    id: Uuid,
+    slot: &Slot,
+    sha: Vec<u8>,
+    dimensions: Option<(u32, u32)>,
+) -> Result<(), ApiError> {
     let locks = locks::begin(&state.db, slot.workspace_id, WsMode::Guard).await?;
     let credential = match WriteCredential::current()? {
         WriteCredential::Session {
@@ -267,16 +284,21 @@ async fn finalize(state: &AppState, id: Uuid, slot: &Slot, sha: Vec<u8>) -> Resu
         .execute(sql(
             "WITH published AS (
                  INSERT INTO upload_objects (object_key,thumbnail_key,workspace_id,project_id,
-                     uploader_id,uploader_kind,size_bytes,content_type,original_name)
+                     uploader_id,uploader_kind,size_bytes,content_type,original_name,image_width,image_height)
                  SELECT object_key,thumbnail_key,workspace_id,project_id,
-                     actor_id,actor_kind,size_bytes,content_type,original_name
+                     actor_id,actor_kind,size_bytes,content_type,original_name,$3,$4
                  FROM upload_slots WHERE id=$1 AND state='receiving'
                  RETURNING object_key
              )
              UPDATE upload_slots SET state='complete',sha256=$2,completed_at=now(),
                  published_key=published.object_key,object_key=NULL,thumbnail_key=NULL,original_name=NULL
              FROM published WHERE id=$1 AND state='receiving'",
-            vec![id.into(), sha.into()],
+            vec![
+                id.into(),
+                sha.into(),
+                dimensions.map(|d| i64::from(d.0)).into(),
+                dimensions.map(|d| i64::from(d.1)).into(),
+            ],
         ))
         .await?;
     if done.rows_affected() != 1 {

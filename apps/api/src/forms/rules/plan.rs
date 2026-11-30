@@ -336,7 +336,7 @@ fn parse_field_plan(
         transform: Vec::new(),
         mask: None,
         derived,
-        exclusive_output: matches!(ty.name(), "lookup" | "computed" | "owner")
+        exclusive_output: matches!(ty.name(), "lookup" | "computed" | "owner" | "payment")
             || object.get("formula").is_some_and(crate::forms::relation_v2::is_rollup),
     };
     match object.get("rules") {

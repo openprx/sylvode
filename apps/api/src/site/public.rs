@@ -859,6 +859,87 @@ pub async fn logout(
     Ok(response)
 }
 
+pub async fn payment_start(
+    State(state): State<AppState>,
+    Extension(site): Extension<SiteRow>,
+    headers: HeaderMap,
+    Path((_, binding, id, field)): Path<(String, String, Uuid, String)>,
+) -> Result<Response, SiteError> {
+    payment_action(
+        state,
+        site,
+        headers,
+        binding,
+        id,
+        field,
+        crate::forms::payments::Command::Start,
+    )
+    .await
+}
+pub async fn payment_mock(
+    State(state): State<AppState>,
+    Extension(site): Extension<SiteRow>,
+    headers: HeaderMap,
+    Path((_, binding, id, field)): Path<(String, String, Uuid, String)>,
+    SiteJson(body): SiteJson<crate::forms::payments::Callback>,
+) -> Result<Response, SiteError> {
+    payment_action(
+        state,
+        site,
+        headers,
+        binding,
+        id,
+        field,
+        crate::forms::payments::Command::Settle(body.outcome),
+    )
+    .await
+}
+async fn payment_action(
+    state: AppState,
+    site: SiteRow,
+    headers: HeaderMap,
+    key: String,
+    id: Uuid,
+    field: String,
+    cmd: crate::forms::payments::Command,
+) -> Result<Response, SiteError> {
+    use crate::forms::payments::{Command, run};
+    let op = match cmd {
+        Command::Start => "site.records.update/payment_start",
+        Command::Settle(_) => "site.records.update/payment_mock",
+    };
+    let caller = caller(&state, site, &headers, op).await?;
+    let binding = Binding::load(&state.db, &caller, &key).await?;
+    let access = records::read_access(&state.db, &caller, &binding)
+        .await?
+        .ok_or_else(SiteError::not_found)?;
+    if !access.read.allows(&field) {
+        return Err(SiteError::not_found());
+    }
+    records::load_for_update(&state, &caller, &binding, &access, id).await?;
+    let guard = records::BindingWrite {
+        binding: &binding,
+        caller: &caller,
+        session_hash: session::operator_hash(&headers),
+    };
+    let value = session::scope_writer(
+        caller.operator.as_ref(),
+        caller.visitor_id.map(|v| (caller.site.id, v)),
+        Box::pin(run(
+            &state,
+            &binding.form,
+            id,
+            &field,
+            records::reader(&caller),
+            Some(&guard),
+            cmd,
+        )),
+    )
+    .await
+    .map_err(SiteError::payment)?;
+    Ok(ok(StatusCode::OK, value))
+}
+
 #[cfg(test)]
 #[path = "discovery_snapshot_tests.rs"]
 mod discovery_snapshot_tests;

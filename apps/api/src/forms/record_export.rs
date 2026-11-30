@@ -355,6 +355,7 @@ pub fn export_field_text(field_type: &str, value: &Value, locale: &str) -> Strin
         "boolean" => format_bool_value(value, locale).unwrap_or_else(|| export_display_value(value)),
         "relation" | "child_table" => relation_text(value),
         "member" => member_text(value),
+        "address" => super::types::commerce::address_text(value),
         _ => export_display_value(value),
     }
 }

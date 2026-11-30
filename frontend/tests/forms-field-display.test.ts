@@ -386,6 +386,17 @@ suite.check('unsafe URLs are blocked, never linked', () => {
 	);
 });
 
+suite.check('multiple images use only the record gallery', () => {
+	const images = field('file', 'image', { extra: { multiple: true } });
+	const photo = { file_id: '12345678-1234-1234-1234-123456789abc', name: 'sku.png' };
+	assertEqual(fieldDisplay(images, [], ctx).kind, 'empty', 'empty gallery');
+	const display = fieldDisplay(images, [photo], ctx);
+	assert(
+		display.kind === 'images' && display.items.length === 1 && display.items[0].alt === 'sku.png',
+		'one gallery photo'
+	);
+});
+
 suite.check('attachments come with name, type and size', () => {
 	const display = fieldDisplay(field('file', 'attachment'), null, ctx);
 	assert(display.kind === 'files', 'files');

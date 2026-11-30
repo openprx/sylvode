@@ -288,6 +288,7 @@ impl RawConfig {
         let mcp = self.mcp.validate(&mut issues);
         let flow = self.flow.validate(&mut issues);
         let oauth = self.oauth.validate(&mut issues);
+        let mock_payments = self.forms.mock_payments;
         let forms_secrets = self.forms.validate(auth.jwt_secret.as_ref(), &mut issues);
         let inbound = self.inbound.validate(&mut issues);
         let packages = self.packages.validate(&mut issues);
@@ -320,6 +321,7 @@ impl RawConfig {
             mcp,
             flow,
             oauth,
+            mock_payments,
             forms_secrets,
             inbound,
             packages,

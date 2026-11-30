@@ -156,6 +156,15 @@ async fn multipart_ownership_and_download_headers() {
     let png = super::tests::test_png(2, 2);
     let image = post_file(&app, &project, token, "image.png", &png).await;
     assert_eq!(image["code"], 0, "{image}");
+    assert_eq!(
+        count(
+            &state.db,
+            "SELECT count(*) AS count FROM upload_objects WHERE object_key=$1 AND image_width=2 AND image_height=2",
+            vec![image["data"]["object_key"].as_str().expect("key").into()]
+        )
+        .await,
+        1
+    );
     for field in ["url", "thumbnail_url"] {
         let url = image["data"][field].as_str().expect("image URL");
         let (headers, data) = get_file(&app, url, token).await;

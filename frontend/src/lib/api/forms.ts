@@ -1147,7 +1147,7 @@ export const formsApi = {
 	},
 	startPayment(id: string, field: string) {
 		return apiClient.post<unknown>(
-			`/api/v1/form-records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/start`,
+			`/api/v1/form-records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/payment/start`,
 			{}
 		);
 	},

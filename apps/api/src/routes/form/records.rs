@@ -1612,7 +1612,7 @@ async fn set_record_archived(
     )
     .await?;
     let result = owner
-        .scope(recalculate_parents(tx, record.id, actor_id, is_bot, parents))
+        .scope(Box::pin(recalculate_parents(tx, record.id, actor_id, is_bot, parents)))
         .await;
     owner.finish(result).await?;
     find_record(state, record.id).await

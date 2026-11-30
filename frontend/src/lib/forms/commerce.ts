@@ -44,11 +44,7 @@ export function commerceCapabilities(
 		// Transitions and counter effects are installed by the same server batch.
 		transitions: post(/^\/api\/v1\/form-records\/\{[^/]+\}\/transitions\/\{[^/]+\}$/),
 		payment: !!entry('payment'),
-		paymentStart: post(/^\/api\/v1\/form-records\/\{[^/]+\}\/fields\/\{[^/]+\}\/start$/)
-			? ('field' as const)
-			: post(/^\/api\/v1\/form-records\/\{[^/]+\}\/fields\/payment\/start$/)
-				? ('payment' as const)
-				: null,
+		paymentStart: post(/^\/api\/v1\/form-records\/\{[^/]+\}\/fields\/\{[^/]+\}\/payment\/start$/),
 		gallery: entry('image')?.outlets.site_read === 'value',
 		address: entry('address')?.storage === 'json'
 	};

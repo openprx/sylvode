@@ -69,7 +69,7 @@ impl Publication<'_> {
         Ok(())
     }
 
-    pub async fn publish(&self, state: &AppState) -> Result<(), ApiError> {
+    pub async fn publish(&self, state: &AppState, dimensions: Option<(u32, u32)>) -> Result<(), ApiError> {
         let scope = self.scope;
         let locks = locks::begin(&state.db, scope.workspace_id, WsMode::Guard).await?;
         let target = if scope.project_id.is_some() {
@@ -96,13 +96,15 @@ impl Publication<'_> {
                 DELETE FROM pending_multipart_uploads WHERE object_key=$1 AND workspace_id=$2
                 AND project_id IS NOT DISTINCT FROM $3 AND uploader_id=$4
                 AND NOT discarding AND cleanup_after>clock_timestamp() RETURNING *
-             ) INSERT INTO upload_objects (object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type)
-               SELECT object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type FROM staged",
+             ) INSERT INTO upload_objects (object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type,image_width,image_height)
+               SELECT object_key,thumbnail_key,workspace_id,project_id,uploader_id,uploader_kind,size_bytes,content_type,$5,$6 FROM staged",
             [
                 self.upload.object_key.as_str().into(),
                 scope.workspace_id.into(),
                 scope.project_id.into(),
                 self.credential.actor().into(),
+                dimensions.map(|d| i64::from(d.0)).into(),
+                dimensions.map(|d| i64::from(d.1)).into(),
             ],
         )).await?;
         if published.rows_affected() != 1 {

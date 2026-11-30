@@ -26,9 +26,8 @@ export function siteClient(slug: string) {
         `${binding(key)}/records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(action)}`,
       ),
     pay: (key: string, id: string, field: string) =>
-      api.post(
-        `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/start`,
-        { body: {} },
+      api.post<{ intent_id: string; status: string }>(
+        `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/payment/start`,
       ),
     visitorAuth: (mode: "login" | "register", email: string, password: string) =>
       api.post(`${base}/auth/visitor/${mode}`, { body: { email, password } }),

@@ -106,6 +106,11 @@ pub async fn guard_writer(tx: &DatabaseTransaction, workspace: Uuid, human: Opti
     ))
     .await?
     .ok_or_else(denied)?;
+    guard_writer_actor(tx, human).await
+}
+
+pub(crate) async fn guard_writer_actor(tx: &DatabaseTransaction, human: Option<Uuid>) -> Result<(), ApiError> {
+    let denied = || ApiError::forbidden("record write permission changed");
     if let Some(id) = human {
         tx.query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,

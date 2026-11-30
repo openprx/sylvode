@@ -1,4 +1,4 @@
-//! String types: the text-like types (text, textarea, phone, email, address, scan), rich text,
+//! String types: the text-like types (text, textarea, phone, email, scan), rich text,
 //! and the system or media strings (`signature`, `autonumber`, `ai_summary`).
 
 use serde_json::{Map, Value};
@@ -70,7 +70,7 @@ macro_rules! text_like {
 text_like!(Text, "text", &["slug", "truncate"], Some(IndexKind::Text));
 text_like!(Textarea, "textarea", TEXT_TRANSFORM_OPS, Some(IndexKind::Text));
 text_like!(Phone, "phone", TEXT_TRANSFORM_OPS, None);
-text_like!(Address, "address", TEXT_TRANSFORM_OPS, None);
+
 text_like!(Scan, "scan", TEXT_TRANSFORM_OPS, None);
 
 /// `email`: a trimmed string with one `@` that is neither first nor last.
