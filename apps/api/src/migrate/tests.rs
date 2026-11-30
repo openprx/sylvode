@@ -171,6 +171,8 @@ fn only_the_intended_routes_are_reachable_without_authentication() {
         "/api/site/v1/{slug}/bindings/{binding}/records/{id}",
         "/api/site/v1/{slug}/manifest",
         "/api/site/v1/{slug}/pages",
+        // The PUT handler authenticates the single-use upload token itself.
+        "/api/v1/upload-slots/{file_id}",
         // Signed, expiring download links; the handler verifies the HMAC itself.
         "/api/v1/uploads/signatures/{file_name}/download",
         "/api/v1/form-attachments/{attachment_id}/download",
