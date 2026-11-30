@@ -79,8 +79,8 @@ on boolean, text or single-select fields and conjunctions, for example `record.a
 The generic list supports relation facets, numeric and date ranges, and card or table display.
 The mine view applies the current principal's ownership filter to the binding scope.
 
-Registering an account preserves the anonymous visitor's cart and other owned records. Subsequent
-logins on this site use the same owner. A returning visitor’s account session takes precedence over their
+Registration returns the same acknowledgement for new and existing addresses and leaves the guest cart available.
+Signing in with valid credentials can transfer the guest cart and other owned records to the account once. A returning visitor’s account session takes precedence over their
 separate guest cookie. Logging out restores access to any guest cart they created before login. The detail view loads gallery images from the binding's file
 route and pages reverse lists and timelines. Transition and payment buttons use the capabilities
 returned by the record endpoint.

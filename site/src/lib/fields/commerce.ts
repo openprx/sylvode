@@ -20,7 +20,7 @@ export function writeValue(
   previous: unknown,
   updating: boolean,
 ): unknown {
-  if (field.type !== "relation") return value;
+  if (field.type !== "relation") return updating && value === undefined ? null : value;
   const next = relationIds(value);
   if (field.cardinality !== "many") return next[0] ?? null;
   if (!updating) return next;

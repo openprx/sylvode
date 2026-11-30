@@ -26,6 +26,7 @@ const MESSAGES = {
     "record.delete": "Delete record",
     "record.pay": "Pay",
     "account.register": "Create account",
+    "account.signInAfterRegistration": "Sign in to continue with your cart.",
     "account.login": "Visitor sign in",
     "app.loading": "Loading...",
     "app.noSite":
@@ -154,6 +155,7 @@ const MESSAGES = {
     "record.delete": "删除记录",
     "record.pay": "支付",
     "account.register": "注册账户",
+    "account.signInAfterRegistration": "请登录以继续使用购物车。",
     "account.login": "访客登录",
     "app.loading": "加载中...",
     "app.noSite": "未配置站点。请设置 VITE_SV_SITE_SLUG，或使用 ?site=<slug> 打开页面。",

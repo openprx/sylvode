@@ -58,7 +58,7 @@ export interface SiteField {
   label: string;
   type: string;
   cardinality?: "one" | "many";
-  target_binding?: string;
+  target_bindings?: string[];
   required?: boolean;
   options?: string[];
   /** Help text of the field (optional, additive to C3); shown with the input. */

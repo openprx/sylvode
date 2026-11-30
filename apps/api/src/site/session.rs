@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use platform::{app::AppState, timestamp::Timestamp};
 use rand::RngCore;
-use sea_orm::ConnectionTrait;
+use sea_orm::{AccessMode, ConnectionTrait, DatabaseTransaction, IsolationLevel, TransactionTrait};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -128,6 +128,44 @@ impl Caller {
             visitor_session,
             operator,
         })
+    }
+
+    /// Resolve the session activity first, then pin the site's HTTP and audience grants
+    /// in the same snapshot used for the binding, its records and their projections.
+    pub(super) async fn read_snapshot(
+        state: &AppState,
+        site: SiteRow,
+        headers: &HeaderMap,
+        operation: &str,
+    ) -> Result<(Self, DatabaseTransaction), SiteError> {
+        let caller = Self::load(state, site, headers).await?;
+        caller.admit(operation)?;
+        let tx = state
+            .db
+            .begin_with_config(Some(IsolationLevel::RepeatableRead), Some(AccessMode::ReadOnly))
+            .await?;
+        let fresh = store::load_site(&tx, caller.site.id)
+            .await?
+            .ok_or_else(SiteError::not_found)?;
+        if fresh.status != caller.site.status
+            || fresh.project_id != caller.site.project_id
+            || fresh.workspace_id != caller.site.workspace_id
+            || fresh.slug != caller.site.slug
+            || fresh.allowed_origin() != caller.site.allowed_origin()
+            || fresh.is_disabled()
+        {
+            return Err(SiteError::not_found());
+        }
+        if let Some(op) = &caller.operator {
+            let workspace_role = store::workspace_role(&tx, fresh.workspace_id, op.user_id).await?;
+            let site_role = store::load_role(&tx, fresh.id, op.user_id).await?;
+            if workspace_role.as_deref() != Some(op.workspace_role.as_str())
+                || site_role.is_none_or(|r| r.role != op.role.as_db())
+            {
+                return Err(SiteError::not_found());
+            }
+        }
+        Ok((caller, tx))
     }
 
     /// A caller without credentials, for the session routes, which read no cookie but their own.

@@ -16,7 +16,7 @@ pub use claim::Claims;
 pub use claim::discover as plan_claims;
 pub use derived::recalculate_values;
 pub use derived::refresh_archive_change;
-pub use derived::{is_rollup, parent_ids, refresh_parents, write_rows};
+pub use derived::{ancestor_rows, is_rollup, parent_ids, refresh_parents, write_rows};
 pub use lookup::lookup_definitions;
 pub use lookup::reader_definitions;
 pub use rollup::apply as rollup_values;

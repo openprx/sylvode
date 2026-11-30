@@ -4,8 +4,6 @@ use serde_json::{Map, Value, json};
 
 use super::{projection::EffectiveRead, records::Binding, session::Caller};
 
-const TRANSITIONS_ROUTE: &str = "/api/site/v1/{slug}/bindings/{binding}/records/{id}/transitions/{key}";
-
 pub(super) fn record_actions(
     binding: &Binding,
     caller: &Caller,
@@ -14,16 +12,12 @@ pub(super) fn record_actions(
     values: &Value,
     owner: bool,
 ) -> (Vec<String>, Vec<String>) {
-    let transitions = crate::catalogue::by_route("POST", TRANSITIONS_ROUTE).is_some();
     let payments = crate::catalogue::entries().any(|e| {
         e.method == crate::catalogue::Method::Post
             && e.path
                 .starts_with("/api/site/v1/{slug}/bindings/{binding}/records/{id}/fields/")
             && e.path.ends_with("/start")
     });
-    if !transitions && !payments {
-        return (vec![], vec![]);
-    }
     let mut choices = Vec::new();
     let mut charges = Vec::new();
     let owner_actions = crate::forms::relation_v2::owner::definition(&binding.form.schema)
@@ -54,7 +48,7 @@ pub(super) fn record_actions(
         {
             charges.push(key.to_owned());
         }
-        if !transitions || !writable.iter().any(|k| k == key) {
+        if !writable.iter().any(|k| k == key) {
             continue;
         }
         for action in f.get("transitions").and_then(Value::as_array).into_iter().flatten() {
@@ -62,12 +56,10 @@ pub(super) fn record_actions(
                 continue;
             };
             let actor = action.get("actors").and_then(Value::as_array).is_some_and(|roles| {
-                roles.iter().any(|r| {
-                    (r == "owner" && owner && owner_actions.is_some_and(|a| a.iter().any(|v| v == name)))
-                        || caller
-                            .operator
-                            .as_ref()
-                            .is_some_and(|op| r == op.workspace_role.as_str())
+                roles.iter().any(|r| match r.as_str() {
+                    Some("system") | None => false,
+                    Some("owner") => owner && owner_actions.is_some_and(|a| a.iter().any(|v| v == name)),
+                    Some(role) => caller.operator.as_ref().is_some_and(|op| role == op.workspace_role),
                 })
             });
             let current = values.get(key);

@@ -22,9 +22,8 @@ export function siteClient(slug: string) {
     remove: (key: string, id: string) =>
       api.delete(`${binding(key)}/records/${encodeURIComponent(id)}`),
     transition: (key: string, id: string, action: string) =>
-      api.post(
+      api.post<UpdateResult>(
         `${binding(key)}/records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(action)}`,
-        { body: {} },
       ),
     pay: (key: string, id: string, field: string) =>
       api.post(

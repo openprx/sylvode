@@ -19,7 +19,7 @@ use super::projection::{
 };
 use super::session::{Caller, Operator};
 use super::store::{self, BindingRow};
-use crate::forms::permissions::{form_action_allowed, form_action_allowed_with_conn, form_record_scope_with_conn};
+use crate::forms::permissions::{form_action_allowed_with_conn, form_record_scope_with_conn};
 use crate::forms::read_policy::render_record_title;
 use crate::forms::reader_context::ReaderContext;
 use crate::forms::rules::write_plan;
@@ -281,7 +281,7 @@ fn not_filterable(key: &str) -> SiteError {
 
 /// One page of the caller's records.
 pub async fn list(
-    state: &AppState,
+    db: &sea_orm::DatabaseTransaction,
     caller: &Caller,
     binding: &Binding,
     access: &ReadAccess,
@@ -333,8 +333,7 @@ pub async fn list(
     }
     for (key, value) in &request.filters {
         if let Some(f) = crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f["key"] == key.as_str()) {
-            let id =
-                crate::forms::relation_v2::verify_filter(&state.db, &reader(caller), &binding.form, f, value).await?;
+            let id = crate::forms::relation_v2::verify_filter(db, &reader(caller), &binding.form, f, value).await?;
             let id = sql.bind(id.to_string());
             let field = sql.bind(
                 f["field_id"]
@@ -364,7 +363,7 @@ pub async fn list(
         count_sql,
         sql.values.clone(),
     ))
-    .one(&state.db)
+    .one(db)
     .await?
     .map_or(0, |row| row.n);
     let order = match &request.sort {
@@ -397,27 +396,27 @@ pub async fn list(
         sql.text,
         sql.values,
     ))
-    .all(&state.db)
+    .all(db)
     .await?;
     let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
-    let mut galleries = super::files::galleries(&state.db, binding, &access.read.fields, &ids).await?;
+    let mut galleries = super::files::galleries(db, binding, &access.read.fields, &ids).await?;
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
-        shown.push(present_scoped(state, caller, binding, &access.read, row, 0, &mut galleries).await?);
+        shown.push(present_scoped(db, caller, binding, &access.read, row, 0, &mut galleries).await?);
     }
     Ok((shown, total))
 }
 
 /// One record of the caller's scope, or `404`.
 pub async fn get(
-    state: &AppState,
+    db: &sea_orm::DatabaseTransaction,
     caller: &Caller,
     binding: &Binding,
     access: &ReadAccess,
     id: Uuid,
     reverse_offset: u32,
 ) -> Result<SiteRecord, SiteError> {
-    let row = load_scoped(state, caller, binding, &access.scope, id)
+    let row = load_scoped(db, caller, binding, &access.scope, id)
         .await?
         .ok_or_else(SiteError::not_found)?;
     let owner = crate::forms::relation_v2::owner::principal(&reader(caller)).is_some_and(|principal| {
@@ -427,36 +426,27 @@ pub async fn get(
             .and_then(|key| row.values.get(key))
             == Some(&principal)
     });
-    let mut galleries = super::files::galleries(&state.db, binding, &access.read.fields, &[id]).await?;
-    let mut record = present_scoped(
-        state,
-        caller,
-        binding,
-        &access.read,
-        row,
-        reverse_offset,
-        &mut galleries,
-    )
-    .await?;
+    let mut galleries = super::files::galleries(db, binding, &access.read.fields, &[id]).await?;
+    let mut record = present_scoped(db, caller, binding, &access.read, row, reverse_offset, &mut galleries).await?;
     let (update, delete) = if let Some(operator) = &caller.operator {
         (
             binding.projection.operator.update.is_some()
-                && form_action_allowed(state, binding.form.id, &operator.workspace_role, "record.update").await?,
+                && form_action_allowed_with_conn(db, binding.form.id, &operator.workspace_role, "record.update")
+                    .await?,
             false,
         )
     } else if caller.visitor_id.is_some() && binding.projection.visitor.submit.is_some() {
-        let stored = crate::routes::form::find_record(state, id).await?;
+        let stored = crate::routes::form::find_record_with_lock(db, id, "").await?;
         let reader = reader(caller);
-        let can = |action| {
-            crate::forms::relation_v2::owner::require_action(&state.db, &reader, &binding.form, &stored, action)
-        };
+        let can =
+            |action| crate::forms::relation_v2::owner::require_action(db, &reader, &binding.form, &stored, action);
         (can("update").await.is_ok(), can("delete").await.is_ok())
     } else {
         (false, false)
     };
     let writable = if let Some(op) = &caller.operator {
         if update {
-            update_fields(binding, &operator_excluded(&state.db, binding, op).await?)
+            update_fields(binding, &operator_excluded(db, binding, op).await?)
         } else {
             vec![]
         }
@@ -470,7 +460,7 @@ pub async fn get(
     Ok(record)
 }
 
-fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
+pub(super) fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
     use crate::forms::relation_v2::Reader;
     caller.operator.as_ref().map_or(
         Reader::SiteVisitor {
@@ -486,7 +476,7 @@ fn reader(caller: &Caller) -> crate::forms::relation_v2::Reader<'_> {
 }
 
 async fn present_scoped(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     caller: &Caller,
     binding: &Binding,
     read: &EffectiveRead,
@@ -501,7 +491,7 @@ async fn present_scoped(
         .map(|f| f.key.clone())
         .collect();
     crate::forms::relation_v2::present_page(
-        &state.db,
+        db,
         &reader(caller),
         &binding.form,
         row.id,
@@ -562,7 +552,7 @@ pub(super) async fn attachment_url(
 }
 
 async fn load_scoped(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     caller: &Caller,
     binding: &Binding,
     scope: &Scope,
@@ -580,7 +570,7 @@ async fn load_scoped(
         sql.text,
         sql.values,
     ))
-    .one(&state.db)
+    .one(db)
     .await?)
 }
 
@@ -717,7 +707,10 @@ pub async fn load_for_update(
     access: &ReadAccess,
     id: Uuid,
 ) -> Result<crate::routes::form::RecordResponse, SiteError> {
-    if load_scoped(state, caller, binding, &access.scope, id).await?.is_none() {
+    if load_scoped(&state.db, caller, binding, &access.scope, id)
+        .await?
+        .is_none()
+    {
         return Err(SiteError::not_found());
     }
     crate::routes::form::find_record(state, id)

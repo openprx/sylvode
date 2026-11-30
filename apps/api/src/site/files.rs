@@ -6,7 +6,7 @@ use axum::{
     response::Response,
 };
 use platform::app::AppState;
-use sea_orm::{AccessMode, ConnectionTrait, DbBackend, IsolationLevel, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -53,8 +53,11 @@ pub(super) async fn galleries(
         .into_iter()
         .flatten()
     {
-        if f["type"] == "image"
-            && let (Some(key), Some(id)) = (f["key"].as_str(), f["field_id"].as_str())
+        if f.get("type").and_then(Value::as_str) == Some("image")
+            && let (Some(key), Some(id)) = (
+                f.get("key").and_then(Value::as_str),
+                f.get("field_id").and_then(Value::as_str),
+            )
             && keys.iter().any(|k| k == key)
         {
             result.fields.push(key.to_owned());
@@ -109,7 +112,10 @@ fn image_field<'a>(binding: &'a Binding, read: &EffectiveRead, key: &str) -> Opt
         .get("fields")?
         .as_array()?
         .iter()
-        .find(|f| f["key"] == key && f["type"] == "image")?["field_id"]
+        .find(|f| {
+            f.get("key").and_then(Value::as_str) == Some(key) && f.get("type").and_then(Value::as_str) == Some("image")
+        })?
+        .get("field_id")?
         .as_str()
 }
 
@@ -121,21 +127,7 @@ pub async fn download(
     Path((_slug, key, id, field, file)): Path<(String, String, Uuid, String, String)>,
 ) -> Result<Response, SiteError> {
     let file = Uuid::parse_str(&file).map_err(|_| SiteError::not_found())?;
-    let caller = Caller::load(&state, site, &headers).await?;
-    caller.admit("site.files.read")?;
-    let tx = state
-        .db
-        .begin_with_config(Some(IsolationLevel::RepeatableRead), Some(AccessMode::ReadOnly))
-        .await?;
-    if let Some(op) = &caller.operator {
-        let workspace_role = super::store::workspace_role(&tx, caller.site.workspace_id, op.user_id).await?;
-        let site_role = super::store::load_role(&tx, caller.site.id, op.user_id).await?;
-        if workspace_role.as_deref() != Some(op.workspace_role.as_str())
-            || site_role.is_none_or(|r| r.role != op.role.as_db())
-        {
-            return Err(SiteError::not_found());
-        }
-    }
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.files.read").await?;
     let binding = Binding::load(&tx, &caller, &key).await?;
     let access = records::read_access(&tx, &caller, &binding)
         .await?

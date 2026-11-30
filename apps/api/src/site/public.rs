@@ -174,8 +174,8 @@ pub async fn fields(
     headers: HeaderMap,
     Path((_slug, key)): Path<(String, String)>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.fields.read").await?;
-    let binding = Binding::load(&state.db, &caller, &key).await?;
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.fields.read").await?;
+    let binding = Binding::load(&tx, &caller, &key).await?;
     let mut keys: Vec<String> = Vec::new();
     let mut add = |list: Vec<String>| {
         for key in list {
@@ -189,34 +189,48 @@ pub async fn fields(
     }
     add(records::submit_fields(&binding));
     if let Some(operator) = &caller.operator {
-        if let Some(access) = records::read_access(&state.db, &caller, &binding).await? {
+        if let Some(access) = records::read_access(&tx, &caller, &binding).await? {
             add(access.read.fields);
         }
-        let excluded = records::operator_excluded(&state.db, &binding, operator).await?;
+        let excluded = records::operator_excluded(&tx, &binding, operator).await?;
         add(records::update_fields(&binding, &excluded));
     }
     let mut fields = field_items(&keys, &binding.fields);
-    if fields.iter().any(|item| item["type"] == "relation") {
-        let targets = store::relation_bindings(&state.db, caller.site.id, caller.operator.is_some()).await?;
-        for item in &mut fields {
-            if let Some(relation) =
-                crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f["key"] == item["key"])
-            {
-                item["cardinality"] = json!(
-                    relation
-                        .pointer("/relation/cardinality")
-                        .and_then(Value::as_str)
-                        .unwrap_or("one")
-                );
-                item["target_binding"] = json!(
-                    relation
-                        .pointer("/relation/form_key")
-                        .and_then(Value::as_str)
-                        .and_then(|key| targets.get(key))
-                );
+    let mut targets = HashMap::new();
+    for item in fields.iter_mut().filter_map(Value::as_object_mut) {
+        let Some(relation) =
+            crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f.get("key") == item.get("key"))
+        else {
+            continue;
+        };
+        let Some(target) = relation.pointer("/relation/form_key").and_then(Value::as_str) else {
+            continue;
+        };
+        let keys = match targets.entry(target) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let scope = crate::forms::relation_v2::relation_read_scope(
+                    &tx,
+                    &records::reader(&caller),
+                    &binding.form,
+                    target,
+                )
+                .await?;
+                entry.insert(scope.map(|s| s.binding_keys).unwrap_or_default())
             }
-        }
+        };
+        item.insert("target_bindings".to_owned(), json!(keys));
+        item.insert(
+            "cardinality".to_owned(),
+            json!(
+                relation
+                    .pointer("/relation/cardinality")
+                    .and_then(Value::as_str)
+                    .unwrap_or("one")
+            ),
+        );
     }
+    tx.commit().await?;
     Ok(ok(StatusCode::OK, json!({ "fields": fields })))
 }
 
@@ -229,15 +243,16 @@ pub async fn list_records(
     Path((_slug, key)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.records.read/list").await?;
-    let binding = Binding::load(&state.db, &caller, &key).await?;
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.records.read/list").await?;
+    let binding = Binding::load(&tx, &caller, &key).await?;
     let request = list_request(&query)?;
-    let Some(access) = records::read_access(&state.db, &caller, &binding).await? else {
+    let Some(access) = records::read_access(&tx, &caller, &binding).await? else {
         return Err(SiteError::not_found());
     };
-    let (items, total) = records::list(&state, &caller, &binding, &access, &request).await?;
+    let (items, total) = records::list(&tx, &caller, &binding, &access, &request).await?;
     let per_page = i64::try_from(request.per_page).unwrap_or(i64::MAX);
     let page = i64::try_from(request.page).unwrap_or(1);
+    tx.commit().await?;
     Ok(ok(
         StatusCode::OK,
         PaginatedData {
@@ -307,12 +322,13 @@ pub async fn get_record(
     Query(page): Query<crate::forms::relation_v2::ReversePage>,
     Path((_slug, key, id)): Path<(String, String, Uuid)>,
 ) -> Result<Response, SiteError> {
-    let caller = caller(&state, site, &headers, "site.records.read").await?;
-    let binding = Binding::load(&state.db, &caller, &key).await?;
-    let access = records::read_access(&state.db, &caller, &binding)
+    let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.records.read").await?;
+    let binding = Binding::load(&tx, &caller, &key).await?;
+    let access = records::read_access(&tx, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    let record = records::get(&state, &caller, &binding, &access, id, page.reverse_offset).await?;
+    let record = records::get(&tx, &caller, &binding, &access, id, page.reverse_offset).await?;
+    tx.commit().await?;
     Ok(ok(StatusCode::OK, record))
 }
 

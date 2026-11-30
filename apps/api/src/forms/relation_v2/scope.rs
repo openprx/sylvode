@@ -89,6 +89,7 @@ pub struct ReadScope {
     params: Vec<sea_orm::Value>,
     pub readable: BTreeSet<String>,
     pub denied: BTreeSet<String>,
+    pub(crate) binding_keys: Vec<String>,
     allow_title: bool,
     render_title: bool,
 }
@@ -230,7 +231,7 @@ pub async fn relation_read_scope(
         .filter(|k| !denied.contains(*k))
         .map(str::to_owned)
         .collect();
-    let site = SiteReads::load(db, reader, form.project_id, Some(form.id)).await?;
+    let mut site = SiteReads::load(db, reader, form.project_id, Some(form.id)).await?;
     let mut allow_title = true;
     if reader.site().is_some() {
         if site.reads.is_empty() {
@@ -276,6 +277,12 @@ pub async fn relation_read_scope(
 
     Ok(Some(ReadScope {
         params: params(source, reader, Some(vec![form.id]), role, &site),
+        binding_keys: site
+            .bindings
+            .remove(&form.id)
+            .into_iter()
+            .flat_map(std::collections::BTreeMap::into_keys)
+            .collect(),
         render_title: !denied.is_empty()
             || reader.site().is_some()
             || super::fields(&form.schema).any(|f| {

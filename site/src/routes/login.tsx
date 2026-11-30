@@ -25,6 +25,7 @@ export default function Login(): JSX.Element {
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal<Failure | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [registered, setRegistered] = createSignal(false);
   const countdown = createCountdown();
 
   const submit = async (event: SubmitEvent) => {
@@ -36,6 +37,11 @@ export default function Login(): JSX.Element {
       if (m === "operator") await site.client.login(email(), password());
       else await site.client.visitorAuth(m, email(), password());
       setPassword("");
+      if (m === "register") {
+        setMode("login");
+        setRegistered(true);
+        return;
+      }
       await site.reload();
       if (m !== "operator") {
         navigate("/");
@@ -71,6 +77,7 @@ export default function Login(): JSX.Element {
           value={mode()}
           onChange={(e) => {
             setMode(e.currentTarget.value as "operator" | "login" | "register");
+            setRegistered(false);
             setError(null);
           }}
         >
@@ -79,6 +86,9 @@ export default function Login(): JSX.Element {
           <option value="register">{site.t("account.register")}</option>
         </select>
       </label>
+      <Show when={registered()}>
+        <p role="status">{site.t("account.signInAfterRegistration")}</p>
+      </Show>
       <Card>
         <form class="flex flex-col gap-3" onSubmit={submit}>
           <Input

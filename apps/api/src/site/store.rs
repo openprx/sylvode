@@ -1078,28 +1078,3 @@ pub async fn remove_member(db: &impl ConnectionTrait, workspace_id: Uuid, user_i
     }
     Ok(())
 }
-
-pub(super) async fn relation_bindings(
-    db: &impl ConnectionTrait,
-    site: Uuid,
-    operator: bool,
-) -> Result<std::collections::BTreeMap<String, String>, ApiError> {
-    let audience = if operator { "operator" } else { "visitor" };
-    let scopes = if operator {
-        vec!["all".to_owned()]
-    } else {
-        vec!["own".to_owned(), "public".to_owned()]
-    };
-    let rows = db
-        .query_all(statement(
-            "SELECT DISTINCT ON (f.key) f.key,b.binding_key FROM site_bindings b
-         JOIN project_forms f ON f.id=b.form_id JOIN sites s ON s.id=b.site_id AND s.project_id=f.project_id
-         WHERE b.site_id=$1 AND f.archived_at IS NULL AND b.projection->$2::text->'read'->>'scope'=ANY($3)
-         ORDER BY f.key,(b.projection->$2::text->'read'->>'scope'='public') DESC,b.binding_key",
-            vec![site.into(), audience.into(), scopes.into()],
-        ))
-        .await?;
-    rows.iter()
-        .map(|r| Ok((r.try_get("", "key")?, r.try_get("", "binding_key")?)))
-        .collect()
-}

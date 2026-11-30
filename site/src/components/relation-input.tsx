@@ -12,18 +12,29 @@ export function RelationInput(props: FieldInputProps) {
   const [more, setMore] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  let page = 0;
+  let bindingIndex = 0;
+  let page = 1;
+  const seen = new Set<string>();
   const load = async () => {
-    if (!props.field.target_binding || busy()) return;
+    const bindings = props.field.target_bindings ?? [];
+    const binding = bindings[bindingIndex];
+    if (!binding || busy()) return;
     setBusy(true);
     try {
-      const data = await site.client.listRecords(props.field.target_binding, {
-        page: page + 1,
-        per_page: 100,
+      const data = await site.client.listRecords(binding, { page, per_page: 100 });
+      const added = data.items.filter((row) => {
+        if (seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
       });
-      page++;
-      setRows((prev) => [...prev, ...data.items]);
-      setMore(page * 100 < data.total);
+      setRows((prev) => [...prev, ...added]);
+      if (page * 100 >= data.total) {
+        bindingIndex++;
+        page = 1;
+      } else {
+        page++;
+      }
+      setMore(bindingIndex < bindings.length);
       setError("");
     } catch (e) {
       setError(failureMessage(site.t, failureOf(e)));
@@ -42,7 +53,7 @@ export function RelationInput(props: FieldInputProps) {
         <select
           class="rounded-input border border-line bg-input p-2 text-text"
           multiple={props.field.cardinality === "many"}
-          disabled={props.disabled || !props.field.target_binding}
+          disabled={props.disabled || !props.field.target_bindings?.length}
           required={props.field.required}
           onChange={(e) => {
             const selected = Array.from(e.currentTarget.selectedOptions, (o) => o.value).filter(

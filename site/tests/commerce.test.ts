@@ -15,6 +15,9 @@ test("field renderers show scoped labels and scalar outputs and keep server outp
 test("edits apply link deltas relative to visible old members; create uses ids", () => {
   const f = { key: "links", label: "Links", type: "relation", cardinality: "many" } as const;
   const old = [{ id: "a" }, { id: "b" }];
+  const price = { key: "price", label: "Price", type: "number" };
+  expect(JSON.stringify({ price: writeValue(price, undefined, "2", true) })).toBe('{"price":null}');
+  expect(JSON.stringify({ price: writeValue(price, undefined, undefined, false) })).toBe("{}");
   expect(writeValue(f, ["b", "c"], old, true)).toEqual({ add: ["c"], remove: ["a"] });
   expect(writeValue(f, ["b", "c"], undefined, false)).toEqual(["b", "c"]);
   expect(writeValue({ ...f, cardinality: "one" }, null, old, true)).toBeNull();

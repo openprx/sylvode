@@ -183,7 +183,7 @@ pub fn user(schema: &Value, values: &Value) -> Option<Uuid> {
         .flatten()
 }
 
-/// Transfer a direct anonymous owner during registration under the relation and record locks.
+/// Transfer a direct anonymous owner on authenticated sign-in under the relation and record locks.
 /// Derived values, composite uniqueness, the title and the field index use the shared writer.
 pub async fn promote_visitor(
     tx: &DatabaseTransaction,
@@ -216,7 +216,7 @@ pub async fn promote_visitor(
         Some(id),
         "form.record.updated",
         None,
-        json!({"kind":"site","action":"visitor_registration"}),
+        json!({"kind":"site","action":"visitor_sign_in"}),
         json!({"record_id":id}),
         None,
         Some(crate::routes::form::changed_field_keys(&previous, &values)),

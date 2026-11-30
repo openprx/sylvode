@@ -2,6 +2,7 @@
 use super::*;
 use crate::item_api_tests::exec;
 use axum::http::HeaderMap;
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 
 const ORIGIN: &str = "https://shop.example";
 struct Reply {
@@ -124,6 +125,26 @@ async fn b5_public_projection_and_scoped_images() {
         "submit":{"fields":["product","price"]}
     }});
     let offer_form = bind(&api, site, "offers", fields, projection).await;
+    let extra = api.post(&format!("/api/v1/sites/{site}/bindings/archive"), api.alice,
+        json!({"form_id":form,"projection":{"visitor":{"read":{"scope":"public","where":"record.active == false","fields":["name"]}}}})).await;
+    assert_eq!(extra.code(), Some(0), "{}", extra.body);
+    let defs = request(&api, Method::GET, "bindings/offers/fields", "", Value::Null).await;
+    let rel = defs.data()["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["key"] == "product")
+        .unwrap();
+    assert_eq!(rel["target_bindings"], json!(["archive", "catalog"]));
+    let removed = api
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/sites/{site}/bindings/archive"),
+            api.alice,
+            None,
+        )
+        .await;
+    assert_eq!(removed.code(), Some(0), "{}", removed.body);
     let offers = "bindings/offers/records";
     let saved = request(
         &api,
@@ -221,14 +242,16 @@ async fn b5_signup_moves_cart_and_preserves_legacy_own_scope() {
     )
     .await;
     let fields = json!([
-        {"field_id":"fld_owner","key":"owner","type":"owner","owner_can":{"read":true,"update":true,"delete":true}},
+        {"field_id":"fld_owner","key":"owner","type":"owner","owner_can":{"read":true,"update":true,"delete":true,"transitions":["confirm"]}},
+        {"field_id":"fld_state","key":"state","type":"single_select","options":["draft","confirmed"],"initial":"draft",
+         "transitions":[{"key":"confirm","from":["draft"],"to":"confirmed","actors":["owner"]}]},
         {"field_id":"fld_name","key":"name","type":"text"},
         {"field_id":"fld_order","key":"order","type":"relation","relation":{
             "form_key":"orders","reverse":{"key":"lines","display":"list"},
             "claim":{"scope":"own","form_key":"lines","match":"record.order == null","min":1,"max":100}
         }}
     ]);
-    let projection = json!({"visitor":{"read":{"scope":"own","fields":["owner","name"]},"submit":{"fields":["name"]}}});
+    let projection = json!({"visitor":{"read":{"scope":"own","fields":["owner","name","state"]},"submit":{"fields":["name","state"]}}});
     bind(&api, site, "lines", fields, projection).await;
     let rows = "bindings/lines/records";
     let cart = request(&api, Method::POST, rows, "", json!({"values":{"name":"cart"}})).await;
@@ -241,12 +264,16 @@ async fn b5_signup_moves_cart_and_preserves_legacy_own_scope() {
     assert_eq!(before.data()["total"], 1, "{}", before.json);
     let creds = json!({"email":"reader@example.test","password":"visitor-password"});
     let signup = request(&api, Method::POST, "auth/visitor/register", &old, creds.clone()).await;
-    assert_eq!(signup.status, 201, "{}", signup.json);
-    let new = signup.cookie();
+    assert_eq!(signup.status, 202, "{}", signup.json);
+    assert!(!signup.headers.contains_key(header::SET_COOKIE));
+    assert_eq!(request(&api, Method::GET, &detail, &old, Value::Null).await.status, 200);
+    let first_login = request(&api, Method::POST, "auth/visitor/login", &old, creds.clone()).await;
+    assert_eq!(first_login.status, 200, "{}", first_login.json);
+    let new = first_login.cookie();
     let own = request(&api, Method::GET, &detail, &new, Value::Null).await;
     assert_eq!(
         own.data()["values"]["owner"]["id"],
-        signup.data()["visitor"]["id"],
+        first_login.data()["visitor"]["id"],
         "{}",
         own.json
     );
@@ -268,6 +295,21 @@ async fn b5_signup_moves_cart_and_preserves_legacy_own_scope() {
         404
     );
     assert_eq!(request(&api, Method::PATCH, &detail, &new, update).await.status, 200);
+    assert_eq!(own.data()["capabilities"]["transitions"], json!(["confirm"]));
+    let changed = request(
+        &api,
+        Method::POST,
+        &format!("{detail}/transitions/confirm"),
+        &new,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    assert_eq!(changed.data()["id"], own.data()["id"]);
+    assert_eq!(changed.data()["values"]["state"], "confirmed");
+    assert!(changed.data()["updated_at"].is_string());
+    let refreshed = request(&api, Method::GET, &detail, &new, Value::Null).await;
+    assert_eq!(refreshed.data()["capabilities"]["transitions"], json!([]));
     let guest_list = request(&api, Method::GET, rows, &other, Value::Null).await;
     let login = request(&api, Method::POST, "auth/visitor/login", &other, creds).await;
     assert_eq!(login.status, 200, "{}", login.json);
@@ -317,4 +359,116 @@ async fn b5_signup_moves_cart_and_preserves_legacy_own_scope() {
     assert_eq!(refused.status, 429);
     assert!(refused.headers.contains_key(header::RETRY_AFTER));
     api.finish().await;
+}
+
+#[tokio::test]
+async fn b5_fix1_registration_acknowledges_new_and_existing_without_sessions() {
+    let Some(api) = Api::new("b5_register_ack").await else {
+        return;
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), registration_acknowledgement(&api))
+        .await
+        .expect("bounded B5 regression");
+    api.finish().await;
+}
+
+async fn registration_acknowledgement(api: &Api) {
+    let site = shop(api).await;
+    let endpoint = "auth/visitor/register";
+    let credentials = |password| json!({"email":"visitor@example.test", "password":password});
+    let new = request(api, Method::POST, endpoint, "", credentials("first-password")).await;
+    let existing = request(api, Method::POST, endpoint, "", credentials("other-password")).await;
+    assert_eq!((new.status, existing.status), (202, 202));
+    assert_eq!(new.bytes, existing.bytes);
+    for reply in [new, existing] {
+        assert!(!reply.headers.contains_key(header::SET_COOKIE));
+    }
+    let row = api
+        .db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT count(*) AS sessions FROM site_visitors WHERE site_id=$1",
+            [site.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.try_get::<i64>("", "sessions").unwrap(), 0);
+    let login = request(
+        api,
+        Method::POST,
+        "auth/visitor/login",
+        "",
+        credentials("first-password"),
+    )
+    .await;
+    assert_eq!(login.status, 200);
+}
+
+#[tokio::test]
+async fn b5_fix1_committed_restriction_applies_to_list_detail_and_gallery() {
+    let Some(api) = Api::new("b5_read_grant").await else {
+        return;
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), restricted_projection(&api))
+        .await
+        .expect("bounded B5 regression");
+    api.finish().await;
+}
+
+async fn restricted_projection(api: &Api) {
+    let site = shop(api).await;
+    let projection = |fields: Value| json!({"visitor":{"read":{"scope":"public", "fields":fields}}});
+    let form = bind(
+        api,
+        site,
+        "catalog",
+        json!([
+            {"field_id":"fld_name","key":"name","type":"text"},
+            {"field_id":"fld_note","key":"note","type":"text"},
+            {"field_id":"fld_photo","key":"photo","type":"image"}
+        ]),
+        projection(json!(["name", "note", "photo"])),
+    )
+    .await;
+    let id = Uuid::new_v4();
+    exec(
+        &api.db,
+        "INSERT INTO form_records(id,workspace_id,project_id,form_id,values) VALUES ($1,$2,$3,$4,$5)",
+        vec![
+            id.into(),
+            api.ws.into(),
+            api.project.into(),
+            form.into(),
+            json!({"name":"Item","note":"initial"}).into(),
+        ],
+    )
+    .await;
+    let list = "bindings/catalog/records";
+    let detail = format!("{list}/{id}");
+    for (path, pointer) in [(list, "/items/0/values"), (detail.as_str(), "/values")] {
+        let reply = request(api, Method::GET, path, "", Value::Null).await;
+        assert_eq!(
+            reply.data().pointer(pointer),
+            Some(&json!({"name":"Item","note":"initial","photo":[]}))
+        );
+    }
+    let restricted = api
+        .put(
+            &format!("/api/v1/sites/{site}/bindings/catalog"),
+            api.alice,
+            json!({"form_id":form,"projection":projection(json!(["name"]))}),
+        )
+        .await;
+    assert_eq!(restricted.code(), Some(0), "{}", restricted.body);
+    exec(
+        &api.db,
+        "UPDATE form_records SET values=$2 WHERE id=$1",
+        vec![id.into(), json!({"name":"Updated","note":"private"}).into()],
+    )
+    .await;
+    for (path, pointer) in [(list, "/items/0/values"), (detail.as_str(), "/values")] {
+        let reply = request(api, Method::GET, path, "", Value::Null).await;
+        assert_eq!(reply.data().pointer(pointer), Some(&json!({"name":"Updated"})));
+    }
 }
