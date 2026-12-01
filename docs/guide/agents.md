@@ -186,7 +186,7 @@ channel.
    `[outbound] allowed_hosts`; it may not carry credentials, a query or a fragment, and it is
    checked against the outbound address policy. A connected bot keeps its one runner address
    for every project.
-4. Choose the **CLI** (**Claude Code**, **Codex (experimental)** or **opencode (experimental)**),
+4. Choose the **CLI** (**Claude Code**, **Codex** or **opencode (experimental)**),
    the **Channel** (**Interactive session (tmux)** or **One-shot (headless)**; tmux is for Claude
    Code and Codex only) and the **Working directory** on the runner host.
 5. For a new bot, copy the configuration block shown under **Copy this configuration now**
