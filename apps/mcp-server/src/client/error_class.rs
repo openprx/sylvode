@@ -41,6 +41,11 @@ fn status_of(error: &str) -> Option<u16> {
         })
 }
 
+/// The status an error string produced by the client carries (`API error 409 from ...`), when it has one.
+pub fn api_error_status(error: &str) -> Option<u16> {
+    status_of(error)
+}
+
 /// Classifies an error string produced by the client. A message that wraps one (`Failed to load
 /// ...: API error 404 from ...`) is classified by the failure inside it.
 pub fn classify_api_error(error: &str) -> ApiErrorClass {

@@ -1380,8 +1380,9 @@ async fn a_smuggled_project_id_cannot_reach_a_destructive_tool() -> TestResult {
             .call_tool("projects.delete", json!({ "project_id": smuggled }))
             .await;
         assert_eq!(result.is_error, Some(true), "'{smuggled}' was accepted");
+        // The schema check refuses the malformed id first; the policy layer would refuse it too.
         assert!(
-            message(&result).contains("is not a canonical UUID"),
+            message(&result).contains("is not a canonical UUID") || message(&result).contains("Invalid arguments"),
             "'{smuggled}': {}",
             message(&result)
         );
@@ -2282,21 +2283,45 @@ mod protocol_eras {
     #[test]
     fn structured_content_is_set_for_json_object_and_array_text_only() {
         let mut object = json!({"content": [{"type": "text", "text": "{\"a\":1}"}]});
-        super::super::set_structured_content(&mut object);
+        super::super::set_structured_content(&mut object, None);
         assert_eq!(object["structuredContent"], json!({"a": 1}));
 
         let mut array = json!({"content": [{"type": "text", "text": "[1,2]"}]});
-        super::super::set_structured_content(&mut array);
+        super::super::set_structured_content(&mut array, None);
         assert_eq!(array["structuredContent"], json!([1, 2]));
 
         for text in ["plain words", "42", "\"quoted\"", "null", "Error: boom"] {
             let mut result = json!({"content": [{"type": "text", "text": text}]});
-            super::super::set_structured_content(&mut result);
+            super::super::set_structured_content(&mut result, None);
             assert!(result.get("structuredContent").is_none(), "{text}");
         }
         let mut image = json!({"content": [{"type": "image", "data": "{}"}]});
-        super::super::set_structured_content(&mut image);
+        super::super::set_structured_content(&mut image, None);
         assert!(image.get("structuredContent").is_none());
+    }
+
+    #[test]
+    fn structured_content_is_never_set_on_an_error_result() {
+        let mut failed = json!({"isError": true, "content": [{"type": "text", "text": "{\"a\":1}"}]});
+        super::super::set_structured_content(&mut failed, None);
+        assert!(failed.get("structuredContent").is_none());
+    }
+
+    #[test]
+    fn a_tool_with_an_output_schema_gets_its_typed_value_only_when_it_conforms() {
+        let conforming = serde_json::to_string(&crate::tools::entry::overview(None, None)).expect("json");
+        let mut ok = json!({"content": [{"type": "text", "text": conforming}]});
+        super::super::set_structured_content(&mut ok, Some("sylvode_overview"));
+        assert_eq!(ok["structuredContent"]["server"], "sylvode-mcp-server");
+
+        let mut mismatch = json!({"content": [{"type": "text", "text": "{\"server\": 1}"}]});
+        super::super::set_structured_content(&mut mismatch, Some("sylvode_overview"));
+        assert!(mismatch.get("structuredContent").is_none());
+
+        // A tool without a schema keeps the object-or-array rule.
+        let mut other = json!({"content": [{"type": "text", "text": "{\"a\":1}"}]});
+        super::super::set_structured_content(&mut other, Some("projects.list"));
+        assert_eq!(other["structuredContent"], json!({"a": 1}));
     }
 
     #[tokio::test]

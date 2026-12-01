@@ -9,9 +9,38 @@
 //! It fails closed: a schema that uses a keyword outside the list, or a `pattern` outside
 //! [`KNOWN_PATTERNS`], makes validation fail instead of passing silently, and a test walks every
 //! schema of the registry, the task tools and the entry tools to prove none does.
+//!
+//! The dialect is JSON Schema 2020-12, the default of MCP when a schema carries no `$schema`: a root
+//! `$schema` is accepted only when it names that dialect. `$ref`, `$defs`, `$id`, `$anchor` and
+//! `$dynamicRef` are outside the keyword list, so a schema using them fails closed; nothing here ever
+//! dereferences a reference. Validation has a budget (value depth, schema depth, node checks) so that
+//! a hostile value or schema cannot make it expensive.
 
 use serde_json::{Map, Value};
+use std::cell::Cell;
 use uuid::Uuid;
+
+/// The only `$schema` value a root may carry.
+pub const DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
+/// Deepest value validation walks.
+pub const MAX_VALUE_DEPTH: u32 = 64;
+/// Deepest schema nesting validation follows.
+pub const MAX_SCHEMA_DEPTH: u32 = 32;
+/// Most node checks one validation makes; every `oneOf` / `anyOf` branch counts.
+pub const MAX_NODE_CHECKS: u32 = 50_000;
+const TOO_COMPLEX: &str = "the arguments or the schema are too complex to check";
+
+/// How far one validation has gone.
+#[derive(Clone, Copy)]
+struct Depth {
+    schema: u32,
+    value: u32,
+}
+
+/// The shared node counter of one validation.
+struct Walk {
+    nodes: Cell<u32>,
+}
 
 /// Every keyword a schema may use: the constraints implemented below, then the annotations
 /// (`description`, `default`, `title`) that constrain nothing.
@@ -39,6 +68,9 @@ pub const SUPPORTED_KEYWORDS: &[&str] = &[
     "title",
 ];
 
+/// The `format` values with a check.
+pub const SUPPORTED_FORMATS: &[&str] = &["uuid", "email", "uri", "date", "date-time"];
+
 /// The check that implements one `pattern`.
 pub type PatternCheck = fn(&str) -> bool;
 
@@ -55,6 +87,48 @@ pub const KNOWN_PATTERNS: &[(&str, PatternCheck)] = &[
     (r"^[A-Za-z0-9]+-[0-9]+$", is_work_item_identifier),
     (r"^[a-z_]+(\.[a-z_]+)+$", is_dotted_tool_name),
 ];
+
+fn is_email(text: &str) -> bool {
+    text.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty()
+            && domain.contains('.')
+            && !domain.starts_with('.')
+            && !domain.ends_with('.')
+            && !text.chars().any(|c| c.is_whitespace() || c.is_control())
+            && text.matches('@').count() == 1
+    })
+}
+
+fn is_uri(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(scheme, rest)| {
+        scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            && !rest.is_empty()
+            && !text.chars().any(|c| c.is_whitespace() || c.is_control())
+    })
+}
+
+fn is_date(text: &str) -> bool {
+    let parts = text.split('-').collect::<Vec<_>>();
+    matches!(parts.as_slice(), [year, month, day]
+        if year.len() == 4 && month.len() == 2 && day.len() == 2
+            && parts.iter().all(|part| part.chars().all(|c| c.is_ascii_digit()))
+            && matches!(month.parse::<u32>(), Ok(1..=12))
+            && matches!(day.parse::<u32>(), Ok(1..=31)))
+}
+
+fn is_date_time(text: &str) -> bool {
+    text.split_once(['T', 't']).is_some_and(|(date, time)| {
+        is_date(date) && crate::timefmt::parse_rfc3339_ms(&format!("{date}T{time}")).is_some()
+    }) || text.split_once(['T', 't']).is_some_and(|(date, time)| {
+        is_date(date)
+            && time.len() >= 9
+            && time.contains(':')
+            && (time.ends_with(['Z', 'z']) || time.contains(['+', '-']))
+    })
+}
 
 fn is_lower_uuid(text: &str) -> bool {
     is_uuid_shape(text, |c| matches!(c, '0'..='9' | 'a'..='f'))
@@ -105,6 +179,12 @@ fn collect_unsupported(schema: &Value, path: &str, found: &mut Vec<String>) {
         return;
     };
     for (keyword, value) in object {
+        if keyword == "$schema" && path.is_empty() {
+            if value.as_str() != Some(DIALECT) {
+                found.push(format!("/$schema: only {DIALECT} is supported"));
+            }
+            continue;
+        }
         if !SUPPORTED_KEYWORDS.contains(&keyword.as_str()) {
             found.push(format!("{path}/{keyword}: unsupported keyword"));
             continue;
@@ -119,7 +199,7 @@ fn collect_unsupported(schema: &Value, path: &str, found: &mut Vec<String>) {
                 }
             }
             "format" => {
-                if value.as_str() != Some("uuid") {
+                if !value.as_str().is_some_and(|format| SUPPORTED_FORMATS.contains(&format)) {
                     found.push(format!("{path}/format: unsupported format {value}"));
                 }
             }
@@ -192,10 +272,28 @@ pub fn validate(schema: &Value, value: &Value) -> Result<(), String> {
     if let Some(problem) = unsupported(schema).into_iter().next() {
         return Err(format!("the tool's schema cannot be enforced ({problem})"));
     }
-    check(schema, value, "arguments")
+    let walk = Walk { nodes: Cell::new(0) };
+    check(schema, value, "arguments", &walk, Depth { schema: 0, value: 0 })
 }
 
-fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
+fn check(schema: &Value, value: &Value, at: &str, walk: &Walk, depth: Depth) -> Result<(), String> {
+    let nodes = walk.nodes.get().saturating_add(1);
+    walk.nodes.set(nodes);
+    if nodes > MAX_NODE_CHECKS || depth.schema > MAX_SCHEMA_DEPTH || depth.value > MAX_VALUE_DEPTH {
+        return Err(format!("{at}: {TOO_COMPLEX}"));
+    }
+    // A combinator swallows the failure of a branch; once the budget is gone the honest answer is
+    // "too complex", not "no branch matched".
+    check_node(schema, value, at, walk, depth).map_err(|error| {
+        if walk.nodes.get() > MAX_NODE_CHECKS {
+            format!("{at}: {TOO_COMPLEX}")
+        } else {
+            error
+        }
+    })
+}
+
+fn check_node(schema: &Value, value: &Value, at: &str, walk: &Walk, depth: Depth) -> Result<(), String> {
     let Some(schema) = schema.as_object() else {
         return Ok(());
     };
@@ -214,11 +312,27 @@ fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
     }
     check_number(schema, value, at)?;
     check_string(schema, value, at)?;
-    check_array(schema, value, at)?;
+    check_array(schema, value, at, walk, depth)?;
     if let Some(object) = value.as_object() {
-        check_object(schema, object, at)?;
+        check_object(schema, object, at, walk, depth)?;
     }
-    check_combinators(schema, value, at)
+    check_combinators(schema, value, at, walk, depth)
+}
+
+/// The depth of a child: one level deeper in the schema and in the value.
+const fn deeper(depth: Depth) -> Depth {
+    Depth {
+        schema: depth.schema + 1,
+        value: depth.value + 1,
+    }
+}
+
+/// The depth of a combinator branch: deeper in the schema, same place in the value.
+const fn branch(depth: Depth) -> Depth {
+    Depth {
+        schema: depth.schema + 1,
+        value: depth.value,
+    }
 }
 
 fn join_values(values: &[Value]) -> String {
@@ -291,15 +405,22 @@ fn check_string(schema: &Map<String, Value>, value: &Value, at: &str) -> Result<
     }
     // The canonical 8-4-4-4-12 form only: the braced, urn and simple spellings denote the same id
     // but the policy chain refuses them, so the checker must not accept what the chain refuses.
-    if schema.get("format").and_then(Value::as_str) == Some("uuid")
-        && (text.len() != 36 || Uuid::parse_str(text).is_err())
-    {
-        return Err(format!("{at} must be a UUID"));
+    match schema.get("format").and_then(Value::as_str) {
+        Some("uuid") if text.len() != 36 || Uuid::parse_str(text).is_err() => {
+            return Err(format!("{at} must be a UUID"));
+        }
+        Some("email") if !is_email(text) => return Err(format!("{at} must be an email address")),
+        Some("uri") if !is_uri(text) => return Err(format!("{at} must be a URI")),
+        Some("date") if !is_date(text) => return Err(format!("{at} must be a date (YYYY-MM-DD)")),
+        Some("date-time") if !is_date_time(text) => {
+            return Err(format!("{at} must be a date and time (RFC 3339)"));
+        }
+        _ => {}
     }
     Ok(())
 }
 
-fn check_array(schema: &Map<String, Value>, value: &Value, at: &str) -> Result<(), String> {
+fn check_array(schema: &Map<String, Value>, value: &Value, at: &str, walk: &Walk, depth: Depth) -> Result<(), String> {
     let Some(items) = value.as_array() else {
         return Ok(());
     };
@@ -316,13 +437,19 @@ fn check_array(schema: &Map<String, Value>, value: &Value, at: &str) -> Result<(
     }
     if let Some(item_schema) = schema.get("items") {
         for (index, item) in items.iter().enumerate() {
-            check(item_schema, item, &format!("{at}[{index}]"))?;
+            check(item_schema, item, &format!("{at}[{index}]"), walk, deeper(depth))?;
         }
     }
     Ok(())
 }
 
-fn check_object(schema: &Map<String, Value>, object: &Map<String, Value>, at: &str) -> Result<(), String> {
+fn check_object(
+    schema: &Map<String, Value>,
+    object: &Map<String, Value>,
+    at: &str,
+    walk: &Walk,
+    depth: Depth,
+) -> Result<(), String> {
     let properties = schema.get("properties").and_then(Value::as_object);
     for name in schema
         .get("required")
@@ -351,32 +478,42 @@ fn check_object(schema: &Map<String, Value>, object: &Map<String, Value>, at: &s
         match (declared, schema.get("additionalProperties")) {
             // An optional argument sent as null is "not given", as the tools have always read it.
             (Some(_), _) if value.is_null() && !required(name) => {}
-            (Some(property), _) => check(property, value, &format!("{at}.{name}"))?,
+            (Some(property), _) => check(property, value, &format!("{at}.{name}"), walk, deeper(depth))?,
             (None, Some(Value::Bool(false))) => return Err(format!("{at}.{name} is not an argument of this tool")),
-            (None, Some(extra @ Value::Object(_))) => check(extra, value, &format!("{at}.{name}"))?,
+            (None, Some(extra @ Value::Object(_))) => {
+                check(extra, value, &format!("{at}.{name}"), walk, deeper(depth))?
+            }
             (None, _) => {}
         }
     }
     Ok(())
 }
 
-fn check_combinators(schema: &Map<String, Value>, value: &Value, at: &str) -> Result<(), String> {
+fn check_combinators(
+    schema: &Map<String, Value>,
+    value: &Value,
+    at: &str,
+    walk: &Walk,
+    depth: Depth,
+) -> Result<(), String> {
     if let Some(branches) = schema.get("oneOf").and_then(Value::as_array) {
         let passing = branches
             .iter()
-            .filter(|branch| check(branch, value, at).is_ok())
+            .filter(|candidate| check(candidate, value, at, walk, branch(depth)).is_ok())
             .count();
         if passing != 1 {
             return Err(format!("{at} must match exactly one of the allowed argument shapes"));
         }
     }
     if let Some(branches) = schema.get("anyOf").and_then(Value::as_array)
-        && !branches.iter().any(|branch| check(branch, value, at).is_ok())
+        && !branches
+            .iter()
+            .any(|candidate| check(candidate, value, at, walk, branch(depth)).is_ok())
     {
         return Err(format!("{at} must match one of the allowed argument shapes"));
     }
     if let Some(inner) = schema.get("not")
-        && check(inner, value, at).is_ok()
+        && check(inner, value, at, walk, branch(depth)).is_ok()
     {
         return Err(format!("{at} must not match the excluded argument shape"));
     }
@@ -461,11 +598,119 @@ mod tests {
     }
 
     #[test]
+    fn the_dialect_is_2020_12_and_references_are_refused() {
+        assert!(unsupported(&json!({ "$schema": DIALECT, "type": "object" })).is_empty());
+        assert!(!unsupported(&json!({ "$schema": "http://json-schema.org/draft-07/schema#" })).is_empty());
+        assert!(
+            !unsupported(&json!({ "type": "object", "properties": { "a": { "$schema": DIALECT } } })).is_empty(),
+            "$schema is for the root only"
+        );
+        for keyword in [
+            "$ref",
+            "$defs",
+            "$id",
+            "$anchor",
+            "$dynamicRef",
+            "$dynamicAnchor",
+            "definitions",
+        ] {
+            let schema = json!({ "type": "object", "properties": { "a": { keyword: "x" } } });
+            assert!(!unsupported(&schema).is_empty(), "{keyword}");
+        }
+        // Array-form `items` is the draft-07 tuple syntax, not a 2020-12 schema.
+        assert!(!unsupported(&json!({ "type": "array", "items": [{ "type": "string" }] })).is_empty());
+    }
+
+    #[test]
+    fn no_schema_of_the_surface_uses_a_reference_or_a_foreign_dialect() {
+        fn walk(value: &Value, at: &str, problems: &mut Vec<String>) {
+            match value {
+                Value::Object(map) => {
+                    for (key, child) in map {
+                        if matches!(
+                            key.as_str(),
+                            "$ref" | "$defs" | "$id" | "$anchor" | "$dynamicRef" | "definitions"
+                        ) || (key == "$schema" && child.as_str() != Some(DIALECT))
+                        {
+                            problems.push(format!("{at}/{key}"));
+                        }
+                        walk(child, &format!("{at}/{key}"), problems);
+                    }
+                }
+                Value::Array(items) => {
+                    for (index, child) in items.iter().enumerate() {
+                        walk(child, &format!("{at}/{index}"), problems);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut problems = Vec::new();
+        for tool in crate::tools::get_all_tool_definitions()
+            .into_iter()
+            .chain(crate::tools::entry::definitions())
+        {
+            walk(&tool.input_schema, &tool.name, &mut problems);
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// `depth` nested single-property objects, as a schema and as a value that satisfies it.
+    fn nested(depth: usize) -> (Value, Value) {
+        let mut schema = json!({ "type": "string" });
+        let mut value = json!("x");
+        for _ in 0..depth {
+            schema = json!({ "type": "object", "properties": { "a": schema } });
+            value = json!({ "a": value });
+        }
+        (schema, value)
+    }
+
+    #[test]
+    fn deep_schemas_exceed_the_budget() {
+        let (schema, value) = nested(20);
+        assert!(validate(&schema, &value).is_ok());
+        let (schema, value) = nested(40);
+        let err = validate(&schema, &value).expect_err("schema depth");
+        assert!(err.contains("too complex"), "{err}");
+    }
+
+    #[test]
+    fn many_branches_exceed_the_node_budget() {
+        let mut branches = vec![json!({ "type": "string" }); 59];
+        branches.push(json!({ "type": "object" }));
+        let schema = json!({ "type": "array", "items": { "anyOf": branches } });
+        let small = Value::Array((0..10).map(|_| json!({})).collect());
+        assert!(validate(&schema, &small).is_ok());
+        let large = Value::Array((0..1_000).map(|_| json!({})).collect());
+        let err = validate(&schema, &large).expect_err("node budget");
+        assert!(err.contains("too complex"), "{err}");
+    }
+
+    #[test]
+    fn the_string_formats_are_checked() {
+        let accepts_format =
+            |format: &str, text: &str| validate(&json!({ "type": "string", "format": format }), &json!(text)).is_ok();
+        assert!(accepts_format("email", "a@b.example"));
+        assert!(!accepts_format("email", "a@b"));
+        assert!(!accepts_format("email", "a b@c.example"));
+        assert!(accepts_format("uri", "https://x.example/p"));
+        assert!(!accepts_format("uri", "no scheme"));
+        assert!(accepts_format("date", "2026-12-01"));
+        assert!(!accepts_format("date", "2026-13-01"));
+        assert!(!accepts_format("date", "12/01/2026"));
+        assert!(accepts_format("date-time", "2026-12-01T10:30:00Z"));
+        assert!(accepts_format("date-time", "2026-12-01T10:30:00+02:00"));
+        assert!(!accepts_format("date-time", "2026-12-01"));
+        assert!(!accepts_format("date-time", "tomorrow"));
+    }
+
+    #[test]
     fn an_unsupported_keyword_or_pattern_fails_closed() {
         for schema in [
             json!({ "type": "object", "patternProperties": {} }),
             json!({ "type": "object", "properties": { "a": { "type": "string", "pattern": "^x$" } } }),
-            json!({ "type": "string", "format": "email" }),
+            json!({ "type": "string", "format": "ipv4" }),
             json!({ "type": "object", "properties": { "a": { "$ref": "#/x" } } }),
             json!({ "allOf": [] }),
         ] {

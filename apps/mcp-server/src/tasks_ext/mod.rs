@@ -31,3 +31,28 @@ impl TaskSeed {
         })
     }
 }
+
+use crate::client::PendingApproval;
+use crate::mrtr::{CallContext, Env};
+
+/// The task a held write continues as, for a client that declared the extension. Round 2.
+pub async fn held_write_seed(
+    _ctx: &CallContext<'_>,
+    _env: &Env<'_>,
+    _tool: &str,
+    _pending: &PendingApproval,
+) -> Option<TaskSeed> {
+    None
+}
+
+use crate::protocol::ToolOutcome;
+
+/// Turns the result of a draft tool into a task when the client declared the extension. Round 2.
+pub async fn maybe_task(
+    _ctx: &CallContext<'_>,
+    _env: &Env<'_>,
+    _tool: &str,
+    outcome: ToolOutcome,
+) -> Result<ToolOutcome, crate::protocol::JsonRpcError> {
+    Ok(outcome)
+}

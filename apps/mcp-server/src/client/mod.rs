@@ -11,8 +11,9 @@ mod hints;
 pub use hints::{
     FIRST_OPEN_TIMEOUT, HINTS_PATH, HintEvent, HintOpenError, HintReadError, HintStream, RECONNECT_OPEN_TIMEOUT,
 };
+mod drafts;
 mod error_class;
-pub use error_class::{ApiErrorClass, classify_api_error, is_backend_failure};
+pub use error_class::{ApiErrorClass, api_error_status, classify_api_error, is_backend_failure};
 mod tasks_state;
 mod workspace;
 use workspace::{BotIdentity, IDENTITY_CAPACITY, IDENTITY_TTL, IdentityCache, NOT_A_BOT_TOKEN, bot_of_me, user_of_me};

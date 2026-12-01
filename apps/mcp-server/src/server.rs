@@ -6,8 +6,14 @@ use crate::client::{
 use crate::era::{self, CachePolicy, CacheScope, Era};
 use crate::guides;
 mod subscriptions;
+use crate::mrtr::{self, CallContext, Env, Gate};
+use crate::notes::RequestNotes;
 use crate::oauth::{DelegatedGrant, ToolRefusal, gate_tool_call, is_static_guide_resource};
-use crate::protocol::{CallToolParams, CallToolResult, JsonRpcError, JsonRpcRequest, JsonRpcResponse, ListToolsResult};
+use crate::protocol::{
+    CallToolParams, CallToolResult, JsonRpcError, JsonRpcRequest, JsonRpcResponse, ListToolsResult, ToolOutcome,
+};
+use crate::sealed::digest12;
+use crate::tasks_ext;
 use crate::tools;
 use platform::config::McpToolMode;
 use serde_json::{Value, json};
@@ -397,6 +403,11 @@ pub struct McpServer {
     /// The id of the bot this server's credential belongs to, asked of the API once and kept: a
     /// server serves one credential for its whole life.
     bot_id: tokio::sync::OnceCell<Option<Uuid>>,
+    /// `[mcp] input_required`, the `[mcp.state]` key ring and `[server] public_url`.
+    settings: Arc<crate::settings::Settings>,
+    /// The principal sealed values are bound to, resolved on first use and kept: a server serves one
+    /// credential for its whole life.
+    principal: Arc<tokio::sync::OnceCell<String>>,
 }
 
 impl McpServer {
@@ -411,6 +422,8 @@ impl McpServer {
             write_call_allowed: true,
             listen: false,
             bot_id: tokio::sync::OnceCell::new(),
+            settings: crate::settings::current(),
+            principal: Arc::new(tokio::sync::OnceCell::new()),
         }
     }
 
@@ -447,7 +460,16 @@ impl McpServer {
             write_call_allowed: true,
             listen: false,
             bot_id: tokio::sync::OnceCell::new(),
+            settings: crate::settings::current(),
+            principal: Arc::new(tokio::sync::OnceCell::new()),
         }
+    }
+
+    /// The same server with other settings (tests, and processes that built their own).
+    #[must_use]
+    pub fn with_settings(mut self, settings: Arc<crate::settings::Settings>) -> Self {
+        self.settings = settings;
+        self
     }
 
     /// Why a `tools/call` with these `params` must be refused for a delegated caller, or `None`
@@ -479,11 +501,19 @@ impl McpServer {
 
     /// Handles one request of the given era. A notification never gets an answer.
     pub async fn handle_request_in(&self, era: &Era, req: JsonRpcRequest) -> Option<JsonRpcResponse> {
+        let started = std::time::Instant::now();
+        let details = RequestDetails::of(era, &req);
         tracing::info!(
             method = %req.method,
             era = era.label(),
             client = %client_label(era, &req),
             id_kind = id_kind(req.id.as_ref()),
+            version = %details.version,
+            tool = details.tool.as_deref(),
+            target = details.target.as_deref(),
+            rs_in = details.rs_in.as_deref(),
+            task = details.task.as_deref(),
+            background = details.background.then_some(true),
             "Handling MCP request"
         );
 
@@ -506,7 +536,9 @@ impl McpServer {
                 .and_then(Value::as_str)
                 .is_some_and(is_static_guide_resource);
         let method = req.method.clone();
-        let response = self.dispatch(era, req).await;
+        let notes = RequestNotes::default();
+        let response = self.dispatch(era, req, &notes).await;
+        log_answer(&method, era, &response, &notes, started);
         Some(if era.is_modern() {
             // A plain caller of a server that pushes may cache the tool list for longer: it is told
             // when the list changes. Everyone else polls at the short interval.
@@ -515,13 +547,19 @@ impl McpServer {
             } else {
                 era::TTL_TOOLS_NO_LISTEN_MS
             };
-            decorate_modern_response(&method, static_guide_read, tools_ttl_ms, response)
+            decorate_modern_response(
+                &method,
+                details.tool.as_deref(),
+                static_guide_read,
+                tools_ttl_ms,
+                response,
+            )
         } else {
             response
         })
     }
 
-    async fn dispatch(&self, era: &Era, req: JsonRpcRequest) -> JsonRpcResponse {
+    async fn dispatch(&self, era: &Era, req: JsonRpcRequest, notes: &RequestNotes) -> JsonRpcResponse {
         let modern = era.is_modern();
         if self.client.is_flow_only() && req.method.starts_with("resources/") {
             return match req.method.as_str() {
@@ -545,8 +583,8 @@ impl McpServer {
             ),
             "initialize" => self.handle_initialize(req.id, req.params.as_ref()),
             "ping" => JsonRpcResponse::success(req.id, json!({})),
-            "tools/list" => self.handle_list_tools(req.id, req.params).await,
-            "tools/call" => self.handle_call_tool(req.id, req.params).await,
+            "tools/list" => self.handle_list_tools(req.id, req.params, era).await,
+            "tools/call" => self.handle_call_tool(req.id, req.params, era, notes).await,
             "resources/list" => self.handle_resources_list(req.id),
             "resources/templates/list" => self.handle_resources_templates_list(req.id),
             "resources/read" => self.handle_resources_read(req.id, req.params, era).await,
@@ -557,7 +595,7 @@ impl McpServer {
         }
     }
 
-    async fn handle_list_tools(&self, id: Option<Value>, params: Option<Value>) -> JsonRpcResponse {
+    async fn handle_list_tools(&self, id: Option<Value>, params: Option<Value>, era: &Era) -> JsonRpcResponse {
         let search_listing = self.applicable_mode() == Some(McpToolMode::Search);
         let mut static_tools = tools::catalog::annotate(if self.client.is_flow_only() {
             tools::flow_scope::definitions()
@@ -617,7 +655,13 @@ impl McpServer {
         let result = ListToolsResult { tools };
 
         match serde_json::to_value(&result) {
-            Ok(value) => JsonRpcResponse::success(id, value),
+            Ok(mut value) => {
+                // `outputSchema` is a modern-era field; the legacy listing stays as it always was.
+                if era.is_modern() {
+                    attach_output_schemas(&mut value);
+                }
+                JsonRpcResponse::success(id, value)
+            }
             Err(e) => JsonRpcResponse::error(
                 id,
                 JsonRpcError::internal_error(format!("Failed to serialize tools: {e}")),
@@ -625,7 +669,13 @@ impl McpServer {
         }
     }
 
-    async fn handle_call_tool(&self, id: Option<Value>, params: Option<Value>) -> JsonRpcResponse {
+    async fn handle_call_tool(
+        &self,
+        id: Option<Value>,
+        params: Option<Value>,
+        era: &Era,
+        notes: &RequestNotes,
+    ) -> JsonRpcResponse {
         let Some(params) = params else {
             return JsonRpcResponse::error(id, JsonRpcError::invalid_params("Missing params"));
         };
@@ -636,14 +686,25 @@ impl McpServer {
                 return JsonRpcResponse::error(id, JsonRpcError::invalid_params(format!("Invalid params: {e}")));
             }
         };
+        let ctx = match CallContext::for_request(era, &call_params, notes) {
+            Ok(ctx) => ctx,
+            Err(error) => return JsonRpcResponse::error(id, error),
+        };
 
         let args = call_params
             .arguments
             .unwrap_or_else(|| Value::Object(serde_json::Map::default()));
 
-        let result = self.call_tool(&call_params.name, args).await;
-
-        match serde_json::to_value(&result) {
+        let outcome = match self.call_tool_in(&ctx, &call_params.name, args).await {
+            Ok(outcome) => outcome,
+            Err(error) => return JsonRpcResponse::error(id, error),
+        };
+        let value = match outcome {
+            ToolOutcome::Complete(result) => serde_json::to_value(&result),
+            ToolOutcome::InputRequired(input) => Ok(input.to_value()),
+            ToolOutcome::Task(seed) => Ok(seed.to_value()),
+        };
+        match value {
             Ok(value) => JsonRpcResponse::success(id, value),
             Err(e) => JsonRpcResponse::error(
                 id,
@@ -658,41 +719,57 @@ impl McpServer {
         (self.delegated.is_none() && !self.client.is_flow_only()).then_some(self.tool_mode)
     }
 
+    /// Runs one `tools/call` for a caller outside the MCP protocol (the CLI, the catalogue witness,
+    /// tests): no capability is declared, so the answer is always a finished result.
+    pub async fn call_tool(&self, name: &str, args: Value) -> CallToolResult {
+        let notes = RequestNotes::default();
+        let ctx = CallContext::plain(&notes);
+        match self.call_tool_in(&ctx, name, args).await {
+            Ok(ToolOutcome::Complete(result)) => result,
+            Ok(_) | Err(_) => CallToolResult::error("The call needs a client that can answer further requests"),
+        }
+    }
+
     /// Runs one `tools/call`: the delegated gate, then the mode (a name `tools/list` does not offer
     /// is refused), then the entry tools or, for a registry tool, the policy chain.
-    pub async fn call_tool(&self, name: &str, args: Value) -> CallToolResult {
+    async fn call_tool_in(&self, ctx: &CallContext<'_>, name: &str, args: Value) -> Result<ToolOutcome, JsonRpcError> {
         if let Some(grant) = &self.delegated
             && let Err(refusal) = gate_tool_call(grant, name, Some(&args))
         {
-            return CallToolResult::error(refusal.message());
+            return Ok(CallToolResult::error(refusal.message()).into());
         }
         let mode = self.applicable_mode();
         if let Some(mode) = mode
             && let Some(refusal) = tools::entry::unlisted_refusal(mode, name)
         {
-            return CallToolResult::error(refusal);
+            return Ok(CallToolResult::error(refusal).into());
         }
         if mode == Some(McpToolMode::Search) && tools::entry::is_entry_tool(name) {
-            return self.call_entry_tool(name, args).await;
+            return self.call_entry_tool(ctx, name, args).await;
         }
-        self.call_registry_tool(name, args).await
+        self.call_registry_tool_in(ctx, name, args).await
     }
 
     /// The four search mode entry tools. They are handled before the scoped client and the policy
     /// chain exist: `sylvode_overview` and `sylvode_search` read the catalogue (and, for a named
     /// project, its agent policy), and the wrappers hand their target to
-    /// [`Self::call_registry_tool`], which applies every check of a direct call under the
+    /// [`Self::call_registry_tool_in`], which applies every check of a direct call under the
     /// target's own name, so the operation log shows `work_items.update`, not `sylvode_write`.
-    async fn call_entry_tool(&self, name: &str, args: Value) -> CallToolResult {
+    async fn call_entry_tool(
+        &self,
+        ctx: &CallContext<'_>,
+        name: &str,
+        args: Value,
+    ) -> Result<ToolOutcome, JsonRpcError> {
         match name {
-            tools::entry::OVERVIEW | tools::entry::SEARCH => self.call_catalogue_tool(name, &args).await,
+            tools::entry::OVERVIEW | tools::entry::SEARCH => Ok(self.call_catalogue_tool(name, &args).await.into()),
             _ => {
                 if name == tools::entry::WRITE && !self.write_call_allowed {
-                    return CallToolResult::error(tools::entry::writes_disabled_message());
+                    return Ok(CallToolResult::error(tools::entry::writes_disabled_message()).into());
                 }
                 match tools::entry::resolve_wrapper_call(name, &args) {
-                    Ok((tool, arguments)) => self.call_registry_tool(&tool, arguments).await,
-                    Err(error) => CallToolResult::error(error),
+                    Ok((tool, arguments)) => self.call_registry_tool_in(ctx, &tool, arguments).await,
+                    Err(error) => Ok(CallToolResult::error(error).into()),
                 }
             }
         }
@@ -754,23 +831,27 @@ impl McpServer {
 
     /// A registry tool through the delegated gate, the scoped client and the policy chain: the
     /// one door every direct call and every wrapper call goes through.
-    async fn call_registry_tool(&self, name: &str, args: Value) -> CallToolResult {
+    async fn call_registry_tool_in(
+        &self,
+        ctx: &CallContext<'_>,
+        name: &str,
+        args: Value,
+    ) -> Result<ToolOutcome, JsonRpcError> {
         if let Some(grant) = &self.delegated
             && let Err(refusal) = gate_tool_call(grant, name, Some(&args))
         {
-            return CallToolResult::error(refusal.message());
+            return Ok(CallToolResult::error(refusal.message()).into());
         }
         if !self.write_call_allowed && self.is_write_class(name) {
-            return CallToolResult::error(tools::entry::writes_disabled_message());
+            return Ok(CallToolResult::error(tools::entry::writes_disabled_message()).into());
         }
-        // A tool whose schema is closed takes exactly the arguments it declares, by every door:
-        // the wrappers always validated them, and a direct call must not forward more to the API.
+        // Every registry tool takes arguments that satisfy its own schema, by every door: the wrappers
+        // always validated them, and a direct call must not forward what the schema does not allow.
         if !self.client.is_flow_only()
             && let Some(definition) = tools::entry::registry_definition(name)
-            && definition.input_schema.get("additionalProperties") == Some(&json!(false))
             && let Err(error) = tools::schema_check::validate(&definition.input_schema, &args)
         {
-            return CallToolResult::error(format!("Invalid arguments for '{name}': {error}"));
+            return Ok(CallToolResult::error(format!("Invalid arguments for '{name}': {error}")).into());
         }
         let scoped = Self {
             client: self.client.recording_operation(name),
@@ -784,11 +865,13 @@ impl McpServer {
             write_call_allowed: self.write_call_allowed,
             listen: self.listen,
             bot_id: self.bot_id.clone(),
+            settings: Arc::clone(&self.settings),
+            principal: Arc::clone(&self.principal),
         };
         if scoped.client.is_flow_only() {
             let request = match tools::flow_scope::prepare(&scoped.client, name, &args).await {
                 Ok(value) => value,
-                Err(error) => return error,
+                Err(error) => return Ok(error.into()),
             };
             let mut projects = request
                 .policy_projects
@@ -800,28 +883,55 @@ impl McpServer {
                     Ok(project) => {
                         projects.insert(project);
                     }
-                    Err(error) => return CallToolResult::error(error),
+                    Err(error) => return Ok(CallToolResult::error(error).into()),
                 }
             }
             for project in &projects {
                 for policy_tool in &request.policy_tools {
                     if let Err(error) = scoped.enforce_resolved_project_policy(policy_tool, Some(project)).await {
-                        return CallToolResult::error(error);
+                        return Ok(CallToolResult::error(error).into());
                     }
                 }
             }
-            return tools::flow_scope::execute(&scoped.client, request).await;
+            return Ok(tools::flow_scope::execute(&scoped.client, request).await.into());
         }
         if let Err(error) = enforce_workspace_admin_tool_policy(name, &args) {
-            return CallToolResult::error(error);
+            return Ok(CallToolResult::error(error).into());
         }
         if let Err(error) = scoped.enforce_flow_admin_capability(name, &args).await {
-            return CallToolResult::error(error);
+            return Ok(CallToolResult::error(error).into());
         }
         match scoped.enforce_project_tool_policy(name, &args).await {
-            Ok(()) => scoped.execute_tool(name, args).await,
-            Err(error) => CallToolResult::error(error),
+            Ok(()) => scoped.run_authorised(ctx, name, args).await,
+            Err(error) => Ok(CallToolResult::error(error).into()),
         }
+    }
+
+    /// Runs a tool the policy chain admitted, with the multi round-trip steps around it: the gate
+    /// (confirmation, secret entry, merged answers), the write itself, the held-write outcome, the
+    /// follow-up questions and the task a draft tool continues as.
+    async fn run_authorised(
+        &self,
+        ctx: &CallContext<'_>,
+        name: &str,
+        args: Value,
+    ) -> Result<ToolOutcome, JsonRpcError> {
+        let env = Env {
+            client: &self.client,
+            grant: self.delegated.as_ref(),
+            principal: &self.principal,
+        };
+        let mut proceed = match mrtr::before_execute(ctx, &env, name, args.clone()).await? {
+            Gate::Done(outcome) => return Ok(outcome),
+            Gate::Proceed(proceed) => *proceed,
+        };
+        let executed = std::mem::take(&mut proceed.arguments);
+        let result = self.execute_tool(name, executed.clone()).await;
+        if let Some(pending) = self.client.take_pending_approval() {
+            return mrtr::approval::outcome(ctx, &env, name, &args, &pending).await;
+        }
+        let outcome = mrtr::after_execute(ctx, &env, name, &args, &executed, proceed, result).await?;
+        tasks_ext::maybe_task(ctx, &env, name, outcome).await
     }
 
     /// The "Flow admin capability" leg of `WorkspaceWide(admin)` (`mcp-surface-v1.md:17`).
@@ -2117,6 +2227,100 @@ impl ResourceError {
     }
 }
 
+/// What the "Handling MCP request" line adds to the method: the protocol version, the tool, the
+/// digests of the sealed values a request carries and the `background` flag. Digests only: the
+/// values themselves never reach a log.
+struct RequestDetails {
+    version: String,
+    tool: Option<String>,
+    target: Option<String>,
+    rs_in: Option<String>,
+    task: Option<String>,
+    background: bool,
+}
+
+impl RequestDetails {
+    fn of(era: &Era, req: &JsonRpcRequest) -> Self {
+        let params = req.params.as_ref();
+        let text = |key: &str| params.and_then(|params| params.get(key)).and_then(Value::as_str);
+        let version = era.modern_version().map_or_else(
+            || {
+                if req.method == "initialize" {
+                    era::negotiate_legacy(text("protocolVersion")).to_string()
+                } else {
+                    "-".to_string()
+                }
+            },
+            str::to_string,
+        );
+        let clean = |value: &str| sanitize_for_error(value).chars().take(64).collect::<String>();
+        let tool = (req.method == "tools/call").then(|| text("name").map(clean)).flatten();
+        let target = tool
+            .as_deref()
+            .filter(|tool| matches!(*tool, tools::entry::READ | tools::entry::WRITE))
+            .and_then(|_| {
+                params
+                    .and_then(|params| params.get("arguments"))
+                    .and_then(|arguments| arguments.get("tool"))
+                    .and_then(Value::as_str)
+                    .map(clean)
+            });
+        let background = params.is_some_and(|params| {
+            params.get("background").and_then(Value::as_bool) == Some(true)
+                || params
+                    .get("_meta")
+                    .and_then(|meta| meta.get("io.openprx/background"))
+                    .and_then(Value::as_bool)
+                    == Some(true)
+        });
+        Self {
+            version,
+            tool,
+            target,
+            rs_in: text("requestState").map(digest12),
+            task: text("taskId").map(digest12),
+            background,
+        }
+    }
+}
+
+/// The "Answered MCP request" line: the result class, the digests of what the answer carries and the
+/// facts the request noted on the way.
+fn log_answer(method: &str, era: &Era, response: &JsonRpcResponse, notes: &RequestNotes, started: std::time::Instant) {
+    let result = response.result.as_ref();
+    let class = match (&response.error, result) {
+        (Some(error), _) => format!("error:{}", error.code),
+        (None, Some(result)) => result
+            .get("resultType")
+            .and_then(Value::as_str)
+            .unwrap_or("complete")
+            .to_string(),
+        (None, None) => "none".to_string(),
+    };
+    let text = |key: &str| result.and_then(|result| result.get(key)).and_then(Value::as_str);
+    let is_task_method = method.starts_with("tasks/");
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let poll_ms = result
+        .and_then(|result| result.get("pollIntervalMs"))
+        .and_then(serde_json::Value::as_u64);
+    tracing::info!(
+        method = %method,
+        era = era.label(),
+        result = %class,
+        rs_out = text("requestState").map(digest12),
+        task_out = text("taskId").filter(|_| !is_task_method).map(digest12),
+        status = text("status"),
+        poll_ms,
+        outcome = notes.get("outcome"),
+        elicit = notes.get("elicit"),
+        fields = notes.get("fields"),
+        approval = notes.get("approval"),
+        rs_check = notes.get("rs_check"),
+        ms,
+        "Answered MCP request"
+    );
+}
+
 /// The kind of a JSON-RPC id for the request log; the id itself is never logged.
 pub const fn id_kind(id: Option<&Value>) -> &'static str {
     match id {
@@ -2147,6 +2351,7 @@ fn client_label(era: &Era, req: &JsonRpcRequest) -> String {
 /// the method and, for `tools/call`, `structuredContent` when the first text block is JSON.
 fn decorate_modern_response(
     method: &str,
+    tool: Option<&str>,
     static_guide_read: bool,
     tools_ttl_ms: u64,
     mut response: JsonRpcResponse,
@@ -2174,26 +2379,64 @@ fn decorate_modern_response(
         },
         _ => CachePolicy::None,
     };
-    if method == "tools/call" {
-        set_structured_content(result);
+    if method == "tools/call" && result.get("resultType").is_none_or(|kind| kind == "complete") {
+        set_structured_content(result, tool);
     }
     era::decorate_modern(result, cache);
     response
 }
 
-/// `structuredContent` = the first text block, when that text is a JSON object or array.
-fn set_structured_content(result: &mut Value) {
-    let structured = result
+/// `structuredContent` of a modern `tools/call` result.
+///
+/// Never on an `isError` result. For a tool with an `outputSchema` it is the typed value of the first
+/// text block, and only when that value satisfies the schema (a server must conform to its own
+/// schema; on a mismatch it is left out and a warning logged). For every other tool it is the first
+/// text block when that is a JSON object or array. A value already set (the held-write answer) stays.
+fn set_structured_content(result: &mut Value, tool: Option<&str>) {
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let parsed = result
         .get("content")
         .and_then(Value::as_array)
         .and_then(|blocks| blocks.first())
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
         .and_then(|block| block.get("text"))
         .and_then(Value::as_str)
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .filter(|value| value.is_object() || value.is_array());
-    if let (Some(structured), Some(fields)) = (structured, result.as_object_mut()) {
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
+    let structured = match tool.and_then(tools::output_schemas::output_schema) {
+        Some(schema) => parsed.filter(|value| {
+            let conforms = tools::schema_check::validate(&schema, value).is_ok();
+            if !conforms {
+                tracing::warn!(
+                    tool = tool,
+                    "The result does not match the tool's outputSchema; structuredContent omitted"
+                );
+            }
+            conforms
+        }),
+        None => parsed.filter(|value| value.is_object() || value.is_array()),
+    };
+    if let (Some(structured), Some(fields)) = (structured, result.as_object_mut())
+        && !fields.contains_key("structuredContent")
+    {
         fields.insert("structuredContent".to_string(), structured);
+    }
+}
+
+/// Adds `outputSchema` to the listed tools that declare one.
+fn attach_output_schemas(listing: &mut Value) {
+    let Some(entries) = listing.get_mut("tools").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for entry in entries {
+        let schema = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(tools::output_schemas::output_schema);
+        if let (Some(schema), Some(fields)) = (schema, entry.as_object_mut()) {
+            fields.insert("outputSchema".to_string(), schema);
+        }
     }
 }
 
@@ -2529,7 +2772,7 @@ pub(crate) fn canonical_uuid(value: &str) -> Option<String> {
 
 /// Trims attacker controlled text before it is echoed into an error message, so a
 /// hostile id cannot inject newlines or flood the transcript.
-fn sanitize_for_error(value: &str) -> String {
+pub(crate) fn sanitize_for_error(value: &str) -> String {
     let cleaned: String = value
         .chars()
         .filter(|character| !character.is_control())
