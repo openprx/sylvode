@@ -4,9 +4,14 @@ pub mod guides;
 pub mod http_modern;
 pub mod large_body;
 pub mod listen;
+pub mod mrtr;
+pub mod principal;
 pub mod protocol;
+pub mod sealed;
 pub mod server;
+pub mod settings;
 pub mod skillgen;
+pub mod tasks_ext;
 
 pub mod cli;
 pub mod cli_app;

@@ -83,7 +83,9 @@ impl RawMcpState {
             }
             Some(id) if keys.contains_key(&id) => Some(id),
             Some(id) => {
-                issues.push(format!("mcp.state.active_key names {id}, which is not in mcp.state.keys"));
+                issues.push(format!(
+                    "mcp.state.active_key names {id}, which is not in mcp.state.keys"
+                ));
                 None
             }
         };

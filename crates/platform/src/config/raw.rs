@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 use super::email::{RawEmail, validate_public_url};
 use super::forms::RawForms;
-use super::mcp_state::RawMcpState;
 use super::inbound::RawInbound;
+use super::mcp_state::RawMcpState;
 use super::oauth::{RawOAuth, UrlRole, validate_forward_secret, validate_url};
 use super::packages::RawPackages;
 use super::secret::Secret;

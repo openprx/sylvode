@@ -2158,6 +2158,8 @@ mod protocol_eras {
     fn grant() -> crate::oauth::DelegatedGrant {
         crate::oauth::DelegatedGrant {
             scopes: api::oauth::scopes::ScopeSet::all(),
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: uuid::Uuid::from_u128(1),
             projects: None,
         }
@@ -2478,6 +2480,8 @@ mod resource_errors {
             crate::client::test_api::client("http://127.0.0.1:1".to_string())?,
             DelegatedGrant {
                 scopes: api::oauth::scopes::ScopeSet::all(),
+                grant_id: uuid::Uuid::nil(),
+                subject: uuid::Uuid::nil(),
                 workspace_id: uuid::Uuid::from_u128(1),
                 projects: None,
             },

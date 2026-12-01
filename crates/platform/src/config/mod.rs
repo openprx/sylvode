@@ -47,8 +47,8 @@ mod cidr;
 mod email;
 mod error;
 mod forms;
-mod mcp_state;
 mod inbound;
+mod mcp_state;
 mod oauth;
 mod packages;
 mod raw;
@@ -63,9 +63,9 @@ use uuid::Uuid;
 pub use cidr::IpCidr;
 pub use email::{DEFAULT_EMAIL_DIGEST_HOUR_UTC, EmailConfig, EmailTls, MAX_EMAIL_DIGEST_HOUR_UTC};
 pub use error::{ConfigError, EXAMPLE_CONFIG_PATH};
-pub use mcp_state::McpStateConfig;
 pub use forms::{FormsSecretsConfig, MAX_SECRET_KEYS, SECRET_KEY_HEX_LEN, decode_key_hex, key_id_ok};
 pub use inbound::InboundConfig;
+pub use mcp_state::McpStateConfig;
 pub use oauth::{
     DEFAULT_ACCESS_TOKEN_TTL_SECONDS, DEFAULT_AUTHORIZATION_CODE_TTL_SECONDS, DEFAULT_EVENT_BACKFILL_MAX_AGE_HOURS,
     DEFAULT_EVENT_BACKFILL_MAX_EVENTS, DEFAULT_EVENT_FEED_RETENTION_DAYS, DEFAULT_GRANT_MAX_LIFETIME_DAYS,

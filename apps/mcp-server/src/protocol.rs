@@ -83,12 +83,14 @@ impl JsonRpcError {
         }
     }
 
-    /// `-32021`: reserved for a missing client capability; nothing produces it yet.
-    pub fn missing_client_capability(name: &str) -> Self {
+    /// `-32021`: the request needs a client capability the client did not declare on this request.
+    /// `required` is the capability object a conforming client would have to declare, for example
+    /// `{"elicitation": {"url": {}}}`.
+    pub fn missing_client_capability(required: Value) -> Self {
         Self {
             code: -32021,
-            message: "Missing client capability".to_string(),
-            data: Some(json!({ "capability": name })),
+            message: "Missing required client capability".to_string(),
+            data: Some(json!({ "requiredCapabilities": required })),
         }
     }
 
@@ -196,6 +198,12 @@ pub struct ListToolsResult {
 pub struct CallToolParams {
     pub name: String,
     pub arguments: Option<Value>,
+    /// The client's answers to the `inputRequests` of an earlier `input_required` result.
+    #[serde(rename = "inputResponses", default, skip_serializing_if = "Option::is_none")]
+    pub input_responses: Option<Value>,
+    /// The opaque continuation the server sent with that result, echoed back unchanged.
+    #[serde(rename = "requestState", default, skip_serializing_if = "Option::is_none")]
+    pub request_state: Option<String>,
 }
 
 /// MCP Call Tool Response
@@ -209,6 +217,45 @@ pub struct CallToolResult {
     /// The same JSON the first text block holds; set for modern-era callers only.
     #[serde(rename = "structuredContent", default, skip_serializing_if = "Option::is_none")]
     pub structured_content: Option<Value>,
+}
+
+/// What one `tools/call` produced: a finished result, a request for more input (modern era,
+/// multi round-trip requests) or a task the client polls (tasks extension).
+#[derive(Debug, Clone)]
+pub enum ToolOutcome {
+    Complete(CallToolResult),
+    InputRequired(InputRequired),
+    Task(Box<crate::tasks_ext::TaskSeed>),
+}
+
+impl From<CallToolResult> for ToolOutcome {
+    fn from(result: CallToolResult) -> Self {
+        Self::Complete(result)
+    }
+}
+
+/// An `InputRequiredResult`: at least one of the two parts is present.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputRequired {
+    /// Server-chosen key to the request the client must answer (`elicitation/create`).
+    pub input_requests: serde_json::Map<String, Value>,
+    /// Sealed continuation; echoed back with the answers.
+    pub request_state: Option<String>,
+}
+
+impl InputRequired {
+    /// The JSON result object (before the modern decoration).
+    pub fn to_value(&self) -> Value {
+        let mut fields = serde_json::Map::new();
+        fields.insert("resultType".to_string(), json!("input_required"));
+        if !self.input_requests.is_empty() {
+            fields.insert("inputRequests".to_string(), Value::Object(self.input_requests.clone()));
+        }
+        if let Some(state) = &self.request_state {
+            fields.insert("requestState".to_string(), json!(state));
+        }
+        Value::Object(fields)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

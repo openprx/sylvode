@@ -20,6 +20,8 @@ pub const META_CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
 pub const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
 pub const META_SUBSCRIPTION_ID: &str = "io.modelcontextprotocol/subscriptionId";
 pub const TASK_PROTOCOL_EXTENSION: &str = "io.sylvode/task-protocol";
+/// The official tasks extension (SEP-2663).
+pub const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
 
 pub const TTL_DISCOVER_MS: u64 = 3_600_000;
 pub const TTL_TOOLS_LISTEN_MS: u64 = 300_000;
@@ -43,11 +45,65 @@ impl Era {
         matches!(self, Self::Modern { .. })
     }
 
+    /// What the client declared on this request. The legacy era declares nothing usable.
+    pub fn caps(&self) -> ClientCaps {
+        match self {
+            Self::Legacy => ClientCaps::default(),
+            Self::Modern {
+                client_capabilities, ..
+            } => ClientCaps::from_declared(client_capabilities),
+        }
+    }
+
+    /// The protocol version of a modern request.
+    pub const fn modern_version(&self) -> Option<&'static str> {
+        match self {
+            Self::Legacy => None,
+            Self::Modern { version, .. } => Some(version),
+        }
+    }
+
     /// The label the request log carries.
     pub const fn label(&self) -> &'static str {
         match self {
             Self::Legacy => "legacy",
             Self::Modern { .. } => "modern",
+        }
+    }
+}
+
+/// The client capabilities the server's multi round-trip and task flows depend on, read from the
+/// `clientCapabilities` of one request (`basic/index`: a server must not rely on a capability
+/// the client has not declared).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClientCaps {
+    pub elicitation_form: bool,
+    pub elicitation_url: bool,
+    pub tasks: bool,
+}
+
+impl ClientCaps {
+    /// `elicitation` absent: neither mode; `{}`: form only; otherwise the `form` and `url` keys as
+    /// present. `tasks` is an object under `extensions["io.modelcontextprotocol/tasks"]`; any other
+    /// value counts as absent.
+    pub fn from_declared(declared: &Value) -> Self {
+        let elicitation = declared.get("elicitation").and_then(Value::as_object);
+        let (elicitation_form, elicitation_url) = elicitation.map_or((false, false), |modes| {
+            let has = |key: &str| modes.get(key).is_some_and(Value::is_object);
+            if modes.is_empty() {
+                (true, false)
+            } else {
+                (has("form"), has("url"))
+            }
+        });
+        let tasks = declared
+            .get("extensions")
+            .and_then(|extensions| extensions.get(TASKS_EXTENSION))
+            .is_some_and(Value::is_object);
+        Self {
+            elicitation_form,
+            elicitation_url,
+            tasks,
         }
     }
 }
@@ -141,13 +197,16 @@ pub fn server_info() -> Value {
     json!({ "name": "sylvode-mcp-server", "version": env!("CARGO_PKG_VERSION") })
 }
 
-/// Decorates a modern result: `resultType` `complete`, `_meta` `serverInfo` (merged into an
+/// Decorates a modern result: `resultType` `complete` unless the result already names one, `_meta` `serverInfo` (merged into an
 /// existing `_meta`) and, when the policy says so, `ttlMs` and `cacheScope`.
 pub fn decorate_modern(result: &mut Value, cache: CachePolicy) {
     let Some(fields) = result.as_object_mut() else {
         return;
     };
-    fields.insert("resultType".to_string(), json!("complete"));
+    // `input_required` and `task` results name their own type.
+    fields
+        .entry("resultType".to_string())
+        .or_insert_with(|| json!("complete"));
     if let CachePolicy::Ttl { ms, scope } = cache {
         fields.insert("ttlMs".to_string(), json!(ms));
         fields.insert("cacheScope".to_string(), json!(scope.as_str()));
@@ -299,6 +358,32 @@ mod tests {
         decorate_modern(&mut result, CachePolicy::None);
         assert!(result.get("ttlMs").is_none());
         assert!(result.get("cacheScope").is_none());
+    }
+
+    #[test]
+    fn decorate_modern_keeps_input_required_and_task_result_types() {
+        for kind in ["input_required", "task"] {
+            let mut result = json!({"resultType": kind});
+            decorate_modern(&mut result, CachePolicy::None);
+            assert_eq!(result["resultType"], kind);
+            assert!(result.get("cacheScope").is_none());
+        }
+    }
+
+    #[test]
+    fn client_caps_follow_the_declared_capabilities() {
+        let caps = |declared: Value| ClientCaps::from_declared(&declared);
+        assert_eq!(caps(json!({})), ClientCaps::default());
+        assert_eq!(caps(json!({"elicitation": {}})).elicitation_form, true);
+        assert_eq!(caps(json!({"elicitation": {}})).elicitation_url, false);
+        let both = caps(json!({"elicitation": {"form": {}, "url": {}}}));
+        assert!(both.elicitation_form && both.elicitation_url);
+        let url_only = caps(json!({"elicitation": {"url": {}}}));
+        assert!(!url_only.elicitation_form && url_only.elicitation_url);
+        assert_eq!(caps(json!({"elicitation": "yes"})), ClientCaps::default());
+        assert!(caps(json!({"extensions": {"io.modelcontextprotocol/tasks": {}}})).tasks);
+        assert!(!caps(json!({"extensions": {"io.modelcontextprotocol/tasks": true}})).tasks);
+        assert_eq!(Era::Legacy.caps(), ClientCaps::default());
     }
 
     #[test]
