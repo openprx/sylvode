@@ -166,11 +166,40 @@ fn names_a_secret(body: &Value, keys: &[String]) -> bool {
     false
 }
 
+/// Percent-decodes a query component (`+` is a space). `None` when it is malformed or not UTF-8.
+fn decode_component(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        match byte {
+            b'%' => {
+                let pair = raw.get(index + 1..index + 3)?;
+                out.push(u8::from_str_radix(pair, 16).ok()?);
+                index += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            other => {
+                out.push(other);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// Whether a query string has a non-empty value under a sensitive-named key or a secret field key.
+/// Keys are percent-decoded first, and a key that cannot be decoded counts as sensitive.
 fn query_names_a_secret(query: &str, keys: &[String]) -> bool {
     query.split('&').any(|pair| {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        !value.is_empty() && (keys.iter().any(|secret| secret == key) || crate::drafts::sensitive_key(key))
+        if value.is_empty() {
+            return false;
+        }
+        decode_component(key).is_none_or(|key| keys.contains(&key) || crate::drafts::sensitive_key(&key))
     })
 }
 
@@ -441,7 +470,7 @@ pub(crate) async fn verify_replay(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{Rule, names_a_secret, required_in};
+    use super::{Rule, names_a_secret, query_names_a_secret, required_in};
     use serde_json::json;
     use std::path::Path;
     use uuid::Uuid;
@@ -465,6 +494,16 @@ mod tests {
         // A request that names no project fails closed when any row requires approval.
         assert!(required_in(&rules, None));
         assert!(!required_in(&[rule(Some(a), false), rule(None, false)], None));
+    }
+
+    #[test]
+    fn a_query_key_is_decoded_before_it_is_matched() {
+        let keys = vec!["vault".to_owned()];
+        assert!(query_names_a_secret("%74oken=x", &keys));
+        assert!(query_names_a_secret("v%61ult=x", &keys));
+        assert!(query_names_a_secret("%ff=x", &keys));
+        assert!(!query_names_a_secret("token=", &keys));
+        assert!(!query_names_a_secret("page=2&q=%74itle", &keys));
     }
 
     #[test]

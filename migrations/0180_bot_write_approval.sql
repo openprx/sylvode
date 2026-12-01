@@ -101,19 +101,16 @@ ALTER TABLE bot_operation_logs ADD CONSTRAINT bot_operation_logs_surface_check C
 
 ALTER TABLE project_bot_connections DROP COLUMN IF EXISTS approval_gate;
 
--- A bot whose credential changed or that was switched off or removed loses its pending holds. The
--- body traps every error: a failure here must never make a token rotation, a disable or a delete
--- fail. The triggers are created last, with a lock timeout, as in 0109 and 0132.
+-- A bot whose credential changed or that was switched off or removed loses its pending holds. An
+-- error is not trapped: a rotation, disable or delete that cannot cancel the holds fails and is
+-- retried, instead of committing while the holds stay approvable. The triggers are created last,
+-- with a lock timeout, as in 0109 and 0132.
 CREATE OR REPLACE FUNCTION sv_cancel_bot_writes() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  BEGIN
-    UPDATE artefact_drafts
-       SET status = 'cancelled', reviewed_at = now(),
-           review_comment = 'cancelled: the bot token was rotated, or the bot was disabled or removed'
-     WHERE kind = 'bot_write' AND author_kind = 'bot' AND author_id = OLD.id AND status = 'pending';
-  EXCEPTION WHEN OTHERS THEN
-    RAISE WARNING 'pending bot writes not cancelled (sqlstate %)', SQLSTATE;
-  END;
+  UPDATE artefact_drafts
+     SET status = 'cancelled', reviewed_at = now(),
+         review_comment = 'cancelled: the bot token was rotated, or the bot was disabled or removed'
+   WHERE kind = 'bot_write' AND author_kind = 'bot' AND author_id = OLD.id AND status = 'pending';
   IF TG_OP = 'DELETE' THEN
     RETURN OLD;
   END IF;

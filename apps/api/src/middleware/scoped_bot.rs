@@ -552,6 +552,12 @@ fn project_target(row: Option<ProjectRow>) -> Target {
     }
 }
 
+#[derive(FromQueryResult)]
+struct Present {
+    #[allow(dead_code, reason = "only whether the row exists matters")]
+    present: i32,
+}
+
 async fn one<T: FromQueryResult>(
     db: &impl ConnectionTrait,
     sql: &str,
@@ -724,6 +730,21 @@ pub async fn resolve(
             )
             .await?,
         )),
+        // A held write of this bot that belongs to no project is the bot's own: it can read it (and
+        // so follow its approval) whatever project levels it holds. Everyone else's view is the
+        // draft handler's.
+        Find::Table("artefact_drafts", _)
+            if one::<Present>(
+                db,
+                "SELECT 1 AS present FROM artefact_drafts WHERE id::text = $1 AND project_id IS NULL \
+                 AND kind = 'bot_write' AND author_kind = 'bot' AND author_id = $2",
+                vec![first.clone().into(), bot_id.into()],
+            )
+            .await?
+            .is_some() =>
+        {
+            Ok(Target::Own)
+        }
         Find::Table(table, _) => Ok(project_target(
             one(
                 db,

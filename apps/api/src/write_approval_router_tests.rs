@@ -879,6 +879,23 @@ async fn a_hold_with_a_credential_named_value_is_refused_and_the_list_is_private
         "{}",
         query.body
     );
+    // A percent-encoded key is decoded before it is matched; one that cannot be decoded is refused.
+    for encoded in ["%74oken=abc", "api%5Fkey=abc", "%ff=abc", "%zz=abc"] {
+        let hidden = as_bot(
+            &api,
+            &gated,
+            Method::POST,
+            &format!("{}?{encoded}", issues_uri(&api)),
+            Some(json!({"title": "x"})),
+        )
+        .await;
+        assert_eq!(
+            hidden.body["message"],
+            json!("approval_secret_unsupported"),
+            "{encoded}: {}",
+            hidden.body
+        );
+    }
     assert_eq!(drafts(&api, "pending").await, 0);
 
     // Two holds of one bot: one notification while they wait.
@@ -919,6 +936,44 @@ async fn a_hold_with_a_credential_named_value_is_refused_and_the_list_is_private
         "{}",
         by_member.body
     );
+
+    // A project-scoped bot reads its own workspace-level hold (and sees when it expires); another
+    // bot does not.
+    exec(
+        &api.db,
+        "UPDATE workspace_bots SET project_scope = 'projects', default_project_level = 'read' WHERE id = $1",
+        vec![gated.id.into()],
+    )
+    .await;
+    let workspace_level = as_bot(
+        &api,
+        &gated,
+        Method::PATCH,
+        &format!("/api/v1/layouts/{}", Uuid::new_v4()),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(workspace_level.status, StatusCode::ACCEPTED, "{}", workspace_level.body);
+    let own = as_bot(
+        &api,
+        &gated,
+        Method::GET,
+        &format!("/api/v1/drafts/{}", draft_id(&workspace_level)),
+        None,
+    )
+    .await;
+    assert_eq!(own.code(), Some(0), "{}", own.body);
+    assert!(own.data()["expires_at"].is_string(), "{}", own.body);
+    assert_eq!(own.data()["project_id"], Value::Null);
+    let foreign = as_bot(
+        &api,
+        &stranger,
+        Method::GET,
+        &format!("/api/v1/drafts/{}", draft_id(&workspace_level)),
+        None,
+    )
+    .await;
+    assert_ne!(foreign.code(), Some(0), "{}", foreign.body);
     api.finish().await;
 }
 
