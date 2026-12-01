@@ -1635,3 +1635,107 @@ async fn cy1_legacy_closed_sprints_never_credit_completion() {
     .await
     .expect("bounded migration regression");
 }
+
+/// 0180 on a database one release behind that already holds drafts and a bot connection: the old
+/// rows survive, `approval_gate` is gone, the new kinds, statuses and surface are accepted, a bot
+/// has no approval rule, and the file can be applied again.
+#[tokio::test]
+async fn the_bot_write_approval_migration_keeps_rows_and_widens_the_checks() {
+    const MIGRATION: &str = "0180_bot_write_approval.sql";
+    let scratch = scratch_or_skip!("bot_write_approval");
+    let db = scratch.connection();
+    seed_schema_before(db, Some(MIGRATION)).await;
+    db.execute_unprepared(
+        r#"
+        INSERT INTO users(id,email,name,password_hash,entity_type)
+            VALUES ('00000000-0000-0000-0000-0000000000a1','owner@approval.test','Owner','!','human'),
+                   ('00000000-0000-0000-0000-0000000000b1','bot@approval.test','Bot','!','bot');
+        INSERT INTO workspaces(id,slug,name,created_by)
+            VALUES ('00000000-0000-0000-0000-0000000000c1','approval','Approval','00000000-0000-0000-0000-0000000000a1');
+        INSERT INTO projects(id,workspace_id,key,name,created_by)
+            VALUES ('00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000c1','APR','Approval',
+                    '00000000-0000-0000-0000-0000000000a1');
+        INSERT INTO workspace_bots(id,workspace_id,name,token_hash,token_prefix)
+            VALUES ('00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000c1','bot',
+                    repeat('a',64),'svb_test');
+        INSERT INTO webhooks(id,workspace_id,name,url,secret,events,created_by)
+            VALUES ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000c1','runner',
+                    'https://93.184.216.34:9090/webhook','secret','{}','00000000-0000-0000-0000-0000000000a1');
+        INSERT INTO bot_runners(bot_id,workspace_id,webhook_id,runner_url)
+            VALUES ('00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000c1',
+                    '00000000-0000-0000-0000-0000000000f1','https://93.184.216.34:9090');
+        INSERT INTO project_bot_connections(project_id,bot_id,working_directory)
+            VALUES ('00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000b1','/work');
+        INSERT INTO artefact_drafts(workspace_id,project_id,kind,target,spec,author_kind,author_id,validation,review_digest)
+            VALUES ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000d1','layout','{}','{}',
+                    'bot','00000000-0000-0000-0000-0000000000b1','{"valid":true}','sha256:x');
+    "#,
+    )
+    .await
+    .expect("seed the pre-0180 rows");
+    run_migrations(db).await.expect("upgrade through 0180");
+    assert_eq!(
+        scalar_text(db, "SELECT count(*)::text AS v FROM bot_write_approval").await,
+        "0",
+        "no bot is gated by the migration"
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            scalar_text(
+                db,
+                "SELECT count(*)::text AS v FROM artefact_drafts WHERE kind = 'layout'"
+            )
+            .await,
+            "1"
+        );
+        assert_eq!(
+            scalar_text(db, "SELECT count(*)::text AS v FROM project_bot_connections").await,
+            "1"
+        );
+        assert_eq!(
+            scalar_text(
+                db,
+                "SELECT count(*)::text AS v FROM information_schema.columns \
+                 WHERE table_name = 'project_bot_connections' AND column_name = 'approval_gate'"
+            )
+            .await,
+            "0"
+        );
+        db.execute_unprepared(
+            r#"
+            INSERT INTO artefact_drafts(id,workspace_id,project_id,kind,target,spec,author_kind,author_id,validation,
+                                        review_digest,status,expires_at,request_digest)
+                VALUES ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000c1',NULL,'bot_write','{}','{}',
+                        'bot','00000000-0000-0000-0000-0000000000b1','{"valid":true}','sha256:y','pending',now(),'digest')
+                ON CONFLICT (id) DO NOTHING;
+            UPDATE artefact_drafts SET status = 'cancelled' WHERE id = '00000000-0000-0000-0000-0000000000e1';
+            UPDATE artefact_drafts SET status = 'expired' WHERE id = '00000000-0000-0000-0000-0000000000e1';
+            INSERT INTO bot_write_approval(workspace_id,bot_id,project_id,required)
+                VALUES ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1',NULL,true)
+                ON CONFLICT DO NOTHING;
+            INSERT INTO bot_operation_logs(id,workspace_id,bot_id,surface,method,path,business_code,outcome,duration_ms,
+                                           request_id,approval_draft_id)
+                VALUES (gen_random_uuid(),'00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1',
+                        'approved_replay','POST','/x',0,'ok',1,gen_random_uuid(),'00000000-0000-0000-0000-0000000000e1');
+            "#,
+        )
+        .await
+        .expect("the new kind, statuses and surface are accepted");
+        // One pending hold per bot and request.
+        let duplicate = db
+            .execute_unprepared(
+                r#"INSERT INTO artefact_drafts(workspace_id,project_id,kind,target,spec,author_kind,author_id,validation,
+                                               review_digest,status,request_digest)
+                   VALUES ('00000000-0000-0000-0000-0000000000c1',NULL,'bot_write','{}','{}','bot',
+                           '00000000-0000-0000-0000-0000000000b1','{"valid":true}','sha256:z','pending','same'),
+                          ('00000000-0000-0000-0000-0000000000c1',NULL,'bot_write','{}','{}','bot',
+                           '00000000-0000-0000-0000-0000000000b1','{"valid":true}','sha256:z','pending','same')"#,
+            )
+            .await;
+        assert!(duplicate.is_err(), "two pending holds of one request");
+        db.execute_unprepared(include_str!("../../../../migrations/0180_bot_write_approval.sql"))
+            .await
+            .expect("reapply 0180");
+    }
+    scratch.drop_self().await;
+}

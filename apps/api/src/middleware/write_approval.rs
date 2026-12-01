@@ -223,10 +223,7 @@ pub(crate) async fn enforce(
         return Ok(Gate::Pass(req));
     }
     // A route with no entry never gets here: the catalogue guard refuses it first.
-    let Some(entry) = matched
-        .as_deref()
-        .and_then(|path| catalogue::by_route(&method, path))
-    else {
+    let Some(entry) = matched.as_deref().and_then(|path| catalogue::by_route(&method, path)) else {
         return Ok(Gate::Pass(req));
     };
     if matches!(entry.approval(), Approval::Exempt(_)) {
@@ -413,9 +410,11 @@ pub(crate) async fn verify_replay(
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic)]
 mod tests {
     use super::{Rule, names_a_secret, required_in};
     use serde_json::json;
+    use std::path::Path;
     use uuid::Uuid;
 
     fn rule(project_id: Option<Uuid>, required: bool) -> Rule {
@@ -444,5 +443,37 @@ mod tests {
         assert!(names_a_secret(&json!({"rows": [{"a": 1}, {"token": ""}]}), &keys));
         assert!(!names_a_secret(&json!({"values": {"token": null}}), &keys));
         assert!(!names_a_secret(&json!({"values": {"name": "x"}}), &keys));
+    }
+
+    /// Collects every non-test source file below `dir`.
+    fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("source directory is readable").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The marker that lets a request past the approval gate without a token is made in exactly one
+    /// place, the replay of an approved draft.
+    #[test]
+    fn the_approval_marker_is_made_only_in_the_draft_replay() {
+        let needle = concat!("ApprovedBotWrite", "::new(");
+        let mut files = Vec::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut makers: Vec<String> = files
+            .iter()
+            .filter(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains(needle)))
+            .map(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
+        makers.sort();
+        assert_eq!(makers, ["apply.rs"]);
     }
 }

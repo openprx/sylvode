@@ -218,7 +218,13 @@ mod tests {
             .filter(|entry| !super::is_read_only(entry.method.as_str(), Some(entry.path)))
             .filter_map(|entry| match entry.approval() {
                 Approval::Gated => None,
-                other => Some(format!("{} {} {} {}", entry.method.as_str(), entry.path, entry.op, other.name())),
+                other => Some(format!(
+                    "{} {} {} {}",
+                    entry.method.as_str(),
+                    entry.path,
+                    entry.op,
+                    other.name()
+                )),
             })
             .collect();
         classes.sort();

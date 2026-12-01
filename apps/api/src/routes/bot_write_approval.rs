@@ -44,12 +44,7 @@ pub struct WriteApproval {
 }
 
 /// Owners and administrators of the workspace, for a bot of that workspace.
-async fn authorize(
-    state: &AppState,
-    claims: &JwtClaims,
-    workspace_id: Uuid,
-    bot_id: Uuid,
-) -> Result<Uuid, ApiError> {
+async fn authorize(state: &AppState, claims: &JwtClaims, workspace_id: Uuid, bot_id: Uuid) -> Result<Uuid, ApiError> {
     let actor = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
     let (_, role, _) = require_workspace_access_from_auth(state, claims, None, workspace_id).await?;
     if role != "owner" && role != "admin" {

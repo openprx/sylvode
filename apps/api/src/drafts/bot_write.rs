@@ -66,7 +66,10 @@ impl Held {
                 "/workspace/{}/projects/{project}/settings/drafts?draft={}",
                 self.workspace_id, self.draft_id
             ),
-            None => format!("/workspace/{}/settings/drafts?draft={}", self.workspace_id, self.draft_id),
+            None => format!(
+                "/workspace/{}/settings/drafts?draft={}",
+                self.workspace_id, self.draft_id
+            ),
         }
     }
 }
@@ -144,7 +147,9 @@ pub async fn hold(state: &AppState, request: HeldRequest) -> Result<Held, ApiErr
     store::lock_author(&tx, request.bot_id).await?;
     store::expire_pending(&tx, request.workspace_id).await?;
     if let Some(existing) = store::pending_bot_write(&tx, request.bot_id, &digest).await? {
-        let row = store::load(&tx, existing, false).await?.ok_or_else(ApiError::internal)?;
+        let row = store::load(&tx, existing, false)
+            .await?
+            .ok_or_else(ApiError::internal)?;
         tx.commit().await?;
         return Ok(held_of(&row));
     }

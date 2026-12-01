@@ -17,7 +17,6 @@ use super::{
 };
 use crate::{
     error::ApiError,
-    middleware::write_approval::ApprovedBotWrite,
     forms::{
         native_create::{NativeFormCreateRequest, create_form_in_transaction},
         native_update::{NativeFormSchemaUpdate, update_form_schema_in_transaction},
@@ -25,6 +24,7 @@ use crate::{
         secrets::schema::SchemaCaller,
     },
     layouts::{access::Principal, access::require_write, apply::save_layout_draft},
+    middleware::write_approval::ApprovedBotWrite,
 };
 use platform::app::AppState;
 
@@ -143,8 +143,10 @@ pub(super) async fn replay_bot_write(router: Router, row: &DraftRow) -> Replay {
     use tower::ServiceExt as _;
 
     let text = |key: &str| row.spec.get(key).and_then(Value::as_str);
-    let (Some(method), Some(path)) = (text("method").and_then(|m| Method::from_bytes(m.as_bytes()).ok()), text("path"))
-    else {
+    let (Some(method), Some(path)) = (
+        text("method").and_then(|m| Method::from_bytes(m.as_bytes()).ok()),
+        text("path"),
+    ) else {
         return failed(500, "the stored request is unreadable");
     };
     let uri = match text("query") {
@@ -152,7 +154,11 @@ pub(super) async fn replay_bot_write(router: Router, row: &DraftRow) -> Replay {
         None => path.to_owned(),
     };
     let body = row.spec.get("body").filter(|body| !body.is_null());
-    let bytes = body.map(serde_json::to_vec).transpose().unwrap_or_default().unwrap_or_default();
+    let bytes = body
+        .map(serde_json::to_vec)
+        .transpose()
+        .unwrap_or_default()
+        .unwrap_or_default();
     let mut builder = Request::builder().method(method).uri(uri);
     if body.is_some() {
         builder = builder.header("content-type", text("content_type").unwrap_or("application/json"));

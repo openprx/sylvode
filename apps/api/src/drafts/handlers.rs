@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::bot_write::ReplayRouter;
 use super::{
     apply, base, diff,
     prepare::{
@@ -24,7 +25,6 @@ use super::{
     },
     store::{self, DraftRow, ListFilter, NewDraft},
 };
-use super::bot_write::ReplayRouter;
 use crate::{
     error::ApiError,
     forms::permissions::{normalize_permission_subject_id, role_is_form_admin},
@@ -962,7 +962,9 @@ pub async fn withdraw_draft(
     if row.author_kind != author_kind || row.author_id != author_id {
         return Err(draft_not_found());
     }
-    member(&state, &who, row.workspace_id).await.map_err(reads_as_not_found)?;
+    member(&state, &who, row.workspace_id)
+        .await
+        .map_err(reads_as_not_found)?;
     if !store::withdraw(&state.db, id).await? {
         let current = store::load(&state.db, id, false).await?.ok_or_else(draft_not_found)?;
         if current.status != "cancelled" {

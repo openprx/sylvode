@@ -27,10 +27,10 @@ use std::time::Instant;
 use sv_credential::BotToken;
 use uuid::Uuid;
 
+use super::write_approval;
 /// Re-exported so the delegated branch (under `oauth/`, which must not name Flow modules) can name
 /// the surface type that `BotAuthContext` already exposes.
 pub use crate::flow::event_origin::EventSurface;
-use super::write_approval;
 use crate::{
     error::ApiError,
     oauth::{delegated, tokens::TokenKind, validate::TokenSource},
