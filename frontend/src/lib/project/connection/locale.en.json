@@ -30,7 +30,7 @@
 			"cli": {
 				"label": "CLI",
 				"claude": "Claude Code",
-				"codex": "Codex (experimental)",
+				"codex": "Codex",
 				"opencode": "opencode (experimental)",
 				"tmuxOnly": "Only Claude Code and Codex can run in a tmux session"
 			},

@@ -30,7 +30,7 @@
 			"cli": {
 				"label": "命令行",
 				"claude": "Claude Code",
-				"codex": "Codex（实验性）",
+				"codex": "Codex",
 				"opencode": "opencode（实验性）",
 				"tmuxOnly": "只有 Claude Code 和 Codex 可以在 tmux 会话中运行"
 			},
