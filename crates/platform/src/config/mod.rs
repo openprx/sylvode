@@ -47,6 +47,7 @@ mod cidr;
 mod email;
 mod error;
 mod forms;
+mod mcp_state;
 mod inbound;
 mod oauth;
 mod packages;
@@ -62,6 +63,7 @@ use uuid::Uuid;
 pub use cidr::IpCidr;
 pub use email::{DEFAULT_EMAIL_DIGEST_HOUR_UTC, EmailConfig, EmailTls, MAX_EMAIL_DIGEST_HOUR_UTC};
 pub use error::{ConfigError, EXAMPLE_CONFIG_PATH};
+pub use mcp_state::McpStateConfig;
 pub use forms::{FormsSecretsConfig, MAX_SECRET_KEYS, SECRET_KEY_HEX_LEN, decode_key_hex, key_id_ok};
 pub use inbound::InboundConfig;
 pub use oauth::{
@@ -298,7 +300,9 @@ impl SylvodeConfig {
     /// `[mcp]` is optional for the API and the worker, so presence is checked here rather than at
     /// load time; a value that *is* present is already known to be well formed.
     pub fn mcp_runtime(&self) -> Result<McpRuntime, ConfigError> {
-        self.mcp.runtime(&self.origin)
+        let mut runtime = self.mcp.runtime(&self.origin)?;
+        runtime.public_url.clone_from(&self.server.public_url);
+        Ok(runtime)
     }
 }
 
@@ -815,6 +819,10 @@ pub struct McpConfig {
     pub http_limits: McpHttpLimits,
     /// Peers whose `X-Real-IP` header names the real client. `None` means loopback only.
     pub trusted_proxies: Option<Vec<TrustedProxy>>,
+    /// Whether the server may answer `input_required`. `None` means the default, `true`.
+    pub input_required: Option<bool>,
+    /// `[mcp.state]`: the key ring that seals `requestState` values and task handles.
+    pub state: McpStateConfig,
 }
 
 /// Read and response-head budgets shared by both network transports.
@@ -923,6 +931,9 @@ impl McpConfig {
                 .trusted_proxies
                 .clone()
                 .unwrap_or_else(|| vec![TrustedProxy::Loopback]),
+            input_required: self.input_required.unwrap_or(true),
+            state: self.state.clone(),
+            public_url: None,
         })
     }
 
@@ -996,6 +1007,13 @@ pub struct McpRuntime {
     pub http_limits: McpHttpLimits,
     /// Peers whose `X-Real-IP` header names the real client; loopback by default.
     pub trusted_proxies: Vec<TrustedProxy>,
+    /// `true` unless the file says `false`; `false` turns `input_required` answers off. The runner
+    /// writes `false` for its bots.
+    pub input_required: bool,
+    /// `[mcp.state]`: the key ring that seals `requestState` values and task handles.
+    pub state: McpStateConfig,
+    /// `[server] public_url`, the origin of the console links the server hands out.
+    pub public_url: Option<String>,
 }
 
 /// The subset of the configuration carried in `AppState` and reached from request handlers.
