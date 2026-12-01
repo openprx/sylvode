@@ -38,10 +38,10 @@ use super::{
     DEFAULT_FLOW_DISPATCH_MAX_ATTEMPTS, DEFAULT_FLOW_SETUP_CPU_BUDGET_MS, DEFAULT_MAX_CHANGE_HINT_STREAMS,
     DEFAULT_MAX_CHANGE_HINT_STREAMS_PER_WORKSPACE, DEFAULT_OPERATION_LOG_RETENTION_DAYS, DEFAULT_S3_REGION,
     DEFAULT_STORAGE_DIR, DatabaseConfig, FlowConfig, IpCidr, LogFormat, LogOutput, LoggingConfig,
-    MAX_CHANGE_HINT_STREAMS_CEILING, MAX_FLOW_BODY_ASSET_BYTES, MAX_FLOW_CONVERSION_REAP_INTERVAL_SECS,
-    MAX_FLOW_SETUP_CPU_BUDGET_MS, MIN_FLOW_SETUP_CPU_BUDGET_MS, MIN_JWT_SECRET_LEN, McpConfig, McpToolMode,
-    McpTransport, OAuthConfig, OutboundConfig, S3Config, ServerConfig, StorageBackend, StorageConfig, SylvodeConfig,
-    TrustedProxy,
+    MAX_BOT_WRITE_APPROVAL_TTL_HOURS, MAX_CHANGE_HINT_STREAMS_CEILING, MAX_FLOW_BODY_ASSET_BYTES,
+    MAX_FLOW_CONVERSION_REAP_INTERVAL_SECS, MAX_FLOW_SETUP_CPU_BUDGET_MS, MIN_FLOW_SETUP_CPU_BUDGET_MS,
+    MIN_JWT_SECRET_LEN, McpConfig, McpToolMode, McpTransport, OAuthConfig, OutboundConfig, S3Config, ServerConfig,
+    StorageBackend, StorageConfig, SylvodeConfig, TrustedProxy,
 };
 
 const DEFAULT_MAX_CONNECTIONS: u32 = 20;
@@ -175,6 +175,7 @@ struct RawApi {
     max_plugin_event_streams_per_workspace: Option<u32>,
     max_change_hint_streams: Option<u32>,
     max_change_hint_streams_per_workspace: Option<u32>,
+    bot_write_approval_ttl_hours: Option<u32>,
 }
 
 #[derive(Deserialize, Default)]
@@ -610,6 +611,14 @@ impl RawApi {
                     }
                 });
         let defaults = ApiConfig::default();
+        let bot_write_approval_ttl_hours = match self.bot_write_approval_ttl_hours {
+            Some(hours @ 1..=MAX_BOT_WRITE_APPROVAL_TTL_HOURS) => hours,
+            Some(_) => {
+                issues.push("api.bot_write_approval_ttl_hours must be between 1 and 720");
+                defaults.bot_write_approval_ttl_hours
+            }
+            None => defaults.bot_write_approval_ttl_hours,
+        };
         let mut limit = |value: Option<u32>, default, error| match value {
             Some(n @ 1..=100_000) => n,
             Some(_) => {
@@ -631,6 +640,7 @@ impl RawApi {
             ),
             max_change_hint_streams,
             max_change_hint_streams_per_workspace,
+            bot_write_approval_ttl_hours,
         }
     }
 }
