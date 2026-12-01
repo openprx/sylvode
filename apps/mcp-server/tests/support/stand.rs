@@ -160,20 +160,16 @@ fn route(stand: &Stand, method: &Method, path: &str, token: &str, payload: &Valu
         ("GET", ["api", "v1", "projects", _, "agent-policy"]) => envelope(&json!({})),
         ("GET", ["api", "v1", "comments", id]) => envelope(&json!({"id": id, "project_id": PROJECT})),
         ("GET", ["api", "v1", "issues", id]) => envelope(&json!({"id": id, "project_id": PROJECT})),
+        ("PUT", ["api", "v2", "flow", "objects", id, "inheritance"]) => {
+            if stand.state.lock().hold_writes {
+                return held_response();
+            }
+            envelope(&json!({"object_id": id, "applied": true}))
+        }
         ("DELETE", ["api", "v1", "issues", _]) => envelope(&json!({"deleted": true})),
         ("PUT", ["api", "v1", "issues", id]) => {
             if stand.state.lock().hold_writes {
-                return (
-                    StatusCode::ACCEPTED,
-                    axum::Json(json!({
-                        "code": 0, "message": "approval_required",
-                        "data": {"approval": {
-                            "draft_id": DRAFT, "status": "pending", "expires_at": "2099-01-01T00:00:00Z",
-                            "review_path": format!("/workspace/{WS}/projects/{PROJECT}/settings/drafts?draft={DRAFT}")
-                        }}
-                    })),
-                )
-                    .into_response();
+                return held_response();
             }
             envelope(&json!({"id": id, "updated": true}))
         }
@@ -218,6 +214,21 @@ fn route(stand: &Stand, method: &Method, path: &str, token: &str, payload: &Valu
         ("GET", ["api", "v1", "ai", "tasks", "active"]) => envelope(&stand.state.lock().active_tasks.clone()),
         _ => envelope(&json!({"items": [], "total": 0})),
     }
+}
+
+/// The `202 approval_required` answer of a held write.
+fn held_response() -> Response {
+    (
+        StatusCode::ACCEPTED,
+        axum::Json(json!({
+            "code": 0, "message": "approval_required",
+            "data": {"approval": {
+                "draft_id": DRAFT, "status": "pending", "expires_at": "2099-01-01T00:00:00Z",
+                "review_path": format!("/workspace/{WS}/projects/{PROJECT}/settings/drafts?draft={DRAFT}")
+            }}
+        })),
+    )
+        .into_response()
 }
 
 fn hints_stream(stand: &Stand) -> Response {

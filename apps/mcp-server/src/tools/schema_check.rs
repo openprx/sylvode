@@ -120,14 +120,8 @@ fn is_date(text: &str) -> bool {
 }
 
 fn is_date_time(text: &str) -> bool {
-    text.split_once(['T', 't']).is_some_and(|(date, time)| {
-        is_date(date) && crate::timefmt::parse_rfc3339_ms(&format!("{date}T{time}")).is_some()
-    }) || text.split_once(['T', 't']).is_some_and(|(date, time)| {
-        is_date(date)
-            && time.len() >= 9
-            && time.contains(':')
-            && (time.ends_with(['Z', 'z']) || time.contains(['+', '-']))
-    })
+    // RFC 3339 only; a year before 1970 is outside what the server accepts anywhere.
+    crate::timefmt::parse_rfc3339_ms(text).is_some() && text.contains(['T', 't'])
 }
 
 fn is_lower_uuid(text: &str) -> bool {
@@ -703,6 +697,8 @@ mod tests {
         assert!(accepts_format("date-time", "2026-12-01T10:30:00+02:00"));
         assert!(!accepts_format("date-time", "2026-12-01"));
         assert!(!accepts_format("date-time", "tomorrow"));
+        assert!(!accepts_format("date-time", "2026-12-01 10:30:00Z"));
+        assert!(!accepts_format("date-time", "2026-12-01T10:30:00"));
     }
 
     #[test]

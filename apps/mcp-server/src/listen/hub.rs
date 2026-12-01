@@ -451,10 +451,11 @@ impl StreamShared {
             Take::ListChanged
         } else if state.ended {
             Take::Ended
+        } else if state.access_generation != state.authorized_generation {
+            // Delivery of everything but the end is suspended while access is being decided again.
+            Take::Nothing
         } else if let Some(task) = next_task(&mut state) {
             Take::Task(Box::new(task))
-        } else if state.access_generation != state.authorized_generation {
-            Take::Nothing
         } else if let Some(index) = state.pending.pop_front() {
             state
                 .uris

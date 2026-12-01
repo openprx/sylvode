@@ -88,6 +88,25 @@ async fn ask_review(
     .await
 }
 
+/// A call that had more than one write held: all are reported, none is shown as applied.
+pub fn several(ctx: &CallContext<'_>, held: &[PendingApproval]) -> ToolOutcome {
+    let ids = held
+        .iter()
+        .map(|pending| pending.draft_id.to_string())
+        .collect::<Vec<_>>();
+    ctx.notes.set("approval", ids.join(","));
+    let mut result = CallToolResult::success(format!(
+        "NOT APPLIED YET: {} writes held for approval (drafts {}). Do not repeat the call; a workspace admin \
+         reviews them in Sylvode. Read sylvode://drafts/<id> for each outcome.",
+        ids.len(),
+        ids.join(", ")
+    ));
+    if ctx.modern {
+        result.structured_content = Some(json!({ "approvals": ids }));
+    }
+    ToolOutcome::Complete(result)
+}
+
 /// The answer to a call whose write the API held.
 pub async fn outcome(
     ctx: &CallContext<'_>,

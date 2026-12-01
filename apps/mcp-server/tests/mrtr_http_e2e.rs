@@ -670,3 +670,75 @@ async fn every_tool_call_is_validated_against_its_schema() -> TestResult {
     assert_eq!(stand.count("PUT "), 0);
     Ok(())
 }
+
+// ---- Flow writes, and the retry of a secret entry for a client that can no longer be asked ----
+
+fn flow_args() -> Value {
+    json!({"object_id": ITEM, "inherit_from_parent": true, "idempotency_key": "k1"})
+}
+
+#[tokio::test]
+async fn a_held_flow_write_is_never_reported_as_applied() -> TestResult {
+    let (stand, mcp) = setup(&Options::default()).await?;
+    stand.state.lock().hold_writes = true;
+    // URL elicitation: the review page.
+    let url = mcp
+        .call(TOKEN, &full_caps(), "objects.inheritance_set", &flow_args(), json!({}))
+        .await?;
+    assert_eq!(url["result"]["resultType"], "input_required", "{url}");
+    assert_eq!(url["result"]["inputRequests"]["sv_approval"]["params"]["mode"], "url");
+    // The tasks extension alone: a task.
+    let tasks = json!({"extensions": {"io.modelcontextprotocol/tasks": {}}});
+    let task = mcp
+        .call(TOKEN, &tasks, "objects.inheritance_set", &flow_args(), json!({}))
+        .await?;
+    assert_eq!(task["result"]["resultType"], "task", "{task}");
+    // No capability: the plain text, not a success.
+    let plain = mcp
+        .call(TOKEN, &json!({}), "objects.inheritance_set", &flow_args(), json!({}))
+        .await?;
+    assert!(text_of(&plain["result"]).starts_with("NOT APPLIED YET"), "{plain}");
+    let legacy = mcp
+        .legacy(
+            TOKEN,
+            "tools/call",
+            json!({"name": "objects.inheritance_set", "arguments": flow_args()}),
+        )
+        .await?;
+    assert!(text_of(&legacy["result"]).starts_with("NOT APPLIED YET"), "{legacy}");
+    assert_eq!(stand.count("PUT /api/v2/flow/"), 4);
+
+    // Not held: the tool answers as before.
+    stand.state.lock().hold_writes = false;
+    let applied = mcp
+        .call(TOKEN, &json!({}), "objects.inheritance_set", &flow_args(), json!({}))
+        .await?;
+    assert!(!text_of(&applied["result"]).starts_with("NOT APPLIED YET"), "{applied}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_secret_retry_asks_no_more_when_the_client_cannot_open_a_page() -> TestResult {
+    let (stand, mcp) = setup(&Options::default()).await?;
+    let args = secret_args("k9");
+    let first = mcp
+        .call(TOKEN, &full_caps(), "form_records.create", &args, json!({}))
+        .await?;
+    let state = first["result"]["requestState"].as_str().ok_or("no state")?.to_string();
+    let form_only = json!({"elicitation": {"form": {}}});
+    let retry = mcp
+        .call(
+            TOKEN,
+            &form_only,
+            "form_records.create",
+            &args,
+            with_state(&state, json!({})),
+        )
+        .await?;
+    assert_eq!(retry["result"]["isError"], json!(true), "{retry}");
+    assert!(text_of(&retry["result"]).contains("not entered yet"), "{retry}");
+    assert!(retry["result"].get("inputRequests").is_none());
+    assert_eq!(stand.count("POST /api/v1/forms/"), 1);
+
+    Ok(())
+}

@@ -6,9 +6,13 @@ pub fn parse_rfc3339_ms(text: &str) -> Option<u64> {
     let text = text.trim();
     let (date, rest) = text.split_once(['T', 't', ' '])?;
     let mut date_parts = date.splitn(3, '-');
-    let year: i64 = date_parts.next()?.parse().ok()?;
-    let month: i64 = date_parts.next()?.parse().ok()?;
-    let day: i64 = date_parts.next()?.parse().ok()?;
+    let (year_text, month_text, day_text) = (date_parts.next()?, date_parts.next()?, date_parts.next()?);
+    if year_text.len() != 4 || month_text.len() != 2 || day_text.len() != 2 {
+        return None;
+    }
+    let year: i64 = year_text.parse().ok()?;
+    let month: i64 = month_text.parse().ok()?;
+    let day: i64 = day_text.parse().ok()?;
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) || year < 1970 {
         return None;
     }
@@ -42,7 +46,14 @@ fn split_offset(rest: &str) -> Option<(&str, i64)> {
     let (clock, offset) = rest.split_at(index);
     let sign = if offset.starts_with('-') { -1 } else { 1 };
     let (hours, minutes) = offset.get(1..)?.split_once(':')?;
-    let seconds = hours.parse::<i64>().ok()? * 3_600 + minutes.parse::<i64>().ok()? * 60;
+    if hours.len() != 2 || minutes.len() != 2 {
+        return None;
+    }
+    let (hours, minutes) = (hours.parse::<i64>().ok()?, minutes.parse::<i64>().ok()?);
+    if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) {
+        return None;
+    }
+    let seconds = hours * 3_600 + minutes * 60;
     Some((clock, sign * seconds))
 }
 
@@ -110,6 +121,21 @@ mod tests {
             parse_rfc3339_ms("2026-12-01T08:30:00-02:00"),
             parse_rfc3339_ms("2026-12-01T10:30:00Z")
         );
+    }
+
+    #[test]
+    fn overflow_inputs_are_rejected_not_wrapped() {
+        for bad in [
+            "2026-12-01T10:30:00+99999999999999999:00",
+            "2026-12-01T10:30:00+24:00",
+            "2026-12-01T10:30:00+01:60",
+            "99999999999999999-12-01T10:30:00Z",
+            "12345-12-01T10:30:00Z",
+            "2026-1-01T10:30:00Z",
+            "2026-12-01T99999999999999999:30:00Z",
+        ] {
+            assert_eq!(parse_rfc3339_ms(bad), None, "{bad}");
+        }
     }
 
     #[test]

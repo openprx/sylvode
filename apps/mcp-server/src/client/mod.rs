@@ -285,7 +285,9 @@ pub struct SylvodeClient {
 }
 
 /// One tool call's record of a held write.
-type ApprovalSlot = Arc<parking_lot::Mutex<Option<PendingApproval>>>;
+/// Most held writes one call records; further ones are counted by the call stopping at the first.
+const MAX_PENDING_APPROVALS: usize = 8;
+type ApprovalSlot = Arc<parking_lot::Mutex<Vec<PendingApproval>>>;
 
 /// A write the API did not run: a workspace admin must approve the draft it created first
 /// (`202`, `data.approval`).
@@ -541,14 +543,35 @@ impl SylvodeClient {
     pub fn recording_operation(&self, tool_name: &str) -> Self {
         let mut scoped = self.clone();
         scoped.operation_tool_name = Some(crate::tools::entry::attribution_name(tool_name).to_string());
-        scoped.approval_slot = Some(Arc::new(parking_lot::Mutex::new(None)));
+        scoped.approval_slot = Some(Arc::new(parking_lot::Mutex::new(Vec::new())));
         scoped
     }
 
     /// The held write this call's API requests recorded, taken out of the slot. `None` when no
     /// request of the call was held (or the client does not record).
-    pub fn take_pending_approval(&self) -> Option<PendingApproval> {
-        self.approval_slot.as_ref().and_then(|slot| slot.lock().take())
+    pub fn take_pending_approvals(&self) -> Vec<PendingApproval> {
+        self.approval_slot
+            .as_ref()
+            .map_or_else(Vec::new, |slot| std::mem::take(&mut *slot.lock()))
+    }
+
+    /// The one place a `202 approval_required` answer is recognised, for every send path of the
+    /// client: when `payload` is that answer, the held write is recorded for the call and `true`
+    /// tells the sender to stop with [`APPROVAL_HELD_ERROR`] instead of reading it as success.
+    pub(crate) fn record_held_write(&self, status: reqwest::StatusCode, payload: &Value) -> bool {
+        if status != reqwest::StatusCode::ACCEPTED {
+            return false;
+        }
+        let Some(pending) = pending_approval_of(payload) else {
+            return false;
+        };
+        if let Some(slot) = &self.approval_slot {
+            let mut held = slot.lock();
+            if held.len() < MAX_PENDING_APPROVALS {
+                held.push(pending);
+            }
+        }
+        true
     }
 
     /// The configured workspace or the one reported by the caller's own API identity.
@@ -684,12 +707,7 @@ impl SylvodeClient {
         } else {
             serde_json::from_str(&body).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))?
         };
-        if status == reqwest::StatusCode::ACCEPTED
-            && let Some(pending) = pending_approval_of(&payload)
-        {
-            if let Some(slot) = &self.approval_slot {
-                *slot.lock() = Some(pending);
-            }
+        if self.record_held_write(status, &payload) {
             return Err(APPROVAL_HELD_ERROR.to_string().into());
         }
         if let Err(error) = check_response_envelope(&payload, path) {
@@ -2285,6 +2303,28 @@ mod tests {
         // Every other status keeps its body: it is about the caller's own request.
         let relayed = rejected_request_error(reqwest::StatusCode::BAD_GATEWAY, "/p", "upstream timed out");
         assert!(relayed.contains("upstream timed out"), "{relayed}");
+    }
+
+    #[tokio::test]
+    async fn every_held_write_of_a_call_is_kept_and_a_plain_client_keeps_none() -> Result<(), Box<dyn Error>> {
+        let client = test_api::client("http://127.0.0.1:1".to_string())?;
+        let held = |id: u128| {
+            json!({"code": 0, "message": "approval_required", "data": {"approval": {
+                "draft_id": uuid::Uuid::from_u128(id).to_string(), "status": "pending",
+                "review_path": "/workspace/x"}}})
+        };
+        let recording = client.recording_operation("work_items.update");
+        assert!(recording.record_held_write(reqwest::StatusCode::ACCEPTED, &held(1)));
+        assert!(recording.record_held_write(reqwest::StatusCode::ACCEPTED, &held(2)));
+        assert!(!recording.record_held_write(reqwest::StatusCode::OK, &held(3)));
+        assert!(!recording.record_held_write(reqwest::StatusCode::ACCEPTED, &json!({"code": 0, "data": {}})));
+        let taken = recording.take_pending_approvals();
+        assert_eq!(taken.len(), 2);
+        assert!(recording.take_pending_approvals().is_empty());
+        // A client that does not record still refuses to read a hold as success.
+        assert!(client.record_held_write(reqwest::StatusCode::ACCEPTED, &held(4)));
+        assert!(client.take_pending_approvals().is_empty());
+        Ok(())
     }
 
     #[tokio::test]

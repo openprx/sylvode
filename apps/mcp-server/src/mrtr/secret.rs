@@ -323,6 +323,13 @@ pub(super) async fn retry(
             joined_labels(data)
         )));
     }
+    // No new prompt for a client that can no longer be asked (capability dropped, switch off).
+    if !ctx.url_available() {
+        return Ok(refused(&format!(
+            "The record was saved; {} not entered yet.",
+            joined_labels(data)
+        )));
+    }
     prompt(ctx, env, name, args, data).await
 }
 

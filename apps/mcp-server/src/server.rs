@@ -966,8 +966,12 @@ impl McpServer {
         };
         let executed = std::mem::take(&mut proceed.arguments);
         let result = self.execute_tool(name, executed.clone()).await;
-        if let Some(pending) = self.client.take_pending_approval() {
-            return mrtr::approval::outcome(ctx, &env, name, &args, &pending).await;
+        let held = self.client.take_pending_approvals();
+        if held.len() > 1 {
+            return Ok(mrtr::approval::several(ctx, &held));
+        }
+        if let Some(pending) = held.first() {
+            return mrtr::approval::outcome(ctx, &env, name, &args, pending).await;
         }
         let outcome = mrtr::after_execute(ctx, &env, name, &args, &executed, proceed, result).await?;
         tasks_ext::maybe_task(ctx, &env, name, outcome).await
