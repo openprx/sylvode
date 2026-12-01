@@ -942,7 +942,14 @@ fn required_arguments(schema: &Value) -> Value {
             .and_then(|property| property.get("pattern"))
             .and_then(Value::as_str)
             .is_some_and(|pattern| pattern.contains("[0-9a-f]{8}"));
-        let value = if name == "identifier" {
+        let kind = property
+            .and_then(|property| property.get("type"))
+            .and_then(Value::as_str);
+        let value = if kind == Some("object") {
+            json!({})
+        } else if kind == Some("array") {
+            json!([])
+        } else if name == "identifier" {
             json!("AAA-1")
         } else if is_uuid || name.ends_with("_id") {
             json!(PROJECT)

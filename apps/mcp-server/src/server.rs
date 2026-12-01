@@ -540,7 +540,15 @@ impl McpServer {
                 .is_some_and(is_static_guide_resource);
         let method = req.method.clone();
         let notes = RequestNotes::default();
-        let response = self.dispatch(era, req, &notes).await;
+        let mut response = self.dispatch(era, req, &notes).await;
+        if !era.is_modern()
+            && method == "resources/list"
+            && let Some(fields) = response.result.as_mut().and_then(Value::as_object_mut)
+        {
+            // The freshness of a bot's list is a modern-era field.
+            fields.remove("ttlMs");
+            fields.remove("cacheScope");
+        }
         log_answer(&method, era, &response, &notes, started);
         Some(if era.is_modern() {
             // A plain caller of a server that pushes may cache the tool list for longer: it is told

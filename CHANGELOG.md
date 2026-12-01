@@ -12,6 +12,16 @@ name.
 
 ### Added
 
+- **MCP: multi round-trip requests, the tasks extension and JSON Schema 2020-12.** Modern-era
+  clients that declare elicitation get `input_required` for destructive tools (confirmation), missing
+  required record fields and secret entry on a Sylvode page (`secret_entry`, URL mode), and for a
+  write held for approval. `io.modelcontextprotocol/tasks`: draft tools and held writes are tasks
+  (`tasks/get`, `tasks/update`, `tasks/cancel` withdraws the draft, `notifications/tasks` on
+  `subscriptions/listen` with `taskIds`). `resourcesListChanged` is real: a bot's `resources/list`
+  holds its inbox and active tasks; new `sylvode://drafts/{id}` resource. Every tool call is
+  validated against its input schema; seven tools declare an `outputSchema`. New keys
+  `[mcp] input_required` and `[mcp.state]`; the request log carries digests of states and handles.
+
 - **Drafts review shows a real diff (API).** `GET /api/v1/drafts/{id}` (and every response that
   returns a draft) carries `changes`: per form field, layout node, site page property or package
   field, what was added, removed or changed with old and new values, against the version the draft

@@ -70,6 +70,7 @@ fn expand_resource_template(template: &str) -> String {
         .replace("{form_id}", FORM)
         .replace("{record_id}", RECORD)
         .replace("{task_id}", RESOURCE)
+        .replace("{draft_id}", RESOURCE)
         .replace("{agent_id}", PROJECT)
         .replace("{object_id}", RESOURCE)
         .replace("{collection_id}", RESOURCE)
@@ -116,6 +117,15 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         .and_then(|response| response.result)
         .and_then(|result| result.get("resources").and_then(Value::as_array).cloned())
         .ok_or("resources/list did not return an array")?;
+    // A bot's list also names its inbox and tasks; this test pins the static guides.
+    let resources = resources
+        .into_iter()
+        .filter(|row| {
+            row.get("uri")
+                .and_then(Value::as_str)
+                .is_some_and(|uri| uri.starts_with("sylvode://skills/") || uri.starts_with("sylvode://guides/"))
+        })
+        .collect::<Vec<_>>();
     let templates = server
         .handle_request(request(2, "resources/templates/list", None))
         .await
@@ -143,6 +153,7 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         "sylvode://projects/{project_id}/sprints",
         "sylvode://issues/{identifier}",
         "sylvode://tasks/{task_id}",
+        "sylvode://drafts/{draft_id}",
         "sylvode://agents/{agent_id}/inbox",
         "sylvode://objects/{object_id}",
         "sylvode://objects/{object_id}/history?limit={limit}",
@@ -160,7 +171,7 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         )
         .collect::<Vec<_>>();
     assert_eq!(resources.len(), 3, "static resource registry cardinality drifted");
-    assert_eq!(templates.len(), 22, "template registry cardinality drifted");
+    assert_eq!(templates.len(), 23, "template registry cardinality drifted");
     assert_eq!(
         observed.len(),
         expected.len(),
@@ -2216,7 +2227,8 @@ mod protocol_eras {
         let server = server(crate::client::test_api::spawn(router).await?)?;
         let cases = [
             ("tools/list", json!({}), "private", 60_000),
-            ("resources/list", json!({}), "public", 3_600_000),
+            // The fixture cannot name a bot, so the list is the guides alone and is not reused.
+            ("resources/list", json!({}), "private", 0),
             ("resources/templates/list", json!({}), "public", 3_600_000),
             (
                 "resources/read",
