@@ -149,7 +149,14 @@ fn route(stand: &Stand, method: &Method, path: &str, token: &str, payload: &Valu
             };
             envelope(&json!({"bot": {"bot_id": bot, "workspace_id": WS}, "user": {"id": WS}}))
         }
-        ("GET", ["api", "v1", "bot", "change-hints"]) => hints_stream(stand),
+        ("GET", ["api", "v1", "bot", "change-hints"]) => {
+            // Only a bot token has a hint stream; a user token is a valid credential without push.
+            if sv_credential::BotToken::parse(token).is_ok() {
+                hints_stream(stand)
+            } else {
+                StatusCode::FORBIDDEN.into_response()
+            }
+        }
         ("GET", ["api", "v1", "projects", _, "agent-policy"]) => envelope(&json!({})),
         ("GET", ["api", "v1", "comments", id]) => envelope(&json!({"id": id, "project_id": PROJECT})),
         ("GET", ["api", "v1", "issues", id]) => envelope(&json!({"id": id, "project_id": PROJECT})),
@@ -378,6 +385,7 @@ impl Mcp {
         let name = params
             .get("name")
             .or_else(|| params.get("taskId"))
+            .or_else(|| params.get("uri"))
             .and_then(Value::as_str)
             .map(str::to_string);
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
@@ -389,7 +397,10 @@ impl Mcp {
             .header("Mcp-Method", method)
             .json(&body);
         if let Some(name) = name
-            && matches!(method, "tools/call" | "tasks/get" | "tasks/update" | "tasks/cancel")
+            && matches!(
+                method,
+                "tools/call" | "resources/read" | "tasks/get" | "tasks/update" | "tasks/cancel"
+            )
         {
             request = request.header("Mcp-Name", name);
         }
@@ -397,6 +408,29 @@ impl Mcp {
         let status = response.status();
         let answer: Value = response.json().await?;
         Ok((status, answer))
+    }
+
+    /// A modern `subscriptions/listen` request; the raw response, so the caller reads the event
+    /// stream (or the error body) itself.
+    pub async fn listen(
+        &self,
+        token: &str,
+        notifications: Value,
+        caps: &Value,
+    ) -> Result<reqwest::Response, Box<dyn Error>> {
+        let body = json!({
+            "jsonrpc": "2.0", "id": 7, "method": "subscriptions/listen",
+            "params": {"notifications": notifications, "_meta": {META: "2026-07-28", META_CAPS: caps}}
+        });
+        Ok(self
+            .http
+            .post(self.url())
+            .bearer_auth(token)
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("Mcp-Method", "subscriptions/listen")
+            .json(&body)
+            .send()
+            .await?)
     }
 
     /// A legacy request (no `_meta`).
@@ -439,4 +473,31 @@ impl Mcp {
 /// Every capability a full client declares.
 pub fn full_caps() -> Value {
     json!({"elicitation": {"form": {}, "url": {}}, "extensions": {"io.modelcontextprotocol/tasks": {}}})
+}
+
+/// Reads the next SSE event (`data:` payload) within `limit`; `None` when none arrives in time or the
+/// stream ends. Comment lines are skipped.
+pub async fn next_event(
+    response: &mut reqwest::Response,
+    buffer: &mut String,
+    limit: Duration,
+) -> Result<Option<Value>, Box<dyn Error>> {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        if let Some(end) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..end + 2).collect();
+            let data: Vec<&str> = block.lines().filter_map(|line| line.strip_prefix("data:")).collect();
+            if data.is_empty() {
+                continue;
+            }
+            return Ok(Some(serde_json::from_str(data.join("\n").trim())?));
+        }
+        let Ok(chunk) = tokio::time::timeout_at(deadline, response.chunk()).await else {
+            return Ok(None);
+        };
+        match chunk? {
+            Some(chunk) => buffer.push_str(&String::from_utf8_lossy(&chunk)),
+            None => return Ok(None),
+        }
+    }
 }
