@@ -19,6 +19,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+pub mod stand;
+
 /// Sections `SylvodeConfig::load` requires from every file, whichever binary reads it.
 ///
 /// The MCP server opens no database connection and signs no token, so neither value is
