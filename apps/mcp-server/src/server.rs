@@ -22,6 +22,9 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+/// The most active tasks `resources/list` names.
+const MAX_TASK_RESOURCES: usize = 50;
+
 /// How a single `tools/call` is bound to a project agent policy.
 ///
 /// The scope is taken from the *registered tool schema*, never from the arguments of
@@ -585,7 +588,11 @@ impl McpServer {
             "ping" => JsonRpcResponse::success(req.id, json!({})),
             "tools/list" => self.handle_list_tools(req.id, req.params, era).await,
             "tools/call" => self.handle_call_tool(req.id, req.params, era, notes).await,
-            "resources/list" => self.handle_resources_list(req.id),
+            "tasks/get" | "tasks/update" | "tasks/cancel" => {
+                self.handle_task_method(req.id, &req.method, req.params, era, notes)
+                    .await
+            }
+            "resources/list" => self.handle_resources_list(req.id).await,
             "resources/templates/list" => self.handle_resources_templates_list(req.id),
             "resources/read" => self.handle_resources_read(req.id, req.params, era).await,
             _ => JsonRpcResponse::error(
@@ -710,6 +717,30 @@ impl McpServer {
                 id,
                 JsonRpcError::internal_error(format!("Failed to serialize result: {e}")),
             ),
+        }
+    }
+
+    /// `tasks/get`, `tasks/update` and `tasks/cancel` of the tasks extension: modern era only, and not
+    /// on a Flow-only server, which has no drafts.
+    async fn handle_task_method(
+        &self,
+        id: Option<Value>,
+        method: &str,
+        params: Option<Value>,
+        era: &Era,
+        notes: &RequestNotes,
+    ) -> JsonRpcResponse {
+        if !era.is_modern() || self.client.is_flow_only() {
+            return JsonRpcResponse::error(id, JsonRpcError::method_not_found(format!("Unknown method: {method}")));
+        }
+        let env = Env {
+            client: &self.client,
+            grant: self.delegated.as_ref(),
+            principal: &self.principal,
+        };
+        match tasks_ext::handle(&env, &self.settings, era.caps(), notes, method, params.as_ref()).await {
+            Ok(result) => JsonRpcResponse::success(id, result),
+            Err(error) => JsonRpcResponse::error(id, error),
         }
     }
 
@@ -1608,13 +1639,13 @@ impl McpServer {
     ///
     /// `subscribe` is declared by the modern handshake only, and only while `[mcp] listen` is on:
     /// the legacy transports offer no push.
-    fn base_capabilities(&self, tools: &Value, subscribe: bool) -> Value {
+    fn base_capabilities(&self, tools: &Value, subscribe: bool, list_changed: bool) -> Value {
         if self.client.is_flow_only() {
             json!({ "tools": tools })
         } else {
             json!({
                 "tools": tools,
-                "resources": { "subscribe": subscribe, "listChanged": false }
+                "resources": { "subscribe": subscribe, "listChanged": list_changed }
             })
         }
     }
@@ -1630,18 +1661,30 @@ impl McpServer {
         } else {
             json!({ "listChanged": self.listen })
         };
-        let mut capabilities = self.base_capabilities(&tools, self.listen);
+        // `resources/list` of a bot holds its inbox and tasks, which change, so a plain caller of a
+        // server that pushes is told when the list does.
+        let list_changed = self.listen && self.applicable_mode().is_some();
+        let mut capabilities = self.base_capabilities(&tools, self.listen, list_changed);
         let mut result = json!({ "supportedVersions": era::MODERN_VERSIONS });
+        // The task protocol and the instructions are for a plain caller only; the tasks extension is
+        // offered whenever a key ring makes task handles possible, to a delegated caller too.
+        let mut extensions = serde_json::Map::new();
         if self.applicable_mode().is_some() {
-            if let Some(fields) = capabilities.as_object_mut() {
-                fields.insert(
-                    "extensions".to_string(),
-                    json!({ era::TASK_PROTOCOL_EXTENSION: { "version": tools::entry::TASK_PROTOCOL_VERSION } }),
-                );
-            }
+            extensions.insert(
+                era::TASK_PROTOCOL_EXTENSION.to_string(),
+                json!({ "version": tools::entry::TASK_PROTOCOL_VERSION }),
+            );
             if let Some(fields) = result.as_object_mut() {
                 fields.insert("instructions".to_string(), json!(guides::SERVER_INSTRUCTIONS));
             }
+        }
+        if !self.client.is_flow_only() && self.settings.tasks_enabled() {
+            extensions.insert(era::TASKS_EXTENSION.to_string(), json!({}));
+        }
+        if !extensions.is_empty()
+            && let Some(fields) = capabilities.as_object_mut()
+        {
+            fields.insert("extensions".to_string(), Value::Object(extensions));
         }
         if let Some(fields) = result.as_object_mut() {
             fields.insert("capabilities".to_string(), capabilities);
@@ -1663,7 +1706,7 @@ impl McpServer {
             .and_then(Value::as_str);
         let mut result = json!({
             "protocolVersion": era::negotiate_legacy(requested),
-            "capabilities": self.base_capabilities(&json!({ "listChanged": false }), false),
+            "capabilities": self.base_capabilities(&json!({ "listChanged": false }), false, false),
             "serverInfo": era::server_info()
         });
 
@@ -1682,15 +1725,17 @@ impl McpServer {
         JsonRpcResponse::success(id, result)
     }
 
-    /// The static resource catalogue.
+    /// The resource catalogue: the three guides, and for a bot caller its inbox and its active tasks.
     ///
-    /// Deliberately not policy filtered, unlike `tools/list`. Every entry is a fixed
-    /// description of a *shape*: the four names, descriptions and MIME types below are
-    /// identical for every caller, carry no project identifier and no project owned data,
-    /// and the request itself names no project to filter against. Withholding them would
-    /// hide nothing — `resources/read` is where the data lives, and that is gated.
-    #[allow(clippy::unused_self)]
-    fn handle_resources_list(&self, id: Option<Value>) -> JsonRpcResponse {
+    /// Deliberately not policy filtered, unlike `tools/list`. The guides are fixed descriptions of a
+    /// *shape*, identical for every caller and free of project data. The inbox and the tasks are the
+    /// calling bot's own state: the API lists only the bot's own tasks, and `resources/read` is
+    /// where the data lives, and that is gated.
+    ///
+    /// A bot's list changes with its tasks, so it is private to the caller and its freshness is the
+    /// push interval (60 s with listen, none without); a list that could not be completed is never
+    /// reused.
+    async fn handle_resources_list(&self, id: Option<Value>) -> JsonRpcResponse {
         let mut resources = vec![
             json!({
                 "uri": "sylvode://skills/sylvode-mcp",
@@ -1719,9 +1764,72 @@ impl McpServer {
                     .and_then(Value::as_str)
                     .is_some_and(is_static_guide_resource)
             });
+            return JsonRpcResponse::success(id, json!({ "resources": resources }));
         }
+        let mut cache: Option<u64> = None;
+        if self.applicable_mode().is_some() {
+            let fresh = if self.listen { 60_000 } else { 0 };
+            match self.bot_id.get_or_try_init(|| self.client.bot_identity()).await {
+                Ok(Some(bot)) => {
+                    resources.push(json!({
+                        "uri": format!("sylvode://agents/{bot}/inbox"),
+                        "name": "My inbox",
+                        "mimeType": "application/json"
+                    }));
+                    let tasks = self.active_task_resources().await;
+                    cache = Some(tasks.as_ref().map_or(0, |_| fresh));
+                    resources.extend(tasks.into_iter().flatten());
+                }
+                Ok(None) => {}
+                Err(_) => cache = Some(0),
+            }
+        }
+        let mut result = json!({ "resources": resources });
+        if let (Some(ttl), Some(fields)) = (cache, result.as_object_mut()) {
+            fields.insert("ttlMs".to_string(), json!(ttl));
+            fields.insert("cacheScope".to_string(), json!("private"));
+        }
+        JsonRpcResponse::success(id, result)
+    }
 
-        JsonRpcResponse::success(id, json!({ "resources": resources }))
+    /// One resource per active task of the calling bot, at most [`MAX_TASK_RESOURCES`], oldest
+    /// first; `None` when the API cannot be asked.
+    async fn active_task_resources(&self) -> Option<Vec<Value>> {
+        let answer = self.client.list_active_ai_tasks().await.ok()?;
+        let mut tasks: Vec<(String, String, String)> = answer
+            .get("data")?
+            .as_array()?
+            .iter()
+            .filter_map(|task| {
+                let id = task.get("task_id").and_then(Value::as_str).and_then(canonical_uuid)?;
+                let created = task
+                    .get("created_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let status = task
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Some((created, id, status))
+            })
+            .collect();
+        tasks.sort();
+        Some(
+            tasks
+                .into_iter()
+                .take(MAX_TASK_RESOURCES)
+                .map(|(_, id, status)| {
+                    json!({
+                        "uri": format!("sylvode://tasks/{id}"),
+                        "name": format!("Task {id}"),
+                        "description": sanitize_for_error(&status),
+                        "mimeType": "application/json"
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// The URI templates a client can expand.
@@ -1839,6 +1947,12 @@ impl McpServer {
                 "uriTemplate": "sylvode://tasks/{task_id}",
                 "name": "Agent Task",
                 "description": "Read one task of this bot (current attempt): status, plan, progress and result",
+                "mimeType": "application/json"
+            }),
+            json!({
+                "uriTemplate": "sylvode://drafts/{draft_id}",
+                "name": "Draft",
+                "description": "Read one draft you may see: a proposal waiting for review or a write held for approval, with its status and result",
                 "mimeType": "application/json"
             }),
             json!({
@@ -2117,6 +2231,11 @@ impl McpServer {
             );
         }
 
+        // A draft: the API answers one the caller may not read, and one that does not exist, alike.
+        if let Some(draft_id) = parse_draft_resource_uri(uri).and_then(canonical_uuid) {
+            return ResourceRead::from_api(self.client.get_draft(&draft_id).await, "Failed to read draft resource");
+        }
+
         // The inbox of the caller's own bot only: any other agent id is not found, without a
         // call that could tell whether that bot exists.
         if let Some(agent_id) = parse_agent_inbox_resource_uri(uri).and_then(canonical_uuid) {
@@ -2365,6 +2484,8 @@ fn decorate_modern_response(
             ms: tools_ttl_ms,
             scope: CacheScope::Private,
         },
+        // A bot's resource list carries its own freshness (private, short): leave it alone.
+        "resources/list" if result.get("cacheScope").is_some() => CachePolicy::None,
         "resources/list" | "resources/templates/list" => CachePolicy::Ttl {
             ms: era::TTL_CATALOGUE_MS,
             scope: CacheScope::Public,
@@ -2583,6 +2704,11 @@ fn resource_policy_subject(uri: &str) -> Result<ResourceSubject, String> {
         canonical_resource_id(agent_id, "agent_id")?;
         return Ok(ResourceSubject::Ungoverned);
     }
+    // A draft is authorised by the API read itself, as the caller.
+    if let Some(draft_id) = parse_draft_resource_uri(uri) {
+        canonical_resource_id(draft_id, "draft_id")?;
+        return Ok(ResourceSubject::Ungoverned);
+    }
 
     if let Some(identifier) = parse_issue_identifier_uri(uri) {
         // Validated with the allowlist the tool path uses, and the exact string that
@@ -2699,6 +2825,15 @@ pub(crate) fn parse_task_resource_uri(uri: &str) -> Option<&str> {
         return None;
     }
     Some(task_id)
+}
+
+/// `sylvode://drafts/{draft_id}` -> the id text as written.
+pub(crate) fn parse_draft_resource_uri(uri: &str) -> Option<&str> {
+    let draft_id = uri.strip_prefix("sylvode://drafts/")?;
+    if draft_id.is_empty() || draft_id.contains('/') || draft_id.contains('?') {
+        return None;
+    }
+    Some(draft_id)
 }
 
 /// `sylvode://agents/{agent_id}/inbox` -> the id text as written.

@@ -176,7 +176,7 @@ async fn ask_for(
     original: &Value,
     keys: &[String],
     carried: &Map<String, Value>,
-    schema: Value,
+    schema: &Value,
     asked: &[(String, Elicitable)],
 ) -> Outcome {
     let message = format!("More information is needed to create the record: {}.", labels(asked));
@@ -237,10 +237,10 @@ pub(super) async fn after(
                 .collect::<Map<_, _>>()
         })
         .unwrap_or_default();
-    match ask_for(ctx, env, original, &keys, &carried, schema, &asked).await {
-        Ok(outcome) => Ok(outcome),
-        Err(_) => Ok(ToolOutcome::Complete(result)),
-    }
+    // A state too large to seal leaves the refusal as the answer, as without this flow.
+    ask_for(ctx, env, original, &keys, &carried, &schema, &asked)
+        .await
+        .or(Ok(ToolOutcome::Complete(result)))
 }
 
 /// The retry of a valid fields state.
@@ -289,7 +289,7 @@ pub(super) async fn retry(
                 fields.insert("additionalProperties".into(), json!(false));
             }
             if schema_check::validate(&strict, &content).is_err() {
-                return ask_for(ctx, env, &args, &keys, &carried, schema, &asked)
+                return ask_for(ctx, env, &args, &keys, &carried, &schema, &asked)
                     .await
                     .map(Gate::Done);
             }
@@ -333,7 +333,7 @@ pub(super) async fn retry(
             "The record was not created: the person did not provide {}.",
             labels(&asked)
         )))),
-        Answer::Malformed | Answer::Missing => ask_for(ctx, env, &args, &keys, &carried, schema, &asked)
+        Answer::Malformed | Answer::Missing => ask_for(ctx, env, &args, &keys, &carried, &schema, &asked)
             .await
             .map(Gate::Done),
     }

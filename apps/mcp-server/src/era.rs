@@ -72,9 +72,10 @@ impl Era {
     }
 }
 
-/// The client capabilities the server's multi round-trip and task flows depend on, read from the
-/// `clientCapabilities` of one request (`basic/index`: a server must not rely on a capability
-/// the client has not declared).
+/// The client capabilities the multi round-trip and task flows depend on.
+///
+/// Read from the `clientCapabilities` of one request: a server must not rely on a capability the
+/// client has not declared (`basic/index`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ClientCaps {
     pub elicitation_form: bool,
@@ -374,8 +375,8 @@ mod tests {
     fn client_caps_follow_the_declared_capabilities() {
         let caps = |declared: Value| ClientCaps::from_declared(&declared);
         assert_eq!(caps(json!({})), ClientCaps::default());
-        assert_eq!(caps(json!({"elicitation": {}})).elicitation_form, true);
-        assert_eq!(caps(json!({"elicitation": {}})).elicitation_url, false);
+        assert!(caps(json!({"elicitation": {}})).elicitation_form);
+        assert!(!caps(json!({"elicitation": {}})).elicitation_url);
         let both = caps(json!({"elicitation": {"form": {}, "url": {}}}));
         assert!(both.elicitation_form && both.elicitation_url);
         let url_only = caps(json!({"elicitation": {"url": {}}}));

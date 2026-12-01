@@ -115,7 +115,7 @@ impl std::fmt::Debug for KeyRing {
             .field("active", &self.active)
             .field("keys", &self.keys.len())
             .field("persistent", &self.persistent)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

@@ -138,7 +138,7 @@ pub(super) async fn first(ctx: &CallContext<'_>, env: &Env<'_>, name: &str, args
     }
     if !ctx.caps.elicitation_url {
         return Err(JsonRpcError::missing_client_capability(
-            json!({ "elicitation": { "url": {} } }),
+            &json!({ "elicitation": { "url": {} } }),
         ));
     }
     if ctx.ring().is_none() || ctx.settings.public_url.is_none() {
@@ -151,10 +151,10 @@ pub(super) async fn first(ctx: &CallContext<'_>, env: &Env<'_>, name: &str, args
     };
     let creating = name == "form_records.create";
     if creating
-        && !args
+        && args
             .get("idempotency_key")
             .and_then(Value::as_str)
-            .is_some_and(|key| !key.is_empty())
+            .is_none_or(str::is_empty)
     {
         return Ok(Gate::Done(refused(
             "secret_entry on form_records.create needs an idempotency_key, so a retry can never create a second record",

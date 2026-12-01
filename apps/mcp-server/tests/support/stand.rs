@@ -45,6 +45,8 @@ pub struct StandState {
     pub draft: Value,
     /// Records created (non-refused `POST .../records`).
     pub records: usize,
+    /// What `GET /api/v1/ai/tasks/active` returns as `data`: an array of task views.
+    pub active_tasks: Value,
     /// One sender per open change-hints stream.
     pub hints: Vec<tokio::sync::mpsc::UnboundedSender<String>>,
 }
@@ -64,6 +66,7 @@ impl Stand {
                 hold_writes: false,
                 draft: pending_draft(),
                 records: 0,
+                active_tasks: json!([]),
                 hints: Vec::new(),
             }),
         })
@@ -205,7 +208,7 @@ fn route(stand: &Stand, method: &Method, path: &str, token: &str, payload: &Valu
             stand.state.lock().draft = pending_draft();
             envelope(&json!({"id": DRAFT, "status": "pending"}))
         }
-        ("GET", ["api", "v1", "ai", "tasks", "active"]) => envelope(&json!({"items": []})),
+        ("GET", ["api", "v1", "ai", "tasks", "active"]) => envelope(&stand.state.lock().active_tasks.clone()),
         _ => envelope(&json!({"items": [], "total": 0})),
     }
 }

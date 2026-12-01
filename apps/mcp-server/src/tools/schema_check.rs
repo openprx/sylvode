@@ -481,7 +481,7 @@ fn check_object(
             (Some(property), _) => check(property, value, &format!("{at}.{name}"), walk, deeper(depth))?,
             (None, Some(Value::Bool(false))) => return Err(format!("{at}.{name} is not an argument of this tool")),
             (None, Some(extra @ Value::Object(_))) => {
-                check(extra, value, &format!("{at}.{name}"), walk, deeper(depth))?
+                check(extra, value, &format!("{at}.{name}"), walk, deeper(depth))?;
             }
             (None, _) => {}
         }

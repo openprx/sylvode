@@ -99,14 +99,14 @@ pub fn issue(ring: &KeyRing, binding: &Binding<'_>, reason: Reason, data: Value,
 }
 
 /// An opened, bound and unexpired state.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verified {
     pub reason: Reason,
     pub data: Value,
 }
 
 /// The verdict on a presented state.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checked {
     Valid(Verified),
     /// Opened and bound to this call, but past its expiry: the person is asked again.

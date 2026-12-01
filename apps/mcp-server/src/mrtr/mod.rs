@@ -237,7 +237,7 @@ struct Flow {
 }
 
 /// An `elicitation/create` request in form mode.
-fn form_request(message: &str, schema: Value) -> Value {
+fn form_request(message: &str, schema: &Value) -> Value {
     json!({
         "method": "elicitation/create",
         "params": { "mode": "form", "message": message, "requestedSchema": schema }

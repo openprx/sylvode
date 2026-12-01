@@ -64,7 +64,7 @@ pub(super) async fn prompt(
             reason: Reason::Confirm,
             key: KEY,
             mode: "form",
-            request: form_request(&message(name, args), schema),
+            request: form_request(&message(name, args), &schema),
             data: Value::Null,
             ttl_ms: state::TTL_CONFIRM_MS,
         },

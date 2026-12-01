@@ -19,7 +19,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-#[allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+#[allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::significant_drop_tightening,
+    clippy::match_same_arms,
+    clippy::unnested_or_patterns,
+    clippy::format_push_string
+)]
 pub mod stand;
 
 /// Sections `SylvodeConfig::load` requires from every file, whichever binary reads it.
@@ -67,11 +76,13 @@ pub const FULL_TOOLS: &str = "tool_mode = \"full\"\n";
 /// A configuration file in a private temporary directory, deleted when the test drops it.
 ///
 /// It has to outlive the child process that reads it, so tests keep it next to the child.
+#[allow(dead_code)]
 pub struct ConfigFile {
     dir: PathBuf,
     path: PathBuf,
 }
 
+#[allow(dead_code)]
 impl ConfigFile {
     pub fn path(&self) -> &Path {
         &self.path

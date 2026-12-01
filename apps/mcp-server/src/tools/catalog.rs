@@ -1406,9 +1406,10 @@ pub fn classification_text() -> String {
     text
 }
 
-/// The tools that ask the person for a confirmation before they run (multi round-trip flow R1): every
-/// tool whose API route is `Destructive`, or `Admin` with method `DELETE`. A two-way test derives the
-/// set from the API route catalogue and fails on any difference.
+/// The tools that ask the person for a confirmation before they run (multi round-trip flow R1).
+///
+/// Every tool whose API route is `Destructive`, or `Admin` with method `DELETE`. A two-way test
+/// derives the set from the API route catalogue and fails on any difference.
 pub const CONFIRM_TOOLS: &[&str] = &[
     "projects.delete",
     "work_items.delete",

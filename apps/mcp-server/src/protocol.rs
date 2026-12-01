@@ -86,7 +86,7 @@ impl JsonRpcError {
     /// `-32021`: the request needs a client capability the client did not declare on this request.
     /// `required` is the capability object a conforming client would have to declare, for example
     /// `{"elicitation": {"url": {}}}`.
-    pub fn missing_client_capability(required: Value) -> Self {
+    pub fn missing_client_capability(required: &Value) -> Self {
         Self {
             code: -32021,
             message: "Missing required client capability".to_string(),
@@ -235,7 +235,7 @@ impl From<CallToolResult> for ToolOutcome {
 }
 
 /// An `InputRequiredResult`: at least one of the two parts is present.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputRequired {
     /// Server-chosen key to the request the client must answer (`elicitation/create`).
     pub input_requests: serde_json::Map<String, Value>,
