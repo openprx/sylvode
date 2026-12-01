@@ -628,7 +628,7 @@ async fn approval_replays_the_request_once_as_the_bot() {
     assert_eq!(failed.data()["result"]["status"], json!(403));
     assert_eq!(issues(&api).await, 2);
 
-    // A deactivated bot: failed too.
+    // A deactivated bot.
     exec(
         &api.db,
         "UPDATE workspace_bots SET permissions = CAST('[\"read\",\"write\"]' AS jsonb) WHERE id = $1",
@@ -651,9 +651,10 @@ async fn approval_replays_the_request_once_as_the_bot() {
         vec![gated.id.into()],
     )
     .await;
-    let failed = approve(&api, id, &digest).await;
-    assert_eq!(failed.data()["status"], json!("failed"), "{}", failed.body);
-    assert_eq!(failed.data()["result"]["status"], json!(401));
+    // Switching the bot off ends its pending holds: there is nothing left to approve.
+    let ended = approve(&api, id, &digest).await;
+    assert_eq!(ended.code(), Some(409), "{}", ended.body);
+    assert_eq!(ended.body["details"]["status"], json!("cancelled"));
     assert_eq!(issues(&api).await, 2);
     api.finish().await;
 }
@@ -755,5 +756,226 @@ async fn withdrawal_belongs_to_the_author_and_races_a_review_to_one_winner() {
         }
         other => panic!("unexpected status {other}"),
     }
+    api.finish().await;
+}
+
+/// How many held writes the caller sees in the workspace list.
+async fn listed(api: &Api, who: Option<&Bot>) -> usize {
+    let uri = format!("/api/v1/drafts?workspace_id={}&kind=bot_write", api.ws);
+    let answer = match who {
+        Some(bot) => as_bot(api, bot, Method::GET, &uri, None).await,
+        None => api.get(&uri, api.alice).await,
+    };
+    answer.data()["items"].as_array().map_or(0, Vec::len)
+}
+
+#[tokio::test]
+async fn a_rule_for_one_project_is_not_bypassed_through_routes_that_name_none() {
+    let Some(api) = Api::new("wa_failclosed").await else {
+        return;
+    };
+    let gated = bot(&api, 30, r#"["read","write","admin"]"#).await;
+    // Approval only in the project: no bot-wide default.
+    let saved = require(
+        &api,
+        &gated,
+        false,
+        json!([{"project_id": api.project, "required": true}]),
+    )
+    .await;
+    assert_eq!(saved.code(), Some(0), "{}", saved.body);
+
+    // A global route (no project) is held, the handler does not run.
+    let layout = as_bot(
+        &api,
+        &gated,
+        Method::PATCH,
+        &format!("/api/v1/layouts/{}", Uuid::new_v4()),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(layout.status, StatusCode::ACCEPTED, "{}", layout.body);
+    // An admin route: the project survives.
+    let delete = as_bot(
+        &api,
+        &gated,
+        Method::DELETE,
+        &format!("/api/v1/projects/{}", api.project),
+        None,
+    )
+    .await;
+    assert_eq!(delete.status, StatusCode::ACCEPTED, "{}", delete.body);
+    assert_eq!(
+        count(
+            &api,
+            "SELECT count(*) AS n FROM projects WHERE id = $1",
+            vec![api.project.into()]
+        )
+        .await,
+        1
+    );
+    // Minting a bot is never held: it would put a token into the stored result.
+    let mint = as_bot(
+        &api,
+        &gated,
+        Method::POST,
+        &format!("/api/v1/workspaces/{}/bots", api.ws),
+        Some(json!({"name": "ungated", "transport_surface": "rest"})),
+    )
+    .await;
+    assert_eq!(mint.code(), Some(403), "{}", mint.body);
+    assert_eq!(mint.body["message"], json!("approval_required_unsupported"));
+    assert_eq!(
+        count(
+            &api,
+            "SELECT count(*) AS n FROM workspace_bots WHERE name = 'ungated'",
+            vec![]
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(
+            &api,
+            "SELECT count(*) AS n FROM artefact_drafts WHERE result IS NOT NULL",
+            vec![]
+        )
+        .await,
+        0
+    );
+    api.finish().await;
+}
+
+#[tokio::test]
+async fn a_hold_with_a_credential_named_value_is_refused_and_the_list_is_private() {
+    let Some(api) = Api::new("wa_sensitive_list").await else {
+        return;
+    };
+    let gated = bot(&api, 31, r#"["read","write","admin"]"#).await;
+    let stranger = bot(&api, 32, r#"["read","write","admin"]"#).await;
+    require(&api, &gated, true, json!([])).await;
+
+    let body = as_bot(
+        &api,
+        &gated,
+        Method::POST,
+        &issues_uri(&api),
+        Some(json!({"title": "x", "meta": {"api_token": "abc"}})),
+    )
+    .await;
+    assert_eq!(body.code(), Some(403), "{}", body.body);
+    assert_eq!(body.body["message"], json!("approval_secret_unsupported"));
+    let query = as_bot(
+        &api,
+        &gated,
+        Method::POST,
+        &format!("{}?password=abc", issues_uri(&api)),
+        Some(json!({"title": "x"})),
+    )
+    .await;
+    assert_eq!(
+        query.body["message"],
+        json!("approval_secret_unsupported"),
+        "{}",
+        query.body
+    );
+    assert_eq!(drafts(&api, "pending").await, 0);
+
+    // Two holds of one bot: one notification while they wait.
+    for title in ["one", "two"] {
+        let held = as_bot(
+            &api,
+            &gated,
+            Method::POST,
+            &issues_uri(&api),
+            Some(json!({"title": title})),
+        )
+        .await;
+        assert_eq!(held.status, StatusCode::ACCEPTED, "{}", held.body);
+    }
+    assert_eq!(
+        count(
+            &api,
+            "SELECT count(*) AS n FROM notifications WHERE user_id = $1 AND kind = 'approval_requested'",
+            vec![api.alice.into()]
+        )
+        .await,
+        1
+    );
+
+    // The list shows a hold to its author and to a person who reviews, to nobody else.
+    assert_eq!(listed(&api, Some(&gated)).await, 2);
+    assert_eq!(listed(&api, None).await, 2);
+    assert_eq!(listed(&api, Some(&stranger)).await, 0);
+    let by_member = api
+        .get(
+            &format!("/api/v1/drafts?workspace_id={}&kind=bot_write", api.ws),
+            api.bob,
+        )
+        .await;
+    assert_eq!(
+        by_member.data()["items"].as_array().map_or(0, Vec::len),
+        0,
+        "{}",
+        by_member.body
+    );
+    api.finish().await;
+}
+
+#[tokio::test]
+async fn pending_holds_end_when_the_bot_token_changes_or_the_bot_is_switched_off_or_removed() {
+    let Some(api) = Api::new("wa_cancel_on_change").await else {
+        return;
+    };
+    let rotated = bot(&api, 33, r#"["read","write"]"#).await;
+    let disabled = bot(&api, 34, r#"["read","write"]"#).await;
+    let removed = bot(&api, 35, r#"["read","write"]"#).await;
+    let mut ids = Vec::new();
+    for gated in [&rotated, &disabled, &removed] {
+        require(&api, gated, true, json!([])).await;
+        let held = as_bot(
+            &api,
+            gated,
+            Method::POST,
+            &issues_uri(&api),
+            Some(json!({"title": "held"})),
+        )
+        .await;
+        ids.push(draft_id(&held));
+    }
+    assert_eq!(drafts(&api, "pending").await, 3);
+    exec(
+        &api.db,
+        "UPDATE workspace_bots SET token_hash = repeat('b', 64) WHERE id = $1",
+        vec![rotated.id.into()],
+    )
+    .await;
+    exec(
+        &api.db,
+        "UPDATE workspace_bots SET is_active = false WHERE id = $1",
+        vec![disabled.id.into()],
+    )
+    .await;
+    exec(
+        &api.db,
+        "DELETE FROM workspace_bots WHERE id = $1",
+        vec![removed.id.into()],
+    )
+    .await;
+    assert_eq!(drafts(&api, "pending").await, 0);
+    assert_eq!(drafts(&api, "cancelled").await, 3);
+    assert_eq!(
+        count(
+            &api,
+            "SELECT count(*) AS n FROM artefact_drafts WHERE status = 'cancelled' AND review_comment LIKE 'cancelled:%'",
+            vec![]
+        )
+        .await,
+        3
+    );
+    // Approving a cancelled hold runs nothing.
+    let digest = digest_of(&api, ids[0]).await;
+    assert_eq!(approve(&api, ids[0], &digest).await.code(), Some(409));
+    assert_eq!(issues(&api).await, 0);
     api.finish().await;
 }

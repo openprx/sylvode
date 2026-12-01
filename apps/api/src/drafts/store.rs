@@ -489,7 +489,7 @@ pub(super) async fn list(
                SELECT (fp.policy -> 'actions' ->> 'form.view')::boolean FROM form_permissions fp \
                WHERE fp.form_id = {FORM_OF}::uuid AND fp.subject_type = 'role' \
                  AND fp.subject_id = $7 LIMIT 1), true)) \
-         AND (d.kind <> 'package_upload' OR $9::boolean \
+         AND (d.kind NOT IN ('package_upload', 'bot_write') OR $9::boolean \
               OR ($8::uuid IS NOT NULL AND d.author_kind = 'bot' AND d.author_id = $8))"
     );
     let values = || -> Vec<sea_orm::Value> {

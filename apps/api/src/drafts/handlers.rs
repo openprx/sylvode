@@ -182,7 +182,11 @@ async fn body(db: &impl ConnectionTrait, row: &DraftRow) -> Result<Draft, ApiErr
     let changes = diff::changes(&row.kind, &before, &row.spec)?;
     Ok(Draft {
         summary: summary(row),
-        spec: diff::redact_spec(&row.spec),
+        spec: if row.kind == KIND_BOT_WRITE {
+            diff::redact_held(&row.spec)
+        } else {
+            diff::redact_spec(&row.spec)
+        },
         note: row.note.clone(),
         validation: row.validation.clone(),
         capability_diff: row.capability_diff.clone(),
@@ -939,7 +943,9 @@ async fn approve_bot_write(
     tx.commit().await?;
 
     let replay = apply::replay_bot_write(router, &row).await;
-    store::store_replay_result(&state.db, id, replay.succeeded, &replay.result).await?;
+    // No credential-named value is ever persisted, whatever the route answered.
+    let result = diff::redact_held(&replay.result);
+    store::store_replay_result(&state.db, id, replay.succeeded, &result).await?;
     store::load(&state.db, id, false).await?.ok_or_else(ApiError::internal)
 }
 

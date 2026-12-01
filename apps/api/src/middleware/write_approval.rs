@@ -102,8 +102,15 @@ async fn load_rules(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Vec<Rule>
 
 /// The effective rule: the row of the project, else the bot-wide row, else no approval.
 fn required_in(rules: &[Rule], project: Option<Uuid>) -> bool {
-    project
-        .and_then(|project| rules.iter().find(|rule| rule.project_id == Some(project)))
+    let Some(project) = project else {
+        // A request that names no project (a global or workspace route, or a project that was not
+        // found) fails closed: any row that requires approval applies, so a rule written for one
+        // project cannot be bypassed through a route that names none.
+        return rules.iter().any(|rule| rule.required);
+    };
+    rules
+        .iter()
+        .find(|rule| rule.project_id == Some(project))
         .or_else(|| rules.iter().find(|rule| rule.project_id.is_none()))
         .is_some_and(|rule| rule.required)
 }
@@ -131,8 +138,8 @@ fn is_multipart(headers: &HeaderMap) -> bool {
         .is_some_and(|value| value.trim().to_ascii_lowercase().starts_with("multipart/"))
 }
 
-/// Whether `body` names a value for one of `keys` anywhere. A body too big to look through counts
-/// as naming one.
+/// Whether `body` names a value for one of `keys`, or for any sensitive-named key, anywhere. A
+/// body too big to look through counts as naming one.
 fn names_a_secret(body: &Value, keys: &[String]) -> bool {
     let mut stack = vec![body];
     let mut seen = 0_usize;
@@ -144,7 +151,9 @@ fn names_a_secret(body: &Value, keys: &[String]) -> bool {
         match value {
             Value::Object(map) => {
                 for (key, inner) in map {
-                    if !inner.is_null() && keys.iter().any(|secret| secret == key) {
+                    if !inner.is_null()
+                        && (keys.iter().any(|secret| secret == key) || crate::drafts::sensitive_key(key))
+                    {
                         return true;
                     }
                     stack.push(inner);
@@ -157,6 +166,14 @@ fn names_a_secret(body: &Value, keys: &[String]) -> bool {
     false
 }
 
+/// Whether a query string has a non-empty value under a sensitive-named key or a secret field key.
+fn query_names_a_secret(query: &str, keys: &[String]) -> bool {
+    query.split('&').any(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        !value.is_empty() && (keys.iter().any(|secret| secret == key) || crate::drafts::sensitive_key(key))
+    })
+}
+
 /// The keys of the `secret` fields of the forms of a project.
 async fn secret_field_keys(db: &impl ConnectionTrait, project_id: Uuid) -> Result<Vec<String>, ApiError> {
     #[derive(FromQueryResult)]
@@ -166,10 +183,14 @@ async fn secret_field_keys(db: &impl ConnectionTrait, project_id: Uuid) -> Resul
     let forms = Schema::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT schema FROM project_forms WHERE project_id = $1 LIMIT $2",
-        vec![project_id.into(), MAX_FORMS_SCANNED.into()],
+        vec![project_id.into(), (MAX_FORMS_SCANNED + 1).into()],
     ))
     .all(db)
     .await?;
+    // More forms than can be scanned: the body cannot be shown to be free of secrets.
+    if i64::try_from(forms.len()).unwrap_or(i64::MAX) > MAX_FORMS_SCANNED {
+        return Err(secret_unsupported());
+    }
     let mut keys = Vec::new();
     for form in forms {
         // A schema that does not parse holds no record, so no value either.
@@ -228,17 +249,19 @@ pub(crate) async fn enforce(
     if catalogue::is_read_only(&method, matched.as_deref()) {
         return Ok(Gate::Pass(req));
     }
-    // A route with no entry never gets here: the catalogue guard refuses it first.
-    let Some(entry) = matched.as_deref().and_then(|path| catalogue::by_route(&method, path)) else {
-        return Ok(Gate::Pass(req));
-    };
-    if matches!(entry.approval(), Approval::Exempt(_)) {
+    let entry = matched.as_deref().and_then(|path| catalogue::by_route(&method, path));
+    if entry.is_some_and(|entry| matches!(entry.approval(), Approval::Exempt(_))) {
         return Ok(Gate::Pass(req));
     }
     let rules = load_rules(&state.db, bot_id).await?;
     if !rules.iter().any(|rule| rule.required) {
         return Ok(Gate::Pass(req));
     }
+    // The catalogue guard refuses a route with no entry before it gets here; one that did could
+    // not be classified, so it cannot be held: fail closed.
+    let Some(entry) = entry else {
+        return Err(unsupported());
+    };
 
     let (mut parts, body) = req.into_parts();
     let find = match entry.scope.bot_class() {
@@ -315,11 +338,19 @@ pub(crate) async fn enforce(
     } else {
         Some(serde_json::from_slice::<Value>(&bytes).map_err(|_| unsupported())?)
     };
-    if let (Some(project), Some(body)) = (project, body.as_ref()) {
-        let keys = secret_field_keys(&state.db, project).await?;
-        if !keys.is_empty() && names_a_secret(body, &keys) {
-            return Err(secret_unsupported());
-        }
+    // No blind approvals: a hold whose body or query carries a value under a sensitive-named key
+    // (a credential-looking key, or a `secret` field of a form of the project) is refused.
+    let keys = match project {
+        Some(project) => secret_field_keys(&state.db, project).await?,
+        None => Vec::new(),
+    };
+    if body.as_ref().is_some_and(|body| names_a_secret(body, &keys))
+        || parts
+            .uri
+            .query()
+            .is_some_and(|query| query_names_a_secret(query, &keys))
+    {
+        return Err(secret_unsupported());
     }
     let idempotency_key = match parts.headers.get("idempotency-key") {
         None => None,
@@ -431,7 +462,9 @@ mod tests {
         let rules = [rule(Some(a), true)];
         assert!(required_in(&rules, Some(a)));
         assert!(!required_in(&rules, Some(b)));
-        assert!(!required_in(&rules, None));
+        // A request that names no project fails closed when any row requires approval.
+        assert!(required_in(&rules, None));
+        assert!(!required_in(&[rule(Some(a), false), rule(None, false)], None));
     }
 
     #[test]

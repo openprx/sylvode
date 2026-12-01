@@ -162,7 +162,8 @@ pub async fn hold(state: &AppState, request: HeldRequest) -> Result<Held, ApiErr
     if store::count_last_minute(&tx, "bot", request.bot_id).await? >= CREATIONS_PER_MINUTE {
         return Err(rate_limited("too many drafts in the last minute"));
     }
-    if store::count_pending_bot_writes(&tx, request.bot_id).await? >= PENDING_PER_AUTHOR {
+    let pending_before = store::count_pending_bot_writes(&tx, request.bot_id).await?;
+    if pending_before >= PENDING_PER_AUTHOR {
         return Err(rate_limited("too many writes are waiting for approval"));
     }
     let row = store::insert(
@@ -187,7 +188,11 @@ pub async fn hold(state: &AppState, request: HeldRequest) -> Result<Held, ApiErr
     .await?;
     tx.commit().await?;
     let held = held_of(&row);
-    notify_reviewers(state, &held, request.operation, row.author_name.as_deref()).await;
+    // One notification while the bot has holds waiting: a new one only after the pending set
+    // emptied, so a busy bot cannot flood the reviewers' inbox.
+    if pending_before == 0 {
+        notify_reviewers(state, &held, request.operation, row.author_name.as_deref()).await;
+    }
     Ok(held)
 }
 

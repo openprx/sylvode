@@ -318,10 +318,15 @@ impl Entry {
     }
 
     /// What the write-approval gate does with a bot request to this route: gated unless its table
-    /// row says otherwise.
+    /// row says otherwise; a route of risk `secret` is unsupported (it returns a credential).
     #[must_use]
     pub const fn approval(&self) -> Approval {
-        self.approval
+        match (self.risk, self.approval) {
+            // A route that mints, rotates or reveals a credential would put it into the stored
+            // replay result; it is never held.
+            (Risk::Secret, Approval::Gated) => Approval::Unsupported("returns or sets a credential"),
+            (_, approval) => approval,
+        }
     }
 
     /// The route always runs, whatever a bot's approval setting says.
