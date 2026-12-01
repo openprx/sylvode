@@ -593,6 +593,10 @@ pub struct DelegatedCaller {
 /// What a delegated caller was granted, as the scope gate sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DelegatedGrant {
+    /// The grant the token belongs to; with `subject` it identifies the caller (`d:<grant>:<subject>`).
+    pub grant_id: Uuid,
+    /// The user the grant acts for.
+    pub subject: Uuid,
     pub scopes: ScopeSet,
     pub workspace_id: Uuid,
     /// The projects of a grant limited to some; `None` reaches every project of the workspace.
@@ -974,6 +978,8 @@ pub async fn handle_rpc(
                 acting,
                 DelegatedGrant {
                     scopes: context.scopes,
+                    grant_id: context.grant_id,
+                    subject: context.subject,
                     workspace_id: context.workspace_id,
                     projects: context.project_ids.clone(),
                 },
@@ -1354,6 +1360,8 @@ mod tests {
     fn grant(scope: &str) -> Result<DelegatedGrant, api::oauth::scopes::ScopeError> {
         Ok(DelegatedGrant {
             scopes: ScopeSet::parse(scope)?,
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: WORKSPACE,
             projects: None,
         })

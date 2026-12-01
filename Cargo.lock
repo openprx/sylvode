@@ -2609,6 +2609,7 @@ dependencies = [
  "platform",
  "rand 0.8.6",
  "reqwest",
+ "ring",
  "sea-orm",
  "serde",
  "serde_jcs",

@@ -1,13 +1,13 @@
 //! The URIs a listen request may subscribe to, and the keys a change hint is matched on.
 //!
-//! Three shapes are subscribable: `sylvode://tasks/{task_id}`, `sylvode://issues/{identifier}` and
-//! `sylvode://agents/{agent_id}/inbox`. Anything else (every other template, a query string, a
+//! Four shapes are subscribable: `sylvode://tasks/{task_id}`, `sylvode://issues/{identifier}`,
+//! `sylvode://drafts/{draft_id}` and `sylvode://agents/{agent_id}/inbox`. Anything else (every other template, a query string, a
 //! trailing slash) is not, and is left out of the acknowledgment. Parsing never alters the string
 //! the client sent: the acknowledgment and every update echo it byte for byte.
 
 use crate::server::{
-    canonical_uuid, identifier_argument, parse_agent_inbox_resource_uri, parse_issue_identifier_uri,
-    parse_task_resource_uri,
+    canonical_uuid, identifier_argument, parse_agent_inbox_resource_uri, parse_draft_resource_uri,
+    parse_issue_identifier_uri, parse_task_resource_uri,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -26,6 +26,8 @@ pub enum Subscribable {
     Issue(String),
     /// `sylvode://agents/{agent_id}/inbox`: the open tasks of the bot `agent_id`.
     Inbox(Uuid),
+    /// `sylvode://drafts/{draft_id}`: one draft the caller may read.
+    Draft(Uuid),
 }
 
 /// What a change hint is matched against. It names the object, never the URI, so two spellings of
@@ -34,6 +36,7 @@ pub enum Subscribable {
 pub enum SubKey {
     Task(Uuid),
     Issue(Uuid),
+    Draft(Uuid),
     Inbox,
 }
 
@@ -42,6 +45,7 @@ pub enum SubKey {
 pub enum KeyKind {
     Task,
     Issue,
+    Draft,
 }
 
 impl SubKey {
@@ -49,6 +53,7 @@ impl SubKey {
         match self {
             Self::Task(_) => Some(KeyKind::Task),
             Self::Issue(_) => Some(KeyKind::Issue),
+            Self::Draft(_) => Some(KeyKind::Draft),
             Self::Inbox => None,
         }
     }
@@ -76,6 +81,9 @@ pub fn parse_subscribable(uri: &str) -> Option<Subscribable> {
     }
     if let Some(id) = parse_agent_inbox_resource_uri(uri) {
         return strict_uuid(id).map(Subscribable::Inbox);
+    }
+    if let Some(id) = parse_draft_resource_uri(uri) {
+        return strict_uuid(id).map(Subscribable::Draft);
     }
     let identifier = parse_issue_identifier_uri(uri)?;
     // The allowlist the tool path uses for identifiers; the string that passes is the one used.

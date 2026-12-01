@@ -26,6 +26,13 @@ impl McpServer {
                     &error,
                 )),
             },
+            Subscribable::Draft(draft_id) => match self.client.get_draft(&draft_id.to_string()).await {
+                Ok(_) => Verdict::Granted(SubKey::Draft(*draft_id)),
+                Err(error) => verdict_of_error(&ResourceError::from_backend(
+                    "Failed to check a draft subscription",
+                    &error,
+                )),
+            },
             Subscribable::Issue(identifier) => self.issue_subscription(identifier).await,
             Subscribable::Inbox(agent_id) => match self.is_own_bot(&agent_id.to_string()).await {
                 Ok(true) => Verdict::Granted(SubKey::Inbox),
@@ -80,5 +87,40 @@ const fn verdict_of_error(error: &ResourceError) -> Verdict {
         | ResourceError::Refused(_)
         | ResourceError::Invalid(_)
         | ResourceError::Rejected(_) => Verdict::Denied,
+    }
+}
+
+impl McpServer {
+    /// The principal this server's credential is, resolved once (see [`crate::principal`]).
+    pub async fn principal_string(&self) -> Result<String, String> {
+        self.principal
+            .get_or_try_init(|| crate::principal::resolve(&self.client, self.delegated.as_ref()))
+            .await
+            .cloned()
+    }
+
+    /// The settings this server was built with.
+    pub fn settings(&self) -> &crate::settings::Settings {
+        &self.settings
+    }
+
+    /// One draft as the credential of this server reads it; `None` when it cannot be read now
+    /// (unknown, not readable, or the API is unavailable).
+    pub async fn draft_view(&self, draft_id: &Uuid) -> Option<crate::tasks_ext::draft::DraftView> {
+        let answer = self.client.get_draft(&draft_id.to_string()).await.ok()?;
+        crate::tasks_ext::draft::parse(&answer)
+    }
+
+    /// The sorted ids of the calling bot's active tasks; `None` when the API cannot be asked.
+    pub async fn active_task_ids(&self) -> Option<Vec<String>> {
+        let answer = self.client.list_active_ai_tasks().await.ok()?;
+        let mut ids: Vec<String> = answer
+            .get("data")?
+            .as_array()?
+            .iter()
+            .filter_map(|task| task.get("task_id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        ids.sort();
+        Some(ids)
     }
 }

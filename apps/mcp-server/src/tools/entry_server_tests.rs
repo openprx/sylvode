@@ -191,6 +191,8 @@ async fn initialize_carries_the_instructions_and_the_task_capability_for_a_plain
         api.client()?,
         DelegatedGrant {
             scopes: api::oauth::scopes::ScopeSet::all(),
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: uuid::Uuid::from_u128(1),
             projects: None,
         },
@@ -819,6 +821,8 @@ fn delegated(api: &Api) -> Result<McpServer, String> {
         api.client()?,
         DelegatedGrant {
             scopes: api::oauth::scopes::ScopeSet::all(),
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: uuid::Uuid::from_u128(1),
             projects: None,
         },

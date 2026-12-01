@@ -71,6 +71,53 @@ pub async fn decide(
     verdicts
 }
 
+/// One followed task, decided: its handle opened for the principal and its draft read.
+pub struct DecidedTask {
+    pub opened: crate::tasks_ext::handle::Opened,
+    pub view: crate::tasks_ext::draft::DraftView,
+}
+
+/// Decides task handles as the credential of `server`: each must open for `principal`, be unexpired,
+/// and name a draft the credential can read now. `None` for one that fails or is not decided in
+/// time; the reason is never told apart.
+pub async fn decide_tasks(
+    server: &Arc<McpServer>,
+    principal: &str,
+    handles: &[Arc<str>],
+    deadline: Instant,
+) -> Vec<Option<DecidedTask>> {
+    let permits = Arc::new(Semaphore::new(PARALLEL_CHECKS));
+    let mut checks = JoinSet::new();
+    for (index, handle) in handles.iter().enumerate() {
+        let server = Arc::clone(server);
+        let permits = Arc::clone(&permits);
+        let handle = Arc::clone(handle);
+        let principal = principal.to_string();
+        checks.spawn(async move {
+            let Ok(_permit) = permits.acquire_owned().await else {
+                return (index, None);
+            };
+            let opened = server
+                .settings()
+                .ring
+                .as_ref()
+                .and_then(|ring| crate::tasks_ext::handle::open(ring, &principal, &handle));
+            let Some(opened) = opened else { return (index, None) };
+            let view = server.draft_view(&opened.draft_id).await;
+            (index, view.map(|view| DecidedTask { opened, view }))
+        });
+    }
+    let mut decided: Vec<Option<DecidedTask>> = handles.iter().map(|_| None).collect();
+    while let Ok(Some(finished)) = until(deadline, checks.join_next()).await {
+        if let Ok((index, task)) = finished
+            && let Some(slot) = decided.get_mut(index)
+        {
+            *slot = task;
+        }
+    }
+    decided
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

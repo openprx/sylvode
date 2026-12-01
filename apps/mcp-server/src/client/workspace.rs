@@ -139,9 +139,18 @@ pub(super) fn bot_of_me(me: &Value) -> Result<Option<BotIdentity>, String> {
         .transpose()
 }
 
+/// The user an `/api/v1/auth/me` answer names (`data.user.id`): the person behind a user token.
+pub(super) fn user_of_me(me: &Value) -> Option<Uuid> {
+    me.get("data")?
+        .get("user")?
+        .get("id")?
+        .as_str()
+        .and_then(|id| Uuid::parse_str(id).ok())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{IdentityCache, bot_of_me};
+    use super::{IdentityCache, bot_of_me, user_of_me};
     use serde_json::json;
     use std::time::Duration;
 
@@ -159,6 +168,14 @@ mod tests {
             json!({"code":0,"message":"ok","data":{"user":{},"bot":{"bot_id":WORKSPACE,"workspace_id":WORKSPACE}}});
         let bot = bot_of_me(&me).expect("valid identity").expect("bot");
         assert_eq!(bot.workspace_id.to_string(), WORKSPACE);
+    }
+
+    #[test]
+    fn a_user_answer_names_its_user() {
+        let me = json!({"code":0,"data":{"user":{"id":WORKSPACE},"bot":null}});
+        assert_eq!(user_of_me(&me).map(|id| id.to_string()).as_deref(), Some(WORKSPACE));
+        assert_eq!(user_of_me(&json!({"data":{"user":{"id":"nope"}}})), None);
+        assert_eq!(user_of_me(&json!({"data":{}})), None);
     }
 
     #[test]

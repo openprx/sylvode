@@ -19,10 +19,12 @@ mod limiter;
 mod uris;
 
 use crate::client::SylvodeClient;
-use crate::era::META_SUBSCRIPTION_ID;
+use crate::era::{ClientCaps, META_CLIENT_CAPABILITIES, META_SUBSCRIPTION_ID, TASKS_EXTENSION};
 use crate::protocol::{JsonRpcError, JsonRpcRequest};
+use crate::sealed::digest12;
 use crate::server::McpServer;
-use hub::{Access, AcquireError, Hubs, Registration, Take};
+use crate::tasks_ext::draft;
+use hub::{Access, AcquireError, Hubs, Registration, Take, TaskSub};
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -141,6 +143,8 @@ pub enum OpenError {
     Busy,
     /// The client address has had too many credentials refused lately.
     Throttled,
+    /// `taskIds` without the tasks extension declared on this very request.
+    MissingTasksExtension,
 }
 
 impl OpenError {
@@ -156,6 +160,9 @@ impl OpenError {
             Self::Unavailable => JsonRpcError::internal_error("push unavailable, retry"),
             Self::Busy => JsonRpcError::too_many_requests("busy"),
             Self::Throttled => JsonRpcError::too_many_requests("throttled"),
+            Self::MissingTasksExtension => {
+                JsonRpcError::missing_client_capability(&json!({ "extensions": { TASKS_EXTENSION: {} } }))
+            }
         }
     }
 }
@@ -291,11 +298,19 @@ impl ListenRegistry {
         // Hub setup (including a concurrent opener's gate) and URI checks share one budget.
         let deadline = tokio::time::Instant::now() + decide::ACK_BUDGET;
         let request = ListenRequest::parse(params)?;
+        if request.task_ids.is_some() && !declared_caps(params).tasks {
+            return Err(OpenError::MissingTasksExtension);
+        }
         let mut guard = self.reserve(auth.key())?;
         let candidates = uris::candidates(&request.uris);
+        // Task ids count with the URIs against the per-request cap; a repeated id is asked once.
+        let task_candidates = task_candidates(&request, MAX_URIS_PER_REQUEST.saturating_sub(candidates.len()));
         let mut honoured = Honoured::default();
         let mut registration = None;
-        if (request.tools_list_changed || !candidates.is_empty())
+        if (request.tools_list_changed
+            || request.resources_list_changed
+            || !candidates.is_empty()
+            || !task_candidates.is_empty())
             && self.inner.config.enabled
             && let ListenAuth::Token { key, client, server } = &auth
         {
@@ -329,13 +344,40 @@ impl ListenRegistry {
                     self.reserve_subscriptions(&mut guard, wanted)
                 });
                 honoured.uris = subscriptions.into_iter().map(|(uri, _)| uri).collect();
+                let followed = self.decide_tasks(&mut guard, server, &task_candidates, deadline).await;
+                honoured.task_ids = followed.iter().map(|task| Arc::clone(&task.0)).collect();
+                honoured.list_changed = request.resources_list_changed;
+                held.configure_push(
+                    honoured.list_changed,
+                    followed
+                        .into_iter()
+                        .map(|(handle, decided)| {
+                            let initial = draft::detailed(&handle, &decided.opened, &decided.view);
+                            TaskSub::new(handle, decided.opened, initial)
+                        })
+                        .collect(),
+                );
                 // A stream with nothing to deliver holds no place on the hub.
-                if honoured.tools_list_changed || !honoured.uris.is_empty() {
+                if honoured.tools_list_changed
+                    || honoured.list_changed
+                    || !honoured.uris.is_empty()
+                    || !honoured.task_ids.is_empty()
+                {
                     registration = Some(held);
                 }
             }
         }
         let ack = acknowledgment(id, &request, &honoured);
+        tracing::info!(
+            subscription = %subscription_label(id),
+            uris_requested = request.uris.len(),
+            uris_acknowledged = honoured.uris.len(),
+            task_ids_requested = request.task_ids.as_ref().map(Vec::len),
+            task_ids_acknowledged = request.task_ids.as_ref().map(|_| honoured.task_ids.len()),
+            tools_list_changed = honoured.tools_list_changed,
+            resources_list_changed = honoured.list_changed,
+            "Opened an MCP listen stream"
+        );
         Ok(ListenHandle {
             id: id.clone(),
             pending_ack: Some(ack),
@@ -389,6 +431,34 @@ impl ListenRegistry {
             );
         }
         granted
+    }
+
+    /// The tasks of a request this stream may follow, in request order: each handle opens for the
+    /// credential's principal and names a draft the credential reads now. Whatever fails, is
+    /// undecided in time or is over the subscription caps is left out.
+    async fn decide_tasks(
+        &self,
+        guard: &mut StreamGuard,
+        server: &Arc<McpServer>,
+        candidates: &[Arc<str>],
+        deadline: tokio::time::Instant,
+    ) -> Vec<(Arc<str>, decide::DecidedTask)> {
+        if candidates.is_empty() || !server.settings().tasks_enabled() {
+            return Vec::new();
+        }
+        let Ok(principal) = server.principal_string().await else {
+            return Vec::new();
+        };
+        let decided = decide::decide_tasks(server, &principal, candidates, deadline).await;
+        let mut followed: Vec<(Arc<str>, decide::DecidedTask)> = candidates
+            .iter()
+            .cloned()
+            .zip(decided)
+            .filter_map(|(handle, task)| task.map(|task| (handle, task)))
+            .collect();
+        let granted = self.reserve_subscriptions(guard, followed.len());
+        followed.truncate(granted);
+        followed
     }
 
     /// Ends every stream with its final result.
@@ -486,8 +556,22 @@ impl ListenHandle {
                     self.finished = true;
                     return Some(final_result(&self.id));
                 }
-                Take::Tools => return Some(tools_list_changed(&self.id)),
-                Take::Uri(uri) => return Some(resource_updated(&self.id, &uri)),
+                Take::Tools => {
+                    log_push("notifications/tools/list_changed", &self.id, None);
+                    return Some(tools_list_changed(&self.id));
+                }
+                Take::ListChanged => {
+                    log_push("notifications/resources/list_changed", &self.id, None);
+                    return Some(resources_list_changed(&self.id));
+                }
+                Take::Task(task) => {
+                    log_push("notifications/tasks", &self.id, Some(&task));
+                    return Some(task_notification(&self.id, *task));
+                }
+                Take::Uri(uri) => {
+                    log_push("notifications/resources/updated", &self.id, None);
+                    return Some(resource_updated(&self.id, &uri));
+                }
                 Take::Nothing => {}
             }
             tokio::select! {
@@ -536,6 +620,10 @@ fn subscription_meta(id: &Value) -> Value {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct ListenRequest {
     tools_list_changed: bool,
+    /// Whether the request asked for `resourcesListChanged`.
+    resources_list_changed: bool,
+    /// The strings of `taskIds` when the request carried it (the acknowledgment then carries it).
+    task_ids: Option<Vec<String>>,
     /// Whether the request carried `resourceSubscriptions` (the acknowledgment then carries it).
     resource_subscriptions: bool,
     /// The strings of `resourceSubscriptions`, in request order.
@@ -552,6 +640,23 @@ impl ListenRequest {
             return Err(OpenError::InvalidParams("notifications must be an object".to_string()));
         };
         request.tools_list_changed = notifications.get("toolsListChanged") == Some(&Value::Bool(true));
+        request.resources_list_changed = notifications.get("resourcesListChanged") == Some(&Value::Bool(true));
+        if let Some(task_ids) = notifications.get("taskIds") {
+            let valid = task_ids.as_array().is_some_and(|ids| ids.iter().all(Value::is_string));
+            if !valid {
+                return Err(OpenError::InvalidParams(
+                    "taskIds must be an array of strings".to_string(),
+                ));
+            }
+            request.task_ids = Some(
+                task_ids
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|id| id.as_str().map(str::to_string))
+                    .collect(),
+            );
+        }
         if let Some(subscriptions) = notifications.get("resourceSubscriptions") {
             let valid = subscriptions
                 .as_array()
@@ -577,6 +682,9 @@ impl ListenRequest {
 #[derive(Debug, Default, Clone)]
 struct Honoured {
     tools_list_changed: bool,
+    list_changed: bool,
+    /// The honoured task ids, in request order, as the client wrote them.
+    task_ids: Vec<Arc<str>>,
     /// The honoured URIs, in request order, as the client wrote them.
     uris: Vec<Arc<str>>,
 }
@@ -588,8 +696,14 @@ fn acknowledgment(id: &Value, request: &ListenRequest, honoured: &Honoured) -> V
     if honoured.tools_list_changed {
         notifications.insert("toolsListChanged".to_string(), Value::Bool(true));
     }
+    if honoured.list_changed {
+        notifications.insert("resourcesListChanged".to_string(), Value::Bool(true));
+    }
     if request.resource_subscriptions {
         notifications.insert("resourceSubscriptions".to_string(), json!(honoured.uris));
+    }
+    if request.task_ids.is_some() {
+        notifications.insert("taskIds".to_string(), json!(honoured.task_ids));
     }
     json!({
         "jsonrpc": "2.0",
@@ -604,6 +718,71 @@ fn resource_updated(id: &Value, uri: &str) -> Value {
         "jsonrpc": "2.0",
         "method": "notifications/resources/updated",
         "params": { "_meta": subscription_meta(id), "uri": uri },
+    })
+}
+
+/// What the client declared on the listen request itself.
+fn declared_caps(params: Option<&Value>) -> ClientCaps {
+    params
+        .and_then(|params| params.get("_meta"))
+        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES))
+        .map_or_else(ClientCaps::default, ClientCaps::from_declared)
+}
+
+/// The distinct task ids of a request that count against the cap, in request order.
+fn task_candidates(request: &ListenRequest, room: usize) -> Vec<Arc<str>> {
+    let mut seen = std::collections::HashSet::new();
+    request
+        .task_ids
+        .iter()
+        .flatten()
+        .filter(|id| id.len() <= crate::tasks_ext::handle::MAX_TASK_ID_LEN)
+        .filter(|id| seen.insert(id.as_str()))
+        .take(room)
+        .map(|id| Arc::from(id.as_str()))
+        .collect()
+}
+
+/// The listen id as a log label: a JSON scalar, cut to 64 characters.
+fn subscription_label(id: &Value) -> String {
+    let text = match id {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    crate::server::sanitize_for_error(&text).chars().take(64).collect()
+}
+
+/// The "Pushed MCP notification" line: the method, the stream, and for a task the digest of its
+/// handle and its status. Never the handle itself.
+fn log_push(method: &str, id: &Value, task: Option<&Value>) {
+    let task_digest = task
+        .and_then(|task| task.get("taskId"))
+        .and_then(Value::as_str)
+        .map(digest12);
+    let status = task.and_then(|task| task.get("status")).and_then(Value::as_str);
+    tracing::info!(
+        method = %method,
+        subscription = %subscription_label(id),
+        task = task_digest,
+        status = status,
+        "Pushed MCP notification"
+    );
+}
+
+/// `notifications/tasks`: the `DetailedTask` fields and the subscription they belong to.
+fn task_notification(id: &Value, task: Value) -> Value {
+    let mut params = task;
+    if let Some(fields) = params.as_object_mut() {
+        fields.insert("_meta".to_string(), subscription_meta(id));
+    }
+    json!({ "jsonrpc": "2.0", "method": "notifications/tasks", "params": params })
+}
+
+fn resources_list_changed(id: &Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/resources/list_changed",
+        "params": { "_meta": subscription_meta(id) },
     })
 }
 
@@ -847,13 +1026,14 @@ mod tests {
             tools_list_changed: tools,
             resource_subscriptions: uris,
             uris: Vec::new(),
+            ..ListenRequest::default()
         };
         let notifications = |request: &ListenRequest, honoured: &Honoured| {
             acknowledgment(&id, request, honoured)["params"]["notifications"].clone()
         };
         let honoured = Honoured {
             tools_list_changed: true,
-            uris: Vec::new(),
+            ..Honoured::default()
         };
         assert_eq!(
             notifications(&ask(true, false), &honoured),

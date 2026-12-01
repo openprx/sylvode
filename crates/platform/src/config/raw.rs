@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::email::{RawEmail, validate_public_url};
 use super::forms::RawForms;
 use super::inbound::RawInbound;
+use super::mcp_state::RawMcpState;
 use super::oauth::{RawOAuth, UrlRole, validate_forward_secret, validate_url};
 use super::packages::RawPackages;
 use super::secret::Secret;
@@ -236,6 +237,9 @@ struct RawMcp {
     large_body_min_bytes_per_sec: Option<std::num::NonZeroU32>,
     request_timeout_secs: Option<std::num::NonZeroU32>,
     trusted_proxies: Option<Vec<String>>,
+    input_required: Option<bool>,
+    #[serde(default)]
+    state: RawMcpState,
 }
 
 /// Collects validation problems so the operator sees all of them at once.
@@ -1069,6 +1073,7 @@ impl RawMcp {
                 .filter_map(|entry| issues.record(TrustedProxy::parse(entry)))
                 .collect()
         });
+        let state = self.state.validate(issues);
         let defaults = super::McpHttpLimits::default();
         let seconds = |n: std::num::NonZeroU32| std::time::Duration::from_secs(u64::from(n.get()));
         McpConfig {
@@ -1095,6 +1100,8 @@ impl RawMcp {
             allowed_origins,
             max_listen_streams,
             trusted_proxies,
+            input_required: self.input_required,
+            state,
         }
     }
 }

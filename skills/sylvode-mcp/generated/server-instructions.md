@@ -13,7 +13,8 @@ Someone not involved in the task can still be addressed with comments.create and
 Other tools. If sylvode_search is listed, find tools with it, call a read tool with sylvode_read and a write tool with sylvode_write, as {"tool": name, "arguments": {...}}. If the list holds the tools themselves, call them by name. The task tools are always called directly.
 If sylvode_write answers that writes are disabled, do not retry. A refusal that names the project agent policy, or says this bot may not do this in this project, is final for that project.
 
-Push. Subscribe with subscriptions/listen to sylvode://tasks/{id}, sylvode://issues/{identifier} or sylvode://agents/{your bot id}/inbox; every pushed state is also readable with resources/read.
+Push. Subscribe with subscriptions/listen to sylvode://tasks/{id}, sylvode://issues/{identifier} or sylvode://agents/{your bot id}/inbox, sylvode://drafts/{id}; every pushed state is also readable with resources/read.
+MCP tasks (tasks/get) are drafts waiting for a person's review; Sylvode work assigned to you uses the sylvode_task_* tools.
 Limits: 1,000 open listen streams per credential; streams end when the credential is revoked or expires.
 
 Categories: projects, project_types, context, forms, layouts, plugins, work_items, comments, files, labels, sprints, milestones, proposals, release, code, documents, operations, workspace, flow, tasks.
