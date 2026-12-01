@@ -167,7 +167,6 @@ pub struct ExecutionView {
     pub session_name: Option<String>,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
 }
 
 /// The connection as owners and admins see it. Holds no secret: the token and the signing secret
@@ -562,7 +561,6 @@ async fn view_of_link(db: &impl ConnectionTrait, link: LinkRow) -> Result<Connec
             working_directory: settings.working_directory,
             on_complete_state: settings.on_complete_state,
             on_fail_label_id: settings.on_fail_label_id,
-            approval_gate: settings.approval_gate,
         },
         governance: governance_of(&participant),
         created_by: link.created_by,
@@ -806,7 +804,6 @@ fn settings_input(settings: &ExecutionSettings) -> ExecutionSettingsInput {
         working_directory: Some(settings.working_directory.clone()),
         on_complete_state: settings.on_complete_state.clone(),
         on_fail_label_id: settings.on_fail_label_id,
-        approval_gate: settings.approval_gate.clone(),
     }
 }
 
@@ -822,7 +819,7 @@ async fn store_settings(
         DbBackend::Postgres,
         "UPDATE project_bot_connections \
              SET enabled = $3, channel = $4, cli = $5, working_directory = $6, on_complete_state = $7, \
-                 on_fail_label_id = $8, approval_gate = $9 \
+                 on_fail_label_id = $8 \
              WHERE project_id = $1 AND bot_id = $2",
         vec![
             project_id.into(),
@@ -833,7 +830,6 @@ async fn store_settings(
             valid.working_directory.clone().into(),
             valid.on_complete_state.clone().into(),
             valid.on_fail_label_id.into(),
-            valid.approval_gate.clone().into(),
         ],
     ))
     .await?;
@@ -889,7 +885,6 @@ async fn validate_connect(req: &ConnectRequest) -> Result<ValidConnect, ApiError
         working_directory: req.working_directory.clone(),
         on_complete_state: req.on_complete_state.clone().unwrap_or_else(|| "auto".to_string()),
         on_fail_label_id: req.on_fail_label_id,
-        approval_gate: "none".to_string(),
     };
     let governance = validate_governance(&Governance::defaults(), &req.governance.clone().unwrap_or_default())?;
     Ok(ValidConnect {
@@ -1048,8 +1043,8 @@ pub async fn connect(
         DbBackend::Postgres,
         "INSERT INTO project_bot_connections \
              (project_id, bot_id, enabled, channel, cli, working_directory, on_complete_state, \
-              on_fail_label_id, approval_gate, created_by, updated_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)",
+              on_fail_label_id, created_by, updated_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
         vec![
             project.id.into(),
             bot_id.into(),
@@ -1059,7 +1054,6 @@ pub async fn connect(
             settings.working_directory.clone().into(),
             settings.on_complete_state.clone().into(),
             settings.on_fail_label_id.into(),
-            settings.approval_gate.clone().into(),
             actor.into(),
         ],
     ))
@@ -1328,7 +1322,6 @@ pub async fn set_enabled(
         working_directory: settings.working_directory.clone(),
         on_complete_state: settings.on_complete_state.clone(),
         on_fail_label_id: settings.on_fail_label_id,
-        approval_gate: settings.approval_gate.clone(),
     };
     store_settings(tx, project.id, bot_id, &valid).await?;
     run(

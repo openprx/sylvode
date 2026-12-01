@@ -86,16 +86,16 @@ pub static ENTRIES: &[Entry] = &[
     console("projects.templates.install", Post, "/api/v1/projects/{project_id}/template-install", Project(Find::Project("project_id")), Admin),
     bot("tasks.change_hints.read", Get, "/api/v1/bot/change-hints", Own, Read),
     bot("tasks.protocol.read", Get, "/api/v1/ai/protocol", Global, Read),
-    bot("tasks.runner.report", Put, "/api/v1/ai/runner/report", Global, Write),
+    bot("tasks.runner.report", Put, "/api/v1/ai/runner/report", Global, Write).exempt("runner heartbeat of the agent task protocol"),
     bot("tasks.tasks.create", Post, "/api/v1/projects/{project_id}/ai/tasks", Project(Find::Project("project_id")), Write),
     bot("tasks.tasks.read", Get, "/api/v1/ai/tasks/{task_id}", Global, Read),
     bot("tasks.tasks.read/active", Get, "/api/v1/ai/tasks/active", Global, Read),
     bot("tasks.tasks.read/issue", Get, "/api/v1/issues/{issue_id}/ai-tasks", Project(Find::Issue("issue_id")), Read),
     bot("tasks.tasks.read/list", Get, "/api/v1/projects/{project_id}/ai/tasks", Project(Find::Project("project_id")), Read).oauth(),
-    bot("tasks.tasks.run/ack", Post, "/api/v1/ai/tasks/{task_id}/ack", Global, Write),
-    bot("tasks.tasks.run/complete", Post, "/api/v1/ai/tasks/{task_id}/complete", Global, Write),
-    bot("tasks.tasks.run/fail", Post, "/api/v1/ai/tasks/{task_id}/fail", Global, Write),
-    bot("tasks.tasks.run/progress", Post, "/api/v1/ai/tasks/{task_id}/progress", Global, Write),
+    bot("tasks.tasks.run/ack", Post, "/api/v1/ai/tasks/{task_id}/ack", Global, Write).exempt("agent task protocol: a gated bot could never finish a task"),
+    bot("tasks.tasks.run/complete", Post, "/api/v1/ai/tasks/{task_id}/complete", Global, Write).exempt("agent task protocol: a gated bot could never finish a task"),
+    bot("tasks.tasks.run/fail", Post, "/api/v1/ai/tasks/{task_id}/fail", Global, Write).exempt("agent task protocol: a gated bot could never finish a task"),
+    bot("tasks.tasks.run/progress", Post, "/api/v1/ai/tasks/{task_id}/progress", Global, Write).exempt("agent task protocol: a gated bot could never finish a task"),
 ];
 
 #[cfg(test)]

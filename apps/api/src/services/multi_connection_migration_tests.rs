@@ -17,6 +17,9 @@ const MIGRATION: &str = include_str!("../../../../migrations/0114_multi_bot_conn
 const TMUX_CODEX: &str = include_str!("../../../../migrations/0130_tmux_cli_codex.sql");
 /// The later migration that drops the one-tmux-per-CLI index 0114 creates; the final shape lacks it.
 const DROP_TMUX_INDEX: &str = include_str!("../../../../migrations/0131_drop_one_tmux_per_cli.sql");
+/// Running 0114 again on a fully migrated database re-adds the placeholder column that 0180 drops;
+/// the tests that re-run the old files drop it again, as 0180 does.
+const DROP_APPROVAL_GATE: &str = "ALTER TABLE project_bot_connections DROP COLUMN IF EXISTS approval_gate;";
 
 /// The tables as 0110 and 0112 created them before several connections per project.
 const EARLIER_SHAPE: &str = "
@@ -92,6 +95,9 @@ async fn a_new_database_has_the_final_shape_and_the_migration_changes_nothing() 
         db.execute_unprepared(DROP_TMUX_INDEX)
             .await
             .unwrap_or_else(|err| panic!("run {run} of 0131 on a new database: {err}"));
+        db.execute_unprepared(DROP_APPROVAL_GATE)
+            .await
+            .unwrap_or_else(|err| panic!("run {run} of 0180 on a new database: {err}"));
         assert_eq!(shape(db).await, before, "run {run} changes nothing");
     }
     assert!(
@@ -154,6 +160,9 @@ async fn a_database_at_0113_is_brought_forward_and_a_second_run_changes_nothing(
         db.execute_unprepared(DROP_TMUX_INDEX)
             .await
             .unwrap_or_else(|err| panic!("run {run} of 0131 after 0130: {err}"));
+        db.execute_unprepared(DROP_APPROVAL_GATE)
+            .await
+            .unwrap_or_else(|err| panic!("run {run} of 0180 after 0131: {err}"));
         assert_eq!(shape(db).await, final_shape, "run {run} ends in the final shape");
         assert!(!relation_present(db, "project_execution_settings").await);
     }

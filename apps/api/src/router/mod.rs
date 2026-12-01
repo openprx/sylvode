@@ -114,7 +114,8 @@ pub fn build_router_with_inbound(
         Some(static_routes) => router.merge(static_routes),
         None => router,
     };
-    router.with_state(state)
+    // Approving a held bot write replays its request through this same router.
+    api::drafts::bot_write::with_replay(router.with_state(state))
 }
 
 #[cfg(test)]

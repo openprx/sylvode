@@ -428,6 +428,8 @@
 		"noNotifications": "No notifications",
 		"mentioned": "You were mentioned",
 		"assigned": "You were assigned",
+		"approvalRequestedTitle": "A bot is waiting for approval",
+		"approvalRequestedContent": "{bot} is waiting for approval to run {operation}.",
 		"mentionedTitle": "You were mentioned",
 		"mentionedContent": "{actor} mentioned you in a comment",
 		"mentionedContentFallback": "You were mentioned in a comment",

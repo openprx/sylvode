@@ -40,7 +40,7 @@ pub fn session_name(project_key: &str, cli: &str) -> String {
 }
 
 const SETTINGS_COLUMNS: &str = "enabled, channel, cli, working_directory, on_complete_state, \
-                                on_fail_label_id, approval_gate, version, updated_by, updated_at";
+                                on_fail_label_id, version, updated_by, updated_at";
 
 /// The stored settings of a connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromQueryResult)]
@@ -51,7 +51,6 @@ pub struct ExecutionSettings {
     pub working_directory: String,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
     pub version: i32,
     pub updated_by: Option<Uuid>,
     pub updated_at: Timestamp,
@@ -66,7 +65,6 @@ pub struct ExecutionSettingsInput {
     pub working_directory: Option<String>,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
 }
 
 /// Settings that passed [`validate`], ready to store.
@@ -78,7 +76,6 @@ pub struct ValidSettings {
     pub working_directory: String,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
 }
 
 /// The project a settings call is about.
@@ -263,9 +260,6 @@ pub async fn validate(
     if let Err(why) = check_tmux_cli(&input.channel, &input.cli) {
         return Err(invalid("cli", why));
     }
-    if input.approval_gate != "none" {
-        return Err(invalid("approval_gate", "must be none"));
-    }
     if let Some(key) = complete_state_key(&input.on_complete_state).map_err(|why| invalid("on_complete_state", why))? {
         let workflow = resolve_effective_workflow_for_project_with_conn(conn, project.id).await?;
         if !workflow.states.iter().any(|candidate| candidate.key == key) {
@@ -295,7 +289,6 @@ pub async fn validate(
         working_directory,
         on_complete_state: input.on_complete_state.clone(),
         on_fail_label_id: input.on_fail_label_id,
-        approval_gate: input.approval_gate.clone(),
     })
 }
 

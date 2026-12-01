@@ -171,6 +171,9 @@ max_change_hint_streams = 4096
 # workspace with many bots cannot take every place above. Beyond the limit the answer is 429 with
 # Retry-After. Default: 1024. Accepted range: 1..=100000.
 max_change_hint_streams_per_workspace = 1024
+# Hours a bot write held for approval waits for a workspace owner or administrator in the console
+# before it expires and can no longer be approved. Default: 72. Accepted range: 1..=720.
+bot_write_approval_ttl_hours = 72
 
 
 # ---------------------------------------------------------------------------------------------

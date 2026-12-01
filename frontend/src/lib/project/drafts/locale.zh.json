@@ -10,14 +10,17 @@
 			"approved": "已批准",
 			"rejected": "已驳回",
 			"superseded": "已被取代",
-			"failed": "失败"
+			"failed": "失败",
+			"expired": "已过期",
+			"cancelled": "已撤回"
 		},
 		"kind": {
 			"form_schema": "表单结构",
 			"layout": "布局",
 			"package_install": "安装包",
 			"site_page": "站点页面",
-			"package_upload": "包上传"
+			"package_upload": "包上传",
+			"bot_write": "待批准的机器人写入"
 		},
 		"col": {
 			"kind": "类型",
@@ -92,7 +95,21 @@
 			"glance_warnings": {
 				"other": "{count} 个警告"
 			},
-			"glance_issues": "{errors}，{warnings}"
+			"glance_issues": "{errors}，{warnings}",
+			"heldTitle": "等待批准的请求",
+			"heldLead": "开启批准的机器人发出了这个请求，目前尚未执行。批准后会立即以该机器人的身份、按其当前权限执行。",
+			"operation": "操作",
+			"request": "请求",
+			"query": "查询参数",
+			"body": "请求体",
+			"noBody": "无请求体",
+			"idempotencyKey": "幂等键",
+			"expires": "批准期限",
+			"expired": "批准期限已过，请求未执行。",
+			"replayResult": "重放结果",
+			"replayStatus": "返回 {status}",
+			"outcomeUnknown": "已批准，但结果未记录。在批准类似请求前请先核实结果。",
+			"secretNote": "机密字段的值不会被保留，包含机密值的请求会被拒绝。"
 		},
 		"target": {
 			"siteTitle": "站点标题",
@@ -104,7 +121,8 @@
 			"layout": "{slot} 的布局，范围：{scope}",
 			"scope_workspace": "整个工作区",
 			"scope_project": "当前项目",
-			"scope_form": "单个表单"
+			"scope_form": "单个表单",
+			"botWrite": "{operation}"
 		},
 		"uploads": {
 			"title": "包上传",
@@ -147,6 +165,10 @@
 			"where_prop": "属性",
 			"where_page": "页面",
 			"where_package": "安装包"
+		},
+		"held": {
+			"title": "待批准的机器人写入",
+			"lead": "需要批准的机器人写入会在此等待，工作区所有者或管理员批准前不会执行。"
 		}
 	}
 }

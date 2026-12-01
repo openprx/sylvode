@@ -12,6 +12,19 @@ name.
 
 ### Added
 
+- **Writes of a bot can require approval.** A workspace owner or administrator can turn on approval
+  for one bot, for every project or per project (console: Members, "Write approval";
+  `GET|PUT /api/v1/workspaces/{workspace_id}/bots/{bot_id}/write-approval`). A write of such a bot
+  is not run: the API stores the request as a draft of the new kind `bot_write`, answers `202`
+  `approval_required` and notifies the workspace's owners and administrators. Approving the draft
+  in the console (workspace page `settings/drafts`, or the project's drafts) runs the stored request
+  once, as the bot, with its access as it is then; rejecting it, withdrawing it
+  (`POST /api/v1/drafts/{id}/withdraw`, for the author) or letting it expire
+  (`[api] bot_write_approval_ttl_hours`, default 72) never runs it. Reads, the agent task protocol,
+  draft creation and package upload are never held; a request that cannot be stored and replayed
+  (multipart or binary body, a secret field value, a body over 256 KiB) is refused with `403`
+  while approval is required. A bot with no setting behaves exactly as before. The unused
+  `approval_gate` of project bot connections is removed.
 - **Drafts review shows a real diff (API).** `GET /api/v1/drafts/{id}` (and every response that
   returns a draft) carries `changes`: per form field, layout node, site page property or package
   field, what was added, removed or changed with old and new values, against the version the draft

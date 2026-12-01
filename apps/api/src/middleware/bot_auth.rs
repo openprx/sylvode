@@ -27,6 +27,7 @@ use std::time::Instant;
 use sv_credential::BotToken;
 use uuid::Uuid;
 
+use super::write_approval;
 /// Re-exported so the delegated branch (under `oauth/`, which must not name Flow modules) can name
 /// the surface type that `BotAuthContext` already exposes.
 pub use crate::flow::event_origin::EventSurface;
@@ -83,6 +84,25 @@ struct BotOperationContext {
     method: String,
     path: String,
     request_id: Uuid,
+    /// The draft of a held write (the hold itself) or of an approved one (its replay).
+    approval_draft_id: Option<Uuid>,
+    /// The request is the replay of an approved held write: logged with the surface
+    /// `approved_replay`.
+    replay: bool,
+}
+
+/// Whether a business code reports a request that was accepted: success, or held for approval.
+const fn accepted_code(business_code: i32) -> bool {
+    business_code == 0 || business_code == 202
+}
+
+/// The business code and fixed summary the operation log records for a request the gate refused.
+const fn refusal_code(error: &ApiError) -> (i32, &'static str) {
+    match error {
+        ApiError::Forbidden(_) => (403, "forbidden"),
+        ApiError::Coded { status, .. } => (*status, "http request rejected"),
+        _ => (500, "http request rejected"),
+    }
 }
 
 /// The transport this authenticated request arrived over, resolved **here at the boundary** and
@@ -180,19 +200,24 @@ async fn record_operation<C: ConnectionTrait>(
     error_message: Option<&'static str>,
     duration_ms: i64,
 ) -> Result<(), sea_orm::DbErr> {
-    let outcome = if business_code == 0 { "ok" } else { "error" };
+    let outcome = if accepted_code(business_code) { "ok" } else { "error" };
+    let surface = if context.replay {
+        "approved_replay"
+    } else {
+        context.surface.as_wire()
+    };
     db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         r"INSERT INTO bot_operation_logs
            (id, workspace_id, bot_id, tool_name, surface, method, path,
-            business_code, outcome, error_message, duration_ms, request_id, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            business_code, outcome, error_message, duration_ms, request_id, created_at, approval_draft_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         vec![
             Uuid::new_v4().into(),
             context.workspace_id.into(),
             context.bot_id.into(),
             context.tool_name.into(),
-            context.surface.as_wire().into(),
+            surface.into(),
             context.method.into(),
             context.path.into(),
             business_code.into(),
@@ -201,6 +226,7 @@ async fn record_operation<C: ConnectionTrait>(
             duration_ms.into(),
             context.request_id.into(),
             Timestamp::now().into(),
+            context.approval_draft_id.into(),
         ],
     ))
     .await
@@ -235,7 +261,7 @@ fn fail_closed_on_audit_failure(
         error = %error,
         "bot operation log write failed; the operation is not reported as successful without its attribution record"
     );
-    if business_code == 0 {
+    if accepted_code(business_code) {
         Err(ApiError::internal_after_operation())
     } else {
         Ok(response)
@@ -591,6 +617,8 @@ pub(crate) async fn scope_issued_bot_token<F: std::future::Future>(
 #[derive(Debug, FromQueryResult)]
 pub(crate) struct BotRow {
     id: Uuid,
+    /// The stored token hash: the key a replay of an approved write presents in place of a token.
+    token_hash: String,
     workspace_id: Uuid,
     permissions: serde_json::Value,
     transport_surface: String,
@@ -611,7 +639,7 @@ impl BotRow {
     pub(crate) async fn lookup(db: &impl ConnectionTrait, token_hash: &str) -> Result<Option<Self>, sea_orm::DbErr> {
         Self::find_by_statement(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            r"SELECT id, workspace_id, permissions, transport_surface,
+            r"SELECT id, token_hash::text AS token_hash, workspace_id, permissions, transport_surface,
                      expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired,
                      project_scope, default_project_level,
                      EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
@@ -619,6 +647,23 @@ impl BotRow {
               FROM workspace_bots
               WHERE token_hash = $1",
             vec![token_hash.into()],
+        ))
+        .one(db)
+        .await
+    }
+
+    /// The bot `bot_id`, by id, with the same validity columns as [`Self::lookup`].
+    async fn lookup_by_id(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Option<Self>, sea_orm::DbErr> {
+        Self::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"SELECT id, token_hash::text AS token_hash, workspace_id, permissions, transport_surface,
+                     expires_at IS NOT NULL AND expires_at<=clock_timestamp() AS expired,
+                     project_scope, default_project_level,
+                     EXISTS (SELECT 1 FROM bot_runners r WHERE r.bot_id = workspace_bots.id) AS runner,
+                     is_active AND COALESCE((SELECT u.is_active FROM users u WHERE u.id = workspace_bots.id), true) AS is_active
+              FROM workspace_bots
+              WHERE id = $1",
+            vec![bot_id.into()],
         ))
         .one(db)
         .await
@@ -689,6 +734,10 @@ pub async fn bot_or_user_auth_middleware(
     let started = Instant::now();
     let mut operation_context = None;
     let mut presented_bot = None;
+    // Set by the approval of a held write, which replays its request through this router; a request
+    // from the network cannot carry it.
+    let replay = req.extensions().get::<write_approval::ApprovedBotWrite>().cloned();
+    let mut held: Option<Response> = None;
     let header_token = extract_bearer_token(req.headers());
     let token_source = if header_token.is_some() {
         TokenSource::Header
@@ -699,11 +748,13 @@ pub async fn bot_or_user_auth_middleware(
     let token = access.as_deref().unwrap_or_default();
 
     let credential;
-    if let Some(bot_token) =
+    let bot_token = if replay.is_some() {
+        None
+    } else {
         BotToken::classify(token).map_err(|_| ApiError::Unauthorized("invalid bot token".into()))?
-    {
-        // ── Bot Token path ──
-        let token_hash = bot_token.lookup_hash_hex();
+    };
+    if replay.is_some() || bot_token.is_some() {
+        // ── Bot Token path (and the replay of an approved held write, which acts as its bot) ──
 
         let matched = req
             .extensions()
@@ -724,11 +775,28 @@ pub async fn bot_or_user_auth_middleware(
         } else {
             std::convert::identity
         };
-        let presented = PresentedBot {
-            hash: token_hash,
-            entry_error: selection_error,
+        let (bot, presented) = if let Some(approved) = &replay {
+            // The replay presents the bot's own stored credential hash, so every later recheck of
+            // the bot's validity reads the live row exactly as for a token. A bot that was
+            // revoked, disabled or expired since the approval is refused here.
+            let found = BotRow::lookup_by_id(&state.db, approved.bot_id())
+                .await
+                .map_err(ApiError::internal_database_failure)?;
+            let bot = BotRow::authenticate(found)?;
+            let presented = PresentedBot {
+                hash: bot.token_hash.clone(),
+                entry_error: std::convert::identity,
+            };
+            (bot, presented)
+        } else {
+            let hash = bot_token.as_ref().map(BotToken::lookup_hash_hex).unwrap_or_default();
+            let presented = PresentedBot {
+                hash,
+                entry_error: selection_error,
+            };
+            let bot = live_bot(&state.db, &presented.hash).await.map_err(selection_error)?;
+            (bot, presented)
         };
-        let bot = live_bot(&state.db, &presented.hash).await.map_err(selection_error)?;
 
         // Update last_used_at asynchronously (best-effort, don't block request)
         let db = state.db.clone();
@@ -746,20 +814,32 @@ pub async fn bot_or_user_auth_middleware(
         let access = super::scoped_bot::BotAccess::from_row(bot.runner, &bot.project_scope, &bot.default_project_level);
         let permissions = bot.effective_permissions();
 
-        let context = bot_auth_context(
-            bot.id,
-            bot.workspace_id,
-            permissions,
-            &bot.transport_surface,
-            req.headers(),
-        )?;
+        let context = if replay.is_some() {
+            // No transport headers travel with a replay: the bot's registered surface stands.
+            BotAuthContext {
+                bot_id: bot.id,
+                workspace_id: bot.workspace_id,
+                permissions,
+                surface: registered_surface(&bot.transport_surface)?,
+                tool_name: None,
+                request_id: Uuid::new_v4(),
+            }
+        } else {
+            bot_auth_context(
+                bot.id,
+                bot.workspace_id,
+                permissions,
+                &bot.transport_surface,
+                req.headers(),
+            )?
+        };
         // Every bot-reachable route passes through here, which makes this the one place the
         // `read` / `write` split can be enforced without trusting each handler to remember. The
         // HTTP method is the authority: safe methods (GET/HEAD/OPTIONS/TRACE) need `read`,
         // everything else needs `write`. Handlers that mutate behind a POST are covered; the price
         // is that a read-shaped POST (preview, signed-url) also needs `write`, which is the
         // direction to fail in.
-        let authenticated_operation = BotOperationContext {
+        let mut authenticated_operation = BotOperationContext {
             bot_id: context.bot_id,
             workspace_id: context.workspace_id,
             // Copied from the auth context rather than resolved a second time, so the surface,
@@ -770,6 +850,8 @@ pub async fn bot_or_user_auth_middleware(
             method: req.method().as_str().to_string(),
             path: req.uri().path().to_string(),
             request_id: context.request_id,
+            approval_draft_id: replay.as_ref().map(write_approval::ApprovedBotWrite::draft_id),
+            replay: replay.is_some(),
         };
         if let Err(error) = ensure_bot_permission(&context, required_bot_permission(req.method(), matched)) {
             let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
@@ -806,6 +888,36 @@ pub async fn bot_or_user_auth_middleware(
                 return Err(selection_error(error));
             }
         }
+        // The write-approval gate: a write of a bot that has to have its writes approved is stored
+        // as a draft and answered 202; the replay of an approved write passes only if it is the
+        // stored request.
+        let gate = match &replay {
+            Some(approved) => write_approval::verify_replay(&state, approved, req)
+                .await
+                .map(write_approval::Gate::Pass),
+            None => write_approval::enforce(&state, bot.id, bot.workspace_id, req).await,
+        };
+        match gate {
+            Ok(write_approval::Gate::Pass(passed)) => req = passed,
+            Ok(write_approval::Gate::Held(response, draft_id)) => {
+                authenticated_operation.approval_draft_id = Some(draft_id);
+                held = Some(response);
+                // The request was consumed by the gate and is never run; the rest of this block
+                // only wires the (unused) credential of a request that does not reach a handler.
+                req = Request::new(axum::body::Body::empty());
+            }
+            Err(error) => {
+                let (code, summary) = refusal_code(&error);
+                let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+                if let Err(audit_error) =
+                    record_operation(&state.db, authenticated_operation, code, Some(summary), duration_ms).await
+                {
+                    tracing::error!(error = %audit_error, "bot operation log write failed for a refused bot request");
+                }
+                return Err(selection_error(error));
+            }
+        }
+        req.extensions_mut().remove::<write_approval::ApprovedBotWrite>();
         operation_context = Some(authenticated_operation);
 
         credential = crate::middleware::write_credential::WriteCredential::Bot {
@@ -848,11 +960,15 @@ pub async fn bot_or_user_auth_middleware(
         req.extensions_mut().insert(claims);
     }
 
-    let handler = credential.scope(next.run(req));
-    let response = if let Some(token) = presented_bot {
-        PRESENTED_BOT.scope(token, handler).await
+    let response = if let Some(held) = held {
+        held
     } else {
-        handler.await
+        let handler = credential.scope(next.run(req));
+        if let Some(token) = presented_bot {
+            PRESENTED_BOT.scope(token, handler).await
+        } else {
+            handler.await
+        }
     };
     if let Some(context) = operation_context {
         let meta = response.extensions().get::<OperationResponseMeta>().copied();
@@ -1457,6 +1573,8 @@ mod database_tests {
             method: "GET".to_string(),
             path: format!("/api/v1/workspaces/{workspace_id}/labels"),
             request_id: Uuid::new_v4(),
+            approval_draft_id: None,
+            replay: false,
         }
     }
 

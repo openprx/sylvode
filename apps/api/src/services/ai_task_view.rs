@@ -407,7 +407,6 @@ pub async fn build_task_view<C: ConnectionTrait>(
             "channel": settings.channel,
             "cli": settings.cli,
             "working_directory": settings.working_directory,
-            "approval_gate": settings.approval_gate,
             "version": settings.version,
         })
     });
@@ -533,7 +532,7 @@ mod tests {
         assert_eq!(
             with["execution"],
             json!({"enabled": true, "channel": "tmux", "cli": "claude", "working_directory": "/work/a",
-                   "approval_gate": "none", "version": 1})
+                   "version": 1})
         );
         assert_eq!(with["reply_policy"]["on_complete"], "comment+state:done");
 

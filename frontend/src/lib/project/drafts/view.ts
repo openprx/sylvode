@@ -13,7 +13,14 @@ import type {
 
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger';
 
-export const STATUS_FILTERS: readonly DraftStatus[] = ['pending', 'approved', 'rejected'];
+export const STATUS_FILTERS: readonly DraftStatus[] = [
+	'pending',
+	'approved',
+	'rejected',
+	'failed',
+	'expired',
+	'cancelled'
+];
 
 export function statusTone(status: DraftStatus): Tone {
 	switch (status) {
@@ -63,6 +70,8 @@ export function targetLine(draft: Pick<DraftSummary, 'kind' | 'target'>, words: 
 		});
 	}
 	if (draft.kind === 'package_upload') return `${text('package_key')}@${text('version')}`;
+	if (draft.kind === 'bot_write')
+		return words('drafts.target.botWrite', { operation: text('operation') });
 	if (draft.kind === 'site_page') {
 		const op = text('op');
 		const base = draft.target.base_page;
@@ -77,6 +86,40 @@ export function targetLine(draft: Pick<DraftSummary, 'kind' | 'target'>, words: 
 		return words(`drafts.target.page_${op}`, { route });
 	}
 	return draft.kind;
+}
+
+/** What a reviewer reads first in a held bot write: the request exactly as the bot sent it. */
+export interface HeldWriteFacts {
+	method: string;
+	path: string;
+	query: string | null;
+	body: string | null;
+	idempotencyKey: string | null;
+}
+
+/** Reads the `spec` of a `bot_write` draft; null when it is not shaped like one. */
+export function heldWriteFacts(spec: unknown): HeldWriteFacts | null {
+	if (typeof spec !== 'object' || spec === null) return null;
+	const value = spec as Record<string, unknown>;
+	if (typeof value.method !== 'string' || typeof value.path !== 'string') return null;
+	const text = (key: string): string | null => {
+		const found = value[key];
+		return typeof found === 'string' && found !== '' ? found : null;
+	};
+	return {
+		method: value.method,
+		path: value.path,
+		query: text('query'),
+		body:
+			value.body === null || value.body === undefined ? null : JSON.stringify(value.body, null, 2),
+		idempotencyKey: text('idempotency_key')
+	};
+}
+
+/** What came back from replaying an approved held write: the status the bot would have seen. */
+export function replayStatus(result: Draft['result']): number | null {
+	const status = result?.status;
+	return typeof status === 'number' ? status : null;
 }
 
 /** What a reviewer checks first in a package upload draft: the package and who signed it. */

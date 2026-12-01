@@ -5,8 +5,16 @@ export type DraftKind =
 	| 'layout'
 	| 'package_install'
 	| 'site_page'
-	| 'package_upload';
-export type DraftStatus = 'pending' | 'approved' | 'rejected' | 'superseded' | 'failed';
+	| 'package_upload'
+	| 'bot_write';
+export type DraftStatus =
+	| 'pending'
+	| 'approved'
+	| 'rejected'
+	| 'superseded'
+	| 'failed'
+	| 'expired'
+	| 'cancelled';
 
 export interface DraftAuthor {
 	kind: string;
@@ -31,6 +39,8 @@ export interface DraftSummary {
 	status: DraftStatus;
 	valid: boolean;
 	created_at: string;
+	/** When a pending draft stops being approvable; only held bot writes expire. */
+	expires_at?: string | null;
 	/** Set when a plugin call wrote the draft. */
 	source?: DraftSource | null;
 }
