@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use super::{
     prepare::{
-        FormTarget, KIND_FORM_SCHEMA, KIND_LAYOUT, KIND_PACKAGE_UPLOAD, KIND_SITE_PAGE, LayoutTarget,
-        PackageUploadTarget,
+        FormTarget, KIND_BOT_WRITE, KIND_FORM_SCHEMA, KIND_LAYOUT, KIND_PACKAGE_UPLOAD, KIND_SITE_PAGE,
+        LayoutTarget, PackageUploadTarget,
     },
     store,
 };
@@ -189,6 +189,12 @@ pub(super) async fn load_before(
             Ok(target) => package(db, workspace_id, &target).await,
             Err(_) => Ok(Before::nothing(State::None)),
         },
+        // A held write has nothing to compare with; the digest binds its target.
+        KIND_BOT_WRITE => {
+            let mut before = Before::nothing(State::None);
+            before.bound = target.clone();
+            Ok(before)
+        }
         _ => Ok(Before::nothing(State::None)),
     }
 }

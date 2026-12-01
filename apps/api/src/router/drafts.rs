@@ -25,6 +25,14 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                 middleware::bot_auth::bot_or_user_auth_middleware,
             )),
         )
+        // The author, a bot or a person, takes a pending draft back.
+        .route(
+            "/api/v1/drafts/{id}/withdraw",
+            post(drafts::handlers::withdraw_draft).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
         // Review is for user sessions only: a bot token or a connected application cannot reach it.
         .route(
             "/api/v1/drafts/{id}/approve",

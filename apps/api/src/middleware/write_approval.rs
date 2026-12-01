@@ -1,0 +1,448 @@
+//! The write-approval gate of bot tokens (MCP/MRTR design 2A).
+//!
+//! `bot_auth` calls [`enforce`] for every bot-token request, directly after the scoped-bot check.
+//! A workspace administrator can require approval for the writes of a bot in one project or
+//! everywhere (`bot_write_approval`). A write of such a bot is not run: the gate stores the request
+//! as a `bot_write` draft and answers `202`. Approving the draft replays the request in process as
+//! the bot ([`crate::drafts`]), and [`verify_replay`] lets that one request past the gate.
+//!
+//! With no `bot_write_approval` row for a bot nothing changes: [`enforce`] reads the bot's rows and
+//! passes the request on untouched.
+
+use axum::{
+    Json,
+    body::{Body, Bytes},
+    extract::{FromRequestParts, MatchedPath, RawPathParams, Request},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use platform::app::AppState;
+use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::scoped_bot::{self, Class, Target};
+use crate::{
+    catalogue::{self, Approval, Find},
+    drafts::bot_write::{HeldRequest, MAX_HELD_BODY_BYTES, body_sha256, hold},
+    error::ApiError,
+    forms::{schema::parse_fields, types::is_side_stored},
+    response::OperationResponseMeta,
+};
+
+/// The largest body read to find the project of a request that names it there.
+const MAX_BODY_FOR_TARGET: usize = 2 * 1024 * 1024;
+/// The most nodes of a body looked at for secret values; a bigger body is refused.
+const MAX_BODY_NODES: usize = 200_000;
+/// The longest query string and `Idempotency-Key` a held write keeps.
+const MAX_QUERY_BYTES: usize = 8 * 1024;
+const MAX_IDEMPOTENCY_KEY_BYTES: usize = 255;
+/// Forms of one project looked at for secret fields.
+const MAX_FORMS_SCANNED: i64 = 500;
+/// Rows of one bot read: one default and one override per project, with room to spare.
+const MAX_RULES: i64 = 5_000;
+
+/// Marks the one request that carries an approved held write back through the router. It is a
+/// request extension, so it cannot arrive over the network, and it is constructed in exactly one
+/// place, `drafts/apply.rs` (a source-scan test holds that line).
+#[derive(Clone, Debug)]
+pub struct ApprovedBotWrite {
+    draft_id: Uuid,
+    bot_id: Uuid,
+    workspace_id: Uuid,
+}
+
+impl ApprovedBotWrite {
+    pub(crate) const fn new(draft_id: Uuid, bot_id: Uuid, workspace_id: Uuid) -> Self {
+        Self {
+            draft_id,
+            bot_id,
+            workspace_id,
+        }
+    }
+
+    pub(crate) const fn draft_id(&self) -> Uuid {
+        self.draft_id
+    }
+
+    pub(crate) const fn bot_id(&self) -> Uuid {
+        self.bot_id
+    }
+}
+
+/// What the gate decided.
+pub(crate) enum Gate {
+    /// The request runs.
+    Pass(Request),
+    /// The request was stored for approval; this is the answer to send, with the draft's id.
+    Held(Response, Uuid),
+}
+
+#[derive(FromQueryResult)]
+struct Rule {
+    project_id: Option<Uuid>,
+    required: bool,
+}
+
+async fn load_rules(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Vec<Rule>, ApiError> {
+    Ok(Rule::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT project_id, required FROM bot_write_approval WHERE bot_id = $1 LIMIT $2",
+        vec![bot_id.into(), MAX_RULES.into()],
+    ))
+    .all(db)
+    .await?)
+}
+
+/// The effective rule: the row of the project, else the bot-wide row, else no approval.
+fn required_in(rules: &[Rule], project: Option<Uuid>) -> bool {
+    project
+        .and_then(|project| rules.iter().find(|rule| rule.project_id == Some(project)))
+        .or_else(|| rules.iter().find(|rule| rule.project_id.is_none()))
+        .is_some_and(|rule| rule.required)
+}
+
+fn unsupported() -> ApiError {
+    ApiError::Forbidden("approval_required_unsupported".to_owned())
+}
+
+fn too_large() -> ApiError {
+    ApiError::Forbidden("approval_body_too_large".to_owned())
+}
+
+fn secret_unsupported() -> ApiError {
+    ApiError::Forbidden("approval_secret_unsupported".to_owned())
+}
+
+fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
+    headers.contains_key(header::UPGRADE)
+}
+
+fn is_multipart(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().to_ascii_lowercase().starts_with("multipart/"))
+}
+
+/// Whether `body` names a value for one of `keys` anywhere. A body too big to look through counts
+/// as naming one.
+fn names_a_secret(body: &Value, keys: &[String]) -> bool {
+    let mut stack = vec![body];
+    let mut seen = 0_usize;
+    while let Some(value) = stack.pop() {
+        seen += 1;
+        if seen > MAX_BODY_NODES {
+            return true;
+        }
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    if !inner.is_null() && keys.iter().any(|secret| secret == key) {
+                        return true;
+                    }
+                    stack.push(inner);
+                }
+            }
+            Value::Array(items) => stack.extend(items.iter()),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The keys of the `secret` fields of the forms of a project.
+async fn secret_field_keys(db: &impl ConnectionTrait, project_id: Uuid) -> Result<Vec<String>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Schema {
+        schema: Value,
+    }
+    let forms = Schema::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT schema FROM project_forms WHERE project_id = $1 LIMIT $2",
+        vec![project_id.into(), MAX_FORMS_SCANNED.into()],
+    ))
+    .all(db)
+    .await?;
+    let mut keys = Vec::new();
+    for form in forms {
+        // A schema that does not parse holds no record, so no value either.
+        if let Ok(fields) = parse_fields(&form.schema) {
+            keys.extend(
+                fields
+                    .into_iter()
+                    .filter(|field| is_side_stored(&field.field_type))
+                    .map(|field| field.key),
+            );
+        }
+    }
+    Ok(keys)
+}
+
+async fn read_body(body: Body, limit: usize) -> Result<Bytes, ApiError> {
+    axum::body::to_bytes(body, limit).await.map_err(|_| too_large())
+}
+
+fn accepted(held: &crate::drafts::bot_write::Held) -> Response {
+    let body = json!({
+        "code": 0,
+        "message": "approval_required",
+        "data": { "approval": {
+            "draft_id": held.draft_id,
+            "status": "pending",
+            "expires_at": held.expires_at.map(platform::timestamp::Timestamp::to_rfc3339),
+            "review_path": held.review_path(),
+        } },
+    });
+    let mut response = (StatusCode::ACCEPTED, Json(body)).into_response();
+    response.extensions_mut().insert(OperationResponseMeta {
+        business_code: 202,
+        error_summary: None,
+    });
+    response
+}
+
+/// Decides what happens to the request of bot `bot_id`, whose scope check has passed.
+///
+/// # Errors
+/// A `403` refusal (`approval_required_unsupported`, `approval_secret_unsupported`,
+/// `approval_body_too_large`), a `429` over the draft caps, or a database failure; every error
+/// leaves the request unrun.
+pub(crate) async fn enforce(
+    state: &AppState,
+    bot_id: Uuid,
+    workspace_id: Uuid,
+    req: Request,
+) -> Result<Gate, ApiError> {
+    let method = req.method().as_str().to_owned();
+    let matched = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned());
+    if catalogue::is_read_only(&method, matched.as_deref()) {
+        return Ok(Gate::Pass(req));
+    }
+    // A route with no entry never gets here: the catalogue guard refuses it first.
+    let Some(entry) = matched
+        .as_deref()
+        .and_then(|path| catalogue::by_route(&method, path))
+    else {
+        return Ok(Gate::Pass(req));
+    };
+    if matches!(entry.approval(), Approval::Exempt(_)) {
+        return Ok(Gate::Pass(req));
+    }
+    let rules = load_rules(&state.db, bot_id).await?;
+    if !rules.iter().any(|rule| rule.required) {
+        return Ok(Gate::Pass(req));
+    }
+
+    let (mut parts, body) = req.into_parts();
+    let find = match entry.scope.bot_class() {
+        Some(Class::Project(find)) => Some(find),
+        _ => None,
+    };
+    let mut buffered: Option<Bytes> = None;
+    let mut stream = Some(body);
+    if matches!(find, Some(Find::Body | Find::Conversion)) {
+        let bytes = read_body(stream.take().unwrap_or_else(Body::empty), MAX_BODY_FOR_TARGET).await?;
+        buffered = Some(bytes);
+    }
+    let project = match find {
+        Some(find) => {
+            let json = buffered
+                .as_ref()
+                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
+            let params: Vec<(String, String)> = RawPathParams::from_request_parts(&mut parts, &())
+                .await
+                .map(|raw| {
+                    raw.iter()
+                        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            match scoped_bot::resolve(
+                &state.db,
+                find,
+                &params,
+                parts.uri.query(),
+                json.as_ref(),
+                bot_id,
+                workspace_id,
+            )
+            .await?
+            {
+                Target::Project {
+                    workspace_id: target_workspace,
+                    project_id,
+                } if target_workspace == workspace_id => Some(project_id),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    let rebuild = |parts, buffered: Option<Bytes>, stream: Option<Body>| {
+        let body = match (buffered, stream) {
+            (Some(bytes), _) => Body::from(bytes),
+            (None, Some(stream)) => stream,
+            (None, None) => Body::empty(),
+        };
+        Request::from_parts(parts, body)
+    };
+    if !required_in(&rules, project) {
+        return Ok(Gate::Pass(rebuild(parts, buffered, stream)));
+    }
+
+    // The write has to be held; whatever cannot be stored and replayed is refused.
+    if matches!(entry.approval(), Approval::Unsupported(_))
+        || is_websocket_upgrade(&parts.headers)
+        || is_multipart(&parts.headers)
+    {
+        return Err(unsupported());
+    }
+    let bytes = match buffered {
+        Some(bytes) => bytes,
+        None => read_body(stream.take().unwrap_or_else(Body::empty), MAX_HELD_BODY_BYTES).await?,
+    };
+    if bytes.len() > MAX_HELD_BODY_BYTES {
+        return Err(too_large());
+    }
+    let body = if bytes.is_empty() {
+        None
+    } else {
+        Some(serde_json::from_slice::<Value>(&bytes).map_err(|_| unsupported())?)
+    };
+    if let (Some(project), Some(body)) = (project, body.as_ref()) {
+        let keys = secret_field_keys(&state.db, project).await?;
+        if !keys.is_empty() && names_a_secret(body, &keys) {
+            return Err(secret_unsupported());
+        }
+    }
+    let idempotency_key = match parts.headers.get("idempotency-key") {
+        None => None,
+        Some(value) => Some(
+            value
+                .to_str()
+                .ok()
+                .filter(|value| value.len() <= MAX_IDEMPOTENCY_KEY_BYTES)
+                .ok_or_else(unsupported)?
+                .to_owned(),
+        ),
+    };
+    let query = parts.uri.query().map(str::to_owned);
+    if query.as_deref().is_some_and(|query| query.len() > MAX_QUERY_BYTES) {
+        return Err(unsupported());
+    }
+    let content_type = parts
+        .headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(128).collect::<String>());
+    let held = hold(
+        state,
+        HeldRequest {
+            bot_id,
+            workspace_id,
+            project_id: project,
+            operation: entry.op,
+            risk: entry.risk.as_str(),
+            method,
+            matched_path: entry.path.to_owned(),
+            path: parts.uri.path().to_owned(),
+            query,
+            content_type,
+            idempotency_key,
+            body,
+        },
+    )
+    .await?;
+    Ok(Gate::Held(accepted(&held), held.draft_id))
+}
+
+/// Lets the replay of an approved held write past the gate, and only that request: the draft named
+/// by the marker must be `approved`, belong to the bot, and match the request's method, path, query
+/// and body. Everything else about the request is checked by the ordinary pipeline, which the
+/// replay runs through again.
+///
+/// # Errors
+/// `403` when the draft is not an approved held write of this bot or the request is not the stored
+/// one.
+pub(crate) async fn verify_replay(
+    state: &AppState,
+    approved: &ApprovedBotWrite,
+    req: Request,
+) -> Result<Request, ApiError> {
+    let refuse = || ApiError::Forbidden("the approved write does not match its draft".to_owned());
+    #[derive(FromQueryResult)]
+    struct Stored {
+        spec: Value,
+    }
+    let stored = Stored::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT spec FROM artefact_drafts \
+         WHERE id = $1 AND kind = 'bot_write' AND status = 'approved' AND author_kind = 'bot' \
+           AND author_id = $2 AND workspace_id = $3",
+        vec![
+            approved.draft_id.into(),
+            approved.bot_id.into(),
+            approved.workspace_id.into(),
+        ],
+    ))
+    .one(&state.db)
+    .await?
+    .ok_or_else(refuse)?;
+    let (parts, body) = req.into_parts();
+    let bytes = axum::body::to_bytes(body, MAX_HELD_BODY_BYTES)
+        .await
+        .map_err(|_| refuse())?;
+    let parsed = if bytes.is_empty() {
+        None
+    } else {
+        Some(serde_json::from_slice::<Value>(&bytes).map_err(|_| refuse())?)
+    };
+    let spec = &stored.spec;
+    let text = |key: &str| spec.get(key).and_then(Value::as_str);
+    let matches = text("method") == Some(parts.method.as_str())
+        && text("path") == Some(parts.uri.path())
+        && text("query") == parts.uri.query()
+        && text("body_sha256") == Some(body_sha256(parsed.as_ref()).as_str());
+    if !matches {
+        return Err(refuse());
+    }
+    Ok(Request::from_parts(parts, Body::from(bytes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rule, names_a_secret, required_in};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    fn rule(project_id: Option<Uuid>, required: bool) -> Rule {
+        Rule { project_id, required }
+    }
+
+    #[test]
+    fn the_project_row_beats_the_default_and_no_row_means_no_approval() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert!(!required_in(&[], Some(a)));
+        assert!(!required_in(&[], None));
+        let rules = [rule(None, true), rule(Some(a), false)];
+        assert!(!required_in(&rules, Some(a)));
+        assert!(required_in(&rules, Some(b)));
+        assert!(required_in(&rules, None));
+        let rules = [rule(Some(a), true)];
+        assert!(required_in(&rules, Some(a)));
+        assert!(!required_in(&rules, Some(b)));
+        assert!(!required_in(&rules, None));
+    }
+
+    #[test]
+    fn a_named_secret_is_found_at_any_depth_and_null_is_not_a_value() {
+        let keys = vec!["token".to_owned()];
+        assert!(names_a_secret(&json!({"values": {"token": "x"}}), &keys));
+        assert!(names_a_secret(&json!({"rows": [{"a": 1}, {"token": ""}]}), &keys));
+        assert!(!names_a_secret(&json!({"values": {"token": null}}), &keys));
+        assert!(!names_a_secret(&json!({"values": {"name": "x"}}), &keys));
+    }
+}

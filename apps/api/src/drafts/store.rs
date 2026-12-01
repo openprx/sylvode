@@ -15,7 +15,7 @@ const COLUMNS: &str = "d.id, d.workspace_id, d.project_id, d.kind, d.target, d.s
        WHEN 'bot' THEN (SELECT b.name::text FROM workspace_bots b WHERE b.id = d.author_id) \
        ELSE (SELECT u.name::text FROM users u WHERE u.id = d.author_id) END AS author_name, \
      d.note, d.validation, d.capability_diff, d.status, d.reviewed_by, d.reviewed_at, \
-     d.review_comment, d.result, d.created_at, d.source";
+     d.review_comment, d.result, d.created_at, d.source, d.expires_at";
 
 #[derive(Debug, Clone, FromQueryResult)]
 pub(super) struct DraftRow {
@@ -41,6 +41,8 @@ pub(super) struct DraftRow {
     /// The plugin call that wrote the draft (`installation_id`, `generation`, `package_key`); `None`
     /// for a draft a person or a bot wrote directly. The author is still the invoking person.
     pub(super) source: Option<Value>,
+    /// When a pending draft stops being approvable (`bot_write` drafts); `None` for the other kinds.
+    pub(super) expires_at: Option<Timestamp>,
 }
 
 impl DraftRow {
@@ -64,6 +66,10 @@ pub(super) struct NewDraft<'a> {
     pub(super) capability_diff: &'a Value,
     pub(super) review_digest: &'a str,
     pub(super) source: Option<&'a Value>,
+    /// Hours the pending draft stays approvable; `None` for a draft that does not expire.
+    pub(super) expires_in_hours: Option<i32>,
+    /// What identifies one pending held write of one bot (`bot_write` drafts).
+    pub(super) request_digest: Option<&'a str>,
 }
 
 #[derive(FromQueryResult)]
@@ -225,6 +231,125 @@ pub(super) async fn expire_uploads(db: &impl ConnectionTrait, workspace_id: Uuid
     Ok(())
 }
 
+/// Closes every pending draft of the workspace whose approval window has passed as `expired`
+/// (`bot_write` drafts; nothing else carries an `expires_at`). Runs whenever drafts are listed or
+/// reviewed, so an expired hold can never be approved.
+pub(super) async fn expire_pending(db: &impl ConnectionTrait, workspace_id: Uuid) -> Result<(), ApiError> {
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE artefact_drafts SET status = 'expired', reviewed_at = now() \
+         WHERE workspace_id = $1 AND status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now()",
+        vec![workspace_id.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// [`expire_pending`] for one draft.
+pub(super) async fn expire_one(db: &impl ConnectionTrait, id: Uuid) -> Result<(), ApiError> {
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE artefact_drafts SET status = 'expired', reviewed_at = now() \
+         WHERE id = $1 AND status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now()",
+        vec![id.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Withdraws a pending draft: exactly one of a withdrawal and a review wins the `pending` row.
+/// Returns whether this call changed it.
+pub(super) async fn withdraw(db: &impl ConnectionTrait, id: Uuid) -> Result<bool, ApiError> {
+    let changed = db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE artefact_drafts SET status = 'cancelled', reviewed_at = now() \
+             WHERE id = $1 AND status = 'pending'",
+            vec![id.into()],
+        ))
+        .await?
+        .rows_affected()
+        > 0;
+    if changed {
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM package_upload_blobs WHERE draft_id = $1",
+            vec![id.into()],
+        ))
+        .await?;
+    }
+    Ok(changed)
+}
+
+/// Pending held writes of one bot, in every project.
+pub(super) async fn count_pending_bot_writes(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<i64, ApiError> {
+    Ok(Count::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT COUNT(*)::bigint AS total FROM artefact_drafts \
+         WHERE kind = 'bot_write' AND author_id = $1 AND status = 'pending'",
+        vec![bot_id.into()],
+    ))
+    .one(db)
+    .await?
+    .map_or(0, |row| row.total))
+}
+
+/// The pending held write of `bot_id` with this request digest, if any.
+pub(super) async fn pending_bot_write(
+    db: &impl ConnectionTrait,
+    bot_id: Uuid,
+    request_digest: &str,
+) -> Result<Option<Uuid>, ApiError> {
+    Ok(Id::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id FROM artefact_drafts \
+         WHERE kind = 'bot_write' AND author_id = $1 AND request_digest = $2 AND status = 'pending'",
+        vec![bot_id.into(), request_digest.to_owned().into()],
+    ))
+    .one(db)
+    .await?
+    .map(|row| row.id))
+}
+
+/// The approval moves a pending draft to `approved` for exactly one reviewer, and only while its
+/// window is open. `None`: another review or a withdrawal won, or the draft expired.
+pub(super) async fn approve_pending(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+    reviewer: Uuid,
+    comment: Option<&str>,
+) -> Result<bool, ApiError> {
+    Ok(db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE artefact_drafts \
+             SET status = 'approved', reviewed_by = $2, reviewed_at = now(), review_comment = $3 \
+             WHERE id = $1 AND status = 'pending' AND (expires_at IS NULL OR expires_at > now())",
+            vec![id.into(), reviewer.into(), comment.map(str::to_owned).into()],
+        ))
+        .await?
+        .rows_affected()
+        > 0)
+}
+
+/// Stores the outcome of a replay; a failed replay moves the draft to `failed`. Only an
+/// `approved` draft takes a result.
+pub(super) async fn store_replay_result(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+    succeeded: bool,
+    result: &Value,
+) -> Result<(), ApiError> {
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "UPDATE artefact_drafts SET result = $2, status = CASE WHEN $3 THEN 'approved' ELSE 'failed' END \
+         WHERE id = $1 AND status = 'approved'",
+        vec![id.into(), result.clone().into(), succeeded.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
 /// Whether a pending package upload draft is older than [`UPLOAD_TTL_DAYS`] days.
 pub(super) async fn upload_expired(db: &impl ConnectionTrait, id: Uuid) -> Result<bool, ApiError> {
     #[derive(FromQueryResult)]
@@ -287,8 +412,10 @@ pub(super) async fn insert(db: &impl ConnectionTrait, draft: &NewDraft<'_>) -> R
         DbBackend::Postgres,
         "INSERT INTO artefact_drafts \
            (workspace_id, project_id, kind, target, spec, author_kind, author_id, note, validation, \
-            capability_diff, review_digest, source) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+            capability_diff, review_digest, source, expires_at, request_digest) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
+                 CASE WHEN $13::int IS NULL THEN NULL ELSE now() + make_interval(hours => $13::int) END, $14)
+         RETURNING id",
         vec![
             draft.workspace_id.into(),
             draft.project_id.into(),
@@ -302,6 +429,8 @@ pub(super) async fn insert(db: &impl ConnectionTrait, draft: &NewDraft<'_>) -> R
             draft.capability_diff.clone().into(),
             draft.review_digest.to_owned().into(),
             draft.source.cloned().into(),
+            draft.expires_in_hours.into(),
+            draft.request_digest.map(str::to_owned).into(),
         ],
     ))
     .one(db)

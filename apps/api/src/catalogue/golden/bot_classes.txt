@@ -309,6 +309,7 @@ POST /api/v1/ai/tasks/{task_id}/progress NoProject - false
 POST /api/v1/auth/logout Refused - false
 POST /api/v1/check-results/{check_result_id}/proposal Project Table("check_results","check_result_id") false
 POST /api/v1/drafts Project Body false
+POST /api/v1/drafts/{id}/withdraw Own - false
 POST /api/v1/form-attachments/{attachment_id}/restore Project Table("form_attachments","attachment_id") false
 POST /api/v1/form-records/{record_id}/children Project Table("form_records","record_id") false
 POST /api/v1/form-records/{record_id}/children/{child_record_id}/restore Project Table("form_records","record_id") false

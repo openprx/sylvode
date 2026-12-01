@@ -7,6 +7,7 @@
 
 mod apply;
 mod base;
+pub mod bot_write;
 mod diff;
 pub mod handlers;
 pub(crate) mod prepare;

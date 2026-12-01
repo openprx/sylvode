@@ -237,6 +237,31 @@ impl Exposure {
     }
 }
 
+/// What the write-approval gate does with a request of a bot that has to have its writes approved
+/// (`middleware::write_approval`). Reads never reach the gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approval {
+    /// The request is held for approval (the default for every bot-reachable non-read route).
+    Gated,
+    /// The request always runs, for the reason given: a hold would make the route useless (the
+    /// agent task protocol), is itself an approval (drafts) or changes only the bot's own state.
+    Exempt(&'static str),
+    /// The request cannot be held and is refused when approval is required: its body is not a JSON
+    /// document the API can store and replay (multipart and binary bodies).
+    Unsupported(&'static str),
+}
+
+impl Approval {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Gated => "gated",
+            Self::Exempt(_) => "exempt",
+            Self::Unsupported(_) => "unsupported",
+        }
+    }
+}
+
 /// One route of the router.
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
@@ -255,6 +280,9 @@ pub struct Entry {
     pub stability: Stability,
     /// Whether the route may be reachable for plugins at all.
     pub plugin: PluginMark,
+    /// What the write-approval gate does with a bot request to this route; see
+    /// [`Entry::approval`].
+    pub approval: Approval,
 }
 
 /// The author's say on plugin exposure; the rest is computed from the entry (contract M10).
@@ -287,6 +315,27 @@ impl Entry {
             (Some(area), Some(resource), Some(verb), None) => Some((area, resource, verb)),
             _ => None,
         }
+    }
+
+    /// What the write-approval gate does with a bot request to this route: gated unless its table
+    /// row says otherwise.
+    #[must_use]
+    pub const fn approval(&self) -> Approval {
+        self.approval
+    }
+
+    /// The route always runs, whatever a bot's approval setting says.
+    #[must_use]
+    pub const fn exempt(mut self, reason: &'static str) -> Self {
+        self.approval = Approval::Exempt(reason);
+        self
+    }
+
+    /// The route cannot be held for approval; it is refused when approval is required.
+    #[must_use]
+    pub const fn unsupported(mut self, reason: &'static str) -> Self {
+        self.approval = Approval::Unsupported(reason);
+        self
     }
 
     /// A comment route: a bot needs the `comment` level in the project, not `write`.
@@ -346,6 +395,7 @@ const fn entry(
         exposure,
         stability: Stability::Stable,
         plugin: PluginMark::Derived,
+        approval: Approval::Gated,
     }
 }
 

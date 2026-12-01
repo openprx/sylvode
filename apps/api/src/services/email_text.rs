@@ -91,6 +91,15 @@ pub fn headline(lang: Language, kind: &str, content: &str) -> String {
                 (Language::Zh, false) => format!("“{title}”：优先级从 {old} 变为 {new}"),
             }
         }
+        "approval_requested" => {
+            let (bot, operation) = argument.split_once('|').unwrap_or((argument.as_str(), ""));
+            match (lang, bot.is_empty()) {
+                (Language::En, false) => format!("{bot} is waiting for approval to run {operation}"),
+                (Language::En, true) => format!("A bot is waiting for approval to run {operation}"),
+                (Language::Zh, false) => format!("机器人 {bot} 等待批准执行 {operation}"),
+                (Language::Zh, true) => format!("有机器人等待批准执行 {operation}"),
+            }
+        }
         "alert_opened" | "alert_escalated" => {
             let (severity, title) = argument.split_once(':').unwrap_or(("", argument.as_str()));
             match (lang, kind == "alert_opened") {

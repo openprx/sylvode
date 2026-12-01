@@ -19,11 +19,12 @@ use uuid::Uuid;
 use super::{
     apply, base, diff,
     prepare::{
-        self, FormTarget, KIND_FORM_SCHEMA, KIND_LAYOUT, KIND_PACKAGE_UPLOAD, KIND_SITE_PAGE, LayoutTarget,
-        MAX_SPEC_BYTES, PackageUploadTarget, Prepared, public_exposure, review_digest,
+        self, FormTarget, KIND_BOT_WRITE, KIND_FORM_SCHEMA, KIND_LAYOUT, KIND_PACKAGE_UPLOAD, KIND_SITE_PAGE,
+        LayoutTarget, MAX_SPEC_BYTES, PackageUploadTarget, Prepared, public_exposure, review_digest,
     },
     store::{self, DraftRow, ListFilter, NewDraft},
 };
+use super::bot_write::ReplayRouter;
 use crate::{
     error::ApiError,
     forms::permissions::{normalize_permission_subject_id, role_is_form_admin},
@@ -39,16 +40,16 @@ use crate::{
 };
 
 /// Creations of one author per minute, across projects.
-const CREATIONS_PER_MINUTE: i64 = 30;
+pub(super) const CREATIONS_PER_MINUTE: i64 = 30;
 /// Pending drafts of one author in one project.
-const PENDING_PER_AUTHOR: i64 = 50;
+pub(super) const PENDING_PER_AUTHOR: i64 = 50;
 /// Pending package upload drafts of one workspace, all bots together: each keeps up to 32 MiB.
 const PENDING_UPLOADS_PER_WORKSPACE: i64 = 10;
 /// Pending package upload drafts of one bot, so one bot cannot take every place of the workspace.
 const PENDING_UPLOADS_PER_BOT: i64 = 3;
 const MAX_COMMENT_CHARS: usize = 2000;
 
-fn rate_limited(message: &'static str) -> ApiError {
+pub(super) fn rate_limited(message: &'static str) -> ApiError {
     ApiError::Coded {
         status: 429,
         code: "rate_limited",
@@ -108,6 +109,9 @@ pub struct DraftSummary {
     status: String,
     valid: bool,
     created_at: Timestamp,
+    /// When a pending draft stops being approvable; only held bot writes expire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_at: Option<Timestamp>,
     /// The plugin call that wrote the draft (`installation_id`, `generation`, `package_key`); the
     /// author is then the person who invoked the plugin. Absent for a draft written directly.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,6 +157,7 @@ fn summary(row: &DraftRow) -> DraftSummary {
         status: row.status.clone(),
         valid: row.validation.get("valid").and_then(Value::as_bool).unwrap_or(false),
         created_at: row.created_at,
+        expires_at: row.expires_at,
         source: row.source.clone(),
     }
 }
@@ -472,6 +477,8 @@ async fn store_draft(
             capability_diff: &candidate.prepared.capability_diff,
             review_digest: &digest,
             source: source.as_ref(),
+            expires_in_hours: None,
+            request_digest: None,
         },
     )
     .await?;
@@ -647,6 +654,8 @@ pub(crate) async fn create_package_upload_draft(
             capability_diff: &prepared.capability_diff,
             review_digest: &digest,
             source: None,
+            expires_in_hours: None,
+            request_digest: None,
         },
     )
     .await?;
@@ -690,6 +699,7 @@ pub async fn list_drafts(
     };
     let role = member(&state, &who, workspace_id).await?;
     store::expire_uploads(&state.db, workspace_id).await?;
+    store::expire_pending(&state.db, workspace_id).await?;
     let readable = caller_projects(&state.db, who.bot_id()).await?.ids();
     let paging = PageQuery {
         page: query.page,
@@ -726,11 +736,12 @@ pub async fn get_draft(
 ) -> Result<impl IntoResponse, ApiError> {
     let bot_context = bot.as_ref().map(|Extension(context)| context.clone());
     let who = Principal::new(claims.clone(), bot);
+    store::expire_one(&state.db, id).await?;
     let row = store::load(&state.db, id, false).await?.ok_or_else(draft_not_found)?;
-    // A package upload belongs to the workspace: the people who review it and the bot that
-    // submitted it read it, nobody else: not another bot, whatever its permissions, and not a
-    // project-scoped bot.
-    if row.kind == KIND_PACKAGE_UPLOAD {
+    // A package upload and a held bot write belong to the workspace: the people who review them
+    // and the bot that submitted them read them, nobody else: not another bot, whatever its
+    // permissions, and not a project-scoped bot. A held write carries the bot's request.
+    if row.kind == KIND_PACKAGE_UPLOAD || row.kind == KIND_BOT_WRITE {
         let role = member(&state, &who, row.workspace_id)
             .await
             .map_err(reads_as_not_found)?;
@@ -815,6 +826,7 @@ pub struct ApproveRequest {
 pub async fn approve_draft(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    replay: Option<Extension<ReplayRouter>>,
     Path(id): Path<Uuid>,
     Json(req): Json<ApproveRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -824,6 +836,20 @@ pub async fn approve_draft(
             "grants_not_applicable",
             "this draft kind takes no grants",
         ));
+    }
+    let probe = store::load(&state.db, id, false).await?.ok_or_else(draft_not_found)?;
+    if probe.kind == KIND_BOT_WRITE {
+        let (approver, _) = reviewer(&state, &claims, &probe).await?;
+        let closed = approve_bot_write(
+            &state,
+            id,
+            approver,
+            &req.review_digest,
+            req.comment.as_deref(),
+            replay.as_ref().and_then(|Extension(handle)| handle.router()),
+        )
+        .await?;
+        return Ok(ApiResponse::success(body(&state.db, &closed).await?));
     }
     let tx = state.db.begin().await?;
     let draft = store::load(&tx, id, false).await?.ok_or_else(draft_not_found)?;
@@ -867,6 +893,89 @@ pub async fn approve_draft(
     Ok(ApiResponse::success(body(&state.db, &closed).await?))
 }
 
+/// Approves a held bot write: exactly one reviewer takes the pending draft while its window is open,
+/// then the stored request is replayed as the bot, outside the review's transaction because the
+/// replay is an ordinary request with its own. The draft keeps the replay's answer; a refused or
+/// failed replay (the bot was revoked, its access removed, the route answered an error) closes it
+/// `failed` with that answer, and nothing is run twice.
+async fn approve_bot_write(
+    state: &AppState,
+    id: Uuid,
+    approver: Uuid,
+    review_digest: &str,
+    comment: Option<&str>,
+    router: Option<axum::Router>,
+) -> Result<DraftRow, ApiError> {
+    // Without the router there is no way to run the request; refuse before anything is approved.
+    let router = router.ok_or_else(ApiError::internal)?;
+    let tx = state.db.begin().await?;
+    store::expire_one(&tx, id).await?;
+    let row = store::load(&tx, id, true).await?.ok_or_else(draft_not_found)?;
+    if row.status == "expired" {
+        tx.commit().await?;
+        return Err(ApiError::conflict_coded(
+            "draft_expired",
+            "the approval window of this write has passed; ask the bot to make the request again",
+            None,
+        ));
+    }
+    ensure_pending(&row)?;
+    // The digest is the one a read of the draft shows now; an approval binds to what was displayed.
+    let (_, _, digest) = current(&tx, &row).await?;
+    if digest != review_digest {
+        return Err(ApiError::conflict_coded(
+            "draft_stale",
+            "the draft changed since it was reviewed; review the new state",
+            Some(json!({ "review_digest": digest })),
+        ));
+    }
+    if !store::approve_pending(&tx, id, approver, comment).await? {
+        return Err(ApiError::conflict_coded(
+            "draft_expired",
+            "the approval window of this write has passed; ask the bot to make the request again",
+            None,
+        ));
+    }
+    tx.commit().await?;
+
+    let replay = apply::replay_bot_write(router, &row).await;
+    store::store_replay_result(&state.db, id, replay.succeeded, &replay.result).await?;
+    store::load(&state.db, id, false).await?.ok_or_else(ApiError::internal)
+}
+
+/// `POST /api/v1/drafts/{id}/withdraw`: the author takes a pending draft back. Exactly one of this
+/// and a review wins the pending row: `cancelled` answers 200 (again too), any other status 409
+/// `draft_not_pending` naming it. Anyone but the author gets the uniform 404 of a draft read.
+pub async fn withdraw_draft(
+    State(state): State<AppState>,
+    Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, ApiError> {
+    let who = Principal::new(claims, bot);
+    let (author_kind, author_id) = match who.bot_id() {
+        Some(bot_id) => ("bot", bot_id),
+        None => ("user", who.user_id()?.ok_or_else(ApiError::internal)?),
+    };
+    store::expire_one(&state.db, id).await?;
+    let row = store::load(&state.db, id, false).await?.ok_or_else(draft_not_found)?;
+    if row.author_kind != author_kind || row.author_id != author_id {
+        return Err(draft_not_found());
+    }
+    member(&state, &who, row.workspace_id).await.map_err(reads_as_not_found)?;
+    if !store::withdraw(&state.db, id).await? {
+        let current = store::load(&state.db, id, false).await?.ok_or_else(draft_not_found)?;
+        if current.status != "cancelled" {
+            return Err(ApiError::conflict_coded(
+                "draft_not_pending",
+                "the draft is no longer pending",
+                Some(json!({ "status": current.status })),
+            ));
+        }
+    }
+    Ok(ApiResponse::success(json!({ "status": "cancelled" })))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RejectRequest {
@@ -890,6 +999,7 @@ pub async fn reject_draft(
         ));
     }
     let tx = state.db.begin().await?;
+    store::expire_one(&tx, id).await?;
     let row = store::load(&tx, id, true).await?.ok_or_else(draft_not_found)?;
     let (reviewer_id, _) = reviewer(&state, &claims, &row).await?;
     ensure_pending(&row)?;
