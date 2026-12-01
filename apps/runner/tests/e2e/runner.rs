@@ -32,7 +32,7 @@ fn view(dir: &Path, channel: &str, active: bool) -> Value {
         "source": {"kind": "issue_assigned", "issue": {"id": "33333333-3333-4333-8333-333333333333"}},
         "project": {"id": PROJECT, "key": "SVWL", "name": "n", "workspace_id": PROJECT},
         "execution": {"enabled": true, "channel": channel, "cli": "claude",
-                      "working_directory": dir.to_string_lossy(), "approval_gate": "none", "version": 1},
+                      "working_directory": dir.to_string_lossy(), "version": 1},
     })
 }
 

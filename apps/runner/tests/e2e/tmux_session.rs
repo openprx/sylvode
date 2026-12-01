@@ -290,7 +290,7 @@ impl Fixture {
             "source": {"kind": "issue_assignment", "issue": {"id": "33333333-3333-4333-8333-333333333333", "identifier": "SVWL-7", "title": "Fix the login"}},
             "project": {"id": PROJECT, "key": "SVWL", "name": "n", "workspace_id": PROJECT},
             "execution": {"enabled": true, "channel": "tmux", "cli": cli,
-                          "working_directory": self.project.to_string_lossy(), "approval_gate": "none", "version": 1},
+                          "working_directory": self.project.to_string_lossy(), "version": 1},
         })
     }
 
