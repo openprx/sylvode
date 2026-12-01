@@ -48,7 +48,7 @@ async fn only_verified_uploads_hold_a_permit_and_expiry_frees_it_for_the_next_up
         )
         .route(
             "/api/v1/auth/me",
-            get(|| async { Json(json!({"code":0,"data":{"bot":{"workspace_id":WORKSPACE}}})) }),
+            get(|| async { Json(json!({"code":0,"data":{"bot":{"workspace_id":WORKSPACE,"bot_id":WORKSPACE}}})) }),
         )
         .route(
             "/api/v1/workspaces/{id}/package-uploads",

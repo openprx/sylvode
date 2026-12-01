@@ -462,14 +462,18 @@ fn serve_router(state: SseState, protected: Router<SseState>) -> Router {
     // that is not allowed learns nothing, not even whether its token is valid.
     let protected = protected
         .route_layer(middleware::from_fn_with_state(
-            Arc::clone(&state.inbound),
+            (
+                Arc::clone(&state.inbound),
+                state.client.clone(),
+                state.net.http_limits.request_timeout,
+            ),
             oauth::inbound_auth,
         ))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state.net.allowed_origins),
             http_modern::origin_layer,
         ));
-    let mut router = Router::new().merge(protected);
+    let mut router = Router::new();
     if let Some(settings) = state.inbound.settings() {
         router = router.merge(oauth::well_known_routes(settings));
     }
@@ -479,6 +483,7 @@ fn serve_router(state: SseState, protected: Router<SseState>) -> Router {
             state.net.http_limits.request_timeout,
             head_timeout,
         ))
+        .merge(protected)
         .with_state(state)
 }
 
@@ -577,8 +582,8 @@ async fn run_with_body(
     response
 }
 
-/// The rule of the JSON-RPC routes for body size and time. The inbound authentication does not
-/// look up an ordinary bearer token before the handler, so a body is read up to 2 MiB within 30 s
+/// The rule of the JSON-RPC routes for body size and time. After inbound authentication,
+/// a body is read up to 2 MiB within 30 s
 /// without trusting the caller. A larger one is admitted only when its `Content-Length` (at most
 /// [`RPC_BODY_LIMIT`]) is declared, its client address holds no other large body, its credential is
 /// authorized by the API to submit packages (see [`large_body`]) and a
@@ -697,13 +702,7 @@ async fn head_timeout(
 ) -> Response {
     tokio::time::timeout(timeout, next.run(request))
         .await
-        .unwrap_or_else(|_| {
-            (
-                StatusCode::REQUEST_TIMEOUT,
-                Json(json!({"error": "the request took too long"})),
-            )
-                .into_response()
-        })
+        .unwrap_or_else(|_| oauth::request_timeout_response())
 }
 
 /// A JSON-RPC POST route under [`body_gate`]; the 48 MiB limit only ever applies to a request the

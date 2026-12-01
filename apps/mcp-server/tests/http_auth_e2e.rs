@@ -52,14 +52,14 @@ struct HttpServer {
 }
 
 impl HttpServer {
-    fn spawn(bind_addr: &str) -> Result<Self, Box<dyn Error>> {
-        Self::spawn_with(bind_addr, bind_addr, None, "http", &[])
+    async fn spawn(bind_addr: &str) -> Result<Self, Box<dyn Error>> {
+        Self::spawn_with(bind_addr, bind_addr, None, "http", &[]).await
     }
 
     /// `configured_bind` is what the file says, `reachable_at` is where the listener is
     /// expected to end up, and `extra_args` are appended after `--config` — so a test can
     /// hand the two different values and prove a flag overrides the file.
-    fn spawn_with(
+    async fn spawn_with(
         configured_bind: &str,
         reachable_at: &str,
         bot_token: Option<&str>,
@@ -67,8 +67,7 @@ impl HttpServer {
         extra_args: &[&str],
     ) -> Result<Self, Box<dyn Error>> {
         let config = write_config(&McpSettings {
-            // No API call is made by `initialize`, so the URL only has to be well formed.
-            api_url: "http://127.0.0.1:1",
+            api_url: &support::identity_api(CALLER_TOKEN).await?,
             bot_token,
             workspace_id: Some(WORKSPACE),
             transport: Some(transport),
@@ -122,13 +121,10 @@ fn initialize_request() -> Value {
 }
 
 /// Every data carrying route needs a caller bot token, and `/health` needs none.
-///
-/// The token is not checked here for anything but shape — that is the API's job — so the
-/// assertion is about which requests are *served*, not about which token is correct.
 #[tokio::test]
 async fn inbound_requests_need_a_caller_bot_token() -> TestResult {
     let bind_addr = format!("127.0.0.1:{}", free_port().await?);
-    let server = HttpServer::spawn(&bind_addr)?;
+    let server = HttpServer::spawn(&bind_addr).await?;
     let client = reqwest::Client::new();
     server.wait_until_ready(&client).await?;
 
@@ -174,8 +170,7 @@ async fn inbound_requests_need_a_caller_bot_token() -> TestResult {
         );
     }
 
-    // Any well formed bearer token gets in — the API, not this server, decides whether the
-    // bot it names is real. `initialize` makes no API call, so it answers from here.
+    // The API recognizes this caller, so initialize may answer.
     let authorized = client
         .post(&rpc_url)
         .bearer_auth(CALLER_TOKEN)
@@ -237,7 +232,8 @@ async fn a_wide_open_bind_serves_but_still_refuses_anonymous_callers() -> TestRe
         None,
         "http",
         &[],
-    )?;
+    )
+    .await?;
     let client = reqwest::Client::new();
     server.wait_until_ready(&client).await?;
 
@@ -269,7 +265,7 @@ async fn a_wide_open_bind_serves_but_still_refuses_anonymous_callers() -> TestRe
 #[tokio::test]
 async fn a_networked_deployment_starts_without_a_configured_bot_token() -> TestResult {
     let bind_addr = format!("127.0.0.1:{}", free_port().await?);
-    let server = HttpServer::spawn(&bind_addr)?;
+    let server = HttpServer::spawn(&bind_addr).await?;
     let client = reqwest::Client::new();
     server.wait_until_ready(&client).await?;
 
@@ -292,7 +288,7 @@ async fn a_networked_deployment_starts_without_a_configured_bot_token() -> TestR
 #[tokio::test]
 async fn the_sse_transport_refuses_anonymous_callers_too() -> TestResult {
     let bind_addr = format!("127.0.0.1:{}", free_port().await?);
-    let server = HttpServer::spawn_with(&bind_addr, &bind_addr, None, "sse", &[])?;
+    let server = HttpServer::spawn_with(&bind_addr, &bind_addr, None, "sse", &[]).await?;
     let client = reqwest::Client::new();
     server.wait_until_ready(&client).await?;
 
@@ -313,7 +309,8 @@ async fn the_sse_transport_refuses_anonymous_callers_too() -> TestResult {
 #[tokio::test]
 async fn a_bind_address_flag_overrides_the_file() -> TestResult {
     let bind_addr = format!("127.0.0.1:{}", free_port().await?);
-    let serving = HttpServer::spawn_with("127.0.0.1:8090", &bind_addr, None, "http", &["--bind-addr", &bind_addr])?;
+    let serving =
+        HttpServer::spawn_with("127.0.0.1:8090", &bind_addr, None, "http", &["--bind-addr", &bind_addr]).await?;
     let client = reqwest::Client::new();
     serving.wait_until_ready(&client).await?;
 

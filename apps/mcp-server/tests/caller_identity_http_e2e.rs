@@ -116,6 +116,17 @@ async fn spawn_api() -> Result<(String, ApiProbe), Box<dyn Error>> {
 
     let router = Router::new()
         .route(
+            "/api/v1/auth/me",
+            get(|headers: HeaderMap| async move {
+                let token = presented_token(&headers);
+                if matches!(token.as_str(), ALICE_TOKEN | BOB_TOKEN) {
+                    Json(json!({"code":0,"data":{"bot":{"workspace_id":WORKSPACE, "bot_id":PROJECT}}}))
+                } else {
+                    Json(policy_for(&token))
+                }
+            }),
+        )
+        .route(
             "/api/v1/projects/{project_id}/agent-policy",
             get(move |Path(project_id): Path<String>, headers: HeaderMap| {
                 let seen = Arc::clone(&policy_seen);
@@ -404,21 +415,15 @@ async fn a_credential_the_api_rejects_is_refused_without_leaking_the_backend() -
     let client = reqwest::Client::new();
     server.wait_until_ready(&client).await?;
 
-    let response = server
-        .call_tool(
-            &client,
-            STRANGER_TOKEN,
-            "work_items.list",
-            json!({ "project_id": PROJECT }),
-        )
+    let response = client
+        .post(format!("{}/mcp/rpc", server.base_url))
+        .bearer_auth(STRANGER_TOKEN)
+        .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"work_items.list","arguments":{"project_id":PROJECT}}}))
+        .send()
         .await?;
-    assert!(is_error(&response), "an unknown bot token was served: {response}");
-
-    let text = result_text(&response);
-    assert!(
-        text.contains("401"),
-        "the refusal must report the API's verdict: {text}"
-    );
+    assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let text = response.text().await?;
     assert!(
         !text.contains(API_INTERNAL_DETAIL),
         "the refusal leaked the API's internals: {text}"
@@ -428,8 +433,7 @@ async fn a_credential_the_api_rejects_is_refused_without_leaking_the_backend() -
         "the refusal echoed the caller's own token: {text}"
     );
 
-    assert_eq!(probe.tokens_for("/agent-policy").await, [STRANGER_TOKEN]);
-    // It was refused at the policy gate, so it never reached the data endpoint.
+    assert!(probe.tokens_for("/agent-policy").await.is_empty());
     assert!(
         probe.tokens_for("/issues").await.is_empty(),
         "a call with a rejected credential still reached the work items endpoint"

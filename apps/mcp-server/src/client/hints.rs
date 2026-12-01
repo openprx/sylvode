@@ -137,12 +137,16 @@ impl SylvodeClient {
             .operation_headers(client.get(url))
             .header(header::AUTHORIZATION, authorization)
             .header(header::ACCEPT, "text/event-stream");
-        tokio::time::timeout(open_timeout, async {
+        let opened = tokio::time::timeout(open_timeout, async {
             let response = request.send().await.map_err(|_| HintOpenError::Unavailable)?;
             Self::await_hello(response).await
         })
         .await
-        .map_err(|_| HintOpenError::Unavailable)?
+        .map_err(|_| HintOpenError::Unavailable)?;
+        if matches!(opened, Err(HintOpenError::Unauthorized)) {
+            self.evict_identity().await;
+        }
+        opened
     }
 
     async fn await_hello(mut response: reqwest::Response) -> Result<HintStream, HintOpenError> {

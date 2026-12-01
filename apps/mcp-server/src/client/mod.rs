@@ -15,7 +15,22 @@ mod error_class;
 pub use error_class::{ApiErrorClass, classify_api_error, is_backend_failure};
 mod tasks_state;
 mod workspace;
-use workspace::{WORKSPACE_CACHE_CAPACITY, WORKSPACE_CACHE_TTL, WorkspaceCache, workspace_of_me};
+use workspace::{BotIdentity, IDENTITY_CAPACITY, IDENTITY_TTL, IdentityCache, NOT_A_BOT_TOKEN, bot_of_me};
+
+pub(crate) const IDENTITY_PATH: &str = "/api/v1/auth/me";
+
+/// Both identity verifiers cap the bytes received, including chunked bodies with no length.
+pub(crate) async fn read_identity_body(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    const LIMIT: usize = 64 * 1024;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Failed to read identity response")? {
+        if chunk.len() > LIMIT - body.len() {
+            return Err("Identity response exceeds 64 KiB".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct CommentListQuery {
@@ -76,8 +91,8 @@ const SCOPED_BOT_REFUSAL: &str = "this bot may not do this in this project";
 /// status, whose own message is relayed.
 ///
 /// `401` is the one status where the caller has not been identified at all. The MCP server
-/// forwards a credential it never verified, so a caller can put an arbitrary token on the
-/// wire and read back whatever the backend says about it — and what the backend says is prose
+/// consults the API about the presented credential, so a caller could otherwise read back
+/// whatever the backend says about it — and what the backend says is prose
 /// written for an operator, which is where an internal hostname or a middleware name leaks.
 /// That makes an unauthenticated stranger the one party who must be told the least, so they
 /// are told only the verdict and how to act on it.
@@ -248,10 +263,10 @@ pub struct SylvodeClient {
     credential: Option<OutboundCredential>,
     /// The workspace workspace-scoped tools act in, when it is fixed: configured for `stdio` and
     /// the command line, the grant's for a delegated caller. `None` means the credential's bot
-    /// names it, through `workspace_cache`.
+    /// names it, through `identity_cache`.
     workspace_id: Option<String>,
-    /// Workspace by token hash, shared by every client made from one another.
-    workspace_cache: Arc<WorkspaceCache>,
+    /// Bot identity by token hash, shared by every client made from one another.
+    identity_cache: Arc<IdentityCache>,
     transport_label: &'static str,
     operation_tool_name: Option<String>,
     flow_only: bool,
@@ -344,6 +359,26 @@ pub struct ListRecordsQuery<'a> {
     pub filter_value: Option<&'a str>,
 }
 
+#[derive(Clone)]
+pub(crate) enum ApiCallError {
+    Unauthorized(String),
+    Upstream(String),
+}
+
+impl ApiCallError {
+    fn message(self) -> String {
+        match self {
+            Self::Unauthorized(message) | Self::Upstream(message) => message,
+        }
+    }
+}
+
+impl From<String> for ApiCallError {
+    fn from(message: String) -> Self {
+        Self::Upstream(message)
+    }
+}
+
 impl SylvodeClient {
     /// Builds a client from settings the caller has already resolved.
     ///
@@ -364,7 +399,7 @@ impl SylvodeClient {
             base_url: config.base_url,
             credential: config.credential,
             workspace_id: config.workspace_id,
-            workspace_cache: Arc::new(WorkspaceCache::new(WORKSPACE_CACHE_TTL, WORKSPACE_CACHE_CAPACITY)),
+            identity_cache: Arc::new(IdentityCache::new(IDENTITY_TTL, IDENTITY_CAPACITY)),
             transport_label: config.transport_label,
             operation_tool_name: None,
             flow_only: false,
@@ -399,7 +434,7 @@ impl SylvodeClient {
             base_url: self.base_url.clone(),
             credential: Some(credential),
             workspace_id: None,
-            workspace_cache: Arc::clone(&self.workspace_cache),
+            identity_cache: Arc::clone(&self.identity_cache),
             transport_label: self.transport_label,
             operation_tool_name: self.operation_tool_name.clone(),
             flow_only: self.flow_only,
@@ -429,7 +464,7 @@ impl SylvodeClient {
             base_url: self.base_url.clone(),
             credential: Some(token),
             workspace_id: Some(workspace_id.to_string()),
-            workspace_cache: Arc::clone(&self.workspace_cache),
+            identity_cache: Arc::clone(&self.identity_cache),
             transport_label: self.transport_label,
             operation_tool_name: self.operation_tool_name.clone(),
             flow_only: self.flow_only,
@@ -446,7 +481,7 @@ impl SylvodeClient {
             base_url: self.base_url.clone(),
             credential: self.credential.clone(),
             workspace_id: self.workspace_id.clone(),
-            workspace_cache: Arc::clone(&self.workspace_cache),
+            identity_cache: Arc::clone(&self.identity_cache),
             transport_label,
             operation_tool_name: self.operation_tool_name.clone(),
             flow_only: self.flow_only,
@@ -465,29 +500,53 @@ impl SylvodeClient {
         scoped
     }
 
-    /// The workspace this client's workspace-scoped calls act in.
-    ///
-    /// A fixed workspace is returned as is. Otherwise it is the workspace of the bot the
-    /// credential belongs to, asked of `GET /api/v1/auth/me` once per token per
-    /// [`WORKSPACE_CACHE_TTL`]. A credential that belongs to no bot is refused with `401`, and a
-    /// failed lookup is not remembered.
+    /// The configured workspace or the one reported by the caller's own API identity.
     pub async fn workspace(&self) -> Result<String, String> {
         if let Some(workspace_id) = &self.workspace_id {
             return Ok(workspace_id.clone());
         }
-        let credential = self
-            .credential
-            .as_ref()
-            .ok_or_else(|| NO_OUTBOUND_CREDENTIAL.to_string())?;
-        if let Some(cached) = self.workspace_cache.get(credential.cache_key()).await {
-            return Ok(cached);
+        self.identity()
+            .await
+            .map_err(ApiCallError::message)?
+            .map(|bot| bot.workspace_id.to_string())
+            .ok_or_else(|| NOT_A_BOT_TOKEN.to_string())
+    }
+
+    pub(crate) async fn evict_identity(&self) {
+        if let Some(key) = self.credential_key() {
+            self.identity_cache.evict(key).await;
         }
-        let me: Value = self.get("/api/v1/auth/me").await?;
-        let workspace_id = workspace_of_me(&me)?;
-        self.workspace_cache
-            .put(credential.cache_key(), workspace_id.clone())
-            .await;
-        Ok(workspace_id)
+    }
+
+    async fn identity(&self) -> Result<Option<BotIdentity>, ApiCallError> {
+        let Some(OutboundCredential(Inner::Bot(bot))) = &self.credential else {
+            return self.fetch_identity().await;
+        };
+        self.verified_bot(bot).await.map(Some)
+    }
+
+    pub(crate) async fn verified_bot(&self, bot: &BotToken) -> Result<BotIdentity, ApiCallError> {
+        self.identity_cache
+            .verify(bot.cache_key(), || async {
+                self.acting_as(OutboundCredential::bot(bot.clone()))
+                    .fetch_identity()
+                    .await?
+                    .ok_or_else(|| {
+                        ApiCallError::Upstream(
+                            "Malformed response from /api/v1/auth/me: missing bot identity".to_string(),
+                        )
+                    })
+            })
+            .await
+    }
+
+    async fn fetch_identity(&self) -> Result<Option<BotIdentity>, ApiCallError> {
+        let request = self
+            .no_redirect_client
+            .get(format!("{}{IDENTITY_PATH}", self.base_url))
+            .timeout(std::time::Duration::from_secs(5));
+        let me: Value = self.send_checked(request, IDENTITY_PATH).await?;
+        bot_of_me(&me).map_err(ApiCallError::Upstream)
     }
 
     pub fn credential_key(&self) -> Option<[u8; 32]> {
@@ -534,6 +593,10 @@ impl SylvodeClient {
     /// Sends an authenticated request and rejects both transport-level failures and
     /// API-level envelope errors before the payload reaches the caller.
     async fn send<T: DeserializeOwned>(&self, request: RequestBuilder, path: &str) -> Result<T, String> {
+        self.send_checked(request, path).await.map_err(ApiCallError::message)
+    }
+
+    async fn send_checked<T: DeserializeOwned>(&self, request: RequestBuilder, path: &str) -> Result<T, ApiCallError> {
         let resp = self
             .operation_headers(request)
             .header("Authorization", self.authorization()?)
@@ -542,13 +605,21 @@ impl SylvodeClient {
             .map_err(|e| format!("Request failed: {}", e.without_url()))?;
 
         let status = resp.status();
-        let body = resp
-            .text()
-            .await
-            .map_err(|e| format!("Failed to read response body from {path}: {e}"))?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.evict_identity().await;
+            return Err(ApiCallError::Unauthorized(rejected_request_error(status, path, "")));
+        }
+        let body = if path == IDENTITY_PATH {
+            String::from_utf8(read_identity_body(resp).await?)
+                .map_err(|_| "Invalid UTF-8 in identity response".to_owned())?
+        } else {
+            resp.text()
+                .await
+                .map_err(|e| format!("Failed to read response body from {path}: {e}"))?
+        };
 
         if !status.is_success() {
-            return Err(rejected_request_error(status, path, &body));
+            return Err(rejected_request_error(status, path, &body).into());
         }
 
         let payload: Value = if body.trim().is_empty() {
@@ -556,9 +627,14 @@ impl SylvodeClient {
         } else {
             serde_json::from_str(&body).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))?
         };
-        check_response_envelope(&payload, path)?;
-
-        serde_json::from_value(payload).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))
+        if let Err(error) = check_response_envelope(&payload, path) {
+            if payload.get("code").and_then(Value::as_i64) == Some(401) {
+                self.evict_identity().await;
+                return Err(ApiCallError::Unauthorized(error));
+            }
+            return Err(error.into());
+        }
+        serde_json::from_value(payload).map_err(|e| format!("Failed to deserialize response from {path}: {e}").into())
     }
 
     /// Admission checks use only the presented bearer and the HTTP transport's attribution.
@@ -566,14 +642,19 @@ impl SylvodeClient {
         &self,
         token: &OutboundCredential,
     ) -> Result<reqwest::StatusCode, String> {
-        self.no_redirect_client
+        let status = self
+            .no_redirect_client
             .get(format!("{}/api/v1/auth/package-upload-capability", self.base_url))
             .header(reqwest::header::AUTHORIZATION, token.authorization()?)
             .header(MCP_SURFACE_HEADER, self.transport_label)
             .send()
             .await
             .map(|response| response.status())
-            .map_err(|e| e.without_url().to_string())
+            .map_err(|e| e.without_url().to_string())?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.identity_cache.evict(token.cache_key()).await;
+        }
+        Ok(status)
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
@@ -1566,23 +1647,11 @@ impl SylvodeClient {
             .file_name("package.svpkg".to_string())
             .mime_str("application/zip")
             .map_err(|e| format!("Failed to build multipart part: {e}"))?;
-        let resp = self
-            .operation_headers(self.client.post(format!("{}{path}", self.base_url)))
-            .header("Authorization", self.authorization()?)
-            .multipart(multipart::Form::new().part("file", part))
-            .send()
-            .await
-            .map_err(|e| format!("Request failed: {e}"))?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(rejected_request_error(status, &path, &body));
-        }
-        let payload: Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("Failed to deserialize response: {e}"))?;
-        check_response_envelope(&payload, &path)?;
+        let request = self
+            .client
+            .post(format!("{}{path}", self.base_url))
+            .multipart(multipart::Form::new().part("file", part));
+        let payload: Value = self.send(request, &path).await?;
         payload
             .get("data")
             .cloned()

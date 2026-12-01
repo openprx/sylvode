@@ -234,6 +234,8 @@ name.
 
 ### Fixed
 
+- MCP HTTP and SSE now reject revoked, expired and unknown bot credentials with HTTP 401,
+  including on discovery and static tools. An authentication service outage returns HTTP 503.
 - **Worker: an AI task whose lease has run out is not delivered.** The check right before sending now
   also requires `lease_expires_at > now()`.
 - **MCP listen: a refused URI no longer uses up a place under the subscription caps.** URIs are

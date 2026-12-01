@@ -16,6 +16,7 @@ use tokio::process::{Child, Command};
 type TestResult = Result<(), Box<dyn Error>>;
 
 const TOKEN: &str = sv_credential::test_support::shaped(40);
+const CONSOLE_TOKEN: &str = "session-without-a-workspace-bot";
 const META: &str = "io.modelcontextprotocol/protocolVersion";
 
 fn modern(id: i64, method: &str, params: Value) -> Value {
@@ -31,9 +32,14 @@ fn modern(id: i64, method: &str, params: Value) -> Value {
 }
 
 async fn spawn_api() -> Result<String, Box<dyn Error>> {
-    let router = Router::new().fallback(get(|| async {
-        Json(json!({"code": 0, "message": "ok", "data": {"items": [], "total": 0}}))
-    }));
+    let router = Router::new()
+        .route(
+            "/api/v1/auth/me",
+            get(|| async { Json(json!({"code": 0, "data": {"user": {}, "bot": null}})) }),
+        )
+        .fallback(get(|| async {
+            Json(json!({"code": 0, "message": "ok", "data": {"items": [], "total": 0}}))
+        }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     tokio::spawn(async move {
@@ -196,7 +202,7 @@ async fn http_serves_both_eras_on_one_endpoint_without_a_session_id() -> TestRes
         let http = http.clone();
         let url = format!("{base}/mcp/rpc");
         async move {
-            let mut post = http.post(url).bearer_auth(TOKEN).json(&request);
+            let mut post = http.post(url).bearer_auth(CONSOLE_TOKEN).json(&request);
             // A modern request carries the `Mcp-*` headers that repeat its body.
             if request["params"]["_meta"][META] == "2026-07-28" {
                 post = post
