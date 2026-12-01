@@ -23,7 +23,7 @@ Report it privately through GitHub's private vulnerability reporting: open the r
 **Security** tab and choose **Report a vulnerability**
 (<https://github.com/openprx/sylvode/security/advisories/new>).
 
-You can also write to `security@openprx.dev`, the OpenPRX organisation's security contact. Do not put exploit details in any public channel while you wait for an answer.
+You can also write to `info@sylvode.org`. Do not put exploit details in any public channel while you wait for an answer.
 
 A useful report contains:
 
