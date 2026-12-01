@@ -175,3 +175,138 @@ async fn a_document_over_the_ceiling_is_reported_too_large_and_not_read() {
     assert!(scan.scanned >= 1, "the document counts as examined: {scan:?}");
     scratch.drop_self().await;
 }
+
+const SCAN_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
+
+/// A small, valid edit whose preceding version is absent from an empty document.
+fn dependent_title_update() -> Vec<u8> {
+    let mut author = LoroCollabEngine::new_empty(42);
+    author.set_title("first").expect("test: first edit succeeds");
+    let base = author.frontier();
+    author.set_title("second").expect("test: second edit succeeds");
+    author.export_from(&base).expect("test: dependent edit exports")
+}
+
+#[tokio::test]
+async fn the_ceiling_includes_both_stored_frontiers() {
+    tokio::time::timeout(SCAN_TEST_TIMEOUT, async {
+        let scratch = scratch_or_skip!("scan-frontier-budget");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let (_, document) = create_page(&state, workspace, owner).await;
+        let frontier = frontier_of(STORED_CLEAN_BASE);
+        store(&state.db, document, STORED_CLEAN_BASE, &frontier).await;
+        let total = (STORED_CLEAN_BASE.len() + 2 * frontier.len()) as u64;
+        let scan = tree_history_findings_within(&state.db, total)
+            .await
+            .expect("test: scan runs");
+        assert!(
+            scan.findings.iter().all(|f| f.document_id != document),
+            "the exact budget admits a clean snapshot"
+        );
+        let scan = tree_history_findings_within(&state.db, total - 1)
+            .await
+            .expect("test: scan runs");
+        assert!(
+            scan.findings
+                .iter()
+                .any(|f| f.document_id == document && f.reason.starts_with("too_large:")),
+            "one byte below the combined size must refuse the document: {scan:?}"
+        );
+        scratch.drop_self().await;
+    })
+    .await
+    .expect("test: frontier budget scan finishes");
+}
+
+#[tokio::test]
+async fn the_snapshot_import_must_have_no_pending_dependencies() {
+    tokio::time::timeout(SCAN_TEST_TIMEOUT, async {
+        let scratch = scratch_or_skip!("scan-snapshot-pending");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let (_, document) = create_page(&state, workspace, owner).await;
+        let empty = LoroCollabEngine::new_empty(7).frontier();
+        store(&state.db, document, &dependent_title_update(), empty.as_bytes()).await;
+        let scan = tree_history_findings(&state.db).await.expect("test: scan runs");
+        assert!(
+            scan.findings.iter().any(|f| f.document_id == document
+                && f.reason.starts_with("incomplete_history:")
+                && f.reason.contains("snapshot")),
+            "a pending snapshot must be reported even when its applied version matches both frontiers: {scan:?}"
+        );
+        scratch.drop_self().await;
+    })
+    .await
+    .expect("test: pending snapshot scan finishes");
+}
+
+#[tokio::test]
+async fn the_snapshot_must_match_its_own_stored_frontier() {
+    tokio::time::timeout(SCAN_TEST_TIMEOUT, async {
+        let scratch = scratch_or_skip!("scan-snapshot-frontier");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let (_, document) = create_page(&state, workspace, owner).await;
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE collab_documents SET snapshot_frontier = $1 WHERE id = $2",
+                vec![
+                    LoroCollabEngine::new_empty(7).frontier().as_bytes().to_vec().into(),
+                    document.into(),
+                ],
+            ))
+            .await
+            .expect("test: only the snapshot frontier changes");
+        let scan = tree_history_findings(&state.db).await.expect("test: scan runs");
+        assert!(
+            scan.findings.iter().any(|f| f.document_id == document
+                && f.reason.starts_with("incomplete_history:")
+                && f.reason.contains("snapshot")),
+            "matching the head must not hide a snapshot metadata mismatch: {scan:?}"
+        );
+        scratch.drop_self().await;
+    })
+    .await
+    .expect("test: snapshot frontier scan finishes");
+}
+
+#[tokio::test]
+async fn a_pending_tail_reports_incomplete_history_at_its_sequence() {
+    tokio::time::timeout(SCAN_TEST_TIMEOUT, async {
+        let scratch = scratch_or_skip!("scan-tail-pending");
+        let state = state_for(scratch.db.clone());
+        let (workspace, owner) = seed_workspace(&state).await;
+        let (_, document) = create_page(&state, workspace, owner).await;
+        state.db.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            r"INSERT INTO collab_updates (document_id, seq, update_id, content_hash, before_frontier, after_frontier,
+                    bytes, origin_surface, projection_seq, event_id)
+             SELECT id, 1, gen_random_uuid(), repeat('0', 64), head_frontier, head_frontier, $1, 'system', 1,
+                    (SELECT id FROM business_events WHERE workspace_id = $2 LIMIT 1)
+             FROM collab_documents WHERE id = $3",
+            vec![dependent_title_update().into(), workspace.into(), document.into()],
+        )).await.expect("test: the dependent edit is stored");
+        state
+            .db
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE collab_documents SET head_seq = 1 WHERE id = $1",
+                vec![document.into()],
+            ))
+            .await
+            .expect("test: tail has one contiguous row");
+        let scan = tree_history_findings(&state.db).await.expect("test: scan runs");
+        assert!(
+            scan.findings.iter().any(|f| f.document_id == document
+                && f.reason.starts_with("incomplete_history:")
+                && f.reason.contains("tail update 1")),
+            "the missing dependency must be classified at its stored sequence: {scan:?}"
+        );
+        scratch.drop_self().await;
+    })
+    .await
+    .expect("test: pending tail scan finishes");
+}

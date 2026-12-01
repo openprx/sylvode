@@ -1,7 +1,8 @@
 //! Canonical per-document fingerprints for verify, rebuild, and restore drills.
 
 use base64::Engine as _;
-use collab_core::{CollabEngine, LoroCollabEngine};
+use collab_core::{CollabEngine, CollabError, LoroCollabEngine};
+use futures_util::TryStreamExt as _;
 use sea_orm::{
     AccessMode, DatabaseConnection, DbBackend, FromQueryResult, IsolationLevel, Statement, TransactionTrait,
 };
@@ -113,8 +114,8 @@ pub struct TreeHistoryFinding {
     pub workspace_id: Option<Uuid>,
     pub object_id: Uuid,
     /// `too_large` (not checked, see [`TREE_HISTORY_SCAN_BYTES_MAX`]), `incomplete_history` (the
-    /// stored tail does not replay to the stored head), or the step that refused and why: the
-    /// snapshot, a tail update (with its sequence) or the whole history.
+    /// snapshot or tail is incomplete or disagrees with its stored frontier), or a refusal from
+    /// the snapshot, a tail update (with its sequence) or the whole history.
     pub reason: String,
 }
 
@@ -128,24 +129,19 @@ pub struct TreeHistoryScan {
     pub findings: Vec<TreeHistoryFinding>,
 }
 
-/// The stored bytes (snapshot plus tail) of one document the scan loads.
-///
-/// It is the bootstrap ceiling, so every document a client can open is checked. The whole-history check of such a document holds
-/// the loaded document, its exported history (at most its stored bytes) and the fresh document it
-/// is re-imported into; a document over the ceiling is reported `too_large` and not read.
+/// Maximum combined size of the stored snapshot, both frontiers and the selected tail payloads.
+/// The scanner checks their lengths in the database before fetching any of them.
 pub const TREE_HISTORY_SCAN_BYTES_MAX: u64 = super::limits::BOOTSTRAP_DECODED_BYTES_MAX;
 
 /// The one-time upgrade check of stored tree histories.
 ///
-/// For every Flow document, in one read-only repeatable-read transaction: the stored sizes are
-/// checked against `bytes_max` before anything is fetched, the snapshot and the tail between the
-/// snapshot's and the head's sequence are read, the tail must be gapless, it is replayed with
-/// every dependency present, the replay must reach the stored head frontier, and the whole history
-/// is then re-imported as updates into an empty document with the patched library
-/// (`refuse_unresolved_tree_parents_in_history`), which refuses a tree placement that is cyclic
-/// in its author's version. Histories stored before the library enforced that are only checked
-/// here: a live write that overlaps them re-sends ops the server already holds, and those are not
-/// re-validated on import. A document is reported unless all of that passed.
+/// Each document is read in a repeatable-read transaction. The combined payload size must fit
+/// before any payload is fetched. The snapshot must import completely at its stored frontier.
+/// Tail sequences must be contiguous and every update must have its dependencies.
+/// After replay reaches the stored head, the whole history is re-imported into an empty document
+/// with the patched library (`refuse_unresolved_tree_parents_in_history`). This checks historical
+/// tree placements for cycles in their author's version, including operations already stored
+/// before the library enforced the rule.
 ///
 /// Read-only: it writes nothing (no integrity record, no repair).
 ///
@@ -198,12 +194,14 @@ async fn examine_tree_history(
         workspace_id: Option<Uuid>,
         snapshot_seq: i64,
         head_seq: i64,
-        head_frontier: Vec<u8>,
+        tail_count: i64,
         total_bytes: i64,
     }
     #[derive(FromQueryResult)]
-    struct Snapshot {
+    struct SnapshotRow {
         snapshot: Vec<u8>,
+        snapshot_frontier: Vec<u8>,
+        head_frontier: Vec<u8>,
     }
     #[derive(FromQueryResult)]
     struct TailRow {
@@ -215,7 +213,17 @@ async fn examine_tree_history(
         .await?;
     let head = Stored::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT cd.object_id, fo.workspace_id, cd.snapshot_seq, cd.head_seq, cd.head_frontier,                 octet_length(cd.snapshot)::bigint + COALESCE((SELECT sum(octet_length(u.bytes))                     FROM collab_updates u WHERE u.document_id = cd.id                       AND u.seq > cd.snapshot_seq AND u.seq <= cd.head_seq), 0)::bigint AS total_bytes          FROM collab_documents cd LEFT JOIN flow_objects fo ON fo.id = cd.object_id WHERE cd.id = $1",
+        r"SELECT cd.object_id, fo.workspace_id, cd.snapshot_seq, cd.head_seq, tail.tail_count,
+                 octet_length(cd.snapshot)::bigint + octet_length(cd.snapshot_frontier)
+                     + octet_length(cd.head_frontier) + tail.payload_bytes AS total_bytes
+          FROM collab_documents cd
+          LEFT JOIN flow_objects fo ON fo.id = cd.object_id
+          CROSS JOIN LATERAL (
+              SELECT count(*) AS tail_count, COALESCE(sum(octet_length(u.bytes)), 0) AS payload_bytes
+              FROM collab_updates u
+              WHERE u.document_id = cd.id AND u.seq > cd.snapshot_seq AND u.seq <= cd.head_seq
+          ) tail
+          WHERE cd.id = $1",
         vec![document_id.into()],
     ))
     .one(&tx)
@@ -237,60 +245,81 @@ async fn examine_tree_history(
             head.total_bytes
         )))));
     }
-    let snapshot = Snapshot::find_by_statement(Statement::from_sql_and_values(
+    // (document_id, seq) is unique. The interval contains every sequence exactly once
+    // if and only if its row count equals its width.
+    if head.head_seq.checked_sub(head.snapshot_seq) != Some(head.tail_count) {
+        tx.commit().await?;
+        return Ok(Some(Some(finding(
+            "incomplete_history: the stored tail has a gap before the head".to_owned(),
+        ))));
+    }
+    let payload = SnapshotRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT snapshot FROM collab_documents WHERE id = $1",
+        "SELECT snapshot, snapshot_frontier, head_frontier FROM collab_documents WHERE id = $1",
         vec![document_id.into()],
     ))
     .one(&tx)
     .await?
     .ok_or_else(ApiError::internal)?;
-    let tail = TailRow::find_by_statement(Statement::from_sql_and_values(
+    let mut engine = match certified_snapshot(&payload.snapshot, &payload.snapshot_frontier, head.snapshot_seq) {
+        Ok(engine) => engine,
+        Err(reason) => {
+            tx.commit().await?;
+            return Ok(Some(Some(finding(reason))));
+        }
+    };
+    let mut tail = TailRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT seq, bytes FROM collab_updates WHERE document_id = $1 AND seq > $2 AND seq <= $3 ORDER BY seq",
         vec![document_id.into(), head.snapshot_seq.into(), head.head_seq.into()],
     ))
-    .all(&tx)
+    .stream(&tx)
     .await?;
-    tx.commit().await?;
-    let gapless = tail.len() == usize::try_from(head.head_seq.saturating_sub(head.snapshot_seq)).unwrap_or(usize::MAX)
-        && tail
-            .iter()
-            .zip(head.snapshot_seq.saturating_add(1)..)
-            .all(|(row, expected)| row.seq == expected);
-    if !gapless {
-        return Ok(Some(Some(finding(
-            "incomplete_history: the stored tail has a gap before the head".to_owned(),
-        ))));
-    }
-    let reason = tree_history_refusal(
-        &snapshot.snapshot,
-        tail.iter().map(|row| (row.seq, row.bytes.as_slice())),
-        &head.head_frontier,
-    );
-    Ok(Some(reason.map(finding)))
-}
-
-/// Why the history of one stored document is not certified, if it is not.
-fn tree_history_refusal<'a>(
-    snapshot: &[u8],
-    tail: impl Iterator<Item = (i64, &'a [u8])>,
-    head_frontier: &[u8],
-) -> Option<String> {
-    let mut engine = match LoroCollabEngine::load(snapshot) {
-        Ok(engine) => engine,
-        Err(error) => return Some(format!("snapshot: {error}")),
-    };
-    for (seq, bytes) in tail {
-        if let Err(error) = engine.import_update_causally_complete(bytes) {
-            return Some(format!("tail update {seq}: {error}"));
+    let mut refusal = None;
+    while let Some(row) = tail.try_next().await? {
+        if let Err(error) = engine.import_update_causally_complete(&row.bytes) {
+            refusal = Some(match error {
+                CollabError::CausalDependencyMissing => format!("incomplete_history: tail update {}: {error}", row.seq),
+                _ => format!("tail update {}: {error}", row.seq),
+            });
+            break;
         }
     }
-    if !engine.matches_frontier(head_frontier) {
-        return Some("incomplete_history: the replay does not reach the stored head".to_owned());
+    drop(tail);
+    tx.commit().await?;
+    if let Some(reason) = refusal {
+        return Ok(Some(Some(finding(reason))));
     }
-    engine
-        .refuse_unresolved_tree_parents_in_history()
-        .err()
-        .map(|error| format!("history: {error}"))
+    if !engine.matches_frontier(&payload.head_frontier) {
+        return Ok(Some(Some(finding(
+            "incomplete_history: the replay does not reach the stored head".to_owned(),
+        ))));
+    }
+    let refusal = engine.refuse_unresolved_tree_parents_in_history().err();
+    Ok(Some(refusal.map(|error| finding(format!("history: {error}")))))
+}
+
+fn certified_snapshot(snapshot: &[u8], frontier: &[u8], seq: i64) -> Result<LoroCollabEngine, String> {
+    // The shared loader discards ImportStatus. Inspect it on an identically configured empty
+    // document, releasing that document before loading the replay engine. Snapshots have their
+    // own size limit, so importing them through the update API would refuse valid snapshots.
+    let pending = {
+        let doc = loro::LoroDoc::new();
+        collab_core::page_inline::configure(&doc);
+        doc.import(snapshot).map(|status| status.pending.is_some())
+    };
+    if matches!(pending, Ok(true)) {
+        return Err(format!(
+            "incomplete_history: snapshot at sequence {seq} has missing dependencies"
+        ));
+    }
+    // Prefer the loader's typed decoder and tree errors when either import failed.
+    let engine = LoroCollabEngine::load(snapshot).map_err(|error| format!("snapshot: {error}"))?;
+    pending.map_err(|error| format!("snapshot: {error}"))?;
+    if !engine.matches_frontier(frontier) {
+        return Err(format!(
+            "incomplete_history: snapshot at sequence {seq} does not match its stored frontier"
+        ));
+    }
+    Ok(engine)
 }
