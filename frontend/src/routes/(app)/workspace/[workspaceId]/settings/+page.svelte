@@ -184,6 +184,22 @@
 			</Card>
 		{/if}
 
+		{#if canManageFlow}
+			<Card>
+				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<div>
+						<h2 class="text-subhead font-semibold text-fg">{$t('drafts.held.title')}</h2>
+						<p class="mt-1 text-support text-fg-muted">{$t('drafts.held.lead')}</p>
+					</div>
+					<Button
+						variant="secondary"
+						onclick={() => goto(resolve(`workspace/${workspaceId}/settings/drafts`))}
+						>{$t('writeApproval.review')}</Button
+					>
+				</div>
+			</Card>
+		{/if}
+
 		<ConnectedAppsWorkspace {workspaceId} workspaceName={workspace?.name ?? ''} />
 
 		<Card>

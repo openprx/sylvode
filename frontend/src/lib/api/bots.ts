@@ -32,6 +32,14 @@ export interface BotProjectAccess {
 	grants: Array<{ project_id: string; level: string }>;
 }
 
+/** Body and answer of `write-approval`: whether the writes of a bot wait for a person. */
+export interface BotWriteApproval {
+	/** Applies in every project without an override and to writes that belong to no project. */
+	default: boolean;
+	/** In a request `required: null` removes the override; an answer always carries a boolean. */
+	projects: Array<{ project_id: string; required: boolean | null }>;
+}
+
 export interface CreateBotResponse extends Bot {
 	token: string;
 }
@@ -69,6 +77,25 @@ export const botsApi = {
 		return apiClient.put<BotProjectAccess>(
 			`/api/v1/workspaces/${workspaceId}/bots/${botId}/project-access`,
 			access
+		);
+	},
+
+	/** Owners and admins. */
+	getWriteApproval(workspaceId: string, botId: string): Promise<ApiResult<BotWriteApproval>> {
+		return apiClient.get<BotWriteApproval>(
+			`/api/v1/workspaces/${workspaceId}/bots/${botId}/write-approval`
+		);
+	},
+
+	/** Sets the default and changes the listed overrides; projects not listed keep theirs. */
+	putWriteApproval(
+		workspaceId: string,
+		botId: string,
+		body: BotWriteApproval
+	): Promise<ApiResult<BotWriteApproval>> {
+		return apiClient.put<BotWriteApproval>(
+			`/api/v1/workspaces/${workspaceId}/bots/${botId}/write-approval`,
+			body
 		);
 	},
 

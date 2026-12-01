@@ -44,7 +44,6 @@ export interface Connection {
 		session_name: string | null;
 		on_complete_state: string;
 		on_fail_label_id: string | null;
-		approval_gate: string;
 	};
 	governance: Governance;
 }
@@ -177,7 +176,6 @@ export function parseConnection(value: unknown): Connection | null {
 	const issued = str(runner.credentials_issued_at);
 	const directory = str(execution.working_directory);
 	const onComplete = str(execution.on_complete_state);
-	const gate = str(execution.approval_gate);
 	const label = execution.on_fail_label_id;
 	// Optional: only a tmux connection has one.
 	const sessionName = execution.session_name === undefined ? null : str(execution.session_name);
@@ -191,7 +189,6 @@ export function parseConnection(value: unknown): Connection | null {
 		issued === null ||
 		directory === null ||
 		onComplete === null ||
-		gate === null ||
 		shared === null ||
 		channel === null ||
 		cli === null ||
@@ -220,8 +217,7 @@ export function parseConnection(value: unknown): Connection | null {
 			working_directory: directory,
 			session_name: sessionName,
 			on_complete_state: onComplete,
-			on_fail_label_id: label,
-			approval_gate: gate
+			on_fail_label_id: label
 		},
 		governance: gov
 	};

@@ -235,7 +235,7 @@ fn words(key: &str) -> Vec<String> {
     out
 }
 
-fn sensitive_key(key: &str) -> bool {
+pub fn sensitive_key(key: &str) -> bool {
     let plain: String = key
         .chars()
         .filter(|c| *c != '_' && *c != '-')
@@ -251,6 +251,30 @@ fn secret_field(object: &Map<String, Value>) -> bool {
         .and_then(Value::as_str)
         .and_then(crate::forms::types::field_type)
         .is_some_and(crate::forms::types::FieldType::sensitive)
+}
+
+/// The marker shown in place of a value under a sensitive key in a held write.
+const HIDDEN_VALUE: &str = "[hidden value present]";
+
+/// A copy of `value` in which every non-null value under a sensitive-named key is replaced by a
+/// marker that says one was there. Used for a held write's review and for the replay result, which
+/// must never persist a credential.
+pub fn redact_held(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, inner)| {
+                    if sensitive_key(key) && !inner.is_null() {
+                        (key.clone(), Value::String(HIDDEN_VALUE.to_owned()))
+                    } else {
+                        (key.clone(), redact_held(inner))
+                    }
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(redact_held).collect()),
+        other => other.clone(),
+    }
 }
 
 /// The response spec of every draft kind: secret keys and the defaults, options and placeholders
@@ -746,4 +770,28 @@ pub(super) fn changes(kind: &str, before: &Before, spec: &Value) -> Result<Optio
         changes.insert("context".to_owned(), context.clone());
     }
     Ok(Some(Value::Object(changes)))
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::redact_held;
+    use serde_json::json;
+
+    /// What a replay stored or a review shows never carries a value under a credential-named key,
+    /// and says a value was there.
+    #[test]
+    fn a_credential_named_value_is_replaced_by_a_marker_at_any_depth() {
+        let redacted = redact_held(&json!({
+            "status": 200,
+            "body": {"data": {"token": "svb_abc", "items": [{"api_key": "k", "name": "n"}], "password": null}}
+        }));
+        assert_eq!(redacted["body"]["data"]["token"], json!("[hidden value present]"));
+        assert_eq!(
+            redacted["body"]["data"]["items"][0]["api_key"],
+            json!("[hidden value present]")
+        );
+        assert_eq!(redacted["body"]["data"]["items"][0]["name"], json!("n"));
+        assert!(redacted["body"]["data"]["password"].is_null());
+        assert_eq!(redacted["status"], json!(200));
+    }
 }

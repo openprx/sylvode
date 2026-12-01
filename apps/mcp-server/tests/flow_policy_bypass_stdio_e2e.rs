@@ -479,8 +479,14 @@ fn registry_identities(list: &Value, templates: &Value) -> Result<Vec<String>, B
     let templates = json_at(templates, "/result/resourceTemplates")?
         .as_array()
         .ok_or("resources/templates/list result is not an array")?;
+    // A bot's list also names its own inbox and tasks; this registry is the static guides.
     resources
         .iter()
+        .filter(|row| {
+            row.get("uri")
+                .and_then(Value::as_str)
+                .is_some_and(|uri| uri.starts_with("sylvode://skills/") || uri.starts_with("sylvode://guides/"))
+        })
         .map(|row| {
             row.get("uri")
                 .and_then(Value::as_str)
@@ -503,6 +509,7 @@ fn expand_resource_identity(template: &str) -> String {
         .replace("{form_id}", OWNED_OBJECT)
         .replace("{record_id}", PROJECTLESS_OBJECT)
         .replace("{task_id}", OWNED_OBJECT)
+        .replace("{draft_id}", OWNED_OBJECT)
         .replace("{agent_id}", OWNED_OBJECT)
         .replace("{object_id}", OWNED_OBJECT)
         .replace("{collection_id}", OWNED_OBJECT)
@@ -572,6 +579,7 @@ async fn every_resource_is_served_by_its_sylvode_identity_only_over_stdio_http_a
         "sylvode://projects/{project_id}/sprints",
         "sylvode://issues/{identifier}",
         "sylvode://tasks/{task_id}",
+        "sylvode://drafts/{draft_id}",
         "sylvode://agents/{agent_id}/inbox",
         "sylvode://objects/{object_id}",
         "sylvode://objects/{object_id}/history?limit={limit}",

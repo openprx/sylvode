@@ -10,14 +10,17 @@
 			"approved": "Approved",
 			"rejected": "Rejected",
 			"superseded": "Superseded",
-			"failed": "Failed"
+			"failed": "Failed",
+			"expired": "Expired",
+			"cancelled": "Withdrawn"
 		},
 		"kind": {
 			"form_schema": "Form schema",
 			"layout": "Layout",
 			"package_install": "Package install",
 			"site_page": "Site page",
-			"package_upload": "Package upload"
+			"package_upload": "Package upload",
+			"bot_write": "Held bot write"
 		},
 		"col": {
 			"kind": "Kind",
@@ -98,7 +101,21 @@
 				"one": "{count} warning",
 				"other": "{count} warnings"
 			},
-			"glance_issues": "{errors}, {warnings}"
+			"glance_issues": "{errors}, {warnings}",
+			"heldTitle": "Request held for approval",
+			"heldLead": "A bot with approval turned on sent this request. Nothing has run. Approving it runs the request now, as that bot, with its current access.",
+			"operation": "Operation",
+			"request": "Request",
+			"query": "Query",
+			"body": "Body",
+			"noBody": "No body",
+			"idempotencyKey": "Idempotency key",
+			"expires": "Approve before",
+			"expired": "The approval window passed; the request was not run.",
+			"replayResult": "Result of the replay",
+			"replayStatus": "Answered {status}",
+			"outcomeUnknown": "Approved, but the outcome was not recorded. Check the result before you approve anything similar.",
+			"secretNote": "Values of secret fields are never held; such a request is refused."
 		},
 		"target": {
 			"siteTitle": "Site title",
@@ -110,7 +127,8 @@
 			"layout": "Layout for {slot}, {scope}",
 			"scope_workspace": "whole workspace",
 			"scope_project": "this project",
-			"scope_form": "one form"
+			"scope_form": "one form",
+			"botWrite": "{operation}"
 		},
 		"uploads": {
 			"title": "Package uploads",
@@ -155,6 +173,10 @@
 			"where_prop": "Property",
 			"where_page": "Page",
 			"where_package": "Package"
+		},
+		"held": {
+			"title": "Held bot writes",
+			"lead": "Writes of bots that need approval wait here. Nothing runs until a workspace owner or administrator approves it."
 		}
 	}
 }

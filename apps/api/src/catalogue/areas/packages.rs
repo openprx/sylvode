@@ -22,7 +22,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("packages.packages.read", Get, "/api/v1/workspaces/{workspace_id}/packages/{digest}", Workspace, Read),
     bot("packages.packages.read/list", Get, "/api/v1/workspaces/{workspace_id}/packages", Workspace, Read),
     bot("market.packages.read/search", Get, "/api/v1/workspaces/{workspace_id}/market/search", Workspace, Read),
-    bot("packages.package_uploads.create", Post, "/api/v1/workspaces/{workspace_id}/package-uploads", Workspace, Write),
+    bot("packages.package_uploads.create", Post, "/api/v1/workspaces/{workspace_id}/package-uploads", Workspace, Write).exempt("a package upload is already a draft a person approves"),
     console("packages.packages.create", Post, "/api/v1/workspaces/{workspace_id}/packages", WorkspaceAdmin, Write),
     console("packages.packages.delete", Delete, "/api/v1/workspaces/{workspace_id}/packages/{digest}", WorkspaceAdmin, Destructive),
     bot("packages.index_sources.read/list", Get, "/api/v1/workspaces/{workspace_id}/market/index/sources", Workspace, Read),

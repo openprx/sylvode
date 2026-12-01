@@ -245,7 +245,8 @@ pub fn server_instructions(catalogue: &Catalogue<'_>) -> String {
          policy, or says this bot may not do this in this project, is final for that project.\n\
          \n\
          Push. Subscribe with subscriptions/listen to sylvode://tasks/{{id}}, sylvode://issues/{{identifier}} or \
-         sylvode://agents/{{your bot id}}/inbox; every pushed state is also readable with resources/read.\n\
+         sylvode://agents/{{your bot id}}/inbox, sylvode://drafts/{{id}}; every pushed state is also readable with resources/read.\n\
+         MCP tasks (tasks/get) are drafts waiting for a person's review; Sylvode work assigned to you uses the sylvode_task_* tools.\n\
          Limits: 1,000 open listen streams per credential; streams end when the credential is revoked or expires.\n\
          \n\
          Categories: {categories}.\n\

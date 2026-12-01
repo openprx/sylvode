@@ -11,11 +11,12 @@ mod hints;
 pub use hints::{
     FIRST_OPEN_TIMEOUT, HINTS_PATH, HintEvent, HintOpenError, HintReadError, HintStream, RECONNECT_OPEN_TIMEOUT,
 };
+mod drafts;
 mod error_class;
-pub use error_class::{ApiErrorClass, classify_api_error, is_backend_failure};
+pub use error_class::{ApiErrorClass, api_error_status, classify_api_error, is_backend_failure};
 mod tasks_state;
 mod workspace;
-use workspace::{BotIdentity, IDENTITY_CAPACITY, IDENTITY_TTL, IdentityCache, NOT_A_BOT_TOKEN, bot_of_me};
+use workspace::{BotIdentity, IDENTITY_CAPACITY, IDENTITY_TTL, IdentityCache, NOT_A_BOT_TOKEN, bot_of_me, user_of_me};
 
 pub(crate) const IDENTITY_PATH: &str = "/api/v1/auth/me";
 
@@ -277,6 +278,47 @@ pub struct SylvodeClient {
     /// credential in a custom header, which a redirect would copy to whatever host the answer
     /// names, so those calls are made with this client instead of `client`.
     no_redirect_client: Client,
+    /// Where this call records that the API held its write for approval (`202 approval_required`).
+    /// Present on the client of one tool call ([`Self::recording_operation`]); `None` elsewhere, where
+    /// a held write is still reported as an error but nothing keeps its details.
+    approval_slot: Option<ApprovalSlot>,
+}
+
+/// One tool call's record of a held write.
+/// Most held writes one call records; further ones are counted by the call stopping at the first.
+const MAX_PENDING_APPROVALS: usize = 8;
+type ApprovalSlot = Arc<parking_lot::Mutex<Vec<PendingApproval>>>;
+
+/// A write the API did not run: a workspace admin must approve the draft it created first
+/// (`202`, `data.approval`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingApproval {
+    pub draft_id: uuid::Uuid,
+    /// RFC 3339 expiry of the approval request, when the API sent one.
+    pub expires_at: Option<String>,
+    /// The console page that reviews the draft, as the API sent it.
+    pub review_path: String,
+}
+
+/// The text a tool body receives when its write was held; the tool then returns it as its error.
+pub const APPROVAL_HELD_ERROR: &str = "the write was held for approval and has not been applied";
+
+/// `Some` when `payload` is the `202 approval_required` answer of a held write.
+fn pending_approval_of(payload: &Value) -> Option<PendingApproval> {
+    let approval = payload.get("data")?.get("approval")?;
+    let draft_id = uuid::Uuid::parse_str(approval.get("draft_id")?.as_str()?).ok()?;
+    Some(PendingApproval {
+        draft_id,
+        expires_at: approval
+            .get("expires_at")
+            .and_then(Value::as_str)
+            .map(|text| text.chars().take(64).collect()),
+        review_path: approval
+            .get("review_path")
+            .and_then(Value::as_str)
+            .map(|text| text.chars().take(300).collect())
+            .unwrap_or_default(),
+    })
 }
 
 fn join_query(params: &[String]) -> String {
@@ -405,6 +447,7 @@ impl SylvodeClient {
             flow_only: false,
             forward_credential: None,
             no_redirect_client,
+            approval_slot: None,
         })
     }
 
@@ -442,6 +485,7 @@ impl SylvodeClient {
             // delegated surface at the API.
             forward_credential: None,
             no_redirect_client: self.no_redirect_client.clone(),
+            approval_slot: self.approval_slot.clone(),
         }
     }
 
@@ -470,6 +514,7 @@ impl SylvodeClient {
             flow_only: self.flow_only,
             forward_credential: Some(forward_credential),
             no_redirect_client: self.no_redirect_client.clone(),
+            approval_slot: self.approval_slot.clone(),
         }
     }
 
@@ -487,6 +532,7 @@ impl SylvodeClient {
             flow_only: self.flow_only,
             forward_credential: self.forward_credential.clone(),
             no_redirect_client: self.no_redirect_client.clone(),
+            approval_slot: self.approval_slot.clone(),
         }
     }
 
@@ -497,7 +543,35 @@ impl SylvodeClient {
     pub fn recording_operation(&self, tool_name: &str) -> Self {
         let mut scoped = self.clone();
         scoped.operation_tool_name = Some(crate::tools::entry::attribution_name(tool_name).to_string());
+        scoped.approval_slot = Some(Arc::new(parking_lot::Mutex::new(Vec::new())));
         scoped
+    }
+
+    /// The held write this call's API requests recorded, taken out of the slot. `None` when no
+    /// request of the call was held (or the client does not record).
+    pub fn take_pending_approvals(&self) -> Vec<PendingApproval> {
+        self.approval_slot
+            .as_ref()
+            .map_or_else(Vec::new, |slot| std::mem::take(&mut *slot.lock()))
+    }
+
+    /// The one place a `202 approval_required` answer is recognised, for every send path of the
+    /// client: when `payload` is that answer, the held write is recorded for the call and `true`
+    /// tells the sender to stop with [`APPROVAL_HELD_ERROR`] instead of reading it as success.
+    pub(crate) fn record_held_write(&self, status: reqwest::StatusCode, payload: &Value) -> bool {
+        if status != reqwest::StatusCode::ACCEPTED {
+            return false;
+        }
+        let Some(pending) = pending_approval_of(payload) else {
+            return false;
+        };
+        if let Some(slot) = &self.approval_slot {
+            let mut held = slot.lock();
+            if held.len() < MAX_PENDING_APPROVALS {
+                held.push(pending);
+            }
+        }
+        true
     }
 
     /// The configured workspace or the one reported by the caller's own API identity.
@@ -547,6 +621,12 @@ impl SylvodeClient {
             .timeout(std::time::Duration::from_secs(5));
         let me: Value = self.send_checked(request, IDENTITY_PATH).await?;
         bot_of_me(&me).map_err(ApiCallError::Upstream)
+    }
+
+    /// The user behind a user-token credential (`GET /api/v1/auth/me`, `data.user.id`).
+    pub async fn caller_user_id(&self) -> Result<uuid::Uuid, String> {
+        let me: Value = self.get(IDENTITY_PATH).await?;
+        user_of_me(&me).ok_or_else(|| "Malformed response from /api/v1/auth/me: missing user id".to_string())
     }
 
     pub fn credential_key(&self) -> Option<[u8; 32]> {
@@ -627,6 +707,9 @@ impl SylvodeClient {
         } else {
             serde_json::from_str(&body).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))?
         };
+        if self.record_held_write(status, &payload) {
+            return Err(APPROVAL_HELD_ERROR.to_string().into());
+        }
         if let Err(error) = check_response_envelope(&payload, path) {
             if payload.get("code").and_then(Value::as_i64) == Some(401) {
                 self.evict_identity().await;
@@ -2220,6 +2303,28 @@ mod tests {
         // Every other status keeps its body: it is about the caller's own request.
         let relayed = rejected_request_error(reqwest::StatusCode::BAD_GATEWAY, "/p", "upstream timed out");
         assert!(relayed.contains("upstream timed out"), "{relayed}");
+    }
+
+    #[tokio::test]
+    async fn every_held_write_of_a_call_is_kept_and_a_plain_client_keeps_none() -> Result<(), Box<dyn Error>> {
+        let client = test_api::client("http://127.0.0.1:1".to_string())?;
+        let held = |id: u128| {
+            json!({"code": 0, "message": "approval_required", "data": {"approval": {
+                "draft_id": uuid::Uuid::from_u128(id).to_string(), "status": "pending",
+                "review_path": "/workspace/x"}}})
+        };
+        let recording = client.recording_operation("work_items.update");
+        assert!(recording.record_held_write(reqwest::StatusCode::ACCEPTED, &held(1)));
+        assert!(recording.record_held_write(reqwest::StatusCode::ACCEPTED, &held(2)));
+        assert!(!recording.record_held_write(reqwest::StatusCode::OK, &held(3)));
+        assert!(!recording.record_held_write(reqwest::StatusCode::ACCEPTED, &json!({"code": 0, "data": {}})));
+        let taken = recording.take_pending_approvals();
+        assert_eq!(taken.len(), 2);
+        assert!(recording.take_pending_approvals().is_empty());
+        // A client that does not record still refuses to read a hold as success.
+        assert!(client.record_held_write(reqwest::StatusCode::ACCEPTED, &held(4)));
+        assert!(client.take_pending_approvals().is_empty());
+        Ok(())
     }
 
     #[tokio::test]

@@ -104,7 +104,7 @@ fn task_view(dir: &Path, channel: &str, cli: &str) -> Value {
         "project": {"id": PROJECT, "key": "SVWL", "name": "n", "workspace_id": PROJECT},
         "execution": {
             "enabled": true, "channel": channel, "cli": cli,
-            "working_directory": dir.to_string_lossy(), "approval_gate": "none", "version": 1
+            "working_directory": dir.to_string_lossy(), "version": 1
         },
     })
 }

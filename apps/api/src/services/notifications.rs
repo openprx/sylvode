@@ -25,6 +25,9 @@ pub const ISSUE_STATE_CHANGED: &str = "issue_state_changed";
 /// The priority of a work item changed.
 pub const ISSUE_PRIORITY_CHANGED: &str = "issue_priority_changed";
 
+/// A bot write is held for approval and a workspace owner or administrator can review it.
+pub const APPROVAL_REQUESTED: &str = "approval_requested";
+
 /// Notifications listed in one digest; the rest is counted.
 pub const DIGEST_MAX_ENTRIES: i64 = 50;
 /// Users one digest tick handles; the next tick takes the rest.

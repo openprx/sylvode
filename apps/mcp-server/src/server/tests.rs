@@ -70,6 +70,7 @@ fn expand_resource_template(template: &str) -> String {
         .replace("{form_id}", FORM)
         .replace("{record_id}", RECORD)
         .replace("{task_id}", RESOURCE)
+        .replace("{draft_id}", RESOURCE)
         .replace("{agent_id}", PROJECT)
         .replace("{object_id}", RESOURCE)
         .replace("{collection_id}", RESOURCE)
@@ -116,6 +117,15 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         .and_then(|response| response.result)
         .and_then(|result| result.get("resources").and_then(Value::as_array).cloned())
         .ok_or("resources/list did not return an array")?;
+    // A bot's list also names its inbox and tasks; this test pins the static guides.
+    let resources = resources
+        .into_iter()
+        .filter(|row| {
+            row.get("uri")
+                .and_then(Value::as_str)
+                .is_some_and(|uri| uri.starts_with("sylvode://skills/") || uri.starts_with("sylvode://guides/"))
+        })
+        .collect::<Vec<_>>();
     let templates = server
         .handle_request(request(2, "resources/templates/list", None))
         .await
@@ -143,6 +153,7 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         "sylvode://projects/{project_id}/sprints",
         "sylvode://issues/{identifier}",
         "sylvode://tasks/{task_id}",
+        "sylvode://drafts/{draft_id}",
         "sylvode://agents/{agent_id}/inbox",
         "sylvode://objects/{object_id}",
         "sylvode://objects/{object_id}/history?limit={limit}",
@@ -160,7 +171,7 @@ async fn every_registered_resource_is_served_by_its_sylvode_identity_only() -> T
         )
         .collect::<Vec<_>>();
     assert_eq!(resources.len(), 3, "static resource registry cardinality drifted");
-    assert_eq!(templates.len(), 22, "template registry cardinality drifted");
+    assert_eq!(templates.len(), 23, "template registry cardinality drifted");
     assert_eq!(
         observed.len(),
         expected.len(),
@@ -1380,8 +1391,9 @@ async fn a_smuggled_project_id_cannot_reach_a_destructive_tool() -> TestResult {
             .call_tool("projects.delete", json!({ "project_id": smuggled }))
             .await;
         assert_eq!(result.is_error, Some(true), "'{smuggled}' was accepted");
+        // The schema check refuses the malformed id first; the policy layer would refuse it too.
         assert!(
-            message(&result).contains("is not a canonical UUID"),
+            message(&result).contains("is not a canonical UUID") || message(&result).contains("Invalid arguments"),
             "'{smuggled}': {}",
             message(&result)
         );
@@ -2158,6 +2170,8 @@ mod protocol_eras {
     fn grant() -> crate::oauth::DelegatedGrant {
         crate::oauth::DelegatedGrant {
             scopes: api::oauth::scopes::ScopeSet::all(),
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: uuid::Uuid::from_u128(1),
             projects: None,
         }
@@ -2213,7 +2227,8 @@ mod protocol_eras {
         let server = server(crate::client::test_api::spawn(router).await?)?;
         let cases = [
             ("tools/list", json!({}), "private", 60_000),
-            ("resources/list", json!({}), "public", 3_600_000),
+            // The fixture cannot name a bot, so the list is the guides alone and is not reused.
+            ("resources/list", json!({}), "private", 0),
             ("resources/templates/list", json!({}), "public", 3_600_000),
             (
                 "resources/read",
@@ -2280,21 +2295,45 @@ mod protocol_eras {
     #[test]
     fn structured_content_is_set_for_json_object_and_array_text_only() {
         let mut object = json!({"content": [{"type": "text", "text": "{\"a\":1}"}]});
-        super::super::set_structured_content(&mut object);
+        super::super::set_structured_content(&mut object, None);
         assert_eq!(object["structuredContent"], json!({"a": 1}));
 
         let mut array = json!({"content": [{"type": "text", "text": "[1,2]"}]});
-        super::super::set_structured_content(&mut array);
+        super::super::set_structured_content(&mut array, None);
         assert_eq!(array["structuredContent"], json!([1, 2]));
 
         for text in ["plain words", "42", "\"quoted\"", "null", "Error: boom"] {
             let mut result = json!({"content": [{"type": "text", "text": text}]});
-            super::super::set_structured_content(&mut result);
+            super::super::set_structured_content(&mut result, None);
             assert!(result.get("structuredContent").is_none(), "{text}");
         }
         let mut image = json!({"content": [{"type": "image", "data": "{}"}]});
-        super::super::set_structured_content(&mut image);
+        super::super::set_structured_content(&mut image, None);
         assert!(image.get("structuredContent").is_none());
+    }
+
+    #[test]
+    fn structured_content_is_never_set_on_an_error_result() {
+        let mut failed = json!({"isError": true, "content": [{"type": "text", "text": "{\"a\":1}"}]});
+        super::super::set_structured_content(&mut failed, None);
+        assert!(failed.get("structuredContent").is_none());
+    }
+
+    #[test]
+    fn a_tool_with_an_output_schema_gets_its_typed_value_only_when_it_conforms() {
+        let conforming = serde_json::to_string(&crate::tools::entry::overview(None, None)).expect("json");
+        let mut ok = json!({"content": [{"type": "text", "text": conforming}]});
+        super::super::set_structured_content(&mut ok, Some("sylvode_overview"));
+        assert_eq!(ok["structuredContent"]["server"], "sylvode-mcp-server");
+
+        let mut mismatch = json!({"content": [{"type": "text", "text": "{\"server\": 1}"}]});
+        super::super::set_structured_content(&mut mismatch, Some("sylvode_overview"));
+        assert!(mismatch.get("structuredContent").is_none());
+
+        // A tool without a schema keeps the object-or-array rule.
+        let mut other = json!({"content": [{"type": "text", "text": "{\"a\":1}"}]});
+        super::super::set_structured_content(&mut other, Some("projects.list"));
+        assert_eq!(other["structuredContent"], json!({"a": 1}));
     }
 
     #[tokio::test]
@@ -2478,6 +2517,8 @@ mod resource_errors {
             crate::client::test_api::client("http://127.0.0.1:1".to_string())?,
             DelegatedGrant {
                 scopes: api::oauth::scopes::ScopeSet::all(),
+                grant_id: uuid::Uuid::nil(),
+                subject: uuid::Uuid::nil(),
                 workspace_id: uuid::Uuid::from_u128(1),
                 projects: None,
             },

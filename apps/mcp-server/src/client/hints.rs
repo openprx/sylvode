@@ -49,8 +49,8 @@ pub enum HintEvent {
     Inbox,
     /// A work item or its comments changed; `None` when the hint named no valid id.
     Issue(Option<Uuid>),
-    /// An artefact draft changed.
-    Draft,
+    /// An artefact draft changed; `None` when the hint named no valid id.
+    Draft(Option<Uuid>),
     /// The tool surface may differ now (agent policy, project type).
     Tools,
     /// The bot's project access changed.
@@ -206,7 +206,7 @@ impl SylvodeClient {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Frame {
     name: String,
-    /// The `id` of a `task` or `issue` payload, when it is a UUID. No other field is kept.
+    /// The `id` of a `task`, `issue` or `draft` payload, when it is a UUID. No other field is kept.
     id: Option<Uuid>,
 }
 
@@ -216,7 +216,7 @@ impl Frame {
             "task" => HintEvent::Task(self.id),
             "inbox" => HintEvent::Inbox,
             "issue" => HintEvent::Issue(self.id),
-            "draft" => HintEvent::Draft,
+            "draft" => HintEvent::Draft(self.id),
             "tools" => HintEvent::Tools,
             "access_changed" => HintEvent::AccessChanged,
             "revoked" => HintEvent::Revoked,
@@ -260,7 +260,7 @@ impl SseParser {
         if line.is_empty() {
             if self.open {
                 let name = self.name.take().unwrap_or_else(|| "message".to_string());
-                let id = if matches!(name.as_str(), "task" | "issue") {
+                let id = if matches!(name.as_str(), "task" | "issue" | "draft") {
                     payload_id(&self.data)
                 } else {
                     None
@@ -354,7 +354,7 @@ mod tests {
             ("task", HintEvent::Task(None)),
             ("inbox", HintEvent::Inbox),
             ("issue", HintEvent::Issue(None)),
-            ("draft", HintEvent::Draft),
+            ("draft", HintEvent::Draft(None)),
             ("tools", HintEvent::Tools),
             ("access_changed", HintEvent::AccessChanged),
             ("revoked", HintEvent::Revoked),

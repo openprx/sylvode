@@ -3,15 +3,17 @@
 //! Creating and reading are open to bots in the draft's project. Approving and rejecting are
 //! console only: they sit behind the user-session layer, so a bot token or a connected
 //! application never reaches them, and the handler asks for a workspace owner or administrator.
-//! Both share the `approve` capability.
+//! Both share the `approve` capability. Withdrawing is for the author of a draft, a bot or a person,
+//! and is exempt from the write-approval gate.
 
 use crate::catalogue::types::dsl::{
-    Admin, Entry, Filtered, Find, Get, Post, Project, Read, WorkspaceAdmin, Write, bot, console,
+    Admin, Entry, Filtered, Find, Get, Own, Post, Project, Read, WorkspaceAdmin, Write, bot, console,
 };
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
-    bot("drafts.drafts.create", Post, "/api/v1/drafts", Project(Find::Body), Write),
+    bot("drafts.drafts.create", Post, "/api/v1/drafts", Project(Find::Body), Write).exempt("a draft is already an approval request"),
+    bot("drafts.drafts.update/withdraw", Post, "/api/v1/drafts/{id}/withdraw", Own, Write).exempt("a withdrawal must never wait for approval itself"),
     bot("drafts.drafts.read", Get, "/api/v1/drafts/{id}", Project(Find::Table("artefact_drafts", "id")), Read),
     bot("drafts.drafts.read/list", Get, "/api/v1/drafts", Filtered, Read),
     console("drafts.drafts.approve", Post, "/api/v1/drafts/{id}/approve", WorkspaceAdmin, Admin),
@@ -29,7 +31,7 @@ mod tests {
     fn the_classes_of_the_area() {
         assert_eq!(
             bot_class_counts(ENTRIES),
-            BTreeMap::from([("filtered", 1), ("project-resolved", 2)]),
+            BTreeMap::from([("filtered", 1), ("own resource", 1), ("project-resolved", 2)]),
             "the classes of the drafts routes changed"
         );
     }

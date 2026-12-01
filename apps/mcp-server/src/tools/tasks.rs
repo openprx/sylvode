@@ -1121,6 +1121,8 @@ mod tests {
         let client = test_api::client(url)?;
         let grant = crate::oauth::DelegatedGrant {
             scopes: api::oauth::scopes::ScopeSet::all(),
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: Uuid::from_u128(1),
             projects: None,
         };

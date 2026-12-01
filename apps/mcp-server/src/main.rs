@@ -263,6 +263,10 @@ fn print_report(report: &sylvode_prereq::Report, json: bool) -> anyhow::Result<(
 /// answered, or after [`SHUTDOWN_DRAIN_BOUND`] at the latest (see [`Shutdown`]).
 async fn serve(mcp: &McpRuntime) -> anyhow::Result<()> {
     let shutdown = Shutdown::install()?;
+    mcp_server::settings::install(
+        mcp_server::settings::Settings::from_runtime(mcp)
+            .map_err(|error| anyhow::anyhow!("cannot set up the [mcp.state] key ring: {error}"))?,
+    );
     let surface = ToolSurface::new(mcp.tool_mode, mcp.allow_write_call).with_listen(mcp.listen);
     match mcp.transport {
         McpTransport::Stdio => {

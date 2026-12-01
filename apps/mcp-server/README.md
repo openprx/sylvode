@@ -107,6 +107,8 @@ workspace_id = "your-workspace-uuid"  # stdio transport and command line only
 | `bind_addr` | `127.0.0.1:8090` | Listener of `http` and `sse` |
 | `tool_mode` | `search` | What `tools/list` offers; see [Tool modes](#tool-modes) |
 | `allow_write_call` | `true` | `false` refuses every write tool; see [Write control](#write-control) |
+| `input_required` | `true` | `false` turns the multi round-trip answers off; see [Multi round-trip requests and tasks](#multi-round-trip-requests-and-tasks). The runner writes `false` for its bots |
+| `[mcp.state]` `active_key`, `keys` | none | The key ring that seals `requestState` values and task handles (`keys = { k1 = "<64 hex>" }`, `openssl rand -hex 32`); without it tasks are off |
 | `oauth_issuer`, `oauth_resource`, `oauth_forward_secret` | none | Delegated access; all three or none; see [Delegated access](#delegated-access-oauth) |
 
 The global options `--api-url`, `--bot-token` and `--workspace-id`, and `serve --transport`,
@@ -491,9 +493,39 @@ How calls are scoped:
 - The API's own authorization always applies. A personal scope skips only the project policy that
   needs a project, not resource authorization, the tool policy or the operation log.
 
+## Multi round-trip requests and tasks
+
+Modern-era clients (revision 2026-07-28) that declare the matching capability on a request get
+`input_required` results instead of a refusal. Nothing changes for a client that declares none, nor
+with `[mcp] input_required = false`.
+
+| Flow | When | Client capability |
+|---|---|---|
+| Confirmation | A destructive tool (`projects.delete`, `work_items.delete`, `comments.delete`, `labels.delete`, `sprints.delete`, `milestones.delete`, `objects.purge`, `flow.comments.delete`, `form_attachments.archive`, `form_records.child_archive`) is called: the person confirms first (`sv_confirm`) | `elicitation` (form) |
+| Missing fields | `form_records.create` is refused because required fields are missing and each is a text, choice, number, boolean or date field: the person fills them in (`sv_fields`) | `elicitation` (form) |
+| Secret entry | `form_records.create` / `form_records.update` with `secret_entry: ["<field key>"]`: the record is saved without those fields and the person enters them on its Sylvode page (`sv_secret`). A client without URL elicitation gets `-32021` before anything is written | `elicitation.url` |
+| Held write | A bot whose writes need approval: the API holds the write as a draft; the client is shown the review page (`sv_approval`), a task, or the text `NOT APPLIED YET: held for approval ...`. The write is never repeated | `elicitation.url`, or the tasks extension |
+
+A `requestState` is sealed (AES-256-GCM) and bound to the caller, the tool and the arguments; a state
+that does not match answers `-32602`. Client requests of `tasks/*` and `taskIds` on
+`subscriptions/listen` need the extension `io.modelcontextprotocol/tasks` declared on that request
+(`-32021` otherwise). Tasks are drafts that wait for a person: `layouts.create_draft`,
+`forms.create_schema_draft`, `packages.upload` and held writes. `tasks/get` follows the draft,
+`tasks/update` is acknowledged, `tasks/cancel` withdraws the draft. A task never needs input.
+`io.sylvode/task-protocol` is separate: it delivers Sylvode work to a bot.
+
+The request log carries the protocol version, the tool, `rs_in` / `rs_out` (the first 12 hex
+characters of the SHA-256 of a `requestState`), `task` / `task_out` (the same for task handles), the
+result class, `elicit`, `fields` (field keys, never values) and `approval` (draft id). Values, state
+and handles are never logged.
+
+Input schemas are JSON Schema 2020-12 (the MCP default; no `$schema` key) and are checked by the
+server on every tool call. Modern `tools/list` adds `outputSchema` to `sylvode_overview`,
+`sylvode_search` and the five task tools, and their `structuredContent` conforms to it.
+
 ## Resources
 
-`resources/list` returns five static resources:
+`resources/list` returns the three static guides (plus, for a bot, its inbox and active tasks):
 
 | URI | Content |
 |---|---|
@@ -501,6 +533,7 @@ How calls are scoped:
 | `sylvode://skills/sylvode-mcp/tools` | Every tool with its category, whether it reads or writes, and a one-line summary |
 | `sylvode://guides/workflows` | Common workflow recipes: fix an assigned issue, answer a mention, vote on a proposal, find and change data |
 
+`sylvode://drafts/{draft_id}` reads one draft (a proposal or a held write) and can be subscribed to.
 `resources/templates/list` returns URI templates under the `sylvode://` scheme for project issues,
 forms, context, governance, agent policy, release readiness, type, recent decisions and sprints;
 forms, their records and events; form records and their events; issues

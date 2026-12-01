@@ -311,7 +311,9 @@ impl StateDir {
         }
         let toml = format!(
             "# Written by sylvode-runner; rewritten when it differs. Holds the bot's token: keep mode 0600.\n\
-             [mcp]\napi_url = {}\nworkspace_id = {}\nbot_token = {}\ntool_mode = {}\nallow_write_call = {}\n",
+             [mcp]\napi_url = {}\nworkspace_id = {}\nbot_token = {}\ntool_mode = {}\nallow_write_call = {}\n\
+             # An autonomous agent in a tmux session has no person at the prompt to answer `input_required`.\n\
+             input_required = false\n",
             super::launch::toml_string(bot.api_url),
             super::launch::toml_string(bot.workspace_id),
             super::launch::toml_string(bot.token.expose_secret()),

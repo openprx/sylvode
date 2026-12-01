@@ -6,7 +6,7 @@ use crate::catalogue::types::dsl::{
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
-    bot("forms.attachments.create", Post, "/api/v1/forms/{form_id}/attachments", Project(Find::Table("project_forms","form_id")), Write),
+    bot("forms.attachments.create", Post, "/api/v1/forms/{form_id}/attachments", Project(Find::Table("project_forms","form_id")), Write).unsupported("multipart or binary body"),
     bot("forms.attachments.delete", Delete, "/api/v1/form-attachments/{attachment_id}", Project(Find::Table("form_attachments","attachment_id")), Destructive),
     bot("forms.attachments.export/package", Get, "/api/v1/forms/{form_id}/attachments/package", Project(Find::Table("project_forms","form_id")), Write).no_plugin(),
     bot("forms.attachments.export/package_job", Get, "/api/v1/form-attachment-package-jobs/{job_id}", Project(Find::Table("form_attachment_package_jobs","job_id")), Write),
@@ -38,7 +38,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("forms.forms.read/schema_versions", Get, "/api/v1/forms/{form_id}/schema-versions", Project(Find::Table("project_forms","form_id")), Read),
     bot("forms.forms.restore", Post, "/api/v1/forms/{form_id}/restore", Project(Find::Table("project_forms","form_id")), Write),
     bot("forms.forms.update", Patch, "/api/v1/forms/{form_id}", Project(Find::Table("project_forms","form_id")), Write),
-    bot("forms.imports.create/file", Post, "/api/v1/forms/{form_id}/records/import-file", Project(Find::Table("project_forms","form_id")), Write),
+    bot("forms.imports.create/file", Post, "/api/v1/forms/{form_id}/records/import-file", Project(Find::Table("project_forms","form_id")), Write).unsupported("multipart or binary body"),
     bot("forms.imports.create/jobs", Post, "/api/v1/forms/{form_id}/records/import-jobs", Project(Find::Table("project_forms","form_id")), Write),
     bot("forms.imports.create/mapping_template", Post, "/api/v1/forms/{form_id}/import-mapping-templates", Project(Find::Table("project_forms","form_id")), Write),
     bot("forms.imports.create/records", Post, "/api/v1/forms/{form_id}/records/import", Project(Find::Table("project_forms","form_id")), Write),

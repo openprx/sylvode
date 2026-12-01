@@ -7,7 +7,9 @@
 
 mod apply;
 mod base;
+pub mod bot_write;
 mod diff;
+pub(crate) use diff::sensitive_key;
 pub mod handlers;
 pub(crate) mod prepare;
 mod store;

@@ -1406,6 +1406,23 @@ pub fn classification_text() -> String {
     text
 }
 
+/// The tools that ask the person for a confirmation before they run (multi round-trip flow R1).
+///
+/// Every tool whose API route is `Destructive`, or `Admin` with method `DELETE`. A two-way test
+/// derives the set from the API route catalogue and fails on any difference.
+pub const CONFIRM_TOOLS: &[&str] = &[
+    "projects.delete",
+    "work_items.delete",
+    "comments.delete",
+    "labels.delete",
+    "sprints.delete",
+    "milestones.delete",
+    "objects.purge",
+    "flow.comments.delete",
+    "form_attachments.archive",
+    "form_records.child_archive",
+];
+
 /// Adds `annotations.readOnlyHint` from the catalogue to every listed tool that has an entry.
 pub fn annotate(tools: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
     tools
@@ -1418,6 +1435,9 @@ pub fn annotate(tools: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
                     _ => serde_json::Map::new(),
                 };
                 annotations.insert("readOnlyHint".to_string(), json!(entry.access == Access::Read));
+                if CONFIRM_TOOLS.contains(&entry.name) {
+                    annotations.insert("destructiveHint".to_string(), json!(true));
+                }
                 tool.annotations = Some(Value::Object(annotations));
             }
             tool
@@ -1862,6 +1882,100 @@ mod tests {
                 )
             })
             .map(|route| route.class)
+    }
+
+    /// The tools whose requests include a destructive route (risk `Destructive`, or `Admin` with
+    /// method `DELETE`), derived from the witness and the API route catalogue.
+    fn derived_confirm_tools(requests: &[(String, Vec<(String, String)>)]) -> BTreeSet<String> {
+        use api::catalogue::Risk;
+        let mut derived = BTreeSet::new();
+        for (name, calls) in requests {
+            for (method, path) in calls {
+                let entry = api::catalogue::entries()
+                    .filter(|entry| entry.method.as_str() == method && pattern_matches(entry.path, path))
+                    .max_by_key(|entry| {
+                        (
+                            !entry.path.contains("{*"),
+                            entry
+                                .path
+                                .split('/')
+                                .filter(|segment| !segment.starts_with('{'))
+                                .count(),
+                        )
+                    });
+                if let Some(entry) = entry
+                    && (entry.risk == Risk::Destructive || (entry.risk == Risk::Admin && method == "DELETE"))
+                {
+                    derived.insert(name.clone());
+                }
+            }
+        }
+        derived
+    }
+
+    #[tokio::test]
+    async fn confirm_tools_equal_the_set_derived_from_the_route_catalogue() -> Result<(), Box<dyn std::error::Error>> {
+        let derived = derived_confirm_tools(&requests_per_tool().await?);
+        let declared = super::CONFIRM_TOOLS
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            declared, derived,
+            "CONFIRM_TOOLS and the witnessed destructive routes differ"
+        );
+        for tool in super::CONFIRM_TOOLS {
+            assert_eq!(
+                super::meta(tool).map(|entry| entry.access),
+                Some(Access::Write),
+                "{tool} must be a write tool"
+            );
+        }
+        Ok(())
+    }
+
+    /// Every tool call is validated against the tool's own schema, so the arguments the witness uses
+    /// (the shapes each tool really takes) must pass it.
+    #[test]
+    fn the_witness_arguments_of_every_tool_satisfy_its_input_schema() {
+        // These tools take exactly one of several argument shapes (`oneOf`); the witness also sends
+        // the union of the shapes, to make every request of the tool happen, and a real call of
+        // that union is refused by the schema.
+        const ONE_OF_UNIONS: [&str; 3] = [
+            "objects.import_artifact",
+            "objects.integrity",
+            "collab.repair_quarantine",
+        ];
+        let mut problems = Vec::new();
+        for tool in crate::tools::get_all_tool_definitions() {
+            for arguments in argument_variants(&tool) {
+                if let Err(error) = crate::tools::schema_check::validate(&tool.input_schema, &arguments)
+                    && !(ONE_OF_UNIONS.contains(&tool.name.as_str()) && error.contains("exactly one of"))
+                {
+                    problems.push(format!("{}: {error} for {arguments}", tool.name));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn confirm_tools_carry_the_destructive_hint_and_nothing_else_does() {
+        let listed = super::annotate(crate::tools::get_all_tool_definitions());
+        for tool in listed {
+            let hinted = tool
+                .annotations
+                .as_ref()
+                .and_then(|annotations| annotations.get("destructiveHint"))
+                .and_then(serde_json::Value::as_bool)
+                == Some(true);
+            assert_eq!(
+                hinted,
+                super::CONFIRM_TOOLS.contains(&tool.name.as_str()),
+                "{}",
+                tool.name
+            );
+        }
     }
 
     #[tokio::test]

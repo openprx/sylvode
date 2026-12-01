@@ -310,6 +310,8 @@ mod tests {
         let workspace = Uuid::from_u128(1);
         let reference = DelegatedGrant {
             scopes: ScopeSet::all(),
+            grant_id: uuid::Uuid::nil(),
+            subject: uuid::Uuid::nil(),
             workspace_id: workspace,
             projects: None,
         };
@@ -322,6 +324,8 @@ mod tests {
                 assert!(!allowed(scopes, name), "{name} under {}", scopes.to_scope_string());
                 let grant = DelegatedGrant {
                     scopes,
+                    grant_id: uuid::Uuid::nil(),
+                    subject: uuid::Uuid::nil(),
                     workspace_id: workspace,
                     projects: None,
                 };
@@ -425,6 +429,8 @@ mod tests {
         for scopes in scope_sets() {
             let grant = DelegatedGrant {
                 scopes,
+                grant_id: uuid::Uuid::nil(),
+                subject: uuid::Uuid::nil(),
                 workspace_id: workspace,
                 projects: None,
             };

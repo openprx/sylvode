@@ -2044,3 +2044,25 @@ fn site_mount_path_refuses_bad_values_naming_the_key() {
         );
     }
 }
+
+#[test]
+fn the_bot_write_approval_ttl_defaults_is_read_and_bounded() {
+    assert_eq!(
+        parse("")
+            .expect("an empty file is valid")
+            .api
+            .bot_write_approval_ttl_hours,
+        72
+    );
+    let config = parse("[api]\nbot_write_approval_ttl_hours = 720\n").expect("a valid ttl");
+    assert_eq!(config.api.bot_write_approval_ttl_hours, 720);
+    for bad in [0_u64, 721] {
+        let reported = issues(&format!("[api]\nbot_write_approval_ttl_hours = {bad}\n"));
+        assert!(
+            reported
+                .iter()
+                .any(|issue| issue.contains("api.bot_write_approval_ttl_hours")),
+            "{bad} was not rejected: {reported:?}"
+        );
+    }
+}
