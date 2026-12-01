@@ -2,6 +2,7 @@
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { agentTypeKey } from '#lib/admin/agent-types.js';
 	import BotAccessDialog from '#lib/admin/bot-access/BotAccessDialog.svelte';
+	import WriteApprovalDialog from '#lib/admin/write-approval/WriteApprovalDialog.svelte';
 	import { accessSummary } from '#lib/admin/bot-access/rules.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
@@ -70,6 +71,8 @@
 	let createdToken = $state<CreateBotResponse | null>(null);
 	let showAccessDialog = $state(false);
 	let accessBot = $state<Bot | null>(null);
+	let showApprovalDialog = $state(false);
+	let approvalBot = $state<Bot | null>(null);
 
 	/** Bots a project connection manages: their token and seat are changed on the project. */
 	const managedBots = $derived(managedBotIds(bots));
@@ -271,6 +274,11 @@
 		}
 
 		creatingToken = false;
+	}
+
+	function openApproval(bot: Bot) {
+		approvalBot = bot;
+		showApprovalDialog = true;
 	}
 
 	function openAccess(bot: Bot) {
@@ -582,6 +590,15 @@
 										{$t('botAccess.button')}
 									</Button>
 									<Button
+										variant="secondary"
+										size="sm"
+										disabled={!bot.is_active}
+										data-testid="write-approval-open"
+										onclick={() => openApproval(bot)}
+									>
+										{$t('writeApproval.button')}
+									</Button>
+									<Button
 										variant="danger-quiet"
 										size="sm"
 										disabled={!bot.is_active ||
@@ -853,3 +870,4 @@
 </Modal>
 
 <BotAccessDialog bind:open={showAccessDialog} {workspaceId} bot={accessBot} onsaved={loadBots} />
+<WriteApprovalDialog bind:open={showApprovalDialog} {workspaceId} bot={approvalBot} />

@@ -20,7 +20,9 @@
 		canApprove,
 		changeSummary,
 		formatBytes,
+		heldWriteFacts,
 		issueLine,
+		replayStatus,
 		riskTone,
 		staleDigest,
 		statusTone,
@@ -138,6 +140,13 @@
 
 	const pending = $derived(draft?.status === 'pending');
 	const upload = $derived(draft?.kind === 'package_upload' ? uploadFacts(draft.spec) : null);
+	const held = $derived(draft?.kind === 'bot_write' ? heldWriteFacts(draft.spec) : null);
+	const isHeld = $derived(draft?.kind === 'bot_write');
+	const heldOperation = $derived(
+		typeof draft?.target.operation === 'string' ? draft.target.operation : ''
+	);
+	const heldRisk = $derived(typeof draft?.target.risk === 'string' ? draft.target.risk : '');
+	const replay = $derived(draft ? replayStatus(draft.result) : null);
 	const baseBlocked = $derived(baseBlocksApproval(draft?.changes ?? null));
 	const blockedReason = $derived(
 		draft?.changes && baseBlocked
@@ -235,11 +244,75 @@
 				</section>
 			{/if}
 
+			{#if isHeld}
+				<section aria-labelledby="draft-held" data-testid="draft-held">
+					<h2 id="draft-held">{$t('drafts.review.heldTitle')}</h2>
+					<p class="sub">{$t('drafts.review.heldLead')}</p>
+					<dl class="facts">
+						<dt>{$t('drafts.review.operation')}</dt>
+						<dd><code>{heldOperation}</code></dd>
+						<dt>{$t('drafts.review.risk')}</dt>
+						<dd>
+							<StatusChip tone={riskTone(heldRisk)}
+								>{word(`market.risk.${heldRisk}`, heldRisk)}</StatusChip
+							>
+						</dd>
+						{#if held}
+							<dt>{$t('drafts.review.request')}</dt>
+							<dd data-testid="draft-held-request"><code>{held.method} {held.path}</code></dd>
+							{#if held.query}
+								<dt>{$t('drafts.review.query')}</dt>
+								<dd><code>{held.query}</code></dd>
+							{/if}
+							{#if held.idempotencyKey}
+								<dt>{$t('drafts.review.idempotencyKey')}</dt>
+								<dd><code>{held.idempotencyKey}</code></dd>
+							{/if}
+						{/if}
+						{#if draft.expires_at}
+							<dt>{$t('drafts.review.expires')}</dt>
+							<dd>{new Date(draft.expires_at).toLocaleString($locale ?? undefined)}</dd>
+						{/if}
+					</dl>
+					{#if held}
+						<h2 class="spaced">{$t('drafts.review.body')}</h2>
+						{#if held.body}
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								class="spec"
+								role="region"
+								tabindex="0"
+								aria-label={$t('drafts.review.body')}
+								data-testid="draft-held-body">{held.body}</pre>
+						{:else}
+							<p class="sub">{$t('drafts.review.noBody')}</p>
+						{/if}
+					{/if}
+					{#if draft.status === 'expired'}
+						<SecurityWarning title={$t('drafts.status.expired')}>
+							{$t('drafts.review.expired')}
+						</SecurityWarning>
+					{/if}
+					{#if draft.status === 'approved' && draft.result === null}
+						<SecurityWarning tone="danger" title={$t('drafts.review.heldTitle')}>
+							{$t('drafts.review.outcomeUnknown')}
+						</SecurityWarning>
+					{/if}
+					{#if replay !== null}
+						<p class="note" data-testid="draft-held-result">
+							{$t('drafts.review.replayResult')}: {$t('drafts.review.replayStatus', {
+								values: { status: String(replay) }
+							})}
+						</p>
+					{/if}
+				</section>
+			{/if}
+
 			{#if draft.changes}
 				<DraftChanges changes={draft.changes} />
 			{/if}
 
-			{#if glance}
+			{#if glance && !isHeld}
 				<section aria-labelledby="draft-glance">
 					<h2 id="draft-glance">{$t('drafts.review.glance')}</h2>
 					<ul class="issues" data-testid="draft-glance">
@@ -284,7 +357,7 @@
 				</section>
 			{/if}
 
-			<section aria-labelledby="draft-validation">
+			<section aria-labelledby="draft-validation" hidden={isHeld}>
 				<h2 id="draft-validation">{$t('drafts.review.validation')}</h2>
 				{#if draft.validation.valid}
 					<p data-testid="draft-valid">{$t('drafts.review.valid')}</p>
@@ -310,7 +383,7 @@
 				{/if}
 			</section>
 
-			<section aria-labelledby="draft-capabilities">
+			<section aria-labelledby="draft-capabilities" hidden={isHeld}>
 				<h2 id="draft-capabilities">{$t('drafts.review.capabilities')}</h2>
 				{#if draft.capability_diff.length === 0}
 					<p>{$t('drafts.review.noCapabilities')}</p>
@@ -345,7 +418,7 @@
 				{/if}
 			</section>
 
-			<section aria-labelledby="draft-public">
+			<section aria-labelledby="draft-public" hidden={isHeld}>
 				<h2 id="draft-public">{$t('drafts.review.public')}</h2>
 				{#if draft.public.length === 0}
 					<p data-testid="draft-public-none">{$t('drafts.review.noPublic')}</p>
@@ -462,6 +535,9 @@
 	}
 	.facts dd {
 		margin: 0;
+	}
+	.spaced {
+		margin-top: var(--rf-space-4);
 	}
 	.sub {
 		margin: var(--rf-space-3) 0 0;
