@@ -61,16 +61,20 @@ impl Held {
     /// Where the console shows the draft for review.
     #[must_use]
     pub fn review_path(&self) -> String {
-        match self.project_id {
-            Some(project) => format!(
-                "/workspace/{}/projects/{project}/settings/drafts?draft={}",
-                self.workspace_id, self.draft_id
-            ),
-            None => format!(
-                "/workspace/{}/settings/drafts?draft={}",
-                self.workspace_id, self.draft_id
-            ),
-        }
+        self.project_id.map_or_else(
+            || {
+                format!(
+                    "/workspace/{}/settings/drafts?draft={}",
+                    self.workspace_id, self.draft_id
+                )
+            },
+            |project| {
+                format!(
+                    "/workspace/{}/projects/{project}/settings/drafts?draft={}",
+                    self.workspace_id, self.draft_id
+                )
+            },
+        )
     }
 }
 
@@ -115,9 +119,11 @@ fn spec_of(request: &HeldRequest) -> Value {
     })
 }
 
-/// Keeps the request as a pending `bot_write` draft and returns it. The same request of the same
-/// bot while an earlier one is pending returns that draft, so a retrying agent never piles up
-/// approvals. Notifies the workspace's owners and administrators when a draft is new.
+/// Keeps the request as a pending `bot_write` draft and returns it.
+///
+/// The same request of the same bot while an earlier one is pending returns that draft, so a
+/// retrying agent never piles up approvals. Notifies the workspace's owners and administrators when
+/// a draft is new.
 ///
 /// # Errors
 /// `429` over the draft caps, or a database failure.
@@ -185,7 +191,7 @@ pub async fn hold(state: &AppState, request: HeldRequest) -> Result<Held, ApiErr
     Ok(held)
 }
 
-fn held_of(row: &store::DraftRow) -> Held {
+const fn held_of(row: &store::DraftRow) -> Held {
     Held {
         draft_id: row.id,
         expires_at: row.expires_at,

@@ -149,10 +149,7 @@ pub(super) async fn replay_bot_write(router: Router, row: &DraftRow) -> Replay {
     ) else {
         return failed(500, "the stored request is unreadable");
     };
-    let uri = match text("query") {
-        Some(query) => format!("{path}?{query}"),
-        None => path.to_owned(),
-    };
+    let uri = text("query").map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
     let body = row.spec.get("body").filter(|body| !body.is_null());
     let bytes = body
         .map(serde_json::to_vec)
@@ -174,10 +171,11 @@ pub(super) async fn replay_bot_write(router: Router, row: &DraftRow) -> Replay {
         .insert(ApprovedBotWrite::new(row.id, row.author_id, row.workspace_id));
     let Ok(response) = router.oneshot(request).await;
     let status = response.status().as_u16();
-    let (body, truncated) = match axum::body::to_bytes(response.into_body(), MAX_RESULT_BODY_BYTES).await {
-        Ok(bytes) => (serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null), false),
-        Err(_) => (Value::Null, true),
-    };
+    let (body, truncated) = axum::body::to_bytes(response.into_body(), MAX_RESULT_BODY_BYTES)
+        .await
+        .map_or((Value::Null, true), |bytes| {
+            (serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null), false)
+        });
     // Coded refusals travel as HTTP 200 with the real status in the envelope.
     let envelope = body.get("code").and_then(Value::as_i64);
     let reported = envelope

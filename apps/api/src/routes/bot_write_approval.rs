@@ -1,6 +1,7 @@
-//! Settings of the write-approval gate of one bot (MCP/MRTR design 2A.1), for a workspace owner or
-//! administrator in the console. A bot token never reaches these routes (they sit behind the
-//! user-session layer).
+//! Settings of the write-approval gate of one bot (MCP/MRTR design 2A.1).
+//!
+//! For a workspace owner or administrator in the console. A bot token never reaches these routes
+//! (they sit behind the user-session layer).
 //!
 //! * `GET  /api/v1/workspaces/{workspace_id}/bots/{bot_id}/write-approval`
 //! * `PUT  /api/v1/workspaces/{workspace_id}/bots/{bot_id}/write-approval`

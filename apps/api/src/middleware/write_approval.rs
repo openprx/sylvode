@@ -42,31 +42,32 @@ const MAX_FORMS_SCANNED: i64 = 500;
 /// Rows of one bot read: one default and one override per project, with room to spare.
 const MAX_RULES: i64 = 5_000;
 
-/// Marks the one request that carries an approved held write back through the router. It is a
-/// request extension, so it cannot arrive over the network, and it is constructed in exactly one
-/// place, `drafts/apply.rs` (a source-scan test holds that line).
+/// Marks the one request that carries an approved held write back through the router.
+///
+/// It is a request extension, so it cannot arrive over the network, and it is constructed in
+/// exactly one place, `drafts/apply.rs` (a source-scan test holds that line).
 #[derive(Clone, Debug)]
 pub struct ApprovedBotWrite {
-    draft_id: Uuid,
-    bot_id: Uuid,
-    workspace_id: Uuid,
+    draft: Uuid,
+    bot: Uuid,
+    workspace: Uuid,
 }
 
 impl ApprovedBotWrite {
     pub(crate) const fn new(draft_id: Uuid, bot_id: Uuid, workspace_id: Uuid) -> Self {
         Self {
-            draft_id,
-            bot_id,
-            workspace_id,
+            draft: draft_id,
+            bot: bot_id,
+            workspace: workspace_id,
         }
     }
 
     pub(crate) const fn draft_id(&self) -> Uuid {
-        self.draft_id
+        self.draft
     }
 
     pub(crate) const fn bot_id(&self) -> Uuid {
-        self.bot_id
+        self.bot
     }
 }
 
@@ -76,6 +77,11 @@ pub(crate) enum Gate {
     Pass(Request),
     /// The request was stored for approval; this is the answer to send, with the draft's id.
     Held(Response, Uuid),
+}
+
+#[derive(FromQueryResult)]
+struct Stored {
+    spec: Value,
 }
 
 #[derive(FromQueryResult)]
@@ -370,20 +376,12 @@ pub(crate) async fn verify_replay(
     req: Request,
 ) -> Result<Request, ApiError> {
     let refuse = || ApiError::Forbidden("the approved write does not match its draft".to_owned());
-    #[derive(FromQueryResult)]
-    struct Stored {
-        spec: Value,
-    }
     let stored = Stored::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT spec FROM artefact_drafts \
          WHERE id = $1 AND kind = 'bot_write' AND status = 'approved' AND author_kind = 'bot' \
            AND author_id = $2 AND workspace_id = $3",
-        vec![
-            approved.draft_id.into(),
-            approved.bot_id.into(),
-            approved.workspace_id.into(),
-        ],
+        vec![approved.draft.into(), approved.bot.into(), approved.workspace.into()],
     ))
     .one(&state.db)
     .await?

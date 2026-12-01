@@ -97,7 +97,7 @@ const fn accepted_code(business_code: i32) -> bool {
 }
 
 /// The business code and fixed summary the operation log records for a request the gate refused.
-fn refusal_code(error: &ApiError) -> (i32, &'static str) {
+const fn refusal_code(error: &ApiError) -> (i32, &'static str) {
     match error {
         ApiError::Forbidden(_) => (403, "forbidden"),
         ApiError::Coded { status, .. } => (*status, "http request rejected"),

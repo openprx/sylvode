@@ -943,9 +943,11 @@ async fn approve_bot_write(
     store::load(&state.db, id, false).await?.ok_or_else(ApiError::internal)
 }
 
-/// `POST /api/v1/drafts/{id}/withdraw`: the author takes a pending draft back. Exactly one of this
-/// and a review wins the pending row: `cancelled` answers 200 (again too), any other status 409
-/// `draft_not_pending` naming it. Anyone but the author gets the uniform 404 of a draft read.
+/// `POST /api/v1/drafts/{id}/withdraw`: the author takes a pending draft back.
+///
+/// Exactly one of this and a review wins the pending row: `cancelled` answers 200 (again too), any
+/// other status 409 `draft_not_pending` naming it. Anyone but the author gets the uniform 404 of a
+/// draft read.
 pub async fn withdraw_draft(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
