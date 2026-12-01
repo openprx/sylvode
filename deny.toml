@@ -96,4 +96,7 @@ unknown-git = "deny"
 allow-registry = [
     "https://github.com/rust-lang/crates.io-index",
 ]
-allow-git = []
+# Loro fork pin for loro-dev/loro#1366 (SV-14); drop with the [patch.crates-io] entries once upstream releases.
+allow-git = [
+    "https://github.com/g1e2x87/loro",
+]
