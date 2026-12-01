@@ -282,9 +282,10 @@ rate limits when it is exposed publicly.
 Before serving a bot request, including discovery, static tools and SSE, the server checks
 `GET /api/v1/auth/me`. It reuses a successful check for up to 30 seconds. An API 401
 (HTTP status or response envelope) or a listen stream’s `revoked` event immediately evicts
-that bot’s entry. The next request rechecks the credential. An unknown, expired or revoked
-credential receives HTTP 401 with a Bearer challenge. If the API cannot verify a credential,
-the server returns HTTP 503 and the client can retry.
+that bot’s entry. A request still waiting on the evicted entry rechecks the credential before
+dispatch. Concurrent requests share the lookup and its verdict. An unknown, expired or revoked
+credential receives HTTP 401 with a Bearer challenge. If verification times out or the API is
+unavailable, the server returns HTTP 503 and a later request can retry.
 
 Tokens that start with `sva_` are delegated OAuth access tokens; see
 [Delegated access](#delegated-access-oauth).
@@ -387,8 +388,10 @@ only**, and is switched on by three `[mcp]` keys set together:
 | `oauth_forward_secret` | Internal forwarding credential, at least 32 bytes, never logged | `[oauth] internal_forward_secret` |
 
 A partial set refuses to start and names the missing keys. Without the keys, `sva_` tokens are
-refused with `401` and nothing else changes. An `sva_` token on `/sse` or `/messages` is refused
-with `403`; the `sse` transport and the Flow-only profile never serve delegated callers.
+refused with `401`. With delegated access enabled, both `/sse` and `/messages` check the
+context of a well-formed token before refusing the request. An active `sva_` token receives `403`, an invalid or
+expired token receives `401`, and an unavailable context check returns `503`. The `sse`
+transport and the Flow-only profile do not serve delegated callers.
 
 What the server does for a delegated caller:
 

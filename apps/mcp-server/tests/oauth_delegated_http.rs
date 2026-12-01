@@ -222,7 +222,14 @@ fn router(client: SylvodeClient, inbound: Arc<InboundAuth>) -> Router {
     let protected = Router::new()
         .route("/mcp/rpc", post(rpc))
         .route("/sse", get(sse_stub))
-        .route_layer(from_fn_with_state((Arc::clone(&inbound), client.clone()), inbound_auth));
+        .route_layer(from_fn_with_state(
+            (
+                Arc::clone(&inbound),
+                client.clone(),
+                platform::config::McpHttpLimits::default().request_timeout,
+            ),
+            inbound_auth,
+        ));
     let mut app = Router::new().merge(protected);
     if let Some(settings) = inbound.settings() {
         app = app.merge(well_known_routes(settings));

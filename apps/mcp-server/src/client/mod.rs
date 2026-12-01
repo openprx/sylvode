@@ -17,6 +17,21 @@ mod tasks_state;
 mod workspace;
 use workspace::{BotIdentity, IDENTITY_CAPACITY, IDENTITY_TTL, IdentityCache, NOT_A_BOT_TOKEN, bot_of_me};
 
+pub(crate) const IDENTITY_PATH: &str = "/api/v1/auth/me";
+
+/// Both identity verifiers cap the bytes received, including chunked bodies with no length.
+pub(crate) async fn read_identity_body(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    const LIMIT: usize = 64 * 1024;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Failed to read identity response")? {
+        if chunk.len() > LIMIT - body.len() {
+            return Err("Identity response exceeds 64 KiB".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct CommentListQuery {
     page: Option<u32>,
@@ -344,6 +359,7 @@ pub struct ListRecordsQuery<'a> {
     pub filter_value: Option<&'a str>,
 }
 
+#[derive(Clone)]
 pub(crate) enum ApiCallError {
     Unauthorized(String),
     Upstream(String),
@@ -510,26 +526,26 @@ impl SylvodeClient {
     }
 
     pub(crate) async fn verified_bot(&self, bot: &BotToken) -> Result<BotIdentity, ApiCallError> {
-        let slot = self.identity_cache.slot(bot.cache_key()).await;
-        slot.get_or_try_init(|| async {
-            self.acting_as(OutboundCredential::bot(bot.clone()))
-                .fetch_identity()
-                .await?
-                .ok_or_else(|| {
-                    ApiCallError::Upstream("Malformed response from /api/v1/auth/me: missing bot identity".to_string())
-                })
-        })
-        .await
-        .copied()
+        self.identity_cache
+            .verify(bot.cache_key(), || async {
+                self.acting_as(OutboundCredential::bot(bot.clone()))
+                    .fetch_identity()
+                    .await?
+                    .ok_or_else(|| {
+                        ApiCallError::Upstream(
+                            "Malformed response from /api/v1/auth/me: missing bot identity".to_string(),
+                        )
+                    })
+            })
+            .await
     }
 
     async fn fetch_identity(&self) -> Result<Option<BotIdentity>, ApiCallError> {
-        const PATH: &str = "/api/v1/auth/me";
         let request = self
             .no_redirect_client
-            .get(format!("{}{PATH}", self.base_url))
+            .get(format!("{}{IDENTITY_PATH}", self.base_url))
             .timeout(std::time::Duration::from_secs(5));
-        let me: Value = self.send_checked(request, PATH).await?;
+        let me: Value = self.send_checked(request, IDENTITY_PATH).await?;
         bot_of_me(&me).map_err(ApiCallError::Upstream)
     }
 
@@ -593,10 +609,14 @@ impl SylvodeClient {
             self.evict_identity().await;
             return Err(ApiCallError::Unauthorized(rejected_request_error(status, path, "")));
         }
-        let body = resp
-            .text()
-            .await
-            .map_err(|e| format!("Failed to read response body from {path}: {e}"))?;
+        let body = if path == IDENTITY_PATH {
+            String::from_utf8(read_identity_body(resp).await?)
+                .map_err(|_| "Invalid UTF-8 in identity response".to_owned())?
+        } else {
+            resp.text()
+                .await
+                .map_err(|e| format!("Failed to read response body from {path}: {e}"))?
+        };
 
         if !status.is_success() {
             return Err(rejected_request_error(status, path, &body).into());

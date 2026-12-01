@@ -1,11 +1,11 @@
 //! Bounded cache of the identity reported by the API for a bot bearer.
 
+use super::ApiCallError;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
 pub(super) const IDENTITY_TTL: Duration = Duration::from_secs(30);
@@ -22,7 +22,8 @@ pub struct BotIdentity {
     pub bot_id: Uuid,
 }
 
-type Slot = Arc<OnceCell<BotIdentity>>;
+type Verdict = Result<BotIdentity, ApiCallError>;
+type Slot = watch::Receiver<Option<Verdict>>;
 
 struct Entry {
     identity: Slot,
@@ -44,16 +45,19 @@ impl IdentityCache {
         }
     }
 
-    // Concurrent misses share a lookup. Eviction detaches the entire cell, so a lookup
-    // that began before a 401 cannot put its old answer back into the cache.
-    pub async fn slot(&self, key: [u8; 32]) -> Slot {
+    // Only the request that creates a channel gets its sender. If it is cancelled, the
+    // channel closes and its waiters can report an outage without starting another lookup.
+    async fn slot(&self, key: [u8; 32]) -> (Slot, Option<watch::Sender<Option<Verdict>>>) {
         let mut entries = self.entries.lock().await;
         if let Some(entry) = entries.get(&key)
             && entry.started.elapsed() < self.lifetime
         {
-            return Arc::clone(&entry.identity);
+            // An empty channel with no sender belongs to a cancelled request.
+            if entry.identity.has_changed().is_ok() || entry.identity.borrow().is_some() {
+                return (entry.identity.clone(), None);
+            }
         }
-        if entries.len() >= self.capacity {
+        if entries.len() >= self.capacity && !entries.contains_key(&key) {
             entries.retain(|_, entry| entry.started.elapsed() < self.lifetime);
             if entries.len() >= self.capacity
                 && let Some(oldest) = entries.iter().min_by_key(|(_, e)| e.started).map(|(key, _)| *key)
@@ -61,15 +65,58 @@ impl IdentityCache {
                 entries.remove(&oldest);
             }
         }
-        let identity = Arc::new(OnceCell::new());
+        let (sender, identity) = watch::channel(None);
         entries.insert(
             key,
             Entry {
-                identity: Arc::clone(&identity),
+                identity: identity.clone(),
                 started: Instant::now(),
             },
         );
-        identity
+        drop(entries);
+        (identity, Some(sender))
+    }
+
+    pub async fn verify<F: Future<Output = Verdict>>(&self, key: [u8; 32], lookup: impl Fn() -> F) -> Verdict {
+        for _ in 0..2 {
+            let (mut slot, sender) = self.slot(key).await;
+            if let Some(sender) = sender {
+                let verdict = lookup().await;
+                if verdict.is_err() {
+                    // Waiters retain the channel. A later caller may start a fresh attempt.
+                    let mut entries = self.entries.lock().await;
+                    if entries
+                        .get(&key)
+                        .is_some_and(|entry| entry.identity.same_channel(&slot))
+                    {
+                        entries.remove(&key);
+                    }
+                }
+                sender.send_replace(Some(verdict));
+            }
+            let identity = loop {
+                let current = slot.borrow_and_update().clone();
+                if let Some(verdict) = current {
+                    break verdict?;
+                }
+                slot.changed()
+                    .await
+                    .map_err(|_| ApiCallError::Upstream("Bot identity lookup was interrupted".into()))?;
+            };
+
+            // The channel identifies this generation. Check under the same lock as eviction
+            // before accepting a success, including one delivered to an existing waiter.
+            let entries = self.entries.lock().await;
+            if entries
+                .get(&key)
+                .is_some_and(|entry| entry.identity.same_channel(&slot) && entry.started.elapsed() < self.lifetime)
+            {
+                return Ok(identity);
+            }
+        }
+        Err(ApiCallError::Upstream(
+            "Bot identity changed during verification".into(),
+        ))
     }
 
     pub async fn evict(&self, key: [u8; 32]) {
@@ -96,7 +143,6 @@ pub(super) fn bot_of_me(me: &Value) -> Result<Option<BotIdentity>, String> {
 mod tests {
     use super::{IdentityCache, bot_of_me};
     use serde_json::json;
-    use std::sync::Arc;
     use std::time::Duration;
 
     fn key(raw: &str) -> [u8; 32] {
@@ -128,10 +174,10 @@ mod tests {
     #[tokio::test]
     async fn an_entry_expires_after_the_lifetime() {
         let cache = IdentityCache::new(Duration::from_millis(40), 8);
-        let first = cache.slot(key("token-a")).await;
-        assert!(Arc::ptr_eq(&first, &cache.slot(key("token-a")).await));
+        let (first, _sender) = cache.slot(key("token-a")).await;
+        assert!(first.same_channel(&cache.slot(key("token-a")).await.0));
         tokio::time::sleep(Duration::from_millis(80)).await;
-        assert!(!Arc::ptr_eq(&first, &cache.slot(key("token-a")).await));
+        assert!(!first.same_channel(&cache.slot(key("token-a")).await.0));
     }
 
     #[tokio::test]
@@ -146,6 +192,36 @@ mod tests {
         for index in 0..5 {
             assert_eq!(keys.contains(&key(&format!("token-{index}"))), index >= 2);
         }
+    }
+
+    #[tokio::test]
+    async fn concurrent_waiters_share_an_upstream_failure_and_a_later_request_retries() {
+        let cache = IdentityCache::new(Duration::from_secs(30), 8);
+        let attempts = std::cell::Cell::new(0);
+        let release = tokio::sync::Notify::new();
+        let lookup = || async {
+            attempts.set(attempts.get() + 1);
+            release.notified().await;
+            Err(super::ApiCallError::Upstream("unavailable".into()))
+        };
+        let token = key("token-a");
+        // Poll both requests into the same attempt before releasing the upstream failure.
+        let (first, second, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(biased;
+                cache.verify(token, lookup),
+                cache.verify(token, lookup),
+                async { release.notify_one() },
+            )
+        })
+        .await
+        .expect("waiters receive the failed attempt");
+        for result in [first, second] {
+            assert!(matches!(result, Err(super::ApiCallError::Upstream(message)) if message == "unavailable"));
+        }
+        assert_eq!(attempts.get(), 1);
+        release.notify_one();
+        assert!(cache.verify(token, lookup).await.is_err());
+        assert_eq!(attempts.get(), 2);
     }
 
     #[tokio::test]
