@@ -1011,6 +1011,17 @@ async fn an_access_change_without_a_notification_is_found_by_the_tick() {
     rig.finish().await;
 }
 
+/// Waits until a fresh stream has been quiet for 500 ms, reading at most six windows (3 s), so
+/// notifications caused by setting the test up do not count as effects of the step under test.
+async fn settle(stream: &mut Sse) -> bool {
+    for _ in 0..6 {
+        if stream.silent_for(Duration::from_millis(500)).await {
+            return true;
+        }
+    }
+    false
+}
+
 #[tokio::test]
 async fn every_way_of_revoking_a_token_ends_the_stream_at_once_and_a_reconnect_is_refused() {
     let Some(rig) = Rig::standard("hints_revoked").await else {
@@ -1037,6 +1048,11 @@ async fn every_way_of_revoking_a_token_ends_the_stream_at_once_and_a_reconnect_i
         let mut sse = rig.open(&bot).await;
         let other = rig.bot().await;
         let mut untouched = rig.open(&other).await;
+        // Creating a bot writes its access rows, and the asynchronous `access_changed` that
+        // follows can reach a stream opened just before it. Let both streams settle first so the
+        // checks below see only what the revocation causes.
+        assert!(settle(&mut sse).await, "{name}: the revoked bot's stream settles");
+        assert!(settle(&mut untouched).await, "{name}: the other bot's stream settles");
         exec(rig.db(), sql, vec![bot.id.into()]).await;
         let started = Instant::now();
         let messages = sse.read_to_end(Duration::from_secs(3)).await;
