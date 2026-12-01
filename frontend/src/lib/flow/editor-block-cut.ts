@@ -2,6 +2,7 @@
 import { LoroList, LoroMap, type LoroDoc, type LoroTreeNode, type UndoManager } from 'loro-crdt';
 import type { Node } from 'prosemirror-model';
 import { atomicEditorWrite, EditorPreflightError } from './editor-batch';
+import { editorUndoGeneration } from './editor-session';
 import { structureEntries, hasPageStructure } from './vendor/loro-prosemirror/page-structure';
 import { createLoroMap, type LoroDocType } from './vendor/loro-prosemirror/lib';
 import { issueBlockCutTicket, blockCutTicket, consumeBlockCutTicket } from './body/clipboard';
@@ -9,6 +10,7 @@ interface CutRecord {
 	blocks: string;
 	state: 'prepared' | 'cut';
 	history?: string;
+	undoGeneration?: number;
 	entries: { cid: string; depth: number; content: string }[];
 }
 function fail(): never {
@@ -114,6 +116,7 @@ export function applyBlockCut(
 	const needsFallback = all.length === record.entries.length;
 	const physical = doc.getMap('doc').get('children');
 	if (!(physical instanceof LoroList)) fail();
+	const undoGeneration = editorUndoGeneration(doc);
 	atomicEditorWrite(
 		doc,
 		() => {
@@ -129,6 +132,7 @@ export function applyBlockCut(
 		{ undoManager: manager, groupIntent: true, protectStorage: needsFallback }
 	);
 	record.state = 'cut';
+	record.undoGeneration = undoGeneration;
 	record.history = placementHistory(doc, selected);
 }
 export function pasteBlockCut(
@@ -142,6 +146,7 @@ export function pasteBlockCut(
 		all = structureEntries(doc);
 	if (
 		record.state !== 'cut' ||
+		record.undoGeneration !== editorUndoGeneration(doc) ||
 		record.history !== placementHistory(doc, new Set(record.entries.map((entry) => entry.cid)))
 	)
 		fail();
