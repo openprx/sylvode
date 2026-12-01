@@ -59,6 +59,10 @@ async fn send_structured(
         .await
         .map_err(|err| StructuredApiError::transport(format!("Request failed: {err}")))?;
     let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        client.evict_identity().await;
+        return Err(StructuredApiError::transport(rejected_request_error(status, path, "")));
+    }
     let body = response
         .text()
         .await
@@ -75,7 +79,11 @@ async fn send_structured(
             "Malformed response from {path}: expected an API envelope"
         )));
     };
-    match envelope.get("code").and_then(Value::as_i64) {
+    let code = envelope.get("code").and_then(Value::as_i64);
+    if code == Some(401) {
+        client.evict_identity().await;
+    }
+    match code {
         Some(0) => Ok(payload),
         Some(code) => Err(StructuredApiError {
             // Match the legacy client's information-disclosure boundary: never relay backend

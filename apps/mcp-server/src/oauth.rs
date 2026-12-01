@@ -26,8 +26,7 @@
 //! `Authorization` header (the token) and the configuration file (the credential) only, are never
 //! formatted into a log line, an error or a tool result, and are never written anywhere.
 
-use crate::client::OutboundCredential;
-use crate::client::SylvodeClient;
+use crate::client::{ApiCallError, OutboundCredential, SylvodeClient};
 use crate::era::Era;
 use crate::http_modern;
 use crate::oauth_scopes::{self, ToolDecision};
@@ -241,6 +240,17 @@ fn with_challenge(status: StatusCode, challenge: &str, body: Value) -> Response 
 /// whose bot token the API does not accept).
 pub fn credential_refused_response(auth: &InboundAuth) -> Response {
     invalid_token_response(auth.settings().map(AsRef::as_ref))
+}
+
+fn verification_unavailable() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({
+            "error": "server_error",
+            "error_description": "the access token could not be verified; try again later",
+        })),
+    )
+        .into_response()
 }
 
 fn invalid_token_response(settings: Option<&OAuthSettings>) -> Response {
@@ -704,11 +714,14 @@ static NO_TOKEN_LOG: http_modern::LogRate = http_modern::LogRate::new();
 /// the only routes outside it.
 ///
 /// * No token: `401`; with OAuth on, the challenge carries `resource_metadata` and `scope`.
-/// * A malformed bot credential: `401`. Canonical bot and user credentials are forwarded to the API.
-/// * A `sva_` token: never forwarded as it came. Without delegated access, `401`. On any path but
-///   `POST /mcp/rpc`, `403`. Otherwise the API is asked what the token allows: `401` when it does
-///   not vouch for it, `503` when no answer can be had.
-pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Request, next: Next) -> Response {
+/// * A bot bearer needs a fresh API identity. Console bearers pass their live sign-in check.
+/// * A delegated bearer needs an active token context. A valid delegated caller receives `403`
+///   on any endpoint other than `POST /mcp/rpc`. Verification outages return `503`.
+pub async fn inbound_auth(
+    State((auth, client)): State<(Arc<InboundAuth>, SylvodeClient)>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let settings = auth.settings().map(AsRef::as_ref);
     let Ok(caller) = caller_token(request.headers()) else {
         return invalid_token_response(settings);
@@ -746,21 +759,25 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
                 }
                 ConsoleOutcome::Unavailable => {
                     tracing::warn!(path = %request.uri().path(), "Refused a console bearer: no live check verdict");
-                    (
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        Json(json!({
-                            "error": "server_error",
-                            "error_description": "the access token could not be verified; try again later",
-                        })),
-                    )
-                        .into_response()
+                    verification_unavailable()
                 }
             };
         }
-        caller => {
-            request.extensions_mut().insert(caller);
-            return next.run(request).await;
+        Caller::Bot(bot) => {
+            return match client.verified_bot(&bot).await {
+                Ok(_) => {
+                    request.extensions_mut().insert(Caller::Bot(bot));
+                    next.run(request).await
+                }
+                Err(ApiCallError::Unauthorized(_)) => with_challenge(
+                    StatusCode::UNAUTHORIZED,
+                    &settings.map_or_else(|| "Bearer".to_owned(), |oauth| challenge_invalid_token(Some(oauth))),
+                    json!({"error": "invalid_token"}),
+                ),
+                Err(ApiCallError::Upstream(_)) => verification_unavailable(),
+            };
         }
+        Caller::Delegated(_) => return invalid_token_response(settings),
     };
 
     let Some(delegated) = auth.delegated.as_ref() else {
@@ -770,20 +787,6 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
         );
         return invalid_token_response(None);
     };
-    if request.method() != Method::POST || request.uri().path() != DELEGATED_RPC_PATH {
-        tracing::warn!(
-            path = %request.uri().path(),
-            "Rejected a delegated token on an endpoint that does not serve delegated access"
-        );
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": "forbidden",
-                "error_description": "delegated access is available on POST /mcp/rpc only",
-            })),
-        )
-            .into_response();
-    }
     if !has_delegated_token_shape(token.expose()) {
         tracing::warn!("Rejected a delegated token that is not shaped like one");
         return invalid_token_response(Some(&delegated.settings));
@@ -791,6 +794,20 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
 
     match delegated.source.resolve(&token).await {
         ContextOutcome::Active(context) if context.expires_at > unix_now() => {
+            if request.method() != Method::POST || request.uri().path() != DELEGATED_RPC_PATH {
+                tracing::warn!(
+                    path = %request.uri().path(),
+                    "Rejected a delegated token on an endpoint that does not serve delegated access"
+                );
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "error": "forbidden",
+                        "error_description": "delegated access is available on POST /mcp/rpc only",
+                    })),
+                )
+                    .into_response();
+            }
             tracing::debug!(
                 grant_id = %context.grant_id,
                 client_id = %context.client_id,
@@ -810,14 +827,7 @@ pub async fn inbound_auth(State(auth): State<Arc<InboundAuth>>, mut request: Req
         }
         ContextOutcome::Unavailable(reason) => {
             tracing::warn!(reason = ?reason, "Refused a delegated request: the token context could not be obtained");
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({
-                    "error": "server_error",
-                    "error_description": "the access token could not be verified; try again later",
-                })),
-            )
-                .into_response()
+            verification_unavailable()
         }
     }
 }

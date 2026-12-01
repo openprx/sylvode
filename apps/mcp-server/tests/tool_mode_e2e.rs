@@ -3,8 +3,8 @@
 //! `search` is the default of every transport. stdio takes the mode from `[mcp] tool_mode` and
 //! `serve --tools` overrides it; HTTP takes it per request from `?tools=` or
 //! `X-Sylvode-Tool-Mode` and falls back to the configured one. `[mcp] allow_write_call = false`
-//! makes `sylvode_write` answer that writes are disabled. None of these checks needs the API:
-//! listing and refusals never leave the process.
+//! makes `sylvode_write` answer that writes are disabled. The HTTP fixture serves the caller’s identity.
+//! Tool listing and write refusals run locally after admission.
 
 #[allow(dead_code)]
 mod support;
@@ -262,7 +262,7 @@ impl Http {
         drop(listener);
         let config = write_config_with_extra_mcp_keys(
             &McpSettings {
-                api_url: API_URL,
+                api_url: &support::identity_api(BOT_TOKEN).await?,
                 bot_token: None,
                 workspace_id: Some(WORKSPACE),
                 transport: Some("http"),

@@ -885,6 +885,7 @@ async fn run_hub(
         match read_upstream(&hub, &mut stream, &shutdown).await {
             Pass::Stop => return,
             Pass::Revoked => {
+                client.evict_identity().await;
                 tracing::info!("A listen hub ended: the credential is revoked or expired");
                 hubs.revoke(&hub, Refusal::Unauthorized);
                 return;

@@ -159,9 +159,10 @@ The server speaks two protocol eras on the same endpoints (`POST /mcp/rpc` and s
   `2025-06-18`, `2025-03-26` or `2024-11-05`, and answers `2025-11-25` otherwise. `ping` and
   `notifications/initialized` work as before. The legacy HTTP+SSE transport (`GET /sse`,
   `POST /messages`) is legacy only.
-* **Modern (`2026-07-28`).** There is no handshake. A client may probe with `server/discover`
-  (no API call; the result carries `supportedVersions`, `capabilities`, `instructions`, `ttlMs`,
-  `cacheScope` and the server identity in `_meta`). A request is modern exactly when
+* **Modern (`2026-07-28`).** There is no handshake. An authenticated HTTP caller may probe with `server/discover`.
+  The result carries `supportedVersions`, `capabilities`, `instructions`, `ttlMs`,
+  `cacheScope` and the server identity in `_meta`. The result’s `ttlMs` governs client-side caching.
+  Every HTTP request still passes inbound authentication. A request is modern exactly when
   `params._meta["io.modelcontextprotocol/protocolVersion"]` is present; the HTTP header
   `MCP-Protocol-Version` alone never selects the era. Modern results carry `resultType`,
   `_meta` server info and, for lists and reads, `ttlMs` and `cacheScope` (board data has
@@ -235,8 +236,8 @@ Who holds a stream open:
 * Nobody else. A user token, a delegated (OAuth) caller, a Flow-only server and a request that
   asks for nothing the server honours get the acknowledgment with the empty subset and the final
   result at once, and hold no slot. A credential the API does not accept never gets a stream:
-  it is answered `401` before any event. If the API cannot be asked, the answer is a plain JSON
-  `-32603` ("push unavailable, retry") so the client backs off.
+  it is answered `401` before any event. After authentication, a failure to open the upstream
+  hint stream returns a plain JSON `-32603` ("push unavailable, retry").
 
 Limits: 1,000 open streams per credential (the key is a digest of the bearer token),
 `[mcp] max_listen_streams` (default 10,000) per process, beyond either the request is answered
@@ -244,7 +245,7 @@ Limits: 1,000 open streams per credential (the key is a digest of the bearer tok
 `data.reason`): `busy`, when the API itself is at its stream limits for the credential or the
 process, and `throttled`, when the client address has had 20 credentials refused by the API within 30
 seconds (the window equals `Retry-After`; attempts are counted before the API is asked, so a burst cannot get past it); until the window
-ends such a client gets no API request for a credential the server does not already serve
+ends the hub skips upstream stream-open requests for credentials it does not already serve
 (credentials with a live stream are unaffected). The client address is the socket peer, except
 when the peer is listed in `[mcp] trusted_proxies` (default: loopback): then it is the peer's
 `X-Real-IP` header, which the proxy must overwrite (nginx: `proxy_set_header X-Real-IP
@@ -278,6 +279,13 @@ its own credential,
 `bind_addr` may be any reachable address; put the server behind a reverse proxy or tunnel with
 rate limits when it is exposed publicly.
 
+Before serving a bot request, including discovery, static tools and SSE, the server checks
+`GET /api/v1/auth/me`. It reuses a successful check for up to 30 seconds. An API 401
+(HTTP status or response envelope) or a listen stream’s `revoked` event immediately evicts
+that bot’s entry. The next request rechecks the credential. An unknown, expired or revoked
+credential receives HTTP 401 with a Bearer challenge. If the API cannot verify a credential,
+the server returns HTTP 503 and the client can retry.
+
 Tokens that start with `sva_` are delegated OAuth access tokens; see
 [Delegated access](#delegated-access-oauth).
 
@@ -295,14 +303,11 @@ are created.
 
 One `http` or `sse` server serves callers of any number of workspaces. A request acts in the
 workspace its own bot token belongs to, which the server reads from `GET /api/v1/auth/me`
-(`data.bot.workspace_id`) with the caller's token the first time a tool needs a workspace:
-`projects.list`, `projects.create`, `project_types.list`, `members.list`, `bot_operation_logs.list`,
-the workspace label tools and the milestone list and create tools. Tools that name an object of their
-own (a project, a work item) need no lookup.
+(`data.bot.workspace_id`) during inbound authentication. Workspace-scoped tools such as
+`projects.list` and `labels.list` reuse that identity.
 
-- The answer is kept for 60 seconds per token, under the SHA-256 of the token, for at most 1,000
-  tokens at once; the oldest entry makes room when the table is full. A failed lookup is not kept.
-  The token itself is never stored in the table, logged or echoed in an error.
+- The cache holds up to 1,000 bot identities, keyed by the SHA-256 of the token.
+  The oldest entry makes room when the table is full. The token itself is never stored in the table.
 - A token that belongs to no bot (a user token) has no workspace to take: a call that needs one is
   refused with `401`, and no workspace route is called.
 - `[mcp] workspace_id` plays no part on `http` and `sse`, so a deployment leaves it out. It is still

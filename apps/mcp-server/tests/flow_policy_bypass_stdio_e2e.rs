@@ -60,6 +60,12 @@ const PROJECTLESS_OBJECT: &str = "55555555-5555-4555-8555-555555555555";
 fn flow_router() -> Router {
     Router::new()
         .route(
+            "/api/v1/auth/me",
+            get(|| async {
+                Json(json!({"code": 0, "data": {"bot": {"bot_id": OWNED_OBJECT, "workspace_id": WORKSPACE}}}))
+            }),
+        )
+        .route(
             "/api/v2/flow/workspaces/{workspace_id}/scope",
             get(|| async { Json(json!({"code": 0, "message": "ok", "data": {"scope": {"id": SCOPE}, "roots": []}})) }),
         )
@@ -516,7 +522,7 @@ fn alias_api_router() -> Router {
                 "workspace_id":WORKSPACE,
                 "project_id":OWNING_PROJECT,
                 "form_id":OWNED_OBJECT,
-                "bot":{"bot_id":OWNED_OBJECT},
+                "bot":{"bot_id":OWNED_OBJECT,"workspace_id":WORKSPACE},
                 "scope":{"id":SCOPE},
                 "recent_decisions":[],
                 "mcp":{"tool_registry":{}}

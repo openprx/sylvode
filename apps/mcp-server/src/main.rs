@@ -462,7 +462,7 @@ fn serve_router(state: SseState, protected: Router<SseState>) -> Router {
     // that is not allowed learns nothing, not even whether its token is valid.
     let protected = protected
         .route_layer(middleware::from_fn_with_state(
-            Arc::clone(&state.inbound),
+            (Arc::clone(&state.inbound), state.client.clone()),
             oauth::inbound_auth,
         ))
         .route_layer(middleware::from_fn_with_state(
@@ -577,8 +577,8 @@ async fn run_with_body(
     response
 }
 
-/// The rule of the JSON-RPC routes for body size and time. The inbound authentication does not
-/// look up an ordinary bearer token before the handler, so a body is read up to 2 MiB within 30 s
+/// The rule of the JSON-RPC routes for body size and time. After inbound authentication,
+/// a body is read up to 2 MiB within 30 s
 /// without trusting the caller. A larger one is admitted only when its `Content-Length` (at most
 /// [`RPC_BODY_LIMIT`]) is declared, its client address holds no other large body, its credential is
 /// authorized by the API to submit packages (see [`large_body`]) and a
