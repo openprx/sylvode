@@ -10,6 +10,20 @@ export function recalledEditorSelection(doc: object): RelativeSelection | undefi
 }
 import type { LoroDoc, UndoManager } from 'loro-crdt';
 const histories = new WeakMap<object, UndoManager>();
+const undoGenerations = new WeakMap<object, { current: number; stop: () => void }>();
+export function editorUndoGeneration(doc: LoroDoc): number {
+	const existing = undoGenerations.get(doc);
+	if (existing) return existing.current;
+	// Loro emits the "undo" origin for both undo and redo.
+	const generation = {
+		current: 0,
+		stop: doc.subscribe((event) => {
+			if (event.by === 'local' && event.origin === 'undo') generation.current++;
+		})
+	};
+	undoGenerations.set(doc, generation);
+	return generation.current;
+}
 const closedDocs = new WeakSet<object>();
 export function editorSessionAvailable(doc: object): boolean {
 	return !closedDocs.has(doc);
@@ -30,6 +44,8 @@ export async function pageUndoManager(doc: LoroDoc): Promise<UndoManager> {
 }
 export function releaseEditorSession(doc: object): void {
 	closedDocs.add(doc);
+	undoGenerations.get(doc)?.stop();
+	undoGenerations.delete(doc);
 	histories.get(doc)?.free();
 	histories.delete(doc);
 	selections.delete(doc);

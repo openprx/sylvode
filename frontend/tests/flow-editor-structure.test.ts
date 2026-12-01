@@ -237,9 +237,13 @@ test('after native Tree movement a rich source stays intact when a different tar
 test('native Tree deletion undo restores the same body CID and remains editable with historic placements', async () => {
 	const { UndoManager } = await import('loro-crdt');
 	const { doc, mapping, tree } = fixture();
-	const manager = new UndoManager(doc, { mergeInterval: 0 });
 	const before = structureEntries(doc);
 	const target = before[0];
+	const historic = tree.createNode();
+	historic.data.set('block_cid', target.block.id);
+	tree.delete(historic.id);
+	doc.commit();
+	const manager = new UndoManager(doc, { mergeInterval: 0 });
 	const origins: string[] = [];
 	const stop = doc.subscribe((event) => {
 		origins.push(event.origin ?? '');
@@ -254,7 +258,8 @@ test('native Tree deletion undo restores the same body CID and remains editable 
 	manager.undo();
 	let restored = structureEntries(doc);
 	assert.equal(restored[0].block.id, target.block.id);
-	assert.notEqual(restored[0].tree.id, target.tree.id);
+	// Loro 1.19 undo preserves a revived node's identity.
+	assert.equal(restored[0].tree.id, target.tree.id);
 	assert.equal(
 		tree
 			.getNodes({ withDeleted: true })

@@ -122,6 +122,30 @@ test('full Page cut creates an excluded placeholder carrier and undo/redo retain
 		ids
 	);
 });
+test('an unrelated edit preserves the cut ticket until the edit is undone', async () => {
+	for (const undoEdit of [false, true]) {
+		const { doc, manager, ids } = await fixture();
+		const blocks = read(doc)
+			.content.content.slice(0, 2)
+			.map((node) => node.toJSON());
+		const ticket = prepareBlockCut(doc, ids.slice(0, 2), blocks);
+		applyBlockCut(doc, ticket, blocks, manager, fallback);
+		manager.setMergeInterval(0);
+		const meta = (doc as LoroDoc).getMap('flow_editor_structure_meta');
+		meta.set('note', 'edited');
+		doc.commit();
+		if (undoEdit) {
+			assert.equal(manager.undo(), true);
+			assert.deepEqual(
+				structureEntries(doc).map((entry) => entry.block.id),
+				[ids[2]]
+			);
+			assert.throws(() => pasteBlockCut(doc, ticket, blocks, ids[2], manager));
+		} else {
+			assert.deepEqual(pasteBlockCut(doc, ticket, blocks, ids[2], manager), ids.slice(0, 2));
+		}
+	}
+});
 test('foreign/replayed/revoked cut or concurrently restored/edited source cannot mutate document or undo stack', async () => {
 	const { doc, manager, ids } = await fixture(),
 		other = await fixture();
