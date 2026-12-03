@@ -20,7 +20,9 @@
 		canApprove,
 		changeSummary,
 		formatBytes,
+		heldBodyEntries,
 		heldWriteFacts,
+		httpMethodTone,
 		issueLine,
 		replayStatus,
 		riskTone,
@@ -153,6 +155,7 @@
 	const pending = $derived(draft?.status === 'pending');
 	const upload = $derived(draft?.kind === 'package_upload' ? uploadFacts(draft.spec) : null);
 	const held = $derived(draft?.kind === 'bot_write' ? heldWriteFacts(draft.spec) : null);
+	const heldEntries = $derived(held ? heldBodyEntries(held.body) : null);
 	const isHeld = $derived(draft?.kind === 'bot_write');
 	const heldOperation = $derived(
 		typeof draft?.target.operation === 'string' ? draft.target.operation : ''
@@ -260,42 +263,88 @@
 				<section aria-labelledby="draft-held" data-testid="draft-held">
 					<h2 id="draft-held">{$t('drafts.review.heldTitle')}</h2>
 					<p class="sub">{$t('drafts.review.heldLead')}</p>
-					<dl class="facts">
-						<dt>{$t('drafts.review.operation')}</dt>
-						<dd><code>{heldOperation}</code></dd>
-						<dt>{$t('drafts.review.risk')}</dt>
-						<dd>
-							<StatusChip tone={riskTone(heldRisk)}
-								>{word(`market.risk.${heldRisk}`, heldRisk)}</StatusChip
-							>
-						</dd>
+					<div class="held-card">
+						<div class="held-head">
+							{#if heldOperation}
+								<StatusChip tone="neutral">{heldOperation}</StatusChip>
+							{/if}
+							{#if heldRisk}
+								<StatusChip tone={riskTone(heldRisk)}
+									>{word(`market.risk.${heldRisk}`, heldRisk)}</StatusChip
+								>
+							{/if}
+						</div>
 						{#if held}
-							<dt>{$t('drafts.review.request')}</dt>
-							<dd data-testid="draft-held-request"><code>{held.method} {held.path}</code></dd>
-							{#if held.query}
-								<dt>{$t('drafts.review.query')}</dt>
-								<dd><code>{held.query}</code></dd>
-							{/if}
-							{#if held.idempotencyKey}
-								<dt>{$t('drafts.review.idempotencyKey')}</dt>
-								<dd><code>{held.idempotencyKey}</code></dd>
-							{/if}
+							<div class="held-request" data-testid="draft-held-request">
+								<StatusChip tone={httpMethodTone(held.method)}>{held.method}</StatusChip>
+								<code class="held-path">{held.path}</code>
+							</div>
 						{/if}
-						{#if draft.expires_at}
-							<dt>{$t('drafts.review.expires')}</dt>
-							<dd>{new Date(draft.expires_at).toLocaleString($locale ?? undefined)}</dd>
+						{#if held?.query || held?.idempotencyKey || draft.expires_at}
+							<dl class="facts">
+								{#if held?.query}
+									<dt>{$t('drafts.review.query')}</dt>
+									<dd><code>{held.query}</code></dd>
+								{/if}
+								{#if held?.idempotencyKey}
+									<dt>{$t('drafts.review.idempotencyKey')}</dt>
+									<dd><code>{held.idempotencyKey}</code></dd>
+								{/if}
+								{#if draft.expires_at}
+									<dt>{$t('drafts.review.expires')}</dt>
+									<dd>{new Date(draft.expires_at).toLocaleString($locale ?? undefined)}</dd>
+								{/if}
+							</dl>
 						{/if}
-					</dl>
+					</div>
 					{#if held}
-						<h2 class="spaced">{$t('drafts.review.body')}</h2>
 						{#if held.body}
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								class="spec"
-								role="region"
-								tabindex="0"
-								aria-label={$t('drafts.review.body')}
-								data-testid="draft-held-body">{held.body}</pre>
+							{#if heldEntries}
+								<h2 class="spaced">{$t('drafts.review.payloadSummary')}</h2>
+								<div class="scroll">
+									<table class="diff" data-testid="draft-held-summary">
+										<thead>
+											<tr>
+												<th>{$t('drafts.review.field')}</th>
+												<th>{$t('drafts.review.value')}</th>
+											</tr>
+										</thead>
+										<tbody>
+											{#each heldEntries as entry (entry.key)}
+												<tr>
+													<td class="held-field-key">{entry.label}</td>
+													<td class="held-field-val">
+														{#if entry.redacted}
+															<StatusChip tone="warning">{$t('drafts.review.redacted')}</StatusChip>
+														{:else}
+															{entry.value}
+														{/if}
+													</td>
+												</tr>
+											{/each}
+										</tbody>
+									</table>
+								</div>
+								<details class="disclosure spaced">
+									<summary>{$t('drafts.review.rawPayload')}</summary>
+									<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+									<pre
+										class="spec"
+										role="region"
+										tabindex="0"
+										aria-label={$t('drafts.review.body')}
+										data-testid="draft-held-body">{held.body}</pre>
+								</details>
+							{:else}
+								<h2 class="spaced">{$t('drafts.review.body')}</h2>
+								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+								<pre
+									class="spec"
+									role="region"
+									tabindex="0"
+									aria-label={$t('drafts.review.body')}
+									data-testid="draft-held-body">{held.body}</pre>
+							{/if}
 						{:else}
 							<p class="sub">{$t('drafts.review.noBody')}</p>
 						{/if}
@@ -598,5 +647,43 @@
 		background: var(--rf-surface);
 		border-radius: var(--rf-radius-card);
 		font-size: var(--rf-size-meta);
+	}
+	.held-card {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-3);
+		margin-top: var(--rf-space-3);
+		padding: var(--rf-space-4);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-card);
+		background: var(--rf-surface);
+	}
+	.held-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--rf-space-2);
+	}
+	.held-request {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--rf-space-3);
+	}
+	.held-path {
+		font-family: var(--rf-font-mono-stack);
+		font-size: var(--rf-size-meta);
+		color: var(--rf-text);
+		word-break: break-all;
+	}
+	.held-field-key {
+		width: 34%;
+		font-weight: var(--rf-weight-medium);
+		color: var(--rf-secondary);
+		white-space: nowrap;
+	}
+	.held-field-val {
+		color: var(--rf-text);
+		word-break: break-word;
 	}
 </style>

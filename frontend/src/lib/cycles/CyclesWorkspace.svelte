@@ -187,7 +187,7 @@
 				<div class="rail-groups">
 					{#each groups as group (group.key)}
 						{#if group.cycles.length}<section>
-								<h3 class="mb-1 text-sm font-medium text-fg-muted">
+								<h3 class="mb-1 text-support font-medium text-fg-muted">
 									{$t('cyclePage.' + group.key)}
 								</h3>
 								{#each group.cycles as s (s.id)}
@@ -199,7 +199,7 @@
 										data-sveltekit-reset="false"
 									>
 										<span class="truncate font-medium" title={s.name}>{s.name}</span><span
-											class="text-xs text-fg-muted">{range(s, $locale)}</span
+											class="text-meta text-fg-muted">{range(s, $locale)}</span
 										>
 										<progress
 											max="100"

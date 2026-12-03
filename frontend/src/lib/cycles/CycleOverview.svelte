@@ -37,7 +37,7 @@
 		/>
 		<p class="flex flex-wrap items-center gap-2">
 			<span
-				class="rounded-sm px-2 py-1 font-medium"
+				class="rounded-control px-2 py-1 font-medium"
 				class:bg-success-soft={stats.health === 'on_track'}
 				class:bg-warning-soft={stats.health === 'at_risk'}
 				class:bg-danger-soft={stats.health === 'off_track'}>{$t('cyclePage.' + stats.health)}</span
@@ -50,17 +50,17 @@
 		</p>
 	</div>
 	<dl
-		class="grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
+		class="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
 	>
 		{#each tiles as tile (tile)}<div class="bg-raised p-3">
-				<dt class="text-sm text-fg-muted">{$t('cyclePage.' + tile)}</dt>
-				<dd class="mt-1 text-xl font-semibold tabular-nums">{stats[tile]}</dd>
+				<dt class="text-support text-fg-muted">{$t('cyclePage.' + tile)}</dt>
+				<dd class="mt-1 text-title font-semibold tabular-nums">{stats[tile]}</dd>
 			</div>{/each}
 	</dl>
-	<figure class="grid gap-2 rounded-sm border border-line p-4">
+	<figure class="grid gap-2 rounded-card border border-line p-4">
 		<figcaption class="font-semibold">{$t('cyclePage.chart')}</figcaption>
 		{#if points.length}
-			<div class="flex flex-wrap gap-4 text-sm">
+			<div class="flex flex-wrap gap-4 text-support">
 				{#each ['scope', 'remaining', 'ideal'] as kind (kind)}<span class="key"
 						><i class={kind}></i>{$t('cyclePage.' + kind)}</span
 					>{/each}
@@ -143,7 +143,7 @@
 	}
 	text {
 		fill: var(--rf-secondary);
-		font-size: 10px;
+		font-size: var(--rf-size-caption);
 	}
 	th,
 	td {

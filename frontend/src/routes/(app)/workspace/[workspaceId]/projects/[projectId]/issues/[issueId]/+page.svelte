@@ -32,8 +32,10 @@
 		type UploadedAttachment
 	} from '#lib/utils/attachments.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import { uploadUrl, isImageUploadMime, isAllowedUploadMime } from '#lib/utils/upload.js';
 	import { apiClient } from '#lib/api/client.js';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import FileUpload from '#lib/components/FileUpload.svelte';
 	import Input from '#lib/components/Input.svelte';
 	import Select from '#lib/components/Select.svelte';
@@ -111,6 +113,7 @@
 	];
 
 	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 	let issue = $state<Issue | null>(null);
 	let comments = $state<Comment[]>([]);
 	let activities = $state<Activity[]>([]);
@@ -184,7 +187,7 @@
 		const opts = Object.entries(memberNameMap)
 			.sort(([, a], [, b]) => a.localeCompare(b))
 			.map(([id, name]) => ({
-				label: memberEntityTypeMap[id] === 'bot' ? `[Bot] ${name}` : name,
+				label: memberEntityTypeMap[id] === 'bot' ? `${name} (${get(t)('admin.botBadge')})` : name,
 				value: id
 			}));
 		return [{ label: get(t)('common.unassigned'), value: '' }, ...opts];
@@ -251,6 +254,8 @@
 
 	async function loadPageData() {
 		loading = true;
+		loadError = null;
+		cycleReadError = '';
 
 		const [
 			issueResponse,
@@ -273,7 +278,10 @@
 		]);
 
 		if (issueResponse.code !== 0) {
-			toast.error(describeResult(issueResponse));
+			issue = null;
+			loadError = describeResult(issueResponse);
+			loading = false;
+			return;
 		} else if (issueResponse.data) {
 			issue = issueResponse.data;
 			issueForm = {
@@ -288,15 +296,17 @@
 			issueLabels = extractIssueLabels(issueResponse.data);
 		}
 
+		const secondaryErrors: string[] = [];
+
 		if (commentsResponse.code !== 0) {
-			toast.error(describeResult(commentsResponse));
+			secondaryErrors.push(describeResult(commentsResponse));
 		} else if (commentsResponse.data) {
 			comments = commentsResponse.data.items ?? [];
 			commentsTotal = commentsResponse.data.total;
 		}
 
 		if (activityResponse.code !== 0) {
-			toast.error(describeResult(activityResponse));
+			secondaryErrors.push(describeResult(activityResponse));
 		} else if (activityResponse.data) {
 			activities = activityResponse.data.items ?? [];
 			activitiesTotal = activityResponse.data.total;
@@ -304,7 +314,7 @@
 		}
 
 		if (labelsResponse.code !== 0) {
-			toast.error(describeResult(labelsResponse));
+			secondaryErrors.push(describeResult(labelsResponse));
 		} else if (labelsResponse.data) {
 			projectLabels = labelsResponse.data.items ?? [];
 		}
@@ -320,9 +330,13 @@
 		}
 
 		if (milestonesResponse.code !== 0) {
-			toast.error(get(t)('milestones.field.loadFailed'));
+			secondaryErrors.push(get(t)('milestones.field.loadFailed'));
 		} else if (milestonesResponse.data) {
 			milestones = milestonesResponse.data;
+		}
+
+		if (secondaryErrors.length > 0) {
+			toast.error(secondaryErrors[0]);
 		}
 
 		if (workflowResponse.code === 0 && workflowResponse.data?.states?.length) {
@@ -1178,6 +1192,15 @@
 				<span>{$t('issue.loadingDetail')}</span>
 			</div>
 		</div>
+	{:else if loadError}
+		<div class="rounded-card border border-line bg-raised p-10">
+			<StateBlock
+				kind="loadFailed"
+				thing={$t('issue.title')}
+				message={loadError}
+				action={{ run: () => void loadPageData() }}
+			/>
+		</div>
 	{:else if !issue}
 		<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
 			{$t('issue.notFound')}
@@ -1474,6 +1497,20 @@
 							onchange={handleAssigneeChange}
 							disabled={updatingField !== null || cycleBusy}
 						/>
+						{#if assigneeValue && memberNameMap[assigneeValue]}
+							<div class="flex items-center gap-2 text-meta text-fg-muted">
+								<Avatar name={memberNameMap[assigneeValue]} size="sm" />
+								<span class="truncate text-fg">{memberNameMap[assigneeValue]}</span>
+								{#if memberEntityTypeMap[assigneeValue] === 'bot'}
+									<span
+										class="inline-flex items-center gap-1 rounded-control bg-agent px-1.5 py-0.5 text-caption font-medium text-on-agent"
+									>
+										<BotIcon class="h-3 w-3" />
+										{$t('admin.botBadge')}
+									</span>
+								{/if}
+							</div>
+						{/if}
 						{#key issue.id}
 							<IssueCycles
 								{workspaceId}

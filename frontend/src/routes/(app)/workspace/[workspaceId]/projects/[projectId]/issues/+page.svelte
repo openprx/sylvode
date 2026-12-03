@@ -299,7 +299,7 @@
 
 	function getAssigneeLabel(assigneeId: string): string {
 		const name = memberNameMap[assigneeId] || someoneText(get(t));
-		return isBotAssignee(assigneeId) ? `[Bot] ${name}` : name;
+		return isBotAssignee(assigneeId) ? `${name} (${get(t)('admin.botBadge')})` : name;
 	}
 
 	function toggleLabelSelection(labelId: string) {

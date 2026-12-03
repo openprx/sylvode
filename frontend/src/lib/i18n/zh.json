@@ -315,7 +315,9 @@
 	"board": {
 		"title": "工作项看板",
 		"filterBySprint": "当前按迭代过滤：{sprint}",
-		"clearFilter": "清除过滤"
+		"clearFilter": "清除过滤",
+		"moveToColumn": "将「{title}」移动到列",
+		"truncatedNotice": "当前仅展示前 {shown} 条（共 {total} 条工作项）。请使用筛选条件或前往工作项列表查看更早条目。"
 	},
 	"search": {
 		"title": "全局搜索",

@@ -108,7 +108,7 @@
 		/>
 		<label class="grid gap-1"
 			>{$t('cycles.description')}<textarea
-				class="rounded-sm border border-border bg-surface p-2"
+				class="rounded-control border border-border bg-surface p-2"
 				disabled={busy}
 				bind:value={description}></textarea></label
 		>

@@ -802,8 +802,14 @@
 	let contextMenuAnchor = $state<HTMLElement | null>(null);
 
 	function openContextMenu(objectId: string, x: number, y: number): void {
+		const pad = 8;
+		const maxX = typeof window === 'undefined' ? x : Math.max(pad, window.innerWidth - pad);
+		const maxY = typeof window === 'undefined' ? y : Math.max(pad, window.innerHeight - pad);
 		contextMenuFor = objectId;
-		contextMenuPos = { x, y };
+		contextMenuPos = {
+			x: Math.min(Math.max(x, pad), maxX),
+			y: Math.min(Math.max(y, pad), maxY)
+		};
 	}
 
 	function closeContextMenu(): void {

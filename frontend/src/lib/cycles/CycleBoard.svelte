@@ -251,7 +251,7 @@
 				>{/if}
 		</div>
 		{#if open && checked.length}
-			<div class="flex flex-wrap items-end gap-2 rounded-sm bg-surface p-2">
+			<div class="flex flex-wrap items-end gap-2 rounded-control bg-surface p-2">
 				<span aria-live="polite"
 					>{$t('cyclePage.selected', { values: { count: checked.length } })}</span
 				>
@@ -312,7 +312,7 @@
 												/>{/if}{@render issueLink(item)}
 										</div>
 										{#if open}<select
-												class="w-full rounded-sm border border-input bg-field"
+												class="w-full rounded-control border border-input bg-field"
 												aria-label={$t('cyclePage.changeState', { values: { name: item.title } })}
 												disabled={busy || backlogBusy}
 												value={item.state}
@@ -345,7 +345,7 @@
 			{#if backlogOpen}<aside class="column">
 					<h3>{$t('cyclePage.backlog')}</h3>
 					<input
-						class="mx-2 rounded-sm border border-input bg-field p-1"
+						class="mx-2 rounded-control border border-input bg-field p-1"
 						type="search"
 						aria-label={$t('cyclePage.search')}
 						placeholder={$t('cyclePage.search')}

@@ -18,6 +18,7 @@
 	import { requireRouteParam } from '#lib/utils/route-params.js';
 	import Input from '#lib/components/Input.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import Badge from '#lib/components/Badge.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import BotIcon from '#lib/components/BotIcon.svelte';
@@ -34,7 +35,9 @@
 		return workflowStateLabel(stateDef ?? { key: status }, get(t));
 	}
 
+	const BOARD_LIMIT = 500;
 	let issues = $state<Issue[]>([]);
+	let totalIssues = $state(0);
 	let sprints = $state<Sprint[]>([]);
 	let memberNameMap = $state<Record<string, string>>({});
 	let memberEntityTypeMap = $state<Record<string, string>>({});
@@ -101,12 +104,13 @@
 
 	async function loadIssues() {
 		loading = true;
-		const response = await issuesApi.list(projectId, { page: 1, per_page: 500 });
+		const response = await issuesApi.list(projectId, { page: 1, per_page: BOARD_LIMIT });
 
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 		} else if (response.data) {
 			issues = response.data.items ?? [];
+			totalIssues = response.data.total ?? issues.length;
 		}
 
 		loading = false;
@@ -197,7 +201,7 @@
 
 	function getAssigneeLabel(assigneeId: string): string {
 		const name = memberNameMap[assigneeId] || someoneText(get(t));
-		return isBotAssignee(assigneeId) ? `[Bot] ${name}` : name;
+		return isBotAssignee(assigneeId) ? `${name} (${get(t)('admin.botBadge')})` : name;
 	}
 
 	async function handleQuickCreate() {
@@ -266,22 +270,9 @@
 		}
 	}
 
-	async function handleDrop(event: DragEvent, targetStatus: IssueStatus) {
-		event.preventDefault();
-		dropTargetStatus = null;
-
-		if (!draggingIssueId) {
-			return;
-		}
-
-		const issueId = draggingIssueId;
-		draggingIssueId = null;
-
+	async function moveIssueToStatus(issueId: string, targetStatus: IssueStatus) {
 		const currentIssue = issues.find((issue) => issue.id === issueId);
-		if (!currentIssue) {
-			return;
-		}
-		if (currentIssue.status === targetStatus) {
+		if (!currentIssue || currentIssue.status === targetStatus) {
 			return;
 		}
 
@@ -308,30 +299,61 @@
 			issues = issues.map((issue) => (issue.id === issueId ? updatedIssue : issue));
 		}
 	}
+
+	async function handleDrop(event: DragEvent, targetStatus: IssueStatus) {
+		event.preventDefault();
+		dropTargetStatus = null;
+
+		if (!draggingIssueId) {
+			return;
+		}
+
+		const issueId = draggingIssueId;
+		draggingIssueId = null;
+		await moveIssueToStatus(issueId, targetStatus);
+	}
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
-	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-		<div class="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-			<div class="text-support text-fg-muted">
-				<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
-				<span class="mx-1 text-fg-muted">/</span>
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })}
-					class="hover:underline">{$t('project.title')}</a
-				>
-				<span class="mx-1 text-fg-muted">/</span>
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
+	<PageHeader
+		flush
+		title={$t('board.title')}
+		context={{
+			segments: [
+				{ id: 'workspace', label: $t('nav.myWorkspace'), href: resolve('/(app)/workspace') },
+				{
+					id: 'projects',
+					label: $t('project.title'),
+					href: resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })
+				},
+				{
+					id: 'project',
+					label: $t('project.detail'),
+					href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
 						workspaceId,
 						projectId
-					})}
-					class="hover:underline">{$t('project.detail')}</a
-				>
-				<span class="mx-1 text-fg-muted">/</span>
-				<span class="font-medium text-fg">{$t('board.title')}</span>
+					})
+				}
+			],
+			current: $t('board.title')
+		}}
+	/>
+
+	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
+		{#if !loading && (totalIssues > BOARD_LIMIT || issues.length >= BOARD_LIMIT)}
+			<div
+				role="status"
+				data-testid="board-truncated-notice"
+				class="mb-4 rounded-control border border-line bg-warning-soft px-3 py-2 text-meta text-fg"
+			>
+				{$t('board.truncatedNotice', {
+					values: {
+						shown: String(issues.length),
+						total: String(Math.max(totalIssues, issues.length))
+					}
+				})}
 			</div>
-		</div>
+		{/if}
 		{#if sprintFilterId}
 			<div
 				class="mb-4 flex items-center justify-between rounded-control border bg-surface px-3 py-2 text-support"
@@ -516,6 +538,25 @@
 											</div>
 										{/if}
 									</div>
+									{#if columns.length > 1}
+										<div class="pt-1">
+											<select
+												aria-label={$t('board.moveToColumn', { values: { title: issue.title } })}
+												data-testid="board-card-move"
+												value={issue.status}
+												disabled={updatingIssueId === issue.id}
+												onchange={(event) => {
+													const next = event.currentTarget.value as IssueStatus;
+													void moveIssueToStatus(issue.id, next);
+												}}
+												class="w-full rounded-control border border-input bg-field px-2 py-1 text-meta text-fg disabled:cursor-not-allowed disabled:opacity-60"
+											>
+												{#each columns as targetCol (targetCol)}
+													<option value={targetCol}>{getColumnName(targetCol)}</option>
+												{/each}
+											</select>
+										</div>
+									{/if}
 								</div>
 							</div>
 						{/each}

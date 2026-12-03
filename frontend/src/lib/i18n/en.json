@@ -315,7 +315,9 @@
 	"board": {
 		"title": "Issue Board",
 		"filterBySprint": "Filtered by sprint: {sprint}",
-		"clearFilter": "Clear filter"
+		"clearFilter": "Clear filter",
+		"moveToColumn": "Move {title} to column",
+		"truncatedNotice": "Showing the first {shown} of {total} issues. Use filters or the issues list to find older items."
 	},
 	"search": {
 		"title": "Global Search",

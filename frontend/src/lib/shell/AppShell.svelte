@@ -194,12 +194,25 @@
 		});
 	}
 
+	function openNarrowList(destination?: Destination) {
+		if (destination !== undefined) narrowDestination = destination;
+		const wasContent = shell.narrowView !== 'list';
+		shell.showList();
+		if (
+			narrow &&
+			wasContent &&
+			typeof window !== 'undefined' &&
+			window.history.state?.svNarrowView !== 'list'
+		) {
+			window.history.pushState({ ...(window.history.state ?? {}), svNarrowView: 'list' }, '');
+		}
+	}
+
 	function toggleColumn(destination: Destination) {
 		shell.toggleCollapsed(destination, { flowCanvas });
 	}
 	function chooseDestination(destination: Destination) {
-		narrowDestination = destination;
-		shell.showList();
+		openNarrowList(destination);
 	}
 
 	// --- command palette ---
@@ -342,6 +355,16 @@
 
 	onMount(() => {
 		const stopTips = registerTipSink((tip) => host.applyTip(tip));
+		const onPopState = (event: PopStateEvent) => {
+			if (!narrow) return;
+			if (event.state?.svNarrowView === 'list') {
+				shell.showList();
+			} else if (shell.narrowView === 'list') {
+				narrowDestination = null;
+				shell.showContent();
+			}
+		};
+		window.addEventListener('popstate', onPopState);
 		const stopKeys = installShellKeys({
 			globalShortcuts: () => host.globalShortcuts,
 			actions: {
@@ -356,6 +379,7 @@
 			}
 		});
 		return () => {
+			window.removeEventListener('popstate', onPopState);
 			stopTips();
 			stopKeys();
 		};
@@ -439,7 +463,7 @@
 	{/if}
 
 	<div class="content-slot" class:hidden={!showContent}>
-		{#if narrow}<BackToListRow label={backLabel} onclick={() => shell.showList()} />{/if}
+		{#if narrow}<BackToListRow label={backLabel} onclick={() => openNarrowList()} />{/if}
 		<ContentFrame {host} {workbench} {userId} {ready} bind:contentRoot>
 			{@render children()}
 		</ContentFrame>
