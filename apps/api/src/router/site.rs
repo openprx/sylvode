@@ -159,6 +159,6 @@ pub(super) fn public_routes(auth_state: &AppState) -> Router<AppState> {
 /// are both set. Merged after the global layers (no CORS, no body limit). It registers no
 /// `.route(` call: the files are a nested service, not catalogue operations, so the boot coverage
 /// check has nothing to classify.
-pub(super) fn static_routes() -> Option<Router<AppState>> {
-    site::static_assets::service(&api::config::runtime().site)
+pub(super) fn static_routes(state: &AppState) -> Option<Router<AppState>> {
+    site::static_assets::service_with_db(&api::config::runtime().site, state.db.clone())
 }

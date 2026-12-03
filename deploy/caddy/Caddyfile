@@ -51,7 +51,11 @@ sylvode.example.com {
 		# Cloudflare Web Analytics injects a beacon from
 		# static.cloudflareinsights.com, which this policy blocks. Turn the
 		# injection off in Cloudflare rather than allow-listing it.
-		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+		# Use Caddy's default-header operator (`?`) so stricter route-specific CSP
+		# headers emitted by the upstream API (e.g., `/oauth/authorize` and
+		# `/api/site/v1/*` with `frame-ancestors 'none'`) are preserved rather than
+		# overwritten.
+		?Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Content-Type-Options "nosniff"

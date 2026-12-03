@@ -118,6 +118,8 @@ pub struct CallEnv {
     pub live: Option<Live>,
     pub actor: Uuid,
     pub session_version: i64,
+    pub sid: Option<Uuid>,
+    pub exp: usize,
     pub installation_id: Uuid,
     pub generation: i32,
     pub request_id: Uuid,
@@ -510,6 +512,8 @@ async fn prepare(
         principal,
         actor: env.actor,
         session_version: env.session_version,
+        sid: env.sid,
+        exp: env.exp,
         installation_id: env.installation_id,
         generation: env.generation,
         depth: 1,
@@ -537,7 +541,10 @@ async fn fresh_principal(env: &CallEnv) -> Result<Arc<Principal>, CallError> {
     if loaded.view.generation != env.generation {
         return Err(CallError::Ended(RefusalCode::InstallationNotActive));
     }
-    match live::actor_session(db, env.actor).await.map_err(unavailable)? {
+    match live::actor_session(db, env.actor, env.sid, env.exp)
+        .await
+        .map_err(unavailable)?
+    {
         Some(version) if version == env.session_version => {}
         _ => return Err(CallError::Ended(RefusalCode::PluginSessionEnded)),
     }
@@ -858,6 +865,8 @@ mod tests {
             }),
             actor: Uuid::from_u128(1),
             session_version: 0,
+            sid: None,
+            exp: 0,
             installation_id: Uuid::from_u128(3),
             generation: 1,
             depth: 1,

@@ -255,10 +255,17 @@ fn secret_field(object: &Map<String, Value>) -> bool {
 
 /// The marker shown in place of a value under a sensitive key in a held write.
 const HIDDEN_VALUE: &str = "[hidden value present]";
+/// Live bearer token prefixes that must never be persisted inside a held write's review or replay
+/// result, even when embedded inside a non-sensitive key such as a generated `curl` command.
+const LIVE_TOKEN_PREFIXES: [&str; 4] = ["svu_", "svb_", "sylvode_at_", "sylvode_rt_"];
 
-/// A copy of `value` in which every non-null value under a sensitive-named key is replaced by a
-/// marker that says one was there. Used for a held write's review and for the replay result, which
-/// must never persist a credential.
+fn contains_live_token(text: &str) -> bool {
+    LIVE_TOKEN_PREFIXES.iter().any(|prefix| text.contains(prefix))
+}
+
+/// A copy of `value` in which every non-null value under a sensitive-named key, or any string
+/// carrying a live bearer token prefix, is replaced by a marker that says one was there. Used for a
+/// held write's review and for the replay result, which must never persist a credential.
 pub fn redact_held(value: &Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(
@@ -273,6 +280,7 @@ pub fn redact_held(value: &Value) -> Value {
                 .collect(),
         ),
         Value::Array(items) => Value::Array(items.iter().map(redact_held).collect()),
+        Value::String(text) if contains_live_token(text) => Value::String(HIDDEN_VALUE.to_owned()),
         other => other.clone(),
     }
 }
@@ -793,5 +801,26 @@ mod held_tests {
         assert_eq!(redacted["body"]["data"]["items"][0]["name"], json!("n"));
         assert!(redacted["body"]["data"]["password"].is_null());
         assert_eq!(redacted["status"], json!(200));
+    }
+
+    /// Even under a non-sensitive key like `curl`, any string containing a live bearer token prefix
+    /// (`svu_`, `svb_`, `sylvode_at_`, `sylvode_rt_`) is replaced with the hidden marker.
+    #[test]
+    fn live_token_prefixes_under_non_sensitive_keys_are_redacted() {
+        let redacted = redact_held(&json!({
+            "curl": "curl -H 'X-Upload-Token: svu_deadbeef1234' https://example.com/upload",
+            "bot_hint": "Authorization: Bearer svb_live_secret",
+            "oauth_at": "sylvode_at_abc123",
+            "oauth_rt": "sylvode_rt_xyz789",
+            "notes": ["plain text", "contains svu_embedded"],
+            "safe": "regular text without credentials"
+        }));
+        assert_eq!(redacted["curl"], json!("[hidden value present]"));
+        assert_eq!(redacted["bot_hint"], json!("[hidden value present]"));
+        assert_eq!(redacted["oauth_at"], json!("[hidden value present]"));
+        assert_eq!(redacted["oauth_rt"], json!("[hidden value present]"));
+        assert_eq!(redacted["notes"][0], json!("plain text"));
+        assert_eq!(redacted["notes"][1], json!("[hidden value present]"));
+        assert_eq!(redacted["safe"], json!("regular text without credentials"));
     }
 }

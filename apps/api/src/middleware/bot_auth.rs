@@ -574,6 +574,9 @@ struct PresentedBot {
     hash: String,
     // Sprint membership uses a typed refusal even when the token fails at middleware entry.
     entry_error: fn(ApiError) -> ApiError,
+    /// True when the request already cleared the `bot_write_approval` gate (an approved draft
+    /// replay, or a catalogue-exempt / read-only route).
+    write_approval_cleared: bool,
 }
 
 tokio::task_local! {
@@ -582,6 +585,12 @@ tokio::task_local! {
 
 pub(crate) fn presented_bot_hash() -> Option<String> {
     PRESENTED_BOT.try_with(|token| token.hash.clone()).ok()
+}
+
+pub(crate) fn write_approval_cleared() -> bool {
+    PRESENTED_BOT
+        .try_with(|token| token.write_approval_cleared)
+        .unwrap_or(false)
 }
 
 pub(crate) fn presented_bot_entry_error(error: ApiError) -> ApiError {
@@ -608,6 +617,7 @@ pub(crate) async fn scope_issued_bot_token<F: std::future::Future>(
             PresentedBot {
                 hash: token.lookup_hash_hex(),
                 entry_error: std::convert::identity,
+                write_approval_cleared: false,
             },
             future,
         )
@@ -760,16 +770,18 @@ pub async fn bot_or_user_auth_middleware(
             .extensions()
             .get::<axum::extract::MatchedPath>()
             .map(axum::extract::MatchedPath::as_str);
-        let membership = matched
-            .and_then(|path| crate::catalogue::by_route(req.method().as_str(), path))
-            .is_some_and(|entry| {
-                matches!(
-                    entry.op,
-                    "planning.sprints.update/item_add"
-                        | "planning.sprints.update/item_remove"
-                        | "planning.sprints.update/items"
-                )
-            });
+        let matched_entry = matched.and_then(|path| crate::catalogue::by_route(req.method().as_str(), path));
+        let write_approval_cleared = replay.is_some()
+            || crate::catalogue::is_read_only(req.method().as_str(), matched)
+            || matched_entry.is_some_and(|entry| matches!(entry.approval(), crate::catalogue::Approval::Exempt(_)));
+        let membership = matched_entry.is_some_and(|entry| {
+            matches!(
+                entry.op,
+                "planning.sprints.update/item_add"
+                    | "planning.sprints.update/item_remove"
+                    | "planning.sprints.update/items"
+            )
+        });
         let selection_error: fn(ApiError) -> ApiError = if membership {
             |error| crate::routes::sprint::uniform(error.into_typed())
         } else {
@@ -786,6 +798,7 @@ pub async fn bot_or_user_auth_middleware(
             let presented = PresentedBot {
                 hash: bot.token_hash.clone(),
                 entry_error: std::convert::identity,
+                write_approval_cleared: true,
             };
             (bot, presented)
         } else {
@@ -793,6 +806,7 @@ pub async fn bot_or_user_auth_middleware(
             let presented = PresentedBot {
                 hash,
                 entry_error: selection_error,
+                write_approval_cleared,
             };
             let bot = live_bot(&state.db, &presented.hash).await.map_err(selection_error)?;
             (bot, presented)

@@ -112,13 +112,84 @@ pub async fn guard_writer(tx: &DatabaseTransaction, workspace: Uuid, human: Opti
 pub(crate) async fn guard_writer_actor(tx: &DatabaseTransaction, human: Option<Uuid>) -> Result<(), ApiError> {
     let denied = || ApiError::forbidden("record write permission changed");
     if let Some(id) = human {
-        tx.query_one(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "SELECT id FROM users WHERE id=$1 AND is_active FOR SHARE",
-            [id.into()],
-        ))
-        .await?
-        .ok_or_else(denied)?;
+        match crate::middleware::write_credential::WriteCredential::current() {
+            Ok(crate::middleware::write_credential::WriteCredential::Session {
+                version,
+                expires,
+                session,
+                ..
+            }) => {
+                tx.query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT id FROM users WHERE id=$1 AND is_active AND session_version=$2 FOR SHARE",
+                    [id.into(), version.into()],
+                ))
+                .await?
+                .ok_or_else(denied)?;
+                if !crate::routes::auth::hold_console_sign_in(tx, Some(session)).await? {
+                    return Err(denied());
+                }
+                if let Some(expires_at) = expires {
+                    tx.query_one(sql(
+                        "SELECT 1 WHERE $1::bigint > extract(epoch FROM clock_timestamp())",
+                        vec![expires_at.into()],
+                    ))
+                    .await?
+                    .ok_or_else(denied)?;
+                }
+            }
+            Ok(crate::middleware::write_credential::WriteCredential::Plugin { version, sid, exp, .. }) => {
+                tx.query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT id FROM users WHERE id=$1 AND is_active AND entity_type='human' AND session_version=$2 FOR SHARE",
+                    [id.into(), version.into()],
+                ))
+                .await?
+                .ok_or_else(denied)?;
+                if !crate::routes::auth::hold_console_sign_in(tx, sid).await? {
+                    return Err(denied());
+                }
+                if let Some(expires_at) = exp
+                    && expires_at != 0
+                {
+                    tx.query_one(sql(
+                        "SELECT 1 WHERE $1::bigint > extract(epoch FROM clock_timestamp())",
+                        vec![expires_at.into()],
+                    ))
+                    .await?
+                    .ok_or_else(denied)?;
+                }
+            }
+            Ok(crate::middleware::write_credential::WriteCredential::SiteSession {
+                version,
+                expires_at,
+                idle_expires_at,
+                ..
+            }) => {
+                tx.query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT id FROM users WHERE id=$1 AND is_active AND session_version=$2 FOR SHARE",
+                    [id.into(), version.into()],
+                ))
+                .await?
+                .ok_or_else(denied)?;
+                tx.query_one(sql(
+                    "SELECT 1 WHERE $1 > clock_timestamp() AND $2 > clock_timestamp()",
+                    vec![expires_at.into(), idle_expires_at.into()],
+                ))
+                .await?
+                .ok_or_else(denied)?;
+            }
+            _ => {
+                tx.query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT id FROM users WHERE id=$1 AND is_active FOR SHARE",
+                    [id.into()],
+                ))
+                .await?
+                .ok_or_else(denied)?;
+            }
+        }
     }
     Ok(())
 }
