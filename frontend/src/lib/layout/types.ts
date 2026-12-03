@@ -109,13 +109,14 @@ export interface Viewer {
 	theme: string;
 }
 
-/** What a reference can reach (`$params`, `$data`, `$slot`, `$viewer`, `$actions`). */
+/** What a reference can reach (`$params`, `$data`, `$slot`, `$viewer`, `$actions`, `$row`). */
 export interface RefScope {
 	params: Record<string, unknown>;
 	data: Record<string, unknown>;
 	slot: Record<string, unknown>;
 	viewer: Record<string, unknown>;
 	actions: Record<string, unknown>;
+	row?: Record<string, unknown>;
 }
 
 /** `GET /api/v1/slots` entry (`sv_layout::SlotDescriptor`). */

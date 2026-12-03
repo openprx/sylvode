@@ -114,6 +114,7 @@
 					? $t('lowcode.forms.secret.input.hide')
 					: $t('lowcode.forms.secret.input.show')}
 				{disabled}
+				onmousedown={(event) => event.preventDefault()}
 				onclick={() => (shown = !shown)}
 			>
 				{#if shown}

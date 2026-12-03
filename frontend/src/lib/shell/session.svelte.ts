@@ -10,6 +10,8 @@ import { flowApi } from '#lib/api/flow.js';
 import { formsApi } from '#lib/api/forms.js';
 import { notificationsApi } from '#lib/api/notifications.js';
 import { workspacesApi } from '#lib/api/workspaces.js';
+import { clearLayoutDataCache } from '#lib/layout/data.js';
+import { navStore } from '#lib/nav/store.svelte.js';
 import { authStore, verifySession } from '#lib/stores/auth.js';
 import { flowFeatureStore } from '#lib/stores/flow-feature.js';
 import { projectOptionsStore, type ProjectOption } from '#lib/stores/project-options.js';
@@ -77,6 +79,8 @@ export class ShellSession {
 		}
 		const result = await authApi.logout();
 		if (!apiClient.isAuthResultCurrent(result)) return;
+		navStore.clear();
+		clearLayoutDataCache();
 		const cleared = authStore.logout();
 		const epoch = apiClient.getAuthSessionEpoch();
 		await cleared;

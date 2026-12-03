@@ -116,19 +116,32 @@ export class LayoutRuntime {
 		this.actions = { ...this.actions, [name]: state };
 	}
 
-	/** Runs a named action; `values` are the draft values of a `form` node for `submit`. */
-	async run(name: string, values?: Record<string, unknown>): Promise<boolean> {
+	/**
+	 * Runs a named action. `values` holds draft form values for `submit`, or extra scope bindings
+	 * such as `{ row }` for table `row_click` actions (or pass `extra` explicitly).
+	 */
+	async run(
+		name: string,
+		values?: Record<string, unknown>,
+		extra?: Partial<RefScope>
+	): Promise<boolean> {
 		const action = this.#options.spec.actions?.[name];
 		if (!action || this.unavailable(name)) return false;
-		if (!(await this.#confirm(action))) return false;
+		const row =
+			extra?.row ??
+			(values && typeof values.row === 'object' && values.row !== null && !Array.isArray(values.row)
+				? (values.row as Record<string, unknown>)
+				: undefined);
+		const scope: RefScope = { ...this.scope, ...extra, ...(row ? { row } : {}) };
+		if (!(await this.#confirm(action, scope))) return false;
 		this.#set(name, { status: 'running' });
 		try {
 			const outcome =
 				action.kind === 'navigate'
-					? await this.#navigate(action.to)
+					? await this.#navigate(action.to, scope)
 					: action.kind === 'submit'
-						? await this.#submit(action, values ?? {})
-						: await this.#invoke(action);
+						? await this.#submit(action, values ?? {}, scope)
+						: await this.#invoke(action, scope);
 			this.#set(name, outcome);
 			if (outcome.status === 'ok' && action.kind !== 'navigate') await this.load();
 			return outcome.status === 'ok';
@@ -138,11 +151,11 @@ export class LayoutRuntime {
 		}
 	}
 
-	async #confirm(action: ActionSpec): Promise<boolean> {
+	async #confirm(action: ActionSpec, scope: RefScope): Promise<boolean> {
 		const t = get(translate);
 		const locale = this.#options.viewer.locale;
 		if (action.kind === 'navigate') return true;
-		const author = action.confirm ? resolveText(action.confirm, this.scope, locale) : '';
+		const author = action.confirm ? resolveText(action.confirm, scope, locale) : '';
 		if (action.kind === 'submit' && !author) return true;
 		return confirmAction({
 			tone: 'neutral',
@@ -159,11 +172,11 @@ export class LayoutRuntime {
 
 	async #submit(
 		action: Extract<ActionSpec, { kind: 'submit' }>,
-		values: Record<string, unknown>
+		values: Record<string, unknown>,
+		scope: RefScope
 	): Promise<ActionState> {
 		const source = this.#options.spec.data?.[action.data];
 		if (!source || source.source !== 'form') return { status: 'error', error: 'action_unknown' };
-		const scope = this.scope;
 		const formId = await resolveFormId(source.form, scope, this.#options.context.project_id);
 		if (!formId) return { status: 'error', error: 'binding_missing' };
 		let result;
@@ -183,11 +196,14 @@ export class LayoutRuntime {
 			: { status: 'error', error: result.error_code ?? 'request_failed' };
 	}
 
-	async #invoke(action: Extract<ActionSpec, { kind: 'invoke' }>): Promise<ActionState> {
+	async #invoke(
+		action: Extract<ActionSpec, { kind: 'invoke' }>,
+		scope: RefScope
+	): Promise<ActionState> {
 		const installationId = this.#options.installations[action.package];
 		if (!installationId) return { status: 'error', error: 'not_available' };
 		const result = await layoutApi.invokeAction(installationId, action.export, {
-			input: resolveDeep(action.input ?? {}, this.scope),
+			input: resolveDeep(action.input ?? {}, scope),
 			context: this.#options.context
 		});
 		if (invokeMissing(result)) {
@@ -210,8 +226,7 @@ export class LayoutRuntime {
 		return projectId ? `/workspace/${workspaceId}/projects/${projectId}/forms` : null;
 	}
 
-	async #navigate(to: NavigateTarget): Promise<ActionState> {
-		const scope = this.scope;
+	async #navigate(to: NavigateTarget, scope: RefScope): Promise<ActionState> {
 		const { context } = this.#options;
 		if ('record' in to) {
 			const id = resolveValue(to.record.id, scope);

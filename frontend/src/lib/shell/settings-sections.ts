@@ -104,6 +104,11 @@ export function settingsGroups(viewer: SettingsViewer): SettingsGroupModel[] {
 					id: 'installations',
 					labelKey: 'shell.sections.installations',
 					href: `${base}/settings/installations`
+				},
+				{
+					id: 'drafts',
+					labelKey: 'shell.sections.drafts',
+					href: `${base}/settings/drafts`
 				}
 			]
 		});

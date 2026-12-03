@@ -276,10 +276,12 @@ export function grantsFor(requests: PreviewRequest[], ticked: readonly boolean[]
 		});
 }
 
-/** Everything the package asks for is ticked by default, except a destructive id: the server
- * refuses it without an explicit confirm, which is its tick. */
+const HIGH_RISK: ReadonlySet<Risk> = new Set(['destructive', 'admin', 'secret']);
+
+/** Everything the package asks for is ticked by default, except high-risk capabilities
+ * (`destructive`, `admin`, `secret`), which must be opted into explicitly. */
 export function allRequests(requests: PreviewRequest[]): boolean[] {
-	return requests.map((request) => request.risk !== 'destructive');
+	return requests.map((request) => !HIGH_RISK.has(request.risk));
 }
 
 /** The destructive ids the administrator ticked: the approval's explicit confirm. */

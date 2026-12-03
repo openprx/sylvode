@@ -22,8 +22,10 @@
 		disabled: boolean;
 		onchange: (v: string | string[]) => void;
 	} = $props();
+	let inputValue = $state('');
 	let query = $state('');
 	let page = $state(1);
+	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	let results = $state<FormRelationTarget[]>([]);
 	let total = $state(0);
 	let busy = $state(false);
@@ -57,6 +59,19 @@
 			active = false;
 		};
 	});
+	$effect(() => {
+		return () => {
+			if (debounceTimer) clearTimeout(debounceTimer);
+		};
+	});
+	function handleSearchInput(next: string) {
+		inputValue = next;
+		if (debounceTimer) clearTimeout(debounceTimer);
+		debounceTimer = setTimeout(() => {
+			query = next;
+			page = 1;
+		}, 200);
+	}
 	function choose(id: string) {
 		const item = results.find((r) => r.record_id === id);
 		if (item) labels = { ...labels, [id]: item.display || item.title };
@@ -70,12 +85,9 @@
 	<TextField
 		type="search"
 		label={$t('forms.commerce.findTarget')}
-		value={query}
+		value={inputValue}
 		{disabled}
-		onchange={(e) => {
-			query = e.currentTarget.value;
-			page = 1;
-		}}
+		oninput={(e) => handleSearchInput(e.currentTarget.value)}
 	/>
 	{#if multiple}
 		{#each selected as id (id)}

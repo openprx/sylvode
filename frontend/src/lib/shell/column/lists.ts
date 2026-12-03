@@ -13,7 +13,11 @@ const enc = encodeURIComponent;
 
 // --- Home ---
 
-export function homeRows(input: { unread: number; tr: Translate }): NavRow[] {
+export function homeRows(input: {
+	unread: number;
+	tr: Translate;
+	workspaceId?: string | null;
+}): NavRow[] {
 	const row = (id: string, key: string, href: string, glyph: NavRow['glyph']): NavRow => ({
 		id,
 		label: input.tr(key),
@@ -25,11 +29,22 @@ export function homeRows(input: { unread: number; tr: Translate }): NavRow[] {
 	});
 	const notifications = row('notifications', 'shell.column.home.notifications', '/inbox', 'bell');
 	if (input.unread > 0) notifications.count = input.unread;
-	return [
+	const rows = [
 		row('overview', 'shell.column.home.overview', '/workspace', 'house'),
 		notifications,
 		row('my-work', 'shell.column.home.myWork', '/my-work', 'list-checks')
 	];
+	if (input.workspaceId) {
+		rows.push(
+			row(
+				'market',
+				'shell.column.home.market',
+				`/workspace/${enc(input.workspaceId)}/market`,
+				'puzzle'
+			)
+		);
+	}
+	return rows;
 }
 
 /** Up to eight recent task resources, most recent first. */

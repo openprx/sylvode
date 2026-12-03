@@ -364,11 +364,13 @@ export class DesignerController extends FormsController {
 
 		if (
 			!savedSecret &&
-			valueCount > 0 &&
 			!(await confirmAction({
 				tone: 'destructive',
 				title: translate('forms.removeFieldConfirm.title', { values: { label } }),
-				body: translate('forms.removeFieldConfirm.body', { values: { count: valueCount } }),
+				body:
+					valueCount > 0
+						? translate('forms.removeFieldConfirm.body', { values: { count: valueCount } })
+						: translate('forms.removeFieldConfirm.bodyNoValues'),
 				confirmLabel: translate('forms.removeFieldConfirm.confirm', { values: { label } })
 			}))
 		)

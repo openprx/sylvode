@@ -2289,6 +2289,7 @@
 		"removeFieldConfirm": {
 			"title": "Remove field \"{label}\"?",
 			"body": "{count, plural, one {# stored value is} other {# stored values are}} deleted when you save the design. Until then you can undo the removal.",
+			"bodyNoValues": "This field will be removed from the draft. Until you save the design you can undo the removal.",
 			"confirm": "Remove field \"{label}\""
 		},
 		"designState": {

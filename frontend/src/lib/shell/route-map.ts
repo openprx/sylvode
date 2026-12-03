@@ -89,7 +89,9 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 						? 'navigation'
 						: segs[3] === 'installations'
 							? 'installations'
-							: 'general'
+							: segs[3] === 'drafts'
+								? 'drafts'
+								: 'general'
 			)
 		);
 	if (inWorkspace && wsSection && WORKSPACE_SETTINGS_PAGES.has(wsSection))
@@ -108,5 +110,6 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 		return inDestination('projects');
 	if ((segs[0] && GOVERNANCE_ROOTS.has(segs[0])) || (segs[0] === 'users' && segs[2] === 'trust'))
 		return inDestination('governance');
+	if (inWorkspace && wsSection === 'market') return inDestination('home');
 	return inDestination('home');
 }

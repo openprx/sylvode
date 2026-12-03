@@ -108,6 +108,7 @@
 			"expired": "批准期限已过，请求未执行。",
 			"replayResult": "重放结果",
 			"replayStatus": "返回 {status}",
+			"replayFailed": "已批准，但重放请求失败（HTTP {status}）。",
 			"outcomeUnknown": "已批准，但结果未记录。在批准类似请求前请先核实结果。",
 			"secretNote": "机密字段的值不会被保留，包含机密值的请求会被拒绝。"
 		},
