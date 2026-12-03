@@ -799,13 +799,42 @@ pub struct BindingRequest {
     projection: Value,
 }
 
-fn is_binding_key(key: &str) -> bool {
+pub(crate) fn is_binding_key(key: &str) -> bool {
     let bytes = key.as_bytes();
     (1..=40).contains(&bytes.len())
         && bytes.first().is_some_and(u8::is_ascii_lowercase)
         && bytes
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+}
+
+/// Validates a binding key and projection against a form's schema (including reverse relations and
+/// lookup fields) and returns the normalized stored projection JSON.
+pub(crate) async fn validate_binding_projection(
+    db: &impl sea_orm::ConnectionTrait,
+    form: &crate::routes::form::FormResponse,
+    key: &str,
+    raw_projection: &Value,
+) -> Result<Value, ApiError> {
+    if !is_binding_key(key) {
+        return Err(invalid(
+            "binding_key_invalid",
+            "a binding key is 1-40 lowercase letters, digits or `_`",
+        ));
+    }
+    let reverse = crate::forms::relation_v2::reverses(db, form).await?;
+    let fields = super::projection::bound_fields(db, form, &reverse).await?;
+    let projection = Projection::parse_fields(raw_projection, &fields)?;
+    // Visitor `own` reads compare the record owner (F7); without an owner field they match nothing.
+    if projection.visitor.read.as_ref().is_some_and(|read| read.scope == "own")
+        && crate::forms::relation_v2::owner::definition(&form.schema).is_none()
+    {
+        return Err(invalid(
+            "owner_field_required",
+            "a visitor `own` read requires an owner field on the form",
+        ));
+    }
+    serde_json::to_value(&projection).map_err(|_| ApiError::internal())
 }
 
 /// The checks both binding writes share: the key, the form (in the site's project, not archived, and
@@ -831,19 +860,7 @@ async fn checked_binding(
         .ok_or_else(|| ApiError::not_found("form not found"))?;
     // Defence in depth: the caller may bind only a form they may view.
     crate::routes::form::require_form_action(state, claims, None, &form, "form.view").await?;
-    let reverse = crate::forms::relation_v2::reverses(&state.db, &form).await?;
-    let fields = super::projection::bound_fields(&state.db, &form, &reverse).await?;
-    let projection = Projection::parse_fields(&req.projection, &fields)?;
-    // Visitor `own` reads compare the record owner (F7); without an owner field they match nothing.
-    if projection.visitor.read.as_ref().is_some_and(|read| read.scope == "own")
-        && crate::forms::relation_v2::owner::definition(&form.schema).is_none()
-    {
-        return Err(invalid(
-            "owner_field_required",
-            "a visitor `own` read requires an owner field on the form",
-        ));
-    }
-    let stored = serde_json::to_value(&projection).map_err(|_| ApiError::internal())?;
+    let stored = validate_binding_projection(&state.db, &form, key, &req.projection).await?;
     Ok((form.id, stored))
 }
 

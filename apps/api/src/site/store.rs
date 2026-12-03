@@ -855,6 +855,25 @@ pub async fn replace_binding(
     .await?)
 }
 
+/// Inserts or replaces a binding on the site (used by package installation and upgrades).
+pub async fn upsert_binding(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    key: &str,
+    form_id: Uuid,
+    projection: &Value,
+) -> Result<BindingRow, ApiError> {
+    BindingRow::find_by_statement(statement(
+        "INSERT INTO site_bindings (site_id, binding_key, form_id, projection) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (site_id, binding_key) DO UPDATE SET form_id = EXCLUDED.form_id, projection = EXCLUDED.projection \
+         RETURNING site_id, binding_key, form_id, projection",
+        vec![site_id.into(), key.into(), form_id.into(), projection.clone().into()],
+    ))
+    .one(db)
+    .await?
+    .ok_or_else(ApiError::internal)
+}
+
 pub async fn delete_binding(db: &impl ConnectionTrait, site_id: Uuid, key: &str) -> Result<bool, ApiError> {
     let done = db
         .execute(statement(

@@ -441,6 +441,7 @@ pub async fn preview_create(
         "labels": labels,
         "forms": manifest.binds.values().filter_map(|bind| bind.create_from.as_deref()).collect::<Vec<_>>(),
         "pages": manifest.pages.iter().map(|page| page.route.as_str()).collect::<Vec<_>>(),
+        "site_bindings": manifest.site_bindings.iter().map(|binding| binding.binding_key.as_str()).collect::<Vec<_>>(),
         "layouts": manifest.layouts.iter().map(|layout| layout.key.as_str()).collect::<Vec<_>>(),
     }))
 }
@@ -472,7 +473,9 @@ mod tests {
     use sv_package::{KeyLookup, Kind, Limits, generate_pkcs8, keypair_from_pkcs8, pack, public_key, unpack};
     use uuid::Uuid;
 
-    use super::super::validate::{Check, check_components, check_layout_slots, check_requests, parse_template};
+    use super::super::validate::{
+        Check, check_components, check_layout_slots, check_requests, check_site_bindings, parse_template,
+    };
     use crate::packages::open::Opened;
 
     fn candidate(digest: &str, version: &str) -> super::Candidate {
@@ -581,6 +584,7 @@ mod tests {
             check_components(opened, &mut check).await;
             check_requests(manifest, &mut check);
             check_layout_slots(opened, &mut check);
+            check_site_bindings(manifest, &mut check);
             for (bind, spec) in &manifest.binds {
                 let Some(from) = &spec.create_from else {
                     continue;
@@ -592,7 +596,8 @@ mod tests {
                     assert!(fields.iter().any(|f| f["key"] == *required), "{name}: {required}");
                 }
             }
-            let bindings: BTreeSet<String> = manifest.binds.keys().cloned().collect();
+            let mut bindings: BTreeSet<String> = manifest.binds.keys().cloned().collect();
+            bindings.extend(manifest.site_bindings.iter().map(|b| b.binding_key.clone()));
             for page in &manifest.pages {
                 let entry = manifest.layouts.iter().find(|l| l.key == page.layout).expect("layout");
                 let opts = Options {
@@ -678,5 +683,53 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), types.len(), "{seen:?}");
+    }
+
+    /// The built-in `sv/commerce` package declares all 6 site bindings and every projection parses
+    /// cleanly as a `site::projection::Projection`.
+    #[test]
+    fn commerce_declares_all_six_site_bindings() {
+        let packages = packages();
+        let (_, opened) = packages.iter().find(|(n, _)| n == "commerce").expect("commerce");
+        let manifest = &opened.package.manifest;
+        let keys: Vec<&str> = manifest.site_bindings.iter().map(|b| b.binding_key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "category",
+                "product",
+                "variant",
+                "order_line",
+                "order",
+                "shipment_event"
+            ]
+        );
+        for entry in &manifest.site_bindings {
+            assert_eq!(entry.binding_key, entry.bind);
+            let parsed: crate::site::projection::Projection =
+                serde_json::from_value(entry.projection.clone()).expect("valid projection shape");
+            let v_read = parsed.visitor.read.as_ref().expect("visitor read");
+            let o_read = parsed.operator.read.as_ref().expect("operator read");
+            assert_eq!(o_read.scope, "all");
+            if matches!(entry.binding_key.as_str(), "category" | "product" | "variant") {
+                assert_eq!(v_read.scope, "public");
+            } else {
+                assert_eq!(v_read.scope, "own");
+                let submit = parsed.visitor.submit.as_ref().expect("visitor submit");
+                assert_eq!(submit.max_per_hour, 60);
+                assert!(!submit.captcha);
+            }
+            if entry.binding_key == "product" {
+                assert_eq!(v_read.predicate.as_deref(), Some("record.active == true"));
+                assert_eq!(v_read.filter, ["category", "price", "active", "title"]);
+            }
+            if entry.binding_key == "shipment_event" {
+                assert_eq!(v_read.sort, ["occurred_at"]);
+            }
+            if entry.binding_key == "order" {
+                let update = parsed.operator.update.as_ref().expect("operator update");
+                assert_eq!(update.fields, ["status", "tracking_no"]);
+            }
+        }
     }
 }

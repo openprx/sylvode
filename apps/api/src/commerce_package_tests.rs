@@ -149,6 +149,38 @@ async fn checkout(api: &Api) {
         .map(|form| (form["key"].as_str().unwrap(), form["id"].as_str().unwrap()))
         .collect();
     assert_eq!(ids.len(), 6);
+    // Installing `sv/commerce` automatically provisions all 6 site_bindings on the installation's site.
+    let project_sites = accepted(api.get(&format!("{base}/sites"), api.alice).await);
+    let installed_site = project_sites["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["installation"]["package_key"] == "sv/commerce")
+        .expect("commerce installation site");
+    let installed_bindings = accepted(
+        api.get(
+            &format!("/api/v1/sites/{}/bindings", installed_site["id"].as_str().unwrap()),
+            api.alice,
+        )
+        .await,
+    );
+    let binding_keys: Vec<&str> = installed_bindings["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["binding_key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        binding_keys,
+        [
+            "category",
+            "order",
+            "order_line",
+            "product",
+            "shipment_event",
+            "variant"
+        ]
+    );
     let site = accepted(
         api.post(
             &format!("{base}/sites"),
