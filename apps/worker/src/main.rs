@@ -67,16 +67,17 @@ async fn main() -> anyhow::Result<()> {
     // operator fixes both in one pass instead of being walked through them one at a time.
     let cfg = AppConfig::from_config(&config, "worker", "0.0.0.0:8081")?;
     let db = connect_db(&config.database_runtime()?).await?;
-    tokio::spawn(oauth_feed::run(db.clone(), runtime.oauth.clone()));
-    tokio::spawn(alert_followup::run(db.clone(), runtime.inbound));
-    if let Some(email_config) = config.email.clone() {
-        let sender = email::Sender::new(
-            email_config,
-            runtime.outbound.allowlist_csv(),
-            runtime.outbound.allow_private,
-        )?;
-        tokio::spawn(email::run(db.clone(), sender));
-    }
+    let email_sender = config
+        .email
+        .clone()
+        .map(|email_config| {
+            email::Sender::new(
+                email_config,
+                runtime.outbound.allowlist_csv(),
+                runtime.outbound.allow_private,
+            )
+        })
+        .transpose()?;
     let state = AppState {
         cfg: cfg.clone(),
         db: db.clone(),
@@ -98,12 +99,15 @@ async fn main() -> anyhow::Result<()> {
     // Built once: a worker that cannot build its delivery pool must not run and deliver nothing.
     let deliverer = std::sync::Arc::new(ai_tasks::Deliverer::new(&config.ai_tasks)?);
 
-    // One stop signal for the main loop and the delivery loop.
+    // One stop signal for the main loop and every background worker loop.
     let (stop_tx, mut stop) = tokio::sync::watch::channel(false);
     tokio::spawn(async move {
         shutdown_signal().await;
         let _ = stop_tx.send(true);
     });
+    let oauth_feed_handle = tokio::spawn(oauth_feed::run(db.clone(), runtime.oauth.clone(), stop.clone()));
+    let alert_followup_handle = tokio::spawn(alert_followup::run(db.clone(), runtime.inbound, stop.clone()));
+    let email_handle = email_sender.map(|sender| tokio::spawn(email::run(db.clone(), sender, stop.clone())));
     // Deliveries run on a loop of their own, so no other job of this loop delays them.
     let delivery = tokio::spawn(ai_tasks::run_delivery_loop(
         state.clone(),
@@ -232,9 +236,20 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    // The delivery loop stops picking up and waits for the deliveries in flight.
+    // Wait for every background loop to stop picking up new work and finish what is in flight.
     if let Err(err) = delivery.await {
         tracing::warn!(error = %err, "the delivery loop ended abnormally");
+    }
+    if let Some(handle) = email_handle
+        && let Err(err) = handle.await
+    {
+        tracing::warn!(error = %err, "the e-mail loop ended abnormally");
+    }
+    if let Err(err) = oauth_feed_handle.await {
+        tracing::warn!(error = %err, "the oauth feed loop ended abnormally");
+    }
+    if let Err(err) = alert_followup_handle.await {
+        tracing::warn!(error = %err, "the alert follow-up loop ended abnormally");
     }
     Ok(())
 }

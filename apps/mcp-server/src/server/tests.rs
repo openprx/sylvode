@@ -2662,4 +2662,62 @@ mod resource_errors {
             ResourceError::Backend(_)
         ));
     }
+
+    #[tokio::test]
+    async fn approval_held_write_on_flow_only_path_is_converted_via_take_pending_approvals() -> TestResult {
+        use axum::{http::StatusCode, routing::post};
+
+        let scope_id = "55555555-5555-4555-8555-555555555555";
+        let draft_id = "66666666-6666-4666-8666-666666666666";
+        let router = Router::new()
+            .route(
+                "/api/v2/flow/home",
+                get(move || async move {
+                    Json(json!({
+                        "code": 0,
+                        "data": { "scope": { "id": scope_id, "kind": "personal" } }
+                    }))
+                }),
+            )
+            .route(
+                "/api/v2/flow/objects",
+                post(move || async move {
+                    (
+                        StatusCode::ACCEPTED,
+                        Json(json!({
+                            "code": 0,
+                            "message": "approval_required",
+                            "data": {
+                                "approval": {
+                                    "draft_id": draft_id,
+                                    "status": "pending",
+                                    "review_path": "/workspace/ws/projects/p/settings/drafts?draft=66666666-6666-4666-8666-666666666666"
+                                }
+                            }
+                        })),
+                    )
+                }),
+            );
+        let base_url = crate::client::test_api::spawn(router).await?;
+        let flow_only = super::super::McpServer::new(
+            crate::client::test_api::client(base_url)?.flow_only(),
+            McpToolMode::Full,
+        );
+        let result = flow_only
+            .call_tool(
+                "objects.create",
+                json!({
+                    "personal": true,
+                    "type": "page",
+                    "title": "Held Flow Page",
+                    "idempotency_key": "flow-approval-test-1"
+                }),
+            )
+            .await;
+        let held = crate::mrtr::approval::held_write_from_result(&result)
+            .ok_or("flow-only held write must convert pending approval instead of returning raw error")?;
+        assert_eq!(held.draft_id.as_deref(), Some(draft_id));
+        assert_eq!(held.status, "pending");
+        Ok(())
+    }
 }

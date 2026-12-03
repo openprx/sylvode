@@ -280,7 +280,7 @@ impl Scanner<'_> {
                     frames.pop().unwrap_or(0)
                 }
                 '*' | '+' | '?' | '{' => {
-                    let base = atom.ok_or(INVALID)?;
+                    let base = atom.ok_or(INVALID)?.max(1);
                     let bound = if c == '{' {
                         self.braces()?
                     } else {
@@ -416,6 +416,12 @@ mod tests {
         assert_eq!(code("(?:a{10}){451}"), UNSUPPORTED);
         assert_eq!(code(r"\S{450}"), "ok");
         assert_eq!(code(r"\S{451}"), UNSUPPORTED);
+        assert_eq!(code("(?:(?:^){100}){50}"), UNSUPPORTED);
+        assert_eq!(code("(?:(?:){100}){50}"), UNSUPPORTED);
+        assert_eq!(
+            code("(?:^){1000}(?:^){1000}(?:^){1000}(?:^){1000}(?:^){1000}"),
+            UNSUPPORTED
+        );
         assert_eq!(code(&"a".repeat(513)), "rule_param_invalid");
     }
 

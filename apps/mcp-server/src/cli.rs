@@ -629,16 +629,59 @@ pub enum ToolsAction {
 
 // ---- Output formatting ----
 
+/// Distinct non-zero exit code when a write is held for workspace-admin approval (`202 approval_required`).
+/// Matches `cli_app::error::exit::APPROVAL_REQUIRED`.
+pub const APPROVAL_REQUIRED_EXIT: i32 = 12;
+
+/// Formats a held-write approval outcome for stdout (`--format json`) or stderr (`--format table`).
+fn format_held_write(format: &OutputFormat, held: &crate::mrtr::approval::HeldWriteInfo) -> String {
+    match format {
+        OutputFormat::Json => json!({
+            "ok": false,
+            "approval_required": true,
+            "draft_id": held.draft_id,
+            "draft_ids": held.draft_ids,
+            "status": held.status,
+            "expires_at": held.expires_at,
+            "review_path": held.review_path,
+            "message": held.message,
+        })
+        .to_string(),
+        OutputFormat::Table => format!("Error [approval_required]: {}", held.message),
+    }
+}
+
 /// Writes one tool result the way every workspace command reports it.
 ///
 /// A failed call prints its message on stderr and exits 1. A stderr that cannot be written
 /// (closed, full) must not change that exit code, so the write error is dropped: stderr is the
 /// only channel it could be reported on, and `eprintln!` would panic and exit 101 instead.
 ///
+/// A held write (`202 approval_required`) emits valid JSON on stdout under `--format json` (or a
+/// human message on stderr under `--format table`) and exits [`APPROVAL_REQUIRED_EXIT`], so
+/// scripts never mistake an unapplied draft for success.
+///
 /// A successful call prints on stdout. stdout is the command's machine contract, so a result
 /// that could not be delivered there (a full device, a reader that went away) is an error the
 /// caller returns, and the process exits 1 instead of reporting success or panicking.
 pub fn print_result(format: &OutputFormat, result: &CallToolResult) -> anyhow::Result<()> {
+    if let Some(held) = crate::mrtr::approval::held_write_from_result(result) {
+        let rendered = format_held_write(format, &held);
+        match format {
+            OutputFormat::Json => {
+                let mut stdout = std::io::stdout().lock();
+                let written = writeln!(stdout, "{rendered}").and_then(|()| stdout.flush());
+                drop(written);
+            }
+            OutputFormat::Table => {
+                let mut stderr = std::io::stderr().lock();
+                let written = writeln!(stderr, "{rendered}").and_then(|()| stderr.flush());
+                drop(written);
+            }
+        }
+        std::process::exit(APPROVAL_REQUIRED_EXIT);
+    }
+
     let text = result
         .content
         .iter()
@@ -1132,7 +1175,7 @@ async fn run_file_upload(cmd: &FilesCmd, server: &McpServer, api_origin: &str) -
             json!({"project_id":project_id,"filename":filename,"size_bytes":size}),
         )
         .await;
-    if result.is_error == Some(true) {
+    if result.is_error == Some(true) || crate::mrtr::approval::held_write_from_result(&result).is_some() {
         return Ok(result);
     }
     let Some(ToolContent::Text { text }) = result.content.first() else {
@@ -1672,5 +1715,97 @@ mod tests {
         assert!(checked_bind_addr("0.0.0.0:not-a-port").is_err());
         assert!(checked_bind_addr(":8090").is_err());
         assert!(checked_bind_addr("0.0.0.0 :8090").is_err());
+    }
+
+    #[test]
+    fn approval_held_write_formats_valid_json_and_human_table_text() {
+        use super::{OutputFormat, format_held_write};
+        use crate::mrtr::approval::held_write_from_result;
+        use crate::protocol::CallToolResult;
+
+        let draft_id = "22222222-2222-4222-8222-222222222222";
+        let result = CallToolResult::success(format!(
+            "NOT APPLIED YET: held for approval (draft {draft_id}). Do not repeat the call; a workspace admin \
+             reviews it in Sylvode. Read sylvode://drafts/{draft_id} for the outcome."
+        ));
+        let held = held_write_from_result(&result).expect("held write must be detected");
+        assert_eq!(held.draft_id.as_deref(), Some(draft_id));
+        assert_eq!(held.status, "pending");
+
+        let json_out = format_held_write(&OutputFormat::Json, &held);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_out).expect("JSON mode must emit valid JSON for held writes");
+        assert_eq!(parsed["ok"], json!(false));
+        assert_eq!(parsed["approval_required"], json!(true));
+        assert_eq!(parsed["draft_id"], json!(draft_id));
+        assert_eq!(parsed["status"], json!("pending"));
+
+        let table_out = format_held_write(&OutputFormat::Table, &held);
+        assert!(table_out.contains("approval_required"), "{table_out}");
+        assert!(table_out.contains(draft_id), "{table_out}");
+    }
+
+    #[tokio::test]
+    async fn approval_held_file_upload_returns_held_result_instead_of_serde_error()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::{FilesAction, FilesCmd, run_file_upload};
+        use crate::mrtr::approval::held_write_from_result;
+        use crate::server::{McpServer, ToolSurface};
+        use axum::{
+            Json, Router,
+            http::StatusCode,
+            routing::{get, post},
+        };
+
+        let project_id = "33333333-3333-4333-8333-333333333333";
+        let draft_id = "44444444-4444-4444-8444-444444444444";
+        let router = Router::new()
+            .route(
+                &format!("/api/v1/projects/{project_id}/agent-policy"),
+                get(|| async {
+                    Json(json!({
+                        "code": 0,
+                        "data": { "mcp": { "tool_registry": { "enabled_tools": ["files.upload"] } } }
+                    }))
+                }),
+            )
+            .route(
+                &format!("/api/v1/projects/{project_id}/upload-slots"),
+                post(move || async move {
+                    (
+                        StatusCode::ACCEPTED,
+                        Json(json!({
+                            "code": 0,
+                            "message": "approval_required",
+                            "data": {
+                                "approval": {
+                                    "draft_id": draft_id,
+                                    "status": "pending",
+                                    "review_path": "/workspace/ws/projects/p/settings/drafts?draft=44444444-4444-4444-8444-444444444444"
+                                }
+                            }
+                        })),
+                    )
+                }),
+            );
+        let base_url = crate::client::test_api::spawn(router).await?;
+        let client = crate::client::test_api::client(base_url.clone())?;
+        let server = McpServer::for_surface(client, ToolSurface::new(McpToolMode::Full, true));
+
+        let project_uuid = uuid::Uuid::parse_str(project_id)?;
+        let file_path = std::env::temp_dir().join(format!("sylvode-cli-upload-test-{}.txt", uuid::Uuid::new_v4()));
+        std::fs::write(&file_path, b"hello")?;
+        let cmd = FilesCmd {
+            action: FilesAction::Upload {
+                file: file_path.clone(),
+                project_id: project_uuid,
+            },
+        };
+        let result = run_file_upload(&cmd, &server, &base_url).await;
+        let _ = std::fs::remove_file(&file_path);
+        let result = result?;
+        let held = held_write_from_result(&result).expect("file upload 202 must return held-write result");
+        assert_eq!(held.draft_id.as_deref(), Some(draft_id));
+        Ok(())
     }
 }

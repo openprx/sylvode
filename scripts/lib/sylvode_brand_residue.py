@@ -43,7 +43,7 @@ from pathlib import Path
 
 # `open` + `Pr` + a lowercase letter is a camel-case word such as `openProject` or `openPrintForm`,
 # not the product name.
-HIT = re.compile(r"opr_|openpr_alloc|openpr_invoke|openpr\.plugin\.|(?i:open)(?!Pr[a-z])(?i:pr)(?![xX])")
+HIT = re.compile(r"(?i:opr_)|openpr_alloc|openpr_invoke|openpr\.plugin\.|(?i:open)(?!Pr[a-z])(?i:pr)(?![xX])")
 
 REASONS = (
     "stable_identifier",
@@ -78,6 +78,7 @@ BLANKET_PROBES = (
     "OpenPr",
     "Welcome to OPENPR",
     "opr_",
+    "OPR_",
     "openpr_alloc",
     "openpr_invoke",
     "openpr.plugin.",
@@ -450,6 +451,7 @@ def self_test(name: str, source: Path, allowlist: Path) -> tuple[dict, int]:
             "camel_case_name": ("README.md", "The OpenPr thing.", "content"),
             "environment_prefix": ("README.md", "OPENPR_RETIRED_SETTING=1", "content"),
             "token_prefix": ("README.md", "opr_retired_token", "content"),
+            "token_prefix_upper": ("README.md", "OPR_RETIRED_TOKEN", "content"),
             "plugin_alloc": ("README.md", "openpr_alloc", "content"),
             "plugin_invoke": ("README.md", "openpr_invoke", "content"),
             "plugin_namespace": ("README.md", "openpr.plugin.v3", "content"),

@@ -932,7 +932,20 @@ impl McpServer {
                     }
                 }
             }
-            return Ok(tools::flow_scope::execute(&scoped.client, request).await.into());
+            let result = tools::flow_scope::execute(&scoped.client, request).await;
+            let held = scoped.client.take_pending_approvals();
+            if held.len() > 1 {
+                return Ok(mrtr::approval::several(ctx, &held));
+            }
+            if let Some(pending) = held.first() {
+                let env = Env {
+                    client: &scoped.client,
+                    grant: scoped.delegated.as_ref(),
+                    principal: &scoped.principal,
+                };
+                return mrtr::approval::outcome(ctx, &env, name, &args, pending).await;
+            }
+            return Ok(result.into());
         }
         if let Err(error) = enforce_workspace_admin_tool_policy(name, &args) {
             return Ok(CallToolResult::error(error).into());

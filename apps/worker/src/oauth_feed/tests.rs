@@ -840,7 +840,8 @@ async fn without_configuration_only_the_retention_runs() {
         vec![],
     )
     .await;
-    let task = tokio::spawn(run(db.clone(), None));
+    let (_stop_tx, stop) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(run(db.clone(), None, stop));
     let mut pruned = false;
     for _ in 0..80 {
         if count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await == 1 {
@@ -952,7 +953,8 @@ async fn a_domain_write_reaches_a_connected_client_within_the_bound() {
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, router.with_state(state)).await;
     });
-    let writer = tokio::spawn(run(db.clone(), Some(Arc::clone(&config))));
+    let (_stop_tx, stop) = tokio::sync::watch::channel(false);
+    let writer = tokio::spawn(run(db.clone(), Some(Arc::clone(&config)), stop));
 
     // A grant over the one project, with an API token.
     let grant = Uuid::new_v4();

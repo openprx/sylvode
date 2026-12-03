@@ -39,7 +39,7 @@ const test = base.extend<object, { world: World }>({
 		// eslint-disable-next-line no-empty-pattern
 		async ({}, use) => {
 			const cfg = loadConfig(process.env, 'run');
-			redactor.register(cfg.oprBotToken, 'bot-token');
+			redactor.register(cfg.botToken, 'bot-token');
 			const world = await World.create(cfg);
 			try {
 				await use(world);
@@ -903,9 +903,9 @@ test('A20 existing regression scripts', async ({ browser, world }) => {
 				missing.push(`${spec.name} does not exist at ${spec.script}`);
 				continue;
 			}
-			if (spec.kind === 'mcp' && cfg.oprBotToken === undefined && cfg.a20Override === undefined) {
+			if (spec.kind === 'mcp' && cfg.botToken === undefined && cfg.a20Override === undefined) {
 				failed.push(
-					`${spec.name} needs OAUTH_E2E_OPR_BOT_TOKEN (a workspace bot token of the workspace the MCP server is bound to)`
+					`${spec.name} needs OAUTH_E2E_BOT_TOKEN (a workspace bot token of the workspace the MCP server is bound to)`
 				);
 				continue;
 			}

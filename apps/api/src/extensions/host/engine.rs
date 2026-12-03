@@ -172,9 +172,15 @@ impl CompileCache {
             .await
             .cloned();
         if compiled.is_err() {
-            // A failed compile is not cached; the next call tries again.
+            // A failed compile is not cached; the next call tries again. Guard removal on cell
+            // identity so a timed-out waiter never evicts a newer live replacement entry.
             let mut entries = self.entries.lock();
-            if let Some(slot) = entries.lru.remove(&digest) {
+            if entries
+                .lru
+                .peek(&digest)
+                .is_some_and(|slot| Arc::ptr_eq(&slot.cell, &cell))
+                && let Some(slot) = entries.lru.remove(&digest)
+            {
                 entries.bytes = entries.bytes.saturating_sub(slot.bytes);
             }
         }

@@ -45,6 +45,53 @@ const fn describe_json_kind(value: &Value) -> &'static str {
     }
 }
 
+/// Detects an HTTP `202 Accepted` held-write response (`approval_required` or `data.approval.draft_id`)
+/// so callers never mistake a held write for an applied success.
+pub(crate) fn approval_required_error(status: reqwest::StatusCode, payload: &Value) -> Option<StructuredApiError> {
+    if status != reqwest::StatusCode::ACCEPTED {
+        return None;
+    }
+    let approval = payload.pointer("/data/approval").and_then(Value::as_object);
+    let draft_id = approval
+        .and_then(|obj| obj.get("draft_id"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let is_approval = payload.get("message").and_then(Value::as_str) == Some("approval_required") || draft_id.is_some();
+    if !is_approval {
+        return None;
+    }
+    let approval_status = approval
+        .and_then(|obj| obj.get("status"))
+        .and_then(Value::as_str)
+        .unwrap_or("pending")
+        .to_owned();
+    let expires_at = approval
+        .and_then(|obj| obj.get("expires_at"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let review_path = approval
+        .and_then(|obj| obj.get("review_path"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let message = draft_id.as_deref().map_or_else(
+        || format!("NOT APPLIED YET: write held for approval (status {approval_status})"),
+        |id| format!("NOT APPLIED YET: write held for approval (draft {id}, status {approval_status})"),
+    );
+    Some(StructuredApiError {
+        code: Some(202),
+        message,
+        error_code: Some("approval_required".to_owned()),
+        details: Some(serde_json::json!({
+            "draft_id": draft_id,
+            "status": approval_status,
+            "expires_at": expires_at,
+            "review_path": review_path,
+            "raw": payload,
+        })),
+        local_input: false,
+    })
+}
+
 /// This module's own copy of `client::check_response_envelope`'s classification, returning the
 /// full `{code,message,error_code,details}` shape instead of a formatted string. See this
 /// module's doc comment for why it is not shared.
@@ -200,6 +247,10 @@ impl SylvodeClient {
             })?
         };
 
+        if let Some(approval_error) = approval_required_error(status, &payload) {
+            return Err(approval_error);
+        }
+
         envelope_outcome(&payload, path)?;
         serde_json::from_value(payload)
             .map_err(|e| StructuredApiError::transport(format!("Failed to deserialize response from {path}: {e}")))
@@ -275,5 +326,60 @@ impl SylvodeClient {
             path,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cli_app::error::{CliError, exit};
+    use crate::cli_app::render::failure_envelope;
+    use axum::{Json, Router, http::StatusCode, routing::post};
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn approval_required_http_202_becomes_structured_cli_error() -> Result<(), Box<dyn std::error::Error>> {
+        let draft_id = "11111111-1111-4111-8111-111111111111";
+        let router = Router::new().route(
+            "/api/v2/flow/objects",
+            post(move || async move {
+                (
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "code": 0,
+                        "message": "approval_required",
+                        "data": {
+                            "approval": {
+                                "draft_id": draft_id,
+                                "status": "pending",
+                                "expires_at": "2026-12-31T00:00:00Z",
+                                "review_path": "/workspace/ws/projects/p/settings/drafts?draft=11111111-1111-4111-8111-111111111111"
+                            }
+                        }
+                    })),
+                )
+            }),
+        );
+        let base_url = crate::client::test_api::spawn(router).await?;
+        let client = crate::client::test_api::client(base_url)?;
+
+        let err = client
+            .post_structured::<Value, _>("/api/v2/flow/objects", &json!({"title": "held"}))
+            .await
+            .expect_err("HTTP 202 approval_required must not return Ok");
+        let cli_err = CliError::from_structured(err);
+
+        assert_eq!(cli_err.code, "approval_required");
+        assert_eq!(cli_err.exit, exit::APPROVAL_REQUIRED);
+        assert_eq!(cli_err.exit, crate::cli::APPROVAL_REQUIRED_EXIT);
+        assert!(!cli_err.recoverable);
+        assert!(cli_err.message.contains(draft_id), "{}", cli_err.message);
+
+        let rendered: Value = serde_json::from_str(&failure_envelope("objects.create", &cli_err, "req-1"))?;
+        assert_eq!(rendered["ok"], json!(false));
+        assert_eq!(rendered["approval_required"], json!(true));
+        assert_eq!(rendered["draft_id"], json!(draft_id));
+        assert_eq!(rendered["status"], json!("pending"));
+        assert_eq!(rendered["error"]["code"], json!("approval_required"));
+        Ok(())
     }
 }

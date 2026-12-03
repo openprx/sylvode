@@ -12,8 +12,8 @@ use tokio::time::Instant;
 /// How often stored events are checked against their retention.
 const PRUNE_INTERVAL: Duration = Duration::from_hours(1);
 
-/// Runs the follow-up for the life of the process.
-pub async fn run(db: DatabaseConnection, config: InboundConfig) {
+/// Runs the follow-up until `stop` signals shutdown.
+pub async fn run(db: DatabaseConnection, config: InboundConfig, mut stop: tokio::sync::watch::Receiver<bool>) {
     let tick = Duration::from_secs(u64::from(config.followup_interval_secs));
     let mut next_prune = Instant::now();
     tracing::info!(
@@ -22,6 +22,10 @@ pub async fn run(db: DatabaseConnection, config: InboundConfig) {
         "alert follow-up worker started"
     );
     loop {
+        if *stop.borrow() {
+            tracing::info!("alert follow-up worker shutting down");
+            break;
+        }
         match api::inbound::followup::run_once(&db, &config).await {
             Ok(report) if report != api::inbound::followup::FollowupReport::default() => {
                 tracing::info!(
@@ -44,6 +48,13 @@ pub async fn run(db: DatabaseConnection, config: InboundConfig) {
             }
             next_prune = Instant::now() + PRUNE_INTERVAL;
         }
-        tokio::time::sleep(tick).await;
+        tokio::select! {
+            biased;
+            _ = stop.wait_for(|stopped| *stopped) => {
+                tracing::info!("alert follow-up worker shutting down");
+                break;
+            }
+            () = tokio::time::sleep(tick) => {}
+        }
     }
 }
