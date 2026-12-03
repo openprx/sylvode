@@ -169,6 +169,7 @@ async fn b4_payment_timer_and_record_writes_deliver_scoped_transition_keys() {
     let refund = crate::routes::form::transition_form_record(
         State(state.clone()),
         Extension(claims_for(user)),
+        None,
         Path((order.id, "refund".to_owned())),
     );
     payments::TEST_MOCK_ENABLED

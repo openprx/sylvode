@@ -2,7 +2,7 @@
 name: sylvode-mcp
 description: Work on Sylvode tasks and data through the Sylvode MCP server. Use when a message starts with "[Sylvode task]" or "[Sylvode reminder]", or when you need to read or change Sylvode projects, issues, comments, forms, proposals or Flow objects.
 ---
-<!-- sylvode-skill v=0.5.0 h=297fcca40c92 -->
+<!-- sylvode-skill v=0.5.0 h=d8229c25a63e -->
 
 # Sylvode MCP
 
@@ -136,14 +136,14 @@ A plugin package (`sv.package.v1`) bundles a manifest, WASM components, layouts,
 ## Tools
 
 <!-- BEGIN GENERATED: tool-overview (sylvode-skillgen; do not edit) -->
-Sylvode has 164 tools in 20 categories. In search mode (the default) the tool list holds only `sylvode_overview`, `sylvode_search`, `sylvode_read`, `sylvode_write` and the task tools. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
+Sylvode has 165 tools in 20 categories. In search mode (the default) the tool list holds only `sylvode_overview`, `sylvode_search`, `sylvode_read`, `sylvode_write` and the task tools. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
 | `projects`: Projects | 5 | 2 | 3 | Create, read, update and delete projects |
 | `project_types`: Project types | 2 | 2 | 0 | Read the project scenario types and their capability schemas |
 | `context`: Context | 3 | 3 | 0 | Read project context, governance and the agent policy |
-| `forms`: Universal forms | 36 | 18 | 18 | Forms, records, attachments, permissions, imports and business events |
+| `forms`: Universal forms | 37 | 18 | 19 | Forms, records, attachments, permissions, imports and business events |
 | `layouts`: Layouts | 2 | 1 | 1 | Check layouts and propose them as drafts for a person to approve |
 | `plugins`: Plugins | 6 | 3 | 3 | Install, inspect and invoke WASM plugins; submit signed packages |
 | `work_items`: Work items | 16 | 6 | 10 | Issues of a project: list, read, create, update, label |

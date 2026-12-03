@@ -128,14 +128,14 @@ A plugin package (`sv.package.v1`) bundles a manifest, WASM components, layouts,
 
 ### Tool categories
 
-Sylvode has 164 tools in 20 categories. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
+Sylvode has 165 tools in 20 categories. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
 | `projects`: Projects | 5 | 2 | 3 | Create, read, update and delete projects |
 | `project_types`: Project types | 2 | 2 | 0 | Read the project scenario types and their capability schemas |
 | `context`: Context | 3 | 3 | 0 | Read project context, governance and the agent policy |
-| `forms`: Universal forms | 36 | 18 | 18 | Forms, records, attachments, permissions, imports and business events |
+| `forms`: Universal forms | 37 | 18 | 19 | Forms, records, attachments, permissions, imports and business events |
 | `layouts`: Layouts | 2 | 1 | 1 | Check layouts and propose them as drafts for a person to approve |
 | `plugins`: Plugins | 6 | 3 | 3 | Install, inspect and invoke WASM plugins; submit signed packages |
 | `work_items`: Work items | 16 | 6 | 10 | Issues of a project: list, read, create, update, label |

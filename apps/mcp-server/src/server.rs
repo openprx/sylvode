@@ -1077,6 +1077,7 @@ impl McpServer {
             "form_records.get" => tools::forms::get_form_record(&self.client, args).await,
             "form_records.create" => tools::forms::create_form_record(&self.client, args).await,
             "form_records.update" => tools::forms::update_form_record(&self.client, args).await,
+            "form_records.transition" => tools::forms::transition_form_record(&self.client, args).await,
             "form_records.link" => tools::forms::link_form_record(&self.client, args).await,
             "form_records.relation_targets" => tools::forms::list_form_relation_targets(&self.client, args).await,
             "form_records.children" => tools::forms::list_form_record_children(&self.client, args).await,

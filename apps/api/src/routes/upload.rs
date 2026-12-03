@@ -15,7 +15,7 @@ pub(crate) use ownership::resolve_upload_object_owner;
 use axum::{
     body::Bytes,
     extract::{FromRequestParts, Path, Query, Request, State},
-    http::{HeaderMap, header, request::Parts},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -38,7 +38,23 @@ use crate::{
 
 pub mod slots;
 pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
+pub const MIN_UPLOAD_BYTES: usize = 1024 * 1024;
+pub const HARD_MAX_UPLOAD_BYTES: usize = 1024 * 1024 * 1024;
 pub(crate) const THUMBNAIL_MAX_DIMENSION: u32 = 320;
+
+/// Parse an optional `SV_MAX_UPLOAD_BYTES` value, defaulting to 50 MiB and clamping to 1 MiB..=1 GiB.
+pub fn parse_max_upload_bytes(raw: Option<&str>) -> usize {
+    raw.and_then(|value| value.trim().parse::<usize>().ok())
+        .map_or(MAX_UPLOAD_BYTES, |value| {
+            value.clamp(MIN_UPLOAD_BYTES, HARD_MAX_UPLOAD_BYTES)
+        })
+}
+
+/// Configured upload size limit in bytes (`SV_MAX_UPLOAD_BYTES`, default 50 MiB, clamped to 1 MiB..=1 GiB).
+pub fn max_upload_bytes() -> usize {
+    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| parse_max_upload_bytes(std::env::var("SV_MAX_UPLOAD_BYTES").ok().as_deref()))
+}
 const SIGNATURE_SIGNED_DOWNLOAD_TTL_MINUTES: i64 = 10;
 const SUPPORTED_FILE_TYPES_MESSAGE: &str =
     "only png/jpg/gif/webp/mp4/webm/mov/avi/zip/gz/tar.gz/log/txt/pdf/json/csv/xml are supported";
@@ -187,10 +203,11 @@ async fn upload_file_from_multipart(
     if part.data.is_empty() {
         return Err(ApiError::BadRequest("file is empty".to_string()));
     }
-    if part.data.len() > MAX_UPLOAD_BYTES {
-        return Err(ApiError::BadRequest(
-            "file size must be less than or equal to 50MB".to_string(),
-        ));
+    let max_bytes = max_upload_bytes();
+    if part.data.len() > max_bytes {
+        return Err(ApiError::BadRequest(format!(
+            "file size must be less than or equal to {max_bytes} bytes"
+        )));
     }
 
     let ext = resolve_file_extension(part.filename.as_deref(), part.content_type.as_deref())
@@ -254,8 +271,9 @@ pub async fn get_uploaded_file(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
-    owned_download(&state, &access, &file_name, None, None).await
+    owned_download(&state, &access, &file_name, None, None, &headers).await
 }
 
 /// GET /`uploads/thumbnails/:file_name` - Serve uploaded thumbnail derivative
@@ -263,8 +281,9 @@ pub async fn get_uploaded_thumbnail(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
-    owned_download(&state, &access, &file_name, Some("thumbnails/"), None).await
+    owned_download(&state, &access, &file_name, Some("thumbnails/"), None, &headers).await
 }
 
 /// GET /`uploads/previews/:file_name` - Serve uploaded preview derivative
@@ -272,8 +291,9 @@ pub async fn get_uploaded_preview(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
-    owned_download(&state, &access, &file_name, Some("previews/"), None).await
+    owned_download(&state, &access, &file_name, Some("previews/"), None, &headers).await
 }
 
 /// GET /`uploads/variants/:file_name` - Serve uploaded configured variant derivative
@@ -281,8 +301,9 @@ pub async fn get_uploaded_variant(
     State(state): State<AppState>,
     access: UploadAccess,
     Path(file_name): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
-    owned_download(&state, &access, &file_name, Some("variants/"), None).await
+    owned_download(&state, &access, &file_name, Some("variants/"), None, &headers).await
 }
 
 /// GET /`projects/:project_id/uploads/:file_name` - Project-bound readback of an upload
@@ -291,9 +312,10 @@ pub async fn get_project_upload(
     State(state): State<AppState>,
     access: UploadAccess,
     Path((project, file_name)): Path<(Uuid, String)>,
+    headers: HeaderMap,
 ) -> Response {
     let directory = file_name.starts_with("thumb-").then_some("thumbnails/");
-    owned_download(&state, &access, &file_name, directory, Some(project)).await
+    owned_download(&state, &access, &file_name, directory, Some(project), &headers).await
 }
 
 /// The single download path of every multipart and slot object and their derivatives: one
@@ -304,6 +326,7 @@ async fn owned_download(
     file_name: &str,
     directory: Option<&str>,
     project: Option<Uuid>,
+    headers: &HeaderMap,
 ) -> Response {
     let result: Result<Response, ApiError> = async {
         ensure_upload_file_name(file_name)?;
@@ -317,7 +340,7 @@ async fn owned_download(
             }
         })?;
         let mime = owner.verified_type(state, &key, &data).await?;
-        download_response(&key, mime, owner.original_name(), data)
+        download_response(&key, mime, owner.original_name(), data, headers.get(header::RANGE))
     }
     .await;
     result.unwrap_or_else(slots::response)
@@ -358,7 +381,86 @@ impl SiteImage {
         if mime != Some(media::content_type(self.ext)) || !media::matches(self.ext, &data) {
             return Err(ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE));
         }
-        download_response(&self.key, mime, None, data)
+        download_response(&self.key, mime, None, data, None)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ByteRangeResult {
+    Single { start: usize, end: usize },
+    FallbackFull,
+    Unsatisfiable,
+}
+
+fn parse_unsigned_digits(raw: &str) -> Option<usize> {
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<usize>().ok()
+}
+
+/// Parse an RFC 9110 `Range` header for a single byte range.
+/// Multi-range requests fall back to serving the full `200 OK` representation.
+fn parse_byte_range(raw: &str, total: usize) -> ByteRangeResult {
+    let Some((unit, rest)) = raw.trim().split_once('=') else {
+        return ByteRangeResult::Unsatisfiable;
+    };
+    if !unit.trim().eq_ignore_ascii_case("bytes") {
+        return ByteRangeResult::Unsatisfiable;
+    }
+    let spec = rest.trim();
+    if spec.is_empty() {
+        return ByteRangeResult::Unsatisfiable;
+    }
+    if spec.contains(',') {
+        return ByteRangeResult::FallbackFull;
+    }
+    let Some((start_str, end_str)) = spec.split_once('-') else {
+        return ByteRangeResult::Unsatisfiable;
+    };
+    let start_str = start_str.trim();
+    let end_str = end_str.trim();
+    if total == 0 {
+        return ByteRangeResult::Unsatisfiable;
+    }
+    match (start_str.is_empty(), end_str.is_empty()) {
+        // Suffix range: bytes=-suffix
+        (true, false) => {
+            let Some(suffix) = parse_unsigned_digits(end_str) else {
+                return ByteRangeResult::Unsatisfiable;
+            };
+            if suffix == 0 {
+                return ByteRangeResult::Unsatisfiable;
+            }
+            ByteRangeResult::Single {
+                start: total.saturating_sub(suffix),
+                end: total - 1,
+            }
+        }
+        // Open-ended range: bytes=start-
+        (false, true) => {
+            let Some(start) = parse_unsigned_digits(start_str) else {
+                return ByteRangeResult::Unsatisfiable;
+            };
+            if start >= total {
+                return ByteRangeResult::Unsatisfiable;
+            }
+            ByteRangeResult::Single { start, end: total - 1 }
+        }
+        // Bounded range: bytes=start-end
+        (false, false) => {
+            let (Some(start), Some(end)) = (parse_unsigned_digits(start_str), parse_unsigned_digits(end_str)) else {
+                return ByteRangeResult::Unsatisfiable;
+            };
+            if start >= total || start > end {
+                return ByteRangeResult::Unsatisfiable;
+            }
+            ByteRangeResult::Single {
+                start,
+                end: end.min(total - 1),
+            }
+        }
+        (true, true) => ByteRangeResult::Unsatisfiable,
     }
 }
 
@@ -369,8 +471,8 @@ fn download_response(
     stored_type: Option<&str>,
     original_name: Option<&str>,
     data: Vec<u8>,
+    range_header: Option<&HeaderValue>,
 ) -> Result<Response, ApiError> {
-    use axum::http::HeaderValue;
     // Sources carry their verified MIME from publication. Derivatives are encoded by the server.
     let ext = media::extension(name).filter(|ext| {
         stored_type.is_none_or(|mime| mime == media::content_type(ext))
@@ -390,10 +492,58 @@ fn download_response(
             HeaderValue::from_str(&value).map_err(|_| ApiError::Internal)?
         }
     };
+    let total = data.len();
+    if let Some(raw_range) = range_header {
+        let parsed = raw_range
+            .to_str()
+            .map_or(ByteRangeResult::Unsatisfiable, |value| parse_byte_range(value, total));
+        match parsed {
+            ByteRangeResult::Single { start, end } => {
+                let slice = data.get(start..=end).ok_or(ApiError::Internal)?.to_vec();
+                let content_range =
+                    HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")).map_err(|_| ApiError::Internal)?;
+                let content_length = HeaderValue::from_str(&slice.len().to_string()).map_err(|_| ApiError::Internal)?;
+                return Ok((
+                    StatusCode::PARTIAL_CONTENT,
+                    [
+                        (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
+                        (header::CONTENT_DISPOSITION, disposition),
+                        (header::ACCEPT_RANGES, HeaderValue::from_static("bytes")),
+                        (header::CONTENT_RANGE, content_range),
+                        (header::CONTENT_LENGTH, content_length),
+                        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+                        (
+                            header::CONTENT_SECURITY_POLICY,
+                            HeaderValue::from_static("sandbox; default-src 'none'"),
+                        ),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("private, no-store")),
+                    ],
+                    slice,
+                )
+                    .into_response());
+            }
+            ByteRangeResult::Unsatisfiable => {
+                let content_range =
+                    HeaderValue::from_str(&format!("bytes */{total}")).map_err(|_| ApiError::Internal)?;
+                return Ok((
+                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    [
+                        (header::CONTENT_RANGE, content_range),
+                        (header::ACCEPT_RANGES, HeaderValue::from_static("bytes")),
+                        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+                    ],
+                    Vec::<u8>::new(),
+                )
+                    .into_response());
+            }
+            ByteRangeResult::FallbackFull => {}
+        }
+    }
     Ok((
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
             (header::CONTENT_DISPOSITION, disposition),
+            (header::ACCEPT_RANGES, HeaderValue::from_static("bytes")),
             (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
             (
                 header::CONTENT_SECURITY_POLICY,
@@ -418,7 +568,7 @@ pub async fn get_uploaded_signature(
         .await?;
     let data = read_signature_object(&file_name).await?;
 
-    download_response(&file_name, None, None, data)
+    download_response(&file_name, None, None, data, None)
 }
 
 /// POST /api/v1/uploads/signatures/:file_name/signed-url - Create signed signature download URL
@@ -461,7 +611,7 @@ pub async fn download_signed_uploaded_signature(
         .ok_or_else(|| ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE))?;
     let data = read_signature_object(&file_name).await?;
 
-    download_response(&file_name, None, None, data)
+    download_response(&file_name, None, None, data, None)
 }
 
 pub(crate) fn is_image_extension(ext: &str) -> bool {
@@ -1202,7 +1352,13 @@ mod tests {
             bot: None,
             bot_access: None,
         };
-        let source_response = get_uploaded_file(State(state.clone()), reader(), Path(uploaded.filename.clone())).await;
+        let source_response = get_uploaded_file(
+            State(state.clone()),
+            reader(),
+            Path(uploaded.filename.clone()),
+            HeaderMap::new(),
+        )
+        .await;
         assert_eq!(source_response.status(), axum::http::StatusCode::OK);
         let source_response_bytes = to_bytes(source_response.into_body(), usize::MAX)
             .await
@@ -1212,8 +1368,13 @@ mod tests {
         let thumbnail_file_name = thumbnail_key
             .strip_prefix("thumbnails/")
             .expect("thumbnail key should include prefix");
-        let thumbnail_response =
-            get_uploaded_thumbnail(State(state.clone()), reader(), Path(thumbnail_file_name.to_string())).await;
+        let thumbnail_response = get_uploaded_thumbnail(
+            State(state.clone()),
+            reader(),
+            Path(thumbnail_file_name.to_string()),
+            HeaderMap::new(),
+        )
+        .await;
         assert_eq!(thumbnail_response.status(), axum::http::StatusCode::OK);
         let thumbnail_response_bytes = to_bytes(thumbnail_response.into_body(), usize::MAX)
             .await
@@ -1235,6 +1396,137 @@ mod tests {
             .await
             .expect("thumbnail cleanup should succeed");
         scratch.drop_self().await;
+    }
+
+    #[test]
+    fn parse_max_upload_bytes_defaults_and_clamps() {
+        assert_eq!(parse_max_upload_bytes(None), MAX_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some("")), MAX_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some("not-a-number")), MAX_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some("-100")), MAX_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some("0")), MIN_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some("512")), MIN_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some(" 104857600 ")), 104_857_600);
+        assert_eq!(parse_max_upload_bytes(Some("1073741824")), HARD_MAX_UPLOAD_BYTES);
+        assert_eq!(parse_max_upload_bytes(Some("999999999999")), HARD_MAX_UPLOAD_BYTES);
+    }
+
+    #[tokio::test]
+    async fn download_response_supports_http_byte_ranges() {
+        let payload: Vec<u8> = (0_u8..20).collect();
+
+        // Full 200 OK includes Accept-Ranges: bytes
+        let full = download_response(
+            "clip.txt",
+            Some("text/plain; charset=utf-8"),
+            Some("clip.txt"),
+            payload.clone(),
+            None,
+        )
+        .expect("full response");
+        assert_eq!(full.status(), StatusCode::OK);
+        assert_eq!(full.headers().get(header::ACCEPT_RANGES).unwrap(), "bytes");
+        assert_eq!(full.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+        assert_eq!(full.headers().get(header::CACHE_CONTROL).unwrap(), "private, no-store");
+        assert_eq!(
+            to_bytes(full.into_body(), usize::MAX).await.unwrap().as_ref(),
+            payload.as_slice()
+        );
+
+        // Single bounded range: bytes=0-9
+        let range = HeaderValue::from_static("bytes=0-9");
+        let resp = download_response(
+            "clip.txt",
+            Some("text/plain; charset=utf-8"),
+            Some("clip.txt"),
+            payload.clone(),
+            Some(&range),
+        )
+        .expect("bounded range");
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(resp.headers().get(header::ACCEPT_RANGES).unwrap(), "bytes");
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes 0-9/20");
+        assert_eq!(resp.headers().get(header::CONTENT_LENGTH).unwrap(), "10");
+        assert_eq!(
+            resp.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(resp.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+        assert_eq!(resp.headers().get(header::CACHE_CONTROL).unwrap(), "private, no-store");
+        assert_eq!(
+            to_bytes(resp.into_body(), usize::MAX).await.unwrap().as_ref(),
+            &payload[0..=9]
+        );
+
+        // Open-ended range: bytes=5-
+        let range = HeaderValue::from_static("bytes=5-");
+        let resp = download_response("clip.txt", Some("text/plain"), None, payload.clone(), Some(&range))
+            .expect("open-ended range");
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes 5-19/20");
+        assert_eq!(resp.headers().get(header::CONTENT_LENGTH).unwrap(), "15");
+        assert_eq!(
+            to_bytes(resp.into_body(), usize::MAX).await.unwrap().as_ref(),
+            &payload[5..20]
+        );
+
+        // Suffix range: bytes=-4
+        let range = HeaderValue::from_static("bytes=-4");
+        let resp = download_response("clip.txt", Some("text/plain"), None, payload.clone(), Some(&range))
+            .expect("suffix range");
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes 16-19/20");
+        assert_eq!(resp.headers().get(header::CONTENT_LENGTH).unwrap(), "4");
+        assert_eq!(
+            to_bytes(resp.into_body(), usize::MAX).await.unwrap().as_ref(),
+            &payload[16..20]
+        );
+
+        // End past EOF clamps to total - 1: bytes=0-99999
+        let range = HeaderValue::from_static("bytes=0-99999");
+        let resp = download_response("clip.txt", Some("text/plain"), None, payload.clone(), Some(&range))
+            .expect("clamped range");
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes 0-19/20");
+        assert_eq!(resp.headers().get(header::CONTENT_LENGTH).unwrap(), "20");
+        assert_eq!(
+            to_bytes(resp.into_body(), usize::MAX).await.unwrap().as_ref(),
+            payload.as_slice()
+        );
+
+        // Out-of-bounds range: bytes=100-200 -> 416
+        let range = HeaderValue::from_static("bytes=100-200");
+        let resp = download_response("clip.txt", Some("text/plain"), None, payload.clone(), Some(&range))
+            .expect("out-of-bounds range");
+        assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes */20");
+        assert!(to_bytes(resp.into_body(), usize::MAX).await.unwrap().is_empty());
+
+        // Inverted range: bytes=10-5 -> 416
+        let range = HeaderValue::from_static("bytes=10-5");
+        let resp = download_response("clip.txt", Some("text/plain"), None, payload.clone(), Some(&range))
+            .expect("inverted range");
+        assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes */20");
+
+        // Empty file with range -> 416
+        let range = HeaderValue::from_static("bytes=0-0");
+        let resp =
+            download_response("clip.txt", Some("text/plain"), None, Vec::new(), Some(&range)).expect("empty range");
+        assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(resp.headers().get(header::CONTENT_RANGE).unwrap(), "bytes */0");
+
+        // Multi-range safely falls back to full 200 OK
+        let range = HeaderValue::from_static("bytes=0-3, 6-9");
+        let resp = download_response("clip.txt", Some("text/plain"), None, payload.clone(), Some(&range))
+            .expect("multi-range fallback");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers().get(header::ACCEPT_RANGES).unwrap(), "bytes");
+        assert!(resp.headers().get(header::CONTENT_RANGE).is_none());
+        assert_eq!(
+            to_bytes(resp.into_body(), usize::MAX).await.unwrap().as_ref(),
+            payload.as_slice()
+        );
     }
 
     pub(super) fn test_png(width: u32, height: u32) -> Vec<u8> {

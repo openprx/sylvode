@@ -62,6 +62,7 @@ pub(super) const TOOL_POLICY_SCOPES: &[(&str, PolicyScope)] = &[
     ("form_records.get", PolicyScope::OwnedBy(OwnerLookup::FormData)),
     ("form_records.create", PolicyScope::OwnedBy(OwnerLookup::FormData)),
     ("form_records.update", PolicyScope::OwnedBy(OwnerLookup::FormData)),
+    ("form_records.transition", PolicyScope::OwnedBy(OwnerLookup::FormData)),
     ("form_records.link", PolicyScope::OwnedBy(OwnerLookup::FormData)),
     (
         "form_records.relation_targets",

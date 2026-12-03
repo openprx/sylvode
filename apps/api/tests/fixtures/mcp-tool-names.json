@@ -57,6 +57,7 @@
   "form_records.link",
   "form_records.list",
   "form_records.relation_targets",
+  "form_records.transition",
   "form_records.update",
   "form_schema_versions.get",
   "form_schema_versions.list",

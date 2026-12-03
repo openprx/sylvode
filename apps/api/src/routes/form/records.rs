@@ -731,9 +731,10 @@ pub async fn update_form_record(
 pub async fn transition_form_record(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
+    bot: Option<Extension<BotAuthContext>>,
     Path((id, key)): Path<(Uuid, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
-    update_action(state, claims, None, id, None, Some(&key)).await
+    update_action(state, claims, bot, id, None, Some(&key)).await
 }
 
 async fn update_action(

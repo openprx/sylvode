@@ -368,7 +368,7 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
             "/api/v1/form-records/{record_id}/transitions/{key}",
             post(routes::form::transition_form_record).route_layer(axum_middleware::from_fn_with_state(
                 auth_state.clone(),
-                middleware::auth::jwt_auth_middleware,
+                middleware::bot_auth::bot_or_user_auth_middleware,
             )),
         )
         .route(

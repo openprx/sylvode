@@ -698,6 +698,28 @@ must use decimal strings, not JSON numbers. Secret fields can only be set (non-e
     }
 }
 
+pub fn transition_form_record_tool() -> ToolDefinition {
+    ToolDefinition {
+        annotations: None,
+        name: "form_records.transition".to_string(),
+        description: "Execute a named state transition on a universal form record. Validates actor permissions, \
+required fields, and CEL guard rules defined on the state machine field."
+            .to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "record_id": { "type": "string", "description": "Form record UUID" },
+                "transition_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Named transition key defined on the form state machine field"
+                }
+            },
+            "required": ["record_id", "transition_key"]
+        }),
+    }
+}
+
 pub fn link_form_record_tool() -> ToolDefinition {
     ToolDefinition {
         annotations: None,
@@ -938,6 +960,12 @@ struct UpdateRecordInput {
     title: Option<String>,
     source: Option<Value>,
     idempotency_key: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TransitionRecordInput {
+    record_id: String,
+    transition_key: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1431,6 +1459,21 @@ pub async fn update_form_record(client: &SylvodeClient, args: Value) -> CallTool
     }
 }
 
+pub async fn transition_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
+    let input: TransitionRecordInput = match parse_input(args) {
+        Ok(value) => value,
+        Err(err) => return err,
+    };
+    let transition_key = input.transition_key.trim();
+    if transition_key.is_empty() {
+        return CallToolResult::error("transition_key must not be empty");
+    }
+    match client.transition_form_record(&input.record_id, transition_key).await {
+        Ok(value) => CallToolResult::success(pretty(&value)),
+        Err(err) => CallToolResult::error(err),
+    }
+}
+
 pub async fn link_form_record(client: &SylvodeClient, args: Value) -> CallToolResult {
     let input: LinkRecordInput = match parse_input(args) {
         Ok(value) => value,
@@ -1655,14 +1698,14 @@ mod tests {
         aggregate_form_records_tool, archive_child_form_record, archive_form_attachment, create_child_form_record_tool,
         create_form_attachment_tool, create_form_record_tool, events_tail_tool, export_form_records_tool,
         import_form_records_tool, list_form_records, list_form_records_tool, preview_import_form_records_tool,
-        update_child_form_record_tool, update_form_permissions_tool, update_form_record_tool, update_form_schema_tool,
-        with_pagination_hint,
+        transition_form_record, transition_form_record_tool, update_child_form_record_tool,
+        update_form_permissions_tool, update_form_record_tool, update_form_schema_tool, with_pagination_hint,
     };
     use super::{create_schema_draft_tool, drop_nulls, validate_field_rules_tool, validate_form_schema_tool};
     use crate::client::{SylvodeClient, test_api};
     use axum::{
         Json, Router,
-        routing::{delete, get},
+        routing::{delete, get, post},
     };
     use serde_json::{Value, json};
     use std::error::Error;
@@ -1922,6 +1965,75 @@ mod tests {
 
         assert_eq!(result.is_error, Some(true));
         assert!(result_text(&result).contains("form not found"));
+        Ok(())
+    }
+
+    #[test]
+    fn transition_tool_schema_requires_record_id_and_transition_key() {
+        let tool = transition_form_record_tool();
+        assert_eq!(tool.name, "form_records.transition");
+        assert_eq!(
+            tool.input_schema.get("required"),
+            Some(&json!(["record_id", "transition_key"]))
+        );
+        assert!(schema_property(&tool.input_schema, "record_id").is_some());
+        assert_eq!(
+            schema_property(&tool.input_schema, "transition_key")
+                .and_then(|value| value.get("minLength"))
+                .and_then(Value::as_u64),
+            Some(1)
+        );
+        assert!(crate::tools::schema_check::unsupported(&tool.input_schema).is_empty());
+    }
+
+    #[tokio::test]
+    async fn transition_form_record_dispatches_and_returns_updated_record() -> Result<(), Box<dyn Error>> {
+        let router = Router::new().route(
+            "/api/v1/form-records/rec-1/transitions/approve",
+            post(|| async {
+                Json(json!({
+                    "code": 0,
+                    "message": "success",
+                    "data": { "id": "rec-1", "values": { "status": "approved" } }
+                }))
+            }),
+        );
+        let client = client(test_api::spawn(router).await?)?;
+
+        let result =
+            transition_form_record(&client, json!({ "record_id": "rec-1", "transition_key": "approve" })).await;
+
+        assert_eq!(result.is_error, None);
+        let text = result_text(&result);
+        assert!(text.contains("\"status\": \"approved\""), "{text}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn transition_form_record_reports_backend_and_input_errors() -> Result<(), Box<dyn Error>> {
+        let router = Router::new().route(
+            "/api/v1/form-records/rec-1/transitions/ship",
+            post(|| async {
+                Json(json!({
+                    "code": 403,
+                    "error_code": "transition_not_allowed",
+                    "message": "transition not allowed",
+                    "data": null
+                }))
+            }),
+        );
+        let client = client(test_api::spawn(router).await?)?;
+
+        let denied = transition_form_record(&client, json!({ "record_id": "rec-1", "transition_key": "ship" })).await;
+        assert_eq!(denied.is_error, Some(true));
+        assert!(result_text(&denied).contains("transition not allowed"));
+
+        let blank = transition_form_record(&client, json!({ "record_id": "rec-1", "transition_key": "   " })).await;
+        assert_eq!(blank.is_error, Some(true));
+        assert!(result_text(&blank).contains("transition_key must not be empty"));
+
+        let missing = transition_form_record(&client, json!({ "record_id": "rec-1" })).await;
+        assert_eq!(missing.is_error, Some(true));
         Ok(())
     }
 }

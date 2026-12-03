@@ -176,7 +176,7 @@ async fn slot_upload_and_attachment_boundaries() {
     content.push(b'\n');
     content.resize(2 * 1024 * 1024, b' ');
     let slot = new_slot(&app, a.project_id, &token, "../../example.cast", content.len()).await;
-    assert_eq!(slot["max_bytes"], super::MAX_UPLOAD_BYTES);
+    assert_eq!(slot["max_bytes"], super::max_upload_bytes());
     assert!(slot["curl"].as_str().unwrap().contains("--data-binary @<LOCAL_PATH>"));
     let id = slot["file_id"].as_str().unwrap();
     let path = format!("/api/v1/uploads/{id}.cast");
@@ -308,7 +308,7 @@ async fn slot_length_type_expiry_quota_and_revocation() {
     let app = router(&state);
     let a = seed_tenant(&state.db, "ref").await;
     let token = jwt(&state, a.member_id);
-    issue(&app, a.project_id, &token, "x.gz", super::MAX_UPLOAD_BYTES + 1)
+    issue(&app, a.project_id, &token, "x.gz", super::max_upload_bytes() + 1)
         .await
         .refused(413, "upload_too_large");
     for name in ["a.html", "a.svg"] {

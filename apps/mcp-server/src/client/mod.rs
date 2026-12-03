@@ -1189,6 +1189,18 @@ impl SylvodeClient {
         .await
     }
 
+    pub async fn transition_form_record(&self, record_id: &str, transition_key: &str) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/form-records/{}/transitions/{}",
+                urlencoding::encode(record_id),
+                urlencoding::encode(transition_key)
+            ),
+            &json!({}),
+        )
+        .await
+    }
+
     pub async fn create_child_form_record(&self, record_id: &str, body: Value) -> Result<Value, String> {
         self.post(
             &format!("/api/v1/form-records/{}/children", urlencoding::encode(record_id)),

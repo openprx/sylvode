@@ -428,6 +428,13 @@ pub static CATALOG: &[ToolMeta] = &[
         keywords: &["edit row", "change entry", "modify record"],
     },
     ToolMeta {
+        name: "form_records.transition",
+        category: "forms",
+        access: Access::Write,
+        summary: "Execute a named state transition on a form record",
+        keywords: &["state", "workflow", "status", "approve", "cancel", "transition"],
+    },
+    ToolMeta {
         name: "form_records.link",
         category: "forms",
         access: Access::Write,

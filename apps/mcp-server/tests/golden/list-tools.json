@@ -157,6 +157,11 @@
   {
     "access": "write",
     "category": "forms",
+    "name": "form_records.transition"
+  },
+  {
+    "access": "write",
+    "category": "forms",
     "name": "form_records.link"
   },
   {
