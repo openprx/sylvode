@@ -351,7 +351,7 @@ mod tests {
             .set_json(
                 "site:shop",
                 &serde_json::json!({"slug": "shop"}),
-                Duration::from_secs(60),
+                Duration::from_mins(1),
             )
             .await;
         let hit: Option<serde_json::Value> = cache.get_json("site:shop").await;
@@ -371,7 +371,7 @@ mod tests {
         let store = MemoryCache::new(64);
         for i in 0..80 {
             store
-                .set(&format!("k:{i}"), vec![1, 2, 3], Duration::from_secs(60))
+                .set(&format!("k:{i}"), vec![1, 2, 3], Duration::from_mins(1))
                 .await
                 .unwrap();
         }
