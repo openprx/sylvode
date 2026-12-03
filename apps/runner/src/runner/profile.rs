@@ -108,15 +108,21 @@ pub static OPENCODE: CliProfile = CliProfile {
     dialogs: opencode_dialogs,
 };
 
-/// agy (Antigravity CLI).
+/// agy (Antigravity CLI, verified against live captures of agy 1.5.23).
 pub static AGY: CliProfile = CliProfile {
     name: "agy",
     tmux: true,
     prompt_glyphs: &['>', '\u{276f}', '\u{203a}'],
     options_use_prompt_glyph: true,
-    placeholders: &["Ask anything", "Type a message"],
+    placeholders: &[
+        "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+        "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+        "Plan mode: research & plan only (shift+tab to cycle)",
+        "Ask anything",
+        "Type a message",
+    ],
     pasted_markers: &["[Sylvode", "[Pasted"],
-    footer_bypass: Some("bypass permissions"),
+    footer_bypass: None,
     mcp_probe: Some(McpProbe::AgyMcpList),
     dialogs: agy_dialogs,
 };
@@ -151,7 +157,11 @@ fn agy_dialogs(screen: &str) -> Option<Dialog> {
         || screen.contains("Select login method")
     {
         Some(Dialog::NotLoggedIn)
-    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this workspace") {
+    } else if screen.contains("Do you trust the contents of this project?")
+        || screen.contains("Yes, I trust this folder")
+        || screen.contains("Trust this folder")
+        || screen.contains("Do you trust this workspace")
+    {
         Some(Dialog::Trust)
     } else if screen.contains("Permission required")
         || screen.contains("Approve command")

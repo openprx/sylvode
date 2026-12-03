@@ -98,15 +98,17 @@ fn is_numbered_option(text: &str) -> bool {
 /// One screen cell: the character and whether it is drawn faint (SGR 2).
 type Cell = (char, bool);
 
-/// The cells of one captured line (`capture-pane -p -e`): escape sequences are dropped, the faint
-/// attribute is tracked (SGR 2 on, SGR 0 or 22 off; extended colours are skipped over).
+/// The cells of one captured line (`capture-pane -p -e`): escape sequences are dropped, and
+/// muted placeholder styling is tracked (SGR 2 faint, or SGR 90 bright-black gray used by CLIs
+/// like agy for empty input placeholders; extended colours are skipped over).
 fn cells(line: &str) -> Vec<Cell> {
     let mut out = Vec::with_capacity(line.len());
     let mut faint = false;
+    let mut muted_fg = false;
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         if c != '\u{1b}' {
-            out.push((c, faint));
+            out.push((c, faint || muted_fg));
             continue;
         }
         match chars.next() {
@@ -121,7 +123,7 @@ fn cells(line: &str) -> Vec<Cell> {
                     params.push(p);
                 }
                 if last == Some('m') {
-                    faint = apply_sgr(&params, faint);
+                    (faint, muted_fg) = apply_sgr(&params, faint, muted_fg);
                 }
             }
             Some(']') => {
@@ -142,14 +144,33 @@ fn cells(line: &str) -> Vec<Cell> {
     out
 }
 
-/// The faint state after the SGR parameters `params`.
-fn apply_sgr(params: &str, mut faint: bool) -> bool {
+/// The `(faint, muted_fg)` state after the SGR parameters `params`.
+fn apply_sgr(params: &str, mut faint: bool, mut muted_fg: bool) -> (bool, bool) {
     let mut it = params.split([';', ':']);
     while let Some(p) = it.next() {
         match p {
-            "" | "0" | "22" => faint = false,
+            "" | "0" => {
+                faint = false;
+                muted_fg = false;
+            }
+            "22" => faint = false,
             "2" => faint = true,
-            "38" | "48" | "58" => match it.next() {
+            "90" => muted_fg = true,
+            "39" | "30" | "31" | "32" | "33" | "34" | "35" | "36" | "37" | "91" | "92" | "93" | "94" | "95" | "96"
+            | "97" => muted_fg = false,
+            "38" => {
+                muted_fg = false;
+                match it.next() {
+                    Some("5") => {
+                        it.next();
+                    }
+                    Some("2") => {
+                        it.nth(2);
+                    }
+                    _ => {}
+                }
+            }
+            "48" | "58" => match it.next() {
                 Some("5") => {
                     it.next();
                 }
@@ -161,7 +182,7 @@ fn apply_sgr(params: &str, mut faint: bool) -> bool {
             _ => {}
         }
     }
-    faint
+    (faint, muted_fg)
 }
 
 /// The screen without escape sequences: what every classification but the input line reads.
@@ -303,7 +324,10 @@ pub fn awaits_choice(cli: &str, screen: &str) -> bool {
         .collect::<Vec<_>>()
         .join("\n")
         .to_lowercase();
-    selected_option || footer.contains("enter to select") || footer.contains("esc to cancel")
+    selected_option
+        || footer.contains("enter to select")
+        || footer.contains("enter confirm")
+        || footer.contains("esc to cancel")
 }
 
 /// Whether two captures show the same screen (trailing blanks ignored): the stability signal of

@@ -367,3 +367,47 @@ fn codex_dialog_text_in_the_transcript_does_not_count() {
     );
     assert_eq!(classify_bottom("codex", &screen), None);
 }
+
+/// Live-captured agy 1.5.23 screens: bright-black (SGR 90) mode placeholders count as empty,
+/// bracketed paste starts with `[Sylvode`, and the project trust prompt is classified as Trust.
+#[test]
+fn agy_live_captured_idle_paste_and_trust_screens() {
+    let agy_idle_ansi = "\
+\x1b[90m────────────────────────────────────\x1b[39m\n\
+\x1b[94m>\x1b[39m \x1b[90mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[39m\n\
+\x1b[90m────────────────────────────────────\x1b[39m\n\
+? for shortcuts\x1b[39m   \x1b[33mauto\x1b[2m\x1b[39m · Gemini 4 Neon · medium";
+    assert_eq!(input_is_empty("agy", agy_idle_ansi), Some(true));
+    assert_eq!(input_text("agy", agy_idle_ansi), Some(String::new()));
+    assert_eq!(classify_bottom("agy", agy_idle_ansi), None);
+    assert!(!awaits_choice("agy", agy_idle_ansi));
+
+    // Plain-text fallback for all three agy modes.
+    for placeholder in [
+        "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+        "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+        "Plan mode: research & plan only (shift+tab to cycle)",
+    ] {
+        let plain = format!("> {placeholder}\n? for shortcuts   auto · Gemini 4 Neon · medium");
+        assert_eq!(input_is_empty("agy", &plain), Some(true), "{placeholder}");
+    }
+
+    // Pasted notification payload is non-empty and matches `pasted_markers`.
+    let agy_pasted = "\
+\x1b[94m>\x1b[39m [Sylvode task] sv#123 check tmux delivery\n\
+  auto · Gemini 4 Neon · medium";
+    assert_eq!(input_is_empty("agy", agy_pasted), Some(false));
+    let pasted = input_text("agy", agy_pasted).expect("pasted text");
+    assert_eq!(pasted, "[Sylvode task] sv#123 check tmux delivery");
+    assert!(profile("agy").is_some_and(|p| p.has_pasted_marker(&pasted)));
+
+    // Project trust dialog captured from agy 1.5.23 in an untrusted directory.
+    let agy_trust = "\
+Do you trust the contents of this project?\n\
+> Yes, I trust this folder\n\
+  No, exit\n\
+↑/↓ Navigate · enter Confirm";
+    assert_eq!(classify_dialog("agy", agy_trust), Some(Dialog::Trust));
+    assert_eq!(classify_bottom("agy", agy_trust), Some(Dialog::Trust));
+    assert!(awaits_choice("agy", agy_trust));
+}
