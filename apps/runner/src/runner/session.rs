@@ -2254,25 +2254,33 @@ impl Worker {
             .first()
             .and_then(|word| sylvode_prereq::Checker::new(sylvode_prereq::InstallKind::RunnerTmux).locate(word))
             .ok_or_else(|| "the launch command of the CLI was not found on this runner".to_string())?;
-        let argv = if task.cli == "codex" {
-            let toml = state.mcp_toml(&task.bot.bot_id);
-            let files = launch::CodexLaunchFiles {
-                mcp_server: &task.mcp_server,
-                mcp_toml: &toml,
-                runner_exe: &self.shared.runner_exe,
-                hook_socket: &socket,
-            };
-            launch::codex_session_argv(&program, &config.cli.codex, &files)
-        } else {
-            let claude_json = state.claude_mcp_json(&task.bot.bot_id);
-            let claude_settings = state.claude_settings(&self.name);
-            let files = LaunchFiles {
-                claude_mcp_json: &claude_json,
-                claude_settings: &claude_settings,
-                runner_exe: &self.shared.runner_exe,
-                hook_socket: &socket,
-            };
-            launch::session_argv(&program, &config.cli.claude, &files)
+        let argv = match task.cli.as_str() {
+            "codex" => {
+                let toml = state.mcp_toml(&task.bot.bot_id);
+                let files = launch::CodexLaunchFiles {
+                    mcp_server: &task.mcp_server,
+                    mcp_toml: &toml,
+                    runner_exe: &self.shared.runner_exe,
+                    hook_socket: &socket,
+                };
+                launch::codex_session_argv(&program, &config.cli.codex, &files)
+            }
+            "opencode" => launch::opencode_session_argv(&program, &config.cli.opencode),
+            "agy" => {
+                let agy_json = state.agy_settings_json(&task.bot.bot_id);
+                launch::agy_session_argv(&program, &config.cli.agy, &agy_json)
+            }
+            _ => {
+                let claude_json = state.claude_mcp_json(&task.bot.bot_id);
+                let claude_settings = state.claude_settings(&self.name);
+                let files = LaunchFiles {
+                    claude_mcp_json: &claude_json,
+                    claude_settings: &claude_settings,
+                    runner_exe: &self.shared.runner_exe,
+                    hook_socket: &socket,
+                };
+                launch::session_argv(&program, &config.cli.claude, &files)
+            }
         }
         .map_err(|e| {
             tracing::error!("launch refused for session {}: {e}", self.name.as_str());

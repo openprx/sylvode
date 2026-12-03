@@ -44,6 +44,19 @@ fn dialogs_are_recognised_by_the_verified_texts() {
         ("codex", "Yes, I trust this folder", None),
         ("claude", "enter select \u{b7} esc back", None),
         ("opencode", "Yes, I trust this folder", None),
+        ("opencode", "Trust this folder to run tools?", Some(Dialog::Trust)),
+        ("opencode", "Select a provider to continue", Some(Dialog::NotLoggedIn)),
+        (
+            "opencode",
+            "Permission required: run shell command",
+            Some(Dialog::CommandPermission),
+        ),
+        ("opencode", "You reached your usage limit", Some(Dialog::UsageLimit)),
+        ("agy", "Sign in to Antigravity", Some(Dialog::NotLoggedIn)),
+        ("agy", "Trust this folder before continuing", Some(Dialog::Trust)),
+        ("agy", "Approve command: cargo test", Some(Dialog::CommandPermission)),
+        ("agy", "Account quota exceeded", Some(Dialog::UsageLimit)),
+        ("agy", "\u{276f} ", None),
     ] {
         assert_eq!(classify_dialog(cli, screen), want, "{cli}: {screen:?}");
     }
@@ -81,6 +94,12 @@ fn the_input_line_is_empty_only_when_the_prompt_is_there_and_holds_nothing() {
         ("codex", "\u{203a} ", Some(true)),
         ("codex", "\u{203a} run tests", Some(false)),
         ("codex", "> ", None),
+        ("opencode", "> ", Some(true)),
+        ("opencode", "> Ask anything...", Some(true)),
+        ("opencode", "> fix bug", Some(false)),
+        ("agy", "\u{276f} ", Some(true)),
+        ("agy", "\u{276f} Ask anything", Some(true)),
+        ("agy", "\u{276f} fix bug", Some(false)),
     ] {
         assert_eq!(input_is_empty(cli, screen), want, "{cli}: {screen:?}");
     }

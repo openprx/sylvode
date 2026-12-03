@@ -224,7 +224,7 @@ impl SocketName {
 }
 
 /// The CLI types a session can be for.
-pub const SESSION_CLIS: [&str; 3] = ["claude", "codex", "opencode"];
+pub const SESSION_CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
 
 /// A slot: the unit that owns one queue of tasks, one state directory and one hook route.
 ///
@@ -300,8 +300,8 @@ impl Slot {
     ///
     /// # Errors
     ///
-    /// [`TmuxError::Invalid`] unless it matches `^[A-Z0-9]{1,32}-(claude|codex|opencode)$` or
-    /// `^bot-<lower case hyphenated uuid>-(claude|codex|opencode)$`.
+    /// [`TmuxError::Invalid`] unless it matches `^[A-Z0-9]{1,32}-(claude|codex|opencode|agy)$` or
+    /// `^bot-<lower case hyphenated uuid>-(claude|codex|opencode|agy)$`.
     pub fn parse(name: &str) -> Result<Self, TmuxError> {
         if let Some(rest) = name.strip_prefix(BOT_PREFIX) {
             let (id, cli) = rest
@@ -386,7 +386,7 @@ fn check_cli(cli: &str) -> Result<(), TmuxError> {
         Ok(())
     } else {
         Err(TmuxError::Invalid(
-            "session CLI must be claude, codex or opencode".to_string(),
+            "session CLI must be claude, codex, opencode or agy".to_string(),
         ))
     }
 }
@@ -440,7 +440,7 @@ impl TmuxName {
         }
         if looks_derived(name) {
             return Err(TmuxError::Invalid(
-                "tmux session name must not look like a derived name (<KEY>-claude, <KEY>-codex or <KEY>-opencode)"
+                "tmux session name must not look like a derived name (<KEY>-claude, <KEY>-codex, <KEY>-opencode or <KEY>-agy)"
                     .to_string(),
             ));
         }
@@ -466,7 +466,7 @@ impl TmuxName {
     }
 }
 
-/// Whether `name` has the shape `^[A-Z0-9]{1,32}-(claude|codex|opencode)$`, ignoring case.
+/// Whether `name` has the shape `^[A-Z0-9]{1,32}-(claude|codex|opencode|agy)$`, ignoring case.
 fn looks_derived(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     let lower = name.to_ascii_lowercase();

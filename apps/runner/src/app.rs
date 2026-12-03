@@ -148,15 +148,20 @@ fn parse_operator(word: &str, rest: &[OsString]) -> Result<Command, String> {
     }
 }
 
-/// `setup claude --project KEY [--config P] [--dir D] [--bot ID] [--apply]`.
+/// `setup <claude|codex|opencode|agy> --project KEY [--config P] [--dir D] [--bot ID] [--apply]`.
 fn parse_setup(rest: &[OsString]) -> Result<Command, String> {
     if rest.iter().any(|item| item == "-h" || item == "--help") {
         return Ok(Command::SetupHelp);
     }
     let mut items = rest.iter();
     let cli = match items.next().and_then(|item| item.to_str()) {
-        Some(cli @ ("claude" | "codex")) => cli.to_string(),
-        _ => return Err("`setup` supports claude and codex: setup <claude|codex> --project KEY".to_string()),
+        Some(cli @ ("claude" | "codex" | "opencode" | "agy")) => cli.to_string(),
+        _ => {
+            return Err(
+                "`setup` supports claude, codex, opencode and agy: setup <claude|codex|opencode|agy> --project KEY"
+                    .to_string(),
+            );
+        }
     };
     let mut args = crate::runner::setup::SetupArgs {
         cli,
@@ -741,9 +746,17 @@ mod tests {
             parse_command(&args(&["setup", "codex", "--project", "QLB", "--apply"])),
             Ok(Command::Setup(setup)) if setup.cli == "codex" && setup.apply && setup.project == "QLB"
         ));
+        assert!(matches!(
+            parse_command(&args(&["setup", "opencode", "--project", "QLC"])),
+            Ok(Command::Setup(setup)) if setup.cli == "opencode" && !setup.apply && setup.project == "QLC"
+        ));
+        assert!(matches!(
+            parse_command(&args(&["setup", "agy", "--project", "QLD", "--apply"])),
+            Ok(Command::Setup(setup)) if setup.cli == "agy" && setup.apply && setup.project == "QLD"
+        ));
         for bad in [
             &["setup"][..],
-            &["setup", "opencode", "--project", "A"],
+            &["setup", "vim", "--project", "A"],
             &["setup", "claude"],
             &["setup", "claude", "--project"],
             &["setup", "claude", "--project", "A", "--bogus"],

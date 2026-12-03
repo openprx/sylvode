@@ -210,6 +210,7 @@ pub fn registration_command(cli: Cli, binary: &str, config: &str) -> String {
             shell_word(binary),
             shell_word(config)
         ),
+        Cli::Agy => format!("agy mcp add {server}"),
     }
 }
 

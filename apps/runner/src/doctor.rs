@@ -78,12 +78,15 @@ pub fn components(config: Option<&Config>, config_state: ConfigState, mode: Mode
     let claude = config.map(|c| PathBuf::from(&c.runner.cli.claude.binary));
     let codex = config.map(|c| PathBuf::from(&c.runner.cli.codex.binary));
     let opencode = config.map(|c| PathBuf::from(&c.runner.cli.opencode.binary));
+    let agy = config.map(|c| PathBuf::from(&c.runner.cli.agy.binary));
     let selected_claude = runner_agents || mode != Mode::Auto;
     let selected_codex = config.is_some_and(|c| c.runner.cli.codex.enabled);
     let selected_opencode = config.is_some_and(|c| c.runner.cli.opencode.enabled);
+    let selected_agy = config.is_some_and(|c| c.runner.cli.agy.enabled);
     rows.push(checker.check_cli(sylvode_prereq::Cli::Claude, selected_claude, claude.as_deref()));
     rows.push(checker.check_cli(sylvode_prereq::Cli::Codex, selected_codex, codex.as_deref()));
     rows.push(checker.check_cli(sylvode_prereq::Cli::Opencode, selected_opencode, opencode.as_deref()));
+    rows.push(checker.check_cli(sylvode_prereq::Cli::Agy, selected_agy, agy.as_deref()));
     let server = config.map(|c| PathBuf::from(&c.runner.mcp.server_binary));
     rows.push(checker.check_peer(Peer::McpServer, server.as_deref(), Some(TASK_PROTOCOL)));
     rows.push(runner_row(config, config_state, checker));
@@ -130,6 +133,18 @@ fn runner_row(config: Option<&Config>, config_state: ConfigState, checker: &Chec
             row = row
                 .with_detail("codex_launch_command", json!(codex.launch_command))
                 .with_detail("codex_headless_args", json!(codex.headless_args));
+        }
+        let opencode = &config.runner.cli.opencode;
+        if opencode.enabled {
+            row = row
+                .with_detail("opencode_launch_command", json!(opencode.launch_command))
+                .with_detail("opencode_headless_args", json!(opencode.headless_args));
+        }
+        let agy = &config.runner.cli.agy;
+        if agy.enabled {
+            row = row
+                .with_detail("agy_launch_command", json!(agy.launch_command))
+                .with_detail("agy_headless_args", json!(agy.headless_args));
         }
         if postures.iter().any(|(_, posture)| posture.tmux || posture.headless) && row.status == Status::Ok {
             row.status = Status::Warn;

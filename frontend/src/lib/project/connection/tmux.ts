@@ -1,11 +1,11 @@
 /**
- * Which CLI may use the tmux channel: only claude and codex can. A project may hold any number of tmux
- * connections for one CLI, and a bot may hold them in several projects.
+ * Which CLI may use the tmux channel: claude, codex, opencode and agy. A project may hold any
+ * number of tmux connections for one CLI, and a bot may hold them in several projects.
  */
 import type { Cli } from './wire';
 
 /** The CLIs that can run in a tmux session. */
-export const TMUX_CLIS: readonly Cli[] = ['claude', 'codex'];
+export const TMUX_CLIS: readonly Cli[] = ['claude', 'codex', 'opencode', 'agy'];
 
 /** The CLI cannot run in a tmux session at all. */
 export type TmuxBlock = { kind: 'cli' };
