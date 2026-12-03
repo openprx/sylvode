@@ -107,14 +107,42 @@ export function ManifestGate(props: {
   return (
     <>
       <Show when={site.status() === "loading" && !site.manifest()}>
-        <p class="text-secondary">{site.t("app.loading")}</p>
+        <div
+          class="flex flex-col gap-6"
+          role="status"
+          aria-busy="true"
+          data-manifest-state="loading"
+        >
+          <span class="sr-only">{site.t("app.loading")}</span>
+          <div aria-hidden="true" class="flex flex-col gap-2">
+            <div class="h-7 w-48 max-w-full rounded-lg site-skeleton" />
+            <div class="h-4 w-72 max-w-full rounded-md site-skeleton" />
+          </div>
+          <div aria-hidden="true" class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="h-52 rounded-xl border border-line bg-surface-white p-4">
+              <div class="h-28 w-full rounded-lg site-skeleton" />
+              <div class="mt-3 h-4 w-2/3 rounded-md site-skeleton" />
+            </div>
+            <div class="h-52 rounded-xl border border-line bg-surface-white p-4">
+              <div class="h-28 w-full rounded-lg site-skeleton" />
+              <div class="mt-3 h-4 w-2/3 rounded-md site-skeleton" />
+            </div>
+            <div class="hidden h-52 rounded-xl border border-line bg-surface-white p-4 lg:block">
+              <div class="h-28 w-full rounded-lg site-skeleton" />
+              <div class="mt-3 h-4 w-2/3 rounded-md site-skeleton" />
+            </div>
+          </div>
+        </div>
       </Show>
       <Show when={site.status() === "error" && !site.manifest()}>
-        <div class="flex flex-col items-start gap-3" role="alert">
-          <p class="m-0">{site.t("app.error")}</p>
+        <div
+          class="mx-auto flex max-w-md flex-col items-center gap-4 rounded-xl border border-danger/25 bg-danger-bg/70 p-6 text-center text-danger"
+          role="alert"
+        >
+          <p class="m-0 text-body font-medium">{site.t("app.error")}</p>
           <button
             type="button"
-            class="text-text underline cursor-pointer bg-transparent border-0 p-0"
+            class="inline-flex h-[var(--rf-control-height-sm)] cursor-pointer items-center justify-center rounded-button border border-line-strong bg-surface-white px-4 text-small font-medium text-text hover:bg-hover"
             onClick={() => void site.reload()}
           >
             {site.t("app.retry")}

@@ -1,14 +1,16 @@
 import type { JSX } from "@solidjs/web";
+import { Shield } from "lucide";
 import { createSignal, Show } from "solid-js";
 import { ErrorNotice } from "../components/error-notice";
 import { PageTitle } from "../components/page-title";
-import { Button, Card, Input } from "../components/ui";
+import { Badge, Button, Card, Icon, Input } from "../components/ui";
 import { useAppNavigate } from "../lib/base";
 import { createCountdown } from "../lib/countdown";
 import { type Failure, failureOf, waitSeconds } from "../lib/errors";
+import { pickText } from "../lib/i18n";
 import { useSite } from "../lib/site/store";
 
-/** Visitor & operator sign in; defaults to visitor sign in with a subtle switch for operators. */
+/** Visitor & operator sign in; centered auth card with Visitor/Register segmented tabs and an Operator footer switch. */
 export default function Login(): JSX.Element {
   const site = useSite();
   const [mode, setMode] = createSignal<"login" | "register" | "operator">("login");
@@ -20,6 +22,15 @@ export default function Login(): JSX.Element {
           ? "account.register"
           : "account.login",
     );
+  const subtitle = () =>
+    site.t(
+      mode() === "operator"
+        ? "login.operatorSubtitle"
+        : mode() === "register"
+          ? "login.registerSubtitle"
+          : "login.subtitle",
+    );
+  const siteTitle = () => pickText(site.manifest()?.site.title, site.locale) || "Sylvode";
   const navigate = useAppNavigate();
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
@@ -85,16 +96,68 @@ export default function Login(): JSX.Element {
   };
 
   return (
-    <section class="max-w-sm mx-auto flex flex-col gap-4">
+    <section class="mx-auto flex w-full max-w-md flex-col gap-5 py-4 sm:py-8">
       <PageTitle title={title()} />
-      <h1 class="text-page font-semibold m-0">{title()}</h1>
-      <Show when={registered()}>
-        <p role="status" class="m-0 text-small text-secondary">
-          {site.t("account.signInAfterRegistration")}
-        </p>
-      </Show>
-      <Card>
-        <form class="flex flex-col gap-3" onSubmit={submit}>
+      <div class="flex flex-col items-center gap-2 text-center">
+        <span class="text-small font-medium text-secondary">{siteTitle()}</span>
+        <Show when={mode() === "operator"}>
+          <Badge tone="info">
+            <Icon icon={Shield} size={12} />
+            {site.t("login.operatorBadge")}
+          </Badge>
+        </Show>
+        <h1 class="m-0 text-page font-semibold tracking-tight text-text">{title()}</h1>
+        <p class="m-0 max-w-sm text-small text-secondary">{subtitle()}</p>
+      </div>
+
+      <Card class="rounded-xl p-6 shadow-card">
+        <Show when={mode() !== "operator"}>
+          <div
+            role="tablist"
+            aria-label={title()}
+            class="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-surface p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode() === "login" ? "true" : "false"}
+              disabled={busy()}
+              onClick={() => switchMode("login")}
+              class={`cursor-pointer rounded-md border-0 px-3 py-2 text-small font-medium transition-all ${
+                mode() === "login"
+                  ? "bg-surface-white text-text shadow-card"
+                  : "bg-transparent text-secondary hover:text-text"
+              }`}
+            >
+              {site.t("login.visitorTab")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode() === "register" ? "true" : "false"}
+              disabled={busy()}
+              onClick={() => switchMode("register")}
+              class={`cursor-pointer rounded-md border-0 px-3 py-2 text-small font-medium transition-all ${
+                mode() === "register"
+                  ? "bg-surface-white text-text shadow-card"
+                  : "bg-transparent text-secondary hover:text-text"
+              }`}
+            >
+              {site.t("login.registerTab")}
+            </button>
+          </div>
+        </Show>
+
+        <Show when={registered()}>
+          <p
+            role="status"
+            class="m-0 rounded-lg border border-success/25 bg-success-bg px-3.5 py-2.5 text-small text-success"
+          >
+            {site.t("account.signInAfterRegistration")}
+          </p>
+        </Show>
+
+        <form class="flex flex-col gap-4" onSubmit={submit}>
           <Input
             label={site.t("login.email")}
             type="email"
@@ -125,7 +188,10 @@ export default function Login(): JSX.Element {
                   />
                 }
               >
-                <p class="text-small text-danger m-0" role="alert">
+                <p
+                  class="m-0 rounded-lg border border-danger/25 bg-danger-bg px-3 py-2 text-small text-danger"
+                  role="alert"
+                >
                   {site.t("login.badCredentials")}
                 </p>
               </Show>
@@ -133,6 +199,7 @@ export default function Login(): JSX.Element {
           </Show>
           <Button
             type="submit"
+            class="mt-1 w-full"
             disabled={countdown.left() > 0}
             busy={busy()}
             busyLabel={site.t("login.signingIn")}
@@ -141,31 +208,12 @@ export default function Login(): JSX.Element {
           </Button>
         </form>
       </Card>
-      <div class="flex flex-col items-start gap-2 text-small">
-        <Show when={mode() === "login"}>
-          <button
-            type="button"
-            disabled={busy()}
-            class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
-            onClick={() => switchMode("register")}
-          >
-            {site.t("account.switchToRegister")}
-          </button>
-        </Show>
-        <Show when={mode() === "register"}>
-          <button
-            type="button"
-            disabled={busy()}
-            class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
-            onClick={() => switchMode("login")}
-          >
-            {site.t("account.switchToLogin")}
-          </button>
-        </Show>
+
+      <div class="flex items-center justify-center border-t border-line pt-4 text-small">
         <button
           type="button"
           disabled={busy()}
-          class="cursor-pointer border-0 bg-transparent p-0 text-secondary underline hover:text-text"
+          class="cursor-pointer border-0 bg-transparent p-0 text-secondary underline-offset-4 transition-colors hover:text-text hover:underline"
           onClick={() => switchMode(mode() === "operator" ? "login" : "operator")}
         >
           {mode() === "operator" ? site.t("account.visitorLink") : site.t("account.operatorLink")}

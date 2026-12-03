@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
 import { actions, changeFilter, fieldText, writeValue } from "../src/lib/fields/commerce";
 import { inputKind, isBlockedType } from "../src/lib/fields/types";
-import { bindingLabel, humanizeKey, paymentStatusLabel, transitionLabel } from "../src/lib/i18n";
+import {
+  bindingLabel,
+  humanizeKey,
+  paymentStatusLabel,
+  statusBadgeTone,
+  statusLabel,
+  transitionLabel,
+} from "../src/lib/i18n";
 import { resolveRef } from "../src/lib/layout/refs";
 import { LayoutRuntime } from "../src/lib/layout/runtime";
 import type { SiteClient } from "../src/lib/site/client";
@@ -111,7 +118,18 @@ test("layout row_click passes $row scope into navigate actions", async () => {
 });
 
 test("i18n helpers localize bindings, transitions, and payment statuses", () => {
-  expect(bindingLabel({ key: "orders", title: "Store Orders", visitor: { read_fields: [], submit_fields: [] }, operator: null }, "orders", "en")).toBe("Store Orders");
+  expect(
+    bindingLabel(
+      {
+        key: "orders",
+        title: "Store Orders",
+        visitor: { read_fields: [], submit_fields: [] },
+        operator: null,
+      },
+      "orders",
+      "en",
+    ),
+  ).toBe("Store Orders");
   expect(bindingLabel(undefined, "orders", "zh")).toBe("订单");
   expect(bindingLabel(undefined, "custom_items", "en")).toBe("Custom Items");
   expect(transitionLabel("ship", "zh")).toBe("发货");
@@ -119,4 +137,16 @@ test("i18n helpers localize bindings, transitions, and payment statuses", () => 
   expect(transitionLabel("mark_verified", "en")).toBe("Mark Verified");
   expect(paymentStatusLabel("pending", "zh")).toBe("待支付");
   expect(humanizeKey("tracking_no")).toBe("Tracking No");
+});
+
+test("semantic status badges map tones and localized labels", () => {
+  expect(statusBadgeTone("pending")).toBe("warning");
+  expect(statusBadgeTone("paid")).toBe("success");
+  expect(statusBadgeTone("shipped")).toBe("info");
+  expect(statusBadgeTone("delivered")).toBe("success");
+  expect(statusBadgeTone("cancelled")).toBe("danger");
+  expect(statusBadgeTone("unknown_custom_value")).toBeNull();
+  expect(statusLabel("shipped", "en")).toBe("Shipped");
+  expect(statusLabel("shipped", "zh")).toBe("已发货");
+  expect(statusLabel("delivered", "zh")).toBe("已送达");
 });

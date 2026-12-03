@@ -35,6 +35,8 @@
   --rf-on-success: #ffffff;
   --rf-warning: #9a5800;
   --rf-warning-bg: #fbf0de;
+  --rf-info: #1d5fa7;
+  --rf-info-bg: #e8f1fb;
   --rf-danger: #c62828;
   --rf-danger-bg: #fceaea;
   --rf-on-danger: #ffffff;
@@ -92,6 +94,8 @@
   --rf-duration-slow: 240ms;
   --rf-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --rf-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --rf-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.05);
+  --rf-shadow-card-hover: 0 8px 20px -4px rgb(0 0 0 / 0.08), 0 2px 6px -1px rgb(0 0 0 / 0.04);
   --rf-shadow-overlay: 0 8px 24px var(--rf-shadow);
   --rf-shadow-modal: 0 16px 48px var(--rf-shadow);
   --rf-hover: var(--rf-surface);
@@ -127,9 +131,13 @@
     --rf-on-success: #121211;
     --rf-warning: #f2b94b;
     --rf-warning-bg: #2b2210;
+    --rf-info: #6eb3f7;
+    --rf-info-bg: #142233;
     --rf-danger: #ff6b6b;
     --rf-danger-bg: #2e1818;
     --rf-on-danger: #121211;
+    --rf-shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 1px 3px rgb(0 0 0 / 0.2);
+    --rf-shadow-card-hover: 0 8px 20px -4px rgb(0 0 0 / 0.45), 0 2px 6px -1px rgb(0 0 0 / 0.3);
     --rf-shadow-overlay: 0 8px 24px var(--rf-shadow);
     --rf-shadow-modal: 0 16px 48px var(--rf-shadow);
   }
@@ -163,9 +171,13 @@
   --rf-on-success: #121211;
   --rf-warning: #f2b94b;
   --rf-warning-bg: #2b2210;
+  --rf-info: #6eb3f7;
+  --rf-info-bg: #142233;
   --rf-danger: #ff6b6b;
   --rf-danger-bg: #2e1818;
   --rf-on-danger: #121211;
+  --rf-shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 1px 3px rgb(0 0 0 / 0.2);
+  --rf-shadow-card-hover: 0 8px 20px -4px rgb(0 0 0 / 0.45), 0 2px 6px -1px rgb(0 0 0 / 0.3);
   --rf-shadow-overlay: 0 8px 24px var(--rf-shadow);
   --rf-shadow-modal: 0 16px 48px var(--rf-shadow);
 }
@@ -180,11 +192,19 @@
   }
 }
 
-/* Reduced motion: durations go to zero; the keyframes in app.css keep only the fade. */
+/* Reduced motion: zero durations and disable non-essential modal, toast, and transition motion. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --rf-duration-fast: 0ms;
     --rf-duration-base: 0ms;
     --rf-duration-slow: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
   }
 }

@@ -7,7 +7,7 @@ import { useSite } from "../lib/site/store";
 import { firstThumbnail } from "../lib/site/thumbnail";
 import type { SiteField, SiteRecord } from "../lib/site/types";
 import { FieldValue } from "./field-value";
-import { ListFailed, ListSkeleton, type ListStatus } from "./list-state";
+import { EmptyState, ListFailed, ListSkeleton, type ListStatus } from "./list-state";
 import { RecordCards } from "./record-cards";
 import { FieldLabel, Icon, type SortDirection, Table, TBody, TD, TH, THead, TR } from "./ui";
 
@@ -69,29 +69,32 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
         />
       </Match>
       <Match when={props.rows.length === 0}>
-        <p class="text-secondary m-0" data-list-state="empty">
-          {props.empty}
-        </p>
+        <EmptyState message={props.empty} />
       </Match>
       <Match when={images().length || props.cards || narrow()}>
         <Show when={props.onSort && images().length && sortableDetails().length > 0}>
-          <div class="flex flex-wrap items-center gap-3 text-small">
-            <span>{site.t("op.sort")}</span>
+          <div class="flex flex-wrap items-center gap-2 text-small">
+            <span class="font-medium text-secondary">{site.t("op.sort")}</span>
             <For each={sortableDetails()}>
-              {(field) => (
-                <button
-                  type="button"
-                  class="cursor-pointer underline"
-                  onClick={() => props.onSort?.(field.key)}
-                >
-                  {field.label}{" "}
-                  {sortOf(field.key) === "ascending"
-                    ? "↑"
-                    : sortOf(field.key) === "descending"
-                      ? "↓"
-                      : ""}
-                </button>
-              )}
+              {(field) => {
+                const dir = () => sortOf(field.key);
+                return (
+                  <button
+                    type="button"
+                    class={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-meta font-medium transition-colors ${
+                      dir() !== "none"
+                        ? "border-primary bg-primary text-on-primary"
+                        : "border-line bg-surface-white text-secondary hover:border-line-strong hover:text-text"
+                    }`}
+                    onClick={() => props.onSort?.(field.key)}
+                  >
+                    {field.label}
+                    <Show when={dir() !== "none"}>
+                      <span>{dir() === "ascending" ? "↑" : "↓"}</span>
+                    </Show>
+                  </button>
+                );
+              }}
             </For>
           </div>
         </Show>
@@ -107,29 +110,33 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
         >
           {(row) => (
             <>
-              <p class="m-0 break-words text-body font-semibold text-text">
+              <h3 class="m-0 break-words text-subheading font-semibold leading-snug text-text">
                 <Show when={props.recordHref} fallback={recordName(row, details())}>
                   {(href) => (
-                    <a class="hover:underline" href={href()(row)}>
+                    <a
+                      class="text-text no-underline hover:underline after:absolute after:inset-0"
+                      href={href()(row)}
+                    >
                       {recordName(row, details())}
                     </a>
                   )}
                 </Show>
-              </p>
-              <dl class="m-0 flex flex-col gap-1">
+              </h3>
+              <dl class="m-0 flex flex-col gap-1.5 text-small">
                 <For
                   each={details().filter(
                     (field) => row.values[field.key] !== recordName(row, details()),
                   )}
                 >
                   {(field) => (
-                    <div class="flex min-w-0 flex-col">
-                      <dt>
+                    <div class="flex items-baseline justify-between gap-3">
+                      <dt class="shrink-0 text-secondary">
                         <FieldLabel>{field.label}</FieldLabel>
                       </dt>
-                      <dd class="m-0 min-w-0 text-body text-text">
+                      <dd class="m-0 min-w-0 break-words text-right text-text [&_a]:relative">
                         <FieldValue
                           type={field.type}
+                          fieldKey={field.key}
                           targetBindings={field.target_bindings}
                           value={row.values[field.key]}
                           locale={props.locale}
@@ -142,7 +149,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
               <Show when={props.onRowClick && !props.recordHref}>
                 <button
                   type="button"
-                  class="h-[var(--rf-control-height-sm)] w-fit cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-text hover:bg-hover"
+                  class="mt-auto h-[var(--rf-control-height-sm)] w-fit cursor-pointer rounded-button border border-line-strong bg-transparent px-3 text-small font-medium text-text hover:bg-hover"
                   aria-label={
                     props.actionLabel
                       ? `${props.actionLabel} ${recordName(row, details())}`
@@ -195,6 +202,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                       <TD>
                         <FieldValue
                           type={field.type}
+                          fieldKey={field.key}
                           targetBindings={field.target_bindings}
                           value={row.values[field.key]}
                           locale={props.locale}

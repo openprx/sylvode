@@ -5,10 +5,10 @@ import { ErrorNotice } from "../components/error-notice";
 import { FieldInput } from "../components/field-input";
 import { FieldValue } from "../components/field-value";
 import { focusFirstInvalid } from "../components/layout/layout-form";
-import type { ListStatus } from "../components/list-state";
+import { EmptyState, type ListStatus } from "../components/list-state";
 import { PageTitle } from "../components/page-title";
 import { RecordTable } from "../components/record-table";
-import { Button, FieldLabel, Modal, NativeSelect } from "../components/ui";
+import { Badge, Button, FieldLabel, Modal, NativeSelect } from "../components/ui";
 import { createCountdown } from "../lib/countdown";
 import { type Failure, failureMessage, failureOf, waitSeconds } from "../lib/errors";
 import { writeValue } from "../lib/fields/commerce";
@@ -156,29 +156,40 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
   const pages = () => Math.max(Math.ceil((result()?.total ?? 0) / PER_PAGE), 1);
 
   return (
-    <section class="flex flex-col gap-4" data-view="operator">
+    <section class="flex flex-col gap-5" data-view="operator">
       <PageTitle title={title()} />
-      <h1 class="text-page font-semibold m-0">{title()}</h1>
-      <Show
-        when={info?.operator}
-        fallback={<p class="text-secondary m-0">{site.t("op.noAccess")}</p>}
-      >
-        <Show when={updateKeys.length === 0}>
-          <p class="text-secondary m-0">{site.t("op.readOnly")}</p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-3">
+          <h1 class="m-0 text-page font-semibold tracking-tight text-text">{title()}</h1>
+          <Show when={status() === "ready" && result() !== null}>
+            <Badge tone="neutral" class="tabular-nums">
+              {site.t("record.count", { count: result()?.total ?? 0 })}
+            </Badge>
+          </Show>
+        </div>
+        <Show when={info?.operator && updateKeys.length === 0}>
+          <Badge tone="neutral">{site.t("op.readOnly")}</Badge>
         </Show>
+      </div>
+      <Show when={info?.operator} fallback={<EmptyState message={site.t("op.noAccess")} />}>
         <Show when={filterField()}>
           {(select) => (
-            <NativeSelect
-              inline
-              label={select().label}
-              emptyLabel={site.t("op.all")}
-              value={filter()?.value ?? ""}
-              options={(select().options ?? []).map((option) => ({ value: option, label: option }))}
-              onChange={(value) => {
-                setFilter(() => ({ field: select().key, value }));
-                void load(1);
-              }}
-            />
+            <div class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface-white p-3.5 shadow-card">
+              <NativeSelect
+                inline
+                label={select().label}
+                emptyLabel={site.t("op.all")}
+                value={filter()?.value ?? ""}
+                options={(select().options ?? []).map((option) => ({
+                  value: option,
+                  label: option,
+                }))}
+                onChange={(value) => {
+                  setFilter(() => ({ field: select().key, value }));
+                  void load(1);
+                }}
+              />
+            </div>
           )}
         </Show>
         <RecordTable
@@ -196,26 +207,28 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
           {...(updateKeys.length > 0 ? { onRowClick: open } : {})}
         />
         <Show when={pages() > 1}>
-          <div class="flex items-center gap-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page() <= 1}
-              onClick={() => void load(page() - 1)}
-            >
-              {site.t("op.prev")}
-            </Button>
-            <span class="text-secondary text-small">
+          <div class="flex items-center justify-between gap-3 pt-1">
+            <span class="tabular-nums text-small text-secondary">
               {site.t("op.page", { page: page(), pages: pages() })}
             </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page() >= pages()}
-              onClick={() => void load(page() + 1)}
-            >
-              {site.t("op.next")}
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page() <= 1}
+                onClick={() => void load(page() - 1)}
+              >
+                {site.t("op.prev")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page() >= pages()}
+                onClick={() => void load(page() + 1)}
+              >
+                {site.t("op.next")}
+              </Button>
+            </div>
           </div>
         </Show>
       </Show>
