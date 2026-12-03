@@ -256,6 +256,7 @@ async fn create_record_for_form_in_slots(
         .await;
     let (creation, parents) = tx.finish(result).await?;
     let record = crate::forms::native_create::finish_record_creation(state, form, &creation).await?;
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
     Ok((record, parents))
 }
 
@@ -352,6 +353,7 @@ pub async fn get_form_record(
         crate::forms::relation_v2::owner::user(&form.schema, &record.values),
     )
     .await?;
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     let mut extensions = axum::http::Extensions::new();
     extensions.insert(claims);
@@ -613,6 +615,7 @@ pub async fn list_form_record_events(
         crate::forms::relation_v2::owner::user(&form.schema, &record.values),
     )
     .await?;
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     list_business_events(
         &form,
@@ -771,6 +774,7 @@ async fn update_action(
         &state, &form, record, actor_id, &role, is_bot, req, transition,
     ))
     .await?;
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(
         present_record(
@@ -797,22 +801,26 @@ async fn update_record_for_form(
         crate::forms::validation::ensure_no_site_origin(source)?;
     }
     // The legacy plugin hook slots are taken before the transaction opens (AUD-L1.1-F1).
-    let slots = crate::plugins::hooks::HookSlots::reserve(state, form.workspace_id, form.project_id).await?;
-    let rules =
-        crate::extensions::rules::PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema)
-            .await?;
-    rules
-        .scope(slots.scope(Box::pin(update_record_for_form_internal(
-            state,
-            form,
-            record,
-            actor_id,
-            role,
-            is_bot,
-            req,
-            UpdateBinding::Console(transition),
-        ))))
-        .await
+    let updated = {
+        let slots = crate::plugins::hooks::HookSlots::reserve(state, form.workspace_id, form.project_id).await?;
+        let rules =
+            crate::extensions::rules::PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema)
+                .await?;
+        rules
+            .scope(slots.scope(Box::pin(update_record_for_form_internal(
+                state,
+                form,
+                record,
+                actor_id,
+                role,
+                is_bot,
+                req,
+                UpdateBinding::Console(transition),
+            ))))
+            .await?
+    };
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
+    Ok(updated)
 }
 
 pub async fn update_record_for_plugin(
@@ -1467,6 +1475,7 @@ pub async fn delete_form_record(
         query.idempotency_key,
     )
     .await?;
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
     Ok(ApiResponse::ok())
 }
 
@@ -1499,6 +1508,7 @@ pub async fn restore_form_record(
         query.idempotency_key,
     )
     .await?;
+    state.cache().bump_epoch(&format!("form:{}", form.id)).await;
     let read_policy = ReaderContext::new(&role).policy(&state.db, (&form).into()).await?;
     Ok(ApiResponse::success(
         present_record(

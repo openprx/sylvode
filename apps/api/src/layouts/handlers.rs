@@ -244,6 +244,7 @@ pub async fn update_layout(
             )
         })?;
     tx.commit().await?;
+    state.cache().bump_epoch("site_layouts:global").await;
     Ok(ApiResponse::success(layout_body(&updated)).into_response())
 }
 
@@ -260,6 +261,7 @@ pub async fn delete_layout(
     ensure_user_layout(&row)?;
     crate::site::layouts::refuse_bot_layout_archive_on_published_site(&state.db, who.bot_id().is_some(), id).await?;
     store::archive_layout(&state.db, id).await?;
+    state.cache().bump_epoch("site_layouts:global").await;
     Ok(ApiResponse::success(json!({ "id": id, "status": "archived" })))
 }
 

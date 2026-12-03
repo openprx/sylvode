@@ -156,6 +156,18 @@ pub struct PageQuery {
     route: String,
 }
 
+const SITE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn canonical_query<S: std::hash::BuildHasher>(query: &HashMap<String, String, S>) -> String {
+    let mut pairs: Vec<(&str, &str)> = query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    pairs.sort_unstable();
+    pairs
+        .into_iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
 /// `GET /pages?route=`: the page whose route matches the path (a static route before a
 /// parameter route), its route parameters and its layout with `binding:<key>` sources.
 pub async fn page(
@@ -165,7 +177,20 @@ pub async fn page(
     Query(query): Query<PageQuery>,
 ) -> Result<Response, SiteError> {
     let caller = caller(&state, site, &headers, "site.pages.read").await?;
-    let pages = store::list_pages(&state.db, caller.site.id).await?;
+    let site_id = caller.site.id;
+    let is_visitor = caller.operator.is_none();
+    let page_cache_key = if is_visitor {
+        let meta_ep = state.cache().epoch(&format!("site_meta:{site_id}")).await;
+        let layout_ep = state.cache().epoch("site_layouts:global").await;
+        let key = format!("site_page:{site_id}:m{meta_ep}:g{layout_ep}:{}", query.route);
+        if let Some(cached) = state.cache().get_json::<Value>(&key).await {
+            return Ok(ok(StatusCode::OK, cached));
+        }
+        Some(key)
+    } else {
+        None
+    };
+    let pages = store::list_pages(&state.db, site_id).await?;
     let (page, params) = layouts::match_route(&pages, &query.route).ok_or_else(SiteError::not_found)?;
     if page.audience == "operator" && caller.operator.is_none() {
         return Err(operator_required());
@@ -176,17 +201,20 @@ pub async fn page(
     require_site_layout_viewable(&state.db, &caller, &layout)
         .await
         .map_err(|_| SiteError::not_found())?;
-    let bindings = layouts::binding_keys(&state.db, caller.site.id).await?;
+    let bindings = layouts::binding_keys(&state.db, site_id).await?;
     layouts::validate_site_layout(&layout.spec, bindings).map_err(SiteError::from)?;
-    Ok(ok(
-        StatusCode::OK,
-        json!({
-            "route": page.route,
-            "audience": page.audience,
-            "params": params,
-            "layout": layouts::with_binding_refs(&layout.spec),
-        }),
-    ))
+    let body = json!({
+        "route": page.route,
+        "audience": page.audience,
+        "params": params,
+        "layout": layouts::with_binding_refs(&layout.spec),
+    });
+    if let Some(cache_key) = page_cache_key
+        && page.audience == "visitor"
+    {
+        state.cache().set_json(&cache_key, &body, SITE_CACHE_TTL).await;
+    }
+    Ok(ok(StatusCode::OK, body))
 }
 
 /// `GET /bindings/{b}/fields`: the fields of the caller's audiences. Anonymous: the visitor's
@@ -197,6 +225,18 @@ pub async fn fields(
     headers: HeaderMap,
     Path((_slug, key)): Path<(String, String)>,
 ) -> Result<Response, SiteError> {
+    let site_id = site.id;
+    let pre_caller = caller(&state, site.clone(), &headers, "site.fields.read").await?;
+    let fields_cache_key = if pre_caller.operator.is_none() {
+        let meta_ep = state.cache().epoch(&format!("site_meta:{site_id}")).await;
+        let ck = format!("site_fields:{site_id}:m{meta_ep}:{key}");
+        if let Some(cached) = state.cache().get_json::<Value>(&ck).await {
+            return Ok(ok(StatusCode::OK, cached));
+        }
+        Some(ck)
+    } else {
+        None
+    };
     let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.fields.read").await?;
     let binding = Binding::load(&tx, &caller, &key).await?;
     let mut keys: Vec<String> = Vec::new();
@@ -254,7 +294,11 @@ pub async fn fields(
         );
     }
     tx.commit().await?;
-    Ok(ok(StatusCode::OK, json!({ "fields": fields })))
+    let body = json!({ "fields": fields });
+    if let Some(ck) = fields_cache_key {
+        state.cache().set_json(&ck, &body, SITE_CACHE_TTL).await;
+    }
+    Ok(ok(StatusCode::OK, body))
 }
 
 /// `GET /bindings/{b}/records?page=&per_page=&filter[<field>]=&sort=<field>|-<field>`
@@ -266,30 +310,58 @@ pub async fn list_records(
     Path((_slug, key)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, SiteError> {
+    let request = list_request(&query)?;
+    let site_id = site.id;
+    let pre_caller = caller(&state, site.clone(), &headers, "site.records.read/list").await?;
+    let query_key = canonical_query(&query);
+    let meta_ep = if pre_caller.operator.is_none() {
+        let ep = state.cache().epoch(&format!("site_meta:{site_id}")).await;
+        let pub_meta_key = format!("site_pub_meta:{site_id}:m{ep}:{key}");
+        if let Some(form_id) = state.cache().get_json::<Uuid>(&pub_meta_key).await {
+            let form_ep = state.cache().epoch(&format!("form:{form_id}")).await;
+            let list_key = format!("site_pub_list:{site_id}:{key}:f{form_ep}:m{ep}:{query_key}");
+            if let Some(cached) = state.cache().get_json::<Value>(&list_key).await {
+                return Ok(ok(StatusCode::OK, cached));
+            }
+        }
+        Some(ep)
+    } else {
+        None
+    };
+
     let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.records.read/list").await?;
     let binding = Binding::load(&tx, &caller, &key).await?;
-    let request = list_request(&query)?;
     let Some(access) = records::read_access(&tx, &caller, &binding).await? else {
         return Err(SiteError::not_found());
     };
+    let is_public_visitor = caller.operator.is_none() && access.is_public();
+    let form_id = binding.form.id;
     let (items, total) = records::list(&tx, &caller, &binding, &access, &request).await?;
     let per_page = i64::try_from(request.per_page).unwrap_or(i64::MAX);
     let page = i64::try_from(request.page).unwrap_or(1);
     tx.commit().await?;
-    Ok(ok(
-        StatusCode::OK,
-        PaginatedData {
-            items,
-            total,
-            page,
-            per_page,
-            total_pages: if total == 0 {
-                0
-            } else {
-                (total + per_page - 1) / per_page
-            },
+    let payload = PaginatedData {
+        items,
+        total,
+        page,
+        per_page,
+        total_pages: if total == 0 {
+            0
+        } else {
+            (total + per_page - 1) / per_page
         },
-    ))
+    };
+    if is_public_visitor
+        && let Some(ep) = meta_ep
+        && let Ok(val) = serde_json::to_value(&payload)
+    {
+        let pub_meta_key = format!("site_pub_meta:{site_id}:m{ep}:{key}");
+        let form_ep = state.cache().epoch(&format!("form:{form_id}")).await;
+        let list_key = format!("site_pub_list:{site_id}:{key}:f{form_ep}:m{ep}:{query_key}");
+        state.cache().set_json(&pub_meta_key, &form_id, SITE_CACHE_TTL).await;
+        state.cache().set_json(&list_key, &val, SITE_CACHE_TTL).await;
+    }
+    Ok(ok(StatusCode::OK, payload))
 }
 
 fn bad_query(message: &str) -> SiteError {
@@ -557,6 +629,7 @@ pub async fn submit_record(
         .await;
     let (creation, visible, new_cookie) = audit_tx.finish(result).await?;
     let record = finish_record_creation(&state, &binding.form, &creation).await?;
+    state.cache().bump_epoch(&format!("form:{}", binding.form.id)).await;
     let mut response = ok(StatusCode::CREATED, json!({ "id": record.id, "values": visible }));
     if let Some(cookie) = new_cookie {
         set_cookie(&mut response, &cookie);
@@ -680,6 +753,7 @@ async fn record_action(
     )
     .await
     .map_err(|error| records::redact_field_errors(error.into(), &allowed))?;
+    state.cache().bump_epoch(&format!("form:{}", binding.form.id)).await;
     Ok(ok(
         StatusCode::OK,
         json!({
@@ -731,6 +805,7 @@ pub async fn delete_record(
             SiteError::from(error)
         }
     })?;
+    state.cache().bump_epoch(&format!("form:{}", binding.form.id)).await;
     Ok(ok(StatusCode::OK, empty_object()))
 }
 

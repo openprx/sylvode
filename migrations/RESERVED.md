@@ -57,3 +57,4 @@ until the owning batch adds the real migration.
 | 0180 | bot write approval (added: `0180_bot_write_approval.sql`; per-bot approval requirement, `bot_write` drafts, replay log surface; drops the dead `approval_gate` column) |
 | 0181 | tmux CLI alignment for opencode and agy (added: `0181_tmux_cli_opencode_agy.sql`; expands `pbc_cli_check` and `pbc_tmux_cli_check` to `claude`, `codex`, `opencode`, `agy`) |
 | 0182 | performance indexes for gallery lookups and worker job polling (added: `0182_perf_indexes.sql`; `upload_objects (workspace_id, project_id, object_key)`, `form_export_jobs`, `form_attachment_package_jobs`) |
+| 0183 | oauth_event_outbox retention and workspace cursor indexes (added: `0183_polling_indexes.sql`; `oauth_event_outbox (created_at)` and `(workspace_id, id)`) |
