@@ -149,17 +149,32 @@ pub async fn load(db: &impl ConnectionTrait, installation_id: Uuid) -> Result<Li
     })
 }
 
-/// The `session_version` of an active person, or `None` when the user is gone, deactivated or not a
-/// person (a bot or AI user never acts through a plugin).
+/// The `session_version` of an active person with a live console session, or `None` otherwise.
+///
+/// Returns `None` when the user is gone, deactivated, not a person, their `console_sessions` row
+/// for `sid` is revoked, or `exp != 0` has expired.
 ///
 /// # Errors
 /// [`LoadError::Unavailable`] for a database failure.
-pub async fn actor_session(db: &impl ConnectionTrait, user_id: Uuid) -> Result<Option<i64>, LoadError> {
+pub async fn actor_session(
+    db: &impl ConnectionTrait,
+    user_id: Uuid,
+    sid: Option<Uuid>,
+    exp: usize,
+) -> Result<Option<i64>, LoadError> {
+    let Ok(exp) = i64::try_from(exp) else {
+        return Ok(None);
+    };
     let row = db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT session_version FROM users WHERE id = $1 AND is_active AND entity_type = 'human'",
-            vec![user_id.into()],
+            "SELECT session_version FROM users
+             WHERE id = $1 AND is_active AND entity_type = 'human'
+               AND ($2::uuid IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM console_sessions r WHERE r.session_id = $2 AND r.revoked_at IS NOT NULL
+               ))
+               AND ($3::bigint = 0 OR $3::bigint > extract(epoch FROM clock_timestamp()))",
+            vec![user_id.into(), sid.into(), exp.into()],
         ))
         .await
         .map_err(|_| LoadError::Unavailable)?;

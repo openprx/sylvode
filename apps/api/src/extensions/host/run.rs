@@ -105,9 +105,10 @@ pub async fn invoke(
     entry: &str,
     input: &str,
 ) -> Invocation {
-    invoke_scoped(state, principal, component, world, entry, input, None).await
+    invoke_scoped(state, principal, component, world, entry, input, None, None).await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn invoke_scoped(
     state: &AppState,
     principal: &Principal,
@@ -116,6 +117,7 @@ pub async fn invoke_scoped(
     entry: &str,
     input: &str,
     receipt_id: Option<Uuid>,
+    caller_session: Option<crate::extensions::Session>,
 ) -> Invocation {
     let grants = match principal {
         Principal::Plugin { installation, .. } | Principal::Installation { installation, .. } => GrantSet {
@@ -125,7 +127,16 @@ pub async fn invoke_scoped(
         _ => GrantSet::default(),
     };
     invoke_source(
-        state, principal, component, world, entry, input, &grants, None, receipt_id,
+        state,
+        principal,
+        component,
+        world,
+        entry,
+        input,
+        &grants,
+        None,
+        receipt_id,
+        caller_session,
     )
     .await
 }
@@ -155,6 +166,7 @@ pub(super) async fn invoke_with(
         grants,
         session,
         None,
+        None,
     )
     .await
 }
@@ -170,6 +182,7 @@ async fn invoke_source(
     grants: &GrantSet,
     session: Option<i64>,
     receipt_id: Option<Uuid>,
+    caller_session: Option<crate::extensions::Session>,
 ) -> Invocation {
     let started = Instant::now();
     let key = digest_key(state.cfg.jwt_secret.expose());
@@ -188,6 +201,7 @@ async fn invoke_source(
                 grants,
                 session,
                 receipt_id,
+                caller_session,
                 &mut telemetry,
             )
             .await
@@ -424,6 +438,7 @@ async fn execute(
     grants: &GrantSet,
     session: Option<i64>,
     receipt_id: Option<Uuid>,
+    caller_session: Option<crate::extensions::Session>,
     telemetry: &mut Telemetry,
 ) -> Result<Value, HostError> {
     let limits = world.limits();
@@ -486,6 +501,8 @@ async fn execute(
                 Some(version) => version,
                 None => session_version(state, who.actor).await?,
             },
+            sid: caller_session.and_then(|s| s.sid),
+            exp: caller_session.map_or(0, |s| s.exp),
             installation_id: who.installation_id,
             generation: who.generation,
             request_id: Uuid::new_v4(),

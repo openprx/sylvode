@@ -217,6 +217,7 @@ pub async fn register(
             "password must be at least 8 characters".to_string(),
         ));
     }
+    validate_password_bytes(&req.password)?;
 
     let normalized_email = req.email.trim().to_lowercase();
 
@@ -297,12 +298,12 @@ pub async fn register(
     Ok(resp)
 }
 
-/// Number of accounts of any kind; zero means the instance still waits for its first person.
+/// Number of human accounts; zero means the instance still waits for its first person.
 async fn count_users<C: ConnectionTrait>(conn: &C) -> Result<i64, ApiError> {
     let row = conn
         .query_one(Statement::from_string(
             DbBackend::Postgres,
-            "SELECT COUNT(*)::bigint as total FROM users".to_string(),
+            "SELECT COUNT(*)::bigint as total FROM users WHERE entity_type = 'human'".to_string(),
         ))
         .await?
         .ok_or(ApiError::Internal)?;
@@ -647,6 +648,7 @@ pub async fn update_password(
             "password must be at least 8 characters".to_string(),
         ));
     }
+    validate_password_bytes(&req.new_password)?;
 
     let row = state
         .db
@@ -778,9 +780,8 @@ pub(crate) async fn check_login_credentials(
         .try_get::<String>("", "entity_type")
         .map_err(|_| ApiError::Internal)?;
     if entity_type == "bot" {
-        return Err(ApiError::Unauthorized(
-            "bot user cannot login with password".to_string(),
-        ));
+        burn_password_check(password).await;
+        return Err(ApiError::Unauthorized("invalid email or password".to_string()));
     }
 
     let password_hash = row.try_get::<String>("", "password_hash").unwrap_or_default();
@@ -799,13 +800,29 @@ pub(crate) async fn check_login_credentials(
     Ok(row)
 }
 
+/// bcrypt silently truncates passwords longer than 72 bytes and rejects embedded NUL bytes
+/// (`BcryptError::InvalidPassword`). Validate before hashing so every caller answers 400 cleanly.
+pub(crate) fn validate_password_bytes(password: &str) -> Result<(), ApiError> {
+    if password.as_bytes().contains(&0) {
+        return Err(ApiError::BadRequest("password must not contain NUL bytes".to_string()));
+    }
+    if password.len() > 72 {
+        return Err(ApiError::BadRequest("password must be at most 72 bytes".to_string()));
+    }
+    Ok(())
+}
+
 /// bcrypt is CPU-bound. Running it on the async worker would stall other requests for the
 /// duration of `DEFAULT_COST`.
 pub(crate) async fn hash_password(password: String) -> Result<String, ApiError> {
+    validate_password_bytes(&password)?;
     tokio::task::spawn_blocking(move || hash(password, DEFAULT_COST))
         .await
         .map_err(|_| ApiError::Internal)?
-        .map_err(|_| ApiError::Internal)
+        .map_err(|err| match err {
+            bcrypt::BcryptError::Truncation(_) => ApiError::BadRequest("invalid password".to_string()),
+            _ => ApiError::Internal,
+        })
 }
 
 pub(crate) async fn verify_password(
@@ -1198,5 +1215,18 @@ mod tests {
     fn cookie_refresh_token_extracted() {
         let headers = make_headers(header::COOKIE, "access_token=aaa; refresh_token=bbb");
         assert_eq!(extract_cookie_token(&headers, "refresh_token"), Some("bbb".to_string()));
+    }
+
+    #[test]
+    fn password_validation_rejects_nul_bytes_and_over_72_bytes() {
+        assert!(matches!(
+            validate_password_bytes("pass\0word"),
+            Err(ApiError::BadRequest(_))
+        ));
+        assert!(matches!(
+            validate_password_bytes(&"a".repeat(73)),
+            Err(ApiError::BadRequest(_))
+        ));
+        assert!(validate_password_bytes(&"a".repeat(72)).is_ok());
     }
 }

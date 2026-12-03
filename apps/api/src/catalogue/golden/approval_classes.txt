@@ -13,6 +13,7 @@ POST /api/v1/inbound-sources/{id}/rotate alerts.sources.rotate unsupported
 POST /api/v1/projects/{project_id}/bot-connections projects.bot_connections.create unsupported
 POST /api/v1/projects/{project_id}/bot-connections/{bot_id}/rotate projects.bot_connections.rotate unsupported
 POST /api/v1/projects/{project_id}/inbound-sources alerts.sources.create unsupported
+POST /api/v1/projects/{project_id}/upload-slots files.upload_slots.create unsupported
 POST /api/v1/upload integrations.uploads.create unsupported
 POST /api/v1/uploads/signatures/{file_name}/signed-url uploads.signatures.sign unsupported
 POST /api/v1/workspaces/{workspace_id}/bots integrations.bots.create unsupported

@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => {
     build: {
       target: "es2022",
       outDir: "dist",
+      assetsInlineLimit: 0,
     },
   };
 });

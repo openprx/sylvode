@@ -155,7 +155,7 @@ async fn plugin_call(
         entry.op
     );
     let generation = installation.generation;
-    let version = live::actor_session(&s.c.w.state.db, s.c.w.owner)
+    let version = live::actor_session(&s.c.w.state.db, s.c.w.owner, None, 0)
         .await
         .expect("actor session query")
         .expect("active actor");
@@ -171,6 +171,8 @@ async fn plugin_call(
         }),
         actor: s.c.w.owner,
         session_version: version,
+        sid: None,
+        exp: 0,
         installation_id,
         generation,
         depth: 1,

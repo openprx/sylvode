@@ -138,6 +138,10 @@ pub async fn invoke_action(
     };
     let input = serde_json::to_string(&body.input)
         .map_err(|_| ApiError::bad_request_coded("input_invalid", "the input is not JSON"))?;
+    let caller_session = crate::extensions::Session {
+        sid: crate::routes::auth::session_id(&claims)?,
+        exp: claims.exp,
+    };
     let run = invoke_scoped(
         &state,
         &principal,
@@ -146,6 +150,7 @@ pub async fn invoke_action(
         &action,
         &input,
         Some(receipt_id),
+        Some(caller_session),
     );
     receipts::run_claimed(&state.db, receipt_id, run).await
 }

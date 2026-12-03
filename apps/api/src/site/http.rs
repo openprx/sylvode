@@ -402,17 +402,23 @@ pub async fn guard(
     next: Next,
 ) -> Response {
     let origin = header_text(request.headers(), header::ORIGIN.as_str());
-    let (response, cors) = match admit(&state, &mut request).await {
-        Ok(Admitted::Preflight(mode)) => (preflight(), allowed_cors(&mode, origin.as_deref())),
-        Ok(Admitted::Pass(mode)) => (next.run(request).await, allowed_cors(&mode, origin.as_deref())),
-        Err(error) => (error.into_response(), None),
+    let (response, cors, frame_ancestors) = match admit(&state, &mut request).await {
+        Ok(Admitted::Preflight(mode, ancestors)) => {
+            (preflight(), allowed_cors(&mode, origin.as_deref()), Some(ancestors))
+        }
+        Ok(Admitted::Pass(mode, ancestors)) => (
+            next.run(request).await,
+            allowed_cors(&mode, origin.as_deref()),
+            Some(ancestors),
+        ),
+        Err(error) => (error.into_response(), None, None),
     };
-    finish(response, cors)
+    finish(response, cors, frame_ancestors.as_deref())
 }
 
 enum Admitted {
-    Preflight(Mode),
-    Pass(Mode),
+    Preflight(Mode, String),
+    Pass(Mode, String),
 }
 
 async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, SiteError> {
@@ -431,6 +437,7 @@ async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, Site
         .filter(|site| !site.is_disabled())
         .ok_or_else(SiteError::not_found)?;
     let mode = mode_of(&site).ok_or_else(SiteError::not_found)?;
+    let frame_ancestors = site.frame_ancestors_value();
     let headers = request.headers();
     let origin = header_text(headers, header::ORIGIN.as_str());
     let host = header_text(headers, header::HOST.as_str());
@@ -441,7 +448,7 @@ async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, Site
     let method = request.method().clone();
     if method == Method::OPTIONS {
         return if matches!(mode, Mode::Separate(_)) && origin_ok(origin.as_deref()) {
-            Ok(Admitted::Preflight(mode))
+            Ok(Admitted::Preflight(mode, frame_ancestors))
         } else {
             Err(origin_refused())
         };
@@ -463,7 +470,7 @@ async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, Site
         .map_err(SiteError::rate_limited)?;
     request.extensions_mut().insert(ClientAddress(address));
     request.extensions_mut().insert(site);
-    Ok(Admitted::Pass(mode))
+    Ok(Admitted::Pass(mode, frame_ancestors))
 }
 
 /// The rate-limit key of the request's client address, set by [`guard`].
@@ -508,14 +515,18 @@ fn preflight() -> Response {
     response
 }
 
-fn finish(mut response: Response, cors: Option<HeaderValue>) -> Response {
+fn api_csp(frame_ancestors: Option<&str>) -> String {
+    let ancestors = frame_ancestors.filter(|v| !v.is_empty()).unwrap_or("'none'");
+    format!("default-src 'none'; frame-ancestors {ancestors}")
+}
+
+fn finish(mut response: Response, cors: Option<HeaderValue>, frame_ancestors: Option<&str>) -> Response {
     let headers = response.headers_mut();
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
-    );
+    let csp = HeaderValue::from_str(&api_csp(frame_ancestors))
+        .unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"));
+    headers.insert(header::CONTENT_SECURITY_POLICY, csp);
     headers.append(header::VARY, HeaderValue::from_static("Origin"));
     if let Some(origin) = cors {
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
@@ -649,5 +660,15 @@ mod tests {
         assert_eq!(error.status, StatusCode::UNPROCESSABLE_ENTITY);
         let conflict: SiteError = ApiError::VersionConflict("record_version_conflict").into();
         assert_eq!(conflict.status, StatusCode::CONFLICT);
+    }
+
+    #[test]
+    fn site_api_csp_uses_configured_frame_ancestors_or_defaults_to_none() {
+        assert_eq!(api_csp(None), "default-src 'none'; frame-ancestors 'none'");
+        assert_eq!(api_csp(Some("")), "default-src 'none'; frame-ancestors 'none'");
+        assert_eq!(
+            api_csp(Some("https://embed.example.com https://portal.example.com")),
+            "default-src 'none'; frame-ancestors https://embed.example.com https://portal.example.com"
+        );
     }
 }

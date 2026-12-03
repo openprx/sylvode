@@ -102,6 +102,33 @@ impl SiteRow {
             .and_then(Value::as_str)
             .filter(|origin| !origin.is_empty())
     }
+
+    /// Validated `https://host[:port]` origins from `settings.frame_ancestors` (at most 8).
+    pub(crate) fn frame_ancestors(&self) -> Vec<&str> {
+        self.settings
+            .get("frame_ancestors")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|origin| super::admin::is_https_origin(origin))
+                    .take(8)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The CSP `frame-ancestors` source list: the configured origins space-separated, or `'none'`
+    /// when empty.
+    pub(crate) fn frame_ancestors_value(&self) -> String {
+        let origins = self.frame_ancestors();
+        if origins.is_empty() {
+            "'none'".to_string()
+        } else {
+            origins.join(" ")
+        }
+    }
 }
 
 fn statement(sql: &str, values: Vec<sea_orm::Value>) -> Statement {

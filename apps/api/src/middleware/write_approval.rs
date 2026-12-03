@@ -85,12 +85,12 @@ struct Stored {
 }
 
 #[derive(FromQueryResult)]
-struct Rule {
-    project_id: Option<Uuid>,
-    required: bool,
+pub(crate) struct Rule {
+    pub(crate) project_id: Option<Uuid>,
+    pub(crate) required: bool,
 }
 
-async fn load_rules(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Vec<Rule>, ApiError> {
+pub(crate) async fn load_rules(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Vec<Rule>, ApiError> {
     Ok(Rule::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT project_id, required FROM bot_write_approval WHERE bot_id = $1 LIMIT $2",
@@ -101,7 +101,7 @@ async fn load_rules(db: &impl ConnectionTrait, bot_id: Uuid) -> Result<Vec<Rule>
 }
 
 /// The effective rule: the row of the project, else the bot-wide row, else no approval.
-fn required_in(rules: &[Rule], project: Option<Uuid>) -> bool {
+pub(crate) fn required_in(rules: &[Rule], project: Option<Uuid>) -> bool {
     let Some(project) = project else {
         // A request that names no project (a global or workspace route, or a project that was not
         // found) fails closed: any row that requires approval applies, so a rule written for one
@@ -115,7 +115,14 @@ fn required_in(rules: &[Rule], project: Option<Uuid>) -> bool {
         .is_some_and(|rule| rule.required)
 }
 
-fn unsupported() -> ApiError {
+/// Whether a cross-project write touching a secondary project must be refused because the
+/// secondary project requires write approval and the request is not an approved replay or exempt
+/// route.
+pub(crate) fn secondary_write_blocked(rules: &[Rule], project_id: Uuid, cleared: bool) -> bool {
+    !cleared && required_in(rules, Some(project_id))
+}
+
+pub(crate) fn unsupported() -> ApiError {
     ApiError::Forbidden("approval_required_unsupported".to_owned())
 }
 
@@ -470,7 +477,7 @@ pub(crate) async fn verify_replay(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{Rule, names_a_secret, query_names_a_secret, required_in};
+    use super::{Rule, names_a_secret, query_names_a_secret, required_in, secondary_write_blocked};
     use serde_json::json;
     use std::path::Path;
     use uuid::Uuid;
@@ -494,6 +501,23 @@ mod tests {
         // A request that names no project fails closed when any row requires approval.
         assert!(required_in(&rules, None));
         assert!(!required_in(&[rule(Some(a), false), rule(None, false)], None));
+    }
+
+    #[test]
+    fn secondary_project_writes_cannot_bypass_write_approval() {
+        let (unprotected, protected) = (Uuid::new_v4(), Uuid::new_v4());
+        let rules = [rule(Some(protected), true)];
+        // Cross-project write from an unprotected primary project into an approval-protected
+        // secondary project is blocked unless the request is an approved replay / exempt route.
+        assert!(secondary_write_blocked(&rules, protected, false));
+        assert!(!secondary_write_blocked(&rules, protected, true));
+        assert!(!secondary_write_blocked(&rules, unprotected, false));
+
+        // Bot-wide approval with a project-level opt-out still blocks other secondary projects.
+        let default_on = [rule(None, true), rule(Some(unprotected), false)];
+        assert!(secondary_write_blocked(&default_on, protected, false));
+        assert!(!secondary_write_blocked(&default_on, unprotected, false));
+        assert!(!secondary_write_blocked(&default_on, protected, true));
     }
 
     #[test]

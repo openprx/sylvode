@@ -267,7 +267,18 @@ pub async fn ensure_bot_level(
         return Err(refuse());
     };
     let access = BotAccess::from_row(row.runner, &row.project_scope, &row.default_project_level);
-    if access == BotAccess::Workspace {
+    let check_approval = needed > Level::Read && !crate::middleware::bot_auth::write_approval_cleared();
+    let approval_rules = if check_approval {
+        let rules = super::write_approval::load_rules(db, bot_id).await?;
+        if rules.iter().any(|rule| rule.required) {
+            Some(rules)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if access == BotAccess::Workspace && approval_rules.is_none() {
         return Ok(());
     }
     let resolved = match target {
@@ -298,12 +309,32 @@ pub async fn ensure_bot_level(
         ),
         Secondary::FlowObject(id) => flow_object(db, &id.to_string(), bot_id).await?,
     };
+    if access == BotAccess::Workspace {
+        if let (
+            Some(rules),
+            Target::Project {
+                workspace_id,
+                project_id,
+            },
+        ) = (&approval_rules, resolved)
+            && workspace_id == row.workspace_id
+            && super::write_approval::secondary_write_blocked(rules, project_id, false)
+        {
+            return Err(super::write_approval::unsupported());
+        }
+        return Ok(());
+    }
     match resolved {
         Target::Own => Ok(()),
         Target::Project {
             workspace_id,
             project_id,
         } if workspace_id == row.workspace_id && level_in_project(db, access, bot_id, project_id).await? >= needed => {
+            if let Some(rules) = &approval_rules
+                && super::write_approval::secondary_write_blocked(rules, project_id, false)
+            {
+                return Err(super::write_approval::unsupported());
+            }
             Ok(())
         }
         _ => Err(refuse()),

@@ -315,7 +315,7 @@ pub struct SettingsRequest {
 }
 
 /// An exact `https://host[:port]` origin (S13): no path, query, user info, `*` or `null`.
-fn is_https_origin(origin: &str) -> bool {
+pub(super) fn is_https_origin(origin: &str) -> bool {
     let Ok(url) = url::Url::parse(origin) else {
         return false;
     };
