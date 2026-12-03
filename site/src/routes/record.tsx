@@ -107,6 +107,7 @@ function singularizeKey(key: string): string {
 function QuickRowSubmit(props: {
   item: unknown;
   action: QuickRowAction;
+  compact?: boolean | undefined;
   onAdded: (bindingKey: string, title: string) => void;
 }) {
   const site = useSite();
@@ -168,7 +169,13 @@ function QuickRowSubmit(props: {
 
   return (
     <Show when={itemId()}>
-      <div class="mt-3 flex flex-col gap-1.5 border-t border-line/60 pt-3">
+      <div
+        class={
+          props.compact
+            ? "flex flex-col gap-1"
+            : "mt-3 flex flex-col gap-1.5 border-t border-line/60 pt-3"
+        }
+      >
         <Show
           when={!outOfStock()}
           fallback={<Badge tone="neutral">{site.t("record.outOfStock")}</Badge>}
@@ -372,6 +379,11 @@ function Reverse(props: {
                 <tr>
                   <TH>{site.t("record.title")}</TH>
                   <For each={columns()}>{(key) => <TH>{humanizeKey(key)}</TH>}</For>
+                  <Show when={props.quickRowAction}>
+                    <TH>
+                      <span class="sr-only">{site.t("op.actions")}</span>
+                    </TH>
+                  </Show>
                 </tr>
               </THead>
               <TBody>
@@ -382,6 +394,18 @@ function Reverse(props: {
                       <For each={columns()}>
                         {(key) => <TD>{renderCellValue(key, object(object(item).values)[key])}</TD>}
                       </For>
+                      <Show when={props.quickRowAction}>
+                        {(action) => (
+                          <TD>
+                            <QuickRowSubmit
+                              compact
+                              item={item}
+                              action={action()}
+                              onAdded={(bk, t) => props.onQuickAdded?.(bk, t)}
+                            />
+                          </TD>
+                        )}
+                      </Show>
                     </TR>
                   )}
                 </For>
