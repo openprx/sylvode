@@ -13,7 +13,8 @@ import {
   Switch,
   useContext,
 } from "solid-js";
-import { routeHref, useAppNavigate } from "../../lib/base";
+import { routeHref, useAppNavigate, withBase } from "../../lib/base";
+import { statusBadgeTone, statusLabel } from "../../lib/i18n";
 import { formatValue } from "../../lib/layout/format";
 import { renderMarkdown } from "../../lib/layout/markdown";
 import { dataSource, displayValue, resolveText, resolveValue } from "../../lib/layout/refs";
@@ -23,7 +24,7 @@ import { evaluateWhen } from "../../lib/layout/when";
 import { useSite } from "../../lib/site/store";
 import type { SiteField } from "../../lib/site/types";
 import { FieldValue } from "../field-value";
-import { ListFailed, ListSkeleton } from "../list-state";
+import { EmptyState, ListFailed, ListSkeleton } from "../list-state";
 import { RecordCards } from "../record-cards";
 import { Button, FieldLabel, Table, TBody, TD, TH, THead, TR } from "../ui";
 import { useRuntime } from "./context";
@@ -73,11 +74,11 @@ const TEXT_STYLE: Record<string, string> = {
   caption: "text-small text-secondary",
 };
 const TONE_CLASS: Record<string, string> = {
-  neutral: "bg-surface text-text",
-  info: "bg-selected text-text",
-  success: "bg-success-bg text-success",
-  warning: "bg-warning-bg text-warning",
-  danger: "bg-danger-bg text-danger",
+  neutral: "bg-surface text-text border border-line",
+  info: "bg-info-bg text-info border border-info/20",
+  success: "bg-success-bg text-success border border-success/20",
+  warning: "bg-warning-bg text-warning border border-warning/20",
+  danger: "bg-danger-bg text-danger border border-danger/20",
 };
 const BUTTON_VARIANT = new Set(["primary", "secondary", "danger", "ghost"]);
 
@@ -248,7 +249,12 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
       tone && typeof tone === "object" && "map" in tone
         ? (tone as { map: Record<string, string> }).map[shown]
         : tone;
-    return typeof picked === "string" && picked in TONE_CLASS ? picked : "neutral";
+    if (typeof picked === "string" && picked in TONE_CLASS) return picked;
+    return statusBadgeTone(shown) ?? "neutral";
+  };
+  const badgeText = () => {
+    const shown = displayValue(value(cfg.value));
+    return statusBadgeTone(shown) ? statusLabel(shown, site.locale) : shown;
   };
   const fieldRecord = () => value(cfg.record) as Record<string, unknown> | undefined;
   const fieldKey = typeof cfg.field === "string" ? cfg.field : "";
@@ -292,6 +298,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
   ) => (
     <FieldValue
       type={columnField(column.field)?.type ?? "text"}
+      fieldKey={column.field}
       targetBindings={columnField(column.field)?.target_bindings}
       value={cell(row, column.field)}
       format={column.format}
@@ -338,7 +345,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "card"}>
           <section
-            class="rounded-card border border-line bg-surface-white p-4"
+            class="rounded-xl border border-line bg-surface-white p-5 shadow-card"
             data-layout-node="card"
           >
             <Show when={cfg.title || cfg.subtitle}>
@@ -432,7 +439,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
           <div
             class="min-w-0 break-words text-text sv-markdown"
             data-layout-node="markdown"
-            innerHTML={renderMarkdown(text(cfg.value), site.t("md.newTab"))}
+            innerHTML={renderMarkdown(text(cfg.value), site.t("md.newTab"), withBase)}
             ref={(element) => {
               // Delegated on the container: keyboard activation of a link also fires `click`.
               element.addEventListener("click", (event) => {
@@ -448,7 +455,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "stat"}>
           <div class="flex flex-col gap-1" data-layout-node="stat">
-            <span class="text-small text-secondary">{text(cfg.label)}</span>
+            <span class="text-small font-medium text-secondary">{text(cfg.label)}</span>
             <Show
               when={sourceState(cfg.value) === "ready"}
               fallback={
@@ -456,7 +463,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                   when={sourceState(cfg.value) === "loading"}
                   fallback={
                     <span class="flex flex-col items-start gap-1">
-                      <span class="text-title font-semibold text-secondary" aria-hidden="true">
+                      <span class="text-page font-semibold text-secondary" aria-hidden="true">
                         –
                       </span>
                       {sourceFailure(cfg.value)}
@@ -464,19 +471,19 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                   }
                 >
                   <span
-                    class="h-7 w-16 rounded-chip bg-hover motion-safe:animate-pulse"
+                    class="h-8 w-20 rounded-md site-skeleton"
                     role="status"
                     aria-label={site.t("app.loading")}
                   />
                 </Show>
               }
             >
-              <span class="tabular text-title font-semibold text-text">
+              <span class="tabular-nums text-page font-semibold tracking-tight text-text">
                 {formatValue(value(cfg.value), cfg.format, loc)}
               </span>
             </Show>
             <Show when={cfg.trend !== undefined && sourceState(cfg.value) === "ready"}>
-              <span class="tabular text-small text-secondary">
+              <span class="tabular-nums text-small text-secondary">
                 {displayValue(value(cfg.trend))}
               </span>
             </Show>
@@ -484,10 +491,10 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
         </Match>
         <Match when={node.type === "badge"}>
           <span
-            class={`inline-flex w-fit items-center rounded-chip px-2 h-5 text-meta font-medium ${TONE_CLASS[badgeTone()]}`}
+            class={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-meta font-medium leading-tight ${TONE_CLASS[badgeTone()]}`}
             data-layout-node="badge"
           >
-            {displayValue(value(cfg.value))}
+            {badgeText()}
           </span>
         </Match>
         <Match when={node.type === "table"}>
@@ -503,9 +510,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
               <Show
                 when={rows().length > 0}
                 fallback={
-                  <p class="m-0 text-small text-secondary" data-list-state="empty">
-                    {cfg.empty ? text(cfg.empty) : site.t("layout.noRows")}
-                  </p>
+                  <EmptyState message={cfg.empty ? text(cfg.empty) : site.t("layout.noRows")} />
                 }
               >
                 <Show
@@ -652,6 +657,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
               <div class="tabular break-words text-text">
                 <FieldValue
                   type={recordField()?.type ?? "text"}
+                  fieldKey={fieldKey}
                   targetBindings={recordField()?.target_bindings}
                   value={(fieldRecord()?.values as Record<string, unknown> | undefined)?.[fieldKey]}
                   locale={loc}

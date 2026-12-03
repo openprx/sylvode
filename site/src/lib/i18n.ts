@@ -186,6 +186,17 @@ const MESSAGES = {
     "theme.cycle": "Theme: {mode}. Switch to {next}.",
     "list.failed": "The list could not be loaded.",
     "md.newTab": "(opens in a new tab)",
+    "footer.poweredBy": "Powered by Sylvode",
+    "record.count": "{count} records",
+    "record.gallery": "Images",
+    "record.details": "Details",
+    "record.backToList": "Back to {name}",
+    "login.visitorTab": "Sign in",
+    "login.registerTab": "Create account",
+    "login.operatorBadge": "Operator access",
+    "login.subtitle": "Sign in to view your orders and requests.",
+    "login.registerSubtitle": "Create a visitor account to track your orders and requests.",
+    "login.operatorSubtitle": "Sign in with your workspace operator credentials.",
   },
   zh: {
     "record.create": "新建记录",
@@ -328,6 +339,17 @@ const MESSAGES = {
     "theme.cycle": "主题：{mode}。切换为{next}。",
     "list.failed": "列表加载失败。",
     "md.newTab": "（在新标签页打开）",
+    "footer.poweredBy": "由 Sylvode 驱动",
+    "record.count": "共 {count} 条记录",
+    "record.gallery": "图片预览",
+    "record.details": "详细信息",
+    "record.backToList": "返回{name}",
+    "login.visitorTab": "访客登录",
+    "login.registerTab": "注册账户",
+    "login.operatorBadge": "运营人员通道",
+    "login.subtitle": "登录以查看你的订单与提交记录。",
+    "login.registerSubtitle": "创建访客账户以跟踪你的订单与请求。",
+    "login.operatorSubtitle": "使用工作区运营人员凭据登录。",
   },
 } as const;
 
@@ -472,4 +494,127 @@ const PAYMENT_STATUSES: Record<Locale, Record<string, string>> = {
 /** Localized label for a payment status value. */
 export function paymentStatusLabel(status: string, locale: Locale): string {
   return PAYMENT_STATUSES[locale][status] ?? PAYMENT_STATUSES.en[status] ?? humanizeKey(status);
+}
+
+export type SemanticTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+const STATUS_TONES: Record<string, SemanticTone> = {
+  pending: "warning",
+  unpaid: "warning",
+  awaiting_payment: "warning",
+  draft: "neutral",
+  open: "info",
+  processing: "info",
+  packed: "info",
+  preparing: "info",
+  paid: "success",
+  succeeded: "success",
+  confirmed: "success",
+  completed: "success",
+  delivered: "success",
+  active: "success",
+  approved: "success",
+  published: "success",
+  in_stock: "success",
+  shipped: "info",
+  in_transit: "info",
+  dispatched: "info",
+  cancelled: "danger",
+  canceled: "danger",
+  failed: "danger",
+  expired: "danger",
+  rejected: "danger",
+  void: "danger",
+  out_of_stock: "danger",
+  refunded: "neutral",
+  archived: "neutral",
+  closed: "neutral",
+  none: "neutral",
+};
+
+const STATUS_LABELS: Record<Locale, Record<string, string>> = {
+  en: {
+    pending: "Pending",
+    unpaid: "Unpaid",
+    awaiting_payment: "Awaiting payment",
+    draft: "Draft",
+    open: "Open",
+    processing: "Processing",
+    packed: "Packed",
+    preparing: "Preparing",
+    paid: "Paid",
+    succeeded: "Paid",
+    confirmed: "Confirmed",
+    completed: "Completed",
+    delivered: "Delivered",
+    active: "Active",
+    approved: "Approved",
+    published: "Published",
+    in_stock: "In stock",
+    shipped: "Shipped",
+    in_transit: "In transit",
+    dispatched: "Dispatched",
+    cancelled: "Cancelled",
+    canceled: "Cancelled",
+    failed: "Failed",
+    expired: "Expired",
+    rejected: "Rejected",
+    void: "Void",
+    out_of_stock: "Out of stock",
+    refunded: "Refunded",
+    archived: "Archived",
+    closed: "Closed",
+    none: "None",
+  },
+  zh: {
+    pending: "待处理",
+    unpaid: "未支付",
+    awaiting_payment: "待支付",
+    draft: "草稿",
+    open: "进行中",
+    processing: "处理中",
+    packed: "已打包",
+    preparing: "备货中",
+    paid: "已支付",
+    succeeded: "已支付",
+    confirmed: "已确认",
+    completed: "已完成",
+    delivered: "已送达",
+    active: "启用",
+    approved: "已批准",
+    published: "已发布",
+    in_stock: "有货",
+    shipped: "已发货",
+    in_transit: "运输中",
+    dispatched: "已发出",
+    cancelled: "已取消",
+    canceled: "已取消",
+    failed: "失败",
+    expired: "已超时",
+    rejected: "已拒绝",
+    void: "已作废",
+    out_of_stock: "缺货",
+    refunded: "已退款",
+    archived: "已归档",
+    closed: "已关闭",
+    none: "无",
+  },
+};
+
+/** Semantic badge tone for a known status/workflow value, or `null` if not a recognized status. */
+export function statusBadgeTone(value: string): SemanticTone | null {
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return STATUS_TONES[normalized] ?? null;
+}
+
+/** Localized display label for a status value (falls back to humanized text). */
+export function statusLabel(value: string, locale: Locale): string {
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return STATUS_LABELS[locale][normalized] ?? STATUS_LABELS.en[normalized] ?? humanizeKey(value);
 }

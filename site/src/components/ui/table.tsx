@@ -13,7 +13,7 @@ export function Table(props: {
 }): JSX.Element {
   const compact = () => props.density === "compact";
   return (
-    <div class="w-full overflow-x-auto border border-line rounded-card bg-surface-white">
+    <div class="w-full overflow-x-auto rounded-xl border border-line bg-surface-white shadow-card">
       <table
         class={cn(
           "group/table w-full border-collapse text-left",
@@ -29,7 +29,9 @@ export function Table(props: {
 }
 
 export function THead(props: { children?: JSX.Element }): JSX.Element {
-  return <thead class="bg-surface text-secondary">{props.children}</thead>;
+  return (
+    <thead class="border-b border-line bg-nav/80 text-meta text-secondary">{props.children}</thead>
+  );
 }
 
 export function TBody(props: { children?: JSX.Element }): JSX.Element {
@@ -47,7 +49,7 @@ export function TR(props: {
     <tr
       tabindex={props.tabIndex ?? (clickable() ? 0 : undefined)}
       class={cn(
-        "border-b border-line last:border-b-0 hover:bg-hover",
+        "border-b border-line last:border-b-0 transition-colors hover:bg-hover/70",
         clickable() ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-primary" : "",
       )}
       onClick={(event) => {
@@ -83,7 +85,7 @@ export function TH(props: {
       scope="col"
       aria-sort={props.sort}
       class={cn(
-        "px-4 h-10 font-medium group-data-[density=compact]/table:px-3 group-data-[density=compact]/table:h-9",
+        "whitespace-nowrap px-4 h-10 font-medium group-data-[density=compact]/table:px-3 group-data-[density=compact]/table:h-9",
         props.class,
       )}
     >
