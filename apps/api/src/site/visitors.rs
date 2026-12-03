@@ -61,7 +61,7 @@ async fn issue(db: &impl ConnectionTrait, site: &SiteRow, account: Uuid, token: 
 
 fn signed_in(site: &SiteRow, id: Uuid, token: &Token) -> Response {
     let mut response = ok(StatusCode::OK, json!({"visitor":{"id":id}}));
-    set_cookie(&mut response, &session::account_cookie(&token.value, &site.slug));
+    set_cookie(&mut response, &session::account_cookie(&token.value, site));
     response
 }
 

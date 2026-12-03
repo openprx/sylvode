@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { actions, changeFilter, fieldText, writeValue } from "../src/lib/fields/commerce";
 import { inputKind, isBlockedType } from "../src/lib/fields/types";
+import { bindingLabel, humanizeKey, paymentStatusLabel, transitionLabel } from "../src/lib/i18n";
+import { resolveRef } from "../src/lib/layout/refs";
+import { LayoutRuntime } from "../src/lib/layout/runtime";
+import type { SiteClient } from "../src/lib/site/client";
 
 test("field renderers show scoped labels and scalar outputs and keep server outputs read only", () => {
   expect(fieldText("relation", [{ id: "one", title: "First" }, { id: "two" }])).toBe("First, two");
@@ -23,16 +27,28 @@ test("edits apply link deltas relative to visible old members; create uses ids",
   expect(writeValue({ ...f, cardinality: "one" }, null, old, true)).toBeNull();
 });
 test("action controls follow record capabilities", () => {
-  expect(actions(undefined)).toEqual({ transitions: [], payments: [], edit: false, remove: false });
+  expect(actions(undefined)).toEqual({
+    transitions: [],
+    transitionRequires: {},
+    payments: [],
+    edit: false,
+    remove: false,
+  });
   const record = {
     id: "order",
     values: {},
     created_at: "",
     updated_at: "",
-    capabilities: { transitions: ["ship"], payment_fields: ["charge"], update: true },
+    capabilities: {
+      transitions: ["ship"],
+      transition_requires: { ship: ["tracking_no"] },
+      payment_fields: ["charge"],
+      update: true,
+    },
   };
   expect(actions(record)).toEqual({
     transitions: ["ship"],
+    transitionRequires: { ship: ["tracking_no"] },
     payments: ["charge"],
     edit: true,
     remove: false,
@@ -50,4 +66,57 @@ test("clearing a relation facet preserves independent date, price and boolean fi
     filter: { sold: "false" },
   });
   expect(facets).toEqual({ filter: { category: "fruit" } });
+});
+
+test("layout row_click passes $row scope into navigate actions", async () => {
+  const navigated: string[] = [];
+  const runtime = new LayoutRuntime(
+    {
+      schema: "sv.layout.v1",
+      key: "catalog",
+      actions: {
+        open_row: { kind: "navigate", to: { route: "/records/products/$row.id" } },
+      },
+      root: { type: "text" },
+    },
+    {},
+    {
+      client: {} as SiteClient,
+      manifest: {
+        site: { slug: "shop", title: "Shop" },
+        operator: null,
+        pages: [],
+        bindings: [],
+      },
+      viewer: { id: "", role: "site_visitor", locale: "en", theme: "light" },
+      navigate: (path) => navigated.push(path),
+      confirm: async () => true,
+      notify: () => {},
+    },
+  );
+  expect(
+    resolveRef("$row.values.sku", {
+      params: {},
+      data: {},
+      slot: {},
+      viewer: {},
+      actions: {},
+      row: { id: "rec-42", values: { sku: "SKU-1" } },
+    }),
+  ).toBe("SKU-1");
+
+  const ok = await runtime.run("open_row", { row: { id: "rec-42", title: "Widget" } });
+  expect(ok).toBe(true);
+  expect(navigated).toEqual(["/records/products/rec-42"]);
+});
+
+test("i18n helpers localize bindings, transitions, and payment statuses", () => {
+  expect(bindingLabel({ key: "orders", title: "Store Orders", visitor: { read_fields: [], submit_fields: [] }, operator: null }, "orders", "en")).toBe("Store Orders");
+  expect(bindingLabel(undefined, "orders", "zh")).toBe("订单");
+  expect(bindingLabel(undefined, "custom_items", "en")).toBe("Custom Items");
+  expect(transitionLabel("ship", "zh")).toBe("发货");
+  expect(transitionLabel("cancel", "en")).toBe("Cancel");
+  expect(transitionLabel("mark_verified", "en")).toBe("Mark Verified");
+  expect(paymentStatusLabel("pending", "zh")).toBe("待支付");
+  expect(humanizeKey("tracking_no")).toBe("Tracking No");
 });

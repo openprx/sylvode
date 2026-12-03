@@ -54,29 +54,59 @@ pub(super) fn cookie_hash(headers: &HeaderMap, name: &str) -> Option<Vec<u8>> {
 }
 
 /// The `Set-Cookie` value of a site cookie, scoped to the site's API path.
-pub fn cookie(name: &str, value: &str, slug: &str, max_age: i64) -> String {
-    let secure = if crate::config::runtime().site.cookie_insecure {
-        ""
+///
+/// Cross-origin HTTPS sites (`Mode::Separate("https://...")`) must use `SameSite=None; Secure`
+/// so browsers include the cookie on credentialed `fetch` requests from the separate origin.
+/// Same-origin trial sites keep `SameSite=Strict`.
+fn cookie_for_mode(
+    name: &str,
+    value: &str,
+    slug: &str,
+    max_age: i64,
+    mode: Option<&super::http::Mode>,
+    cookie_insecure: bool,
+) -> String {
+    let cross_origin_https = matches!(
+        mode,
+        Some(super::http::Mode::Separate(origin)) if origin.starts_with("https://")
+    );
+    let (same_site, secure) = if cross_origin_https {
+        ("None", "; Secure")
+    } else if cookie_insecure {
+        ("Strict", "")
     } else {
-        "; Secure"
+        ("Strict", "; Secure")
     };
-    format!("{name}={value}; Path=/api/site/v1/{slug}; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}")
+    format!("{name}={value}; Path=/api/site/v1/{slug}; HttpOnly; SameSite={same_site}; Max-Age={max_age}{secure}")
 }
 
-pub fn visitor_cookie(value: &str, slug: &str) -> String {
-    cookie(VISITOR_COOKIE, value, slug, VISITOR_MAX_AGE_SECS)
+/// The `Set-Cookie` value of a site cookie, scoped to the site's API path.
+pub fn cookie(name: &str, value: &str, site: &SiteRow, max_age: i64) -> String {
+    let mode = super::http::mode_of(site);
+    cookie_for_mode(
+        name,
+        value,
+        &site.slug,
+        max_age,
+        mode.as_ref(),
+        crate::config::runtime().site.cookie_insecure,
+    )
 }
 
-pub(super) fn account_cookie(value: &str, slug: &str) -> String {
-    cookie(ACCOUNT_COOKIE, value, slug, VISITOR_MAX_AGE_SECS)
+pub fn visitor_cookie(value: &str, site: &SiteRow) -> String {
+    cookie(VISITOR_COOKIE, value, site, VISITOR_MAX_AGE_SECS)
 }
 
-pub fn operator_cookie(value: &str, slug: &str) -> String {
-    cookie(OPERATOR_COOKIE, value, slug, OPERATOR_ABSOLUTE_SECS)
+pub(super) fn account_cookie(value: &str, site: &SiteRow) -> String {
+    cookie(ACCOUNT_COOKIE, value, site, VISITOR_MAX_AGE_SECS)
 }
 
-pub fn clear_operator_cookie(slug: &str) -> String {
-    cookie(OPERATOR_COOKIE, "", slug, 0)
+pub fn operator_cookie(value: &str, site: &SiteRow) -> String {
+    cookie(OPERATOR_COOKIE, value, site, OPERATOR_ABSOLUTE_SECS)
+}
+
+pub fn clear_operator_cookie(site: &SiteRow) -> String {
+    cookie(OPERATOR_COOKIE, "", site, 0)
 }
 
 /// The operator of a live session.
@@ -277,6 +307,7 @@ pub fn operator_hash(headers: &HeaderMap) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site::http::Mode;
 
     #[test]
     fn tokens_round_trip_to_their_hash() {
@@ -288,11 +319,48 @@ mod tests {
     }
 
     #[test]
-    fn cookies_are_scoped_and_strict() {
-        let cookie = visitor_cookie("abc", "help");
-        assert!(
-            cookie.starts_with("sv_site_v=abc; Path=/api/site/v1/help; HttpOnly; SameSite=Strict; Max-Age=15552000")
+    fn cookies_are_scoped_and_match_origin_mode() {
+        let same_origin = cookie_for_mode(
+            VISITOR_COOKIE,
+            "abc",
+            "help",
+            VISITOR_MAX_AGE_SECS,
+            Some(&Mode::SameOrigin),
+            false,
         );
-        assert!(clear_operator_cookie("help").contains("Max-Age=0"));
+        assert_eq!(
+            same_origin,
+            "sv_site_v=abc; Path=/api/site/v1/help; HttpOnly; SameSite=Strict; Max-Age=15552000; Secure"
+        );
+
+        let same_origin_insecure = cookie_for_mode(OPERATOR_COOKIE, "", "help", 0, Some(&Mode::SameOrigin), true);
+        assert_eq!(
+            same_origin_insecure,
+            "sv_site_op=; Path=/api/site/v1/help; HttpOnly; SameSite=Strict; Max-Age=0"
+        );
+
+        let separate_https = Mode::Separate("https://shop.example.com".to_string());
+        for (name, max_age) in [
+            (VISITOR_COOKIE, VISITOR_MAX_AGE_SECS),
+            (ACCOUNT_COOKIE, VISITOR_MAX_AGE_SECS),
+            (OPERATOR_COOKIE, OPERATOR_ABSOLUTE_SECS),
+        ] {
+            let c = cookie_for_mode(name, "tok", "shop", max_age, Some(&separate_https), true);
+            assert!(c.contains("SameSite=None"), "expected SameSite=None in {c}");
+            assert!(c.ends_with("; Secure"), "expected Secure in {c}");
+            assert!(c.contains("Path=/api/site/v1/shop"), "expected scoped path in {c}");
+        }
+
+        let separate_http = Mode::Separate("http://shop.local".to_string());
+        let c = cookie_for_mode(
+            VISITOR_COOKIE,
+            "tok",
+            "shop",
+            VISITOR_MAX_AGE_SECS,
+            Some(&separate_http),
+            true,
+        );
+        assert!(c.contains("SameSite=Strict"));
+        assert!(!c.contains("; Secure"));
     }
 }
