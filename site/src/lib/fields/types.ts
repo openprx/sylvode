@@ -1,4 +1,4 @@
-const TEXT = new Set(["text", "phone", "email", "address"]);
+const TEXT = new Set(["text", "phone", "email"]);
 const AREA = new Set(["textarea", "rich_text"]);
 const NUMERIC = new Set(["number", "integer", "amount", "rating", "progress"]);
 const READ_ONLY = new Set([
@@ -16,6 +16,7 @@ const BLOCKED = new Set(["member", "child_table", "attachment", "signature", "lo
 
 export type InputKind =
   | "relation"
+  | "address"
   | "text"
   | "textarea"
   | "number"
@@ -28,6 +29,7 @@ export type InputKind =
 /** The editor a type uses, or null when the type is blocked or read-only on the site. */
 export function inputKind(type: string): InputKind | null {
   if (type === "relation") return "relation";
+  if (type === "address") return "address";
   if (TEXT.has(type)) return "text";
   if (AREA.has(type)) return "textarea";
   if (NUMERIC.has(type)) return "number";

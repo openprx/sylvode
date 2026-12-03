@@ -78,6 +78,7 @@ const KEYS: Record<string, MessageKey> = {
   validation_failed: "err.validation",
   http_422: "err.validation",
   constraint_failed: "err.constraint",
+  claim_empty: "err.claimEmpty",
   field_not_filterable: "err.filter",
   request_failed: "err.network",
   internal: "err.server",

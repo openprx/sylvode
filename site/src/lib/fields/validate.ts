@@ -38,6 +38,22 @@ export function isEmptyValue(value: unknown): boolean {
  * mirror cannot evaluate here (CEL, plugin) are skipped.
  */
 export function validateField(field: SiteField, value: unknown): FieldVerdict | null {
+  if (field.type === "address") {
+    const obj =
+      value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null;
+    const filled =
+      obj &&
+      typeof obj.recipient === "string" &&
+      obj.recipient.trim() &&
+      typeof obj.line1 === "string" &&
+      obj.line1.trim() &&
+      typeof obj.city === "string" &&
+      obj.city.trim();
+    if (!filled) return field.required ? { code: "required" } : null;
+    return null;
+  }
   if (isEmptyValue(value)) return field.required ? { code: "required" } : null;
   const op = operand(field, value);
   if (!op) return null;
