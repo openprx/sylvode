@@ -172,6 +172,24 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.loro-thunderdome]
 opt-level = 3
+[profile.dev.package.serde_columnar]
+opt-level = 3
+[profile.dev.package.generic-btree]
+opt-level = 3
+[profile.dev.package.rustc-hash]
+opt-level = 3
+[profile.dev.package.imbl]
+opt-level = 3
+[profile.dev.package.serde_json]
+opt-level = 3
+[profile.dev.package.smallvec]
+opt-level = 3
+[profile.dev.package.xxhash-rust]
+opt-level = 3
+[profile.dev.package.leb128]
+opt-level = 3
+[profile.dev.package.postcard]
+opt-level = 3
 
 # Preserve SeaORM JSON decoding with its unused Chrono edge removed from the lockfile.
 [patch.crates-io]
