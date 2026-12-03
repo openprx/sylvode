@@ -1,0 +1,11 @@
+[package]
+name = "sv-service"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Cross-platform systemd and launchd service management for Sylvode binaries"
+repository.workspace = true
+
+[lints]
+workspace = true

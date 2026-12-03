@@ -2616,6 +2616,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sv-credential",
+ "sv-service",
  "sylvode-prereq",
  "sylvode-runner",
  "tokio",
@@ -4582,6 +4583,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sv-service"
+version = "0.5.0"
+
+[[package]]
 name = "sylvode-prereq"
 version = "0.5.0"
 dependencies = [
@@ -4608,6 +4613,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sv-credential",
+ "sv-service",
  "sylvode-prereq",
  "tokio",
  "tokio-tungstenite 0.29.0",

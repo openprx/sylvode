@@ -21,6 +21,7 @@ pub mod client;
 pub mod doctor;
 pub mod oauth;
 pub mod oauth_scopes;
+pub mod service;
 pub mod tools;
 
 pub use tools::get_all_tool_definitions;

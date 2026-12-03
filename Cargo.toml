@@ -14,6 +14,7 @@ members = [
   "crates/sv-layout",
   "crates/sv-package",
   "crates/sv-index",
+  "crates/sv-service",
   "spikes/collab-shared",
   "spikes/collab-loro",
   "spikes/collab-yrs-yjs",

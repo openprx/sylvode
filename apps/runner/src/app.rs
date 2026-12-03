@@ -32,6 +32,7 @@ Usage: sylvode-runner [CONFIG]
        sylvode-runner sessions [--config PATH]
        sylvode-runner release KEY [--config PATH]
        sylvode-runner setup claude --project KEY [--dir D] [--bot ID] [--apply] [--config PATH]
+       sylvode-runner service <install|uninstall|start|stop|restart|status|logs> [OPTIONS]
        sylvode-runner --help | --version
 
 Arguments:
@@ -48,6 +49,7 @@ Commands:
   sessions       List the tmux sessions this runner uses and who started each
   release KEY    Free the project key KEY once its tmux sessions are gone
   setup claude   Print (or with --apply write) the Sylvode MCP entry and hooks for a claude you start yourself
+  service        Install, control, and inspect sylvode-runner as an OS-native service (systemd / launchd)
 ";
 
 /// Help text of `setup`.
@@ -70,6 +72,7 @@ Options:
 enum Command {
     Help,
     SetupHelp,
+    ServiceHelp,
     Version,
     Serve {
         config_path: String,
@@ -93,6 +96,8 @@ enum Command {
     },
     /// `setup claude --project KEY [--config P] [--dir D] [--bot ID] [--apply]`.
     Setup(crate::runner::setup::SetupArgs),
+    /// `service <install|uninstall|start|stop|restart|status|logs> ...`.
+    Service(crate::service::ServiceArgs),
     /// `hook --cli C --event E --socket P`: report a CLI turn event to the runner.
     Hook {
         cli: String,
@@ -259,6 +264,10 @@ fn parse_command(args: &[OsString]) -> Result<Command, String> {
     if args.first().is_some_and(|first| first == "setup") {
         return parse_setup(args.get(1..).unwrap_or_default());
     }
+    if args.first().is_some_and(|first| first == "service") {
+        return Ok(crate::service::parse_args(args.get(1..).unwrap_or_default())?
+            .map_or(Command::ServiceHelp, Command::Service));
+    }
     if args.first().is_some_and(|first| first == "hook") {
         let rest = args.get(1..).unwrap_or_default();
         return Ok(Command::Hook {
@@ -332,6 +341,7 @@ pub fn run() -> ExitCode {
     match command {
         Command::Help => write_stdout(HELP),
         Command::SetupHelp => write_stdout(SETUP_HELP),
+        Command::ServiceHelp => write_stdout(crate::service::SERVICE_HELP),
         Command::Version => write_stdout(&version_line()),
         Command::Serve { config_path } => serve_blocking(&config_path),
         Command::Doctor(options) => crate::doctor::run(&options),
@@ -339,6 +349,7 @@ pub fn run() -> ExitCode {
         Command::Sessions { config_path } => crate::runner::cli::run_sessions(&config_path),
         Command::Release { config_path, key } => crate::runner::cli::run_release(&config_path, &key),
         Command::Setup(args) => crate::runner::setup::run_setup(&args),
+        Command::Service(args) => crate::service::run(&args),
         Command::Hook {
             cli,
             event,

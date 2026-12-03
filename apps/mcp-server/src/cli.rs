@@ -113,6 +113,8 @@ pub enum Commands {
     Serve(ServeArgs),
     /// Check the prerequisites of this MCP server: configuration, tmux, agent CLIs, runner, API
     Doctor(DoctorArgs),
+    /// Install, control, and inspect mcp-server as an OS-native service (systemd / launchd)
+    Service(ServiceCmd),
 }
 
 /// The nine workspace command groups mounted by `sylvode`.
@@ -305,6 +307,109 @@ pub struct DoctorArgs {
     /// Evaluate programs on the PATH a service unit would have, not the shell's
     #[arg(long)]
     pub as_service: bool,
+}
+
+// ---- Service ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
+pub enum ServiceScope {
+    #[default]
+    User,
+    System,
+}
+
+#[derive(Debug, Args)]
+pub struct ServiceCmd {
+    #[command(subcommand)]
+    pub action: ServiceAction,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ServiceAction {
+    /// Render, write, enable/bootstrap, and start the MCP server service
+    Install {
+        /// Transport protocol for the persistent service (`http` or `sse`; `stdio` is rejected)
+        #[arg(long, value_enum, default_value_t = Transport::Http)]
+        transport: Transport,
+        /// Working directory override [default: parent directory of --config]
+        #[arg(long, value_name = "DIR")]
+        working_dir: Option<PathBuf>,
+        /// Optional instance name (`^[a-z0-9][a-z0-9-]{0,31}$`)
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+        /// OS user for `--scope system`
+        #[arg(long, value_name = "USER")]
+        user: Option<String>,
+        /// Install and enable without starting
+        #[arg(long)]
+        no_start: bool,
+        /// Print target path and rendered service definition without touching disk
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Stop, disable/bootout, and remove the service file
+    Uninstall {
+        /// Optional instance name
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+    },
+    /// Start the installed service
+    Start {
+        /// Optional instance name
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+    },
+    /// Stop the installed service
+    Stop {
+        /// Optional instance name
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+    },
+    /// Restart the installed service
+    Restart {
+        /// Optional instance name
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+    },
+    /// Show OS service status
+    Status {
+        /// Optional instance name
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+    },
+    /// Show or follow service logs
+    Logs {
+        /// Optional instance name
+        #[arg(long, value_name = "INST")]
+        name: Option<String>,
+        /// Service scope (`user` or `system`)
+        #[arg(long, value_enum, default_value_t = ServiceScope::User)]
+        scope: ServiceScope,
+        /// Follow log output continuously
+        #[arg(short = 'f', long)]
+        follow: bool,
+        /// Number of trailing lines to show
+        #[arg(short = 'n', long, default_value_t = 100)]
+        lines: usize,
+    },
 }
 
 // ---- Projects ----
@@ -1343,7 +1448,7 @@ mod tests {
                 .expect("a subcommand")
             {
                 Commands::Serve(args) => args,
-                Commands::Doctor(_) => panic!("expected serve command"),
+                Commands::Doctor(_) | Commands::Service(_) => panic!("expected serve command"),
             }
         };
         assert_eq!(serve(&[]).tools, None);
@@ -1383,7 +1488,7 @@ mod tests {
                 assert!(matches!(args.transport, Some(Transport::Http)));
                 assert_eq!(args.bind_addr, None);
             }
-            Commands::Doctor(_) => panic!("expected serve command"),
+            Commands::Doctor(_) | Commands::Service(_) => panic!("expected serve command"),
         }
 
         let bare = Cli::try_parse_from(["mcp-server", "serve"]).expect("bare serve should parse");
@@ -1392,7 +1497,7 @@ mod tests {
                 assert!(args.transport.is_none());
                 assert!(args.bind_addr.is_none());
             }
-            Commands::Doctor(_) => panic!("expected serve command"),
+            Commands::Doctor(_) | Commands::Service(_) => panic!("expected serve command"),
         }
     }
 

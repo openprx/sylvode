@@ -130,27 +130,31 @@ that mounts `config/sylvode-runner.example.toml` and sets `init: true` and `stop
 `cargo build --release -p sylvode-runner` in the repository root builds `target/release/sylvode-runner`;
 see [Install](../../docs/install.md) for the toolchain.
 
-### Installer (systemd user service or launchd agent)
+### Built-in service manager (`systemd` / `launchd`)
 
 ```bash
-apps/runner/scripts/install.sh --binary-path /usr/local/bin/sylvode-runner --config-dir /srv/sylvode-runner
-apps/runner/scripts/uninstall.sh
+sylvode-runner service install --config /srv/sylvode-runner/config.toml
+sylvode-runner service status
+sylvode-runner service logs -f
+sylvode-runner service restart
+sylvode-runner service uninstall
 ```
 
-The installer creates the user service `sylvode-runner.service` on Linux or the launch agent
-`dev.sylvode.runner` on macOS. Without `--binary-path` it looks for `sylvode-runner` in the
-working directory, in `./target/release` and in the workspace `target/release`. The unit or agent
-is rewritten only when its content differs; the configuration file is never written. The
-uninstaller removes the unit or agent.
+`sylvode-runner service` installs and controls the runner natively on Linux (`systemd`) and macOS
+(`launchd`, using the modern `launchctl bootstrap`/`bootout`/`kickstart` domain API):
 
-Before anything is installed, the installer runs `sylvode-runner doctor --mode auto --as-service`
-with the `PATH` the service will have. A failed row prints its hint and stops the installation.
-tmux is required whenever the configuration has a `runner` agent (a project may choose the tmux
-channel at any time). `--dry-run` stops after the check. On Linux a user without linger gets a
-warning with `loginctl enable-linger <user>`: without linger the service and its tmux server stop
-at logout. After installing, doctor runs once more in the service's context (`systemd-run --user`
-on Linux; `launchctl asuser` on macOS, which works for root only, so a normal user gets a
-warning instead); a problem there is a warning.
+- **User scope (default)**: `~/.config/systemd/user/sylvode-runner.service` on Linux, or
+  `~/Library/LaunchAgents/dev.sylvode.runner.plist` on macOS (logs under `~/Library/Logs/sylvode`).
+- **System scope (`--scope system [--user USER]`)**: `/etc/systemd/system/sylvode-runner.service`
+  on Linux, or `/Library/LaunchDaemons/dev.sylvode.runner.plist` on macOS.
+- **Multiple instances (`--name <inst>`)**: appends `-<inst>` on Linux (`sylvode-runner-<inst>.service`)
+  and `.<inst>` on macOS (`dev.sylvode.runner.<inst>`).
+- **Dry run (`--dry-run`)**: validates `--config` and prints the exact target path and rendered unit
+  or plist without writing files or invoking `systemctl`/`launchctl`.
+- **Tmux preservation**: sets `KillMode=process` on Linux and `AbandonProcessGroup=true` (plus
+  `LimitLoadToSessionType=Aqua` and `ProcessType=Interactive` for user agents) on macOS so tmux
+  servers and agent sessions outlive runner restarts. On Linux user scope, warns with
+  `sudo loginctl enable-linger <user>` if linger is disabled.
 
 ### systemd system unit
 

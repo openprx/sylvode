@@ -165,6 +165,13 @@ async fn run() -> anyhow::Result<()> {
             }
             Ok(())
         }
+        Commands::Service(args) => {
+            let code = mcp_server::service::run(&cli.global, args)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
+        }
         Commands::Serve(args) if args.flow_only => {
             if args.tools.is_some() {
                 anyhow::bail!("--tools is not valid with serve --flow-only: Flow-only lists its own bounded tools");
