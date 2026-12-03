@@ -503,6 +503,9 @@ fn analysis(manifest: &Manifest) -> Value {
         "pages": manifest.pages.iter()
             .map(|p| json!({"route": p.route, "layout": p.layout, "audience": p.audience, "nav": p.nav}))
             .collect::<Vec<_>>(),
+        "site_bindings": manifest.site_bindings.iter()
+            .map(|b| json!({"binding_key": b.binding_key, "bind": b.bind}))
+            .collect::<Vec<_>>(),
         "forms": manifest.binds.iter()
             .map(|(name, b)| json!({"bind": name, "create": b.create_from.is_some(), "requires_fields": b.requires_fields}))
             .collect::<Vec<_>>(),

@@ -193,6 +193,49 @@ pub async fn create_pages(
     Ok(())
 }
 
+/// Provisions the site bindings of `manifest` on the installation's site inside the approval
+/// transaction.
+///
+/// Each entry's projection is validated through [`crate::site::admin::validate_binding_projection`]
+/// against the installed form schema (including reverse relations and lookups) and upserted into
+/// `site_bindings (site_id, binding_key, form_id, projection)`. A site remains `draft` until an
+/// administrator publishes it, so provisioning bindings never exposes data by itself.
+///
+/// # Errors
+/// `site_bindings_need_project` for a workspace scope, `not_found` when a bound form is missing or
+/// archived, `binding_key_invalid`, `projection_invalid`, `owner_field_required`, or a database
+/// failure.
+pub async fn create_site_bindings(
+    tx: &impl ConnectionTrait,
+    manifest: &Manifest,
+    forms_of_binds: &BTreeMap<String, Uuid>,
+    scope: PlacementScope,
+    installation_id: Uuid,
+    created_by: Uuid,
+) -> Result<(), ApiError> {
+    if manifest.site_bindings.is_empty() {
+        return Ok(());
+    }
+    let project_id = scope.project_id.ok_or_else(|| {
+        ApiError::bad_request_coded(
+            "site_bindings_need_project",
+            "site bindings are installed into a project",
+        )
+    })?;
+    let site_id = site_of_installation(tx, scope.workspace_id, project_id, installation_id, created_by).await?;
+    for entry in &manifest.site_bindings {
+        let form_id = *forms_of_binds.get(&entry.bind).ok_or_else(ApiError::internal)?;
+        let form = crate::routes::form::find_form_with_conn(tx, form_id).await?;
+        if form.project_id != project_id || form.archived_at.is_some() {
+            return Err(ApiError::not_found("form not found"));
+        }
+        let stored =
+            crate::site::admin::validate_binding_projection(tx, &form, &entry.binding_key, &entry.projection).await?;
+        crate::site::store::upsert_binding(tx, site_id, &entry.binding_key, form.id, &stored).await?;
+    }
+    Ok(())
+}
+
 /// The installation's site (`installations.site_id`, read under a row lock), whatever its status: an
 /// upgrade replaces the earlier generation's pages there, so a published site serves the new
 /// generation at once. Without one (a first install, or the site was deleted) a new `draft` site named

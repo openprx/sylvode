@@ -180,7 +180,14 @@ async fn find_key(db: &impl ConnectionTrait, key_id: &str, scope: KeyScope) -> R
 /// Validates every layout file of the manifest with `sv-layout`; a layout used by a page and
 /// placed in no slot is a site layout, every other one is a console layout.
 fn check_layouts(package: &VerifiedPackage) -> Result<bool, Refusal> {
-    let bindings: BTreeSet<String> = package.manifest.binds.keys().cloned().collect();
+    let mut bindings: BTreeSet<String> = package.manifest.binds.keys().cloned().collect();
+    bindings.extend(
+        package
+            .manifest
+            .site_bindings
+            .iter()
+            .map(|binding| binding.binding_key.clone()),
+    );
     let mut custom = false;
     for entry in &package.manifest.layouts {
         let site = entry.slots.is_empty() && package.manifest.pages.iter().any(|p| p.layout == entry.key);

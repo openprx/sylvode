@@ -131,6 +131,7 @@ pub(super) async fn check_package(opened: &Opened) -> Vec<Problem> {
     check_components(opened, &mut out).await;
     check_requests(&opened.package.manifest, &mut out);
     check_layout_slots(opened, &mut out);
+    check_site_bindings(&opened.package.manifest, &mut out);
     out.problems
 }
 
@@ -150,6 +151,13 @@ pub(super) async fn check_scope(
             "pages_need_project",
             "/pages",
             "site pages are installed into a project",
+        ));
+    }
+    if project_id.is_none() && !opened.package.manifest.site_bindings.is_empty() {
+        out.problems.push(Problem::new(
+            "site_bindings_need_project",
+            "/site_bindings",
+            "site bindings are installed into a project",
         ));
     }
     Ok(out)
@@ -481,6 +489,28 @@ pub(super) fn check_layout_slots(opened: &Opened, out: &mut Check) {
                     "the layout does not fit the slot",
                 ));
             }
+        }
+    }
+}
+
+/// Every site binding carries a valid binding key and a well-shaped `Projection` object.
+/// Full field-level validation against the resolved form schema runs inside the approval transaction
+/// once `create_from` forms (and their reverse relations / lookups) exist.
+pub(super) fn check_site_bindings(manifest: &Manifest, out: &mut Check) {
+    for entry in &manifest.site_bindings {
+        if !crate::site::admin::is_binding_key(&entry.binding_key) {
+            out.problems.push(Problem::new(
+                "binding_key_invalid",
+                format!("/site_bindings/{}", entry.binding_key),
+                "a binding key is 1-40 lowercase letters, digits or `_`",
+            ));
+        }
+        if serde_json::from_value::<crate::site::projection::Projection>(entry.projection.clone()).is_err() {
+            out.problems.push(Problem::new(
+                "projection_invalid",
+                format!("/site_bindings/{}/projection", entry.binding_key),
+                "the projection shape is invalid",
+            ));
         }
     }
 }

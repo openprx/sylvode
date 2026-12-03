@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::artefacts::{PlacementScope, create_layouts, create_pages};
+use super::artefacts::{PlacementScope, create_layouts, create_pages, create_site_bindings};
 use super::review;
 use super::store::{self, GenerationRow, InstallationRow};
 use super::validate::{self, Check, Problem, Resolution};
@@ -552,6 +552,15 @@ async fn write(
             scope,
             installation_id,
             generation.generation,
+            admin,
+        )
+        .await?;
+        create_site_bindings(
+            tx,
+            &opened.package.manifest,
+            &forms_of_binds,
+            scope,
+            installation_id,
             admin,
         )
         .await?;
