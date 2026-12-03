@@ -4,7 +4,7 @@ import type { SiteClient } from "../site/client";
 import { fieldIssues } from "../site/client";
 import { firstThumbnail, type Thumbnail } from "../site/thumbnail";
 import type { FieldIssue, Manifest, SiteField, SiteRecord } from "../site/types";
-import { displayValue, resolveDeep, resolveText, resolveValue } from "./refs";
+import { displayValue, resolveDeep, resolveRef, resolveText, resolveValue } from "./refs";
 import type { ActionSpec, DataSourceSpec, FilterSpec, LayoutSpec, RefScope, Viewer } from "./types";
 
 export type ActionStatus = "idle" | "running" | "ok" | "error";
@@ -330,11 +330,31 @@ export class LayoutRuntime {
     this.#setActions(this.#actionsNow);
   }
 
-  /** Runs a named action; `values` are the draft values of a `form` node for `submit`. */
-  async run(name: string, values?: Record<string, unknown>): Promise<boolean> {
+  /**
+   * Runs a named action.
+   * - `values`: draft values of a `form` node for `submit`, or `{ row }` for row-scoped actions.
+   * - `extra`: optional extra scope bindings merged into `RefScope`.
+   */
+  async run(
+    name: string,
+    values?: Record<string, unknown>,
+    extra?: Partial<RefScope>,
+  ): Promise<boolean> {
     const action = this.spec.actions?.[name];
     if (!action || this.unavailable(name)) return false;
-    const scope = this.scope();
+    const rowFromValues =
+      !extra?.row &&
+      values &&
+      typeof values.row === "object" &&
+      values.row !== null &&
+      !Array.isArray(values.row)
+        ? (values.row as Record<string, unknown>)
+        : undefined;
+    const scope: RefScope = {
+      ...this.scope(),
+      ...(rowFromValues ? { row: rowFromValues } : {}),
+      ...extra,
+    };
     if (action.kind === "submit" && action.confirm) {
       const message = resolveText(action.confirm, scope, this.locale);
       if (message && !(await this.#env.confirm(message))) return false;
@@ -343,7 +363,7 @@ export class LayoutRuntime {
     try {
       const outcome =
         action.kind === "navigate"
-          ? this.#navigate(action)
+          ? this.#navigate(action, scope)
           : action.kind === "submit"
             ? await this.#submit(action, values ?? {}, scope)
             : { status: "error" as const, error: "not_available_on_site" };
@@ -359,9 +379,38 @@ export class LayoutRuntime {
     }
   }
 
-  #navigate(action: Extract<ActionSpec, { kind: "navigate" }>): ActionState {
-    const route = (action.to as { route?: unknown }).route;
-    const target = resolveValue(route, this.scope());
+  #navigate(action: Extract<ActionSpec, { kind: "navigate" }>, scope: RefScope): ActionState {
+    const to = action.to as { route?: unknown; params?: Record<string, unknown> };
+    const route = to.route;
+    let target: unknown;
+    if (route !== null && typeof route === "object" && "cel" in route) {
+      target = resolveText(route, scope, this.locale);
+    } else {
+      target = resolveValue(route, scope);
+    }
+    if (typeof target === "string") {
+      let resolvedTarget = target;
+      if (to.params && typeof to.params === "object") {
+        for (const [paramKey, rawVal] of Object.entries(to.params)) {
+          const resolved = displayValue(resolveValue(rawVal, scope));
+          resolvedTarget = resolvedTarget.replace(
+            new RegExp(`:${paramKey}\\b`, "g"),
+            encodeURIComponent(resolved),
+          );
+        }
+      }
+      resolvedTarget = resolvedTarget.replace(
+        /\{?\$(params|data|slot|viewer|actions|row)((?:\.[a-z_][a-z0-9_]*|\[[0-9]{1,4}\])*)\}?/g,
+        (match: string) => {
+          const ref = match.startsWith("{") && match.endsWith("}") ? match.slice(1, -1) : match;
+          const resolved = resolveRef(ref, scope);
+          return resolved === undefined || resolved === null
+            ? ""
+            : encodeURIComponent(displayValue(resolved));
+        },
+      );
+      target = resolvedTarget;
+    }
     if (typeof target !== "string" || !target.startsWith("/") || target.startsWith("//")) {
       return { status: "error", error: "action_not_allowed" };
     }

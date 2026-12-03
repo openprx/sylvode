@@ -8,10 +8,10 @@ import { createCountdown } from "../lib/countdown";
 import { type Failure, failureOf, waitSeconds } from "../lib/errors";
 import { useSite } from "../lib/site/store";
 
-/** Operator sign in (`POST /auth/operator/login`); the cookie `sv_site_op` is set by the server. */
+/** Visitor & operator sign in; defaults to visitor sign in with a subtle switch for operators. */
 export default function Login(): JSX.Element {
   const site = useSite();
-  const [mode, setMode] = createSignal<"operator" | "login" | "register">("operator");
+  const [mode, setMode] = createSignal<"login" | "register" | "operator">("login");
   const title = () =>
     site.t(
       mode() === "operator"
@@ -28,27 +28,46 @@ export default function Login(): JSX.Element {
   const [registered, setRegistered] = createSignal(false);
   const countdown = createCountdown();
 
+  const switchMode = (next: "login" | "register" | "operator") => {
+    setMode(next);
+    setRegistered(false);
+    setError(null);
+  };
+
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(() => null);
     try {
       const m = mode();
-      if (m === "operator") await site.client.login(email(), password());
-      else await site.client.visitorAuth(m, email(), password());
-      setPassword("");
+      const currentEmail = email();
+      const currentPassword = password();
+      if (m === "operator") {
+        await site.client.login(currentEmail, currentPassword);
+        setPassword("");
+        await site.reload();
+        const first = site.manifest()?.bindings.find((binding) => binding.operator);
+        navigate(first ? `/operator/${first.key}` : "/");
+        return;
+      }
       if (m === "register") {
-        setMode("login");
-        setRegistered(true);
-        return;
+        await site.client.visitorAuth("register", currentEmail, currentPassword);
+        try {
+          await site.client.visitorAuth("login", currentEmail, currentPassword);
+          setPassword("");
+          await site.reload();
+          navigate("/");
+          return;
+        } catch {
+          setMode("login");
+          setRegistered(true);
+          return;
+        }
       }
+      await site.client.visitorAuth("login", currentEmail, currentPassword);
+      setPassword("");
       await site.reload();
-      if (m !== "operator") {
-        navigate("/");
-        return;
-      }
-      const first = site.manifest()?.bindings.find((binding) => binding.operator);
-      navigate(first ? `/operator/${first.key}` : "/");
+      navigate("/");
     } catch (failure) {
       const next = failureOf(failure);
       setError(() => next);
@@ -69,25 +88,10 @@ export default function Login(): JSX.Element {
     <section class="max-w-sm mx-auto flex flex-col gap-4">
       <PageTitle title={title()} />
       <h1 class="text-page font-semibold m-0">{title()}</h1>
-      <label>
-        <select
-          class="rounded-input border border-line bg-input p-2"
-          disabled={busy()}
-          aria-label={title()}
-          value={mode()}
-          onChange={(e) => {
-            setMode(e.currentTarget.value as "operator" | "login" | "register");
-            setRegistered(false);
-            setError(null);
-          }}
-        >
-          <option value="operator">{site.t("login.title")}</option>
-          <option value="login">{site.t("account.login")}</option>
-          <option value="register">{site.t("account.register")}</option>
-        </select>
-      </label>
       <Show when={registered()}>
-        <p role="status">{site.t("account.signInAfterRegistration")}</p>
+        <p role="status" class="m-0 text-small text-secondary">
+          {site.t("account.signInAfterRegistration")}
+        </p>
       </Show>
       <Card>
         <form class="flex flex-col gap-3" onSubmit={submit}>
@@ -137,6 +141,36 @@ export default function Login(): JSX.Element {
           </Button>
         </form>
       </Card>
+      <div class="flex flex-col items-start gap-2 text-small">
+        <Show when={mode() === "login"}>
+          <button
+            type="button"
+            disabled={busy()}
+            class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
+            onClick={() => switchMode("register")}
+          >
+            {site.t("account.switchToRegister")}
+          </button>
+        </Show>
+        <Show when={mode() === "register"}>
+          <button
+            type="button"
+            disabled={busy()}
+            class="cursor-pointer border-0 bg-transparent p-0 text-primary underline"
+            onClick={() => switchMode("login")}
+          >
+            {site.t("account.switchToLogin")}
+          </button>
+        </Show>
+        <button
+          type="button"
+          disabled={busy()}
+          class="cursor-pointer border-0 bg-transparent p-0 text-secondary underline hover:text-text"
+          onClick={() => switchMode(mode() === "operator" ? "login" : "operator")}
+        >
+          {mode() === "operator" ? site.t("account.visitorLink") : site.t("account.operatorLink")}
+        </button>
+      </div>
     </section>
   );
 }

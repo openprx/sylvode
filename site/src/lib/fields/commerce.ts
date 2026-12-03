@@ -63,6 +63,7 @@ export function fieldText(type: string, value: unknown): string {
 export function actions(record: SiteRecord | undefined) {
   return {
     transitions: record?.capabilities?.transitions ?? [],
+    transitionRequires: record?.capabilities?.transition_requires ?? {},
     payments: record?.capabilities?.payment_fields ?? [],
     edit: record?.capabilities?.update === true,
     remove: record?.capabilities?.delete === true,

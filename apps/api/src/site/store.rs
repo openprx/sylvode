@@ -961,6 +961,25 @@ pub async fn find_visitor(
     .map(|row| row.id))
 }
 
+/// The email of a signed-in visitor account at a site.
+pub async fn visitor_account_email(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    account_id: Uuid,
+) -> Result<Option<String>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Email {
+        email: String,
+    }
+    Ok(Email::find_by_statement(statement(
+        "SELECT email FROM site_visitor_accounts WHERE site_id = $1 AND id = $2",
+        vec![site_id.into(), account_id.into()],
+    ))
+    .one(db)
+    .await?
+    .map(|row| row.email))
+}
+
 pub async fn insert_visitor(db: &impl ConnectionTrait, site_id: Uuid, token_hash: &[u8]) -> Result<Uuid, ApiError> {
     #[derive(FromQueryResult)]
     struct Id {

@@ -7,6 +7,7 @@ import type {
   Manifest,
   PageResponse,
   Paginated,
+  PaymentIntent,
   SiteRecord,
   SubmitResult,
   UpdateResult,
@@ -26,8 +27,18 @@ export function siteClient(slug: string) {
         `${binding(key)}/records/${encodeURIComponent(id)}/transitions/${encodeURIComponent(action)}`,
       ),
     pay: (key: string, id: string, field: string) =>
-      api.post<{ intent_id: string; status: string }>(
+      api.post<PaymentIntent>(
         `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/payment/start`,
+      ),
+    settleMockPayment: (
+      key: string,
+      id: string,
+      field: string,
+      outcome: "success" | "failure",
+    ) =>
+      api.post<PaymentIntent>(
+        `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/payment/mock`,
+        { body: { outcome } },
       ),
     visitorAuth: (mode: "login" | "register", email: string, password: string) =>
       api.post(`${base}/auth/visitor/${mode}`, { body: { email, password } }),

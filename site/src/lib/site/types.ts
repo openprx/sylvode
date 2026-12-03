@@ -28,19 +28,27 @@ export interface ManifestPage {
 
 export interface ManifestBinding {
   key: string;
+  title?: string | I18nText;
   visitor: {
     scope?: string;
     can_submit?: boolean;
     read_fields: string[];
     submit_fields: string[];
     filter_fields?: string[];
+    sort_fields?: string[];
   };
-  operator: { read_fields: string[]; update_fields: string[]; filter_fields?: string[] } | null;
+  operator: {
+    read_fields: string[];
+    update_fields: string[];
+    filter_fields?: string[];
+    sort_fields?: string[];
+  } | null;
 }
 
 export interface Manifest {
   site: SiteInfo;
   visitor_account?: boolean;
+  visitor_email?: string | null;
   operator: SiteOperator | null;
   pages: ManifestPage[];
   bindings: ManifestBinding[];
@@ -71,11 +79,22 @@ export interface FieldsResponse {
   fields: SiteField[];
 }
 
+export interface PaymentIntent {
+  intent_id: string | null;
+  status: string;
+  amount?: unknown;
+  paid_at?: string | null;
+  expires_at?: string | null;
+  provider_ref?: string | null;
+  checkout_url?: string | null;
+}
+
 export interface SiteRecord {
   capabilities?: {
     update?: boolean;
     delete?: boolean;
     transitions?: string[];
+    transition_requires?: Record<string, string[]>;
     payment_fields?: string[];
   };
   id: string;

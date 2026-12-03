@@ -9,6 +9,7 @@ import { Button, Input, NativeSelect } from "../components/ui";
 import { routeHref, useAppNavigate, withBase } from "../lib/base";
 import { failureMessage, failureOf } from "../lib/errors";
 import { changeFilter } from "../lib/fields/commerce";
+import { bindingLabel } from "../lib/i18n";
 import { ManifestGate, useSite } from "../lib/site/store";
 import type { ListQuery, Manifest, Paginated, SiteField, SiteRecord } from "../lib/site/types";
 
@@ -22,11 +23,9 @@ function Mine(props: {
 }): JSX.Element {
   const site = useSite();
   const navigate = useAppNavigate();
-  const bindingName = props.binding
-    .replaceAll("_", " ")
-    .replace(/^./, (letter) => letter.toUpperCase());
-  const title = () => (props.mine && !props.grouped ? site.t("mine.title") : bindingName);
   const info = props.manifest.bindings.find((item) => item.key === props.binding);
+  const bindingName = () => bindingLabel(info, props.binding, site.locale);
+  const title = () => (props.mine && !props.grouped ? site.t("mine.title") : bindingName());
   const audience = props.manifest.operator ? info?.operator : info?.visitor;
   const [fields, setFields] = createSignal<SiteField[]>([]);
   const [result, setResult] = createSignal<Paginated<SiteRecord> | null>(null);

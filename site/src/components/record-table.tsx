@@ -25,6 +25,8 @@ export interface RecordTableProps {
   onRetry?: () => void;
   /** Click on a header sorts by that field (`field`, then `-field`); omitted for a plain list. */
   sort?: string | undefined;
+  /** Fields the server allows sorting on; when provided, only these columns render sort controls. */
+  sortFields?: string[] | undefined;
   onSort?: (field: string) => void;
   /** One action per row: a single "Edit" button in the last column; a click on the row does the same. */
   actionLabel?: string;
@@ -50,6 +52,9 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
   const details = () => shown().filter((field) => field.type !== "image");
   /** Below `sm` a record is a stacked row with labeled fields, not a cramped table row. */
   const narrow = createMedia("(max-width: 639px)");
+  const canSort = (key: string): boolean =>
+    Boolean(props.onSort) && (!props.sortFields || props.sortFields.includes(key));
+  const sortableDetails = () => details().filter((field) => canSort(field.key));
   const sortOf = (key: string): SortDirection =>
     props.sort === key ? "ascending" : props.sort === `-${key}` ? "descending" : "none";
   return (
@@ -69,10 +74,10 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
         </p>
       </Match>
       <Match when={images().length || props.cards || narrow()}>
-        <Show when={props.onSort && images().length}>
+        <Show when={props.onSort && images().length && sortableDetails().length > 0}>
           <div class="flex flex-wrap items-center gap-3 text-small">
             <span>{site.t("op.sort")}</span>
-            <For each={details()}>
+            <For each={sortableDetails()}>
               {(field) => (
                 <button
                   type="button"
@@ -158,8 +163,8 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
             <tr>
               <For each={shown()}>
                 {(field) => (
-                  <TH {...(props.onSort ? { sort: sortOf(field.key) } : {})}>
-                    <Show when={props.onSort} fallback={field.label}>
+                  <TH {...(canSort(field.key) ? { sort: sortOf(field.key) } : {})}>
+                    <Show when={canSort(field.key)} fallback={field.label}>
                       <button
                         type="button"
                         class="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-medium text-secondary hover:text-text"

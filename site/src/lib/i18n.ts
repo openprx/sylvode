@@ -1,20 +1,44 @@
-import type { I18nText } from "./site/types";
+import type { I18nText, ManifestBinding } from "./site/types";
 
 export type Locale = "en" | "zh";
 
+/** Updates `<html lang="...">` in the browser to match the active locale. */
+export function syncDocumentLang(locale: Locale): void {
+  try {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = locale;
+    }
+  } catch {
+    // non-browser environment
+  }
+}
+
 /** `?lang=zh|en` wins, then the browser language; the site content itself carries i18n maps. */
 export function detectLocale(): Locale {
+  let detected: Locale = "en";
   try {
     const param = new URLSearchParams(window.location.search).get("lang");
-    if (param === "zh" || param === "en") return param;
+    if (param === "zh" || param === "en") {
+      detected = param;
+      syncDocumentLang(detected);
+      return detected;
+    }
   } catch {
     // no window.location (never in the browser)
   }
-  for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
-    const language = tag.toLowerCase().split("-")[0];
-    if (language === "zh" || language === "en") return language;
+  try {
+    for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+      const language = tag?.toLowerCase().split("-")[0];
+      if (language === "zh" || language === "en") {
+        detected = language;
+        break;
+      }
+    }
+  } catch {
+    // no navigator
   }
-  return "en";
+  syncDocumentLang(detected);
+  return detected;
 }
 
 const MESSAGES = {
@@ -29,9 +53,24 @@ const MESSAGES = {
     "record.max": "{field} · maximum",
     "record.delete": "Delete record",
     "record.pay": "Pay",
+    "record.paymentTitle": "Payment",
+    "record.paymentStatus": "Status",
+    "record.paymentAmount": "Amount",
+    "record.paymentExpires": "Expires in {time}",
+    "record.paymentExpired": "Payment window expired",
+    "record.paymentCheckout": "Open checkout",
+    "record.confirmMockPayment": "Confirm test payment",
+    "record.failMockPayment": "Simulate failure",
+    "record.confirmTransition": "Are you sure you want to {action}?",
+    "record.transitionNeedsFields": "Complete the required fields to {action}:",
     "account.register": "Create account",
-    "account.signInAfterRegistration": "Sign in to continue with your cart.",
+    "account.signInAfterRegistration": "Sign in to continue with your account.",
     "account.login": "Visitor sign in",
+    "account.signedIn": "Signed in",
+    "account.switchToRegister": "Need an account? Create one",
+    "account.switchToLogin": "Already have an account? Sign in",
+    "account.operatorLink": "Operator sign in",
+    "account.visitorLink": "Back to visitor sign in",
     "app.loading": "Loading...",
     "app.noSite":
       "No site is configured. Set VITE_SV_SITE_SLUG or open the page with ?site=<slug>.",
@@ -159,9 +198,24 @@ const MESSAGES = {
     "record.max": "{field} · 最大值",
     "record.delete": "删除记录",
     "record.pay": "支付",
+    "record.paymentTitle": "支付信息",
+    "record.paymentStatus": "状态",
+    "record.paymentAmount": "金额",
+    "record.paymentExpires": "剩余支付时间 {time}",
+    "record.paymentExpired": "支付已超时",
+    "record.paymentCheckout": "前往支付页面",
+    "record.confirmMockPayment": "确认测试支付",
+    "record.failMockPayment": "模拟支付失败",
+    "record.confirmTransition": "确定要执行「{action}」吗？",
+    "record.transitionNeedsFields": "请填写以下必填项以执行「{action}」：",
     "account.register": "注册账户",
-    "account.signInAfterRegistration": "请登录以继续使用购物车。",
+    "account.signInAfterRegistration": "请登录以继续使用账户。",
     "account.login": "访客登录",
+    "account.signedIn": "已登录",
+    "account.switchToRegister": "还没有账户？去注册",
+    "account.switchToLogin": "已有账户？去登录",
+    "account.operatorLink": "运营人员登录",
+    "account.visitorLink": "返回访客登录",
     "app.loading": "加载中...",
     "app.noSite": "未配置站点。请设置 VITE_SV_SITE_SLUG，或使用 ?site=<slug> 打开页面。",
     "app.error": "站点加载失败。",
@@ -293,4 +347,129 @@ export function pickText(value: string | I18nText | null | undefined, locale: st
   if (!value) return "";
   if (typeof value === "string") return value;
   return value[locale] || value.en || Object.values(value).find(Boolean) || "";
+}
+
+/** Converts a snake_case or kebab-case identifier to readable Title Case. */
+export function humanizeKey(key: string): string {
+  return key
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+const KNOWN_BINDINGS: Record<Locale, Record<string, string>> = {
+  en: {
+    products: "Products",
+    product: "Product",
+    orders: "Orders",
+    order: "Order",
+    order_items: "Order items",
+    cart: "Cart",
+    carts: "Carts",
+    cart_items: "Cart items",
+    categories: "Categories",
+    category: "Category",
+    customers: "Customers",
+    reviews: "Reviews",
+    tickets: "Tickets",
+    requests: "Requests",
+    invoices: "Invoices",
+    shipments: "Shipments",
+  },
+  zh: {
+    products: "商品",
+    product: "商品",
+    orders: "订单",
+    order: "订单",
+    order_items: "订单明细",
+    cart: "购物车",
+    carts: "购物车",
+    cart_items: "购物车商品",
+    categories: "分类",
+    category: "分类",
+    customers: "客户",
+    reviews: "评价",
+    tickets: "工单",
+    requests: "请求",
+    invoices: "发票",
+    shipments: "物流",
+  },
+};
+
+/** Localized label for a manifest binding (prefers manifest title, then known map, then humanized key). */
+export function bindingLabel(
+  binding: ManifestBinding | undefined,
+  fallbackKey: string,
+  locale: Locale,
+): string {
+  const fromManifest = pickText(binding?.title, locale);
+  if (fromManifest) return fromManifest;
+  const key = binding?.key ?? fallbackKey;
+  return KNOWN_BINDINGS[locale][key] ?? KNOWN_BINDINGS.en[key] ?? humanizeKey(key);
+}
+
+const KNOWN_TRANSITIONS: Record<Locale, Record<string, string>> = {
+  en: {
+    ship: "Ship",
+    cancel: "Cancel",
+    refund: "Refund",
+    confirm: "Confirm",
+    complete: "Complete",
+    deliver: "Deliver",
+    approve: "Approve",
+    reject: "Reject",
+    pack: "Pack",
+    pay: "Pay",
+    reopen: "Reopen",
+    close: "Close",
+    archive: "Archive",
+    submit: "Submit",
+    receive: "Confirm receipt",
+  },
+  zh: {
+    ship: "发货",
+    cancel: "取消",
+    refund: "退款",
+    confirm: "确认",
+    complete: "完成",
+    deliver: "送达",
+    approve: "批准",
+    reject: "拒绝",
+    pack: "打包",
+    pay: "支付",
+    reopen: "重新打开",
+    close: "关闭",
+    archive: "归档",
+    submit: "提交",
+    receive: "确认收货",
+  },
+};
+
+/** Localized label for a workflow transition key (never raw snake_case). */
+export function transitionLabel(key: string, locale: Locale): string {
+  return KNOWN_TRANSITIONS[locale][key] ?? KNOWN_TRANSITIONS.en[key] ?? humanizeKey(key);
+}
+
+const PAYMENT_STATUSES: Record<Locale, Record<string, string>> = {
+  en: {
+    none: "Unpaid",
+    pending: "Pending payment",
+    succeeded: "Paid",
+    failed: "Failed",
+    expired: "Expired",
+    refunded: "Refunded",
+  },
+  zh: {
+    none: "未支付",
+    pending: "待支付",
+    succeeded: "已支付",
+    failed: "支付失败",
+    expired: "已超时",
+    refunded: "已退款",
+  },
+};
+
+/** Localized label for a payment status value. */
+export function paymentStatusLabel(status: string, locale: Locale): string {
+  return PAYMENT_STATUSES[locale][status] ?? PAYMENT_STATUSES.en[status] ?? humanizeKey(status);
 }
