@@ -16,16 +16,34 @@ type PageState =
   | { kind: "ready"; page: PageResponse }
   | { kind: "error"; status: number; code: string | undefined; details: unknown };
 
+function navPos(nav: Manifest["pages"][number]["nav"]): number {
+  return typeof nav === "object" && nav !== null && "position" in nav && typeof nav.position === "number"
+    ? nav.position
+    : Number.MAX_SAFE_INTEGER;
+}
+
+function defaultHomeRoute(manifest: Manifest): string | null {
+  const candidates = [...manifest.pages].sort((a, b) => navPos(a.nav) - navPos(b.nav));
+  const visitor =
+    candidates.find((p) => p.audience === "visitor" && p.nav) ??
+    candidates.find((p) => p.audience === "visitor");
+  return (visitor ?? candidates[0])?.route ?? null;
+}
+
 function PageLoader(props: { route: string; manifest: Manifest }): JSX.Element {
   const site = useSite();
   const navigate = useAppNavigate();
-  const match = matchPage(props.manifest, props.route);
+  const resolvedRoute =
+    matchPage(props.manifest, props.route) || props.route !== "/"
+      ? props.route
+      : (defaultHomeRoute(props.manifest) ?? props.route);
+  const match = matchPage(props.manifest, resolvedRoute);
   const [state, setState] = createSignal<PageState>({ kind: "loading" });
 
   const fetchPage = () => {
     setState(() => ({ kind: "loading" }));
     site.client
-      .page(props.route)
+      .page(resolvedRoute)
       .then((page) => setState(() => ({ kind: "ready", page })))
       .catch((error: unknown) =>
         setState(() =>
