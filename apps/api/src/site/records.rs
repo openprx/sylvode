@@ -99,6 +99,12 @@ pub struct ReadAccess {
     scope: Scope,
 }
 
+impl ReadAccess {
+    pub(super) const fn is_public(&self) -> bool {
+        matches!(self.scope, Scope::Public(_))
+    }
+}
+
 enum Scope {
     /// Records the visitor submitted at this site; no visitor yet means no records.
     Visitor(Option<Uuid>),
@@ -459,6 +465,8 @@ pub async fn list(
     .await?;
     let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
     let mut galleries = super::files::galleries(db, binding, &access.read.fields, &ids, None).await?;
+    let row_values: Vec<(Uuid, &Value)> = rows.iter().map(|r| (r.id, &r.values)).collect();
+    galleries.preload_multiple(db, &binding.form, &row_values).await?;
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
         shown.push(present_scoped(db, caller, binding, &access.read, row, 0, &mut galleries).await?);

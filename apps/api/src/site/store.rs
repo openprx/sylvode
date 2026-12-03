@@ -20,7 +20,7 @@ use crate::error::ApiError;
 const SITE_COLUMNS: &str = "id, workspace_id, project_id, slug, title, settings, status, created_at, published_at";
 
 /// A `sites` row.
-#[derive(Debug, Clone, FromQueryResult)]
+#[derive(Debug, Clone, FromQueryResult, Serialize, serde::Deserialize)]
 pub struct SiteRow {
     pub(crate) id: Uuid,
     pub(crate) workspace_id: Uuid,

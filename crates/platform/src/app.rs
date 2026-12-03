@@ -5,6 +5,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use sea_orm::{ConnectOptions, Database, DatabaseConnection};
 
+use crate::cache::CacheClient;
 use crate::config::{AppConfig, DatabaseRuntime};
 
 #[derive(Clone)]
@@ -14,6 +15,15 @@ pub struct AppState {
     /// Per-process Flow effective-permission cache, type-erased here to keep the generic
     /// `platform` crate independent of the API crate that owns the authorization types.
     pub flow_permission_cache: FlowPermissionCacheSlot,
+}
+
+impl AppState {
+    /// Returns the active pluggable [`CacheClient`] (memory + PG `NOTIFY` by default, swappable
+    /// to Redis without changing callers).
+    #[must_use]
+    pub fn cache(&self) -> CacheClient {
+        crate::cache::global()
+    }
 }
 
 /// A cloneable, per-[`AppState`] slot for the API crate's effective-permission cache.

@@ -91,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     let db = connect_db(&config.database_runtime()?).await?;
+    platform::cache::init(platform::cache::CacheClient::with_pg_notify(db.clone()));
     migrate::run_migrations(&db).await?;
     migrate::verify_governance_schema(&db).await?;
     // Stored secret values must be openable with the configured key ring, or the API does not start.

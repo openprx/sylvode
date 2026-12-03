@@ -434,10 +434,23 @@ async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, Site
     let slug = path_slug(request.uri().path())
         .map(str::to_owned)
         .ok_or_else(SiteError::not_found)?;
-    let site = store::load_site_by_slug(&state.db, &slug)
-        .await?
-        .filter(|site| !site.is_disabled())
-        .ok_or_else(SiteError::not_found)?;
+    let site_cache_key = format!("site:slug:{slug}");
+    let site = if let Some(cached) = state.cache().get_json::<SiteRow>(&site_cache_key).await {
+        cached
+    } else {
+        let loaded = store::load_site_by_slug(&state.db, &slug)
+            .await?
+            .filter(|site| !site.is_disabled())
+            .ok_or_else(SiteError::not_found)?;
+        state
+            .cache()
+            .set_json(&site_cache_key, &loaded, Duration::from_secs(15))
+            .await;
+        loaded
+    };
+    if site.is_disabled() {
+        return Err(SiteError::not_found());
+    }
     let mode = mode_of(&site).ok_or_else(SiteError::not_found)?;
     let frame_ancestors = site.frame_ancestors_value();
     let headers = request.headers();

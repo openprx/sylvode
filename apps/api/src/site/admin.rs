@@ -262,6 +262,10 @@ pub async fn update_site(
         titled
     };
     tx.commit().await?;
+    state.cache().invalidate_key(&format!("site:slug:{}", site.slug)).await;
+    if row.slug != site.slug {
+        state.cache().invalidate_key(&format!("site:slug:{}", row.slug)).await;
+    }
     Ok(ApiResponse::success(site_body(&state, &row).await?).into_response())
 }
 
@@ -270,6 +274,7 @@ async fn set_status(state: &AppState, who: &Who, id: Uuid, status: &str) -> Resu
     let row = store::set_status(&state.db, site.id, status)
         .await?
         .ok_or_else(|| ApiError::not_found("site not found"))?;
+    state.cache().invalidate_key(&format!("site:slug:{}", site.slug)).await;
     site_body(state, &row).await
 }
 
@@ -367,6 +372,7 @@ pub async fn put_settings(
     let row = store::update_settings(&state.db, site.id, &Value::Object(settings))
         .await?
         .ok_or_else(|| ApiError::not_found("site not found"))?;
+    state.cache().invalidate_key(&format!("site:slug:{}", site.slug)).await;
     Ok(ApiResponse::success(site_body(&state, &row).await?))
 }
 
@@ -394,6 +400,7 @@ pub async fn delete_site(
         ));
     }
     tx.commit().await?;
+    state.cache().invalidate_key(&format!("site:slug:{}", site.slug)).await;
     Ok(ApiResponse::success(json!({ "id": site.id })))
 }
 
