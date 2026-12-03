@@ -46,6 +46,8 @@ pub struct CommentResponse {
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -225,8 +227,8 @@ pub async fn create_comment(
     // The audience is the workspace membership. Dispatch still starts no task for a runner this
     // project has not enabled, or a bot that cannot read the project. A chain refusal stores the
     // mention and starts no task; that bot is listed so the comment webhook does not start a second one.
-    let task_bots = if mention_user_ids.is_empty() {
-        Vec::new()
+    let dispatched = if mention_user_ids.is_empty() {
+        ai_task_reply_mentions::MentionDispatchResult::default()
     } else {
         ai_task_reply_mentions::dispatch_mentions(
             &state.db,
@@ -257,7 +259,7 @@ pub async fn create_comment(
             mentions: mention_user_ids.clone(),
             extra_data: None,
         },
-        task_bots,
+        dispatched.task_bots,
     );
 
     let shown = show_people(&state.db, issue_context.workspace_id, [user_id], &[&resolved]).await?;
@@ -272,6 +274,7 @@ pub async fn create_comment(
         body: content,
         created_at: now.to_rfc3339(),
         updated_at: now.to_rfc3339(),
+        warnings: dispatched.warnings,
     })
     .into_response())
 }
@@ -411,6 +414,7 @@ pub async fn list_comments(
             body: c.body,
             created_at: c.created_at.to_rfc3339(),
             updated_at: c.updated_at.to_rfc3339(),
+            warnings: Vec::new(),
         })
         .collect();
 
@@ -665,6 +669,7 @@ pub async fn update_comment(
         body: updated.body,
         created_at: updated.created_at.to_rfc3339(),
         updated_at: updated.updated_at.to_rfc3339(),
+        warnings: Vec::new(),
     }))
 }
 

@@ -686,6 +686,7 @@ async fn chain_refusal<C: ConnectionTrait>(
                         CASE WHEN reference_type = 'work_item' THEN reference_id::text END,
                         payload ->> 'issue_id'
                       ) = $3
+                  AND NOT (status IN ('failed', 'cancelled') AND acknowledged_at IS NULL)
                 LIMIT 1
             ",
             vec![

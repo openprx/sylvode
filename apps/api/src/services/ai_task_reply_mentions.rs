@@ -196,16 +196,30 @@ struct TypeRow {
     type_key: Option<String>,
 }
 
+/// Outcome of dispatching bot mentions after a comment commits.
+#[derive(Debug, Default)]
+pub struct MentionDispatchResult {
+    /// Bots handled by task dispatch (including chain-refused ones so webhooks do not start a
+    /// second task for them).
+    pub task_bots: Vec<Uuid>,
+    /// Non-fatal caller-facing warnings (currently only chain-guard refusals; permission blocks
+    /// stay silent so project scope is not leaked).
+    pub warnings: Vec<String>,
+}
+
 /// Queues a task for each mentioned bot. The comment and the inbox rows are already committed.
 ///
 /// A runner this project has not enabled, or a bot that cannot read the project, keeps the stored
-/// mention and starts no task. A chain refusal does the same, and the bot is still listed so the
-/// comment webhook does not start a second task. A reply passes `cause_task` so the chain is the
-/// task that just ended.
+/// mention and starts no task. A chain refusal does the same, records a caller-facing warning, and
+/// keeps the bot listed so the comment webhook does not start a second task. A reply passes
+/// `cause_task` so the chain is the task that just ended.
 ///
 /// # Errors
 /// A database failure. The comment stays committed, as it does for an ordinary comment.
-pub async fn dispatch_mentions<C: ConnectionTrait>(db: &C, pending: &MentionDispatch) -> Result<Vec<Uuid>, ApiError> {
+pub async fn dispatch_mentions<C: ConnectionTrait>(
+    db: &C,
+    pending: &MentionDispatch,
+) -> Result<MentionDispatchResult, ApiError> {
     let MentionDispatch {
         issue,
         actor_id,
@@ -224,7 +238,7 @@ pub async fn dispatch_mentions<C: ConnectionTrait>(db: &C, pending: &MentionDisp
     .and_then(|row| row.type_key)
     .unwrap_or_default();
     let bots = mentioned_bot_ids(db, told, issue.workspace_id).await?;
-    let mut task_bots = Vec::new();
+    let mut result = MentionDispatchResult::default();
     for bot_id in bots {
         if let Some(block) = runner_bot_block(db, issue.project_id, bot_id).await? {
             tracing::info!(%comment_id, %bot_id, reason = block.code(), "mention queued no task");
@@ -236,7 +250,7 @@ pub async fn dispatch_mentions<C: ConnectionTrait>(db: &C, pending: &MentionDisp
         }
         // Listed before the outcome, including a chain refusal: the webhook must not start a
         // second task for a bot the chain rules already refused.
-        task_bots.push(bot_id);
+        result.task_bots.push(bot_id);
         let input = CreateAiTaskInput {
             origin: DispatchOrigin::Request,
             project_id: issue.project_id,
@@ -267,7 +281,12 @@ pub async fn dispatch_mentions<C: ConnectionTrait>(db: &C, pending: &MentionDisp
         };
         if let DispatchOutcome::ChainRefused(refusal) = outcome {
             tracing::info!(%comment_id, %bot_id, reason = refusal.code(), "mention queued no task");
+            result.warnings.push(format!(
+                "mention of bot {bot_id} did not queue a task ({}): {}",
+                refusal.code(),
+                refusal.message()
+            ));
         }
     }
-    Ok(task_bots)
+    Ok(result)
 }

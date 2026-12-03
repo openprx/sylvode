@@ -16,7 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::ai_task_fixture::seed_task;
-use super::ai_task_reply::{CompletionInput, Outcome, route_completion};
+use super::ai_task_reply::{CompletionInput, Outcome, dispatch_and_send, route_completion};
 use super::ai_task_service::{
     AiTaskRow, ChainRefusal, CreateAiTaskInput, DispatchOrigin, DispatchOutcome, create_ai_task, dispatch_ai_task,
 };
@@ -68,8 +68,13 @@ async fn run(db: &DatabaseConnection, bot: Uuid) {
     .await;
 }
 
-async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Result<(), crate::error::ApiError> {
-    crate::middleware::write_credential::WriteCredential::session(&claims_for(author))?
+async fn comment_body(
+    w: &W,
+    author: Uuid,
+    issue: Uuid,
+    mentions: Vec<Uuid>,
+) -> Result<serde_json::Value, crate::error::ApiError> {
+    let response = crate::middleware::write_credential::WriteCredential::session(&claims_for(author))?
         .scope(Box::pin(crate::routes::comment::create_comment(
             State(w.state.clone()),
             Extension(claims_for(author)),
@@ -83,8 +88,18 @@ async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Resul
                 mentions: Some(mentions),
             }),
         )))
-        .await
-        .map(|_| ())
+        .await?;
+    let bytes = axum::body::to_bytes(
+        axum::response::IntoResponse::into_response(response).into_body(),
+        1024 * 1024,
+    )
+    .await
+    .expect("read comment response body");
+    Ok(serde_json::from_slice(&bytes).expect("json comment response"))
+}
+
+async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Result<(), crate::error::ApiError> {
+    comment_body(w, author, issue, mentions).await.map(|_| ())
 }
 
 struct Cast {
@@ -223,6 +238,133 @@ async fn the_same_bot_twice_in_a_chain_for_one_work_item_is_refused() {
     let task = task_of(db, a).await.expect("task");
     assert_eq!(tasks_of(db, a).await, 2);
     assert_eq!(task.chain_depth, 2);
+    scratch.drop_self().await;
+}
+
+/// A task that failed before the bot ever acknowledged it (for example, refused by the runner)
+/// never ran and must not poison the chain for subsequent mentions of the same bot. Once a bot
+/// actually acknowledges a task in the chain, repeating it on the same item is still a cycle.
+#[tokio::test]
+async fn unacknowledged_failed_task_does_not_trigger_chain_cycle() {
+    let scratch = scratch_or_skip!("chain_unacked_fail");
+    let db = &scratch.db;
+    let c = cast(db, "c2b", 2).await;
+    let (a, b) = (c.bots[0], c.bots[1]);
+
+    comment(&c.w, c.w.owner, c.issue, vec![a]).await.expect("human");
+    run(db, a).await;
+    comment(&c.w, a, c.issue, vec![b]).await.expect("first mention of b");
+    assert_eq!(tasks_of(db, b).await, 1);
+
+    // Simulate runner refusal before b ever acknowledged the task.
+    exec(
+        db,
+        "UPDATE ai_tasks SET status = 'failed', acknowledged_at = NULL WHERE ai_participant_id = $1",
+        vec![b.into()],
+    )
+    .await;
+
+    // Mentioning b again in the same chain succeeds because b never actually ran.
+    let retry_body = comment_body(&c.w, a, c.issue, vec![b])
+        .await
+        .expect("second mention of b after unacked failure");
+    assert_eq!(tasks_of(db, b).await, 2, "unacknowledged failed task must not block b");
+    assert!(
+        retry_body["data"].get("warnings").is_none(),
+        "no chain refusal warning expected: {retry_body}"
+    );
+    assert_eq!(refusals(db).await, 0);
+
+    // Once b acknowledges the task and then fails, b has participated in the chain and a repeat is refused.
+    let second_b = task_of(db, b).await.expect("second task for b");
+    exec(
+        db,
+        "UPDATE ai_tasks SET status = 'failed', acknowledged_at = now() WHERE id = $1",
+        vec![second_b.id.into()],
+    )
+    .await;
+    let refused_body = comment_body(&c.w, a, c.issue, vec![b])
+        .await
+        .expect("third mention of b after acked failure");
+    assert_eq!(tasks_of(db, b).await, 2, "acked task still blocks repeat in chain");
+    let warnings = refused_body["data"]["warnings"]
+        .as_array()
+        .expect("chain refusal warning on comment response");
+    assert_eq!(warnings.len(), 1, "{refused_body}");
+    assert!(warnings[0].as_str().is_some_and(|w| w.contains("chain_cycle")));
+    assert_eq!(refusals(db).await, 1);
+    scratch.drop_self().await;
+}
+
+/// Chain refusals surface as caller-facing warnings on both comment creation and task completion
+/// replies, while project-read permission skips stay silent so project scope is not leaked.
+#[tokio::test]
+async fn chain_refusal_surfaces_warning_on_reply_and_keeps_scope_skips_silent() {
+    let scratch = scratch_or_skip!("chain_warn");
+    let db = &scratch.db;
+    let c = cast(db, "c2c", 3).await;
+    let (a, b, blind) = (c.bots[0], c.bots[1], c.bots[2]);
+    exec(
+        db,
+        "UPDATE workspace_bots SET project_scope = 'projects', default_project_level = 'none' WHERE id = $1",
+        vec![blind.into()],
+    )
+    .await;
+
+    // Human starts a -> a runs and mentions b -> b runs and completes mentioning a + blind.
+    comment(&c.w, c.w.owner, c.issue, vec![a]).await.expect("human");
+    run(db, a).await;
+    let a_to_b = comment_body(&c.w, a, c.issue, vec![b, blind])
+        .await
+        .expect("a mentions b and blind");
+    assert!(
+        a_to_b["data"].get("warnings").is_none(),
+        "project-scope skip must not emit a warning: {a_to_b}"
+    );
+    assert_eq!(tasks_of(db, b).await, 1);
+    assert_eq!(tasks_of(db, blind).await, 0);
+
+    run(db, b).await;
+    let task_b = AiTaskRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, project_id, ai_participant_id, task_type, reference_type, reference_id, status, priority, \
+                payload, result, error_message, idempotency_key, attempts, max_attempts, next_retry_at, \
+                started_at, completed_at, created_at, updated_at \
+         FROM ai_tasks WHERE ai_participant_id = $1",
+        vec![b.into()],
+    ))
+    .one(db)
+    .await
+    .expect("query")
+    .expect("task b");
+    let txn = db.begin().await.expect("begin");
+    let mut routed = route_completion(
+        &c.w.state,
+        &txn,
+        &task_b,
+        &CompletionInput {
+            outcome: Outcome::Done,
+            summary: "handing back".to_owned(),
+            artifacts: Vec::new(),
+            vote: None,
+            vote_reason: None,
+            mentions: vec![a],
+        },
+    )
+    .await
+    .expect("route completion");
+    txn.commit().await.expect("commit");
+    dispatch_and_send(&c.w.state, &mut routed)
+        .await
+        .expect("dispatch mentions");
+    assert_eq!(routed.report.warnings.len(), 1, "{:?}", routed.report.warnings);
+    assert!(
+        routed.report.warnings[0].contains("chain_cycle") && routed.report.warnings[0].contains(&a.to_string()),
+        "{:?}",
+        routed.report.warnings
+    );
+    assert_eq!(tasks_of(db, a).await, 1);
+    assert_eq!(tasks_of(db, blind).await, 0);
     scratch.drop_self().await;
 }
 

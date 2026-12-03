@@ -119,7 +119,9 @@ pub struct RoutedReply {
 /// A database failure while dispatching.
 pub async fn dispatch_and_send(state: &AppState, routed: &mut RoutedReply) -> Result<(), ApiError> {
     if let Some(pending) = routed.pending_mentions.take() {
-        routed.task_bots = super::ai_task_reply_mentions::dispatch_mentions(&state.db, &pending).await?;
+        let dispatched = super::ai_task_reply_mentions::dispatch_mentions(&state.db, &pending).await?;
+        routed.task_bots = dispatched.task_bots;
+        routed.report.warnings.extend(dispatched.warnings);
     }
     send_reply_triggers(state, &routed.triggers, &routed.task_bots);
     Ok(())
