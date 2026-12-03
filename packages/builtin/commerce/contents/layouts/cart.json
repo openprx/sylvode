@@ -110,9 +110,6 @@
             "props": {
               "data": "line",
               "submit": "add",
-              "defaults": {
-                "quantity": 1
-              },
               "submit_label": {
                 "en": "Add to cart",
                 "zh": "加入购物车"

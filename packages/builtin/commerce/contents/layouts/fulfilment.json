@@ -9,10 +9,7 @@
     "open_order": {
       "kind": "navigate",
       "to": {
-        "route": "/records/order/:id",
-        "params": {
-          "id": "$row.id"
-        }
+        "route": "/records/order/{$row.id}"
       }
     },
     "operator_order": {

@@ -39,7 +39,6 @@
         "props": {
           "data": "order",
           "submit": "place",
-          "open_created": true,
           "submit_label": {
             "en": "Place order",
             "zh": "提交订单"
