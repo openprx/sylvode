@@ -6,6 +6,15 @@
     "zh": "订单履约"
   },
   "actions": {
+    "open_order": {
+      "kind": "navigate",
+      "to": {
+        "route": "/records/order/:id",
+        "params": {
+          "id": "$row.id"
+        }
+      }
+    },
     "operator_order": {
       "kind": "navigate",
       "to": {
@@ -26,12 +35,21 @@
         "type": "table",
         "props": {
           "rows": "$data.rows.items",
+          "row_click": "open_order",
           "columns": [
             {
-              "field": "status"
+              "field": "status",
+              "label": {
+                "en": "Status",
+                "zh": "订单状态"
+              }
             },
             {
-              "field": "tracking_no"
+              "field": "tracking_no",
+              "label": {
+                "en": "Tracking no.",
+                "zh": "物流单号"
+              }
             }
           ]
         }
@@ -39,6 +57,7 @@
       {
         "type": "button",
         "props": {
+          "variant": "secondary",
           "label": {
             "en": "Manage orders",
             "zh": "订单管理"
@@ -49,6 +68,7 @@
       {
         "type": "button",
         "props": {
+          "variant": "secondary",
           "label": {
             "en": "Add tracking event",
             "zh": "添加物流事件"

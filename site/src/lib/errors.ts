@@ -65,6 +65,7 @@ const KEYS: Record<string, MessageKey> = {
   http_401: "err.signIn",
   operator_required: "err.signIn",
   forbidden: "err.forbidden",
+  origin_refused: "err.originRefused",
   http_403: "err.forbidden",
   action_not_allowed: "err.forbidden",
   field_not_allowed: "err.forbidden",

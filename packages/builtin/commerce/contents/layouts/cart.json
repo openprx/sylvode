@@ -26,41 +26,126 @@
   },
   "root": {
     "type": "stack",
+    "props": {
+      "gap": "lg"
+    },
     "children": [
       {
-        "type": "form",
+        "type": "card",
         "props": {
-          "data": "line",
-          "submit": "add",
-          "submit_label": {
-            "en": "Add to cart",
-            "zh": "加入购物车"
+          "title": {
+            "en": "Items in your cart",
+            "zh": "已选商品"
+          },
+          "subtitle": {
+            "en": "Review your selected items, then proceed to checkout to enter your shipping address and pay.",
+            "zh": "确认已加购的商品规格与数量，点击去结算填写收货地址并完成支付。"
           }
-        }
+        },
+        "children": [
+          {
+            "type": "table",
+            "props": {
+              "rows": "$data.lines.items",
+              "empty": {
+                "en": "Your cart is empty. Browse the catalogue or add an item below.",
+                "zh": "购物车暂无商品，可前往商品目录挑选或在下方直接添加。"
+              },
+              "columns": [
+                {
+                  "field": "variant",
+                  "label": {
+                    "en": "Variant",
+                    "zh": "规格"
+                  }
+                },
+                {
+                  "field": "quantity",
+                  "label": {
+                    "en": "Qty",
+                    "zh": "数量"
+                  }
+                },
+                {
+                  "field": "unit_price",
+                  "label": {
+                    "en": "Unit price",
+                    "zh": "单价"
+                  }
+                },
+                {
+                  "field": "line_total",
+                  "label": {
+                    "en": "Subtotal",
+                    "zh": "小计"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": "button",
+            "props": {
+              "variant": "primary",
+              "label": {
+                "en": "Proceed to checkout",
+                "zh": "去结算"
+              }
+            },
+            "on_click": "records_order_new"
+          }
+        ]
+      },
+      {
+        "type": "card",
+        "props": {
+          "title": {
+            "en": "Quick add",
+            "zh": "快速添加商品"
+          }
+        },
+        "children": [
+          {
+            "type": "form",
+            "props": {
+              "data": "line",
+              "submit": "add",
+              "defaults": {
+                "quantity": 1
+              },
+              "submit_label": {
+                "en": "Add to cart",
+                "zh": "加入购物车"
+              }
+            }
+          }
+        ]
       },
       {
         "type": "button",
         "props": {
+          "variant": "secondary",
           "label": {
-            "en": "My lines",
-            "zh": "我的商品"
+            "en": "Manage my cart lines",
+            "zh": "管理购物车明细"
           }
         },
         "on_click": "mine_order_line"
-      },
-      {
-        "type": "button",
-        "props": {
-          "label": {
-            "en": "Checkout",
-            "zh": "结算"
-          }
-        },
-        "on_click": "records_order_new"
       }
     ]
   },
   "data": {
+    "lines": {
+      "source": "query",
+      "form": "$bind.order_line",
+      "fields": [
+        "variant",
+        "quantity",
+        "unit_price",
+        "line_total"
+      ],
+      "page_size": 50
+    },
     "line": {
       "source": "form",
       "form": "$bind.order_line",

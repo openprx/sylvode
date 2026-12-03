@@ -1,5 +1,16 @@
 import { useParams } from "@solidjs/router";
-import { ChevronRight, Clock, CreditCard, ExternalLink, Pencil, Trash2 } from "lucide";
+import {
+  Check,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  Minus,
+  Pencil,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from "lucide";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { confirmAction } from "../components/confirm";
 import { ErrorNotice } from "../components/error-notice";
@@ -8,7 +19,7 @@ import { FieldValue } from "../components/field-value";
 import { focusFirstInvalid } from "../components/layout/layout-form";
 import { EmptyState, ListFailed, PageSkeleton } from "../components/list-state";
 import { PageTitle } from "../components/page-title";
-import { Badge, Button, Icon, Table, TBody, TD, TH, THead, TR } from "../components/ui";
+import { Badge, Button, Icon, showToast, Table, TBody, TD, TH, THead, TR } from "../components/ui";
 import { useAppNavigate, withBase } from "../lib/base";
 import { createCountdown } from "../lib/countdown";
 import { type Failure, failureMessage, failureOf, waitSeconds } from "../lib/errors";
@@ -74,7 +85,244 @@ interface GalleryItem {
   alt: string;
 }
 
-function Reverse(props: { value: unknown; page: (offset: number) => Promise<unknown> }) {
+interface QuickRowAction {
+  bindingKey: string;
+  relationField: string;
+  quantityField?: string | undefined;
+  isCartLike: boolean;
+}
+
+interface ChildCreateAction {
+  bindingKey: string;
+  relationField: string;
+  fields: SiteField[];
+}
+
+function singularizeKey(key: string): string {
+  if (key.endsWith("ies") && key.length > 3) return `${key.slice(0, -3)}y`;
+  if (key.endsWith("s") && key.length > 1) return key.slice(0, -1);
+  return key;
+}
+
+function QuickRowSubmit(props: {
+  item: unknown;
+  action: QuickRowAction;
+  onAdded: (bindingKey: string, title: string) => void;
+}) {
+  const site = useSite();
+  const navigate = useAppNavigate();
+  const [qty, setQty] = createSignal(1);
+  const [submitting, setSubmitting] = createSignal(false);
+  const [err, setErr] = createSignal("");
+
+  const itemObj = () => object(props.item);
+  const itemId = () => (typeof itemObj().id === "string" ? (itemObj().id as string) : "");
+  const itemValues = () => object(itemObj().values);
+  const stock = () => {
+    const raw = itemValues().stock;
+    return typeof raw === "number" ? raw : undefined;
+  };
+  const outOfStock = () => {
+    const s = stock();
+    return s !== undefined && s <= 0;
+  };
+  const maxQty = () => {
+    const s = stock();
+    return s !== undefined && s > 0 ? s : 99;
+  };
+  const buttonText = () => {
+    if (props.action.isCartLike) return site.t("record.quickAdd");
+    const target = site.manifest()?.bindings.find((b) => b.key === props.action.bindingKey);
+    return site.t("record.quickSubmit", {
+      name: bindingLabel(target, props.action.bindingKey, site.locale),
+    });
+  };
+
+  const submit = async () => {
+    const id = itemId();
+    if (!id) return;
+    if (!site.manifest()?.visitor_account && !site.manifest()?.operator) {
+      showToast({ title: site.t("record.signInToOrder"), tone: "neutral" });
+      navigate("/login");
+      return;
+    }
+    setSubmitting(true);
+    setErr("");
+    try {
+      const payload: Record<string, unknown> = { [props.action.relationField]: id };
+      if (props.action.quantityField) payload[props.action.quantityField] = qty();
+      await site.client.submit(props.action.bindingKey, payload);
+      props.onAdded(props.action.bindingKey, fieldText("relation", props.item));
+    } catch (error) {
+      const failure = failureOf(error);
+      if (failure.code === "unauthorized" || failure.code === "http_401") {
+        showToast({ title: site.t("record.signInToOrder"), tone: "neutral" });
+        navigate("/login");
+        return;
+      }
+      setErr(failureMessage(site.t, failure));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Show when={itemId()}>
+      <div class="mt-3 flex flex-col gap-1.5 border-t border-line/60 pt-3">
+        <Show
+          when={!outOfStock()}
+          fallback={<Badge tone="neutral">{site.t("record.outOfStock")}</Badge>}
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <Show when={props.action.quantityField}>
+              <fieldset class="m-0 inline-flex items-center rounded-full border border-line bg-surface-white p-0">
+                <legend class="sr-only">{site.t("record.qty")}</legend>
+                <button
+                  type="button"
+                  disabled={submitting() || qty() <= 1}
+                  onClick={() => setQty((n) => Math.max(1, n - 1))}
+                  class="grid size-8 cursor-pointer place-items-center rounded-l-full border-0 bg-transparent text-secondary hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Icon icon={Minus} size={14} />
+                </button>
+                <span class="min-w-8 text-center text-small font-medium tabular-nums text-text">
+                  {qty()}
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting() || qty() >= maxQty()}
+                  onClick={() => setQty((n) => Math.min(maxQty(), n + 1))}
+                  class="grid size-8 cursor-pointer place-items-center rounded-r-full border-0 bg-transparent text-secondary hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Icon icon={Plus} size={14} />
+                </button>
+              </fieldset>
+            </Show>
+            <Button size="sm" disabled={submitting()} onClick={() => void submit()}>
+              <Show when={props.action.isCartLike}>
+                <Icon icon={ShoppingBag} size={14} />
+              </Show>
+              {submitting() ? site.t("form.sending") : buttonText()}
+            </Button>
+          </div>
+        </Show>
+        <Show when={err()}>
+          <p class="m-0 text-meta text-danger" role="alert">
+            {err()}
+          </p>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+function ChildCreateInline(props: {
+  parentId: string;
+  action: ChildCreateAction;
+  onCreated: () => Promise<void>;
+}) {
+  const site = useSite();
+  const [open, setOpen] = createSignal(false);
+  const [draft, setDraft] = createSignal<Record<string, unknown>>({});
+  const [issues, setIssues] = createSignal<Record<string, string>>({});
+  const [err, setErr] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+
+  const visibleFields = () =>
+    props.action.fields.filter(
+      (f) => f.key !== props.action.relationField && isEditableType(f.type),
+    );
+  const targetBinding = () =>
+    site.manifest()?.bindings.find((b) => b.key === props.action.bindingKey);
+  const label = () =>
+    site.t("record.quickSubmit", {
+      name: bindingLabel(targetBinding(), props.action.bindingKey, site.locale),
+    });
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    const nextIssues: Record<string, string> = {};
+    for (const f of visibleFields()) {
+      const verdict = validateField(f, draft()[f.key]);
+      if (verdict) nextIssues[f.key] = verdictMessage(site.t, site.locale, verdict);
+    }
+    setIssues(nextIssues);
+    if (Object.keys(nextIssues).length > 0) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const values: Record<string, unknown> = {
+        [props.action.relationField]: props.parentId,
+      };
+      for (const f of visibleFields()) {
+        const val = draft()[f.key];
+        if (!isEmptyValue(val)) values[f.key] = writeValue(f, val, undefined, false);
+      }
+      await site.client.submit(props.action.bindingKey, values);
+      setDraft({});
+      setOpen(false);
+      showToast({ title: site.t("record.quickSubmitted"), tone: "success" });
+      await props.onCreated();
+    } catch (error) {
+      setErr(failureMessage(site.t, failureOf(error)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div class="flex flex-col gap-3">
+      <div class="flex justify-end">
+        <Button variant="secondary" size="sm" onClick={() => setOpen((v) => !v)}>
+          <Icon icon={Plus} size={14} />
+          {open() ? site.t("layout.cancel") : label()}
+        </Button>
+      </div>
+      <Show when={open()}>
+        <form
+          novalidate
+          onSubmit={(e) => void handleSubmit(e)}
+          class="flex flex-col gap-3 rounded-xl border border-line bg-nav/50 p-4"
+        >
+          <For each={visibleFields()}>
+            {(f) => (
+              <FieldInput
+                field={f}
+                idPrefix={`child-${props.action.bindingKey}`}
+                value={draft()[f.key]}
+                error={issues()[f.key]}
+                onChange={(v) => {
+                  setDraft((old) => ({ ...old, [f.key]: v }));
+                  setIssues((old) => ({ ...old, [f.key]: "" }));
+                }}
+              />
+            )}
+          </For>
+          <Show when={err()}>
+            <p class="m-0 text-small text-danger" role="alert">
+              {err()}
+            </p>
+          </Show>
+          <div class="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={busy()}>
+              {busy() ? site.t("form.sending") : site.t("layout.submit")}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+              {site.t("layout.cancel")}
+            </Button>
+          </div>
+        </form>
+      </Show>
+    </div>
+  );
+}
+
+function Reverse(props: {
+  value: unknown;
+  page: (offset: number) => Promise<unknown>;
+  quickRowAction?: QuickRowAction | undefined;
+  onQuickAdded?: ((bindingKey: string, title: string) => void) | undefined;
+}) {
   const site = useSite();
   const [paged, setPaged] = createSignal<unknown>();
   const [offset, setOffset] = createSignal(0);
@@ -159,6 +407,15 @@ function Reverse(props: { value: unknown; page: (offset: number) => Promise<unkn
                           )}
                         </For>
                       </dl>
+                      <Show when={props.quickRowAction}>
+                        {(action) => (
+                          <QuickRowSubmit
+                            item={item}
+                            action={action()}
+                            onAdded={(bk, t) => props.onQuickAdded?.(bk, t)}
+                          />
+                        )}
+                      </Show>
                     </li>
                   )}
                 </For>
@@ -301,6 +558,16 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
     ),
   );
   const reverseFields = createMemo(() => readableFields().filter((f) => f.type === "reverse"));
+  const [quickRowActions, setQuickRowActions] = createSignal<Record<string, QuickRowAction>>({});
+  const [childCreateActions, setChildCreateActions] = createSignal<
+    Record<string, ChildCreateAction>
+  >({});
+  const [lastAdded, setLastAdded] = createSignal<{ title: string; bindingKey: string } | null>(
+    null,
+  );
+  const cartRoute = () => props.manifest.pages.find((p) => p.route === "/cart")?.route ?? null;
+  const checkoutRoute = () =>
+    props.manifest.pages.find((p) => p.route === "/checkout")?.route ?? null;
   const recordStatusBadge = createMemo(() => {
     const rec = row();
     if (!rec) return null;
@@ -348,6 +615,81 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
       setRow(record);
       setActiveImage(0);
       setReady(true);
+
+      const revs = defs.fields.filter((f) => f.type === "reverse");
+      if (!creating && revs.length > 0) {
+        const submittable = props.manifest.bindings.filter(
+          (b) => b.visitor.submit_fields.length > 0,
+        );
+        const schemas = await Promise.all(
+          submittable.map(async (b) => {
+            try {
+              const res = await site.client.fields(b.key);
+              return { binding: b, fields: res.fields };
+            } catch {
+              return { binding: b, fields: [] as SiteField[] };
+            }
+          }),
+        );
+        const nextRowActions: Record<string, QuickRowAction> = {};
+        const nextChildActions: Record<string, ChildCreateAction> = {};
+        const hasCartPage = props.manifest.pages.some((p) => p.route === "/cart");
+        for (const rev of revs) {
+          const revSingular = singularizeKey(rev.key);
+          for (const { binding: sub, fields: subFields } of schemas) {
+            const allowed = new Set(sub.visitor.submit_fields);
+            const editableSub = subFields.filter((f) => allowed.has(f.key));
+            // Case A: submittable binding has a required relation targeting this reverse field's items.
+            const itemRel = editableSub.find(
+              (f) =>
+                f.type === "relation" &&
+                f.required &&
+                (f.target_bindings ?? []).some(
+                  (tb) => tb === rev.key || tb === revSingular || rev.key.endsWith(`_${tb}s`),
+                ),
+            );
+            if (itemRel && !nextRowActions[rev.key]) {
+              const otherRequired = editableSub.filter((f) => f.required && f.key !== itemRel.key);
+              const qtyField = otherRequired.find(
+                (f) => f.type === "integer" || f.type === "number",
+              );
+              if (
+                otherRequired.length === 0 ||
+                (otherRequired.length === 1 && qtyField !== undefined)
+              ) {
+                nextRowActions[rev.key] = {
+                  bindingKey: sub.key,
+                  relationField: itemRel.key,
+                  quantityField: qtyField?.key,
+                  isCartLike: hasCartPage && (sub.key === "order_line" || sub.key === "cart_item"),
+                };
+              }
+            }
+            // Case B: submittable binding has a required relation targeting the current record itself.
+            const parentRel = editableSub.find(
+              (f) =>
+                f.type === "relation" &&
+                f.required &&
+                (f.target_bindings ?? []).includes(props.binding),
+            );
+            if (
+              parentRel &&
+              !nextChildActions[rev.key] &&
+              (sub.key === rev.key ||
+                sub.key === revSingular ||
+                sub.key.endsWith(`_${revSingular}`))
+            ) {
+              nextChildActions[rev.key] = {
+                bindingKey: sub.key,
+                relationField: parentRel.key,
+                fields: editableSub,
+              };
+            }
+          }
+        }
+        setQuickRowActions(nextRowActions);
+        setChildCreateActions(nextChildActions);
+      }
     } catch (e) {
       setError(failureMessage(site.t, failureOf(e)));
     }
@@ -903,9 +1245,56 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
               <For each={reverseFields()}>
                 {(field) => (
                   <section class="flex flex-col gap-3 rounded-xl border border-line bg-surface-white p-5 shadow-card">
-                    <h2 class="m-0 text-subheading font-semibold text-text">{field.label}</h2>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h2 class="m-0 text-subheading font-semibold text-text">{field.label}</h2>
+                    </div>
+                    <Show when={lastAdded() && quickRowActions()[field.key]}>
+                      <div
+                        role="status"
+                        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-4 py-3 text-small text-text"
+                      >
+                        <span class="inline-flex items-center gap-2 font-medium">
+                          <Icon icon={Check} size={16} class="text-success" />
+                          {quickRowActions()[field.key]?.isCartLike
+                            ? site.t("record.quickAdded")
+                            : site.t("record.quickSubmitted")}
+                          ：{lastAdded()?.title}
+                        </span>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <Show when={cartRoute()}>
+                            {(route) => (
+                              <a
+                                href={withBase(route())}
+                                class="inline-flex h-8 items-center rounded-full border border-line-strong bg-surface-white px-3.5 text-small font-medium text-text no-underline hover:bg-hover"
+                              >
+                                {site.t("record.goToCart")}
+                              </a>
+                            )}
+                          </Show>
+                          <Show when={checkoutRoute()}>
+                            {(route) => (
+                              <a
+                                href={withBase(route())}
+                                class="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-small font-medium text-on-primary no-underline hover:opacity-90"
+                              >
+                                {site.t("record.goToCheckout")}
+                              </a>
+                            )}
+                          </Show>
+                        </div>
+                      </div>
+                    </Show>
+                    <Show when={childCreateActions()[field.key]}>
+                      {(action) => (
+                        <ChildCreateInline parentId={props.id} action={action()} onCreated={load} />
+                      )}
+                    </Show>
                     <Reverse
                       value={row()?.values[field.key]}
+                      quickRowAction={quickRowActions()[field.key]}
+                      onQuickAdded={(bindingKey, addedTitle) => {
+                        setLastAdded({ bindingKey, title: addedTitle });
+                      }}
                       page={async (offset) =>
                         (await site.client.getRecord(props.binding, props.id, undefined, offset))
                           .values[field.key]
