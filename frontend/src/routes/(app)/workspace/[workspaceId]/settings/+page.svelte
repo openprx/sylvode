@@ -177,7 +177,8 @@
 
 					<Button
 						variant="secondary"
-						onclick={() => goto(resolve(`workspace/${workspaceId}/settings/flow`))}
+						onclick={() =>
+							goto(resolve('/(app)/workspace/[workspaceId]/settings/flow', { workspaceId }))}
 						>{$t('flow.settings.entry.open')}</Button
 					>
 				</div>
@@ -193,7 +194,8 @@
 					</div>
 					<Button
 						variant="secondary"
-						onclick={() => goto(resolve(`workspace/${workspaceId}/settings/drafts`))}
+						onclick={() =>
+							goto(resolve('/(app)/workspace/[workspaceId]/settings/drafts', { workspaceId }))}
 						>{$t('writeApproval.review')}</Button
 					>
 				</div>

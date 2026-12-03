@@ -2289,6 +2289,7 @@
 		"removeFieldConfirm": {
 			"title": "移除字段“{label}”？",
 			"body": "保存设计时，该字段已有的 {count} 个存储值将被删除。在此之前可撤销移除。",
+			"bodyNoValues": "该字段将从草稿中移除。保存设计前可撤销移除。",
 			"confirm": "移除字段“{label}”"
 		},
 		"designState": {

@@ -2,6 +2,7 @@
 
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { locale, t } from 'svelte-i18n';
 	import { describeResult } from '#lib/i18n/describe.js';
@@ -38,7 +39,11 @@
 	let items = $state.raw<DraftSummary[]>([]);
 	let problem = $state('');
 	// A notification or the MCP review link names the draft to open: `?draft=<id>`.
-	let openId = $state<string | null>(page.url.searchParams.get('draft'));
+	let openId = $state<string | null>(null);
+	$effect(() => {
+		const fromUrl = page.url.searchParams.get('draft');
+		if (fromUrl) openId = fromUrl;
+	});
 
 	async function load(): Promise<void> {
 		phase = 'loading';
@@ -81,6 +86,12 @@
 
 	function closed(): void {
 		openId = null;
+		if (page.url.searchParams.has('draft')) {
+			const next = new URL(page.url.href);
+			next.searchParams.delete('draft');
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving current route while clearing ?draft=
+			void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true });
+		}
 		void load();
 	}
 </script>
@@ -105,7 +116,8 @@
 
 	<Segmented
 		label={$t('drafts.filter')}
-		width={360}
+		width="fill"
+		overflow="scroll"
 		value={status}
 		options={STATUS_FILTERS.map((value) => ({ value, label: $t(`drafts.status.${value}`) }))}
 		onchange={choose}

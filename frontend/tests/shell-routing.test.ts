@@ -19,6 +19,7 @@ suite.check('destinations by route', () => {
 	const cases: Array<[string, string]> = [
 		['/workspace', 'home'],
 		[`/workspace/${W}`, 'home'],
+		[`/workspace/${W}/market`, 'home'],
 		['/inbox', 'home'],
 		['/my-work', 'home'],
 		['/search?q=a', 'home'],
@@ -55,6 +56,7 @@ suite.check('settings mode by route', () => {
 		[`/workspace/${W}/settings/flow/package/imports/i`, 'workspace', 'flow'],
 		[`/workspace/${W}/settings/navigation`, 'workspace', 'navigation'],
 		[`/workspace/${W}/settings/installations`, 'workspace', 'installations'],
+		[`/workspace/${W}/settings/drafts`, 'workspace', 'drafts'],
 		[`/workspace/${W}/projects/${P}/settings/navigation`, 'project', 'navigation'],
 		[`/workspace/${W}/settings`, 'workspace', 'general'],
 		[`/workspace/${W}/members`, 'workspace', 'members'],
@@ -201,7 +203,8 @@ suite.check('settings groups follow the viewer', () => {
 			`/workspace/${W}/workflows`,
 			`/workspace/${W}/settings/flow`,
 			`/workspace/${W}/settings/navigation`,
-			`/workspace/${W}/settings/installations`
+			`/workspace/${W}/settings/installations`,
+			`/workspace/${W}/settings/drafts`
 		],
 		'workspace hrefs keep today URLs'
 	);

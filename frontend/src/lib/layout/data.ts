@@ -11,6 +11,12 @@ const SERVER_OPS = new Set(['eq', 'neq', 'contains', 'gt', 'gte', 'lt', 'lte', '
 const formsByProject = new Map<string, Promise<UniversalForm[]>>();
 const formsById = new Map<string, Promise<UniversalForm | null>>();
 
+/** Clears cached form definitions (for sign-out / user switch). */
+export function clearLayoutDataCache(): void {
+	formsByProject.clear();
+	formsById.clear();
+}
+
 function projectForms(projectId: string): Promise<UniversalForm[]> {
 	let cached = formsByProject.get(projectId);
 	if (!cached) {

@@ -50,7 +50,7 @@
 				})
 			: null
 	);
-	const main = $derived(homeRows({ unread, tr }));
+	const main = $derived(homeRows({ unread, tr, workspaceId }));
 	let customising = $state(false);
 
 	/** Groups the person opened or closed against the configured default (memory only). */

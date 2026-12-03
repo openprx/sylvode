@@ -23,6 +23,7 @@ export type MenuLoader = (
 export class NavStore {
 	#states = $state.raw<Record<string, NavState>>({});
 	#generation: Record<string, number> = {};
+	#epoch = 0;
 
 	constructor(private readonly loader: MenuLoader = (scope, id) => navApi.menu(scope, id)) {}
 
@@ -44,6 +45,7 @@ export class NavStore {
 		const key = this.#key(scope, id);
 		const current = this.#states[key] ?? IDLE;
 		if (!force && current.status !== 'idle') return;
+		const epoch = this.#epoch;
 		const mine = (this.#generation[key] ?? 0) + 1;
 		this.#generation[key] = mine;
 		if (current.status === 'idle')
@@ -58,7 +60,15 @@ export class NavStore {
 		} catch {
 			next = this.#failed(current);
 		}
-		if (this.#generation[key] === mine) this.#states = { ...this.#states, [key]: next };
+		if (this.#epoch === epoch && this.#generation[key] === mine)
+			this.#states = { ...this.#states, [key]: next };
+	}
+
+	/** Clears all cached menus and discards in-flight loads (sign-out / user switch). */
+	clear(): void {
+		this.#epoch += 1;
+		this.#states = {};
+		this.#generation = {};
 	}
 
 	/** Reloads every scope that was loaded (after a configuration or preference change). */

@@ -74,6 +74,18 @@
 		const result = await draftsApi.approve(draft.id, draft.review_digest);
 		busy = false;
 		if (result.code === 0) {
+			const updated = result.data;
+			const replayed = updated ? replayStatus(updated.result) : null;
+			if (updated && (updated.status === 'failed' || (replayed !== null && replayed >= 400))) {
+				draft = updated;
+				const message =
+					replayed !== null
+						? $t('drafts.review.replayFailed', { values: { status: String(replayed) } })
+						: $t('drafts.review.approveFailed');
+				problem = message;
+				toast.error(message);
+				return;
+			}
 			toast.success($t('drafts.review.approved'));
 			onclose();
 			return;
@@ -447,7 +459,7 @@
 			{#if draft.review?.comment}
 				<p class="note">{$t('drafts.review.comment')}: {draft.review.comment}</p>
 			{/if}
-			{#if draft.result}
+			{#if draft.result && !(isHeld && replay !== null)}
 				<p class="note"><code>{JSON.stringify(draft.result)}</code></p>
 			{/if}
 

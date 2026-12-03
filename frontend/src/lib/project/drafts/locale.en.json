@@ -114,6 +114,7 @@
 			"expired": "The approval window passed; the request was not run.",
 			"replayResult": "Result of the replay",
 			"replayStatus": "Answered {status}",
+			"replayFailed": "Approved, but replaying the request failed (HTTP {status}).",
 			"outcomeUnknown": "Approved, but the outcome was not recorded. Check the result before you approve anything similar.",
 			"secretNote": "Values of secret fields are never held; such a request is refused."
 		},
