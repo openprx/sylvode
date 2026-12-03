@@ -19,16 +19,16 @@ export function RecordCards<T>(props: {
       <For each={props.rows}>
         {(row) => (
           <li
-            class="group relative flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface-white shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card-hover motion-reduce:hover:translate-y-0"
+            class="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line/90 bg-surface-white shadow-card transition-all duration-200 hover:-translate-y-1 hover:border-line-strong hover:shadow-card-hover motion-reduce:hover:translate-y-0"
             data-record-id={props.id(row)}
           >
             <Show when={props.preview}>
               {(preview) => (
-                <div class="relative grid aspect-[4/3] place-items-center overflow-hidden border-b border-line bg-nav text-control">
+                <div class="relative grid aspect-[4/3] place-items-center overflow-hidden border-b border-line/60 bg-surface text-control">
                   <Show
                     when={preview()(row)}
                     fallback={
-                      <span class="grid size-12 place-items-center rounded-xl bg-surface text-secondary/70">
+                      <span class="grid size-12 place-items-center rounded-xl bg-surface-white text-secondary/70 shadow-card">
                         <Icon icon={ImageIcon} size={22} />
                       </span>
                     }
@@ -39,7 +39,7 @@ export function RecordCards<T>(props: {
                         decoding="async"
                         src={image().src}
                         alt={image().alt}
-                        class="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:group-hover:scale-100"
+                        class="absolute inset-0 h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04] motion-reduce:group-hover:scale-100"
                       />
                     )}
                   </Show>

@@ -1,5 +1,6 @@
 import { Tabs } from "@kobalte/core/tabs";
 import type { JSX } from "@solidjs/web";
+import { ArrowRight, Search, X } from "lucide";
 import {
   createContext,
   createMemo,
@@ -14,6 +15,7 @@ import {
   useContext,
 } from "solid-js";
 import { routeHref, useAppNavigate, withBase } from "../../lib/base";
+import { fieldText, object } from "../../lib/fields/commerce";
 import { statusBadgeTone, statusLabel } from "../../lib/i18n";
 import { formatValue } from "../../lib/layout/format";
 import { renderMarkdown } from "../../lib/layout/markdown";
@@ -26,7 +28,7 @@ import type { SiteField } from "../../lib/site/types";
 import { FieldValue } from "../field-value";
 import { EmptyState, ListFailed, ListSkeleton } from "../list-state";
 import { RecordCards } from "../record-cards";
-import { Button, FieldLabel, Table, TBody, TD, TH, THead, TR } from "../ui";
+import { Button, FieldLabel, Icon, Table, TBody, TD, TH, THead, TR } from "../ui";
 import { useRuntime } from "./context";
 
 /** The form pulls in field validation and the CEL engine; pages without a form never fetch them. */
@@ -167,13 +169,15 @@ function StackChildren(props: { nodes: NodeSpec[] | undefined }): JSX.Element {
       <Show when={links().size}>
         <nav
           aria-label={site.t("nav.browse")}
-          class="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-y border-line py-2 text-button"
+          class="flex flex-wrap items-center gap-2 pb-1 text-small"
         >
-          <span class="font-medium text-secondary">{site.t("nav.browse")}</span>
+          <span class="mr-1 text-meta font-medium tracking-wide text-secondary">
+            {site.t("nav.browse")}
+          </span>
           <For each={[...links()]}>
             {([node, route]) => (
               <a
-                class="py-1 font-semibold text-text underline decoration-line-strong underline-offset-4 hover:decoration-primary"
+                class="inline-flex items-center rounded-full border border-line bg-surface-white px-3.5 py-1.5 text-small font-medium text-text no-underline shadow-card transition-colors hover:border-line-strong hover:bg-hover"
                 href={routeHref(route)}
               >
                 {resolveText(node.props?.label, runtime.scope(), runtime.locale)}
@@ -563,72 +567,289 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                     </Table>
                   }
                 >
-                  {(preview) => (
-                    <RecordCards
-                      grid
-                      rows={rows()}
-                      id={(row) => String(row.id)}
-                      preview={(row) => preview().thumbnails[String(row.id)]}
-                    >
-                      {(row) => {
-                        const titleColumn = createMemo(() =>
-                          textColumns().find(
-                            (column) =>
-                              columnField(column.field)?.type === "text" && cell(row, column.field),
-                          ),
-                        );
-                        const title = () => {
-                          const column = titleColumn();
-                          return column
-                            ? columnValue(row, column)
-                            : String(row.title || site.t("record.open"));
-                        };
-                        return (
-                          <>
-                            <h3 class="m-0 break-words text-subheading font-semibold leading-snug">
-                              <Show
-                                when={rowClick}
-                                fallback={
-                                  <a
-                                    class="hover:underline after:absolute after:inset-0"
-                                    href={routeHref(
-                                      `/records/${preview().binding}/${encodeURIComponent(String(row.id))}`,
-                                    )}
-                                  >
-                                    {title()}
-                                  </a>
-                                }
+                  {(preview) => {
+                    const [search, setSearch] = createSignal("");
+                    const [selectedGroup, setSelectedGroup] = createSignal<string>("");
+                    const [sortOrder, setSortOrder] = createSignal<"default" | "asc" | "desc">(
+                      "default",
+                    );
+
+                    const groupColumn = createMemo(() =>
+                      textColumns().find((col) => columnField(col.field)?.type === "relation"),
+                    );
+                    const amountColumn = createMemo(() =>
+                      textColumns().find((col) => {
+                        const field = columnField(col.field);
+                        return field?.type === "amount" || col.format === "amount";
+                      }),
+                    );
+                    const groups = createMemo(() => {
+                      const col = groupColumn();
+                      if (!col) return [] as string[];
+                      const seen = new Set<string>();
+                      for (const row of rows()) {
+                        const label = fieldText("relation", cell(row, col.field)).trim();
+                        if (label) seen.add(label);
+                      }
+                      return [...seen];
+                    });
+                    const numericAmount = (row: Record<string, unknown>, fieldKey: string) => {
+                      const raw = cell(row, fieldKey);
+                      const dec = object(raw).decimal ?? raw;
+                      const num = Number(dec);
+                      return Number.isFinite(num) ? num : 0;
+                    };
+                    const filteredRows = createMemo(() => {
+                      const q = search().trim().toLowerCase();
+                      const group = selectedGroup();
+                      const gCol = groupColumn();
+                      const aCol = amountColumn();
+                      let list = rows().filter((row) => {
+                        if (group && gCol) {
+                          const label = fieldText("relation", cell(row, gCol.field)).trim();
+                          if (label !== group) return false;
+                        }
+                        if (!q) return true;
+                        return textColumns().some((col) => {
+                          const fType = columnField(col.field)?.type ?? "text";
+                          return fieldText(fType, cell(row, col.field)).toLowerCase().includes(q);
+                        });
+                      });
+                      const order = sortOrder();
+                      if (order !== "default" && aCol) {
+                        list = [...list].sort((a, b) => {
+                          const diff = numericAmount(a, aCol.field) - numericAmount(b, aCol.field);
+                          return order === "asc" ? diff : -diff;
+                        });
+                      }
+                      return list;
+                    });
+                    const hasToolbar = () => rows().length > 3;
+
+                    return (
+                      <div class="flex flex-col gap-5">
+                        <Show when={hasToolbar()}>
+                          <div class="flex flex-col gap-3 rounded-2xl border border-line bg-surface-white/90 p-3.5 shadow-card sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                            <Show when={groups().length > 1}>
+                              <div
+                                class="flex flex-wrap items-center gap-1.5"
+                                role="tablist"
+                                aria-label={site.t("op.filter")}
                               >
-                                {(action) => (
+                                <button
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={selectedGroup() === "" ? "true" : "false"}
+                                  onClick={() => setSelectedGroup("")}
+                                  class={`cursor-pointer rounded-full px-3.5 py-1.5 text-small font-medium transition-colors ${
+                                    selectedGroup() === ""
+                                      ? "bg-primary text-on-primary shadow-card"
+                                      : "border border-line bg-surface-white text-secondary hover:border-line-strong hover:text-text"
+                                  }`}
+                                >
+                                  {site.t("grid.all")}
+                                </button>
+                                <For each={groups()}>
+                                  {(group) => (
+                                    <button
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={selectedGroup() === group ? "true" : "false"}
+                                      onClick={() =>
+                                        setSelectedGroup((cur) => (cur === group ? "" : group))
+                                      }
+                                      class={`cursor-pointer rounded-full px-3.5 py-1.5 text-small font-medium transition-colors ${
+                                        selectedGroup() === group
+                                          ? "bg-primary text-on-primary shadow-card"
+                                          : "border border-line bg-surface-white text-secondary hover:border-line-strong hover:text-text"
+                                      }`}
+                                    >
+                                      {group}
+                                    </button>
+                                  )}
+                                </For>
+                              </div>
+                            </Show>
+                            <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+                              <div class="relative flex-1 sm:w-56 sm:flex-none">
+                                <span
+                                  aria-hidden="true"
+                                  class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-secondary"
+                                >
+                                  <Icon icon={Search} size={15} />
+                                </span>
+                                <input
+                                  type="search"
+                                  value={search()}
+                                  onInput={(e) => setSearch(e.currentTarget.value)}
+                                  placeholder={site.t("grid.search")}
+                                  aria-label={site.t("grid.search")}
+                                  class="h-9 w-full rounded-full border border-input-border bg-input pl-9 pr-8 text-small text-text placeholder:text-secondary/80 focus:border-primary focus:outline-none"
+                                />
+                                <Show when={search()}>
                                   <button
                                     type="button"
-                                    class="cursor-pointer text-left hover:underline after:absolute after:inset-0"
-                                    onClick={() => void runtime.run(action(), { row })}
+                                    aria-label={site.t("grid.reset")}
+                                    onClick={() => setSearch("")}
+                                    class="absolute inset-y-0 right-2.5 flex cursor-pointer items-center border-0 bg-transparent p-0 text-secondary hover:text-text"
                                   >
-                                    {title()}
+                                    <Icon icon={X} size={14} />
                                   </button>
-                                )}
+                                </Show>
+                              </div>
+                              <Show when={amountColumn()}>
+                                <select
+                                  aria-label={site.t("op.sort")}
+                                  value={sortOrder()}
+                                  onChange={(e) =>
+                                    setSortOrder(
+                                      e.currentTarget.value as "default" | "asc" | "desc",
+                                    )
+                                  }
+                                  class="h-9 cursor-pointer rounded-full border border-input-border bg-input px-3.5 text-small text-text focus:border-primary focus:outline-none"
+                                >
+                                  <option value="default">{site.t("grid.sortDefault")}</option>
+                                  <option value="asc">{site.t("grid.sortAsc")}</option>
+                                  <option value="desc">{site.t("grid.sortDesc")}</option>
+                                </select>
                               </Show>
-                            </h3>
-                            <dl class="m-0 grid gap-1 text-small">
-                              <For
-                                each={textColumns().filter((column) => column !== titleColumn())}
+                              <span class="px-1 text-meta tabular-nums text-secondary">
+                                {site.t("grid.showing", { count: filteredRows().length })}
+                              </span>
+                            </div>
+                          </div>
+                        </Show>
+
+                        <Show
+                          when={filteredRows().length > 0}
+                          fallback={
+                            <div class="flex flex-col items-center gap-3 rounded-2xl border border-line bg-surface-white px-6 py-12 text-center shadow-card">
+                              <p class="m-0 text-body text-secondary">{site.t("grid.noMatches")}</p>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setSearch("");
+                                  setSelectedGroup("");
+                                  setSortOrder("default");
+                                }}
                               >
-                                {(column) => (
-                                  <div class="flex items-baseline justify-between gap-3">
-                                    <dt class="text-secondary">{columnLabel(column)}</dt>
-                                    <dd class="m-0 min-w-0 break-words text-right tabular [&_a]:relative">
-                                      {columnValue(row, column)}
-                                    </dd>
-                                  </div>
-                                )}
-                              </For>
-                            </dl>
-                          </>
-                        );
-                      }}
-                    </RecordCards>
-                  )}
+                                {site.t("grid.reset")}
+                              </Button>
+                            </div>
+                          }
+                        >
+                          <RecordCards
+                            grid
+                            rows={filteredRows()}
+                            id={(row) => String(row.id)}
+                            preview={(row) => preview().thumbnails[String(row.id)]}
+                          >
+                            {(row) => {
+                              const titleColumn = createMemo(() =>
+                                textColumns().find(
+                                  (column) =>
+                                    columnField(column.field)?.type === "text" &&
+                                    cell(row, column.field),
+                                ),
+                              );
+                              const badgeColumn = createMemo(() => {
+                                const col = groupColumn();
+                                return col && col !== titleColumn() && cell(row, col.field)
+                                  ? col
+                                  : undefined;
+                              });
+                              const priceColumn = createMemo(() => {
+                                const col = amountColumn();
+                                return col && col !== titleColumn() && cell(row, col.field)
+                                  ? col
+                                  : undefined;
+                              });
+                              const extraColumns = createMemo(() =>
+                                textColumns().filter(
+                                  (column) =>
+                                    column !== titleColumn() &&
+                                    column !== badgeColumn() &&
+                                    column !== priceColumn(),
+                                ),
+                              );
+                              const title = () => {
+                                const column = titleColumn();
+                                return column
+                                  ? columnValue(row, column)
+                                  : String(row.title || site.t("record.open"));
+                              };
+                              return (
+                                <>
+                                  <Show when={badgeColumn()}>
+                                    {(col) => (
+                                      <div class="relative z-10 inline-flex w-fit items-center rounded-full bg-surface px-2.5 py-0.5 text-meta font-medium text-secondary [&_a]:no-underline [&_a]:text-secondary [&_a:hover]:text-text">
+                                        {columnValue(row, col())}
+                                      </div>
+                                    )}
+                                  </Show>
+                                  <h3 class="m-0 line-clamp-2 break-words text-subheading font-semibold leading-snug text-text transition-colors group-hover:text-primary">
+                                    <Show
+                                      when={rowClick}
+                                      fallback={
+                                        <a
+                                          class="text-inherit no-underline after:absolute after:inset-0"
+                                          href={routeHref(
+                                            `/records/${preview().binding}/${encodeURIComponent(String(row.id))}`,
+                                          )}
+                                        >
+                                          {title()}
+                                        </a>
+                                      }
+                                    >
+                                      {(action) => (
+                                        <button
+                                          type="button"
+                                          class="cursor-pointer border-0 bg-transparent p-0 text-left font-inherit text-inherit after:absolute after:inset-0"
+                                          onClick={() => void runtime.run(action(), { row })}
+                                        >
+                                          {title()}
+                                        </button>
+                                      )}
+                                    </Show>
+                                  </h3>
+                                  <Show when={extraColumns().length > 0}>
+                                    <dl class="m-0 grid gap-1 text-small">
+                                      <For each={extraColumns()}>
+                                        {(column) => (
+                                          <div class="flex items-baseline justify-between gap-3">
+                                            <dt class="text-secondary">{columnLabel(column)}</dt>
+                                            <dd class="m-0 min-w-0 break-words text-right tabular [&_a]:relative">
+                                              {columnValue(row, column)}
+                                            </dd>
+                                          </div>
+                                        )}
+                                      </For>
+                                    </dl>
+                                  </Show>
+                                  <Show when={priceColumn()}>
+                                    {(col) => (
+                                      <div class="mt-auto flex items-center justify-between border-t border-line/60 pt-3">
+                                        <span class="tabular-nums text-title font-semibold tracking-tight text-text">
+                                          {columnValue(row, col())}
+                                        </span>
+                                        <span
+                                          aria-hidden="true"
+                                          class="inline-flex size-7 items-center justify-center rounded-full bg-surface text-secondary transition-all duration-200 group-hover:translate-x-0.5 group-hover:bg-primary group-hover:text-on-primary"
+                                        >
+                                          <Icon icon={ArrowRight} size={14} />
+                                        </span>
+                                      </div>
+                                    )}
+                                  </Show>
+                                </>
+                              );
+                            }}
+                          </RecordCards>
+                        </Show>
+                      </div>
+                    );
+                  }}
                 </Show>
               </Show>
             </Show>

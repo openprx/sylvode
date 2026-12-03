@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use axum::{
     Extension,
     extract::{Path, State},
-    http::HeaderMap,
+    http::{HeaderMap, HeaderValue, header},
     response::Response,
 };
 use platform::app::AppState;
@@ -173,5 +173,9 @@ pub async fn download(
             .await
             .map_err(hide_missing)?;
     tx.commit().await?;
-    image.response(&state).await.map_err(hide_missing)
+    let mut response = image.response(&state).await.map_err(hide_missing)?;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
+    Ok(response)
 }

@@ -17,7 +17,10 @@ type PageState =
   | { kind: "error"; status: number; code: string | undefined; details: unknown };
 
 function navPos(nav: Manifest["pages"][number]["nav"]): number {
-  return typeof nav === "object" && nav !== null && "position" in nav && typeof nav.position === "number"
+  return typeof nav === "object" &&
+    nav !== null &&
+    "position" in nav &&
+    typeof nav.position === "number"
     ? nav.position
     : Number.MAX_SAFE_INTEGER;
 }

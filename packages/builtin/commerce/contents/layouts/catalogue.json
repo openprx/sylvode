@@ -29,18 +29,40 @@
     "type": "stack",
     "children": [
       {
+        "type": "text",
+        "props": {
+          "style": "muted",
+          "value": {
+            "en": "Curated goods crafted for everyday calm. Click any item to inspect variants and place an order.",
+            "zh": "甄选纸品与桌面器物，点击任意商品查看规格、库存并在线下单。"
+          }
+        }
+      },
+      {
         "type": "table",
         "props": {
           "rows": "$data.rows.items",
           "columns": [
             {
-              "field": "title"
+              "field": "title",
+              "label": {
+                "en": "Product",
+                "zh": "商品"
+              }
             },
             {
-              "field": "category"
+              "field": "category",
+              "label": {
+                "en": "Category",
+                "zh": "分类"
+              }
             },
             {
-              "field": "price"
+              "field": "price",
+              "label": {
+                "en": "Price",
+                "zh": "价格"
+              }
             }
           ]
         }

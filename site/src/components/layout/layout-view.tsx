@@ -48,7 +48,7 @@ export function LayoutView(props: LayoutViewProps): JSX.Element {
       >
         <PageTitle title={heading()} />
         <Show when={heading() && showHeading()}>
-          <h1 class="m-0 mb-4 text-page font-semibold text-text">{heading()}</h1>
+          <h1 class="m-0 mb-5 text-display font-semibold tracking-tight text-text">{heading()}</h1>
         </Show>
         <Show when={celReady()}>
           <LayoutNode node={props.spec.root} />

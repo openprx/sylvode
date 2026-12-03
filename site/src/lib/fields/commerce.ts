@@ -36,6 +36,15 @@ export function scalar(value: unknown): unknown {
   return obj.decimal ?? obj.value ?? value;
 }
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  CNY: "¥",
+  JPY: "¥",
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  HKD: "HK$",
+};
+
 export function fieldText(type: string, value: unknown): string {
   if (Array.isArray(value))
     return value
@@ -43,8 +52,12 @@ export function fieldText(type: string, value: unknown): string {
       .filter(Boolean)
       .join(", ");
   const obj = object(value);
-  if (typeof obj.decimal === "string" && (type === "amount" || typeof obj.currency === "string"))
+  if (typeof obj.decimal === "string" && (type === "amount" || typeof obj.currency === "string")) {
+    const code = typeof obj.currency === "string" ? obj.currency.toUpperCase() : "";
+    const symbol = CURRENCY_SYMBOLS[code];
+    if (symbol) return `${symbol}${obj.decimal}`;
     return [obj.decimal, obj.currency].filter(Boolean).join(" ");
+  }
   if (type === "address" && typeof value === "object")
     return ["recipient", "phone", "line1", "line2", "city", "region", "postcode", "country"]
       .map((part) => obj[part])

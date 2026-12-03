@@ -30,12 +30,7 @@ export function siteClient(slug: string) {
       api.post<PaymentIntent>(
         `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/payment/start`,
       ),
-    settleMockPayment: (
-      key: string,
-      id: string,
-      field: string,
-      outcome: "success" | "failure",
-    ) =>
+    settleMockPayment: (key: string, id: string, field: string, outcome: "success" | "failure") =>
       api.post<PaymentIntent>(
         `${binding(key)}/records/${encodeURIComponent(id)}/fields/${encodeURIComponent(field)}/payment/mock`,
         { body: { outcome } },

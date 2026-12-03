@@ -30,8 +30,10 @@ use crate::response::ApiResponse;
 
 /// Largest request body the site API reads.
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
-/// Requests per minute and client address (IPv6 per /64).
-const REQUESTS_PER_MINUTE: u32 = 120;
+/// Mutating requests per minute and client address (IPv6 per /64).
+/// Read (`GET`/`HEAD`) requests and image downloads are not throttled here so normal storefront
+/// browsing never hits spurious 429s; login and form submissions keep their own dedicated buckets.
+const WRITES_PER_MINUTE: u32 = 120;
 /// Marker header every write must carry.
 const SITE_HEADER: &str = "x-sv-site";
 const SITE_PREFIX: &str = "/api/site/v1/";
@@ -465,9 +467,11 @@ async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, Site
     }
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
     let address = address_key(client_address(headers, peer));
-    WINDOWS
-        .hit(Bucket::Request, address.clone(), REQUESTS_PER_MINUTE)
-        .map_err(SiteError::rate_limited)?;
+    if method != Method::GET && method != Method::HEAD {
+        WINDOWS
+            .hit(Bucket::Request, address.clone(), WRITES_PER_MINUTE)
+            .map_err(SiteError::rate_limited)?;
+    }
     request.extensions_mut().insert(ClientAddress(address));
     request.extensions_mut().insert(site);
     Ok(Admitted::Pass(mode, frame_ancestors))
@@ -523,7 +527,9 @@ fn api_csp(frame_ancestors: Option<&str>) -> String {
 fn finish(mut response: Response, cors: Option<HeaderValue>, frame_ancestors: Option<&str>) -> Response {
     let headers = response.headers_mut();
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert_with(|| HeaderValue::from_static("no-store"));
     let csp = HeaderValue::from_str(&api_csp(frame_ancestors))
         .unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"));
     headers.insert(header::CONTENT_SECURITY_POLICY, csp);

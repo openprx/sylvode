@@ -16,7 +16,9 @@ import type { SiteClient } from "../src/lib/site/client";
 test("field renderers show scoped labels and scalar outputs and keep server outputs read only", () => {
   expect(fieldText("relation", [{ id: "one", title: "First" }, { id: "two" }])).toBe("First, two");
   expect(fieldText("owner", { kind: "site_visitor", id: "owner" })).toBe("owner");
-  expect(fieldText("amount", { decimal: "0.004", currency: "USD" })).toBe("0.004 USD");
+  expect(fieldText("amount", { decimal: "0.004", currency: "USD" })).toBe("$0.004");
+  expect(fieldText("amount", { decimal: "39.00", currency: "CNY" })).toBe("¥39.00");
+  expect(fieldText("amount", { decimal: "10.00", currency: "CHF" })).toBe("10.00 CHF");
   expect(fieldText("lookup", { decimal: "12.50" })).toBe("12.50");
   for (const type of ["lookup", "formula", "computed", "owner", "reverse", "image", "payment"]) {
     expect(isBlockedType(type)).toBe(false);
