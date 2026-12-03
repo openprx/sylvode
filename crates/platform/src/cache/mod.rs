@@ -9,6 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -326,11 +327,20 @@ impl Default for CacheClient {
 }
 
 static GLOBAL_CACHE: OnceLock<CacheClient> = OnceLock::new();
+static EXPLICITLY_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 /// Initializes the process-wide [`CacheClient`] once at server startup (e.g. with
 /// [`CacheClient::with_pg_notify`] or a future Redis backend). Subsequent calls are ignored.
 pub fn init(client: CacheClient) {
-    let _ = GLOBAL_CACHE.set(client);
+    if GLOBAL_CACHE.set(client).is_ok() {
+        EXPLICITLY_INITIALIZED.store(true, Ordering::Release);
+    }
+}
+
+/// Returns `true` when [`init`] was explicitly called at server startup.
+#[must_use]
+pub fn is_explicitly_initialized() -> bool {
+    EXPLICITLY_INITIALIZED.load(Ordering::Acquire)
 }
 
 /// Returns the process-wide [`CacheClient`], lazily falling back to an in-memory instance in tests.

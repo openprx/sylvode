@@ -352,25 +352,6 @@ impl SiteImage {
         Ok(Self { key, ext, owner })
     }
 
-    pub(crate) fn object_key(&self) -> &str {
-        &self.key
-    }
-
-    /// Serves a previously authorized public site image key without reopening a DB transaction.
-    /// Still validates the object key format, extension allowlist, and magic bytes on the payload.
-    pub(crate) async fn serve_verified_cached(key: &str) -> Result<Response, ApiError> {
-        let missing = || ApiError::not_found(UPLOAD_NOT_FOUND_MESSAGE);
-        ensure_upload_file_name(key).map_err(|_| missing())?;
-        let ext = media::extension(key)
-            .filter(|ext| matches!(*ext, "png" | "jpg" | "jpeg" | "gif" | "webp"))
-            .ok_or_else(missing)?;
-        let data = ObjectStorage::from_runtime_config()?.get(key).await?;
-        if !media::matches(ext, &data) {
-            return Err(missing());
-        }
-        download_response(key, Some(media::content_type(ext)), None, data)
-    }
-
     pub(crate) async fn response(self, state: &AppState) -> Result<Response, ApiError> {
         let data = ObjectStorage::from_runtime_config()?.get(&self.key).await?;
         let mime = self.owner.verified_type(state, &self.key, &data).await?;

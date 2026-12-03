@@ -434,7 +434,7 @@ async fn admit(state: &AppState, request: &mut Request) -> Result<Admitted, Site
     let slug = path_slug(request.uri().path())
         .map(str::to_owned)
         .ok_or_else(SiteError::not_found)?;
-    let site_cache_key = format!("site:slug:{slug}");
+    let site_cache_key = state.site_slug_cache_key(&slug);
     let site = if let Some(cached) = state.cache().get_json::<SiteRow>(&site_cache_key).await {
         cached
     } else {

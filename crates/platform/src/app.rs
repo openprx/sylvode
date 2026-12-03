@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -7,6 +8,8 @@ use sea_orm::{ConnectOptions, Database, DatabaseConnection};
 
 use crate::cache::CacheClient;
 use crate::config::{AppConfig, DatabaseRuntime};
+
+static NEXT_CACHE_SCOPE_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 pub struct AppState {
@@ -24,6 +27,29 @@ impl AppState {
     pub fn cache(&self) -> CacheClient {
         crate::cache::global()
     }
+
+    /// Returns `0` when the process-wide cache was explicitly initialized at server startup
+    /// (allowing cross-instance `PgNotifyBus` invalidation on shared keys) or a unique per-state
+    /// scope id in tests where parallel [`AppState`] instances back separate scratch databases.
+    #[must_use]
+    pub fn cache_scope(&self) -> u64 {
+        if crate::cache::is_explicitly_initialized() {
+            0
+        } else {
+            self.flow_permission_cache.scope_id
+        }
+    }
+
+    /// Cache key for a site lookup by slug, isolated per [`AppState`] in parallel tests.
+    #[must_use]
+    pub fn site_slug_cache_key(&self, slug: &str) -> String {
+        let scope = self.cache_scope();
+        if scope == 0 {
+            format!("site:slug:{slug}")
+        } else {
+            format!("site:slug:{scope}:{slug}")
+        }
+    }
 }
 
 /// A cloneable, per-[`AppState`] slot for the API crate's effective-permission cache.
@@ -31,9 +57,19 @@ impl AppState {
 /// The slot is deliberately not a global registry. The concrete cache remains in
 /// `apps/api/src/flow/collab/permission_cache.rs`; type erasure avoids a dependency from this
 /// lower-level crate back to the API crate.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct FlowPermissionCacheSlot {
     inner: Arc<Mutex<Option<Arc<dyn Any + Send + Sync>>>>,
+    scope_id: u64,
+}
+
+impl Default for FlowPermissionCacheSlot {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(None)),
+            scope_id: NEXT_CACHE_SCOPE_ID.fetch_add(1, Ordering::Relaxed),
+        }
+    }
 }
 
 impl FlowPermissionCacheSlot {

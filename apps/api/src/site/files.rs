@@ -181,22 +181,11 @@ pub async fn download(
     Path((_slug, key, id, field, file)): Path<(String, String, Uuid, String, String)>,
 ) -> Result<Response, SiteError> {
     let file = Uuid::parse_str(&file).map_err(|_| SiteError::not_found())?;
-    let public_cache_key = format!("site_file:pub:{}:{key}:{id}:{field}:{file}", site.id);
-    if let Some(cached_object_key) = state.cache().get_json::<String>(&public_cache_key).await {
-        if let Ok(mut response) = crate::routes::upload::SiteImage::serve_verified_cached(&cached_object_key).await {
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
-            return Ok(response);
-        }
-        state.cache().invalidate_key(&public_cache_key).await;
-    }
     let (caller, tx) = Caller::read_snapshot(&state, site, &headers, "site.files.read").await?;
     let binding = Binding::load(&tx, &caller, &key).await?;
     let access = records::read_access(&tx, &caller, &binding)
         .await?
         .ok_or_else(SiteError::not_found)?;
-    let is_public = access.is_public();
     if !access.read.allows(&field) || access.read.masked.contains(&field) {
         return Err(SiteError::not_found());
     }
@@ -223,15 +212,8 @@ pub async fn download(
         crate::routes::upload::SiteImage::authorize(&tx, binding.form.workspace_id, binding.form.project_id, key)
             .await
             .map_err(hide_missing)?;
-    let authorized_key = image.object_key().to_owned();
     tx.commit().await?;
     let mut response = image.response(&state).await.map_err(hide_missing)?;
-    if is_public {
-        state
-            .cache()
-            .set_json(&public_cache_key, &authorized_key, std::time::Duration::from_mins(1))
-            .await;
-    }
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
