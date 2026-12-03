@@ -24,8 +24,8 @@ use sylvode_prereq::{Checker, InstallKind};
 use super::checks::{Channel, valid_project_key};
 use super::files::{RUNNER_MARK, StateDir, claude_hooks, mcp_server_entry};
 use super::launch::{
-    CodexLaunchFiles, LaunchFiles, SEARCH_MODE_TOOLS, SERVER_NAME, WRITE_TOOL, codex_session_argv, hook_words_for,
-    mcp_tool, session_argv, shell_quote, toml_array, toml_string,
+    CodexLaunchFiles, LaunchFiles, SEARCH_MODE_TOOLS, SERVER_NAME, WRITE_TOOL, agy_session_argv, codex_session_argv,
+    hook_words_for, mcp_tool, opencode_session_argv, session_argv, shell_quote, toml_array, toml_string,
 };
 use super::tmux::{NameSource, Slot, TmuxName, WorkDir};
 use crate::config::Config;
@@ -33,7 +33,7 @@ use crate::config::Config;
 /// What the command line asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SetupArgs {
-    /// `claude` or `codex`.
+    /// `claude`, `codex`, `opencode` or `agy`.
     pub cli: String,
     pub project: String,
     pub config_path: String,
@@ -442,8 +442,11 @@ fn gather(args: &SetupArgs, config: &Config) -> Result<(Plan, PathBuf), String> 
 /// A message for the operator.
 pub fn execute(args: &SetupArgs) -> Result<Applied, String> {
     let config = Config::load(&args.config_path)?;
-    if args.cli == "codex" {
-        return execute_codex(args, &config);
+    match args.cli.as_str() {
+        "codex" => return execute_codex(args, &config),
+        "opencode" => return execute_opencode(args, &config),
+        "agy" => return execute_agy(args, &config),
+        _ => {}
     }
     let (plan, claude) = gather(args, &config)?;
     if args.apply {
@@ -716,6 +719,408 @@ fn execute_codex(args: &SetupArgs, config: &Config) -> Result<Applied, String> {
     } else {
         Ok(Applied {
             text: render_codex(&plan)?,
+            code: 0,
+        })
+    }
+}
+
+// ----- agy -----------------------------------------------------------------------------------
+
+/// Everything `setup agy` prints or applies.
+#[derive(Debug)]
+pub struct AgyPlan {
+    pub key: String,
+    pub name: Slot,
+    pub tmux: TmuxName,
+    pub source: NameSource,
+    pub dir: PathBuf,
+    pub launch: Vec<String>,
+    pub mcp_server: PathBuf,
+    pub mcp_toml: PathBuf,
+}
+
+/// What the agy plan needs from the machine.
+#[derive(Debug)]
+pub struct AgyInputs<'a> {
+    pub key: &'a str,
+    pub dir: PathBuf,
+    pub bot_id: &'a str,
+    pub state_dir: &'a Path,
+    pub mcp_server: &'a Path,
+    pub launch_program: &'a Path,
+}
+
+/// Works out agy's launch line and MCP entry.
+///
+/// # Errors
+///
+/// A message for a key, directory or path that cannot be used.
+pub fn agy_plan(config: &Config, inputs: &AgyInputs<'_>) -> Result<AgyPlan, String> {
+    if !valid_project_key(inputs.key) {
+        return Err("the project key must match ^[A-Z0-9]{1,32}$".to_string());
+    }
+    let resolved = super::naming::resolve(&config.runner, inputs.bot_id, inputs.key, "agy", Channel::Tmux)
+        .map_err(|r| r.reason)?;
+    let name = resolved.slot;
+    WorkDir::new(&inputs.dir).map_err(|e| e.to_string())?;
+    let mcp_toml = inputs.state_dir.join("mcp").join(format!("{}.toml", inputs.bot_id));
+    let agy_settings = inputs.state_dir.join("mcp").join(format!("{}.agy.json", inputs.bot_id));
+    let launch =
+        agy_session_argv(inputs.launch_program, &config.runner.cli.agy, &agy_settings).map_err(|e| e.to_string())?;
+    Ok(AgyPlan {
+        key: inputs.key.to_string(),
+        name,
+        tmux: resolved.tmux,
+        source: resolved.source,
+        dir: inputs.dir.clone(),
+        launch,
+        mcp_server: inputs.mcp_server.to_path_buf(),
+        mcp_toml,
+    })
+}
+
+fn agy_server_words(plan: &AgyPlan) -> Result<Vec<String>, String> {
+    let server = plan
+        .mcp_server
+        .to_str()
+        .ok_or_else(|| "the MCP server path is not UTF-8".to_string())?;
+    let toml = plan
+        .mcp_toml
+        .to_str()
+        .ok_or_else(|| "the MCP config path is not UTF-8".to_string())?;
+    Ok(vec![
+        server.to_string(),
+        "serve".to_string(),
+        "--transport".to_string(),
+        "stdio".to_string(),
+        "--config".to_string(),
+        toml.to_string(),
+    ])
+}
+
+/// The text `setup agy` prints without `--apply`.
+///
+/// # Errors
+///
+/// A message for a path that is not UTF-8.
+pub fn render_agy(plan: &AgyPlan) -> Result<String, String> {
+    let dir = plan.dir.to_string_lossy();
+    let line = plan
+        .launch
+        .iter()
+        .map(|word| shell_quote(word))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let words = agy_server_words(plan)?;
+    let quoted_words = words.iter().map(|word| shell_quote(word)).collect::<Vec<_>>().join(" ");
+    let mut out = String::new();
+    let _ = out.write_str(&session_intro(&plan.name, &plan.tmux, plan.source, &dir));
+    let _ = writeln!(
+        out,
+        "\nStart agy in it with this command (one line; nothing is written to your agy configuration):\n  {line}"
+    );
+    let _ = writeln!(
+        out,
+        "\nOr add the Sylvode MCP server to your own agy configuration with `setup agy --project {} --apply`:\n  agy mcp add {SERVER_NAME} -- {quoted_words}",
+        plan.key
+    );
+    Ok(out)
+}
+
+fn agy_mcp_state(agy: &Path, dir: &Path, toml: &Path) -> Result<McpState, String> {
+    let output = Command::new(agy)
+        .args(["mcp", "list"])
+        .current_dir(dir)
+        .env_clear()
+        .envs(super::tmux::agent_environment())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run agy: {}", e.kind()))?;
+    if !output.status.success() {
+        return Ok(McpState::Absent);
+    }
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if !text.contains(SERVER_NAME) {
+        return Ok(McpState::Absent);
+    }
+    let ours = toml.to_str().is_some_and(|path| text.contains(path));
+    Ok(if ours { McpState::Ours } else { McpState::Elsewhere })
+}
+
+/// Applies the agy plan: `agy mcp add` when the entry is absent.
+///
+/// # Errors
+///
+/// A message for a failed `agy` call.
+pub fn apply_agy(plan: &AgyPlan, agy: &Path) -> Result<Applied, String> {
+    let mut text = String::new();
+    match agy_mcp_state(agy, &plan.dir, &plan.mcp_toml)? {
+        McpState::Elsewhere => {
+            return Ok(Applied {
+                text: format!(
+                    "A `{SERVER_NAME}` MCP server is already configured for agy and points elsewhere; it was left \
+                     alone and nothing was changed. Remove it (`agy mcp remove {SERVER_NAME}`) and run setup again \
+                     if it should serve this bot.\n"
+                ),
+                code: 2,
+            });
+        }
+        McpState::Ours => {
+            let _ = writeln!(text, "MCP server `{SERVER_NAME}`: already set for this bot.");
+        }
+        McpState::Absent => {
+            let output = Command::new(agy)
+                .args(["mcp", "add", SERVER_NAME, "--"])
+                .args(agy_server_words(plan)?)
+                .current_dir(&plan.dir)
+                .env_clear()
+                .envs(super::tmux::agent_environment())
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|e| format!("could not run agy: {}", e.kind()))?;
+            if !output.status.success() {
+                return Err("`agy mcp add` failed".to_string());
+            }
+            let _ = writeln!(text, "MCP server `{SERVER_NAME}`: added to your agy configuration.");
+        }
+    }
+    let _ = writeln!(text, "Restart your agy session: MCP servers are read when it starts.");
+    Ok(Applied { text, code: 0 })
+}
+
+fn execute_agy(args: &SetupArgs, config: &Config) -> Result<Applied, String> {
+    let name = Slot::project(&args.project, "agy").map_err(|e| e.to_string())?;
+    let resolved = resolve(args, config, &name)?;
+    if !config.runner.cli.agy.enabled {
+        return Err("agy is not enabled on this runner ([runner.cli.agy] enabled)".to_string());
+    }
+    let checker = Checker::new(InstallKind::RunnerTmux);
+    let agy = checker
+        .locate(&config.runner.cli.agy.binary)
+        .ok_or_else(|| "the agy CLI was not found".to_string())?;
+    let launch_program = config
+        .runner
+        .cli
+        .agy
+        .launch_command
+        .first()
+        .and_then(|word| checker.locate(word))
+        .ok_or_else(|| "the launch command of the CLI was not found".to_string())?;
+    let plan = agy_plan(
+        config,
+        &AgyInputs {
+            key: &args.project,
+            dir: resolved.dir,
+            bot_id: &resolved.bot_id,
+            state_dir: &resolved.state_dir,
+            mcp_server: &resolved.mcp_server,
+            launch_program: &launch_program,
+        },
+    )?;
+    if args.apply {
+        apply_agy(&plan, &agy)
+    } else {
+        Ok(Applied {
+            text: render_agy(&plan)?,
+            code: 0,
+        })
+    }
+}
+
+// ----- opencode ------------------------------------------------------------------------------
+
+/// Everything `setup opencode` prints or applies.
+#[derive(Debug)]
+pub struct OpencodePlan {
+    pub key: String,
+    pub name: Slot,
+    pub tmux: TmuxName,
+    pub source: NameSource,
+    pub dir: PathBuf,
+    pub launch: Vec<String>,
+    pub mcp_server: PathBuf,
+    pub mcp_toml: PathBuf,
+}
+
+/// What the opencode plan needs from the machine.
+#[derive(Debug)]
+pub struct OpencodeInputs<'a> {
+    pub key: &'a str,
+    pub dir: PathBuf,
+    pub bot_id: &'a str,
+    pub state_dir: &'a Path,
+    pub mcp_server: &'a Path,
+    pub launch_program: &'a Path,
+}
+
+/// Works out opencode's launch line and MCP entry.
+///
+/// # Errors
+///
+/// A message for a key, directory or path that cannot be used.
+pub fn opencode_plan(config: &Config, inputs: &OpencodeInputs<'_>) -> Result<OpencodePlan, String> {
+    if !valid_project_key(inputs.key) {
+        return Err("the project key must match ^[A-Z0-9]{1,32}$".to_string());
+    }
+    let resolved = super::naming::resolve(&config.runner, inputs.bot_id, inputs.key, "opencode", Channel::Tmux)
+        .map_err(|r| r.reason)?;
+    let name = resolved.slot;
+    WorkDir::new(&inputs.dir).map_err(|e| e.to_string())?;
+    let mcp_toml = inputs.state_dir.join("mcp").join(format!("{}.toml", inputs.bot_id));
+    let launch =
+        opencode_session_argv(inputs.launch_program, &config.runner.cli.opencode).map_err(|e| e.to_string())?;
+    Ok(OpencodePlan {
+        key: inputs.key.to_string(),
+        name,
+        tmux: resolved.tmux,
+        source: resolved.source,
+        dir: inputs.dir.clone(),
+        launch,
+        mcp_server: inputs.mcp_server.to_path_buf(),
+        mcp_toml,
+    })
+}
+
+fn opencode_mcp_entry(plan: &OpencodePlan) -> Result<Value, String> {
+    let server = plan
+        .mcp_server
+        .to_str()
+        .ok_or_else(|| "the MCP server path is not UTF-8".to_string())?;
+    let toml = plan
+        .mcp_toml
+        .to_str()
+        .ok_or_else(|| "the MCP config path is not UTF-8".to_string())?;
+    Ok(json!({
+        "type": "local",
+        "command": [server, "serve", "--transport", "stdio", "--config", toml],
+        "enabled": true,
+    }))
+}
+
+/// The text `setup opencode` prints without `--apply`.
+///
+/// # Errors
+///
+/// A message for a path that is not UTF-8.
+pub fn render_opencode(plan: &OpencodePlan) -> Result<String, String> {
+    let dir = plan.dir.to_string_lossy();
+    let line = plan
+        .launch
+        .iter()
+        .map(|word| shell_quote(word))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let entry = opencode_mcp_entry(plan)?;
+    let snippet = serde_json::to_string_pretty(&json!({ "mcp": { SERVER_NAME: entry } })).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    let _ = out.write_str(&session_intro(&plan.name, &plan.tmux, plan.source, &dir));
+    let _ = writeln!(out, "\nStart opencode in it with this command:\n  {line}");
+    let _ = writeln!(
+        out,
+        "\nOr merge the Sylvode MCP server into {dir}/opencode.json with `setup opencode --project {} --apply`.",
+        plan.key
+    );
+    let _ = writeln!(
+        out,
+        "\nMCP server entry for opencode.json (names {}, which holds the bot's token; the token is not shown):\n{snippet}",
+        plan.mcp_toml.display()
+    );
+    Ok(out)
+}
+
+/// Applies the opencode plan: merges `mcp.sylvode` into `<dir>/opencode.json`.
+///
+/// # Errors
+///
+/// A message when `opencode.json` cannot be read, parsed or written.
+pub fn apply_opencode(plan: &OpencodePlan) -> Result<Applied, String> {
+    let config_path = plan.dir.join("opencode.json");
+    let mut doc: Value = if config_path.exists() {
+        let raw =
+            std::fs::read_to_string(&config_path).map_err(|e| format!("could not read opencode.json: {}", e.kind()))?;
+        serde_json::from_str(&raw).map_err(|e| format!("opencode.json is not valid JSON: {e}"))?
+    } else {
+        json!({})
+    };
+    let Some(root) = doc.as_object_mut() else {
+        return Err("opencode.json must be a JSON object".to_string());
+    };
+    let mcp_entry = opencode_mcp_entry(plan)?;
+    let toml_str = plan
+        .mcp_toml
+        .to_str()
+        .ok_or_else(|| "the MCP config path is not UTF-8".to_string())?;
+    let mut text = String::new();
+    let mcp = root
+        .entry("mcp")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    let Some(mcp_obj) = mcp.as_object_mut() else {
+        return Err("`mcp` in opencode.json is not a JSON object".to_string());
+    };
+    if let Some(existing) = mcp_obj.get(SERVER_NAME) {
+        if existing.to_string().contains(toml_str) {
+            let _ = writeln!(text, "MCP server `{SERVER_NAME}`: already set for this bot.");
+        } else {
+            return Ok(Applied {
+                text: format!(
+                    "A `{SERVER_NAME}` MCP server is already configured in opencode.json and points elsewhere; \
+                     it was left alone and nothing was changed.\n"
+                ),
+                code: 2,
+            });
+        }
+    } else {
+        mcp_obj.insert(SERVER_NAME.to_string(), mcp_entry);
+        let rendered = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+        std::fs::write(&config_path, format!("{rendered}\n"))
+            .map_err(|e| format!("could not write opencode.json: {}", e.kind()))?;
+        let _ = writeln!(text, "MCP server `{SERVER_NAME}`: added to {}.", config_path.display());
+    }
+    let _ = writeln!(
+        text,
+        "Restart your opencode session: MCP servers are read when it starts."
+    );
+    Ok(Applied { text, code: 0 })
+}
+
+fn execute_opencode(args: &SetupArgs, config: &Config) -> Result<Applied, String> {
+    let name = Slot::project(&args.project, "opencode").map_err(|e| e.to_string())?;
+    let resolved = resolve(args, config, &name)?;
+    if !config.runner.cli.opencode.enabled {
+        return Err("opencode is not enabled on this runner ([runner.cli.opencode] enabled)".to_string());
+    }
+    let checker = Checker::new(InstallKind::RunnerTmux);
+    let _opencode = checker
+        .locate(&config.runner.cli.opencode.binary)
+        .ok_or_else(|| "the opencode CLI was not found".to_string())?;
+    let launch_program = config
+        .runner
+        .cli
+        .opencode
+        .launch_command
+        .first()
+        .and_then(|word| checker.locate(word))
+        .ok_or_else(|| "the launch command of the CLI was not found".to_string())?;
+    let plan = opencode_plan(
+        config,
+        &OpencodeInputs {
+            key: &args.project,
+            dir: resolved.dir,
+            bot_id: &resolved.bot_id,
+            state_dir: &resolved.state_dir,
+            mcp_server: &resolved.mcp_server,
+            launch_program: &launch_program,
+        },
+    )?;
+    if args.apply {
+        apply_opencode(&plan)
+    } else {
+        Ok(Applied {
+            text: render_opencode(&plan)?,
             code: 0,
         })
     }

@@ -320,6 +320,23 @@ pub fn posture(config: &Config) -> Vec<PostureLine> {
             text: "opencode: disabled".to_string(),
         });
     }
+    let agy = &runner.cli.agy;
+    let agy_tmux_bypass = session_report::agy_bypasses(&agy.launch_command);
+    let agy_headless_bypass = session_report::agy_bypasses(&agy.headless_args);
+    lines.push(PostureLine {
+        warn: agy.enabled && (agy_tmux_bypass || agy_headless_bypass),
+        text: format!(
+            "agy: {}, session launch command {:?}, headless arguments {:?}{}",
+            if agy.enabled { "enabled" } else { "disabled" },
+            agy.launch_command,
+            agy.headless_args,
+            if agy.enabled && (agy_tmux_bypass || agy_headless_bypass) {
+                "; PERMISSION CHECKS ARE OFF"
+            } else {
+                ""
+            }
+        ),
+    });
     lines
 }
 

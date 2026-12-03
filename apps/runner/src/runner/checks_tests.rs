@@ -670,11 +670,28 @@ async fn the_tmux_channel_has_no_switch_and_claude_and_codex_are_verified() {
         matches!(fx.run(&config, m, addr, &delivery()).await, Verdict::Run(_)),
         "no switch is needed"
     );
-    // opencode on tmux: refused entirely, enabled or not.
-    let m = ok_mock(task_view(&fx.project_dir, "tmux", "opencode"));
+    // opencode and agy on tmux follow their own enabled switch and binary availability.
+    for cli in ["opencode", "agy"] {
+        let m = ok_mock(task_view(&fx.project_dir, "tmux", cli));
+        let (addr, _server) = serve(m.clone()).await;
+        let mut config = fx.config(addr);
+        config.runner.tmux.binary = path.to_string_lossy().into_owned();
+        if cli == "opencode" {
+            config.runner.cli.opencode.enabled = true;
+            config.runner.cli.opencode.binary = path.to_string_lossy().into_owned();
+        } else {
+            config.runner.cli.agy.enabled = true;
+            config.runner.cli.agy.binary = path.to_string_lossy().into_owned();
+        }
+        assert!(
+            matches!(fx.run(&config, m, addr, &delivery()).await, Verdict::Run(_)),
+            "{cli} is accepted on tmux when enabled"
+        );
+    }
+    // An unknown CLI on tmux is refused with cli_unverified.
+    let m = ok_mock(task_view(&fx.project_dir, "tmux", "vim"));
     let (addr, _server) = serve(m.clone()).await;
     let mut config = fx.config(addr);
-    config.runner.cli.opencode.enabled = true;
     config.runner.tmux.binary = path.to_string_lossy().into_owned();
     let (code, _) = refused(&fx.run(&config, m, addr, &delivery()).await);
     assert_eq!(code, "cli_unverified");

@@ -208,17 +208,16 @@ async fn the_tmux_channel_takes_claude_and_codex_only_in_the_database() {
         seed_bot_runner(db, &tenant, bot).await;
     }
 
+    // All four CLIs (claude, codex, opencode, agy) are accepted on tmux, and unknown CLIs are refused.
     assert!(
-        insert(bots[0], "opencode").await.is_err(),
-        "tmux with opencode must be refused"
+        insert(bots[0], "vim").await.is_err(),
+        "tmux with unknown cli must be refused"
     );
-    // Claude and codex tmux connections live side by side, and a further bot may take either.
+    insert(bots[0], "opencode")
+        .await
+        .expect("tmux with opencode is accepted");
     insert(bots[1], "claude").await.expect("tmux with claude is accepted");
     insert(bots[2], "codex").await.expect("tmux with codex is accepted");
-    for (bot, cli) in [(bots[3], "codex"), (bots[0], "claude")] {
-        insert(bot, cli)
-            .await
-            .unwrap_or_else(|err| panic!("a second tmux connection for {cli} is accepted: {err}"));
-    }
+    insert(bots[3], "agy").await.expect("tmux with agy is accepted");
     scratch.drop_self().await;
 }

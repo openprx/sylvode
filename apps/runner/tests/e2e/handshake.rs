@@ -111,6 +111,7 @@ async fn a_matching_protocol_is_reported_at_start_and_again_after_the_interval()
             "cli.claude",
             "cli.codex",
             "cli.opencode",
+            "cli.agy",
             "mcp_server",
             "runner",
             "posture"
@@ -118,7 +119,7 @@ async fn a_matching_protocol_is_reported_at_start_and_again_after_the_interval()
     );
     // The defaults run with permission checks off, on both channels.
     assert_eq!(
-        body["components"][7],
+        body["components"][8],
         json!({"component": "posture", "cli": "claude", "status": "warn", "bypass": {"tmux": true, "headless": true}})
     );
     assert_eq!(

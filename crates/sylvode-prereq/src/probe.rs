@@ -36,6 +36,7 @@ pub enum Cli {
     Claude,
     Codex,
     Opencode,
+    Agy,
 }
 
 impl Cli {
@@ -46,6 +47,7 @@ impl Cli {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Opencode => "opencode",
+            Self::Agy => "agy",
         }
     }
 }
@@ -404,8 +406,7 @@ impl Checker {
     }
 
     /// The `cli.<name>` row from `<cli> --version`. Only a `selected` CLI can fail; any other is
-    /// reported as information. opencode is never verified: it is `warn` with
-    /// `detail.state = "unverified"` (`info` when not selected).
+    /// reported as information.
     #[must_use]
     pub fn check_cli(&self, cli: Cli, selected: bool, binary: Option<&Path>) -> Component {
         let name = format!("cli.{}", cli.name());
@@ -431,21 +432,14 @@ impl Checker {
             RunOutcome::Exited { code: Some(0), stdout } => parse_version_token(&stdout),
             _ => None,
         };
-        let finding = match (cli, &version) {
-            (_, None) => Finding::Unparsable,
-            (Cli::Opencode, Some(_)) => Finding::Unverified,
-            (_, Some(_)) => Finding::Healthy,
+        let finding = match &version {
+            None => Finding::Unparsable,
+            Some(_) => Finding::Healthy,
         };
         let (status, required) = judge(finding);
         let mut component = Component::new(name, true, status, required);
         component.path = Some(path.to_string_lossy().into_owned());
         component.version = version;
-        if cli == Cli::Opencode {
-            component = component.with_detail("state", json!("unverified"));
-            if finding == Finding::Unverified {
-                component.hint = Some("opencode integration is unverified".to_string());
-            }
-        }
         if finding == Finding::Unparsable {
             component.hint = Some(format!("could not read the version from `{} --version`", cli.name()));
         }

@@ -20,7 +20,7 @@ export interface Governance {
 
 export const LEVELS = ['observer', 'advisor', 'voter', 'vetoer', 'autonomous'] as const;
 export type Level = (typeof LEVELS)[number];
-export const CLIS = ['claude', 'codex', 'opencode'] as const;
+export const CLIS = ['claude', 'codex', 'opencode', 'agy'] as const;
 export type Cli = (typeof CLIS)[number];
 export const CHANNELS = ['tmux', 'headless'] as const;
 export type Channel = (typeof CHANNELS)[number];

@@ -15,7 +15,7 @@
 
 use std::path::Path;
 
-use super::config::{RunnerClaudeConfig, RunnerCodexConfig};
+use super::config::{RunnerAgyConfig, RunnerClaudeConfig, RunnerCodexConfig, RunnerOpencodeConfig};
 
 /// The name of the MCP server in the per-bot files and in tool names (`mcp__sylvode__...`).
 pub const SERVER_NAME: &str = "sylvode";
@@ -325,15 +325,88 @@ pub fn codex_headless_argv(
     Ok(argv)
 }
 
-/// The argument vector of a headless opencode run: `opencode run <prompt>`; it follows its own
-/// configuration.
+/// The argument vector of opencode in a session the runner creates, `program` first.
+///
+/// # Errors
+///
+/// [`LaunchError`] for a path that is not UTF-8 or an empty `launch_command`.
+pub fn opencode_session_argv(program: &Path, cfg: &RunnerOpencodeConfig) -> Result<Vec<String>, LaunchError> {
+    let Some((_, rest)) = cfg.launch_command.split_first() else {
+        return Err(LaunchError::Unsafe("the launch command is empty".to_string()));
+    };
+    let mut argv = vec![utf8(program)?];
+    argv.extend(rest.iter().cloned());
+    Ok(argv)
+}
+
+/// The argument vector of agy in a session the runner creates, `program` first.
+///
+/// A whole word `{settings}` is replaced by `settings_json`; otherwise `--settings <settings_json>`
+/// is appended so the session loads the bot's MCP configuration without mutating user settings.
+///
+/// # Errors
+///
+/// [`LaunchError`] for a path that is not UTF-8 or an empty `launch_command`.
+pub fn agy_session_argv(
+    program: &Path,
+    cfg: &RunnerAgyConfig,
+    settings_json: &Path,
+) -> Result<Vec<String>, LaunchError> {
+    let Some((_, rest)) = cfg.launch_command.split_first() else {
+        return Err(LaunchError::Unsafe("the launch command is empty".to_string()));
+    };
+    let settings = utf8(settings_json)?;
+    let places_settings = rest.iter().any(|word| word == PLACEHOLDER_SETTINGS);
+    let mut argv = vec![utf8(program)?];
+    argv.extend(rest.iter().map(|word| {
+        if word == PLACEHOLDER_SETTINGS {
+            settings.clone()
+        } else {
+            word.clone()
+        }
+    }));
+    if !places_settings {
+        argv.push("--settings".to_string());
+        argv.push(settings);
+    }
+    Ok(argv)
+}
+
+/// The argument vector of a headless agy run: `agy -p <prompt>` followed by `headless_args` and
+/// `--settings <settings_json>`.
 ///
 /// # Errors
 ///
 /// [`LaunchError`] for an invalid prompt or a path that is not UTF-8.
-pub fn opencode_headless_argv(program: &Path, prompt: &str) -> Result<Vec<String>, LaunchError> {
+pub fn agy_headless_argv(
+    program: &Path,
+    cfg: &RunnerAgyConfig,
+    settings_json: &Path,
+    prompt: &str,
+) -> Result<Vec<String>, LaunchError> {
     check_prompt(prompt)?;
-    Ok(vec![utf8(program)?, "run".to_string(), prompt.to_string()])
+    let mut argv = vec![utf8(program)?, "-p".to_string(), prompt.to_string()];
+    argv.extend(cfg.headless_args.iter().cloned());
+    argv.push("--settings".to_string());
+    argv.push(utf8(settings_json)?);
+    Ok(argv)
+}
+
+/// The argument vector of a headless opencode run: `opencode run [headless_args...] <prompt>`.
+///
+/// # Errors
+///
+/// [`LaunchError`] for an invalid prompt or a path that is not UTF-8.
+pub fn opencode_headless_argv(
+    program: &Path,
+    cfg: &RunnerOpencodeConfig,
+    prompt: &str,
+) -> Result<Vec<String>, LaunchError> {
+    check_prompt(prompt)?;
+    let mut argv = vec![utf8(program)?, "run".to_string()];
+    argv.extend(cfg.headless_args.iter().cloned());
+    argv.push(prompt.to_string());
+    Ok(argv)
 }
 
 /// Quotes one word for a POSIX shell: single quotes, with `'` written as `'\''`.

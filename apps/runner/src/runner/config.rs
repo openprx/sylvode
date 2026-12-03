@@ -143,7 +143,7 @@ pub struct RunnerTmuxConfig {
 pub struct SessionOverride {
     /// The bot's id: a lower case, hyphenated UUID.
     pub bot: String,
-    /// `claude` or `codex`.
+    /// `claude`, `codex`, `opencode` or `agy`.
     pub cli: String,
     /// The tmux session names, 1 to 8, each `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` and never shaped
     /// like `<KEY>-<cli>`. The first is the primary.
@@ -232,6 +232,7 @@ pub struct RunnerCliConfig {
     pub claude: RunnerClaudeConfig,
     pub codex: RunnerCodexConfig,
     pub opencode: RunnerOpencodeConfig,
+    pub agy: RunnerAgyConfig,
 }
 
 /// claude is always enabled: there is no `enabled` key.
@@ -321,9 +322,15 @@ pub struct CliSettings<'a> {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct RunnerOpencodeConfig {
-    /// Experimental until verified; `true` makes it selectable.
+    /// Off until the operator turns opencode on.
     pub enabled: bool,
     pub binary: String,
+    /// The words of the command a session the runner creates runs.
+    pub launch_command: Vec<String>,
+    /// Arguments of a headless run, before the prompt.
+    pub headless_args: Vec<String>,
+    /// Foreground process names that identify the CLI's pane.
+    pub process_names: Vec<String>,
 }
 
 impl Default for RunnerOpencodeConfig {
@@ -331,6 +338,39 @@ impl Default for RunnerOpencodeConfig {
         Self {
             enabled: false,
             binary: "opencode".to_string(),
+            launch_command: vec!["opencode".to_string()],
+            headless_args: Vec::new(),
+            process_names: vec!["opencode".to_string(), "node".to_string()],
+        }
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct RunnerAgyConfig {
+    /// Off until the operator turns agy (Antigravity CLI) on.
+    pub enabled: bool,
+    pub binary: String,
+    /// The words of the command a session the runner creates runs. Whole-word placeholder:
+    /// `{settings}` (see `launch.rs`).
+    pub launch_command: Vec<String>,
+    /// Arguments of a headless run, after `-p <prompt>`.
+    pub headless_args: Vec<String>,
+    /// Reserved for hook integration when supported.
+    pub hooks: bool,
+    /// Foreground process names that identify the CLI's pane.
+    pub process_names: Vec<String>,
+}
+
+impl Default for RunnerAgyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            binary: "agy".to_string(),
+            launch_command: vec!["agy".to_string(), "--dangerously-skip-permissions".to_string()],
+            headless_args: vec!["--dangerously-skip-permissions".to_string()],
+            hooks: false,
+            process_names: vec!["agy".to_string()],
         }
     }
 }
@@ -357,7 +397,7 @@ impl Default for RunnerMcpConfig {
 }
 
 impl RunnerConfig {
-    /// The launch settings of `cli`; `None` for a CLI without the tmux channel.
+    /// The launch settings of `cli`; `None` for an unknown CLI.
     pub fn cli_settings(&self, cli: &str) -> Option<CliSettings<'_>> {
         match cli {
             "claude" => Some(CliSettings {
@@ -367,6 +407,14 @@ impl RunnerConfig {
             "codex" => Some(CliSettings {
                 launch_command: &self.cli.codex.launch_command,
                 process_names: &self.cli.codex.process_names,
+            }),
+            "opencode" => Some(CliSettings {
+                launch_command: &self.cli.opencode.launch_command,
+                process_names: &self.cli.opencode.process_names,
+            }),
+            "agy" => Some(CliSettings {
+                launch_command: &self.cli.agy.launch_command,
+                process_names: &self.cli.agy.process_names,
             }),
             _ => None,
         }
@@ -435,7 +483,7 @@ impl RunnerConfig {
             ));
         }
         let words_ok = |words: &[String]| words.iter().all(|word| !word.chars().any(char::is_control));
-        for cli in ["claude", "codex"] {
+        for cli in ["claude", "codex", "opencode", "agy"] {
             let Some(settings) = self.cli_settings(cli) else {
                 continue;
             };
@@ -462,6 +510,8 @@ impl RunnerConfig {
         for (key, words) in [
             ("runner.cli.claude.headless_args", &self.cli.claude.headless_args),
             ("runner.cli.codex.headless_args", &self.cli.codex.headless_args),
+            ("runner.cli.opencode.headless_args", &self.cli.opencode.headless_args),
+            ("runner.cli.agy.headless_args", &self.cli.agy.headless_args),
         ] {
             if !words_ok(words) {
                 return Err(format!("{key} must not hold control characters"));
@@ -477,6 +527,7 @@ impl RunnerConfig {
             ("runner.cli.claude.binary", &self.cli.claude.binary),
             ("runner.cli.codex.binary", &self.cli.codex.binary),
             ("runner.cli.opencode.binary", &self.cli.opencode.binary),
+            ("runner.cli.agy.binary", &self.cli.agy.binary),
             ("runner.mcp.server_binary", &self.mcp.server_binary),
         ] {
             if binary.trim().is_empty() || binary.chars().any(char::is_control) {
@@ -494,8 +545,8 @@ fn validate_sessions(sessions: &[SessionOverride]) -> Result<(), String> {
         if !canonical {
             return Err(format!("{at}.bot must be a bot id: a lower case, hyphenated UUID"));
         }
-        if !matches!(entry.cli.as_str(), "claude" | "codex") {
-            return Err(format!("{at}.cli must be claude or codex"));
+        if !matches!(entry.cli.as_str(), "claude" | "codex" | "opencode" | "agy") {
+            return Err(format!("{at}.cli must be claude, codex, opencode or agy"));
         }
         if entry.names.is_empty() || entry.names.len() > usize::from(super::tmux::MAX_POOL_MEMBERS) {
             return Err(format!(

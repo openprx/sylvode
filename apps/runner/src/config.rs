@@ -2075,7 +2075,6 @@ url = "http://127.0.0.1:9000/hook"
                 entry(&SESSION_OTHER_BOT.replace('-', ""), "claude", "x"),
                 "runner.tmux.sessions[0].bot",
             ),
-            (entry(SESSION_BOT, "opencode", "x"), "runner.tmux.sessions[0].cli"),
             (entry(SESSION_BOT, "bash", "x"), "runner.tmux.sessions[0].cli"),
             (entry(SESSION_BOT, "claude", "a:b"), "runner.tmux.sessions[0].name"),
             (entry(SESSION_BOT, "claude", "-x"), "runner.tmux.sessions[0].name"),
@@ -2401,8 +2400,8 @@ url = "http://127.0.0.1:9000/hook"
             ("[runner.cli.codex]", "approval = \"never\""),
             ("[runner.cli.codex]", "dangerously_bypass_permissions = true"),
             ("[runner.cli.codex]", "env_passthrough = []"),
-            ("[runner.cli.opencode]", "process_names = [\"opencode\"]"),
             ("[runner.cli.opencode]", "env_passthrough = []"),
+            ("[runner.cli.agy]", "env_passthrough = []"),
             ("[runner.mcp]", "mcp_config_path = \"/x\""),
         ] {
             let name = key.split(' ').next().unwrap_or(key);
@@ -2449,7 +2448,9 @@ url = "http://127.0.0.1:9000/hook"
         assert_eq!(settings.launch_command.len(), 3);
         assert!(!config.runner.cli.codex.hooks);
         assert_eq!(settings.process_names, ["codex", "node"]);
-        assert!(config.runner.cli_settings("opencode").is_none());
+        assert!(config.runner.cli_settings("opencode").is_some());
+        assert!(config.runner.cli_settings("agy").is_some());
+        assert!(config.runner.cli_settings("unknown").is_none());
         assert_eq!(config.runner.push_settle_ms("codex"), 900);
         assert_eq!(config.runner.push_settle_ms("claude"), 300);
         // The global value wins when it is longer.

@@ -7,9 +7,9 @@ use super::detect::Dialog;
 
 /// What the runner knows about one CLI.
 pub struct CliProfile {
-    /// `claude`, `codex` or `opencode`.
+    /// `claude`, `codex`, `opencode` or `agy`.
     pub name: &'static str,
-    /// Whether the CLI may run on the tmux channel (opencode is not verified for it).
+    /// Whether the CLI may run on the tmux channel.
     pub tmux: bool,
     /// The glyphs that start the input line.
     pub prompt_glyphs: &'static [char],
@@ -37,6 +37,8 @@ pub enum McpProbe {
     ClaudeMcpGet,
     /// `codex mcp get sylvode --json`; the arguments carry `<bot>.toml`.
     CodexMcpGetJson,
+    /// `agy mcp list`; the arguments carry `--settings <bot>.agy.json`.
+    AgyMcpList,
 }
 
 impl McpProbe {
@@ -45,6 +47,7 @@ impl McpProbe {
         match self {
             Self::ClaudeMcpGet => format!("{bot_id}.claude.json"),
             Self::CodexMcpGetJson => format!("{bot_id}.toml"),
+            Self::AgyMcpList => format!("{bot_id}.agy.json"),
         }
     }
 
@@ -53,6 +56,7 @@ impl McpProbe {
         match self {
             Self::ClaudeMcpGet => &["mcp", "get", "sylvode"],
             Self::CodexMcpGetJson => &["mcp", "get", "sylvode", "--json"],
+            Self::AgyMcpList => &["mcp", "list"],
         }
     }
 }
@@ -91,26 +95,72 @@ pub static CODEX: CliProfile = CliProfile {
     dialogs: codex_dialogs,
 };
 
-/// opencode: headless only.
+/// opencode.
 pub static OPENCODE: CliProfile = CliProfile {
     name: "opencode",
-    tmux: false,
-    prompt_glyphs: &['>'],
-    options_use_prompt_glyph: false,
-    placeholders: &[],
-    pasted_markers: &["[Sylvode"],
+    tmux: true,
+    prompt_glyphs: &['>', '\u{276f}', '\u{203a}'],
+    options_use_prompt_glyph: true,
+    placeholders: &["Ask anything...", "Type a message..."],
+    pasted_markers: &["[Sylvode", "[Pasted"],
     footer_bypass: None,
     mcp_probe: None,
-    dialogs: no_dialogs,
+    dialogs: opencode_dialogs,
+};
+
+/// agy (Antigravity CLI).
+pub static AGY: CliProfile = CliProfile {
+    name: "agy",
+    tmux: true,
+    prompt_glyphs: &['>', '\u{276f}', '\u{203a}'],
+    options_use_prompt_glyph: true,
+    placeholders: &["Ask anything", "Type a message"],
+    pasted_markers: &["[Sylvode", "[Pasted"],
+    footer_bypass: Some("bypass permissions"),
+    mcp_probe: Some(McpProbe::AgyMcpList),
+    dialogs: agy_dialogs,
 };
 
 /// The profile of the CLI called `name`.
 pub fn profile(name: &str) -> Option<&'static CliProfile> {
-    [&CLAUDE, &CODEX, &OPENCODE].into_iter().find(|p| p.name == name)
+    [&CLAUDE, &CODEX, &OPENCODE, &AGY].into_iter().find(|p| p.name == name)
 }
 
-const fn no_dialogs(_screen: &str) -> Option<Dialog> {
-    None
+fn opencode_dialogs(screen: &str) -> Option<Dialog> {
+    if screen.contains("usage limit") || screen.contains("rate limit exceeded") {
+        Some(Dialog::UsageLimit)
+    } else if screen.contains("Select a provider")
+        || screen.contains("Connect a provider")
+        || screen.contains("Please log in")
+    {
+        Some(Dialog::NotLoggedIn)
+    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this directory") {
+        Some(Dialog::Trust)
+    } else if screen.contains("Permission required") || screen.contains("Allow once") {
+        Some(Dialog::CommandPermission)
+    } else {
+        None
+    }
+}
+
+fn agy_dialogs(screen: &str) -> Option<Dialog> {
+    if screen.contains("usage limit") || screen.contains("quota exceeded") {
+        Some(Dialog::UsageLimit)
+    } else if screen.contains("Sign in to")
+        || screen.contains("Please sign in")
+        || screen.contains("Select login method")
+    {
+        Some(Dialog::NotLoggedIn)
+    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this workspace") {
+        Some(Dialog::Trust)
+    } else if screen.contains("Permission required")
+        || screen.contains("Approve command")
+        || screen.contains("Allow tool")
+    {
+        Some(Dialog::CommandPermission)
+    } else {
+        None
+    }
 }
 
 fn claude_dialogs(screen: &str) -> Option<Dialog> {

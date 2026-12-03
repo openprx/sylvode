@@ -120,7 +120,7 @@ pub struct Accepted {
     /// the slot is a bot's, which never uses a directory).
     pub dir_checked: bool,
     pub channel: Channel,
-    /// `claude`, `codex` or `opencode`.
+    /// `claude`, `codex`, `opencode` or `agy`.
     pub cli: String,
     /// The program that runs the CLI, as found on the `PATH` or given as `binary`.
     pub program: PathBuf,
@@ -343,6 +343,7 @@ pub async fn check_delivery(ctx: Context<'_>, payload: &Value) -> Verdict {
         "claude" => (true, &runner.cli.claude.binary),
         "codex" => (runner.cli.codex.enabled, &runner.cli.codex.binary),
         "opencode" => (runner.cli.opencode.enabled, &runner.cli.opencode.binary),
+        "agy" => (runner.cli.agy.enabled, &runner.cli.agy.binary),
         _ => return refuse("cli_unavailable", "the project's CLI is not known to this runner"),
     };
     if !enabled {

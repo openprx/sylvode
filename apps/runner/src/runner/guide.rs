@@ -1,6 +1,6 @@
 //! Installing the agent guide into a project (design sections 4.10 and 8.5).
 //!
-//! - **codex and opencode:** a managed section in the project's `AGENTS.md`.
+//! - **codex, opencode and agy:** a managed section in the project's `AGENTS.md`.
 //! - **claude:** the skill directory `.claude/skills/sylvode-mcp/` with `SKILL.md`,
 //!   `reference/tools.md` and `.sylvode-managed`, plus a `.git/info/exclude` line.
 //!

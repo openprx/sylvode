@@ -70,6 +70,7 @@ pub fn prepare(config: &Config, state: &StateDir, accepted: &Accepted, mcp_serve
     })?;
     let toml = state.mcp_toml(&bot.bot_id);
     let claude_json = state.claude_mcp_json(&bot.bot_id);
+    let agy_json = state.agy_settings_json(&bot.bot_id);
     let prompt = &accepted.message;
     let args = match accepted.cli.as_str() {
         "claude" => launch::claude_headless_argv(
@@ -80,7 +81,8 @@ pub fn prepare(config: &Config, state: &StateDir, accepted: &Accepted, mcp_serve
             prompt,
         ),
         "codex" => launch::codex_headless_argv(&accepted.program, &runner.cli.codex, mcp_server, &toml, prompt),
-        _ => launch::opencode_headless_argv(&accepted.program, prompt),
+        "agy" => launch::agy_headless_argv(&accepted.program, &runner.cli.agy, &agy_json, prompt),
+        _ => launch::opencode_headless_argv(&accepted.program, &runner.cli.opencode, prompt),
     };
     let args = args.map_err(|e| {
         tracing::error!("headless launch refused: {e}");

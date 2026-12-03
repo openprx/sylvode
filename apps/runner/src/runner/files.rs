@@ -265,6 +265,14 @@ impl StateDir {
         self.root.join("mcp").join(format!("{bot_id}.claude.json"))
     }
 
+    pub fn agy_settings_json(&self, bot_id: &str) -> PathBuf {
+        self.root.join("mcp").join(format!("{bot_id}.agy.json"))
+    }
+
+    pub fn opencode_config_json(&self, bot_id: &str) -> PathBuf {
+        self.root.join("mcp").join(format!("{bot_id}.opencode.json"))
+    }
+
     pub fn claude_settings(&self, name: &Slot) -> PathBuf {
         self.root
             .join("sessions")
@@ -331,6 +339,16 @@ impl StateDir {
             "mcpServers": { SERVER_NAME: mcp_server_entry(server, toml_text) }
         }))
         .map_err(|e| e.to_string())?;
+        let opencode_json = serde_json::to_string_pretty(&json!({
+            "mcp": {
+                SERVER_NAME: {
+                    "type": "local",
+                    "command": [server, "serve", "--transport", "stdio", "--config", toml_text],
+                    "enabled": true,
+                }
+            }
+        }))
+        .map_err(|e| e.to_string())?;
         let mcp = private_dir(&self.fd, "mcp")?;
         let first = write_private(&mcp, &format!("{}.toml", bot.bot_id), toml.as_bytes())?;
         let second = write_private(
@@ -338,8 +356,18 @@ impl StateDir {
             &format!("{}.claude.json", bot.bot_id),
             format!("{json}\n").as_bytes(),
         )?;
+        let third = write_private(
+            &mcp,
+            &format!("{}.agy.json", bot.bot_id),
+            format!("{json}\n").as_bytes(),
+        )?;
+        let fourth = write_private(
+            &mcp,
+            &format!("{}.opencode.json", bot.bot_id),
+            format!("{opencode_json}\n").as_bytes(),
+        )?;
         Ok(Written {
-            changed: first || second,
+            changed: first || second || third || fourth,
         })
     }
 

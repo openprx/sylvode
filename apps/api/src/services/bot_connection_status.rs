@@ -50,7 +50,7 @@ const SESSION_FIELDS: [(&str, &[&str]); 5] = [
     ("mcp", &["ok", "missing", "other", "stale"]),
 ];
 /// The CLI types a session row may name.
-const SESSION_CLIS: [&str; 3] = ["claude", "codex", "opencode"];
+const SESSION_CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
 /// The channels the `posture` component reports on.
 const POSTURE_CHANNELS: [&str; 2] = ["tmux", "headless"];
 
@@ -59,11 +59,11 @@ const POSTURE_CHANNELS: [&str; 2] = ["tmux", "headless"];
 // ---------------------------------------------------------------------------------------------
 
 /// Whether `name` is a component the API keeps: `tmux`, `cli.claude`, `cli.codex`, `cli.opencode`,
-/// `mcp_server` or `api_protocol`.
+/// `cli.agy`, `mcp_server` or `api_protocol`.
 fn is_known_component(name: &str) -> bool {
     matches!(
         name,
-        "tmux" | "cli.claude" | "cli.codex" | "cli.opencode" | "mcp_server" | "api_protocol"
+        "tmux" | "cli.claude" | "cli.codex" | "cli.opencode" | "cli.agy" | "mcp_server" | "api_protocol"
     )
 }
 
