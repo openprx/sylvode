@@ -170,6 +170,7 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
         outcome?.output && typeof outcome.output === "object"
           ? (outcome.output as {
               id?: unknown;
+              values?: Record<string, unknown>;
               capabilities?: { payment_fields?: unknown[] };
             })
           : undefined;
@@ -178,8 +179,16 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
       setChecked(false);
       if (mode() === "create") {
         const hasPayment =
-          Array.isArray(created?.capabilities?.payment_fields) &&
-          created.capabilities.payment_fields.length > 0;
+          (Array.isArray(created?.capabilities?.payment_fields) &&
+            created.capabilities.payment_fields.length > 0) ||
+          Object.values(created?.values ?? {}).some(
+            (v) => v !== null && typeof v === "object" && "intent_id" in v && "status" in v,
+          ) ||
+          (site
+            .manifest()
+            ?.bindings.find((b) => b.key === bindingKey())
+            ?.visitor.read_fields.includes("payment") ??
+            false);
         if (createdId && canViewMine() && (hasPayment || props.props.open_created === true)) {
           navigate(`/records/${encodeURIComponent(bindingKey())}/${encodeURIComponent(createdId)}`);
           return;
