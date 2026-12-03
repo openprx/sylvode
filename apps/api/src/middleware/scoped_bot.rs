@@ -267,7 +267,18 @@ pub async fn ensure_bot_level(
         return Err(refuse());
     };
     let access = BotAccess::from_row(row.runner, &row.project_scope, &row.default_project_level);
-    if access == BotAccess::Workspace {
+    let check_approval = needed > Level::Read && !crate::middleware::bot_auth::write_approval_cleared();
+    let approval_rules = if check_approval {
+        let rules = super::write_approval::load_rules(db, bot_id).await?;
+        if rules.iter().any(|rule| rule.required) {
+            Some(rules)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if access == BotAccess::Workspace && approval_rules.is_none() {
         return Ok(());
     }
     let resolved = match target {
@@ -298,12 +309,32 @@ pub async fn ensure_bot_level(
         ),
         Secondary::FlowObject(id) => flow_object(db, &id.to_string(), bot_id).await?,
     };
+    if access == BotAccess::Workspace {
+        if let (
+            Some(rules),
+            Target::Project {
+                workspace_id,
+                project_id,
+            },
+        ) = (&approval_rules, resolved)
+            && workspace_id == row.workspace_id
+            && super::write_approval::secondary_write_blocked(rules, project_id, false)
+        {
+            return Err(super::write_approval::unsupported());
+        }
+        return Ok(());
+    }
     match resolved {
         Target::Own => Ok(()),
         Target::Project {
             workspace_id,
             project_id,
         } if workspace_id == row.workspace_id && level_in_project(db, access, bot_id, project_id).await? >= needed => {
+            if let Some(rules) = &approval_rules
+                && super::write_approval::secondary_write_blocked(rules, project_id, false)
+            {
+                return Err(super::write_approval::unsupported());
+            }
             Ok(())
         }
         _ => Err(refuse()),
@@ -552,6 +583,12 @@ fn project_target(row: Option<ProjectRow>) -> Target {
     }
 }
 
+#[derive(FromQueryResult)]
+struct Present {
+    #[allow(dead_code, reason = "only whether the row exists matters")]
+    present: i32,
+}
+
 async fn one<T: FromQueryResult>(
     db: &impl ConnectionTrait,
     sql: &str,
@@ -724,6 +761,21 @@ pub async fn resolve(
             )
             .await?,
         )),
+        // A held write of this bot that belongs to no project is the bot's own: it can read it (and
+        // so follow its approval) whatever project levels it holds. Everyone else's view is the
+        // draft handler's.
+        Find::Table("artefact_drafts", _)
+            if one::<Present>(
+                db,
+                "SELECT 1 AS present FROM artefact_drafts WHERE id::text = $1 AND project_id IS NULL \
+                 AND kind = 'bot_write' AND author_kind = 'bot' AND author_id = $2",
+                vec![first.clone().into(), bot_id.into()],
+            )
+            .await?
+            .is_some() =>
+        {
+            Ok(Target::Own)
+        }
         Find::Table(table, _) => Ok(project_target(
             one(
                 db,

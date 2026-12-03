@@ -259,6 +259,28 @@ jobs:
         working-directory: frontend
         run: bun run build
 
+  site:
+    name: Site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        working-directory: site
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        working-directory: site
+        run: bun x tsc --noEmit
+      - name: Tests
+        working-directory: site
+        run: bun test
+      - name: Build
+        working-directory: site
+        run: bun run build
+
   universal-forms:
     name: Universal Forms Gates
     runs-on: ubuntu-24.04

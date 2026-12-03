@@ -182,9 +182,11 @@ impl PreparedUpload {
         &self.bytes
     }
 
-    /// Stores the package as a private package of the workspace, in `tx`: the signing key is locked
-    /// first (a key revoked meanwhile refuses), an identical earlier upload answers with its
-    /// existing row, and the version and quota rules apply.
+    /// Stores the package as a private package of the workspace, in `tx`: the workspace upload lock
+    /// is acquired before the signing key so lock order matches `delete_package`
+    /// (`upload lock -> publisher key -> installations -> package row`), a key revoked meanwhile
+    /// refuses, an identical earlier upload answers with its existing row, and the version and
+    /// quota rules apply.
     pub(crate) async fn store(
         self,
         tx: &sea_orm::DatabaseTransaction,
@@ -193,6 +195,8 @@ impl PreparedUpload {
     ) -> Result<PackageSummary, ApiError> {
         let Self { bytes, verified } = self;
         let package = &verified.package;
+        // Lock order: upload lock, publisher key, installations, package row.
+        store::lock_workspace_uploads(tx, workspace_id).await?;
         if !keys::lock_active(tx, verified.key_row).await? {
             return Err(Refusal::key_revoked().into());
         }
@@ -258,9 +262,12 @@ pub async fn upload_package(
     caller.require_admin()?;
     let bytes = read_file_part(multipart).await?;
     let prepared = PreparedUpload::verify(&state.db, workspace_id, bytes, Requester::Internal).await?;
-    let tx = state.db.begin().await?;
-    let summary = prepared.store(&tx, workspace_id, caller.user_id).await?;
-    tx.commit().await?;
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .manager(caller.user_id, &claims)
+        .await?;
+    let summary = prepared.store(locks.tx(), workspace_id, caller.user_id).await?;
+    locks.commit().await?;
     tracing::info!(%workspace_id, package_id = %summary.id, "package stored");
     Ok(ApiResponse::success(summary))
 }
@@ -361,26 +368,30 @@ pub async fn delete_package(
     if !is_digest(&digest) {
         return Err(package_not_found());
     }
-    let tx = state.db.begin().await?;
-    store::lock_workspace_uploads(&tx, workspace_id).await?;
-    let Some(row) = store::find_owned(&tx, Some(workspace_id), &digest).await? else {
-        return Err(if store::find_owned(&tx, None, &digest).await?.is_some() {
+    let locks = crate::locks::begin(&state.db, workspace_id, crate::locks::WsMode::Guard)
+        .await?
+        .manager(caller.user_id, &claims)
+        .await?;
+    let tx = locks.tx();
+    store::lock_workspace_uploads(tx, workspace_id).await?;
+    let Some(row) = store::find_owned(tx, Some(workspace_id), &digest).await? else {
+        return Err(if store::find_owned(tx, None, &digest).await?.is_some() {
             ApiError::conflict_coded("package_builtin", "a built-in package cannot be deleted", None)
         } else {
             package_not_found()
         });
     };
     // Lock order: upload lock, publisher key, installations, package row.
-    store::lock_package_key(&tx, row.id).await?;
-    if store::has_live_generation(&tx, row.id).await? {
+    store::lock_package_key(tx, row.id).await?;
+    if store::has_live_generation(tx, row.id).await? {
         return Err(package_in_use());
     }
-    store::delete_history_generations(&tx, row.id)
+    store::delete_history_generations(tx, row.id)
         .await
         .map_err(map_in_use)?;
-    store::delete_package(&tx, row.id).await.map_err(map_in_use)?;
+    store::delete_package(tx, row.id).await.map_err(map_in_use)?;
     // The deferred `active_generation` key is checked here: a revoke that slipped in is a conflict.
-    tx.commit().await.map_err(|err| map_in_use(err.into()))?;
+    locks.commit().await.map_err(map_in_use)?;
     tracing::info!(%workspace_id, package_id = %row.id, "package deleted");
     remove_orphan_blob(&state, workspace_id, &row.blob_digest).await;
     Ok(ApiResponse::ok())
@@ -491,6 +502,9 @@ fn analysis(manifest: &Manifest) -> Value {
         "layouts": manifest.layouts.iter().map(|l| json!({"key": l.key, "slots": l.slots})).collect::<Vec<_>>(),
         "pages": manifest.pages.iter()
             .map(|p| json!({"route": p.route, "layout": p.layout, "audience": p.audience, "nav": p.nav}))
+            .collect::<Vec<_>>(),
+        "site_bindings": manifest.site_bindings.iter()
+            .map(|b| json!({"binding_key": b.binding_key, "bind": b.bind}))
             .collect::<Vec<_>>(),
         "forms": manifest.binds.iter()
             .map(|(name, b)| json!({"bind": name, "create": b.create_from.is_some(), "requires_fields": b.requires_fields}))

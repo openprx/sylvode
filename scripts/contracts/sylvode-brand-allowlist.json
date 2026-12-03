@@ -11,7 +11,7 @@
         "scripts/lib/sylvode_brand_residue.py",
         "scripts/contracts/sylvode-brand-allowlist.json"
       ],
-      "pattern": "openpr_alloc|openpr_invoke|openpr\\.plugin\\.|(?i:openpr)|opr_",
+      "pattern": "openpr_alloc|openpr_invoke|openpr\\.plugin\\.|(?i:openpr)|(?i:opr_)",
       "explanation": "The residue detector, its documented usage, planted-hit controls and allow-list must name the retired spellings they reject. Listed first so other entries cannot count their own declarations as evidence of use."
     },
     {

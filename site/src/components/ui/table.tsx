@@ -36,15 +36,36 @@ export function TBody(props: { children?: JSX.Element }): JSX.Element {
   return <tbody>{props.children}</tbody>;
 }
 
-export function TR(props: { onClick?: () => void; children?: JSX.Element }): JSX.Element {
+export function TR(props: {
+  onClick?: () => void;
+  tabIndex?: number;
+  onKeyDown?: JSX.EventHandler<HTMLTableRowElement, KeyboardEvent>;
+  children?: JSX.Element;
+}): JSX.Element {
+  const clickable = () => Boolean(props.onClick);
   return (
     <tr
+      tabindex={props.tabIndex ?? (clickable() ? 0 : undefined)}
       class={cn(
         "border-b border-line last:border-b-0 hover:bg-hover",
-        props.onClick ? "cursor-pointer" : "",
+        clickable() ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-primary" : "",
       )}
       onClick={(event) => {
         if (!(event.target instanceof Element && event.target.closest("a"))) props.onClick?.();
+      }}
+      onKeyDown={(event) => {
+        if (typeof props.onKeyDown === "function") props.onKeyDown(event);
+        if (event.defaultPrevented || !props.onClick) return;
+        if (
+          event.target instanceof Element &&
+          event.target.closest("a, button, input, select, textarea")
+        ) {
+          return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          props.onClick();
+        }
       }}
     >
       {props.children}

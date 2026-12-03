@@ -171,6 +171,9 @@ max_change_hint_streams = 4096
 # workspace with many bots cannot take every place above. Beyond the limit the answer is 429 with
 # Retry-After. Default: 1024. Accepted range: 1..=100000.
 max_change_hint_streams_per_workspace = 1024
+# Hours a bot write held for approval waits for a workspace owner or administrator in the console
+# before it expires and can no longer be approved. Default: 72. Accepted range: 1..=720.
+bot_write_approval_ttl_hours = 72
 
 
 # ---------------------------------------------------------------------------------------------
@@ -357,6 +360,11 @@ transport = "stdio"
 # marks as writing is refused before any request. Reads are not affected.
 # allow_write_call = true
 
+# Whether the MCP server may answer `input_required` (confirmation of a destructive tool, missing
+# record fields, secret entry on a Sylvode page, a write held for approval). Default: true. false
+# is the rollback lever; the runner writes false for its bots (no person at the prompt).
+# input_required = true
+
 # Whether the MCP server offers push (`subscriptions/listen`). Default: true. false stops the
 # server declaring `tools.listChanged` and `resources.subscribe` and answers `subscriptions/listen`
 # with "method not found"; every read keeps working. The rollback lever for push.
@@ -378,6 +386,14 @@ transport = "stdio"
 # Time to the response headers on all HTTP/SSE routes. Open response streams may continue.
 # request_timeout_secs = 180
 
+# The key ring that seals `requestState` values and task handles. Without keys the server seals
+# `requestState` under a key made at start and offers no tasks. A key is 32 random bytes as 64 hex
+# characters (`openssl rand -hex 32`). To rotate: add the new key, deploy, point active_key at it,
+# deploy, and remove the old key after 7 days.
+# [mcp.state]
+# active_key = "k1"
+# keys = { k1 = "<64 hex characters>" }
+
 
 # ---------------------------------------------------------------------------------------------
 # [oauth] — authorization server for the API and the MCP server. Optional; off by default.
@@ -387,6 +403,7 @@ transport = "stdio"
 # short-lived, revocable access to one workspace on behalf of a signed-in person, who chooses the
 # workspace, the projects and the access on a consent page. Only the issuer is required.
 # ---------------------------------------------------------------------------------------------
+
 [oauth]
 # The public origin of this Sylvode, exactly as clients reach the web UI: an https URL with no
 # path, for example "https://sylvode.example.com". It appears byte for byte in the metadata and in

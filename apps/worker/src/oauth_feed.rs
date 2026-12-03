@@ -477,32 +477,47 @@ pub async fn prune_daily(db: &DatabaseConnection) -> Result<PruneReport, DbErr> 
 // The loop
 // -----------------------------------------------------------------------------------------------
 
-/// Wakes the writer when a trigger notifies the outbox channel. Reconnects forever; the writer's
-/// own tick covers the time the connection is down.
-async fn listen_for_outbox(db: DatabaseConnection, wake: Arc<Notify>) {
+/// Wakes the writer when a trigger notifies the outbox channel. Reconnects until `stop` signals
+/// shutdown; the writer's own tick covers the time the connection is down.
+async fn listen_for_outbox(db: DatabaseConnection, wake: Arc<Notify>, mut stop: tokio::sync::watch::Receiver<bool>) {
     use sea_orm::sqlx::postgres::PgListener;
     loop {
+        if *stop.borrow() {
+            return;
+        }
         let mut listener = match PgListener::connect_with(db.get_postgres_connection_pool()).await {
             Ok(listener) => listener,
             Err(error) => {
                 tracing::warn!(error = %error, "oauth outbox listener connect failed; the writer polls");
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::select! {
+                    biased;
+                    _ = stop.wait_for(|stopped| *stopped) => return,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
                 continue;
             }
         };
         if let Err(error) = listener.listen(api::oauth::stream::OUTBOX_CHANNEL).await {
             tracing::warn!(error = %error, "oauth outbox LISTEN failed; the writer polls");
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopped| *stopped) => return,
+                () = tokio::time::sleep(Duration::from_secs(1)) => {}
+            }
             continue;
         }
         // Rows may have arrived while no listener was connected.
         wake.notify_one();
         loop {
-            match listener.recv().await {
-                Ok(_) => wake.notify_one(),
-                Err(error) => {
-                    tracing::warn!(error = %error, "oauth outbox LISTEN dropped; reconnecting");
-                    break;
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopped| *stopped) => return,
+                recv = listener.recv() => match recv {
+                    Ok(_) => wake.notify_one(),
+                    Err(error) => {
+                        tracing::warn!(error = %error, "oauth outbox LISTEN dropped; reconnecting");
+                        break;
+                    }
                 }
             }
         }
@@ -538,22 +553,28 @@ async fn drain_outbox(db: &DatabaseConnection) {
     }
 }
 
-/// Runs the writer and the retention for the life of the process. With `[oauth]` configured it
+/// Runs the writer and the retention until `stop` signals shutdown. With `[oauth]` configured it
 /// writes the feed; without it only the retention runs, so the outbox the triggers keep filling
 /// stays bounded.
-pub async fn run(db: DatabaseConnection, config: Option<Arc<OAuthConfig>>) {
+pub async fn run(
+    db: DatabaseConnection,
+    config: Option<Arc<OAuthConfig>>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) {
     let enabled = config.is_some();
     let retention_days = config.as_ref().map_or(DEFAULT_RETENTION_DAYS, |config| {
         i32::try_from(config.event_feed_retention_days).unwrap_or(i32::MAX)
     });
     let wake = Arc::new(Notify::new());
-    if enabled {
-        tokio::spawn(listen_for_outbox(db.clone(), Arc::clone(&wake)));
-    }
+    let listener_handle = enabled.then(|| tokio::spawn(listen_for_outbox(db.clone(), Arc::clone(&wake), stop.clone())));
     let mut next_sweep = Instant::now();
     let mut next_daily = Instant::now();
     tracing::info!(writer = enabled, retention_days, "oauth event feed worker started");
     loop {
+        if *stop.borrow() {
+            tracing::info!("oauth event feed worker shutting down");
+            break;
+        }
         if enabled {
             drain_outbox(&db).await;
         }
@@ -579,9 +600,19 @@ pub async fn run(db: DatabaseConnection, config: Option<Arc<OAuthConfig>>) {
             next_daily = Instant::now() + DAILY_INTERVAL;
         }
         tokio::select! {
+            biased;
+            _ = stop.wait_for(|stopped| *stopped) => {
+                tracing::info!("oauth event feed worker shutting down");
+                break;
+            }
             () = wake.notified() => {}
             () = tokio::time::sleep(TICK) => {}
         }
+    }
+    if let Some(handle) = listener_handle
+        && let Err(error) = handle.await
+    {
+        tracing::warn!(error = %error, "oauth outbox listener ended abnormally");
     }
 }
 

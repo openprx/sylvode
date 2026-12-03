@@ -1156,6 +1156,18 @@ async fn run_flow_only(cli: &Cli, command: &command::FlowOnlyCmd) -> Result<Valu
     let result = crate::server::McpServer::for_surface(client, surface)
         .call_tool(name, args)
         .await;
+    if let Some(held) = crate::mrtr::approval::held_write_from_result(&result) {
+        return Err(CliError::approval_required(
+            held.draft_id.as_deref(),
+            &held.status,
+            &json!({
+                "draft_ids": held.draft_ids,
+                "expires_at": held.expires_at,
+                "review_path": held.review_path,
+                "message": held.message,
+            }),
+        ));
+    }
     let text = result
         .content
         .iter()

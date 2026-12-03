@@ -32,6 +32,7 @@ Usage: sylvode-runner [CONFIG]
        sylvode-runner sessions [--config PATH]
        sylvode-runner release KEY [--config PATH]
        sylvode-runner setup claude --project KEY [--dir D] [--bot ID] [--apply] [--config PATH]
+       sylvode-runner service <install|uninstall|start|stop|restart|status|logs> [OPTIONS]
        sylvode-runner --help | --version
 
 Arguments:
@@ -48,6 +49,7 @@ Commands:
   sessions       List the tmux sessions this runner uses and who started each
   release KEY    Free the project key KEY once its tmux sessions are gone
   setup claude   Print (or with --apply write) the Sylvode MCP entry and hooks for a claude you start yourself
+  service        Install, control, and inspect sylvode-runner as an OS-native service (systemd / launchd)
 ";
 
 /// Help text of `setup`.
@@ -70,6 +72,7 @@ Options:
 enum Command {
     Help,
     SetupHelp,
+    ServiceHelp,
     Version,
     Serve {
         config_path: String,
@@ -93,6 +96,8 @@ enum Command {
     },
     /// `setup claude --project KEY [--config P] [--dir D] [--bot ID] [--apply]`.
     Setup(crate::runner::setup::SetupArgs),
+    /// `service <install|uninstall|start|stop|restart|status|logs> ...`.
+    Service(crate::service::ServiceArgs),
     /// `hook --cli C --event E --socket P`: report a CLI turn event to the runner.
     Hook {
         cli: String,
@@ -143,15 +148,20 @@ fn parse_operator(word: &str, rest: &[OsString]) -> Result<Command, String> {
     }
 }
 
-/// `setup claude --project KEY [--config P] [--dir D] [--bot ID] [--apply]`.
+/// `setup <claude|codex|opencode|agy> --project KEY [--config P] [--dir D] [--bot ID] [--apply]`.
 fn parse_setup(rest: &[OsString]) -> Result<Command, String> {
     if rest.iter().any(|item| item == "-h" || item == "--help") {
         return Ok(Command::SetupHelp);
     }
     let mut items = rest.iter();
     let cli = match items.next().and_then(|item| item.to_str()) {
-        Some(cli @ ("claude" | "codex")) => cli.to_string(),
-        _ => return Err("`setup` supports claude and codex: setup <claude|codex> --project KEY".to_string()),
+        Some(cli @ ("claude" | "codex" | "opencode" | "agy")) => cli.to_string(),
+        _ => {
+            return Err(
+                "`setup` supports claude, codex, opencode and agy: setup <claude|codex|opencode|agy> --project KEY"
+                    .to_string(),
+            );
+        }
     };
     let mut args = crate::runner::setup::SetupArgs {
         cli,
@@ -259,6 +269,10 @@ fn parse_command(args: &[OsString]) -> Result<Command, String> {
     if args.first().is_some_and(|first| first == "setup") {
         return parse_setup(args.get(1..).unwrap_or_default());
     }
+    if args.first().is_some_and(|first| first == "service") {
+        return Ok(crate::service::parse_args(args.get(1..).unwrap_or_default())?
+            .map_or(Command::ServiceHelp, Command::Service));
+    }
     if args.first().is_some_and(|first| first == "hook") {
         let rest = args.get(1..).unwrap_or_default();
         return Ok(Command::Hook {
@@ -332,6 +346,7 @@ pub fn run() -> ExitCode {
     match command {
         Command::Help => write_stdout(HELP),
         Command::SetupHelp => write_stdout(SETUP_HELP),
+        Command::ServiceHelp => write_stdout(crate::service::SERVICE_HELP),
         Command::Version => write_stdout(&version_line()),
         Command::Serve { config_path } => serve_blocking(&config_path),
         Command::Doctor(options) => crate::doctor::run(&options),
@@ -339,6 +354,7 @@ pub fn run() -> ExitCode {
         Command::Sessions { config_path } => crate::runner::cli::run_sessions(&config_path),
         Command::Release { config_path, key } => crate::runner::cli::run_release(&config_path, &key),
         Command::Setup(args) => crate::runner::setup::run_setup(&args),
+        Command::Service(args) => crate::service::run(&args),
         Command::Hook {
             cli,
             event,
@@ -730,9 +746,17 @@ mod tests {
             parse_command(&args(&["setup", "codex", "--project", "QLB", "--apply"])),
             Ok(Command::Setup(setup)) if setup.cli == "codex" && setup.apply && setup.project == "QLB"
         ));
+        assert!(matches!(
+            parse_command(&args(&["setup", "opencode", "--project", "QLC"])),
+            Ok(Command::Setup(setup)) if setup.cli == "opencode" && !setup.apply && setup.project == "QLC"
+        ));
+        assert!(matches!(
+            parse_command(&args(&["setup", "agy", "--project", "QLD", "--apply"])),
+            Ok(Command::Setup(setup)) if setup.cli == "agy" && setup.apply && setup.project == "QLD"
+        ));
         for bad in [
             &["setup"][..],
-            &["setup", "opencode", "--project", "A"],
+            &["setup", "vim", "--project", "A"],
             &["setup", "claude"],
             &["setup", "claude", "--project"],
             &["setup", "claude", "--project", "A", "--bogus"],

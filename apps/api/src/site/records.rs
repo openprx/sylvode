@@ -245,11 +245,11 @@ impl Sql {
 /// `form_id`, not archived, inside the caller's scope.
 fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope) -> String {
     let form = sql.bind(binding.form.id);
-    let mut clause = format!("form_id = {form} AND archived_at IS NULL");
+    let mut clause = format!("form_records.form_id = {form} AND form_records.archived_at IS NULL");
     match scope {
         Scope::Public(condition) => {
             let arg = sql.bind(condition.clone());
-            let _ = write!(clause, " AND values @> {arg}::jsonb");
+            let _ = write!(clause, " AND form_records.values @> {arg}::jsonb");
         }
         Scope::Visitor(None) => clause.push_str(" AND FALSE"),
         Scope::Visitor(Some(visitor)) => {
@@ -257,7 +257,7 @@ fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope)
                 .is_some_and(|f| f.pointer("/owner_can/read") == Some(&Value::Bool(true)));
             if allowed {
                 let owner = sql.bind(json!({"kind":"site_visitor","id":visitor}));
-                let _ = write!(clause, " AND owner_principal = {owner}");
+                let _ = write!(clause, " AND form_records.owner_principal = {owner}");
             } else {
                 clause.push_str(" AND FALSE");
             }
@@ -265,7 +265,7 @@ fn scoped_where(sql: &mut Sql, binding: &Binding, _site_id: Uuid, scope: &Scope)
         Scope::Operator { only_owner } => {
             if let Some(user) = only_owner {
                 let user = sql.bind(json!({"kind":"user","id":user}));
-                let _ = write!(clause, " AND owner_principal = {user}");
+                let _ = write!(clause, " AND form_records.owner_principal = {user}");
             }
         }
     }
@@ -289,6 +289,82 @@ fn not_filterable(key: &str) -> SiteError {
         "this field cannot be filtered or sorted here",
     )
     .with_details(json!({ "field": key }))
+}
+
+fn range_filter_clause(
+    sql: &mut Sql,
+    key: &str,
+    field_type: &str,
+    lower: bool,
+    value: &str,
+) -> Result<String, SiteError> {
+    let name = sql.bind(key.to_owned());
+    let bound = sql.bind(value.to_owned());
+    let (scalar, ty) = match field_type {
+        "number" | "amount" => (
+            format!(
+                "COALESCE(form_records.values->{name}::text->>'decimal', CASE WHEN jsonb_typeof(form_records.values->{name}::text) IN ('number','string') THEN form_records.values->>{name}::text END)"
+            ),
+            "numeric",
+        ),
+        "integer" => (
+            format!(
+                "COALESCE(form_records.values->{name}::text->>'value', CASE WHEN jsonb_typeof(form_records.values->{name}::text) IN ('number','string') THEN form_records.values->>{name}::text END)"
+            ),
+            "numeric",
+        ),
+        "date" => (format!("form_records.values->>{name}::text"), "date"),
+        "datetime" => (format!("form_records.values->>{name}::text"), "timestamptz"),
+        _ => return Err(not_filterable(key)),
+    };
+    let op = if lower { ">=" } else { "<=" };
+    Ok(format!(
+        " AND CASE WHEN pg_input_is_valid({scalar},'{ty}') AND pg_input_is_valid({bound}::text,'{ty}') THEN ({scalar})::{ty} {op} ({bound}::text)::{ty} ELSE false END"
+    ))
+}
+
+fn sort_sql(sql: &mut Sql, fields: &[SiteField], sort: Option<&(String, bool)>) -> (String, String) {
+    let Some((key, descending)) = sort else {
+        return (
+            String::new(),
+            "form_records.created_at DESC, form_records.id".to_string(),
+        );
+    };
+    let direction = if *descending { "DESC" } else { "ASC" };
+    let column = RECORD_COLUMNS
+        .iter()
+        .find(|column| **column == key.as_str() && !fields.iter().any(|field| field.key == *key));
+    if let Some(column) = column {
+        return (
+            String::new(),
+            format!("form_records.{column} {direction}, form_records.id"),
+        );
+    }
+    let field_type = fields
+        .iter()
+        .find(|field| field.key == *key)
+        .map(|field| field.field_type.as_str());
+    if let Some(kind) = field_type.and_then(crate::forms::record_query::indexed_value_kind) {
+        let key_param = sql.bind(key.clone());
+        let join = format!(
+            " LEFT JOIN form_record_field_index sort_idx ON sort_idx.record_id = form_records.id AND sort_idx.form_id = form_records.form_id AND sort_idx.field_key = {key_param}"
+        );
+        let value_expr = match kind {
+            crate::forms::types::QueryKind::Text => "LOWER(sort_idx.value_text)",
+            crate::forms::types::QueryKind::Decimal => "sort_idx.value_decimal",
+            crate::forms::types::QueryKind::Bool => "sort_idx.value_bool",
+            crate::forms::types::QueryKind::Datetime => "sort_idx.value_datetime",
+        };
+        return (join, format!("{value_expr} {direction} NULLS LAST, form_records.id"));
+    }
+    let key_param = sql.bind(key.clone());
+    (
+        String::new(),
+        format!(
+            "(CASE jsonb_typeof(form_records.values->{key_param}) WHEN 'object' THEN form_records.values->{key_param}->'value' ELSE form_records.values->{key_param} END) \
+             {direction} NULLS LAST, form_records.id"
+        ),
+    )
 }
 
 /// One page of the caller's records.
@@ -321,7 +397,7 @@ pub async fn list(
             .map(|op| json!({"kind":"user","id":op.user_id}))
             .or_else(|| caller.visitor_id.map(|id| json!({"kind":"site_visitor","id":id})));
         let owner = sql.bind(owner);
-        let _ = write!(clause, " AND owner_principal = {owner}::jsonb");
+        let _ = write!(clause, " AND form_records.owner_principal = {owner}::jsonb");
     }
     for (key, lower, value) in &request.ranges {
         let field = binding
@@ -329,19 +405,7 @@ pub async fn list(
             .iter()
             .find(|f| f.key == *key && access.read.filter.contains(key))
             .ok_or_else(|| not_filterable(key))?;
-        let name = sql.bind(key.clone());
-        let bound = sql.bind(value.clone());
-        let (scalar, ty) = match field.field_type.as_str() {
-            "number" | "amount" => (format!("values->{name}::text->>'decimal'"), "numeric"),
-            "integer" => (format!("values->{name}::text->>'value'"), "numeric"),
-            "date" => (format!("values->>{name}::text"), "date"),
-            _ => return Err(not_filterable(key)),
-        };
-        let op = if *lower { ">=" } else { "<=" };
-        let _ = write!(
-            clause,
-            " AND CASE WHEN pg_input_is_valid({scalar},'{ty}') AND pg_input_is_valid({bound}::text,'{ty}') THEN ({scalar})::{ty} {op} ({bound}::text)::{ty} ELSE false END"
-        );
+        clause.push_str(&range_filter_clause(&mut sql, key, &field.field_type, *lower, value)?);
     }
     for (key, value) in &request.filters {
         if let Some(f) = crate::forms::relation_v2::fields(&binding.form.schema).find(|f| f["key"] == key.as_str()) {
@@ -363,10 +427,10 @@ pub async fn list(
         let value = sql.bind(value.clone());
         let _ = write!(
             clause,
-            " AND (CASE jsonb_typeof(values->{key}) \
-               WHEN 'array' THEN jsonb_exists(values->{key}, {value}) \
-               WHEN 'object' THEN values->{key}->>'value' = {value} \
-               ELSE values->>{key} = {value} END)"
+            " AND (CASE jsonb_typeof(form_records.values->{key}) \
+               WHEN 'array' THEN jsonb_exists(form_records.values->{key}, {value}) \
+               WHEN 'object' THEN form_records.values->{key}->>'value' = {value} \
+               ELSE form_records.values->>{key} = {value} END)"
         );
     }
     let count_sql = format!("SELECT count(*)::bigint AS n FROM form_records WHERE {clause}");
@@ -378,29 +442,12 @@ pub async fn list(
     .one(db)
     .await?
     .map_or(0, |row| row.n);
-    let order = match &request.sort {
-        Some((key, descending)) => {
-            let direction = if *descending { "DESC" } else { "ASC" };
-            let column = RECORD_COLUMNS
-                .iter()
-                .find(|column| **column == key.as_str() && !binding.fields.iter().any(|field| field.key == *key));
-            column.map_or_else(
-                || {
-                    let key = sql.bind(key.clone());
-                    format!(
-                        "(CASE jsonb_typeof(values->{key}) WHEN 'object' THEN values->{key}->'value' ELSE values->{key} END) \
-                         {direction} NULLS LAST, id"
-                    )
-                },
-                |column| format!("{column} {direction}, id"),
-            )
-        }
-        None => "created_at DESC, id".to_string(),
-    };
+    let (sort_join, order) = sort_sql(&mut sql, &binding.fields, request.sort.as_ref());
     let limit = sql.bind(request.per_page);
     let offset = sql.bind(request.page.saturating_sub(1).saturating_mul(request.per_page));
     sql.text = format!(
-        "SELECT id, values, created_at, updated_at FROM form_records WHERE {clause} \
+        "SELECT form_records.id, form_records.values, form_records.created_at, form_records.updated_at \
+         FROM form_records{sort_join} WHERE {clause} \
          ORDER BY {order} LIMIT {limit} OFFSET {offset}"
     );
     let rows = RecordRow::find_by_statement(Statement::from_sql_and_values(
@@ -465,10 +512,19 @@ pub async fn get(
     } else {
         submit_fields(binding)
     };
-    let (transitions, payment_fields) =
-        super::actions::record_actions(binding, caller, &access.read, &writable, &record.values, owner);
-    record.capabilities =
-        Some(json!({"update":update,"delete":delete,"transitions":transitions,"payment_fields":payment_fields}));
+    let actions = super::actions::record_actions(binding, caller, &access.read, &writable, &record.values, owner);
+    let mut caps = json!({
+        "update": update,
+        "delete": delete,
+        "transitions": actions.transitions,
+        "payment_fields": actions.payment_fields,
+    });
+    if !actions.transition_requires.is_empty()
+        && let Some(obj) = caps.as_object_mut()
+    {
+        obj.insert("transition_requires".to_owned(), json!(actions.transition_requires));
+    }
+    record.capabilities = Some(caps);
     Ok(record)
 }
 
@@ -896,4 +952,108 @@ fn check_submitted(submitted: &Value, allowed: &[String]) -> Result<(), crate::e
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::site::projection::site_fields;
+
+    fn test_fields() -> Vec<SiteField> {
+        let schema = json!({
+            "version": "sv.form.schema.v2",
+            "fields": [
+                { "field_id": "f_000001", "key": "title", "label": "Title", "type": "text" },
+                { "field_id": "f_000002", "key": "price", "label": "Price", "type": "amount", "currency": "USD" },
+                { "field_id": "f_000003", "key": "quantity", "label": "Quantity", "type": "number" },
+                { "field_id": "f_000004", "key": "stock", "label": "Stock", "type": "integer" },
+                { "field_id": "f_000005", "key": "placed_at", "label": "Placed", "type": "datetime" },
+                { "field_id": "f_000006", "key": "due_date", "label": "Due", "type": "date" },
+                { "field_id": "f_000007", "key": "featured", "label": "Featured", "type": "boolean" }
+            ]
+        });
+        site_fields(&schema).expect("valid schema")
+    }
+
+    #[test]
+    fn sort_sql_uses_typed_index_columns_for_numeric_datetime_and_text_fields() {
+        let fields = test_fields();
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let (join, order) = sort_sql(&mut sql, &fields, Some(&("price".to_string(), false)));
+        assert!(join.contains("LEFT JOIN form_record_field_index sort_idx"));
+        assert_eq!(order, "sort_idx.value_decimal ASC NULLS LAST, form_records.id");
+        assert_eq!(sql.values.len(), 1);
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let (join, order) = sort_sql(&mut sql, &fields, Some(&("quantity".to_string(), true)));
+        assert!(join.contains("form_record_field_index sort_idx"));
+        assert_eq!(order, "sort_idx.value_decimal DESC NULLS LAST, form_records.id");
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let (join, order) = sort_sql(&mut sql, &fields, Some(&("placed_at".to_string(), true)));
+        assert!(join.contains("form_record_field_index sort_idx"));
+        assert_eq!(order, "sort_idx.value_datetime DESC NULLS LAST, form_records.id");
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let (join, order) = sort_sql(&mut sql, &fields, Some(&("title".to_string(), false)));
+        assert!(join.contains("form_record_field_index sort_idx"));
+        assert_eq!(order, "LOWER(sort_idx.value_text) ASC NULLS LAST, form_records.id");
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let (join, order) = sort_sql(&mut sql, &fields, Some(&("featured".to_string(), false)));
+        assert!(join.contains("form_record_field_index sort_idx"));
+        assert_eq!(order, "sort_idx.value_bool ASC NULLS LAST, form_records.id");
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let (join, order) = sort_sql(&mut sql, &fields, Some(&("created_at".to_string(), true)));
+        assert!(join.is_empty());
+        assert_eq!(order, "form_records.created_at DESC, form_records.id");
+    }
+
+    #[test]
+    fn range_filter_supports_numeric_date_and_datetime_with_typed_casts() {
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let amount = range_filter_clause(&mut sql, "price", "amount", true, "19.99").expect("amount range");
+        assert!(amount.contains("'numeric'"));
+        assert!(amount.contains(">="));
+        assert!(amount.contains("->>'decimal'"));
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let dt = range_filter_clause(&mut sql, "placed_at", "datetime", false, "2026-12-03T10:00:00Z")
+            .expect("datetime range");
+        assert!(dt.contains("'timestamptz'"));
+        assert!(dt.contains("<="));
+
+        let mut sql = Sql {
+            text: String::new(),
+            values: Vec::new(),
+        };
+        let err = range_filter_clause(&mut sql, "title", "text", true, "a");
+        assert!(err.is_err());
+    }
 }

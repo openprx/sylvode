@@ -311,7 +311,6 @@ async fn an_owner_connects_a_new_bot_and_every_row_exists() {
     assert!(!view.governance.can_veto_human_consensus);
     assert_eq!(view.execution.channel, "tmux");
     assert_eq!(view.execution.on_complete_state, "auto");
-    assert_eq!(view.execution.approval_gate, "none");
 
     let one = |sql: &'static str| n(db, sql, vec![bot.into()]);
     assert_eq!(
@@ -781,7 +780,7 @@ async fn every_field_is_validated_and_a_refusal_writes_nothing() {
         with("runner_url", json!("https://93.184.216.34\\.x.example")),
         "runner_url: must not contain a backslash",
     ));
-    cases.push((with("cli", json!("vim")), "cli: must be claude, codex or opencode"));
+    cases.push((with("cli", json!("vim")), "cli: must be claude, codex, opencode or agy"));
     cases.push((with("channel", json!("pigeon")), "channel: must be tmux or headless"));
     cases.push((
         with("working_directory", json!("relative")),

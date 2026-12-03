@@ -1,5 +1,5 @@
 import { useParams } from "@solidjs/router";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { confirmAction } from "../components/confirm";
 import { FieldInput } from "../components/field-input";
 import { FieldValue } from "../components/field-value";
@@ -9,8 +9,49 @@ import { useAppNavigate, withBase } from "../lib/base";
 import { failureMessage, failureOf } from "../lib/errors";
 import { actions, fieldText, object, writeValue } from "../lib/fields/commerce";
 import { isEditableType } from "../lib/fields/types";
+import { bindingLabel, humanizeKey, paymentStatusLabel, transitionLabel } from "../lib/i18n";
 import { ManifestGate, useSite } from "../lib/site/store";
-import type { Manifest, SiteField, SiteRecord } from "../lib/site/types";
+import type { Manifest, PaymentIntent, SiteField, SiteRecord } from "../lib/site/types";
+
+const DESTRUCTIVE_TRANSITIONS = new Set([
+  "cancel",
+  "refund",
+  "reject",
+  "void",
+  "delete",
+  "archive",
+]);
+
+function formatCountdown(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function parsePayment(value: unknown): PaymentIntent | null {
+  const obj = object(value);
+  if (typeof obj.status !== "string") return null;
+  return {
+    intent_id: typeof obj.intent_id === "string" ? obj.intent_id : null,
+    status: obj.status,
+    amount: obj.amount,
+    paid_at: typeof obj.paid_at === "string" ? obj.paid_at : null,
+    expires_at: typeof obj.expires_at === "string" ? obj.expires_at : null,
+    provider_ref: typeof obj.provider_ref === "string" ? obj.provider_ref : null,
+    checkout_url: typeof obj.checkout_url === "string" ? obj.checkout_url : null,
+  };
+}
+
+function safeCheckoutUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 function Reverse(props: { value: unknown; page: (offset: number) => Promise<unknown> }) {
   const site = useSite();
@@ -44,7 +85,7 @@ function Reverse(props: { value: unknown; page: (offset: number) => Promise<unkn
             <thead>
               <tr>
                 <th>{site.t("record.title")}</th>
-                <For each={columns()}>{(key) => <th>{key}</th>}</For>
+                <For each={columns()}>{(key) => <th>{humanizeKey(key)}</th>}</For>
               </tr>
             </thead>
             <tbody>
@@ -70,7 +111,7 @@ function Reverse(props: { value: unknown; page: (offset: number) => Promise<unkn
                 <For each={Object.entries(object(object(item).values))}>
                   {([key, value]) => (
                     <div>
-                      {key} · {fieldText("", value)}
+                      {humanizeKey(key)} · {fieldText("", value)}
                     </div>
                   )}
                 </For>
@@ -113,7 +154,15 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
   const [error, setError] = createSignal("");
   const [ready, setReady] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  const [startedPayments, setStartedPayments] = createSignal<Record<string, PaymentIntent>>({});
+  const [pendingTransition, setPendingTransition] = createSignal<{
+    key: string;
+    required: string[];
+  } | null>(null);
+  const [transitionDraft, setTransitionDraft] = createSignal<Record<string, unknown>>({});
+  const [nowMs, setNowMs] = createSignal(Date.now());
   const binding = props.manifest.bindings.find((b) => b.key === props.binding);
+  const bindingTitle = () => bindingLabel(binding, props.binding, site.locale);
   const read = props.manifest.operator
     ? binding?.operator?.read_fields
     : binding?.visitor.read_fields;
@@ -123,6 +172,30 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
       ? binding?.operator?.update_fields
       : binding?.visitor.submit_fields;
   const rights = () => actions(row());
+  const activePayments = () => {
+    const rec = row();
+    if (!rec) return [];
+    const started = startedPayments();
+    return fields()
+      .filter((f) => f.type === "payment" && read?.includes(f.key))
+      .map((field) => ({
+        field,
+        payment: parsePayment(rec.values[field.key]) ?? started[field.key] ?? null,
+      }))
+      .filter(
+        (entry): entry is { field: SiteField; payment: PaymentIntent } =>
+          entry.payment !== null && entry.payment.status !== "none",
+      );
+  };
+  const pendingExpiryIso = () => {
+    for (const entry of activePayments()) {
+      if (entry.payment.status === "pending" && entry.payment.expires_at) {
+        return entry.payment.expires_at;
+      }
+    }
+    const raw = row()?.values.expires_at;
+    return typeof raw === "string" && raw ? raw : null;
+  };
   const load = async () => {
     setError("");
     try {
@@ -139,6 +212,23 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
   };
   onSettled(() => {
     void load();
+  });
+  let refreshedExpiry: string | null = null;
+  createEffect(pendingExpiryIso, (expiryIso) => {
+    if (!expiryIso) return;
+    const deadline = Date.parse(expiryIso);
+    if (Number.isNaN(deadline)) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= deadline && refreshedExpiry !== expiryIso) {
+        refreshedExpiry = expiryIso;
+        window.clearInterval(timer);
+        void load();
+      }
+    }, 1000);
+    onCleanup(() => window.clearInterval(timer));
   });
   const act = async (run: () => Promise<void>) => {
     if (busy()) return;
@@ -159,17 +249,38 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
         .map((f) => [f.key, writeValue(f, edits()[f.key], row()?.values[f.key], !creating)]),
     );
     if (creating) {
-      await site.client.submit(props.binding, values);
-    } else if (row()) {
+      const created = await site.client.submit(props.binding, values);
+      navigate(`${root}/${encodeURIComponent(created.id)}`);
+      return;
+    }
+    if (row()) {
       await site.client.update(props.binding, props.id, values, row()?.updated_at ?? "");
+      navigate(`${root}/${encodeURIComponent(props.id)}`);
+      return;
     }
     navigate(root);
   };
-  const title = () => (creating ? site.t("record.create") : row()?.title || props.binding);
+  const runTransition = async (key: string, extraValues?: Record<string, unknown>) => {
+    const label = transitionLabel(key, site.locale);
+    if (
+      DESTRUCTIVE_TRANSITIONS.has(key) &&
+      !(await confirmAction(site.t("record.confirmTransition", { action: label })))
+    ) {
+      return;
+    }
+    if (extraValues && Object.keys(extraValues).length > 0 && row()) {
+      await site.client.update(props.binding, props.id, extraValues, row()?.updated_at ?? "");
+    }
+    await site.client.transition(props.binding, props.id, key);
+    setPendingTransition(null);
+    setTransitionDraft({});
+    await load();
+  };
+  const title = () => (creating ? site.t("record.create") : row()?.title || bindingTitle());
   return (
     <section class="mx-auto flex max-w-3xl flex-col gap-4">
       <PageTitle title={title()} />
-      <a href={withBase(root)}>{props.binding}</a>
+      <a href={withBase(root)}>{bindingTitle()}</a>
       <h1 class="m-0 text-page font-semibold">{title()}</h1>
       <Show when={error()}>
         <p role="alert" class="text-danger">
@@ -245,6 +356,169 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
                   }}
                 </For>
               </dl>
+              <Show when={activePayments().length > 0}>
+                <div class="flex flex-col gap-3">
+                  <For each={activePayments()}>
+                    {({ field, payment }) => {
+                      const deadline = () =>
+                        payment.expires_at ? Date.parse(payment.expires_at) : Number.NaN;
+                      const secondsLeft = () =>
+                        Number.isNaN(deadline())
+                          ? null
+                          : Math.max(0, Math.ceil((deadline() - nowMs()) / 1000));
+                      const amountText = () =>
+                        payment.amount ? fieldText("amount", payment.amount) : "";
+                      const checkoutUrl = () => safeCheckoutUrl(payment.checkout_url);
+                      const isMock = () =>
+                        Boolean(payment.provider_ref && payment.provider_ref.startsWith("mock_"));
+                      return (
+                        <div
+                          class="flex flex-col gap-2 rounded-card border border-line bg-surface p-4"
+                          data-payment-field={field.key}
+                          data-payment-status={payment.status}
+                        >
+                          <div class="flex flex-wrap items-center justify-between gap-2">
+                            <strong class="text-body">
+                              {field.label || site.t("record.paymentTitle")}
+                            </strong>
+                            <span class="rounded-chip border border-line px-2 py-0.5 text-small">
+                              {paymentStatusLabel(payment.status, site.locale)}
+                            </span>
+                          </div>
+                          <Show when={amountText()}>
+                            <div class="text-small text-secondary">
+                              {site.t("record.paymentAmount")}:{" "}
+                              <strong class="text-text">{amountText()}</strong>
+                            </div>
+                          </Show>
+                          <Show when={payment.status === "pending" && secondsLeft() !== null}>
+                            <div class="text-small text-warning tabular" role="timer">
+                              {(secondsLeft() ?? 0) > 0
+                                ? site.t("record.paymentExpires", {
+                                    time: formatCountdown(secondsLeft() ?? 0),
+                                  })
+                                : site.t("record.paymentExpired")}
+                            </div>
+                          </Show>
+                          <Show when={payment.status === "pending"}>
+                            <div class="flex flex-wrap gap-2 pt-1">
+                              <Show when={checkoutUrl()}>
+                                {(url) => (
+                                  <a
+                                    href={url()}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center rounded-button bg-primary px-3 py-1.5 text-small font-medium text-white no-underline"
+                                  >
+                                    {site.t("record.paymentCheckout")}
+                                  </a>
+                                )}
+                              </Show>
+                              <Show when={isMock() && (secondsLeft() === null || (secondsLeft() ?? 0) > 0)}>
+                                <Button
+                                  disabled={busy()}
+                                  onClick={() =>
+                                    void act(async () => {
+                                      await site.client.settleMockPayment(
+                                        props.binding,
+                                        props.id,
+                                        field.key,
+                                        "success",
+                                      );
+                                      await load();
+                                    })
+                                  }
+                                >
+                                  {site.t("record.confirmMockPayment")}
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  disabled={busy()}
+                                  onClick={() =>
+                                    void act(async () => {
+                                      await site.client.settleMockPayment(
+                                        props.binding,
+                                        props.id,
+                                        field.key,
+                                        "failure",
+                                      );
+                                      await load();
+                                    })
+                                  }
+                                >
+                                  {site.t("record.failMockPayment")}
+                                </Button>
+                              </Show>
+                            </div>
+                          </Show>
+                        </div>
+                      );
+                    }}
+                  </For>
+                </div>
+              </Show>
+              <Show when={pendingTransition()}>
+                {(pending) => {
+                  const reqFields = () =>
+                    fields().filter((f) => pending().required.includes(f.key));
+                  const label = () => transitionLabel(pending().key, site.locale);
+                  return (
+                    <form
+                      class="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const patch = Object.fromEntries(
+                          reqFields().map((f) => [
+                            f.key,
+                            writeValue(
+                              f,
+                              transitionDraft()[f.key],
+                              row()?.values[f.key],
+                              true,
+                            ),
+                          ]),
+                        );
+                        void act(() => runTransition(pending().key, patch));
+                      }}
+                    >
+                      <p class="m-0 text-small font-medium">
+                        {site.t("record.transitionNeedsFields", { action: label() })}
+                      </p>
+                      <For each={reqFields()}>
+                        {(f) => (
+                          <FieldInput
+                            field={{ ...f, required: true }}
+                            value={
+                              f.key in transitionDraft()
+                                ? transitionDraft()[f.key]
+                                : row()?.values[f.key]
+                            }
+                            onChange={(v) =>
+                              setTransitionDraft((old) => ({ ...old, [f.key]: v }))
+                            }
+                          />
+                        )}
+                      </For>
+                      <div class="flex gap-2">
+                        <Button type="submit" disabled={busy()}>
+                          {label()}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy()}
+                          onClick={() => {
+                            setPendingTransition(null);
+                            setTransitionDraft({});
+                          }}
+                        >
+                          {site.t("layout.cancel")}
+                        </Button>
+                      </div>
+                    </form>
+                  );
+                }}
+              </Show>
               <div class="flex gap-2 flex-wrap">
                 <Show when={rights().edit}>
                   <a href={withBase(`${root}/${props.id}/edit`)}>{site.t("op.edit")}</a>
@@ -265,19 +539,26 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
                   </Button>
                 </Show>
                 <For each={rights().transitions}>
-                  {(key) => (
-                    <Button
-                      disabled={busy()}
-                      onClick={() =>
-                        void act(async () => {
-                          await site.client.transition(props.binding, props.id, key);
-                          await load();
-                        })
-                      }
-                    >
-                      {key}
-                    </Button>
-                  )}
+                  {(key) => {
+                    const reqs = () => rights().transitionRequires[key] ?? [];
+                    return (
+                      <Button
+                        variant={DESTRUCTIVE_TRANSITIONS.has(key) ? "secondary" : "primary"}
+                        disabled={busy()}
+                        onClick={() => {
+                          const required = reqs();
+                          if (required.length > 0) {
+                            setTransitionDraft({});
+                            setPendingTransition({ key, required });
+                            return;
+                          }
+                          void act(() => runTransition(key));
+                        }}
+                      >
+                        {transitionLabel(key, site.locale)}
+                      </Button>
+                    );
+                  }}
                 </For>
                 <For each={rights().payments}>
                   {(key) => (
@@ -285,7 +566,8 @@ function View(props: { binding: string; id: string; edit: boolean; manifest: Man
                       disabled={busy()}
                       onClick={() =>
                         void act(async () => {
-                          await site.client.pay(props.binding, props.id, key);
+                          const intent = await site.client.pay(props.binding, props.id, key);
+                          setStartedPayments((old) => ({ ...old, [key]: intent }));
                           await load();
                         })
                       }

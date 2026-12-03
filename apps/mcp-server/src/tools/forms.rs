@@ -647,6 +647,14 @@ and cannot be revealed through MCP."
                 "values": { "type": "object", "description": VALUES_CONTRACT },
                 "title": { "type": "string" },
                 "source": { "type": "object" },
+                "secret_entry": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "maxItems": 5,
+                    "description": "Keys of secret fields a person enters on the record page in Sylvode instead of \
+        passing the value here. Needs a client that can open a page (URL elicitation); the record is saved without these \
+        fields first. On create, idempotency_key is required."
+                },
                 "idempotency_key": {
                     "type": "string",
                     "description": "Optional write receipt key for retry-safe automation"
@@ -672,6 +680,14 @@ must use decimal strings, not JSON numbers. Secret fields can only be set (non-e
                 "values": { "type": "object", "description": VALUES_CONTRACT },
                 "title": { "type": "string" },
                 "source": { "type": "object" },
+                "secret_entry": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "maxItems": 5,
+                    "description": "Keys of secret fields a person enters on the record page in Sylvode instead of \
+        passing the value here. Needs a client that can open a page (URL elicitation); the record is saved without these \
+        fields first. On create, idempotency_key is required."
+                },
                 "idempotency_key": {
                     "type": "string",
                     "description": "Optional write receipt key for retry-safe automation"

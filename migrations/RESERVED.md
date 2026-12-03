@@ -54,3 +54,5 @@ until the owning batch adds the real migration.
 | 0177 | per-site visitor accounts and anonymous cart ownership transfer (added: `0177_site_visitor_accounts.sql`) |
 | 0178 | server-measured dimensions for published images (added: `0178_upload_image_dimensions.sql`) |
 | 0179 | commerce transition keys for plugin events (added: `0179_commerce_event_transitions.sql`) |
+| 0180 | bot write approval (added: `0180_bot_write_approval.sql`; per-bot approval requirement, `bot_write` drafts, replay log surface; drops the dead `approval_gate` column) |
+| 0181 | tmux CLI alignment for opencode and agy (added: `0181_tmux_cli_opencode_agy.sql`; expands `pbc_cli_check` and `pbc_tmux_cli_check` to `claude`, `codex`, `opencode`, `agy`) |

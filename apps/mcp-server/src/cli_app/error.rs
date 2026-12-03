@@ -38,6 +38,9 @@ pub mod exit {
     /// reading only the status can tell "retry" (9), "the verify found a mismatch" (10) and "this
     /// will never work" (11) apart.
     pub const PERMANENT_REFUSAL: i32 = 11;
+    /// A write the API held for workspace-admin approval (`HTTP 202 approval_required`): not
+    /// applied yet and must not be mistaken for `0` (success) or blindly retried.
+    pub const APPROVAL_REQUIRED: i32 = 12;
 }
 
 /// A typed `sylvode` failure: the stable `code`/`message`/`recoverable`/`details` the JSON
@@ -129,6 +132,7 @@ impl CliError {
             // be telling it to retry a write that can never succeed.
             "server_rejected" => Self::from_server_rejected(&message, details),
             "server_draining" => Self::from_server_draining(&message, details),
+            "approval_required" => Self::from_approval_required(details),
             "checksum_mismatch" => Self::from_kind(ApiErrorKind::ChecksumMismatch, message, details),
             "unsupported_format" => Self::from_kind(ApiErrorKind::UnsupportedFormat, message, details),
             // `"unclassified"` (the API's own placeholder for a not-yet-migrated `Typed`
@@ -307,6 +311,39 @@ impl CliError {
             details: json!({}),
             exit: exit::TEMPORARY,
         }
+    }
+
+    /// A write held for workspace-admin approval (`HTTP 202 approval_required`): exits with
+    /// [`exit::APPROVAL_REQUIRED`] so scripts never treat a held write as applied.
+    pub fn approval_required(draft_id: Option<&str>, status: &str, raw: &Value) -> Self {
+        let message = draft_id.map_or_else(
+            || format!("NOT APPLIED YET: write held for approval (status {status}); a workspace admin must approve it"),
+            |id| {
+                format!(
+                    "NOT APPLIED YET: write held for approval (draft {id}, status {status}); a workspace admin must \
+                     approve it"
+                )
+            },
+        );
+        Self {
+            code: "approval_required",
+            message,
+            recoverable: false,
+            details: json!({
+                "draft_id": draft_id,
+                "status": status,
+                "raw": raw,
+            }),
+            exit: exit::APPROVAL_REQUIRED,
+        }
+    }
+
+    fn from_approval_required(details: Option<Value>) -> Self {
+        let details = details.unwrap_or_else(|| json!({}));
+        let draft_id = details.get("draft_id").and_then(Value::as_str);
+        let status = details.get("status").and_then(Value::as_str).unwrap_or("pending");
+        let raw = details.get("raw").unwrap_or(&details);
+        Self::approval_required(draft_id, status, raw)
     }
 
     /// `collab verify` completed (a `200`/`code:0` `OperationReceipt`) but found an

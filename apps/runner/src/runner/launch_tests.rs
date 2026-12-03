@@ -231,11 +231,50 @@ fn the_headless_codex_and_opencode_argv() {
         )
         .is_err()
     );
+    let oc_cfg = super::config::RunnerOpencodeConfig::default();
     assert_eq!(
-        opencode_headless_argv(Path::new("/usr/bin/opencode"), "p").expect("argv"),
+        opencode_headless_argv(Path::new("/usr/bin/opencode"), &oc_cfg, "p").expect("argv"),
         strings(&["/usr/bin/opencode", "run", "p"])
     );
-    assert!(opencode_headless_argv(Path::new("/o"), "-x").is_err());
+    assert!(opencode_headless_argv(Path::new("/o"), &oc_cfg, "-x").is_err());
+
+    let agy_cfg = super::config::RunnerAgyConfig::default();
+    assert_eq!(
+        super::launch::agy_headless_argv(
+            Path::new("/usr/bin/agy"),
+            &agy_cfg,
+            Path::new("/state/mcp/BOT.agy.json"),
+            "p",
+        )
+        .expect("argv"),
+        strings(&[
+            "/usr/bin/agy",
+            "-p",
+            "p",
+            "--dangerously-skip-permissions",
+            "--settings",
+            "/state/mcp/BOT.agy.json",
+        ])
+    );
+    assert!(super::launch::agy_headless_argv(Path::new("/usr/bin/agy"), &agy_cfg, Path::new("/s.json"), "-x").is_err());
+    assert_eq!(
+        super::launch::agy_session_argv(
+            Path::new("/usr/bin/agy"),
+            &agy_cfg,
+            Path::new("/state/mcp/BOT.agy.json"),
+        )
+        .expect("argv"),
+        strings(&[
+            "/usr/bin/agy",
+            "--dangerously-skip-permissions",
+            "--settings",
+            "/state/mcp/BOT.agy.json",
+        ])
+    );
+    assert_eq!(
+        super::launch::opencode_session_argv(Path::new("/usr/bin/opencode"), &oc_cfg).expect("argv"),
+        strings(&["/usr/bin/opencode"])
+    );
 }
 
 #[test]

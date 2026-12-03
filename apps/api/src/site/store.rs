@@ -102,6 +102,33 @@ impl SiteRow {
             .and_then(Value::as_str)
             .filter(|origin| !origin.is_empty())
     }
+
+    /// Validated `https://host[:port]` origins from `settings.frame_ancestors` (at most 8).
+    pub(crate) fn frame_ancestors(&self) -> Vec<&str> {
+        self.settings
+            .get("frame_ancestors")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|origin| super::admin::is_https_origin(origin))
+                    .take(8)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The CSP `frame-ancestors` source list: the configured origins space-separated, or `'none'`
+    /// when empty.
+    pub(crate) fn frame_ancestors_value(&self) -> String {
+        let origins = self.frame_ancestors();
+        if origins.is_empty() {
+            "'none'".to_string()
+        } else {
+            origins.join(" ")
+        }
+    }
 }
 
 fn statement(sql: &str, values: Vec<sea_orm::Value>) -> Statement {
@@ -828,6 +855,25 @@ pub async fn replace_binding(
     .await?)
 }
 
+/// Inserts or replaces a binding on the site (used by package installation and upgrades).
+pub async fn upsert_binding(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    key: &str,
+    form_id: Uuid,
+    projection: &Value,
+) -> Result<BindingRow, ApiError> {
+    BindingRow::find_by_statement(statement(
+        "INSERT INTO site_bindings (site_id, binding_key, form_id, projection) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (site_id, binding_key) DO UPDATE SET form_id = EXCLUDED.form_id, projection = EXCLUDED.projection \
+         RETURNING site_id, binding_key, form_id, projection",
+        vec![site_id.into(), key.into(), form_id.into(), projection.clone().into()],
+    ))
+    .one(db)
+    .await?
+    .ok_or_else(ApiError::internal)
+}
+
 pub async fn delete_binding(db: &impl ConnectionTrait, site_id: Uuid, key: &str) -> Result<bool, ApiError> {
     let done = db
         .execute(statement(
@@ -932,6 +978,25 @@ pub async fn find_visitor(
     .one(db)
     .await?
     .map(|row| row.id))
+}
+
+/// The email of a signed-in visitor account at a site.
+pub async fn visitor_account_email(
+    db: &impl ConnectionTrait,
+    site_id: Uuid,
+    account_id: Uuid,
+) -> Result<Option<String>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct Email {
+        email: String,
+    }
+    Ok(Email::find_by_statement(statement(
+        "SELECT email FROM site_visitor_accounts WHERE site_id = $1 AND id = $2",
+        vec![site_id.into(), account_id.into()],
+    ))
+    .one(db)
+    .await?
+    .map(|row| row.email))
 }
 
 pub async fn insert_visitor(db: &impl ConnectionTrait, site_id: Uuid, token_hash: &[u8]) -> Result<Uuid, ApiError> {

@@ -31,4 +31,15 @@ suite.check('still renders an allowed markdown link', () => {
 	assert(html.includes('rel="noopener noreferrer"'), html);
 });
 
+suite.check('allows root-relative links and rejects protocol-relative URLs', () => {
+	const local = renderMarkdown('[page](/workspace/w1/market)');
+	assert(local.includes('<a href="/workspace/w1/market"'), local);
+
+	const protoLink = renderMarkdown('[evil](//evil.example/phish)');
+	assert(!protoLink.includes('<a '), protoLink);
+
+	const protoImg = renderMarkdown('![evil](//evil.example/pixel.png)');
+	assert(!protoImg.includes('<img '), protoImg);
+});
+
 finish(suite.result());

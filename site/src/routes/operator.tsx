@@ -15,6 +15,7 @@ import { writeValue } from "../lib/fields/commerce";
 import { issueMessage, verdictMessage } from "../lib/fields/messages";
 import { isBlockedType, isEditableType } from "../lib/fields/types";
 import { validateField } from "../lib/fields/validate";
+import { bindingLabel } from "../lib/i18n";
 import { fieldIssues, issueField } from "../lib/site/client";
 import { ManifestGate, useSite } from "../lib/site/store";
 import type { Manifest, Paginated, SiteField, SiteRecord } from "../lib/site/types";
@@ -24,8 +25,10 @@ const PER_PAGE = 20;
 function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
   const site = useSite();
   const info = props.manifest.bindings.find((item) => item.key === props.binding);
+  const title = () => bindingLabel(info, props.binding, site.locale);
   const readKeys = new Set(info?.operator?.read_fields ?? []);
   const updateKeys = info?.operator?.update_fields ?? [];
+  const sortKeys = info?.operator?.sort_fields ?? [];
 
   const [fields, setFields] = createSignal<SiteField[]>([]);
   const [result, setResult] = createSignal<Paginated<SiteRecord> | null>(null);
@@ -154,8 +157,8 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
 
   return (
     <section class="flex flex-col gap-4" data-view="operator">
-      <PageTitle title={site.t("op.title")} />
-      <h1 class="text-page font-semibold m-0">{site.t("op.title")}</h1>
+      <PageTitle title={title()} />
+      <h1 class="text-page font-semibold m-0">{title()}</h1>
       <Show
         when={info?.operator}
         fallback={<p class="text-secondary m-0">{site.t("op.noAccess")}</p>}
@@ -188,6 +191,7 @@ function Operator(props: { binding: string; manifest: Manifest }): JSX.Element {
           failedMessage={message()}
           onRetry={retry}
           sort={sort()}
+          sortFields={sortKeys}
           onSort={toggleSort}
           {...(updateKeys.length > 0 ? { onRowClick: open } : {})}
         />

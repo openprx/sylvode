@@ -428,6 +428,8 @@
 		"noNotifications": "暂无通知",
 		"mentioned": "你被提及了",
 		"assigned": "你被指派了任务",
+		"approvalRequestedTitle": "有机器人等待批准",
+		"approvalRequestedContent": "机器人 {bot} 等待批准执行 {operation}。",
 		"mentionedTitle": "你被提及了",
 		"mentionedContent": "{actor} 在评论中提到了你",
 		"mentionedContentFallback": "你在评论中被提及",
@@ -2287,6 +2289,7 @@
 		"removeFieldConfirm": {
 			"title": "移除字段“{label}”？",
 			"body": "保存设计时，该字段已有的 {count} 个存储值将被删除。在此之前可撤销移除。",
+			"bodyNoValues": "该字段将从草稿中移除。保存设计前可撤销移除。",
 			"confirm": "移除字段“{label}”"
 		},
 		"designState": {

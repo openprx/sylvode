@@ -1,0 +1,19 @@
+{
+	"writeApproval": {
+		"button": "Write approval",
+		"title": "Write approval of {name}",
+		"saved": "Write approval saved",
+		"lead": "When approval is on, this token's writes are not run. Each one waits as a held write until a workspace owner or administrator approves it in the console. Reads and the agent task protocol are never held.",
+		"default": "Hold every write of this token for approval",
+		"defaultHelp": "Applies in every project without its own setting, and to writes that belong to no project.",
+		"projects": "Projects",
+		"noProjects": "This workspace has no projects.",
+		"choiceFor": "Approval in {name}",
+		"choice": {
+			"inherit": "Like the default",
+			"require": "Always ask",
+			"allow": "Never ask"
+		},
+		"review": "Review held writes"
+	}
+}

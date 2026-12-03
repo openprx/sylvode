@@ -177,8 +177,26 @@
 
 					<Button
 						variant="secondary"
-						onclick={() => goto(resolve(`workspace/${workspaceId}/settings/flow`))}
+						onclick={() =>
+							goto(resolve('/(app)/workspace/[workspaceId]/settings/flow', { workspaceId }))}
 						>{$t('flow.settings.entry.open')}</Button
+					>
+				</div>
+			</Card>
+		{/if}
+
+		{#if canManageFlow}
+			<Card>
+				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<div>
+						<h2 class="text-subhead font-semibold text-fg">{$t('drafts.held.title')}</h2>
+						<p class="mt-1 text-support text-fg-muted">{$t('drafts.held.lead')}</p>
+					</div>
+					<Button
+						variant="secondary"
+						onclick={() =>
+							goto(resolve('/(app)/workspace/[workspaceId]/settings/drafts', { workspaceId }))}
+						>{$t('writeApproval.review')}</Button
 					>
 				</div>
 			</Card>

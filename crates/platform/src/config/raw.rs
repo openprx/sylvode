@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::email::{RawEmail, validate_public_url};
 use super::forms::RawForms;
 use super::inbound::RawInbound;
+use super::mcp_state::RawMcpState;
 use super::oauth::{RawOAuth, UrlRole, validate_forward_secret, validate_url};
 use super::packages::RawPackages;
 use super::secret::Secret;
@@ -38,10 +39,10 @@ use super::{
     DEFAULT_FLOW_DISPATCH_MAX_ATTEMPTS, DEFAULT_FLOW_SETUP_CPU_BUDGET_MS, DEFAULT_MAX_CHANGE_HINT_STREAMS,
     DEFAULT_MAX_CHANGE_HINT_STREAMS_PER_WORKSPACE, DEFAULT_OPERATION_LOG_RETENTION_DAYS, DEFAULT_S3_REGION,
     DEFAULT_STORAGE_DIR, DatabaseConfig, FlowConfig, IpCidr, LogFormat, LogOutput, LoggingConfig,
-    MAX_CHANGE_HINT_STREAMS_CEILING, MAX_FLOW_BODY_ASSET_BYTES, MAX_FLOW_CONVERSION_REAP_INTERVAL_SECS,
-    MAX_FLOW_SETUP_CPU_BUDGET_MS, MIN_FLOW_SETUP_CPU_BUDGET_MS, MIN_JWT_SECRET_LEN, McpConfig, McpToolMode,
-    McpTransport, OAuthConfig, OutboundConfig, S3Config, ServerConfig, StorageBackend, StorageConfig, SylvodeConfig,
-    TrustedProxy,
+    MAX_BOT_WRITE_APPROVAL_TTL_HOURS, MAX_CHANGE_HINT_STREAMS_CEILING, MAX_FLOW_BODY_ASSET_BYTES,
+    MAX_FLOW_CONVERSION_REAP_INTERVAL_SECS, MAX_FLOW_SETUP_CPU_BUDGET_MS, MIN_FLOW_SETUP_CPU_BUDGET_MS,
+    MIN_JWT_SECRET_LEN, McpConfig, McpToolMode, McpTransport, OAuthConfig, OutboundConfig, S3Config, ServerConfig,
+    StorageBackend, StorageConfig, SylvodeConfig, TrustedProxy,
 };
 
 const DEFAULT_MAX_CONNECTIONS: u32 = 20;
@@ -175,6 +176,7 @@ struct RawApi {
     max_plugin_event_streams_per_workspace: Option<u32>,
     max_change_hint_streams: Option<u32>,
     max_change_hint_streams_per_workspace: Option<u32>,
+    bot_write_approval_ttl_hours: Option<u32>,
 }
 
 #[derive(Deserialize, Default)]
@@ -235,6 +237,9 @@ struct RawMcp {
     large_body_min_bytes_per_sec: Option<std::num::NonZeroU32>,
     request_timeout_secs: Option<std::num::NonZeroU32>,
     trusted_proxies: Option<Vec<String>>,
+    input_required: Option<bool>,
+    #[serde(default)]
+    state: RawMcpState,
 }
 
 /// Collects validation problems so the operator sees all of them at once.
@@ -610,6 +615,14 @@ impl RawApi {
                     }
                 });
         let defaults = ApiConfig::default();
+        let bot_write_approval_ttl_hours = match self.bot_write_approval_ttl_hours {
+            Some(hours @ 1..=MAX_BOT_WRITE_APPROVAL_TTL_HOURS) => hours,
+            Some(_) => {
+                issues.push("api.bot_write_approval_ttl_hours must be between 1 and 720");
+                defaults.bot_write_approval_ttl_hours
+            }
+            None => defaults.bot_write_approval_ttl_hours,
+        };
         let mut limit = |value: Option<u32>, default, error| match value {
             Some(n @ 1..=100_000) => n,
             Some(_) => {
@@ -631,6 +644,7 @@ impl RawApi {
             ),
             max_change_hint_streams,
             max_change_hint_streams_per_workspace,
+            bot_write_approval_ttl_hours,
         }
     }
 }
@@ -1059,6 +1073,7 @@ impl RawMcp {
                 .filter_map(|entry| issues.record(TrustedProxy::parse(entry)))
                 .collect()
         });
+        let state = self.state.validate(issues);
         let defaults = super::McpHttpLimits::default();
         let seconds = |n: std::num::NonZeroU32| std::time::Duration::from_secs(u64::from(n.get()));
         McpConfig {
@@ -1085,6 +1100,8 @@ impl RawMcp {
             allowed_origins,
             max_listen_streams,
             trusted_proxies,
+            input_required: self.input_required,
+            state,
         }
     }
 }

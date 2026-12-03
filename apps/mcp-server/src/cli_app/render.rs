@@ -87,7 +87,25 @@ fn success_envelope(command: &str, data: &Value, request_id: &str) -> String {
     .to_string()
 }
 
-fn failure_envelope(command: &str, error: &CliError, request_id: &str) -> String {
+pub(crate) fn failure_envelope(command: &str, error: &CliError, request_id: &str) -> String {
+    if error.code == "approval_required" {
+        return json!({
+            "schema_version": SCHEMA_VERSION,
+            "ok": false,
+            "approval_required": true,
+            "draft_id": error.details.get("draft_id").cloned().unwrap_or(Value::Null),
+            "status": error.details.get("status").and_then(Value::as_str).unwrap_or("pending"),
+            "command": command,
+            "error": {
+                "code": error.code,
+                "message": error.message,
+                "recoverable": error.recoverable,
+                "details": error.details,
+            },
+            "request_id": request_id,
+        })
+        .to_string();
+    }
     json!({
         "schema_version": SCHEMA_VERSION,
         "ok": false,

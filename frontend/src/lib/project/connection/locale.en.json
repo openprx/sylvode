@@ -31,8 +31,9 @@
 				"label": "CLI",
 				"claude": "Claude Code",
 				"codex": "Codex",
-				"opencode": "opencode (experimental)",
-				"tmuxOnly": "Only Claude Code and Codex can run in a tmux session"
+				"opencode": "opencode",
+				"agy": "Antigravity (agy)",
+				"tmuxOnly": "Claude Code, Codex, opencode and Antigravity (agy) can run in a tmux session"
 			},
 			"workingDirectory": "Working directory",
 			"error": {
@@ -127,7 +128,7 @@
 					"label": "Channel",
 					"tmux": "Interactive session (tmux)",
 					"headless": "One-shot (headless)",
-					"onlyTmuxClis": "Only Claude Code and Codex can run in a tmux session"
+					"onlyTmuxClis": "Claude Code, Codex, opencode and Antigravity (agy) can run in a tmux session"
 				},
 				"onComplete": {
 					"label": "On completion",
@@ -201,7 +202,9 @@
 				"attach": "Attach:",
 				"behaviour": {
 					"claude": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `claude --permission-mode bypassPermissions` and your own login. The CLI reports back through Sylvode's tools as this bot.",
-					"codex": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` and your own login, and gives it the Sylvode tools. The CLI reports back through Sylvode's tools as this bot. Codex asks once to trust a new folder: attach and answer it."
+					"codex": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` and your own login, and gives it the Sylvode tools. The CLI reports back through Sylvode's tools as this bot. Codex asks once to trust a new folder: attach and answer it.",
+					"opencode": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `opencode` and your own login. The CLI reports back through Sylvode's tools as this bot.",
+					"agy": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `agy --dangerously-skip-permissions` and your own login, and gives it the Sylvode tools via `--settings`. The CLI reports back through Sylvode's tools as this bot."
 				}
 			},
 			"warning": {

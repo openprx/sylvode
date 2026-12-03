@@ -98,6 +98,7 @@ fn bot_files_have_the_final_mode_hold_the_token_once_and_the_json_none() {
     );
     assert_eq!(mcp["tool_mode"].as_str(), Some("search"));
     assert_eq!(mcp["allow_write_call"].as_bool(), Some(false));
+    assert_eq!(mcp["input_required"].as_bool(), Some(false));
     assert_eq!(mcp["api_url"].as_str(), Some("https://sylvode.example.net"));
     // The claude file names the server and the TOML, and holds no token.
     let json_text = fs::read_to_string(&json_path).expect("json");
@@ -155,7 +156,7 @@ fn files_are_rewritten_only_when_they_differ_and_never_through_a_link() {
         .expect("dir")
         .filter_map(Result::ok)
         .collect();
-    assert_eq!(names.len(), 2);
+    assert_eq!(names.len(), 4);
     // A file that someone made world-readable is replaced even when the content is the same.
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("chmod");
     assert_eq!(state.wide_modes().len(), 1);

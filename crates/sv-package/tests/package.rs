@@ -405,3 +405,83 @@ fn a_project_block_is_refused_outside_form_templates_and_apps() {
     m["project"] = json!({"type_key": "custom_form"});
     assert!(pack(m, &contents(), &key()).is_err());
 }
+
+#[test]
+fn site_bindings_pack_and_validate() {
+    let mut m = manifest();
+    m["site_bindings"] = json!([
+        {
+            "binding_key": "requests",
+            "bind": "requests",
+            "projection": {
+                "visitor": {
+                    "read": {"scope": "public", "fields": ["title"], "filter": [], "sort": []}
+                },
+                "operator": {
+                    "read": {"scope": "all", "fields": ["title"], "filter": [], "sort": []}
+                }
+            }
+        }
+    ]);
+    let bytes = pack(m.clone(), &contents(), &key()).expect("page-template with site_bindings packs");
+    let pkg = unpack(&bytes, &Limits::default()).expect("unpack");
+    assert_eq!(pkg.manifest.site_bindings.len(), 1);
+    assert_eq!(pkg.manifest.site_bindings[0].binding_key, "requests");
+    assert_eq!(pkg.manifest.site_bindings[0].bind, "requests");
+
+    let broken = |f: &dyn Fn(&mut Value)| {
+        let mut v = m.clone();
+        f(&mut v);
+        code(pack(v, &contents(), &key()))
+    };
+    let bad = ErrorCode::ManifestInvalid;
+    // Duplicate binding_key
+    assert_eq!(
+        broken(&|v| {
+            let entry = v["site_bindings"][0].clone();
+            v["site_bindings"].as_array_mut().unwrap().push(entry);
+        }),
+        bad
+    );
+    // Invalid binding_key grammar (leading digit, dash, uppercase, >40 chars)
+    for key_name in ["1bad", "a-b", "Upper", &"a".repeat(41)] {
+        assert_eq!(
+            broken(&|v| v["site_bindings"][0]["binding_key"] = json!(key_name)),
+            bad,
+            "{key_name}"
+        );
+    }
+    // Unknown bind
+    assert_eq!(broken(&|v| v["site_bindings"][0]["bind"] = json!("nope")), bad);
+    // Non-object projection
+    assert_eq!(broken(&|v| v["site_bindings"][0]["projection"] = json!([])), bad);
+    // Unknown top-level projection key
+    assert_eq!(
+        broken(&|v| v["site_bindings"][0]["projection"] = json!({"admin": {}})),
+        bad
+    );
+    // Non-object audience value
+    assert_eq!(
+        broken(&|v| v["site_bindings"][0]["projection"] = json!({"visitor": true})),
+        bad
+    );
+    // Float in projection (rejected both by strict JSON parser and manifest validator)
+    assert_eq!(
+        broken(&|v| v["site_bindings"][0]["projection"]["visitor"]["submit"] =
+            json!({"fields": ["title"], "max_per_hour": 1.5})),
+        bad
+    );
+    // Excessively nested projection
+    assert_eq!(
+        broken(&|v| {
+            v["site_bindings"][0]["projection"]["visitor"] = json!({"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":1}}}}}}}});
+        }),
+        bad
+    );
+    // Disallowed in plugin and form-template
+    let (mut app, app_contents) = app_manifest();
+    app["site_bindings"] = m["site_bindings"].clone();
+    assert!(pack(app.clone(), &app_contents, &key()).is_ok());
+    app["kind"] = json!("plugin");
+    assert_eq!(code(pack(app, &app_contents, &key())), bad);
+}

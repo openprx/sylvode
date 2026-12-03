@@ -11,7 +11,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("account.me.read", Get, "/api/v1/auth/me", Own, Read),
     bot("account.me.read/preferences", Get, "/api/v1/auth/me/preferences", Own, Read),
     bot("account.me.update", Put, "/api/v1/auth/me/profile", Workspace, Write),
-    bot("account.me.update/preferences", Put, "/api/v1/auth/me/preferences", Own, Write),
+    bot("account.me.update/preferences", Put, "/api/v1/auth/me/preferences", Own, Write).exempt("the bot's own state"),
     bot("account.password.update", Put, "/api/v1/auth/me/password", Workspace, Secret),
     console("account.registrations.create", Post, "/api/v1/auth/register", Public, Secret),
     console("account.sessions.create", Post, "/api/v1/auth/login", Public, Secret),

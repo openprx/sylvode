@@ -17,16 +17,16 @@ use crate::{error::ApiError, services::workflow_service::resolve_effective_workf
 /// The channels a runner can use to run a task.
 pub const CHANNELS: [&str; 2] = ["tmux", "headless"];
 /// The CLI types that can run in a tmux session.
-const TMUX_CLIS: [&str; 2] = ["claude", "codex"];
+const TMUX_CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
 /// The tmux channel is for the CLIs of [`TMUX_CLIS`]; every CLI may use the headless channel.
 fn check_tmux_cli(channel: &str, cli: &str) -> Result<(), &'static str> {
     if channel == "tmux" && !TMUX_CLIS.contains(&cli) {
-        return Err("only claude and codex can use the tmux channel");
+        return Err("only claude, codex, opencode and agy can use the tmux channel");
     }
     Ok(())
 }
 /// The command line agents a runner can start.
-pub const CLIS: [&str; 3] = ["claude", "codex", "opencode"];
+pub const CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
 /// Longest accepted working directory, in bytes.
 const MAX_WORKING_DIRECTORY_BYTES: usize = 1024;
 /// Longest workflow state key a `state:<key>` value can name.
@@ -40,7 +40,7 @@ pub fn session_name(project_key: &str, cli: &str) -> String {
 }
 
 const SETTINGS_COLUMNS: &str = "enabled, channel, cli, working_directory, on_complete_state, \
-                                on_fail_label_id, approval_gate, version, updated_by, updated_at";
+                                on_fail_label_id, version, updated_by, updated_at";
 
 /// The stored settings of a connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromQueryResult)]
@@ -51,7 +51,6 @@ pub struct ExecutionSettings {
     pub working_directory: String,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
     pub version: i32,
     pub updated_by: Option<Uuid>,
     pub updated_at: Timestamp,
@@ -66,7 +65,6 @@ pub struct ExecutionSettingsInput {
     pub working_directory: Option<String>,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
 }
 
 /// Settings that passed [`validate`], ready to store.
@@ -78,7 +76,6 @@ pub struct ValidSettings {
     pub working_directory: String,
     pub on_complete_state: String,
     pub on_fail_label_id: Option<Uuid>,
-    pub approval_gate: String,
 }
 
 /// The project a settings call is about.
@@ -242,7 +239,7 @@ fn complete_state_key(value: &str) -> Result<Option<&str>, &'static str> {
 }
 
 /// Checks the settings of a connection against the rules of the settings, the project's workflow
-/// and workspace, and the tmux channel (claude and codex). The first refusal names its field.
+/// and workspace, and the tmux channel. The first refusal names its field.
 pub async fn validate(
     conn: &impl ConnectionTrait,
     project: &ProjectRef,
@@ -258,13 +255,10 @@ pub async fn validate(
         return Err(invalid("channel", "must be tmux or headless"));
     }
     if !CLIS.contains(&input.cli.as_str()) {
-        return Err(invalid("cli", "must be claude, codex or opencode"));
+        return Err(invalid("cli", "must be claude, codex, opencode or agy"));
     }
     if let Err(why) = check_tmux_cli(&input.channel, &input.cli) {
         return Err(invalid("cli", why));
-    }
-    if input.approval_gate != "none" {
-        return Err(invalid("approval_gate", "must be none"));
     }
     if let Some(key) = complete_state_key(&input.on_complete_state).map_err(|why| invalid("on_complete_state", why))? {
         let workflow = resolve_effective_workflow_for_project_with_conn(conn, project.id).await?;
@@ -295,7 +289,6 @@ pub async fn validate(
         working_directory,
         on_complete_state: input.on_complete_state.clone(),
         on_fail_label_id: input.on_fail_label_id,
-        approval_gate: input.approval_gate.clone(),
     })
 }
 
@@ -304,16 +297,15 @@ mod tests {
     use super::{check_tmux_cli, complete_state_key, normalize_working_directory, session_name};
 
     #[test]
-    fn the_tmux_channel_takes_claude_and_codex_only() {
-        assert_eq!(check_tmux_cli("tmux", "claude"), Ok(()));
-        assert_eq!(check_tmux_cli("tmux", "codex"), Ok(()));
-        assert_eq!(
-            check_tmux_cli("tmux", "opencode"),
-            Err("only claude and codex can use the tmux channel")
-        );
-        for cli in ["claude", "codex", "opencode"] {
+    fn the_tmux_and_headless_channels_take_all_four_clis() {
+        for cli in ["claude", "codex", "opencode", "agy"] {
+            assert_eq!(check_tmux_cli("tmux", cli), Ok(()), "tmux takes {cli}");
             assert_eq!(check_tmux_cli("headless", cli), Ok(()), "headless takes {cli}");
         }
+        assert_eq!(
+            check_tmux_cli("tmux", "vim"),
+            Err("only claude, codex, opencode and agy can use the tmux channel")
+        );
     }
 
     #[test]
@@ -374,5 +366,7 @@ mod tests {
     fn a_session_name_is_the_project_key_and_the_cli() {
         assert_eq!(session_name("QLA", "claude"), "QLA-claude");
         assert_eq!(session_name("P1", "codex"), "P1-codex");
+        assert_eq!(session_name("P1", "opencode"), "P1-opencode");
+        assert_eq!(session_name("P1", "agy"), "P1-agy");
     }
 }

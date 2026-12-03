@@ -17,6 +17,7 @@ pub mod members;
 pub mod milestones;
 pub mod objects;
 pub mod operation_logs;
+pub mod output_schemas;
 pub mod packages;
 pub mod page_links;
 pub mod plugins;

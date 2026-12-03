@@ -163,6 +163,8 @@ command line in [integrations/cli.md](integrations/cli.md).
 | `oauth_forward_secret` | string | none | Credential presented to the API when the server forwards a delegated token; equal to `oauth.internal_forward_secret`. At least 32 bytes. Never logged. |
 | `tool_mode` | string | `search` | `search` or `full`. Which tools the server lists; see the MCP server README. |
 | `allow_write_call` | boolean | `true` | `false` disables every write tool except the task lifecycle tools. Reads are not affected. |
+| `input_required` | boolean | `true` | `false` stops the MCP server answering `input_required` (confirmation, missing fields, secret entry, held writes). The runner writes `false` for its bots. |
+| `state.active_key`, `state.keys` | string, table | none | `[mcp.state]`: the key ring (ids `^[a-z0-9][a-z0-9_-]{0,31}$`, 64 hex characters each, at most 16) that seals `requestState` and task handles. `active_key` is required when keys are set. Without keys the server offers no tasks. |
 | `listen` | boolean | `true` | `false` turns push off: the server stops declaring `tools.listChanged` and `resources.subscribe` and answers `subscriptions/listen` with `-32601`. |
 | `allowed_origins` | array of strings | `[]` | `Origin` values the MCP routes accept, exact `scheme://host[:port]`. A request without `Origin` is always served; a request with an unlisted `Origin` gets `403`. |
 | `large_body_deadline_secs` | positive integer | `120` | Total seconds to read an admitted request larger than 2 MiB. |

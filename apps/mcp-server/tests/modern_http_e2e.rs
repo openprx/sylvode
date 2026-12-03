@@ -9,6 +9,10 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 use std::error::Error;
 use std::process::Stdio;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering},
+};
 use std::time::Duration;
 use support::{McpSettings, write_config_with_extra_mcp_keys};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -21,7 +25,9 @@ const OTHER_TOKEN: &str = sv_credential::test_support::shaped(39);
 const META: &str = "io.modelcontextprotocol/protocolVersion";
 
 async fn spawn_api() -> Result<String, Box<dyn Error>> {
-    let router = Router::new()
+    let router = Router::new().route("/api/v1/auth/me", get(|| async {
+            support::live_bot()
+        }))
         .route("/api/v1/bot/change-hints", get(support::held_change_hints))
         .route("/api/v1/issues/by-identifier/{identifier}", get(|axum::extract::Path(identifier): axum::extract::Path<String>| async move {
             if identifier == "SLOW-1" {
@@ -50,13 +56,17 @@ struct Server {
 impl Server {
     async fn start(extra_keys: &str) -> Result<Self, Box<dyn Error>> {
         let api_url = spawn_api().await?;
+        Self::with_api(extra_keys, &api_url).await
+    }
+
+    async fn with_api(extra_keys: &str, api_url: &str) -> Result<Self, Box<dyn Error>> {
         let bind = {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
             listener.local_addr()?.to_string()
         };
         let config = write_config_with_extra_mcp_keys(
             &McpSettings {
-                api_url: &api_url,
+                api_url,
                 bot_token: None,
                 workspace_id: None,
                 transport: Some("http"),
@@ -605,15 +615,14 @@ async fn two_origin_headers_are_refused_and_a_silent_connection_is_closed() -> T
 /// A backend failure names only what was being read: no internal address, no identifier.
 #[tokio::test]
 async fn a_backend_failure_does_not_leak_the_api_address_or_the_identifier() -> TestResult {
-    // The server's API address is a closed port, so every read fails in the transport.
-    let api = "http://127.0.0.1:1";
+    let api = support::identity_api(TOKEN).await?;
     let bind = {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         listener.local_addr()?.to_string()
     };
     let config = write_config_with_extra_mcp_keys(
         &McpSettings {
-            api_url: api,
+            api_url: &api,
             bot_token: None,
             workspace_id: None,
             transport: Some("http"),
@@ -660,5 +669,249 @@ async fn a_backend_failure_does_not_leak_the_api_address_or_the_identifier() -> 
     assert!(!text.contains("PRX-4242"), "{text}");
     child.start_kill()?;
     tokio::time::timeout(Duration::from_secs(10), child.wait()).await??;
+    Ok(())
+}
+
+/// The stream sends its revocation only after the test has seen the MCP acknowledgment.
+fn hint_feed(revoked: Arc<tokio::sync::Notify>) -> impl axum::response::IntoResponse {
+    use axum::response::{Sse, sse::Event};
+    use tokio_stream::StreamExt;
+    Sse::new(tokio_stream::iter(["hello", "revoked"]).then(move |name| {
+        let revoked = Arc::clone(&revoked);
+        async move {
+            if name == "revoked" {
+                revoked.notified().await;
+            }
+            Ok::<_, std::convert::Infallible>(Event::default().event(name).data("{}"))
+        }
+    }))
+}
+
+/// Hold one already-sampled identity verdict until the listen stream confirms eviction.
+#[derive(Default)]
+struct IdentityBarrier {
+    armed: AtomicBool,
+    started: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+async fn revocation_api(
+    status: Arc<AtomicU16>,
+    lookups: Arc<AtomicUsize>,
+    feed: Arc<tokio::sync::Notify>,
+    barrier: Arc<IdentityBarrier>,
+) -> Result<(String, tokio::task::JoinHandle<std::io::Result<()>>), Box<dyn Error>> {
+    use axum::{http::HeaderMap, response::IntoResponse};
+    let api = Router::new()
+        .route(
+            "/api/v1/bot/change-hints",
+            get(move || std::future::ready(hint_feed(Arc::clone(&feed)))),
+        )
+        .route(
+            "/api/v1/auth/me",
+            get(move |headers: HeaderMap| {
+                let code = status.load(Ordering::SeqCst);
+                lookups.fetch_add(1, Ordering::SeqCst);
+                let hold = barrier.armed.swap(false, Ordering::SeqCst);
+                let barrier = Arc::clone(&barrier);
+                async move {
+                    assert_eq!(headers["authorization"], format!("Bearer {TOKEN}"));
+                    assert_eq!(headers["x-sylvode-mcp-surface"], "mcp_http");
+                    if hold {
+                        barrier.started.notify_one();
+                        barrier.release.notified().await;
+                    }
+                    match code {
+                        200 => support::live_bot().into_response(),
+                        401 => StatusCode::UNAUTHORIZED.into_response(),
+                        _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace}/projects",
+            get(|| async { Json(json!({"code":401, "message":"revoked"})) }),
+        );
+    serve_mock(api).await
+}
+
+async fn serve_mock(api: Router) -> Result<(String, tokio::task::JoinHandle<std::io::Result<()>>), Box<dyn Error>> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let mock = tokio::spawn(async move { axum::serve(listener, api).await });
+    Ok((base, mock))
+}
+
+/// Admission, data calls and both SSE endpoints share the same bot identity.
+#[tokio::test]
+async fn revoked_bearer_is_refused_before_dispatch_in_both_eras() -> TestResult {
+    let status = Arc::new(AtomicU16::new(200));
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let revoked = Arc::new(tokio::sync::Notify::new());
+    let barrier = Arc::new(IdentityBarrier::default());
+    let (base, mock) = revocation_api(
+        Arc::clone(&status),
+        Arc::clone(&lookups),
+        Arc::clone(&revoked),
+        Arc::clone(&barrier),
+    )
+    .await?;
+    let mut server = Server::with_api("", &base).await?;
+    server.http = reqwest::Client::builder().timeout(Duration::from_secs(5)).build()?;
+
+    for method in ["server/discover", "tools/list"] {
+        let modern = server.modern(TOKEN, &modern_body(1, method, json!({})), &[]).await?;
+        let legacy = server
+            .http
+            .post(server.url())
+            .bearer_auth(TOKEN)
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method}))
+            .send()
+            .await?;
+        for reply in [modern, legacy] {
+            assert_eq!(reply.status(), StatusCode::OK);
+            assert!(reply.json::<Value>().await?.get("result").is_some());
+        }
+    }
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
+    status.store(401, Ordering::SeqCst);
+    let trigger = modern_body(2, "tools/call", json!({"name":"projects.list","arguments":{}}));
+    let observed = server.modern(TOKEN, &trigger, &[("Mcp-Name", "projects.list")]).await?;
+    assert_eq!(observed.json::<Value>().await?["result"]["isError"], true);
+    assert_eq!(
+        lookups.load(Ordering::SeqCst),
+        1,
+        "the data tool reuses the admitted workspace"
+    );
+
+    for modern in [true, false] {
+        for method in ["server/discover", "tools/list", "tools/call", "initialize"] {
+            let params = if method == "tools/call" {
+                json!({"name":"sylvode_overview","arguments":{}})
+            } else {
+                json!({})
+            };
+            let mut request = server
+                .http
+                .post(format!("{}?tools=search", server.url()))
+                .bearer_auth(TOKEN);
+            if modern {
+                request = request
+                    .header("Mcp-Method", method)
+                    .header("MCP-Protocol-Version", "2026-07-28")
+                    .header("Mcp-Name", "sylvode_overview")
+                    .json(&modern_body(3, method, params));
+            } else {
+                request = request.json(&json!({"jsonrpc":"2.0","id":3,"method":method,"params":params}));
+            }
+            let reply = request.send().await?;
+            assert_eq!(reply.status(), StatusCode::UNAUTHORIZED, "{method}, modern={modern}");
+            assert_eq!(reply.headers()["www-authenticate"], "Bearer");
+            assert!(reply.json::<Value>().await?["error"].is_string());
+        }
+    }
+    for request in [
+        server.http.get(format!("{}/sse", server.base)),
+        server.http.post(format!("{}/messages", server.base)),
+    ] {
+        assert_eq!(
+            request.bearer_auth(TOKEN).send().await?.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    status.store(503, Ordering::SeqCst);
+    let discover = modern_body(4, "server/discover", json!({}));
+    let unavailable = server.modern(TOKEN, &discover, &[]).await?;
+    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(unavailable.headers().get("www-authenticate").is_none());
+    status.store(200, Ordering::SeqCst);
+    assert_eq!(server.modern(TOKEN, &discover, &[]).await?.status(), StatusCode::OK);
+    let mut stream = server.modern(TOKEN, &listen_body(5), &[]).await?;
+    let mut buffer = String::new();
+    let ack = next_event(&mut stream, &mut buffer)
+        .await?
+        .ok_or("missing listen acknowledgment")?;
+    assert_eq!(ack["method"], "notifications/subscriptions/acknowledged");
+    // Clear the warm entry while the stream is active. Hold a fresh lookup across the
+    // stream's revocation, then release its captured success.
+    let observed = server.modern(TOKEN, &trigger, &[("Mcp-Name", "projects.list")]).await?;
+    assert_eq!(observed.json::<Value>().await?["result"]["isError"], true);
+    let before = lookups.load(Ordering::SeqCst);
+    barrier.armed.store(true, Ordering::SeqCst);
+    let revoke_during_lookup = async {
+        barrier.started.notified().await;
+        status.store(401, Ordering::SeqCst);
+        revoked.notify_one();
+        let end = next_event(&mut stream, &mut buffer)
+            .await?
+            .ok_or("missing revocation result")?;
+        assert_eq!(end["result"]["resultType"], "complete");
+        barrier.release.notify_one();
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let (delayed, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::try_join!(server.modern(TOKEN, &discover, &[]), revoke_during_lookup)
+    })
+    .await??;
+    assert_eq!(delayed.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(delayed.headers()["www-authenticate"], "Bearer");
+    assert_eq!(lookups.load(Ordering::SeqCst) - before, 2);
+    assert_eq!(
+        server.modern(TOKEN, &discover, &[]).await?.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    server.child.kill().await?;
+    mock.abort();
+    assert!(mock.await.is_err_and(|error| error.is_cancelled()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn stalled_identity_returns_503_to_waiters_within_the_request_budget() -> TestResult {
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&lookups);
+    let api = Router::new().route(
+        "/api/v1/auth/me",
+        get(move || {
+            let attempt = count.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if attempt == 0 {
+                    std::future::pending::<()>().await;
+                }
+                let mut identity = support::live_bot();
+                if attempt == 1 {
+                    identity.0["padding"] = Value::String("x".repeat(64 * 1024));
+                }
+                identity
+            }
+        }),
+    );
+    let (base, mock) = serve_mock(api).await?;
+    let mut server = Server::with_api("request_timeout_secs = 2\n", &base).await?;
+    let discover = modern_body(1, "server/discover", json!({}));
+    let replies = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::try_join!(
+            server.modern(TOKEN, &discover, &[]),
+            server.modern(TOKEN, &discover, &[])
+        )
+    })
+    .await??;
+    for reply in <[_; 2]>::from(replies) {
+        assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(reply.headers().get("www-authenticate").is_none());
+    }
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
+    // A later request retries. Even a valid identity cannot be read past the byte limit.
+    assert_eq!(
+        server.modern(TOKEN, &discover, &[]).await?.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(server.modern(TOKEN, &discover, &[]).await?.status(), StatusCode::OK);
+    assert_eq!(lookups.load(Ordering::SeqCst), 3);
+    server.child.kill().await?;
+    mock.abort();
+    assert!(mock.await.is_err_and(|error| error.is_cancelled()));
     Ok(())
 }

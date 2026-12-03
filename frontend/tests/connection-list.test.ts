@@ -358,10 +358,12 @@ suite.check(
 
 // --- the tmux option --------------------------------------------------------------------------------------
 
-suite.check('tmux is off for opencode only; any number of connections may hold it', () => {
+suite.check('tmux is enabled for all four CLIs; any number of connections may hold it', () => {
 	assertEqual(tmuxBlock('claude'), null, 'claude can use tmux');
 	assertEqual(tmuxBlock('codex'), null, 'codex can use tmux');
-	assertEqual(tmuxBlock('opencode')?.kind, 'cli', 'opencode cannot');
+	assertEqual(tmuxBlock('opencode'), null, 'opencode can use tmux');
+	assertEqual(tmuxBlock('agy'), null, 'agy can use tmux');
+	assertEqual(tmuxBlock('unknown' as never)?.kind, 'cli', 'unknown CLI cannot');
 	const text = (key: string, values?: Record<string, string>) =>
 		`${key}|${JSON.stringify(values ?? {})}`;
 	assertEqual(

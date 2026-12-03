@@ -231,11 +231,25 @@ impl Intent {
             [record.into(),field.into()])).one(db).await?)
     }
     fn value(&self) -> Value {
-        json!({"intent_id":self.id,"status":self.status,"paid_at":self.paid_at,"provider_ref":self.provider_ref})
+        json!({
+            "intent_id": self.id,
+            "status": self.status,
+            "amount": self.amount,
+            "paid_at": self.paid_at,
+            "expires_at": self.expires_at,
+            "provider_ref": self.provider_ref,
+        })
     }
 }
 fn none() -> Value {
-    json!({"intent_id":null,"status":"none","paid_at":null,"provider_ref":null})
+    json!({
+        "intent_id": null,
+        "status": "none",
+        "amount": null,
+        "paid_at": null,
+        "expires_at": null,
+        "provider_ref": null,
+    })
 }
 pub(super) async fn project(
     db: &impl ConnectionTrait,

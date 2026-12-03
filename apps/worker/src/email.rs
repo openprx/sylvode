@@ -314,14 +314,27 @@ pub async fn send_due(db: &DatabaseConnection, sender: &Sender) -> Result<usize,
     Ok(rows.len())
 }
 
-/// The worker task: sends due e-mails and queues digests until the process ends.
-pub async fn run(db: DatabaseConnection, sender: Sender) {
+async fn wait_for_stop(stop: &mut tokio::sync::watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
+/// The worker task: sends due e-mails and queues digests until `stop` signals shutdown.
+pub async fn run(db: DatabaseConnection, sender: Sender, mut stop: tokio::sync::watch::Receiver<bool>) {
     let mut send_tick = tokio::time::interval(SEND_INTERVAL);
     let mut digest_tick = tokio::time::interval(DIGEST_INTERVAL);
     send_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     digest_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
+        if *stop.borrow() {
+            tracing::info!("e-mail worker shutting down");
+            break;
+        }
         tokio::select! {
+            biased;
+            () = wait_for_stop(&mut stop) => {
+                tracing::info!("e-mail worker shutting down");
+                break;
+            }
             _ = send_tick.tick() => {
                 if let Err(error) = send_due(&db, &sender).await {
                     tracing::warn!(error = %error, "e-mail outbox sweep failed");

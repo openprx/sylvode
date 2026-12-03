@@ -11,11 +11,27 @@ mod hints;
 pub use hints::{
     FIRST_OPEN_TIMEOUT, HINTS_PATH, HintEvent, HintOpenError, HintReadError, HintStream, RECONNECT_OPEN_TIMEOUT,
 };
+mod drafts;
 mod error_class;
-pub use error_class::{ApiErrorClass, classify_api_error, is_backend_failure};
+pub use error_class::{ApiErrorClass, api_error_status, classify_api_error, is_backend_failure};
 mod tasks_state;
 mod workspace;
-use workspace::{WORKSPACE_CACHE_CAPACITY, WORKSPACE_CACHE_TTL, WorkspaceCache, workspace_of_me};
+use workspace::{BotIdentity, IDENTITY_CAPACITY, IDENTITY_TTL, IdentityCache, NOT_A_BOT_TOKEN, bot_of_me, user_of_me};
+
+pub(crate) const IDENTITY_PATH: &str = "/api/v1/auth/me";
+
+/// Both identity verifiers cap the bytes received, including chunked bodies with no length.
+pub(crate) async fn read_identity_body(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    const LIMIT: usize = 64 * 1024;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Failed to read identity response")? {
+        if chunk.len() > LIMIT - body.len() {
+            return Err("Identity response exceeds 64 KiB".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct CommentListQuery {
@@ -76,8 +92,8 @@ const SCOPED_BOT_REFUSAL: &str = "this bot may not do this in this project";
 /// status, whose own message is relayed.
 ///
 /// `401` is the one status where the caller has not been identified at all. The MCP server
-/// forwards a credential it never verified, so a caller can put an arbitrary token on the
-/// wire and read back whatever the backend says about it — and what the backend says is prose
+/// consults the API about the presented credential, so a caller could otherwise read back
+/// whatever the backend says about it — and what the backend says is prose
 /// written for an operator, which is where an internal hostname or a middleware name leaks.
 /// That makes an unauthenticated stranger the one party who must be told the least, so they
 /// are told only the verdict and how to act on it.
@@ -248,10 +264,10 @@ pub struct SylvodeClient {
     credential: Option<OutboundCredential>,
     /// The workspace workspace-scoped tools act in, when it is fixed: configured for `stdio` and
     /// the command line, the grant's for a delegated caller. `None` means the credential's bot
-    /// names it, through `workspace_cache`.
+    /// names it, through `identity_cache`.
     workspace_id: Option<String>,
-    /// Workspace by token hash, shared by every client made from one another.
-    workspace_cache: Arc<WorkspaceCache>,
+    /// Bot identity by token hash, shared by every client made from one another.
+    identity_cache: Arc<IdentityCache>,
     transport_label: &'static str,
     operation_tool_name: Option<String>,
     flow_only: bool,
@@ -262,6 +278,47 @@ pub struct SylvodeClient {
     /// credential in a custom header, which a redirect would copy to whatever host the answer
     /// names, so those calls are made with this client instead of `client`.
     no_redirect_client: Client,
+    /// Where this call records that the API held its write for approval (`202 approval_required`).
+    /// Present on the client of one tool call ([`Self::recording_operation`]); `None` elsewhere, where
+    /// a held write is still reported as an error but nothing keeps its details.
+    approval_slot: Option<ApprovalSlot>,
+}
+
+/// One tool call's record of a held write.
+/// Most held writes one call records; further ones are counted by the call stopping at the first.
+const MAX_PENDING_APPROVALS: usize = 8;
+type ApprovalSlot = Arc<parking_lot::Mutex<Vec<PendingApproval>>>;
+
+/// A write the API did not run: a workspace admin must approve the draft it created first
+/// (`202`, `data.approval`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingApproval {
+    pub draft_id: uuid::Uuid,
+    /// RFC 3339 expiry of the approval request, when the API sent one.
+    pub expires_at: Option<String>,
+    /// The console page that reviews the draft, as the API sent it.
+    pub review_path: String,
+}
+
+/// The text a tool body receives when its write was held; the tool then returns it as its error.
+pub const APPROVAL_HELD_ERROR: &str = "the write was held for approval and has not been applied";
+
+/// `Some` when `payload` is the `202 approval_required` answer of a held write.
+fn pending_approval_of(payload: &Value) -> Option<PendingApproval> {
+    let approval = payload.get("data")?.get("approval")?;
+    let draft_id = uuid::Uuid::parse_str(approval.get("draft_id")?.as_str()?).ok()?;
+    Some(PendingApproval {
+        draft_id,
+        expires_at: approval
+            .get("expires_at")
+            .and_then(Value::as_str)
+            .map(|text| text.chars().take(64).collect()),
+        review_path: approval
+            .get("review_path")
+            .and_then(Value::as_str)
+            .map(|text| text.chars().take(300).collect())
+            .unwrap_or_default(),
+    })
 }
 
 fn join_query(params: &[String]) -> String {
@@ -344,6 +401,26 @@ pub struct ListRecordsQuery<'a> {
     pub filter_value: Option<&'a str>,
 }
 
+#[derive(Clone)]
+pub(crate) enum ApiCallError {
+    Unauthorized(String),
+    Upstream(String),
+}
+
+impl ApiCallError {
+    fn message(self) -> String {
+        match self {
+            Self::Unauthorized(message) | Self::Upstream(message) => message,
+        }
+    }
+}
+
+impl From<String> for ApiCallError {
+    fn from(message: String) -> Self {
+        Self::Upstream(message)
+    }
+}
+
 impl SylvodeClient {
     /// Builds a client from settings the caller has already resolved.
     ///
@@ -364,12 +441,13 @@ impl SylvodeClient {
             base_url: config.base_url,
             credential: config.credential,
             workspace_id: config.workspace_id,
-            workspace_cache: Arc::new(WorkspaceCache::new(WORKSPACE_CACHE_TTL, WORKSPACE_CACHE_CAPACITY)),
+            identity_cache: Arc::new(IdentityCache::new(IDENTITY_TTL, IDENTITY_CAPACITY)),
             transport_label: config.transport_label,
             operation_tool_name: None,
             flow_only: false,
             forward_credential: None,
             no_redirect_client,
+            approval_slot: None,
         })
     }
 
@@ -399,7 +477,7 @@ impl SylvodeClient {
             base_url: self.base_url.clone(),
             credential: Some(credential),
             workspace_id: None,
-            workspace_cache: Arc::clone(&self.workspace_cache),
+            identity_cache: Arc::clone(&self.identity_cache),
             transport_label: self.transport_label,
             operation_tool_name: self.operation_tool_name.clone(),
             flow_only: self.flow_only,
@@ -407,6 +485,7 @@ impl SylvodeClient {
             // delegated surface at the API.
             forward_credential: None,
             no_redirect_client: self.no_redirect_client.clone(),
+            approval_slot: self.approval_slot.clone(),
         }
     }
 
@@ -429,12 +508,13 @@ impl SylvodeClient {
             base_url: self.base_url.clone(),
             credential: Some(token),
             workspace_id: Some(workspace_id.to_string()),
-            workspace_cache: Arc::clone(&self.workspace_cache),
+            identity_cache: Arc::clone(&self.identity_cache),
             transport_label: self.transport_label,
             operation_tool_name: self.operation_tool_name.clone(),
             flow_only: self.flow_only,
             forward_credential: Some(forward_credential),
             no_redirect_client: self.no_redirect_client.clone(),
+            approval_slot: self.approval_slot.clone(),
         }
     }
 
@@ -446,12 +526,13 @@ impl SylvodeClient {
             base_url: self.base_url.clone(),
             credential: self.credential.clone(),
             workspace_id: self.workspace_id.clone(),
-            workspace_cache: Arc::clone(&self.workspace_cache),
+            identity_cache: Arc::clone(&self.identity_cache),
             transport_label,
             operation_tool_name: self.operation_tool_name.clone(),
             flow_only: self.flow_only,
             forward_credential: self.forward_credential.clone(),
             no_redirect_client: self.no_redirect_client.clone(),
+            approval_slot: self.approval_slot.clone(),
         }
     }
 
@@ -462,32 +543,90 @@ impl SylvodeClient {
     pub fn recording_operation(&self, tool_name: &str) -> Self {
         let mut scoped = self.clone();
         scoped.operation_tool_name = Some(crate::tools::entry::attribution_name(tool_name).to_string());
+        scoped.approval_slot = Some(Arc::new(parking_lot::Mutex::new(Vec::new())));
         scoped
     }
 
-    /// The workspace this client's workspace-scoped calls act in.
-    ///
-    /// A fixed workspace is returned as is. Otherwise it is the workspace of the bot the
-    /// credential belongs to, asked of `GET /api/v1/auth/me` once per token per
-    /// [`WORKSPACE_CACHE_TTL`]. A credential that belongs to no bot is refused with `401`, and a
-    /// failed lookup is not remembered.
+    /// The held write this call's API requests recorded, taken out of the slot. `None` when no
+    /// request of the call was held (or the client does not record).
+    pub fn take_pending_approvals(&self) -> Vec<PendingApproval> {
+        self.approval_slot
+            .as_ref()
+            .map_or_else(Vec::new, |slot| std::mem::take(&mut *slot.lock()))
+    }
+
+    /// The one place a `202 approval_required` answer is recognised, for every send path of the
+    /// client: when `payload` is that answer, the held write is recorded for the call and `true`
+    /// tells the sender to stop with [`APPROVAL_HELD_ERROR`] instead of reading it as success.
+    pub(crate) fn record_held_write(&self, status: reqwest::StatusCode, payload: &Value) -> bool {
+        if status != reqwest::StatusCode::ACCEPTED {
+            return false;
+        }
+        let Some(pending) = pending_approval_of(payload) else {
+            return false;
+        };
+        if let Some(slot) = &self.approval_slot {
+            let mut held = slot.lock();
+            if held.len() < MAX_PENDING_APPROVALS {
+                held.push(pending);
+            }
+        }
+        true
+    }
+
+    /// The configured workspace or the one reported by the caller's own API identity.
     pub async fn workspace(&self) -> Result<String, String> {
         if let Some(workspace_id) = &self.workspace_id {
             return Ok(workspace_id.clone());
         }
-        let credential = self
-            .credential
-            .as_ref()
-            .ok_or_else(|| NO_OUTBOUND_CREDENTIAL.to_string())?;
-        if let Some(cached) = self.workspace_cache.get(credential.cache_key()).await {
-            return Ok(cached);
+        self.identity()
+            .await
+            .map_err(ApiCallError::message)?
+            .map(|bot| bot.workspace_id.to_string())
+            .ok_or_else(|| NOT_A_BOT_TOKEN.to_string())
+    }
+
+    pub(crate) async fn evict_identity(&self) {
+        if let Some(key) = self.credential_key() {
+            self.identity_cache.evict(key).await;
         }
-        let me: Value = self.get("/api/v1/auth/me").await?;
-        let workspace_id = workspace_of_me(&me)?;
-        self.workspace_cache
-            .put(credential.cache_key(), workspace_id.clone())
-            .await;
-        Ok(workspace_id)
+    }
+
+    async fn identity(&self) -> Result<Option<BotIdentity>, ApiCallError> {
+        let Some(OutboundCredential(Inner::Bot(bot))) = &self.credential else {
+            return self.fetch_identity().await;
+        };
+        self.verified_bot(bot).await.map(Some)
+    }
+
+    pub(crate) async fn verified_bot(&self, bot: &BotToken) -> Result<BotIdentity, ApiCallError> {
+        self.identity_cache
+            .verify(bot.cache_key(), || async {
+                self.acting_as(OutboundCredential::bot(bot.clone()))
+                    .fetch_identity()
+                    .await?
+                    .ok_or_else(|| {
+                        ApiCallError::Upstream(
+                            "Malformed response from /api/v1/auth/me: missing bot identity".to_string(),
+                        )
+                    })
+            })
+            .await
+    }
+
+    async fn fetch_identity(&self) -> Result<Option<BotIdentity>, ApiCallError> {
+        let request = self
+            .no_redirect_client
+            .get(format!("{}{IDENTITY_PATH}", self.base_url))
+            .timeout(std::time::Duration::from_secs(5));
+        let me: Value = self.send_checked(request, IDENTITY_PATH).await?;
+        bot_of_me(&me).map_err(ApiCallError::Upstream)
+    }
+
+    /// The user behind a user-token credential (`GET /api/v1/auth/me`, `data.user.id`).
+    pub async fn caller_user_id(&self) -> Result<uuid::Uuid, String> {
+        let me: Value = self.get(IDENTITY_PATH).await?;
+        user_of_me(&me).ok_or_else(|| "Malformed response from /api/v1/auth/me: missing user id".to_string())
     }
 
     pub fn credential_key(&self) -> Option<[u8; 32]> {
@@ -534,6 +673,10 @@ impl SylvodeClient {
     /// Sends an authenticated request and rejects both transport-level failures and
     /// API-level envelope errors before the payload reaches the caller.
     async fn send<T: DeserializeOwned>(&self, request: RequestBuilder, path: &str) -> Result<T, String> {
+        self.send_checked(request, path).await.map_err(ApiCallError::message)
+    }
+
+    async fn send_checked<T: DeserializeOwned>(&self, request: RequestBuilder, path: &str) -> Result<T, ApiCallError> {
         let resp = self
             .operation_headers(request)
             .header("Authorization", self.authorization()?)
@@ -542,13 +685,21 @@ impl SylvodeClient {
             .map_err(|e| format!("Request failed: {}", e.without_url()))?;
 
         let status = resp.status();
-        let body = resp
-            .text()
-            .await
-            .map_err(|e| format!("Failed to read response body from {path}: {e}"))?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.evict_identity().await;
+            return Err(ApiCallError::Unauthorized(rejected_request_error(status, path, "")));
+        }
+        let body = if path == IDENTITY_PATH {
+            String::from_utf8(read_identity_body(resp).await?)
+                .map_err(|_| "Invalid UTF-8 in identity response".to_owned())?
+        } else {
+            resp.text()
+                .await
+                .map_err(|e| format!("Failed to read response body from {path}: {e}"))?
+        };
 
         if !status.is_success() {
-            return Err(rejected_request_error(status, path, &body));
+            return Err(rejected_request_error(status, path, &body).into());
         }
 
         let payload: Value = if body.trim().is_empty() {
@@ -556,9 +707,17 @@ impl SylvodeClient {
         } else {
             serde_json::from_str(&body).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))?
         };
-        check_response_envelope(&payload, path)?;
-
-        serde_json::from_value(payload).map_err(|e| format!("Failed to deserialize response from {path}: {e}"))
+        if self.record_held_write(status, &payload) {
+            return Err(APPROVAL_HELD_ERROR.to_string().into());
+        }
+        if let Err(error) = check_response_envelope(&payload, path) {
+            if payload.get("code").and_then(Value::as_i64) == Some(401) {
+                self.evict_identity().await;
+                return Err(ApiCallError::Unauthorized(error));
+            }
+            return Err(error.into());
+        }
+        serde_json::from_value(payload).map_err(|e| format!("Failed to deserialize response from {path}: {e}").into())
     }
 
     /// Admission checks use only the presented bearer and the HTTP transport's attribution.
@@ -566,14 +725,19 @@ impl SylvodeClient {
         &self,
         token: &OutboundCredential,
     ) -> Result<reqwest::StatusCode, String> {
-        self.no_redirect_client
+        let status = self
+            .no_redirect_client
             .get(format!("{}/api/v1/auth/package-upload-capability", self.base_url))
             .header(reqwest::header::AUTHORIZATION, token.authorization()?)
             .header(MCP_SURFACE_HEADER, self.transport_label)
             .send()
             .await
             .map(|response| response.status())
-            .map_err(|e| e.without_url().to_string())
+            .map_err(|e| e.without_url().to_string())?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.identity_cache.evict(token.cache_key()).await;
+        }
+        Ok(status)
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
@@ -1566,23 +1730,11 @@ impl SylvodeClient {
             .file_name("package.svpkg".to_string())
             .mime_str("application/zip")
             .map_err(|e| format!("Failed to build multipart part: {e}"))?;
-        let resp = self
-            .operation_headers(self.client.post(format!("{}{path}", self.base_url)))
-            .header("Authorization", self.authorization()?)
-            .multipart(multipart::Form::new().part("file", part))
-            .send()
-            .await
-            .map_err(|e| format!("Request failed: {e}"))?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(rejected_request_error(status, &path, &body));
-        }
-        let payload: Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("Failed to deserialize response: {e}"))?;
-        check_response_envelope(&payload, &path)?;
+        let request = self
+            .client
+            .post(format!("{}{path}", self.base_url))
+            .multipart(multipart::Form::new().part("file", part));
+        let payload: Value = self.send(request, &path).await?;
         payload
             .get("data")
             .cloned()
@@ -2151,6 +2303,28 @@ mod tests {
         // Every other status keeps its body: it is about the caller's own request.
         let relayed = rejected_request_error(reqwest::StatusCode::BAD_GATEWAY, "/p", "upstream timed out");
         assert!(relayed.contains("upstream timed out"), "{relayed}");
+    }
+
+    #[tokio::test]
+    async fn every_held_write_of_a_call_is_kept_and_a_plain_client_keeps_none() -> Result<(), Box<dyn Error>> {
+        let client = test_api::client("http://127.0.0.1:1".to_string())?;
+        let held = |id: u128| {
+            json!({"code": 0, "message": "approval_required", "data": {"approval": {
+                "draft_id": uuid::Uuid::from_u128(id).to_string(), "status": "pending",
+                "review_path": "/workspace/x"}}})
+        };
+        let recording = client.recording_operation("work_items.update");
+        assert!(recording.record_held_write(reqwest::StatusCode::ACCEPTED, &held(1)));
+        assert!(recording.record_held_write(reqwest::StatusCode::ACCEPTED, &held(2)));
+        assert!(!recording.record_held_write(reqwest::StatusCode::OK, &held(3)));
+        assert!(!recording.record_held_write(reqwest::StatusCode::ACCEPTED, &json!({"code": 0, "data": {}})));
+        let taken = recording.take_pending_approvals();
+        assert_eq!(taken.len(), 2);
+        assert!(recording.take_pending_approvals().is_empty());
+        // A client that does not record still refuses to read a hold as success.
+        assert!(client.record_held_write(reqwest::StatusCode::ACCEPTED, &held(4)));
+        assert!(client.take_pending_approvals().is_empty());
+        Ok(())
     }
 
     #[tokio::test]

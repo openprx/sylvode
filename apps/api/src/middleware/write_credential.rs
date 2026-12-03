@@ -37,6 +37,10 @@ pub enum WriteCredential {
         capability: String,
         approver: bool,
         cover: crate::extensions::PluginCover,
+        #[serde(default)]
+        sid: Option<Uuid>,
+        #[serde(default)]
+        exp: Option<i64>,
     },
     Bot {
         fingerprint: String,

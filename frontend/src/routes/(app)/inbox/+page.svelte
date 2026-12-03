@@ -145,6 +145,14 @@
 			return alertContent;
 		}
 
+		if (notification.content.startsWith('approval_requested:')) {
+			// `<bot name>|<operation>`, both built by the server.
+			const [bot = '', operation = ''] = notification.content
+				.substring('approval_requested:'.length)
+				.split('|');
+			return get(t)('notification.approvalRequestedContent', { values: { bot, operation } });
+		}
+
 		if (notification.content.startsWith('mentioned_by:')) {
 			// An empty name is "Someone": the server never sends an id here.
 			const actor = nameOrSomeone(notification.content.substring('mentioned_by:'.length), get(t));

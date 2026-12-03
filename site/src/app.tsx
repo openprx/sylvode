@@ -5,7 +5,7 @@ import { createSignal, For, lazy, Show } from "solid-js";
 import { ConfirmHost } from "./components/confirm";
 import { Button, Icon, Modal, ThemeToggle, Toaster } from "./components/ui";
 import { assignRoute, isHashRouting, routerBase, stripBase, withBase } from "./lib/base";
-import { detectLocale, pickText, translate } from "./lib/i18n";
+import { bindingLabel, detectLocale, pickText, translate } from "./lib/i18n";
 import { resolveSlug, SiteProvider, useSite } from "./lib/site/store";
 import type { ManifestPage } from "./lib/site/types";
 
@@ -108,7 +108,7 @@ function Header(): JSX.Element {
           .map((binding) => ({
             href: withBase(`/operator/${binding.key}`),
             route: `/operator/${binding.key}`,
-            label: site.t("nav.operator"),
+            label: bindingLabel(binding, binding.key, site.locale),
           }))
       : [];
     return [...pages, ...mine, ...operator];
@@ -125,6 +125,10 @@ function Header(): JSX.Element {
       assignRoute("/");
     }
   };
+  const accountLabel = () =>
+    site.manifest()?.operator?.display_name ||
+    site.manifest()?.visitor_email ||
+    (site.manifest()?.visitor_account ? site.t("account.signedIn") : "");
   const account = (): JSX.Element => (
     <Show
       when={site.manifest()?.operator || site.manifest()?.visitor_account}
@@ -134,14 +138,14 @@ function Header(): JSX.Element {
         </a>
       }
     >
-      {(operator) => (
-        <span class="flex items-center gap-2 text-small">
-          {typeof operator() === "object" ? site.manifest()?.operator?.display_name : ""}
-          <Button variant="ghost" size="sm" onClick={() => void logout()}>
-            {site.t("nav.logout")}
-          </Button>
-        </span>
-      )}
+      <span class="flex items-center gap-2 text-small">
+        <Show when={accountLabel()}>
+          <span class="truncate max-w-44 text-secondary">{accountLabel()}</span>
+        </Show>
+        <Button variant="ghost" size="sm" onClick={() => void logout()}>
+          {site.t("nav.logout")}
+        </Button>
+      </span>
     </Show>
   );
   return (

@@ -110,11 +110,12 @@ pub fn build_router_with_inbound(
         // The public site API brings its own layer stack (contract C3 section 6.4): merged after
         // the global layers, so neither the permissive CORS nor the 200 MiB limit reaches it.
         .merge(site::public_routes(&auth_state));
-    let router = match site::static_routes() {
+    let router = match site::static_routes(&auth_state) {
         Some(static_routes) => router.merge(static_routes),
         None => router,
     };
-    router.with_state(state)
+    // Approving a held bot write replays its request through this same router.
+    api::drafts::bot_write::with_replay(router.with_state(state))
 }
 
 #[cfg(test)]

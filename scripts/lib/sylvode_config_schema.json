@@ -22,7 +22,7 @@
     "storage": ["backend", "dir", "s3"],
     "storage.s3": ["endpoint", "bucket", "region", "access_key_id", "secret_access_key", "session_token"],
     "audit": ["operation_log_retention_days"],
-    "api": ["max_change_hint_streams", "max_change_hint_streams_per_workspace", "max_plugin_event_streams", "max_plugin_event_streams_per_workspace"],
+    "api": ["bot_write_approval_ttl_hours", "max_change_hint_streams", "max_change_hint_streams_per_workspace", "max_plugin_event_streams", "max_plugin_event_streams_per_workspace"],
     "ai_tasks": [
       "processing_timeout_secs",
       "lease_extension_secs",
@@ -51,7 +51,8 @@
       "listen",
       "allowed_origins",
       "large_body_deadline_secs", "large_body_min_bytes_per_sec", "request_timeout_secs",
-      "max_listen_streams", "trusted_proxies"],
+      "max_listen_streams", "trusted_proxies", "input_required", "state"],
+    "mcp.state": ["active_key", "keys"],
     "flow": ["dispatch_max_attempts", "collab_allowed_origins", "conversion_reap_interval_secs", "body_asset_max_bytes", "incremental_window", "setup_cpu_budget_ms"],
     "oauth": [
       "issuer",

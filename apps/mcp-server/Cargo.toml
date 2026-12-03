@@ -26,6 +26,7 @@ path = "src/bin/skillgen.rs"
 
 [dependencies]
 sv-credential = { path = "../../crates/sv-credential" }
+sv-service = { path = "../../crates/sv-service" }
 anyhow.workspace = true
 api = { path = "../api" }
 axum.workspace = true
@@ -34,6 +35,7 @@ clap.workspace = true
 parking_lot = "0.12"
 platform = { path = "../../crates/platform" }
 rand = "0.8"
+ring.workspace = true
 http-body = "1"
 http-body-util = "0.1"
 hyper-util = { version = "0.1", features = ["http1", "http2", "server-auto", "server-graceful", "service", "tokio"] }

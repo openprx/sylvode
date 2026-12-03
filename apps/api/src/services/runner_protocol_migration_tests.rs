@@ -45,26 +45,24 @@ async fn insert_settings(
     value: &str,
 ) -> bool {
     // `column` and `value` override one default, so each case changes exactly one field.
-    let (channel, cli, gate, state) = match column {
-        "channel" => (value, "claude", "none", "auto"),
-        "cli" => ("headless", value, "none", "auto"),
-        "approval_gate" => ("tmux", "claude", value, "auto"),
-        "on_complete_state" => ("tmux", "claude", "none", value),
-        _ => ("tmux", "claude", "none", "auto"),
+    let (channel, cli, state) = match column {
+        "channel" => (value, "claude", "auto"),
+        "cli" => ("headless", value, "auto"),
+        "on_complete_state" => ("tmux", "claude", value),
+        _ => ("tmux", "claude", "auto"),
     };
     let outcome = db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "INSERT INTO project_bot_connections \
-             (project_id, bot_id, working_directory, channel, cli, approval_gate, on_complete_state) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             (project_id, bot_id, working_directory, channel, cli, on_complete_state) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
             vec![
                 tenant.project_id.into(),
                 bot_id.into(),
                 directory.to_string().into(),
                 channel.to_string().into(),
                 cli.to_string().into(),
-                gate.to_string().into(),
                 state.to_string().into(),
             ],
         ))
@@ -164,7 +162,6 @@ async fn execution_settings_are_validated_by_the_database() {
     for (column, value) in [
         ("channel", "x"),
         ("cli", "x"),
-        ("approval_gate", "x"),
         ("on_complete_state", "state:Bad"),
         ("on_complete_state", "state:"),
     ] {
@@ -211,17 +208,16 @@ async fn the_tmux_channel_takes_claude_and_codex_only_in_the_database() {
         seed_bot_runner(db, &tenant, bot).await;
     }
 
+    // All four CLIs (claude, codex, opencode, agy) are accepted on tmux, and unknown CLIs are refused.
     assert!(
-        insert(bots[0], "opencode").await.is_err(),
-        "tmux with opencode must be refused"
+        insert(bots[0], "vim").await.is_err(),
+        "tmux with unknown cli must be refused"
     );
-    // Claude and codex tmux connections live side by side, and a further bot may take either.
+    insert(bots[0], "opencode")
+        .await
+        .expect("tmux with opencode is accepted");
     insert(bots[1], "claude").await.expect("tmux with claude is accepted");
     insert(bots[2], "codex").await.expect("tmux with codex is accepted");
-    for (bot, cli) in [(bots[3], "codex"), (bots[0], "claude")] {
-        insert(bot, cli)
-            .await
-            .unwrap_or_else(|err| panic!("a second tmux connection for {cli} is accepted: {err}"));
-    }
+    insert(bots[3], "agy").await.expect("tmux with agy is accepted");
     scratch.drop_self().await;
 }

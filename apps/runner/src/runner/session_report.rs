@@ -156,6 +156,17 @@ pub fn permissions_for(cli: &str, cli_args: Option<&str>, screen: Option<&str>) 
                     Permissions::Unknown | Permissions::Normal if footer => Permissions::Bypass,
                     other => other,
                 },
+                "agy" => match agy_permissions(&words) {
+                    Permissions::Unknown | Permissions::Normal if footer => Permissions::Bypass,
+                    other => other,
+                },
+                "opencode" => {
+                    if footer {
+                        Permissions::Bypass
+                    } else {
+                        Permissions::Unknown
+                    }
+                }
                 _ => {
                     if words_bypass_permissions(&words) || footer {
                         Permissions::Bypass
@@ -425,6 +436,9 @@ fn mcp_entry(program: &Path, probe: McpProbe, dir: &Path, toml: &Path) -> Option
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    if probe == McpProbe::AgyMcpList && !text.contains(super::launch::SERVER_NAME) {
+        return Some(McpEntry::Absent);
+    }
     Some(if toml.to_str().is_some_and(|path| text.contains(path)) {
         McpEntry::Ours
     } else {
@@ -559,6 +573,8 @@ struct Context {
     path: std::path::PathBuf,
     claude: Option<std::path::PathBuf>,
     codex: Option<std::path::PathBuf>,
+    opencode: Option<std::path::PathBuf>,
+    agy: Option<std::path::PathBuf>,
 }
 
 impl Context {
@@ -566,6 +582,8 @@ impl Context {
         match cli {
             "claude" => self.claude.as_deref(),
             "codex" => self.codex.as_deref(),
+            "opencode" => self.opencode.as_deref(),
+            "agy" => self.agy.as_deref(),
             _ => None,
         }
     }
@@ -583,6 +601,8 @@ fn context(config: &crate::config::Config) -> Option<Context> {
         path,
         claude: checker.locate(&config.runner.cli.claude.binary),
         codex: checker.locate(&config.runner.cli.codex.binary),
+        opencode: checker.locate(&config.runner.cli.opencode.binary),
+        agy: checker.locate(&config.runner.cli.agy.binary),
     })
 }
 
@@ -655,9 +675,42 @@ pub fn codex_bypasses(words: &[String]) -> bool {
 /// The codex flag that turns its approvals and sandbox off.
 const CODEX_BYPASS: &str = "--dangerously-bypass-approvals-and-sandbox";
 
-/// The posture of the configured commands: one row per CLI that can run (claude always, codex and
-/// opencode when enabled). opencode's permissions are not controlled, so its headless channel
-/// counts as bypass.
+/// Whether agy command words turn permission checks off (`--dangerously-skip-permissions` or
+/// `--mode auto`).
+#[must_use]
+pub fn agy_bypasses(words: &[String]) -> bool {
+    agy_permissions(words) == Permissions::Bypass
+}
+
+/// What agy's launch words say about permission checks.
+#[must_use]
+pub fn agy_permissions(words: &[String]) -> Permissions {
+    if words.iter().any(|w| w == "--dangerously-skip-permissions") {
+        return Permissions::Bypass;
+    }
+    let mut iter = words.iter();
+    while let Some(word) = iter.next() {
+        if word == "--mode" {
+            return match iter.next().map(String::as_str) {
+                Some("auto") => Permissions::Bypass,
+                Some("plan" | "accept-edits") => Permissions::Normal,
+                _ => Permissions::Unknown,
+            };
+        }
+        if let Some(value) = word.strip_prefix("--mode=") {
+            return match value {
+                "auto" => Permissions::Bypass,
+                "plan" | "accept-edits" => Permissions::Normal,
+                _ => Permissions::Unknown,
+            };
+        }
+    }
+    Permissions::Normal
+}
+
+/// The posture of the configured commands: one row per CLI that can run (claude always, codex,
+/// opencode and agy when enabled). opencode's permissions are not controlled, so its headless
+/// channel counts as bypass.
 #[must_use]
 pub fn postures_of(runner: &RunnerConfig) -> Vec<(&'static str, Posture)> {
     let claude = &runner.cli.claude;
@@ -684,6 +737,16 @@ pub fn postures_of(runner: &RunnerConfig) -> Vec<(&'static str, Posture)> {
             Posture {
                 tmux: false,
                 headless: true,
+            },
+        ));
+    }
+    let agy = &runner.cli.agy;
+    if agy.enabled {
+        rows.push((
+            "agy",
+            Posture {
+                tmux: agy_bypasses(&agy.launch_command),
+                headless: agy_bypasses(&agy.headless_args),
             },
         ));
     }

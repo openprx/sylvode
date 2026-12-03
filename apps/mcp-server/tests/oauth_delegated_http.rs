@@ -222,7 +222,14 @@ fn router(client: SylvodeClient, inbound: Arc<InboundAuth>) -> Router {
     let protected = Router::new()
         .route("/mcp/rpc", post(rpc))
         .route("/sse", get(sse_stub))
-        .route_layer(from_fn_with_state(Arc::clone(&inbound), inbound_auth));
+        .route_layer(from_fn_with_state(
+            (
+                Arc::clone(&inbound),
+                client.clone(),
+                platform::config::McpHttpLimits::default().request_timeout,
+            ),
+            inbound_auth,
+        ));
     let mut app = Router::new().merge(protected);
     if let Some(settings) = inbound.settings() {
         app = app.merge(well_known_routes(settings));
@@ -591,7 +598,7 @@ async fn a_delegated_token_is_refused_on_every_other_endpoint() -> TestResult {
     let server = Harness::delegated(&source).await?;
     let reply = server.get("/sse", Some(&delegated('a'))).await?;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
-    assert_eq!(source.calls(), 0);
+    assert_eq!(source.calls(), 1);
     // A legacy token is served there as before.
     assert_eq!(server.get("/sse", Some(BOT_TOKEN)).await?.status, StatusCode::OK);
     Ok(())
@@ -935,7 +942,14 @@ fn required_arguments(schema: &Value) -> Value {
             .and_then(|property| property.get("pattern"))
             .and_then(Value::as_str)
             .is_some_and(|pattern| pattern.contains("[0-9a-f]{8}"));
-        let value = if name == "identifier" {
+        let kind = property
+            .and_then(|property| property.get("type"))
+            .and_then(Value::as_str);
+        let value = if kind == Some("object") {
+            json!({})
+        } else if kind == Some("array") {
+            json!([])
+        } else if name == "identifier" {
             json!("AAA-1")
         } else if is_uuid || name.ends_with("_id") {
             json!(PROJECT)

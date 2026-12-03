@@ -212,6 +212,15 @@ jobs:
           cd ..
           sha256sum sylvode-frontend.tar.gz > sylvode-frontend.tar.gz.sha256
 
+      - name: Build site
+        run: |
+          cd site
+          bun install --frozen-lockfile
+          bun run build
+          tar czf ../sylvode-site.tar.gz dist/
+          cd ..
+          sha256sum sylvode-site.tar.gz > sylvode-site.tar.gz.sha256
+
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -219,6 +228,8 @@ jobs:
           path: |
             sylvode-frontend.tar.gz
             sylvode-frontend.tar.gz.sha256
+            sylvode-site.tar.gz
+            sylvode-site.tar.gz.sha256
           if-no-files-found: error
 
   # One image per architecture, each built on a native runner (no emulation), checked, and pushed
@@ -326,6 +337,7 @@ jobs:
           set -euo pipefail
           for file in sylvode-linux-amd64.tar.gz sylvode-linux-arm64.tar.gz sylvode-macos-amd64.tar.gz \
                       sylvode-macos-arm64.tar.gz sylvode-cli-windows-amd64.zip sylvode-frontend.tar.gz \
+                      sylvode-site.tar.gz \
                       sylvode-runner-linux-amd64.tar.gz sylvode-runner-linux-arm64.tar.gz \
                       sylvode-runner-macos-amd64.tar.gz sylvode-runner-macos-arm64.tar.gz; do
             test -s "artifacts/$file" || { echo "::error::missing release archive $file"; exit 1; }
@@ -382,6 +394,7 @@ jobs:
             | macOS | Apple Silicon | `sylvode-macos-arm64.tar.gz` |
             | Windows | x86_64 | `sylvode-cli-windows-amd64.zip` (CLI and MCP server only) |
             | Frontend | Static | `sylvode-frontend.tar.gz` |
+            | Site | Static | `sylvode-site.tar.gz` |
             | Runner | Linux and macOS, amd64 and arm64 | `sylvode-runner-<platform>.tar.gz` |
 
             Each Linux and macOS archive contains `api`, `collab-isolated-apply-worker`, `worker`,

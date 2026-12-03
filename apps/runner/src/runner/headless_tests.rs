@@ -290,7 +290,7 @@ async fn a_headless_run_has_the_operators_variables_and_none_of_the_agent_ones()
 #[test]
 fn the_start_up_posture_has_one_line_per_cli_and_warns_about_bypass_and_opencode() {
     let lines = super::posture(&config(""));
-    assert_eq!(lines.len(), 3);
+    assert_eq!(lines.len(), 4);
     // The defaults turn permission checks off: a warning, naming both commands.
     assert!(
         lines[0].warn && lines[0].text.contains("PERMISSION CHECKS ARE OFF") && lines[0].text.contains("claude"),
@@ -299,6 +299,7 @@ fn the_start_up_posture_has_one_line_per_cli_and_warns_about_bypass_and_opencode
     );
     assert!(lines[1].text.starts_with("codex: disabled") && !lines[1].warn);
     assert_eq!(lines[2].text, "opencode: disabled");
+    assert!(lines[3].text.starts_with("agy: disabled") && !lines[3].warn);
     let normal = super::posture(&config(
         "[runner.cli.claude]\nlaunch_command = [\"claude\", \"--model\", \"x\"]\nheadless_args = []\n\
          [runner.cli.opencode]\nenabled = true\n",

@@ -1,7 +1,7 @@
 import type { I18nText, RefScope, TextValue } from './types';
 import { evaluateText } from './when';
 
-const REF = /^\$(params|data|slot|viewer|actions)((?:\.[a-z_][a-z0-9_]*|\[[0-9]{1,4}\])*)$/;
+const REF = /^\$(params|data|slot|viewer|actions|row)((?:\.[a-z_][a-z0-9_]*|\[[0-9]{1,4}\])*)$/;
 
 export function isRef(value: unknown): value is string {
 	return typeof value === 'string' && REF.test(value);

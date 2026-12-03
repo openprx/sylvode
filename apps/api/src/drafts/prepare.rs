@@ -38,6 +38,7 @@ pub(super) const KIND_FORM_SCHEMA: &str = "form_schema";
 pub(super) const KIND_LAYOUT: &str = "layout";
 pub(super) const KIND_SITE_PAGE: &str = "site_page";
 pub(super) const KIND_PACKAGE_UPLOAD: &str = "package_upload";
+pub(super) const KIND_BOT_WRITE: &str = "bot_write";
 
 /// The largest serialised spec a draft accepts. The column check counts the text form of the
 /// stored `jsonb`, which is a little longer than the compact form, so this leaves room under the
@@ -219,6 +220,19 @@ pub(super) fn package_upload(info: &UploadInfo) -> Prepared {
             "file_count": info.file_count,
             "summary": info.summary,
         }),
+        validation: json!({ "valid": true, "errors": [], "warnings": [] }),
+        capability_diff: json!([]),
+        public: Vec::new(),
+        base: Binding::default(),
+    }
+}
+
+/// What the reviewer of a held bot write sees: the stored request. There is nothing to validate; the
+/// request is judged by its own route when it is replayed. The review digest binds the target
+/// (operation, risk, project) through the before, see `base::load_before`.
+pub(super) fn bot_write(spec: Value) -> Prepared {
+    Prepared {
+        spec,
         validation: json!({ "valid": true, "errors": [], "warnings": [] }),
         capability_diff: json!([]),
         public: Vec::new(),

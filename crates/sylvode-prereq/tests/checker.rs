@@ -200,6 +200,8 @@ fn cli_versions_are_read_from_each_cli() {
     let dir = TempDir::new();
     dir.script("claude", "echo '2.1.328 (Claude Code)'");
     dir.script("codex", "echo 'codex-cli 0.170.0'");
+    dir.script("opencode", "echo '1.2.3'");
+    dir.script("agy", "echo '1.5.22'");
     let checker = checker(InstallKind::RunnerTmux, &dir);
     let claude = checker.check_cli(Cli::Claude, true, None);
     assert_eq!(claude.component, "cli.claude");
@@ -210,6 +212,14 @@ fn cli_versions_are_read_from_each_cli() {
     assert_eq!(codex.component, "cli.codex");
     assert_eq!(codex.version.as_deref(), Some("0.170.0"));
     assert_eq!(codex.status, Status::Ok);
+    let opencode = checker.check_cli(Cli::Opencode, true, None);
+    assert_eq!(opencode.component, "cli.opencode");
+    assert_eq!(opencode.version.as_deref(), Some("1.2.3"));
+    assert_eq!(opencode.status, Status::Ok);
+    let agy = checker.check_cli(Cli::Agy, true, None);
+    assert_eq!(agy.component, "cli.agy");
+    assert_eq!(agy.version.as_deref(), Some("1.5.22"));
+    assert_eq!(agy.status, Status::Ok);
 }
 
 #[test]
@@ -240,15 +250,24 @@ fn a_cli_binary_can_be_given_as_an_absolute_path() {
 }
 
 #[test]
-fn opencode_is_unverified() {
+fn opencode_and_agy_are_healthy_when_present_and_info_when_missing_unselected() {
     let dir = TempDir::new();
     dir.script("opencode", "echo '1.2.3'");
-    let selected = checker(InstallKind::RunnerTmux, &dir).check_cli(Cli::Opencode, true, None);
-    assert_eq!(selected.status, Status::Warn);
-    assert_eq!(selected.version.as_deref(), Some("1.2.3"));
-    assert_eq!(detail(&selected, "state"), &json!("unverified"));
-    let other = checker(InstallKind::RunnerTmux, &dir).check_cli(Cli::Opencode, false, None);
-    assert_eq!(other.status, Status::Info);
+    dir.script("agy", "echo '1.5.22'");
+    let checker = checker(InstallKind::RunnerTmux, &dir);
+    for (cli, ver) in [(Cli::Opencode, "1.2.3"), (Cli::Agy, "1.5.22")] {
+        let selected = checker.check_cli(cli, true, None);
+        assert_eq!(selected.status, Status::Ok);
+        assert_eq!(selected.version.as_deref(), Some(ver));
+        let unselected = checker.check_cli(cli, false, None);
+        assert_eq!(unselected.status, Status::Ok);
+    }
+    let empty = TempDir::new();
+    let empty_checker = self::checker(InstallKind::RunnerTmux, &empty);
+    for cli in [Cli::Opencode, Cli::Agy] {
+        assert_eq!(empty_checker.check_cli(cli, true, None).status, Status::Fail);
+        assert_eq!(empty_checker.check_cli(cli, false, None).status, Status::Info);
+    }
 }
 
 const CHECK_OUTPUT: &str = r#"{"schema":"sylvode.doctor.v1","generated_by":{"binary":"mcp-server","version":"0.5.0","task_protocol":1},"components":[]}"#;
@@ -331,6 +350,7 @@ fn nothing_a_program_prints_reaches_the_report() {
     dir.script("claude", &format!("echo '2.1.328 (Claude Code) token={token}'"));
     dir.script("codex", &format!("echo 'codex-cli 0.170.0-{token}+{token}'"));
     dir.script("opencode", &format!("echo '{token}'"));
+    dir.script("agy", &format!("echo '1.5.22-{token}'"));
     dir.script(
         "mcp-server",
         &format!(r#"echo '{{"generated_by":{{"version":"0.5.0-{token}","task_protocol":1}},"note":"{token}"}}'"#),
@@ -341,6 +361,7 @@ fn nothing_a_program_prints_reaches_the_report() {
         checker.check_cli(Cli::Claude, true, None),
         checker.check_cli(Cli::Codex, true, None),
         checker.check_cli(Cli::Opencode, true, None),
+        checker.check_cli(Cli::Agy, true, None),
         checker.check_peer(Peer::McpServer, None, Some(1)),
     ];
     let report = Report::new(

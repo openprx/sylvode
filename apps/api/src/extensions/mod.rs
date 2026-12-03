@@ -198,6 +198,14 @@ pub async fn scope<F: std::future::Future>(call: PluginCall, future: F) -> F::Ou
     CURRENT.scope(call, future).await
 }
 
+/// The invoking console session carried into a plugin action so every host call re-checks
+/// `console_sessions.revoked_at` and JWT expiry (`exp`), not only `users.session_version`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub sid: Option<Uuid>,
+    pub exp: usize,
+}
+
 /// The request extension the host puts on a request it dispatches. Extensions are set by server
 /// code only and never arrive from the wire, so a request from outside never carries it.
 #[derive(Clone, Debug)]
@@ -210,6 +218,10 @@ pub struct InternalCall {
     pub actor: Uuid,
     /// `users.session_version` of the actor when the invocation started (contract §3, N-2).
     pub session_version: i64,
+    /// Console sign-in id (`sid` claim) of the invoking session, if any (`0172` revocation).
+    pub sid: Option<Uuid>,
+    /// JWT expiry timestamp (`exp` claim) of the invoking session, or `0` for non-interactive calls.
+    pub exp: usize,
     pub installation_id: Uuid,
     pub generation: i32,
     /// 1 for a call from a guest; a call made while handling one is refused.
@@ -268,24 +280,32 @@ pub(crate) async fn recheck_call(db: &impl ConnectionTrait, ws: Uuid) -> Result<
 /// # Errors
 /// `Forbidden` as above; a database failure.
 pub async fn internal_claims(state: &AppState, call: &InternalCall) -> Result<JwtClaims, ApiError> {
+    let forbidden = || ApiError::Forbidden("forbidden".to_string());
+    let exp = i64::try_from(call.exp).map_err(|_| forbidden())?;
     let row = state
         .db
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT email, is_active, session_version, entity_type FROM users WHERE id = $1",
-            vec![call.actor.into()],
+            "SELECT email, is_active, session_version, entity_type,
+                    ($2::uuid IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM console_sessions r WHERE r.session_id = $2 AND r.revoked_at IS NOT NULL
+                    )) AS revoked,
+                    ($3::bigint <> 0 AND $3::bigint <= extract(epoch FROM clock_timestamp())) AS expired
+             FROM users WHERE id = $1",
+            vec![call.actor.into(), call.sid.into(), exp.into()],
         ))
         .await
         .map_err(ApiError::internal_database_failure)?;
-    let forbidden = || ApiError::Forbidden("forbidden".to_string());
     let row = row.ok_or_else(forbidden)?;
     let email: String = row.try_get("", "email").map_err(|_| ApiError::Internal)?;
     let active: bool = row.try_get("", "is_active").map_err(|_| ApiError::Internal)?;
     let version: i64 = row.try_get("", "session_version").map_err(|_| ApiError::Internal)?;
     let entity_type: String = row.try_get("", "entity_type").map_err(|_| ApiError::Internal)?;
+    let revoked: bool = row.try_get("", "revoked").map_err(|_| ApiError::Internal)?;
+    let expired: bool = row.try_get("", "expired").map_err(|_| ApiError::Internal)?;
     // Only a person acts through a plugin: a bot or AI user would run with plain user claims and
     // skip the bot context's project scoping.
-    if !active || entity_type != "human" || version != call.session_version {
+    if !active || entity_type != "human" || version != call.session_version || revoked || expired {
         return Err(forbidden());
     }
     Ok(JwtClaims {
@@ -293,9 +313,9 @@ pub async fn internal_claims(state: &AppState, call: &InternalCall) -> Result<Jw
         email,
         token_type: TokenType::Access,
         iat: 0,
-        exp: 0,
+        exp: call.exp,
         sv: version,
-        sid: None,
+        sid: call.sid.map(|id| id.to_string()),
     })
 }
 
@@ -381,6 +401,8 @@ pub async fn handle_internal(
         approver: matches!(call.principal.as_ref(), Principal::Installation { .. }),
         cover,
         version: call.session_version,
+        sid: call.sid,
+        exp: i64::try_from(call.exp).ok().filter(|&exp| exp != 0),
     };
     Ok(credential.scope(next.run(request)).await)
 }

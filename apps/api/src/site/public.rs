@@ -114,6 +114,7 @@ async fn manifest_body(tx: &DatabaseTransaction, caller: &Caller) -> Result<Valu
         };
         bindings.push(json!({
             "key": binding.row.binding_key,
+            "title": binding.form.name,
             "visitor": {
                 "scope": read.map(|r| &r.scope),
                 "read_fields": visitor_read.fields,
@@ -126,13 +127,20 @@ async fn manifest_body(tx: &DatabaseTransaction, caller: &Caller) -> Result<Valu
         }));
     }
     let site = &caller.site;
+    let visitor_account = caller.visitor_session.as_ref().is_some_and(|(_, account)| *account);
+    let visitor_email = if visitor_account && let Some(visitor_id) = caller.visitor_id {
+        store::visitor_account_email(tx, site.id, visitor_id).await?
+    } else {
+        None
+    };
     Ok(json!({
         "site": {
             "slug": site.slug,
             "title": site.title,
             "theme": site.settings.get("theme").cloned().unwrap_or(Value::Null),
         },
-        "visitor_account": caller.visitor_session.as_ref().is_some_and(|(_, account)| *account),
+        "visitor_account": visitor_account,
+        "visitor_email": visitor_email,
         "operator": operator.map(|operator| json!({
             "user_id": operator.user_id,
             "display_name": operator.display_name,
@@ -489,7 +497,7 @@ pub async fn submit_record(
                 } else {
                     let token = session::new_token();
                     let visitor = store::insert_visitor(tx, caller.site.id, &token.hash).await?;
-                    new_cookie = Some(session::visitor_cookie(&token.value, &caller.site.slug));
+                    new_cookie = Some(session::visitor_cookie(&token.value, &caller.site));
                     visitor
                 };
                 source = json!({
@@ -831,7 +839,7 @@ pub async fn login(
         StatusCode::OK,
         json!({ "operator": { "user_id": user_id, "display_name": display_name, "role": role.as_str() } }),
     );
-    set_cookie(&mut response, &session::operator_cookie(&token.value, &site.slug));
+    set_cookie(&mut response, &session::operator_cookie(&token.value, &site));
     Ok(response)
 }
 
@@ -850,12 +858,9 @@ pub async fn logout(
     if let Some(hash) = session::cookie_hash(&headers, session::ACCOUNT_COOKIE)
         && super::visitors::end_session(&state, site.id, hash).await?
     {
-        set_cookie(
-            &mut response,
-            &session::cookie(session::ACCOUNT_COOKIE, "", &site.slug, 0),
-        );
+        set_cookie(&mut response, &session::cookie(session::ACCOUNT_COOKIE, "", &site, 0));
     }
-    set_cookie(&mut response, &session::clear_operator_cookie(&site.slug));
+    set_cookie(&mut response, &session::clear_operator_cookie(&site));
     Ok(response)
 }
 

@@ -19,6 +19,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::significant_drop_tightening,
+    clippy::match_same_arms,
+    clippy::unnested_or_patterns,
+    clippy::format_push_string
+)]
+pub mod stand;
+
 /// Sections `SylvodeConfig::load` requires from every file, whichever binary reads it.
 ///
 /// The MCP server opens no database connection and signs no token, so neither value is
@@ -64,11 +76,13 @@ pub const FULL_TOOLS: &str = "tool_mode = \"full\"\n";
 /// A configuration file in a private temporary directory, deleted when the test drops it.
 ///
 /// It has to outlive the child process that reads it, so tests keep it next to the child.
+#[allow(dead_code)]
 pub struct ConfigFile {
     dir: PathBuf,
     path: PathBuf,
 }
 
+#[allow(dead_code)]
 impl ConfigFile {
     pub fn path(&self) -> &Path {
         &self.path
@@ -151,4 +165,39 @@ pub async fn held_change_hints(headers: HeaderMap) -> Response {
         header::HeaderValue::from_static("text/event-stream"),
     );
     response
+}
+
+/// A successful auth/me envelope for tests without a workspace-specific fixture.
+#[allow(dead_code)]
+pub fn live_bot() -> Json<serde_json::Value> {
+    let id = uuid::Uuid::nil();
+    Json(json!({"code": 0, "data": {"bot": {"bot_id": id, "workspace_id": id}}}))
+}
+
+/// API for HTTP tests that only need a live identity. Data calls fail upstream.
+#[allow(dead_code)]
+pub async fn identity_api(token: &'static str) -> Result<String, Box<dyn Error>> {
+    let app = axum::Router::new()
+        .route(
+            "/api/v1/auth/me",
+            axum::routing::get(move |headers: HeaderMap| async move {
+                if headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    == Some(token)
+                {
+                    live_bot()
+                } else {
+                    Json(json!({"code": 401}))
+                }
+            }),
+        )
+        .fallback(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    Ok(format!("http://{address}"))
 }

@@ -116,5 +116,158 @@
       "layout": "commerce.checkout",
       "audience": "visitor"
     }
+  ],
+  "site_bindings": [
+    {
+      "binding_key": "category",
+      "bind": "category",
+      "projection": {
+        "visitor": {
+          "read": {
+            "scope": "public",
+            "fields": ["title", "parent", "children", "products"],
+            "filter": [],
+            "sort": []
+          }
+        },
+        "operator": {
+          "read": {
+            "scope": "all",
+            "fields": ["title", "parent", "children", "products"],
+            "filter": [],
+            "sort": []
+          }
+        }
+      }
+    },
+    {
+      "binding_key": "product",
+      "bind": "product",
+      "projection": {
+        "visitor": {
+          "read": {
+            "scope": "public",
+            "fields": ["title", "category", "price", "active", "images", "variants"],
+            "where": "record.active == true",
+            "filter": ["category", "price", "active", "title"],
+            "sort": []
+          }
+        },
+        "operator": {
+          "read": {
+            "scope": "all",
+            "fields": ["title", "category", "price", "active", "images", "variants"],
+            "filter": [],
+            "sort": []
+          }
+        }
+      }
+    },
+    {
+      "binding_key": "variant",
+      "bind": "variant",
+      "projection": {
+        "visitor": {
+          "read": {
+            "scope": "public",
+            "fields": ["title", "product", "price", "stock"],
+            "filter": [],
+            "sort": []
+          }
+        },
+        "operator": {
+          "read": {
+            "scope": "all",
+            "fields": ["title", "product", "price", "stock"],
+            "filter": [],
+            "sort": []
+          }
+        }
+      }
+    },
+    {
+      "binding_key": "order_line",
+      "bind": "order_line",
+      "projection": {
+        "visitor": {
+          "read": {
+            "scope": "own",
+            "fields": ["order", "variant", "quantity", "unit_price", "line_total"],
+            "filter": [],
+            "sort": []
+          },
+          "submit": {
+            "fields": ["variant", "quantity", "order"],
+            "max_per_hour": 60,
+            "captcha": false
+          }
+        },
+        "operator": {
+          "read": {
+            "scope": "all",
+            "fields": ["order", "variant", "quantity", "unit_price", "line_total"],
+            "filter": [],
+            "sort": []
+          }
+        }
+      }
+    },
+    {
+      "binding_key": "order",
+      "bind": "order",
+      "projection": {
+        "visitor": {
+          "read": {
+            "scope": "own",
+            "fields": ["address", "total", "shipping_fee", "tracking_no", "status", "payment", "lines", "events"],
+            "filter": [],
+            "sort": []
+          },
+          "submit": {
+            "fields": ["address", "status"],
+            "max_per_hour": 60,
+            "captcha": false
+          }
+        },
+        "operator": {
+          "read": {
+            "scope": "all",
+            "fields": ["address", "total", "shipping_fee", "tracking_no", "status", "payment", "lines", "events"],
+            "filter": [],
+            "sort": []
+          },
+          "update": {
+            "fields": ["status", "tracking_no"]
+          }
+        }
+      }
+    },
+    {
+      "binding_key": "shipment_event",
+      "bind": "shipment_event",
+      "projection": {
+        "visitor": {
+          "read": {
+            "scope": "own",
+            "fields": ["order", "occurred_at", "title", "body"],
+            "filter": [],
+            "sort": ["occurred_at"]
+          },
+          "submit": {
+            "fields": ["order", "occurred_at", "title", "body"],
+            "max_per_hour": 60,
+            "captcha": false
+          }
+        },
+        "operator": {
+          "read": {
+            "scope": "all",
+            "fields": ["order", "occurred_at", "title", "body"],
+            "filter": [],
+            "sort": []
+          }
+        }
+      }
+    }
   ]
 }

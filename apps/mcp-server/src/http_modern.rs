@@ -48,6 +48,7 @@ fn named_parameter(req: &JsonRpcRequest) -> Option<&str> {
     let key = match req.method.as_str() {
         "tools/call" | "prompts/get" => "name",
         "resources/read" => "uri",
+        "tasks/get" | "tasks/update" | "tasks/cancel" => "taskId",
         _ => return None,
     };
     req.params.as_ref()?.get(key)?.as_str()
@@ -56,7 +57,7 @@ fn named_parameter(req: &JsonRpcRequest) -> Option<&str> {
 /// Checks the headers of a modern request against its body.
 ///
 /// `MCP-Protocol-Version` is the `_meta` version, `Mcp-Method` the method and, for `tools/call`,
-/// `resources/read` and `prompts/get`, `Mcp-Name` the name or URI. A legacy request is never
+/// `resources/read`, `prompts/get` and the `tasks/*` methods, `Mcp-Name` the name, URI or `taskId`. A legacy request is never
 /// checked. A body that lacks the name is left to the method's own validation.
 pub fn validate_headers(headers: &HeaderMap, req: &JsonRpcRequest, era: &Era) -> Result<(), JsonRpcError> {
     let Era::Modern { version, .. } = era else {
@@ -76,7 +77,7 @@ pub const fn status_for(error: &JsonRpcError, modern: bool) -> StatusCode {
         return StatusCode::OK;
     }
     match error.code {
-        -32020 | -32022 | -32700 | -32600 => StatusCode::BAD_REQUEST,
+        -32020 | -32021 | -32022 | -32700 | -32600 => StatusCode::BAD_REQUEST,
         -32601 => StatusCode::NOT_FOUND,
         -32000 => StatusCode::TOO_MANY_REQUESTS,
         _ => StatusCode::OK,
@@ -354,6 +355,7 @@ mod tests {
         };
         for (code_value, status) in [
             (-32020, StatusCode::BAD_REQUEST),
+            (-32021, StatusCode::BAD_REQUEST),
             (-32022, StatusCode::BAD_REQUEST),
             (-32700, StatusCode::BAD_REQUEST),
             (-32600, StatusCode::BAD_REQUEST),

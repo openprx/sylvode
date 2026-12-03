@@ -14,6 +14,7 @@ members = [
   "crates/sv-layout",
   "crates/sv-package",
   "crates/sv-index",
+  "crates/sv-service",
   "spikes/collab-shared",
   "spikes/collab-loro",
   "spikes/collab-yrs-yjs",
@@ -171,11 +172,29 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.loro-thunderdome]
 opt-level = 3
+[profile.dev.package.serde_columnar]
+opt-level = 3
+[profile.dev.package.generic-btree]
+opt-level = 3
+[profile.dev.package.rustc-hash]
+opt-level = 3
+[profile.dev.package.imbl]
+opt-level = 3
+[profile.dev.package.serde_json]
+opt-level = 3
+[profile.dev.package.smallvec]
+opt-level = 3
+[profile.dev.package.xxhash-rust]
+opt-level = 3
+[profile.dev.package.leb128]
+opt-level = 3
+[profile.dev.package.postcard]
+opt-level = 3
 
 # Preserve SeaORM JSON decoding with its unused Chrono edge removed from the lockfile.
 [patch.crates-io]
 sea-orm = { path = "crates/vendor/sea-orm" }
-loro = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
-loro-common = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
-loro-delta = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
-loro-internal = { git = "https://github.com/g1e2x87/loro", rev = "f779e2b4800d0940c1318d50abb186debb205f37" }
+loro = { git = "https://github.com/g1e2x87/loro", rev = "e903400e063c617e0639374468d4b1fe3c3c260b" }
+loro-common = { git = "https://github.com/g1e2x87/loro", rev = "e903400e063c617e0639374468d4b1fe3c3c260b" }
+loro-delta = { git = "https://github.com/g1e2x87/loro", rev = "e903400e063c617e0639374468d4b1fe3c3c260b" }
+loro-internal = { git = "https://github.com/g1e2x87/loro", rev = "e903400e063c617e0639374468d4b1fe3c3c260b" }

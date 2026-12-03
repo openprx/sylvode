@@ -180,12 +180,8 @@ pub fn build(input: &BlockInput<'_>) -> ConfigBlock {
         toml_string(input.working_directory)
     );
     text.push_str(CLAUDE_LAUNCH_COMMENT);
-    if matches!(input.cli, "codex" | "opencode") {
-        let _ = write!(
-            text,
-            "[runner.cli.{cli}]\n# {cli} is experimental on the tmux channel.\nenabled = true\n\n",
-            cli = input.cli
-        );
+    if matches!(input.cli, "codex" | "opencode" | "agy") {
+        let _ = write!(text, "[runner.cli.{cli}]\nenabled = true\n\n", cli = input.cli);
     }
     let _ = write!(
         text,
@@ -379,13 +375,13 @@ mod tests {
     }
 
     #[test]
-    fn codex_and_opencode_add_their_experimental_section() {
+    fn non_default_clis_add_their_enabled_section() {
         let (token, secret) = (token(), secret());
-        for cli in ["codex", "opencode"] {
+        for cli in ["codex", "opencode", "agy"] {
             let block = build(&input(&token, &secret, "Build bot", "http://127.0.0.1:9090", cli));
             let table = parse(&block.text);
             assert_eq!(table["runner"]["cli"][cli]["enabled"].as_bool(), Some(true), "{cli}");
-            assert!(block.text.contains("experimental on the tmux channel"));
+            assert!(!block.text.contains("experimental"));
             assert_eq!(table["server"]["listen"].as_str(), Some("127.0.0.1:9090"));
         }
     }

@@ -8,7 +8,7 @@ import {
   Show,
   useContext,
 } from "solid-js";
-import { detectLocale, type Locale, type MessageKey, translate } from "../i18n";
+import { detectLocale, type Locale, type MessageKey, syncDocumentLang, translate } from "../i18n";
 import type { Viewer } from "../layout/types";
 import { resolvedTheme, setSiteTheme } from "../theme";
 import { type SiteClient, siteClient } from "./client";
@@ -58,6 +58,7 @@ export function resolveSlug(): string | null {
 export function SiteProvider(props: { slug: string; children?: JSX.Element }): JSX.Element {
   const client = siteClient(props.slug);
   const locale = detectLocale();
+  syncDocumentLang(locale);
   const [manifest, setManifest] = createSignal<Manifest | undefined>(undefined);
   const [status, setStatus] = createSignal<ManifestStatus>("loading");
 

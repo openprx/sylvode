@@ -1,8 +1,16 @@
 //! Action buttons advertised by the installed site routes and the caller's binding.
 //! Only projected field values enter a button's display condition.
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 
 use super::{projection::EffectiveRead, records::Binding, session::Caller};
+
+pub(super) struct RecordActions {
+    pub(super) transitions: Vec<String>,
+    pub(super) payment_fields: Vec<String>,
+    pub(super) transition_requires: BTreeMap<String, Vec<String>>,
+}
 
 pub(super) fn record_actions(
     binding: &Binding,
@@ -11,10 +19,11 @@ pub(super) fn record_actions(
     writable: &[String],
     values: &Value,
     owner: bool,
-) -> (Vec<String>, Vec<String>) {
+) -> RecordActions {
     let payments = caller.admit("site.records.update/payment_start").is_ok() && crate::forms::payments::mock_enabled();
     let mut choices = Vec::new();
     let mut charges = Vec::new();
+    let mut transition_requires: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let owner_actions = crate::forms::relation_v2::owner::definition(&binding.form.schema)
         .and_then(|f| f.pointer("/owner_can/transitions"))
         .and_then(Value::as_array);
@@ -58,28 +67,48 @@ pub(super) fn record_actions(
                 })
             });
             let current = values.get(key);
+            let mut missing_writable = Vec::new();
+            let requires_ok = action
+                .get("requires")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .all(|k| {
+                    let Some(k) = k.as_str() else {
+                        return false;
+                    };
+                    if read.masked.contains(k) {
+                        return false;
+                    }
+                    if !crate::forms::values::is_missing(values.get(k)) {
+                        return true;
+                    }
+                    if writable.iter().any(|w| w == k) {
+                        missing_writable.push(k.to_owned());
+                        return true;
+                    }
+                    false
+                });
             if actor
                 && action
                     .get("from")
                     .and_then(Value::as_array)
                     .is_some_and(|from| current.is_some_and(|v| from.contains(v)))
-                && action
-                    .get("requires")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .all(|k| {
-                        k.as_str().is_some_and(|k| {
-                            !read.masked.contains(k) && !crate::forms::values::is_missing(values.get(k))
-                        })
-                    })
+                && requires_ok
                 && display_guard(action, key, values, read, caller)
             {
+                if !missing_writable.is_empty() {
+                    transition_requires.insert(name.to_owned(), missing_writable);
+                }
                 choices.push(name.to_owned());
             }
         }
     }
-    (choices, charges)
+    RecordActions {
+        transitions: choices,
+        payment_fields: charges,
+        transition_requires,
+    }
 }
 
 fn display_guard(action: &Value, key: &str, values: &Value, read: &EffectiveRead, caller: &Caller) -> bool {

@@ -15,7 +15,6 @@ use super::bot_connection_tests::{
     done, existing_bot, expect_connect, n, new_bot, remove_for, set_enabled_for, text_of, update_for, world,
 };
 use super::bot_connections;
-use crate::error::ApiError;
 use crate::routes::context::tenant_fixture::count;
 use crate::scratch_or_skip;
 
@@ -109,20 +108,21 @@ async fn tmux_and_headless_connections_are_not_limited_per_cli() {
         tmux_claude, 3,
         "Alpha, Zeta and Gamma hold a tmux connection for claude"
     );
-    // opencode cannot use tmux at all.
+    // opencode and agy can also use tmux.
     let opencode = expect_connect(&w, project, headless("Delta", "opencode", "/srv/dev/work/delta"))
         .await
         .connection;
-    let refused = update_for(
-        &w,
-        project,
-        opencode.bot.id,
-        json!({"expected_version": opencode.version, "channel": "tmux"}),
+    let upgraded = done(
+        update_for(
+            &w,
+            project,
+            opencode.bot.id,
+            json!({"expected_version": opencode.version, "channel": "tmux"}),
+        )
+        .await,
     )
     .await;
-    assert!(
-        matches!(refused, Err(ApiError::BadRequest(m)) if m == "cli: only claude and codex can use the tmux channel")
-    );
+    assert_eq!(upgraded.execution.channel, "tmux");
 
     // The list is ordered by bot name.
     let names: Vec<String> = bot_connections::list_views(db, project)

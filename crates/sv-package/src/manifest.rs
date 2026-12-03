@@ -135,6 +135,18 @@ pub struct PageEntry {
     pub nav: Option<BTreeMap<String, String>>,
 }
 
+/// A site binding: maps a binding key on the installation's site to a form bind and its projection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiteBindingEntry {
+    /// `^[a-z][a-z0-9_]{0,39}$`, unique among `site_bindings` (matches `site_bindings.binding_key`).
+    pub binding_key: String,
+    /// Bind name (a key in `binds`).
+    pub bind: String,
+    /// Projection object (`visitor` / `operator` read, submit, update rules).
+    pub projection: serde_json::Value,
+}
+
 /// A workflow state a template gives the project it creates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -227,6 +239,9 @@ pub struct Manifest {
     /// Site pages.
     #[serde(default)]
     pub pages: Vec<PageEntry>,
+    /// Site bindings (form projections provisioned on the installation's site).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub site_bindings: Vec<SiteBindingEntry>,
     /// Required package ids.
     #[serde(default)]
     pub depends: Vec<String>,
@@ -239,6 +254,10 @@ pub struct Manifest {
 
 const MAX_LIST: usize = 128;
 const MAX_TEXT: usize = 512;
+const MAX_PROJECTION_BYTES: usize = 32_768;
+const MAX_PROJECTION_DEPTH: usize = 8;
+const MAX_PROJECTION_NODES: usize = 1024;
+const MAX_SAFE_INT: i64 = 1 << 53;
 
 fn bad(msg: impl Into<String>) -> PackageError {
     PackageError::new(ErrorCode::ManifestInvalid, msg)
@@ -282,6 +301,53 @@ fn ident(s: &str) -> bool {
 /// `^[a-z][a-z0-9_]{0,63}$`.
 fn entry_name(s: &str) -> bool {
     s.len() <= 64 && ident(s)
+}
+
+/// `^[a-z][a-z0-9_]{0,39}$` (matches `site_bindings.binding_key`).
+fn binding_key_ok(s: &str) -> bool {
+    s.len() <= 40 && ident(s)
+}
+
+fn check_projection_value(val: &serde_json::Value, depth: usize, nodes: &mut usize) -> Result<()> {
+    if depth > MAX_PROJECTION_DEPTH {
+        return Err(bad("site_binding projection is nested too deeply"));
+    }
+    *nodes += 1;
+    if *nodes > MAX_PROJECTION_NODES {
+        return Err(bad("site_binding projection has too many entries"));
+    }
+    match val {
+        serde_json::Value::Null | serde_json::Value::Bool(_) => Ok(()),
+        serde_json::Value::Number(n) => {
+            let ok = n.as_i64().is_some_and(|i| (-MAX_SAFE_INT..=MAX_SAFE_INT).contains(&i))
+                || n.as_u64().is_some_and(|u| u <= MAX_SAFE_INT.unsigned_abs());
+            if !ok {
+                return Err(bad("site_binding projection numbers must be integers within +-2^53"));
+            }
+            Ok(())
+        }
+        serde_json::Value::String(s) => {
+            if s.len() > MAX_TEXT || s.contains('\0') {
+                return Err(bad("site_binding projection string is too long or contains NUL"));
+            }
+            Ok(())
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                check_projection_value(item, depth + 1, nodes)?;
+            }
+            Ok(())
+        }
+        serde_json::Value::Object(map) => {
+            for (key, value) in map {
+                if key.len() > 64 || key.contains('\0') {
+                    return Err(bad("site_binding projection key is too long or contains NUL"));
+                }
+                check_projection_value(value, depth + 1, nodes)?;
+            }
+            Ok(())
+        }
+    }
 }
 
 /// Guest message codes `[a-z0-9_]{1,64}`.
@@ -541,11 +607,13 @@ impl Manifest {
         too_many("messages", self.messages.len())?;
         too_many("layouts", self.layouts.len())?;
         too_many("pages", self.pages.len())?;
+        too_many("site_bindings", self.site_bindings.len())?;
         too_many("depends", self.depends.len())?;
         self.check_kind()?;
         self.check_binds()?;
         self.check_components()?;
         self.check_layouts_and_pages()?;
+        self.check_site_bindings()?;
         self.check_messages_and_depends()?;
         self.check_project()?;
         for r in &self.requests {
@@ -583,6 +651,7 @@ impl Manifest {
             Kind::FormTemplate => {
                 forbid(!self.layouts.is_empty(), "layouts")?;
                 forbid(!self.pages.is_empty(), "pages")?;
+                forbid(!self.site_bindings.is_empty(), "site_bindings")?;
                 forbid(code, "actions or rules")?;
                 forbid(!self.requests.is_empty(), "requests")?;
                 forbid(!self.messages.is_empty(), "messages")?;
@@ -601,6 +670,7 @@ impl Manifest {
             }
             Kind::Plugin => {
                 forbid(!self.pages.is_empty(), "pages")?;
+                forbid(!self.site_bindings.is_empty(), "site_bindings")?;
                 forbid(create_from, "create_from")?;
                 if !code {
                     return Err(bad("a plugin needs actions or rules"));
@@ -722,6 +792,48 @@ impl Manifest {
             if let Some(nav) = &p.nav {
                 check_i18n("page nav", nav)?;
             }
+        }
+        Ok(())
+    }
+
+    fn check_site_bindings(&self) -> Result<()> {
+        let mut keys = std::collections::BTreeSet::new();
+        for entry in &self.site_bindings {
+            if !binding_key_ok(&entry.binding_key) || !keys.insert(entry.binding_key.as_str()) {
+                return Err(bad(format!(
+                    "site_binding key `{}` is invalid or repeated",
+                    entry.binding_key
+                )));
+            }
+            if !self.binds.contains_key(&entry.bind) {
+                return Err(bad(format!(
+                    "site_binding `{}` names unknown bind `{}`",
+                    entry.binding_key, entry.bind
+                )));
+            }
+            let Some(obj) = entry.projection.as_object() else {
+                return Err(bad(format!(
+                    "site_binding `{}`: projection must be a JSON object",
+                    entry.binding_key
+                )));
+            };
+            for (audience, value) in obj {
+                if !matches!(audience.as_str(), "visitor" | "operator") || !value.is_object() {
+                    return Err(bad(format!(
+                        "site_binding `{}`: projection key `{audience}` must be visitor or operator object",
+                        entry.binding_key
+                    )));
+                }
+            }
+            let size = serde_json::to_vec(&entry.projection).map_or(usize::MAX, |bytes| bytes.len());
+            if size > MAX_PROJECTION_BYTES {
+                return Err(bad(format!(
+                    "site_binding `{}`: projection exceeds {MAX_PROJECTION_BYTES} bytes",
+                    entry.binding_key
+                )));
+            }
+            let mut nodes = 0;
+            check_projection_value(&entry.projection, 0, &mut nodes)?;
         }
         Ok(())
     }

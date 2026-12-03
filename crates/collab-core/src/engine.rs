@@ -111,7 +111,8 @@ impl PrewarmParts {
     pub(crate) const ALIASES: Self = Self(2);
     pub(crate) const ORDER: Self = Self(4);
     pub(crate) const STRUCTURE_TREE: Self = Self(8);
-    pub(crate) const ALL: Self = Self(15);
+    pub(crate) const ENGINE_TREE: Self = Self(16);
+    pub(crate) const ALL: Self = Self(31);
     #[cfg(test)]
     pub(crate) const NONE: Self = Self(0);
 
@@ -1860,7 +1861,7 @@ impl LoroCollabEngine {
     /// [`Self::prewarm_for_writes`] for a chosen set of containers. The root key index is always
     /// built, by the first root lookup.
     pub(crate) fn prewarm_parts(&self, parts: PrewarmParts) {
-        use crate::reserved_roots::{ALIASES, DOC, ORDER, TREE};
+        use crate::reserved_roots::{ALIASES, DOC, ENGINE_TREE, ORDER, TREE};
         // The first lookup builds the root index; the later ones reuse it.
         let root = crate::editor_structure::root_map(&self.doc, DOC);
         if parts.has(PrewarmParts::BLOCK_LIST)
@@ -1881,6 +1882,11 @@ impl LoroCollabEngine {
         }
         if parts.has(PrewarmParts::STRUCTURE_TREE)
             && let Ok(Some(Container::Tree(tree))) = crate::editor_structure::reserved_root(&self.doc, TREE)
+        {
+            let _ = tree.roots();
+        }
+        if parts.has(PrewarmParts::ENGINE_TREE)
+            && let Ok(Some(Container::Tree(tree))) = crate::editor_structure::reserved_root(&self.doc, ENGINE_TREE)
         {
             let _ = tree.roots();
         }

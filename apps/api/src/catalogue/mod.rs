@@ -29,7 +29,7 @@ use std::sync::LazyLock;
 pub use check::{allowed, allowed_pre, allowed_target};
 pub use principal::{Grant, InstallationView, Invoker, Principal, Resource, SiteRole};
 pub use refusal::{Refusal, RefusalCode};
-pub use types::{Entry, Exposure, Find, Method, PluginMark, Risk, Scope, SiteFind, Stability};
+pub use types::{Approval, Entry, Exposure, Find, Method, PluginMark, Risk, Scope, SiteFind, Stability};
 
 use crate::middleware::scoped_bot::{Class, RunnerRoute};
 
@@ -205,6 +205,38 @@ mod tests {
         for (derived, golden) in derived.iter().zip(&golden) {
             assert_eq!(derived.as_str(), *golden);
         }
+    }
+
+    /// The write-approval class of every bot-reachable route that writes: gated unless it is on the
+    /// reviewed exempt or unsupported list. Widening the exempt list lets a gated bot write without
+    /// approval, so changing a line of the golden file is a reviewed change.
+    #[test]
+    fn the_approval_classes_equal_the_golden_file() {
+        use crate::catalogue::Approval;
+        let mut classes: Vec<String> = entries()
+            .filter(|entry| entry.exposure.contains(crate::catalogue::Exposure::BOT))
+            .filter(|entry| !super::is_read_only(entry.method.as_str(), Some(entry.path)))
+            .filter_map(|entry| match entry.approval() {
+                Approval::Gated => None,
+                other => Some(format!(
+                    "{} {} {} {}",
+                    entry.method.as_str(),
+                    entry.path,
+                    entry.op,
+                    other.name()
+                )),
+            })
+            .collect();
+        classes.sort();
+        let golden: Vec<&str> = include_str!("golden/approval_classes.txt").lines().collect();
+        assert_eq!(classes, golden);
+        // Every other bot-reachable write is gated: there is no unclassified state.
+        let gated = entries()
+            .filter(|entry| entry.exposure.contains(crate::catalogue::Exposure::BOT))
+            .filter(|entry| !super::is_read_only(entry.method.as_str(), Some(entry.path)))
+            .filter(|entry| entry.approval() == Approval::Gated)
+            .count();
+        assert!(gated > 100, "only {gated} gated bot writes");
     }
 
     /// The operations a plugin may call are the reviewed list; widening it needs an audit.

@@ -235,11 +235,21 @@
 					</thead>
 					<tbody>
 						{#each rows as row, rowIndex (rowIndex)}
+							{@const clickable = typeof cfg.row_click === 'string'}
 							<tr
-								class="border-b border-line last:border-0 {typeof cfg.row_click === 'string'
-									? 'cursor-pointer hover:bg-surface'
+								class="border-b border-line last:border-0 {clickable
+									? 'cursor-pointer hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus'
 									: ''}"
-								onclick={() => typeof cfg.row_click === 'string' && void runtime.run(cfg.row_click)}
+								tabindex={clickable ? 0 : undefined}
+								onclick={() =>
+									typeof cfg.row_click === 'string' && void runtime.run(cfg.row_click, { row })}
+								onkeydown={(event) => {
+									if (typeof cfg.row_click !== 'string') return;
+									if (event.key === 'Enter' || event.key === ' ') {
+										event.preventDefault();
+										void runtime.run(cfg.row_click, { row });
+									}
+								}}
 							>
 								{#each columnsSpec as column, index (index)}
 									<td class="px-2 py-1 text-fg">

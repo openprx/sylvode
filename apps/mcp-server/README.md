@@ -107,6 +107,8 @@ workspace_id = "your-workspace-uuid"  # stdio transport and command line only
 | `bind_addr` | `127.0.0.1:8090` | Listener of `http` and `sse` |
 | `tool_mode` | `search` | What `tools/list` offers; see [Tool modes](#tool-modes) |
 | `allow_write_call` | `true` | `false` refuses every write tool; see [Write control](#write-control) |
+| `input_required` | `true` | `false` turns the multi round-trip answers off; see [Multi round-trip requests and tasks](#multi-round-trip-requests-and-tasks). The runner writes `false` for its bots |
+| `[mcp.state]` `active_key`, `keys` | none | The key ring that seals `requestState` values and task handles (`keys = { k1 = "<64 hex>" }`, `openssl rand -hex 32`); without it tasks are off |
 | `oauth_issuer`, `oauth_resource`, `oauth_forward_secret` | none | Delegated access; all three or none; see [Delegated access](#delegated-access-oauth) |
 
 The global options `--api-url`, `--bot-token` and `--workspace-id`, and `serve --transport`,
@@ -159,9 +161,10 @@ The server speaks two protocol eras on the same endpoints (`POST /mcp/rpc` and s
   `2025-06-18`, `2025-03-26` or `2024-11-05`, and answers `2025-11-25` otherwise. `ping` and
   `notifications/initialized` work as before. The legacy HTTP+SSE transport (`GET /sse`,
   `POST /messages`) is legacy only.
-* **Modern (`2026-07-28`).** There is no handshake. A client may probe with `server/discover`
-  (no API call; the result carries `supportedVersions`, `capabilities`, `instructions`, `ttlMs`,
-  `cacheScope` and the server identity in `_meta`). A request is modern exactly when
+* **Modern (`2026-07-28`).** There is no handshake. An authenticated HTTP caller may probe with `server/discover`.
+  The result carries `supportedVersions`, `capabilities`, `instructions`, `ttlMs`,
+  `cacheScope` and the server identity in `_meta`. The result’s `ttlMs` governs client-side caching.
+  Every HTTP request still passes inbound authentication. A request is modern exactly when
   `params._meta["io.modelcontextprotocol/protocolVersion"]` is present; the HTTP header
   `MCP-Protocol-Version` alone never selects the era. Modern results carry `resultType`,
   `_meta` server info and, for lists and reads, `ttlMs` and `cacheScope` (board data has
@@ -235,8 +238,8 @@ Who holds a stream open:
 * Nobody else. A user token, a delegated (OAuth) caller, a Flow-only server and a request that
   asks for nothing the server honours get the acknowledgment with the empty subset and the final
   result at once, and hold no slot. A credential the API does not accept never gets a stream:
-  it is answered `401` before any event. If the API cannot be asked, the answer is a plain JSON
-  `-32603` ("push unavailable, retry") so the client backs off.
+  it is answered `401` before any event. After authentication, a failure to open the upstream
+  hint stream returns a plain JSON `-32603` ("push unavailable, retry").
 
 Limits: 1,000 open streams per credential (the key is a digest of the bearer token),
 `[mcp] max_listen_streams` (default 10,000) per process, beyond either the request is answered
@@ -244,7 +247,7 @@ Limits: 1,000 open streams per credential (the key is a digest of the bearer tok
 `data.reason`): `busy`, when the API itself is at its stream limits for the credential or the
 process, and `throttled`, when the client address has had 20 credentials refused by the API within 30
 seconds (the window equals `Retry-After`; attempts are counted before the API is asked, so a burst cannot get past it); until the window
-ends such a client gets no API request for a credential the server does not already serve
+ends the hub skips upstream stream-open requests for credentials it does not already serve
 (credentials with a live stream are unaffected). The client address is the socket peer, except
 when the peer is listed in `[mcp] trusted_proxies` (default: loopback): then it is the peer's
 `X-Real-IP` header, which the proxy must overwrite (nginx: `proxy_set_header X-Real-IP
@@ -278,6 +281,14 @@ its own credential,
 `bind_addr` may be any reachable address; put the server behind a reverse proxy or tunnel with
 rate limits when it is exposed publicly.
 
+Before serving a bot request, including discovery, static tools and SSE, the server checks
+`GET /api/v1/auth/me`. It reuses a successful check for up to 30 seconds. An API 401
+(HTTP status or response envelope) or a listen stream’s `revoked` event immediately evicts
+that bot’s entry. A request still waiting on the evicted entry rechecks the credential before
+dispatch. Concurrent requests share the lookup and its verdict. An unknown, expired or revoked
+credential receives HTTP 401 with a Bearer challenge. If verification times out or the API is
+unavailable, the server returns HTTP 503 and a later request can retry.
+
 Tokens that start with `sva_` are delegated OAuth access tokens; see
 [Delegated access](#delegated-access-oauth).
 
@@ -295,14 +306,11 @@ are created.
 
 One `http` or `sse` server serves callers of any number of workspaces. A request acts in the
 workspace its own bot token belongs to, which the server reads from `GET /api/v1/auth/me`
-(`data.bot.workspace_id`) with the caller's token the first time a tool needs a workspace:
-`projects.list`, `projects.create`, `project_types.list`, `members.list`, `bot_operation_logs.list`,
-the workspace label tools and the milestone list and create tools. Tools that name an object of their
-own (a project, a work item) need no lookup.
+(`data.bot.workspace_id`) during inbound authentication. Workspace-scoped tools such as
+`projects.list` and `labels.list` reuse that identity.
 
-- The answer is kept for 60 seconds per token, under the SHA-256 of the token, for at most 1,000
-  tokens at once; the oldest entry makes room when the table is full. A failed lookup is not kept.
-  The token itself is never stored in the table, logged or echoed in an error.
+- The cache holds up to 1,000 bot identities, keyed by the SHA-256 of the token.
+  The oldest entry makes room when the table is full. The token itself is never stored in the table.
 - A token that belongs to no bot (a user token) has no workspace to take: a call that needs one is
   refused with `401`, and no workspace route is called.
 - `[mcp] workspace_id` plays no part on `http` and `sse`, so a deployment leaves it out. It is still
@@ -382,8 +390,10 @@ only**, and is switched on by three `[mcp]` keys set together:
 | `oauth_forward_secret` | Internal forwarding credential, at least 32 bytes, never logged | `[oauth] internal_forward_secret` |
 
 A partial set refuses to start and names the missing keys. Without the keys, `sva_` tokens are
-refused with `401` and nothing else changes. An `sva_` token on `/sse` or `/messages` is refused
-with `403`; the `sse` transport and the Flow-only profile never serve delegated callers.
+refused with `401`. With delegated access enabled, both `/sse` and `/messages` check the
+context of a well-formed token before refusing the request. An active `sva_` token receives `403`, an invalid or
+expired token receives `401`, and an unavailable context check returns `503`. The `sse`
+transport and the Flow-only profile do not serve delegated callers.
 
 What the server does for a delegated caller:
 
@@ -483,9 +493,39 @@ How calls are scoped:
 - The API's own authorization always applies. A personal scope skips only the project policy that
   needs a project, not resource authorization, the tool policy or the operation log.
 
+## Multi round-trip requests and tasks
+
+Modern-era clients (revision 2026-07-28) that declare the matching capability on a request get
+`input_required` results instead of a refusal. Nothing changes for a client that declares none, nor
+with `[mcp] input_required = false`.
+
+| Flow | When | Client capability |
+|---|---|---|
+| Confirmation | A destructive tool (`projects.delete`, `work_items.delete`, `comments.delete`, `labels.delete`, `sprints.delete`, `milestones.delete`, `objects.purge`, `flow.comments.delete`, `form_attachments.archive`, `form_records.child_archive`) is called: the person confirms first (`sv_confirm`) | `elicitation` (form) |
+| Missing fields | `form_records.create` is refused because required fields are missing and each is a text, choice, number, boolean or date field: the person fills them in (`sv_fields`) | `elicitation` (form) |
+| Secret entry | `form_records.create` / `form_records.update` with `secret_entry: ["<field key>"]`: the record is saved without those fields and the person enters them on its Sylvode page (`sv_secret`). A client without URL elicitation gets `-32021` before anything is written | `elicitation.url` |
+| Held write | A bot whose writes need approval: the API holds the write as a draft; the client is shown the review page (`sv_approval`), a task, or the text `NOT APPLIED YET: held for approval ...`. The write is never repeated | `elicitation.url`, or the tasks extension |
+
+A `requestState` is sealed (AES-256-GCM) and bound to the caller, the tool and the arguments; a state
+that does not match answers `-32602`. Client requests of `tasks/*` and `taskIds` on
+`subscriptions/listen` need the extension `io.modelcontextprotocol/tasks` declared on that request
+(`-32021` otherwise). Tasks are drafts that wait for a person: `layouts.create_draft`,
+`forms.create_schema_draft`, `packages.upload` and held writes. `tasks/get` follows the draft,
+`tasks/update` is acknowledged, `tasks/cancel` withdraws the draft. A task never needs input.
+`io.sylvode/task-protocol` is separate: it delivers Sylvode work to a bot.
+
+The request log carries the protocol version, the tool, `rs_in` / `rs_out` (the first 12 hex
+characters of the SHA-256 of a `requestState`), `task` / `task_out` (the same for task handles), the
+result class, `elicit`, `fields` (field keys, never values) and `approval` (draft id). Values, state
+and handles are never logged.
+
+Input schemas are JSON Schema 2020-12 (the MCP default; no `$schema` key) and are checked by the
+server on every tool call. Modern `tools/list` adds `outputSchema` to `sylvode_overview`,
+`sylvode_search` and the five task tools, and their `structuredContent` conforms to it.
+
 ## Resources
 
-`resources/list` returns five static resources:
+`resources/list` returns the three static guides (plus, for a bot, its inbox and active tasks):
 
 | URI | Content |
 |---|---|
@@ -493,6 +533,7 @@ How calls are scoped:
 | `sylvode://skills/sylvode-mcp/tools` | Every tool with its category, whether it reads or writes, and a one-line summary |
 | `sylvode://guides/workflows` | Common workflow recipes: fix an assigned issue, answer a mention, vote on a proposal, find and change data |
 
+`sylvode://drafts/{draft_id}` reads one draft (a proposal or a held write) and can be subscribed to.
 `resources/templates/list` returns URI templates under the `sylvode://` scheme for project issues,
 forms, context, governance, agent policy, release readiness, type, recent decisions and sprints;
 forms, their records and events; form records and their events; issues

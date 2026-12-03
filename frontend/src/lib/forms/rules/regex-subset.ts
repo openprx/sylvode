@@ -171,8 +171,9 @@ class Scanner {
 				case '?':
 				case '{': {
 					if (atom === null) throw new Fail(INVALID);
+					const base = Math.max(atom, 1);
 					const bound = c === '{' ? this.braces() : 1;
-					frames[frames.length - 1] += atom * (bound - 1);
+					frames[frames.length - 1] += base * (bound - 1);
 					if (this.peek() === 0x3f) this.next();
 					atom = null;
 					if (total() > MAX_REPEAT_UNITS) throw new Fail(UNSUPPORTED);

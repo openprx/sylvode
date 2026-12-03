@@ -31,7 +31,7 @@ export interface Config {
 	/** Output directory of the run; empty in modes that do not write results. */
 	outDir: string;
 	allowNonLoopback: boolean;
-	oprBotToken: string | undefined;
+	botToken: string | undefined;
 	a20Override: string | undefined;
 	/** Leaves A21 out, for the mocked dry run whose fake server has no alert chain. */
 	skipAlertChain: boolean;
@@ -173,7 +173,7 @@ export function loadConfig(env: Env, mode: Mode): Config {
 		},
 		outDir,
 		allowNonLoopback,
-		oprBotToken: get('OAUTH_E2E_OPR_BOT_TOKEN'),
+		botToken: get('OAUTH_E2E_BOT_TOKEN'),
 		a20Override: get('OAUTH_E2E_A20_OVERRIDE'),
 		skipAlertChain: get('OAUTH_E2E_SKIP_A21') === '1',
 		repoRoot: get('OAUTH_E2E_REPO_ROOT'),
@@ -206,7 +206,7 @@ export function secretsOf(config: Config): Array<{ label: string; value: string 
 		{ label: 'password:userA', value: config.userA.password },
 		{ label: 'password:userB', value: config.userB.password }
 	];
-	if (config.oprBotToken !== undefined)
-		list.push({ label: 'bot-token', value: config.oprBotToken });
+	if (config.botToken !== undefined)
+		list.push({ label: 'bot-token', value: config.botToken });
 	return list;
 }

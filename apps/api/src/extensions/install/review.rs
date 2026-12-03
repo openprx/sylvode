@@ -135,6 +135,11 @@ fn creates(opened: &Opened, check: &Check, scope_kind: &str) -> Value {
         "layouts": manifest.layouts.iter().map(|layout| layout.key.as_str()).collect::<Vec<_>>(),
         "placements": placements,
         "pages": manifest.pages.iter().map(|page| page.route.as_str()).collect::<Vec<_>>(),
+        "site_bindings": manifest
+            .site_bindings
+            .iter()
+            .map(|binding| json!({"binding_key": binding.binding_key, "bind": binding.bind}))
+            .collect::<Vec<_>>(),
     })
 }
 

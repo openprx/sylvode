@@ -22,6 +22,7 @@ mod handshake;
 mod process;
 mod replay;
 mod runner;
+mod service;
 mod signature;
 #[cfg(test)]
 mod test_support;

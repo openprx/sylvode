@@ -5,6 +5,7 @@
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount, untrack } from 'svelte';
 	import { confirmMoves, selectionLimit } from '#lib/milestones/selection.js';
@@ -261,15 +262,21 @@
 		});
 	}
 
-	function goToIssue(issueId: string) {
-		window.open(issueHref(issueId), '_blank');
+	function goToIssue(issueId: string, newTab = false) {
+		const href = issueHref(issueId);
+		if (newTab) {
+			window.open(href, '_blank', 'noopener,noreferrer');
+			return;
+		}
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- issueHref calls resolve(...)
+		void goto(href);
 	}
 
 	// The title link opens the issue itself (keyboard, middle click); the row click is a pointer
 	// convenience and must not fire a second open when the click came from a link inside the row.
 	function onRowClick(event: MouseEvent, issueId: string) {
 		if ((event.target as HTMLElement | null)?.closest('a, button, input, label')) return;
-		goToIssue(issueId);
+		goToIssue(issueId, event.metaKey || event.ctrlKey);
 	}
 
 	function formatIssueCode(issue: Issue): string {
@@ -679,8 +686,6 @@
 														issueId: issue.id
 													}
 												)}
-												target="_blank"
-												rel="noopener noreferrer"
 												class="rounded-control hover:underline"
 											>
 												{issue.title}

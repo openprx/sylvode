@@ -59,6 +59,10 @@ async fn send_structured(
         .await
         .map_err(|err| StructuredApiError::transport(format!("Request failed: {err}")))?;
     let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        client.evict_identity().await;
+        return Err(StructuredApiError::transport(rejected_request_error(status, path, "")));
+    }
     let body = response
         .text()
         .await
@@ -70,12 +74,22 @@ async fn send_structured(
     }
     let payload: Value = serde_json::from_str(&body)
         .map_err(|err| StructuredApiError::transport(format!("Failed to deserialize response from {path}: {err}")))?;
+    // A write the API held for approval is not a success.
+    if client.record_held_write(status, &payload) {
+        return Err(StructuredApiError::transport(
+            crate::client::APPROVAL_HELD_ERROR.to_string(),
+        ));
+    }
     let Some(envelope) = payload.as_object() else {
         return Err(StructuredApiError::transport(format!(
             "Malformed response from {path}: expected an API envelope"
         )));
     };
-    match envelope.get("code").and_then(Value::as_i64) {
+    let code = envelope.get("code").and_then(Value::as_i64);
+    if code == Some(401) {
+        client.evict_identity().await;
+    }
+    match code {
         Some(0) => Ok(payload),
         Some(code) => Err(StructuredApiError {
             // Match the legacy client's information-disclosure boundary: never relay backend

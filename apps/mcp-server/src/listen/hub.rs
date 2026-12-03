@@ -22,7 +22,10 @@ use super::uris::{KeyKind, SubKey, Subscribable, Verdict, parse_subscribable};
 use super::{CallerKey, OpenError};
 use crate::client::{FIRST_OPEN_TIMEOUT, HintEvent, HintOpenError, HintStream, RECONNECT_OPEN_TIMEOUT, SylvodeClient};
 use crate::server::McpServer;
+use crate::tasks_ext::draft::{self, DraftView};
+use crate::tasks_ext::handle::Opened;
 use parking_lot::Mutex;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -74,7 +77,44 @@ pub(super) enum Take {
     Tools,
     /// A subscribed resource changed; one notification with this URI is next.
     Uri(Arc<str>),
+    /// The resource list may have changed; one notification is next.
+    ListChanged,
+    /// A task changed: the `DetailedTask` to push (the handle as the client wrote it inside).
+    Task(Box<Value>),
     Nothing,
+}
+
+/// One task a stream follows (`taskIds`), and what it was last told about it.
+pub(super) struct TaskSub {
+    draft_id: uuid::Uuid,
+    handle: Arc<str>,
+    opened: Opened,
+    /// `(status, lastUpdatedAt)` of the last state pushed.
+    last: Option<(String, String)>,
+    /// The state to push next, at most one: a newer one replaces it.
+    latest: Option<Value>,
+    queued: bool,
+    done: bool,
+}
+
+impl TaskSub {
+    /// A subscription whose first push is `initial`, the state read while the stream opened.
+    pub(super) const fn new(handle: Arc<str>, opened: Opened, initial: Value) -> Self {
+        Self {
+            draft_id: opened.draft_id,
+            handle,
+            opened,
+            last: None,
+            latest: Some(initial),
+            queued: false,
+            done: false,
+        }
+    }
+}
+
+/// The task states after which a task is not followed any more.
+fn is_terminal(status: &str) -> bool {
+    matches!(status, "completed" | "cancelled" | "failed")
 }
 
 /// The state one downstream stream shares with its hub: one flag per kind of notification and the
@@ -127,6 +167,8 @@ impl SetupHints {
     }
 }
 
+// One flag per kind of notification and the end marker: a state machine would only rename them.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Default)]
 struct SharedState {
     setup: Option<SetupHints>,
@@ -145,6 +187,12 @@ struct SharedState {
     authorized_generation: u64,
     /// Only these URIs still need a verdict for the current generation.
     unchecked: Vec<Arc<str>>,
+    /// Whether the stream asked for, and was granted, resource list changes.
+    wants_list: bool,
+    list_pending: bool,
+    /// The tasks the stream follows, and the ones with a state waiting to be pushed.
+    tasks: Vec<TaskSub>,
+    task_queue: VecDeque<usize>,
 }
 
 impl SharedState {
@@ -193,6 +241,99 @@ impl StreamShared {
         let pending = state.tools_pending || !state.pending.is_empty();
         drop(state);
         if pending {
+            self.wake.notify_one();
+        }
+    }
+
+    /// Declares the resource-list flag and the followed tasks of the stream. The first state of each
+    /// task is pushed right after the acknowledgment.
+    fn configure_push(&self, wants_list: bool, tasks: Vec<TaskSub>) {
+        let mut state = self.state.lock();
+        state.wants_list = wants_list;
+        state.tasks = tasks;
+        let mut queue = VecDeque::new();
+        for (index, task) in state.tasks.iter_mut().enumerate() {
+            if task.latest.is_some() {
+                task.queued = true;
+                queue.push_back(index);
+            }
+        }
+        state.task_queue = queue;
+        let pending = !state.task_queue.is_empty();
+        drop(state);
+        if pending {
+            self.wake.notify_one();
+        }
+    }
+
+    /// The resource list may have changed.
+    fn mark_list(&self) {
+        let mut state = self.state.lock();
+        if !state.wants_list || state.ended {
+            return;
+        }
+        state.list_pending = true;
+        drop(state);
+        self.wake.notify_one();
+    }
+
+    fn wants_list(&self) -> bool {
+        self.state.lock().wants_list
+    }
+
+    /// The followed drafts that are still open.
+    fn followed_drafts(&self) -> Vec<uuid::Uuid> {
+        self.state
+            .lock()
+            .tasks
+            .iter()
+            .filter(|task| !task.done)
+            .map(|task| task.draft_id)
+            .collect()
+    }
+
+    /// A draft was read again: queue a push for each followed task whose state differs from the
+    /// last one pushed. At most one push waits per task, and it is always the latest state.
+    fn apply_draft(&self, view: &DraftView) {
+        let mut state = self.state.lock();
+        if state.ended {
+            return;
+        }
+        let mut queue = Vec::new();
+        for (index, task) in state.tasks.iter_mut().enumerate() {
+            if task.done || task.draft_id != view.id {
+                continue;
+            }
+            let detailed = draft::detailed(&task.handle, &task.opened, view);
+            let key = (
+                detailed
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                detailed
+                    .get("lastUpdatedAt")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            );
+            let waiting_is_same = task.latest.as_ref().is_some_and(|waiting| {
+                waiting.get("status") == detailed.get("status")
+                    && waiting.get("lastUpdatedAt") == detailed.get("lastUpdatedAt")
+            });
+            if task.last.as_ref() == Some(&key) || waiting_is_same {
+                continue;
+            }
+            task.latest = Some(detailed);
+            if !task.queued {
+                task.queued = true;
+                queue.push(index);
+            }
+        }
+        let any = !queue.is_empty();
+        state.task_queue.extend(queue);
+        drop(state);
+        if any {
             self.wake.notify_one();
         }
     }
@@ -306,10 +447,15 @@ impl StreamShared {
         let mut state = self.state.lock();
         if std::mem::take(&mut state.tools_pending) {
             Take::Tools
+        } else if std::mem::take(&mut state.list_pending) {
+            Take::ListChanged
         } else if state.ended {
             Take::Ended
         } else if state.access_generation != state.authorized_generation {
+            // Delivery of everything but the end is suspended while access is being decided again.
             Take::Nothing
+        } else if let Some(task) = next_task(&mut state) {
+            Take::Task(Box::new(task))
         } else if let Some(index) = state.pending.pop_front() {
             state
                 .uris
@@ -323,6 +469,32 @@ impl StreamShared {
     pub(super) async fn changed(&self) {
         self.wake.notified().await;
     }
+}
+
+/// The next task state to push, and the bookkeeping that goes with pushing it: the state becomes
+/// the last one pushed, and a task that reached a final state is not followed any more.
+fn next_task(state: &mut SharedState) -> Option<Value> {
+    while let Some(index) = state.task_queue.pop_front() {
+        let Some(task) = state.tasks.get_mut(index) else {
+            continue;
+        };
+        task.queued = false;
+        let Some(latest) = task.latest.take() else { continue };
+        let status = latest
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let updated = latest
+            .get("lastUpdatedAt")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        task.done = is_terminal(&status);
+        task.last = Some((status, updated));
+        return Some(latest);
+    }
+    None
 }
 
 struct HubInner {
@@ -373,7 +545,31 @@ pub(super) struct Hub {
     authority: Arc<McpServer>,
     recheck: Mutex<Recheck>,
     upstream: Mutex<UpstreamState>,
+    drafts: Mutex<DraftRefresh>,
+    list: Mutex<ListRefresh>,
 }
+
+/// The drafts followed by tasks that may have changed, and whether a read of them is running.
+#[derive(Default)]
+struct DraftRefresh {
+    running: bool,
+    dirty: HashSet<uuid::Uuid>,
+    all: bool,
+}
+
+/// The snapshot of the bot's active task ids and the refresh that compares against it.
+#[derive(Default)]
+struct ListRefresh {
+    snapshot: Option<Vec<String>>,
+    running: bool,
+    again: bool,
+    /// The next refresh only takes the baseline.
+    baseline: bool,
+    last_run: Option<Instant>,
+}
+
+/// The fewest seconds between two refreshes of the active task ids of one hub.
+const LIST_REFRESH_SPACING: Duration = Duration::from_secs(2);
 
 impl Hub {
     fn new(key: CallerKey, authority: Arc<McpServer>) -> Arc<Self> {
@@ -382,6 +578,8 @@ impl Hub {
             authority,
             recheck: Mutex::new(Recheck::default()),
             upstream: Mutex::new(UpstreamState::Ready),
+            drafts: Mutex::new(DraftRefresh::default()),
+            list: Mutex::new(ListRefresh::default()),
             inner: Mutex::new(HubInner {
                 streams: HashMap::new(),
                 next_id: 0,
@@ -426,6 +624,7 @@ impl Hub {
         let key = id.map(|id| match kind {
             KeyKind::Task => SubKey::Task(id),
             KeyKind::Issue => SubKey::Issue(id),
+            KeyKind::Draft => SubKey::Draft(id),
         });
         for shared in self.inner.lock().streams.values() {
             match &key {
@@ -439,6 +638,154 @@ impl Hub {
         for shared in self.inner.lock().streams.values() {
             shared.mark_key(&SubKey::Inbox);
         }
+    }
+
+    /// A draft changed (`id`), or an unknown one did (`None`): read the followed drafts it may
+    /// concern, once for the whole hub, and queue a push for each task whose state moved. One read
+    /// runs at a time; hints that come meanwhile are folded into the next pass.
+    #[allow(clippy::significant_drop_tightening)]
+    fn mark_drafts(self: &Arc<Self>, id: Option<uuid::Uuid>) {
+        let followed: HashSet<uuid::Uuid> = self
+            .inner
+            .lock()
+            .streams
+            .values()
+            .flat_map(|shared| shared.followed_drafts())
+            .collect();
+        {
+            let mut state = self.drafts.lock();
+            match id {
+                Some(id) if followed.contains(&id) => {
+                    state.dirty.insert(id);
+                }
+                Some(_) => return,
+                None if followed.is_empty() => return,
+                None => state.all = true,
+            }
+            if state.running {
+                return;
+            }
+            state.running = true;
+        }
+        let hub = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                let ids: Vec<uuid::Uuid> = {
+                    let mut state = hub.drafts.lock();
+                    let all = std::mem::take(&mut state.all);
+                    let dirty = std::mem::take(&mut state.dirty);
+                    if !all && dirty.is_empty() {
+                        state.running = false;
+                        return;
+                    }
+                    if all {
+                        hub.inner
+                            .lock()
+                            .streams
+                            .values()
+                            .flat_map(|shared| shared.followed_drafts())
+                            .collect::<HashSet<_>>()
+                            .into_iter()
+                            .collect()
+                    } else {
+                        dirty.into_iter().collect()
+                    }
+                };
+                for draft_id in ids {
+                    let read = tokio::select! {
+                        () = hub.stop.cancelled() => return,
+                        read = hub.authority.draft_view(&draft_id) => read,
+                    };
+                    if let Some(view) = read {
+                        hub.apply_draft(&view);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Hands a freshly read draft to every stream that follows it.
+    fn apply_draft(&self, view: &DraftView) {
+        for shared in self.inner.lock().streams.values() {
+            shared.apply_draft(view);
+        }
+    }
+
+    /// The resource list may have changed for every stream that follows it ("maybe changed"):
+    /// access changes, a reconnect, dropped hints.
+    fn broadcast_list_changed(&self) {
+        for shared in self.inner.lock().streams.values() {
+            shared.mark_list();
+        }
+    }
+
+    /// Whether any stream of the hub follows the resource list.
+    fn follows_list(&self) -> bool {
+        self.inner.lock().streams.values().any(|shared| shared.wants_list())
+    }
+
+    /// Takes (or refreshes) the snapshot of the bot's active task ids; a change from the snapshot
+    /// notifies every stream that follows the list. At most one refresh is in flight and two start
+    /// at least [`LIST_REFRESH_SPACING`] apart. `baseline` takes the first snapshot without
+    /// notifying.
+    #[allow(clippy::significant_drop_tightening)]
+    fn refresh_list(self: &Arc<Self>, baseline: bool) {
+        {
+            let mut state = self.list.lock();
+            state.baseline |= baseline;
+            if state.running {
+                state.again = true;
+                return;
+            }
+            state.running = true;
+        }
+        let hub = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                let wait = hub
+                    .list
+                    .lock()
+                    .last_run
+                    .map(|last| LIST_REFRESH_SPACING.saturating_sub(last.elapsed()));
+                if let Some(wait) = wait.filter(|wait| !wait.is_zero()) {
+                    tokio::select! {
+                        () = hub.stop.cancelled() => return,
+                        () = tokio::time::sleep(wait) => {}
+                    }
+                }
+                let (is_baseline, ()) = {
+                    let mut state = hub.list.lock();
+                    state.last_run = Some(Instant::now());
+                    (std::mem::take(&mut state.baseline), ())
+                };
+                let ids = tokio::select! {
+                    () = hub.stop.cancelled() => return,
+                    ids = hub.authority.active_task_ids() => ids,
+                };
+                let notify = {
+                    let mut state = hub.list.lock();
+                    // A failed baseline stays empty: the next successful refresh replaces it.
+                    ids.is_some_and(|ids| {
+                        let first_baseline = is_baseline && state.snapshot.is_none();
+                        let changed = state.snapshot.as_ref() != Some(&ids);
+                        state.snapshot = Some(ids);
+                        changed && !first_baseline
+                    })
+                };
+                if notify {
+                    hub.broadcast_list_changed();
+                }
+                let again = {
+                    let mut state = hub.list.lock();
+                    let again = std::mem::take(&mut state.again);
+                    state.running = again;
+                    again
+                };
+                if !again {
+                    return;
+                }
+            }
+        });
     }
 
     /// Decides every acknowledged URI of the hub again; see [`recheck_once`]. One re-check runs at a
@@ -545,6 +892,15 @@ impl Registration {
     pub(super) fn begin_decisions(&self) {
         let mut state = self.shared.state.lock();
         state.authorized_generation = state.access_generation;
+    }
+
+    /// Declares the resource-list flag and the followed tasks of the stream. The first stream that
+    /// follows the list makes the hub take its baseline snapshot.
+    pub(super) fn configure_push(&self, wants_list: bool, tasks: Vec<TaskSub>) {
+        self.shared.configure_push(wants_list, tasks);
+        if wants_list && self.hub.list.lock().snapshot.is_none() {
+            self.hub.refresh_list(true);
+        }
     }
 
     /// Declares what the stream receives after its URI decisions complete.
@@ -855,15 +1211,26 @@ async fn read_upstream(hub: &Arc<Hub>, stream: &mut HintStream, shutdown: &Cance
             Ok(Some(event)) => match event {
                 // A change of project access can change what `tools/list` shows, so it is a
                 // tool-list hint too. Pushing more than needed only costs a re-list.
-                HintEvent::Tools | HintEvent::AccessChanged => {
+                HintEvent::Tools => hub.request_recheck(RecheckReason::PolicyChange),
+                HintEvent::AccessChanged => {
                     hub.request_recheck(RecheckReason::PolicyChange);
+                    hub.broadcast_list_changed();
                 }
                 HintEvent::Task(id) => hub.broadcast_object(KeyKind::Task, id),
                 HintEvent::Issue(id) => hub.broadcast_object(KeyKind::Issue, id),
-                HintEvent::Inbox => hub.broadcast_inbox(),
+                HintEvent::Inbox => {
+                    hub.broadcast_inbox();
+                    if hub.follows_list() {
+                        hub.refresh_list(false);
+                    }
+                }
+                HintEvent::Draft(id) => {
+                    hub.broadcast_object(KeyKind::Draft, id);
+                    hub.mark_drafts(id);
+                }
                 HintEvent::Revoked => return Pass::Revoked,
                 HintEvent::Lagged | HintEvent::Shutdown => return Pass::Dropped,
-                HintEvent::Draft | HintEvent::Unknown => {}
+                HintEvent::Unknown => {}
             },
             Ok(None) | Err(_) => return Pass::Dropped,
         }
@@ -885,6 +1252,7 @@ async fn run_hub(
         match read_upstream(&hub, &mut stream, &shutdown).await {
             Pass::Stop => return,
             Pass::Revoked => {
+                client.evict_identity().await;
                 tracing::info!("A listen hub ended: the credential is revoked or expired");
                 hubs.revoke(&hub, Refusal::Unauthorized);
                 return;
@@ -935,6 +1303,8 @@ async fn reconnect(
                 // Access may have changed in the gap. Suspend the established URI grants
                 // before exposing any catch-up updates.
                 hub.request_recheck(RecheckReason::Reconnect);
+                hub.broadcast_list_changed();
+                hub.mark_drafts(None);
                 *hub.upstream.lock() = UpstreamState::Ready;
                 probe.result.send_replace(Some(Ok(())));
                 return Some(next);

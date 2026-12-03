@@ -525,7 +525,12 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                       <TBody>
                         <For each={rows()}>
                           {(row) => (
-                            <TR onClick={rowClick ? () => void runtime.run(rowClick) : undefined}>
+                            <TR
+                              tabIndex={rowClick ? 0 : undefined}
+                              onClick={
+                                rowClick ? () => void runtime.run(rowClick, { row }) : undefined
+                              }
+                            >
                               <For each={columns()}>
                                 {(column) => (
                                   <TD>
@@ -593,7 +598,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                   <button
                                     type="button"
                                     class="cursor-pointer text-left hover:underline after:absolute after:inset-0"
-                                    onClick={() => void runtime.run(action())}
+                                    onClick={() => void runtime.run(action(), { row })}
                                   >
                                     {title()}
                                   </button>

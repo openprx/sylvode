@@ -122,7 +122,8 @@ suite.check('workspace sections and the instance sections keep their URLs', () =
 			`/workspace/${W}/workflows`,
 			`/workspace/${W}/settings/flow`,
 			`/workspace/${W}/settings/navigation`,
-			`/workspace/${W}/settings/installations`
+			`/workspace/${W}/settings/installations`,
+			`/workspace/${W}/settings/drafts`
 		],
 		'workspace hrefs'
 	);
@@ -232,7 +233,7 @@ await suite.checkAsync(
 		assert(html.includes('shell.settings.leavesSettings'), 'external link says it leaves settings');
 		assertEqual(
 			count(html, /<a [^>]*data-settings-section/g),
-			3 + 8 + 3,
+			3 + 9 + 3,
 			'every section is a link'
 		);
 	}
