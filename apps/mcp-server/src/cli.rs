@@ -1600,8 +1600,8 @@ mod tests {
             .map(|command| command.get_name().to_string())
             .filter(|name| name != "help")
             .collect();
-        assert_eq!(server, ["serve", "doctor"]);
-        for own in ["serve", "doctor"] {
+        assert_eq!(server, ["serve", "doctor", "service"]);
+        for own in ["serve", "doctor", "service"] {
             assert!(BusinessCli::command().find_subcommand(own).is_none(), "{own}");
         }
         for group in BUSINESS_GROUPS {

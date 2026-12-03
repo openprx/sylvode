@@ -20,6 +20,8 @@ const DROP_TMUX_INDEX: &str = include_str!("../../../../migrations/0131_drop_one
 /// Running 0114 again on a fully migrated database re-adds the placeholder column that 0180 drops;
 /// the tests that re-run the old files drop it again, as 0180 does.
 const DROP_APPROVAL_GATE: &str = "ALTER TABLE project_bot_connections DROP COLUMN IF EXISTS approval_gate;";
+/// The later migration that widens CLI and tmux checks to opencode and agy; the final shape includes it.
+const TMUX_OPENCODE_AGY: &str = include_str!("../../../../migrations/0181_tmux_cli_opencode_agy.sql");
 
 /// The tables as 0110 and 0112 created them before several connections per project.
 const EARLIER_SHAPE: &str = "
@@ -163,6 +165,9 @@ async fn a_database_at_0113_is_brought_forward_and_a_second_run_changes_nothing(
         db.execute_unprepared(DROP_APPROVAL_GATE)
             .await
             .unwrap_or_else(|err| panic!("run {run} of 0180 after 0131: {err}"));
+        db.execute_unprepared(TMUX_OPENCODE_AGY)
+            .await
+            .unwrap_or_else(|err| panic!("run {run} of 0181 after 0180: {err}"));
         assert_eq!(shape(db).await, final_shape, "run {run} ends in the final shape");
         assert!(!relation_present(db, "project_execution_settings").await);
     }
