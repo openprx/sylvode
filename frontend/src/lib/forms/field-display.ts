@@ -30,6 +30,7 @@ export interface FileItem {
 	blocked?: boolean;
 	thumb?: string;
 	isImage?: boolean;
+	mediaKind?: 'video' | 'audio';
 }
 
 export interface ImageItem {
@@ -504,6 +505,32 @@ function typeLabel(contentType: string | undefined, name: string): string | unde
 }
 
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|avif|bmp)(?:[?#].*)?$/i;
+const VIDEO_EXTENSION = /\.(mp4|webm)(?:[?#].*)?$/i;
+const AUDIO_EXTENSION = /\.(mp3|wav|ogg|m4a)(?:[?#].*)?$/i;
+const INLINE_VIDEO_MIME = new Set(['video/mp4', 'video/webm']);
+const INLINE_AUDIO_MIME = new Set([
+	'audio/mpeg',
+	'audio/wav',
+	'audio/ogg',
+	'audio/webm',
+	'audio/mp4'
+]);
+
+/** Detects browser-playable video or audio attachments by MIME type or filename extension. */
+export function inlineMediaKind(
+	contentType: string | undefined,
+	nameOrUrl: string
+): 'video' | 'audio' | undefined {
+	const mime = contentType?.split(';')[0]?.trim().toLowerCase();
+	if (mime) {
+		if (INLINE_VIDEO_MIME.has(mime)) return 'video';
+		if (INLINE_AUDIO_MIME.has(mime)) return 'audio';
+		if (mime !== 'application/octet-stream') return undefined;
+	}
+	if (VIDEO_EXTENSION.test(nameOrUrl)) return 'video';
+	if (AUDIO_EXTENSION.test(nameOrUrl)) return 'audio';
+	return undefined;
+}
 
 function fieldAttachments(field: FormField, ctx: FieldDisplayContext): FormAttachment[] {
 	return (ctx.attachmentsByField[field.key] ?? []).filter((attachment) => !attachment.archived_at);
@@ -545,10 +572,14 @@ function filesDisplay(field: FormField, value: unknown, ctx: FieldDisplayContext
 	const seen = new Set<string>();
 	for (const attachment of fieldAttachments(field, ctx)) {
 		const href = attachmentHref(attachment, ctx);
+		const name = attachment.file_name || fileNameFromUrl(attachment.url);
 		const isImage = attachment.content_type?.startsWith('image/') ?? false;
+		const mediaKind = isImage
+			? undefined
+			: inlineMediaKind(attachment.content_type, name || attachment.url);
 		seen.add(attachment.url);
 		items.push({
-			name: attachment.file_name || fileNameFromUrl(attachment.url),
+			name,
 			href: href || undefined,
 			download: href || undefined,
 			sizeLabel: Number.isFinite(attachment.byte_size)
@@ -557,6 +588,7 @@ function filesDisplay(field: FormField, value: unknown, ctx: FieldDisplayContext
 			typeLabel: typeLabel(attachment.content_type, attachment.file_name ?? ''),
 			blocked: !href,
 			isImage,
+			mediaKind,
 			thumb: isImage
 				? safeImageUrl(attachment.thumbnail_url) || safeImageUrl(href) || undefined
 				: undefined
@@ -578,18 +610,19 @@ function filesDisplay(field: FormField, value: unknown, ctx: FieldDisplayContext
 					: isRecord(ref) && typeof ref.byte_size === 'number'
 						? ref.byte_size
 						: null;
+			const contentType =
+				isRecord(ref) && typeof ref.content_type === 'string' ? ref.content_type : undefined;
 			const isImage = IMAGE_EXTENSION.test(url) || url.startsWith('data:image/');
+			const mediaKind = isImage ? undefined : inlineMediaKind(contentType, name || url);
 			items.push({
 				name,
 				href: href || undefined,
 				download: href || undefined,
 				sizeLabel: size !== null ? formatByteSize(size, ctx.locale) : undefined,
-				typeLabel: typeLabel(
-					isRecord(ref) && typeof ref.content_type === 'string' ? ref.content_type : undefined,
-					name
-				),
+				typeLabel: typeLabel(contentType, name),
 				blocked: !href,
 				isImage,
+				mediaKind,
 				thumb: isImage ? safeImageUrl(url) || undefined : undefined
 			});
 		}

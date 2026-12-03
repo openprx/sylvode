@@ -288,50 +288,75 @@
 	{#if panel}
 		<ul class="space-y-1.5">
 			{#each display.items as item, index (item.name + index)}
-				<li class="flex min-w-0 items-center gap-2" data-field-value-file={item.name}>
-					{#if item.thumb && !item.blocked}
-						<button
-							type="button"
-							class="h-8 w-8 shrink-0 overflow-hidden rounded-control border border-line"
-							aria-label={$t('forms.fieldValue.openImage', { values: { index: index + 1 } })}
-							onclick={(event) =>
-								onpreviewimage?.(
-									[{ src: item.thumb ?? '', alt: item.name, full: item.href }],
-									0,
-									event.currentTarget
-								)}
-						>
-							<img src={item.thumb} alt="" class="h-full w-full object-cover" loading="lazy" />
-						</button>
-					{:else}
-						<FileText class="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
-					{/if}
-					<span class="min-w-0 flex-1">
-						<span class="block truncate" title={item.name}>{item.name}</span>
-						{#if item.typeLabel || item.sizeLabel}
-							<span class="block text-meta text-fg-muted"
-								>{[item.typeLabel, item.sizeLabel].filter(Boolean).join(' · ')}</span
+				<li class="flex min-w-0 flex-col gap-1.5" data-field-value-file={item.name}>
+					<div class="flex min-w-0 items-center gap-2">
+						{#if item.thumb && !item.blocked}
+							<button
+								type="button"
+								class="h-8 w-8 shrink-0 overflow-hidden rounded-control border border-line"
+								aria-label={$t('forms.fieldValue.openImage', { values: { index: index + 1 } })}
+								onclick={(event) =>
+									onpreviewimage?.(
+										[{ src: item.thumb ?? '', alt: item.name, full: item.href }],
+										0,
+										event.currentTarget
+									)}
+							>
+								<img src={item.thumb} alt="" class="h-full w-full object-cover" loading="lazy" />
+							</button>
+						{:else}
+							<FileText class="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
+						{/if}
+						<span class="min-w-0 flex-1">
+							<span class="block truncate" title={item.name}>{item.name}</span>
+							{#if item.typeLabel || item.sizeLabel}
+								<span class="block text-meta text-fg-muted"
+									>{[item.typeLabel, item.sizeLabel].filter(Boolean).join(' · ')}</span
+								>
+							{/if}
+						</span>
+						{#if item.blocked}
+							<span class="text-meta text-warning" data-record-detail-attachment-value-blocked
+								>{$t('forms.fieldValue.linkBlocked')}</span
+							>
+						{:else}
+							<a
+								href={item.href}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="inline-flex min-h-6 items-center rounded-control px-1 text-meta font-medium text-fg hover:underline"
+								>{$t('forms.fieldValue.open')}</a
+							>
+							<a
+								href={item.download}
+								download={item.name}
+								class="inline-flex min-h-6 items-center rounded-control px-1 text-meta font-medium text-fg hover:underline"
+								>{$t('forms.fieldValue.download')}</a
 							>
 						{/if}
-					</span>
-					{#if item.blocked}
-						<span class="text-meta text-warning" data-record-detail-attachment-value-blocked
-							>{$t('forms.fieldValue.linkBlocked')}</span
+					</div>
+					{#if !item.blocked && item.href && item.mediaKind === 'video'}
+						<!-- svelte-ignore a11y_media_has_caption -->
+						<video
+							src={item.href}
+							controls
+							preload="metadata"
+							playsinline
+							class="max-h-72 w-full rounded-control border border-line bg-surface"
+							data-field-value-video={item.name}
 						>
-					{:else}
-						<a
-							href={item.href}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="inline-flex min-h-6 items-center rounded-control px-1 text-meta font-medium text-fg hover:underline"
-							>{$t('forms.fieldValue.open')}</a
+							<a href={item.download} download={item.name}>{$t('forms.fieldValue.download')}</a>
+						</video>
+					{:else if !item.blocked && item.href && item.mediaKind === 'audio'}
+						<audio
+							src={item.href}
+							controls
+							preload="metadata"
+							class="w-full"
+							data-field-value-audio={item.name}
 						>
-						<a
-							href={item.download}
-							download={item.name}
-							class="inline-flex min-h-6 items-center rounded-control px-1 text-meta font-medium text-fg hover:underline"
-							>{$t('forms.fieldValue.download')}</a
-						>
+							<a href={item.download} download={item.name}>{$t('forms.fieldValue.download')}</a>
+						</audio>
 					{/if}
 				</li>
 			{/each}

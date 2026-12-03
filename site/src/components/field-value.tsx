@@ -4,6 +4,7 @@ import { createMemo, For, Loading, Match, onCleanup, Show, Switch } from "solid-
 import { ApiError } from "../lib/api";
 import { routeHref } from "../lib/base";
 import { fieldText, object } from "../lib/fields/commerce";
+import { parseMediaFiles } from "../lib/fields/media";
 import { isBlockedType } from "../lib/fields/types";
 import { paymentStatusLabel, statusBadgeTone, statusLabel } from "../lib/i18n";
 import { formatValue, isValueFormat } from "../lib/layout/format";
@@ -104,6 +105,8 @@ export function FieldValue(props: FieldValueProps): JSX.Element {
     props.type === "amount" ||
     props.format === "amount" ||
     typeof object(props.value).currency === "string";
+  const isFileField = () => props.type === "file" || props.type === "attachment";
+  const mediaFiles = () => (isFileField() ? parseMediaFiles(props.value) : []);
   return (
     <Switch
       fallback={
@@ -114,6 +117,76 @@ export function FieldValue(props: FieldValueProps): JSX.Element {
         </span>
       }
     >
+      <Match when={isFileField()}>
+        <Show when={mediaFiles().length > 0} fallback={<span class="text-secondary">–</span>}>
+          <div class="flex flex-col gap-2">
+            <For each={mediaFiles()}>
+              {(item) => (
+                <Switch
+                  fallback={
+                    <a
+                      class="break-words text-primary underline"
+                      href={item.url}
+                      download={item.name}
+                    >
+                      {item.name}
+                    </a>
+                  }
+                >
+                  <Match when={item.mediaKind === "video"}>
+                    <div class="flex flex-col gap-1">
+                      <video
+                        src={item.url}
+                        controls
+                        preload="metadata"
+                        playsinline
+                        class="max-h-72 w-full rounded-card border border-line bg-surface"
+                      >
+                        <track kind="captions" />
+                        <a
+                          class="break-words text-primary underline"
+                          href={item.url}
+                          download={item.name}
+                        >
+                          {item.name}
+                        </a>
+                      </video>
+                      <a
+                        class="self-start break-words text-meta text-primary underline"
+                        href={item.url}
+                        download={item.name}
+                      >
+                        {item.name}
+                      </a>
+                    </div>
+                  </Match>
+                  <Match when={item.mediaKind === "audio"}>
+                    <div class="flex flex-col gap-1">
+                      <audio src={item.url} controls preload="metadata" class="w-full">
+                        <track kind="captions" />
+                        <a
+                          class="break-words text-primary underline"
+                          href={item.url}
+                          download={item.name}
+                        >
+                          {item.name}
+                        </a>
+                      </audio>
+                      <a
+                        class="self-start break-words text-meta text-primary underline"
+                        href={item.url}
+                        download={item.name}
+                      >
+                        {item.name}
+                      </a>
+                    </div>
+                  </Match>
+                </Switch>
+              )}
+            </For>
+          </div>
+        </Show>
+      </Match>
       <Match when={isBlockedType(props.type)}>
         <span class="text-secondary">–</span>
       </Match>

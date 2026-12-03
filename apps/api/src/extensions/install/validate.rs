@@ -145,6 +145,7 @@ pub(super) async fn check_scope(
 ) -> Result<Check, ApiError> {
     let mut out = Check::default();
     check_binds(conn, workspace_id, project_id, opened, bind_map, &mut out).await?;
+    check_depends(conn, workspace_id, project_id, &opened.package.manifest, &mut out).await?;
     out.problems.extend_from_slice(package_problems);
     if project_id.is_none() && !opened.package.manifest.pages.is_empty() {
         out.problems.push(Problem::new(
@@ -161,6 +162,62 @@ pub(super) async fn check_scope(
         ));
     }
     Ok(out)
+}
+
+#[derive(FromQueryResult)]
+struct PackageKeyRow {
+    package_key: String,
+}
+
+fn missing_dependencies(depends: &[String], active: &BTreeSet<String>) -> Vec<Problem> {
+    let mut seen = BTreeSet::new();
+    let mut problems = Vec::new();
+    for dep in depends {
+        if !seen.insert(dep.as_str()) {
+            continue;
+        }
+        if !active.contains(dep) {
+            problems.push(Problem::new(
+                "dependency_missing",
+                format!("/depends/{dep}"),
+                format!("required package `{dep}` is not installed and active in this scope"),
+            ));
+        }
+    }
+    problems
+}
+
+async fn check_depends(
+    conn: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Option<Uuid>,
+    manifest: &Manifest,
+    out: &mut Check,
+) -> Result<(), ApiError> {
+    if manifest.depends.is_empty() {
+        return Ok(());
+    }
+    let wanted: Vec<String> = manifest
+        .depends
+        .iter()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let rows = PackageKeyRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT DISTINCT package_key FROM installations \
+         WHERE workspace_id = $1 \
+           AND status = 'active' \
+           AND package_key = ANY($2) \
+           AND (project_id IS NULL OR ($3::uuid IS NOT NULL AND project_id = $3))",
+        vec![workspace_id.into(), wanted.into(), project_id.into()],
+    ))
+    .all(conn)
+    .await?;
+    let active: BTreeSet<String> = rows.into_iter().map(|row| row.package_key).collect();
+    out.problems.extend(missing_dependencies(&manifest.depends, &active));
+    Ok(())
 }
 
 #[derive(FromQueryResult)]
@@ -534,7 +591,10 @@ mod tests {
     use sv_package::{KeyLookup, Limits, generate_pkcs8, keypair_from_pkcs8, pack, public_key, unpack};
     use uuid::Uuid;
 
-    use super::{Check, check_components, check_layout_slots, check_requests, compare_fields, parse_template};
+    use super::{
+        Check, check_components, check_layout_slots, check_requests, compare_fields, missing_dependencies,
+        parse_template,
+    };
     use crate::packages::open::Opened;
 
     const MANIFEST: &str = include_str!("../../../../../examples/plugins/service-desk-package/sv-package.json");
@@ -631,5 +691,22 @@ mod tests {
             "/layouts/service.request.actions/project.home.widgets"
         )));
         assert!(codes.contains(&("slot_unknown", "/layouts/service.request.actions/no.such.slot")));
+    }
+
+    #[test]
+    fn missing_dependencies_reports_absent_packages_once() {
+        let depends = vec![
+            "sv/core".to_string(),
+            "acme/helper".to_string(),
+            "acme/helper".to_string(),
+            "acme/payments".to_string(),
+        ];
+        let active = std::collections::BTreeSet::from(["sv/core".to_string()]);
+        let problems = missing_dependencies(&depends, &active);
+        assert_eq!(problems.len(), 2);
+        assert_eq!(problems[0].code, "dependency_missing");
+        assert_eq!(problems[0].path, "/depends/acme/helper");
+        assert_eq!(problems[1].code, "dependency_missing");
+        assert_eq!(problems[1].path, "/depends/acme/payments");
     }
 }

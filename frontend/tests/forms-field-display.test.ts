@@ -405,6 +405,28 @@ suite.check('attachments come with name, type and size', () => {
 	assertEqual(display.items[0].typeLabel, 'PDF', 'type');
 	assertEqual(display.items[0].sizeLabel, '2 kB', 'size');
 	assertEqual(display.items[0].href, 'https://cdn.test/signed/invoice.pdf?sig=1', 'signed url');
+	assertEqual(display.items[0].mediaKind, undefined, 'pdf is not inline media');
+});
+
+suite.check('attachments detect inline video and audio by MIME type or extension', () => {
+	const display = fieldDisplay(
+		field('media', 'attachment'),
+		[
+			{ url: 'https://cdn.test/demo.mp4', name: 'demo.mp4', content_type: 'video/mp4' },
+			{ url: 'https://cdn.test/clip.webm', name: 'clip.webm' },
+			{ url: 'https://cdn.test/voice.webm', name: 'voice.webm', content_type: 'audio/webm' },
+			{ url: 'https://cdn.test/track.m4a', name: 'track.m4a' },
+			{ url: 'https://cdn.test/notes.pdf', name: 'notes.pdf', content_type: 'application/pdf' }
+		],
+		ctx
+	);
+	assert(display.kind === 'files', 'files');
+	if (display.kind !== 'files') return;
+	assertEqual(display.items[0].mediaKind, 'video', 'video/mp4');
+	assertEqual(display.items[1].mediaKind, 'video', '.webm fallback');
+	assertEqual(display.items[2].mediaKind, 'audio', 'audio/webm');
+	assertEqual(display.items[3].mediaKind, 'audio', '.m4a extension');
+	assertEqual(display.items[4].mediaKind, undefined, 'pdf stays download link');
 });
 
 suite.check('members resolve through the workspace list and fall back to unknown', () => {

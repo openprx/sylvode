@@ -63,6 +63,12 @@ export function attachmentContentType(fileName: string, field: FormField): strin
 	if (lower.endsWith('.pdf')) return 'application/pdf';
 	if (lower.endsWith('.png')) return 'image/png';
 	if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+	if (lower.endsWith('.mp4')) return 'video/mp4';
+	if (lower.endsWith('.webm')) return 'video/webm';
+	if (lower.endsWith('.mp3')) return 'audio/mpeg';
+	if (lower.endsWith('.wav')) return 'audio/wav';
+	if (lower.endsWith('.ogg')) return 'audio/ogg';
+	if (lower.endsWith('.m4a')) return 'audio/mp4';
 
 	return 'application/octet-stream';
 }
