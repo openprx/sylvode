@@ -288,19 +288,36 @@ export type SsoUrlValidationResult =
 	| { ok: false; reason: 'empty' | 'invalid_url' | 'https_required' | 'disallowed_host' };
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV4_MAPPED_IPV6_RE = /^(?:(?:0{1,4}:){5}|::)ffff:/i;
+const IPV6_LINK_LOCAL_RE = /^fe[89ab][0-9a-f]:/i;
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
-	const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+	const lower = hostname
+		.toLowerCase()
+		.replace(/^\[|\]$/g, '')
+		.replace(/\.+$/, '');
+	if (!lower) return true;
+
+	if (lower.includes(':')) {
+		if (
+			lower === '::1' ||
+			lower === '::' ||
+			IPV6_LINK_LOCAL_RE.test(lower) ||
+			lower.startsWith('fc') ||
+			lower.startsWith('fd') ||
+			IPV4_MAPPED_IPV6_RE.test(lower)
+		) {
+			return true;
+		}
+		return false;
+	}
+
 	if (
 		lower === 'localhost' ||
 		lower.endsWith('.localhost') ||
 		lower.endsWith('.local') ||
 		lower.endsWith('.internal') ||
-		lower === '::1' ||
-		lower === '::' ||
-		lower.startsWith('fe80:') ||
-		lower.startsWith('fc') ||
-		lower.startsWith('fd')
+		!lower.includes('.')
 	) {
 		return true;
 	}
@@ -318,8 +335,8 @@ function isPrivateOrLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * Validates that an Enterprise SSO endpoint URL uses HTTPS and points to a non-loopback,
- * non-private, non-metadata host.
+ * Validates that an Enterprise SSO endpoint URL uses HTTPS, embeds no credentials, and points to a
+ * non-loopback, non-private, non-metadata host.
  */
 export function validateHttpsSsoUrl(raw: string): SsoUrlValidationResult {
 	const trimmed = raw.trim();
@@ -332,6 +349,9 @@ export function validateHttpsSsoUrl(raw: string): SsoUrlValidationResult {
 	}
 	if (parsed.protocol !== 'https:') {
 		return { ok: false, reason: 'https_required' };
+	}
+	if (parsed.username || parsed.password) {
+		return { ok: false, reason: 'disallowed_host' };
 	}
 	if (!parsed.hostname || isPrivateOrLoopbackHost(parsed.hostname)) {
 		return { ok: false, reason: 'disallowed_host' };

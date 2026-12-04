@@ -117,7 +117,12 @@
 		ssoError = '';
 		ssoLaunchingId = provider.id;
 		const returnTo = safeReturnTo(page.url.searchParams.get('return_to')) ?? undefined;
-		const res = await startSsoLogin(provider.id, returnTo ? { redirect_to: returnTo } : undefined);
+		const redirectUri =
+			typeof window !== 'undefined' ? `${window.location.origin}/auth/sso/callback` : undefined;
+		const res = await startSsoLogin(provider.id, {
+			...(returnTo ? { redirect_to: returnTo } : {}),
+			...(redirectUri ? { redirect_uri: redirectUri } : {})
+		});
 		if (res.code !== 0 || !res.data) {
 			ssoLaunchingId = null;
 			ssoError = describeResult(res);
@@ -130,13 +135,12 @@
 			return;
 		}
 		if (typeof sessionStorage !== 'undefined') {
+			// Never store PKCE verifier or OIDC nonce client-side; both remain strictly server-side.
 			sessionStorage.setItem(
 				'sv_sso_pending',
 				JSON.stringify({
 					provider_id: provider.id,
-					state: res.data.state,
-					pkce_verifier: res.data.pkce_verifier ?? null,
-					nonce: res.data.nonce
+					state: res.data.state
 				})
 			);
 		}

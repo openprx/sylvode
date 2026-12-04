@@ -64,6 +64,7 @@ export interface SsoProvider {
 	saml_sso_url: string | null;
 	saml_idp_cert_pem: string | null;
 	allowed_domains: string[];
+	verified_domains?: string[];
 	attribute_map: Record<string, unknown>;
 	created_at: string;
 	updated_at: string;
@@ -135,22 +136,20 @@ export interface DiscoverWorkspaceSsoResponse {
 
 export interface StartSsoLoginInput {
 	redirect_to?: string;
+	redirect_uri?: string;
 }
 
 export interface StartSsoLoginResponse {
 	state: string;
 	authorization_url: string;
 	protocol: SsoProtocol;
-	code_challenge_method: string;
-	pkce_verifier?: string | null;
-	nonce: string;
+	code_challenge_method: string | null;
 	expires_at: string;
 }
 
 export interface SsoCallbackInput {
 	state: string;
-	pkce_verifier?: string;
-	id_token?: string;
+	code?: string;
 	saml_response?: string;
 }
 

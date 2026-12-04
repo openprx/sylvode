@@ -82,8 +82,11 @@ CREATE TABLE IF NOT EXISTS sso_auth_states (
   state              VARCHAR(128) PRIMARY KEY,
   workspace_id       UUID         NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   provider_id        UUID         NOT NULL REFERENCES workspace_sso_providers(id) ON DELETE CASCADE,
+  pkce_verifier      VARCHAR(128) NOT NULL,
   pkce_verifier_hash VARCHAR(128) NOT NULL,
   nonce              VARCHAR(128) NOT NULL,
+  authn_request_id   VARCHAR(128) NULL,
+  redirect_uri       TEXT         NULL,
   redirect_to        TEXT         NULL,
   expires_at         TIMESTAMPTZ  NOT NULL,
   consumed_at        TIMESTAMPTZ  NULL
@@ -91,6 +94,28 @@ CREATE TABLE IF NOT EXISTS sso_auth_states (
 
 CREATE INDEX IF NOT EXISTS idx_sso_auth_states_expires
   ON sso_auth_states (expires_at);
+
+CREATE TABLE IF NOT EXISTS sso_verified_domains (
+  domain       VARCHAR(255) PRIMARY KEY,
+  workspace_id UUID         NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  provider_id  UUID         NOT NULL REFERENCES workspace_sso_providers(id) ON DELETE CASCADE,
+  verified_by  UUID         NULL REFERENCES users(id) ON DELETE SET NULL,
+  verified_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sso_verified_domains_provider
+  ON sso_verified_domains (provider_id);
+
+CREATE TABLE IF NOT EXISTS sso_consumed_assertions (
+  provider_id  UUID         NOT NULL REFERENCES workspace_sso_providers(id) ON DELETE CASCADE,
+  assertion_id VARCHAR(255) NOT NULL,
+  expires_at   TIMESTAMPTZ  NOT NULL,
+  consumed_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  PRIMARY KEY (provider_id, assertion_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sso_consumed_assertions_expires
+  ON sso_consumed_assertions (expires_at);
 
 CREATE TABLE IF NOT EXISTS sso_identities (
   id               UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -122,3 +147,7 @@ CREATE TABLE IF NOT EXISTS gdpr_requests (
 
 CREATE INDEX IF NOT EXISTS idx_gdpr_requests_workspace_subject
   ON gdpr_requests (workspace_id, subject_user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_gdpr_requests_export_ttl
+  ON gdpr_requests (completed_at)
+  WHERE export_payload IS NOT NULL;

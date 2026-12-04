@@ -18,16 +18,11 @@
 	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import { shortDate } from './index-logic';
+	import { kvRowsToObject, type SettingsKvRow as KvRow } from './settings-kv';
 
 	interface Props {
 		workspaceId: string;
 		installationId: string;
-	}
-
-	interface KvRow {
-		id: number;
-		key: string;
-		value: string;
 	}
 
 	let { workspaceId, installationId }: Props = $props();
@@ -52,38 +47,6 @@
 			key,
 			value: typeof val === 'string' ? val : JSON.stringify(val)
 		}));
-	}
-
-	function parseScalarOrJson(raw: string): unknown {
-		const trimmed = raw.trim();
-		if (trimmed === 'true') return true;
-		if (trimmed === 'false') return false;
-		if (trimmed === 'null') return null;
-		if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
-			const num = Number(trimmed);
-			if (Number.isFinite(num)) return num;
-		}
-		if (
-			(trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-			(trimmed.startsWith('[') && trimmed.endsWith(']'))
-		) {
-			try {
-				return JSON.parse(trimmed) as unknown;
-			} catch {
-				return raw;
-			}
-		}
-		return raw;
-	}
-
-	function kvRowsToObject(rows: readonly KvRow[]): Record<string, unknown> {
-		const out: Record<string, unknown> = {};
-		for (const row of rows) {
-			const key = row.key.trim();
-			if (!key) continue;
-			out[key] = parseScalarOrJson(row.value);
-		}
-		return out;
 	}
 
 	function parseSettingsJson(raw: string): Record<string, unknown> | null {
