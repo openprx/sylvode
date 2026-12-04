@@ -1235,6 +1235,19 @@ impl McpServer {
             "objects.purge" => tools::flow_social::purge_object(&self.client, args).await,
             "flow.mentions.list" => tools::flow_social::list_mention_candidates(&self.client, args).await,
 
+            // Composable Spaces, Mounts & Links
+            "spaces.list" => tools::spaces::list_spaces(&self.client, args).await,
+            "spaces.create" => tools::spaces::create_space(&self.client, args).await,
+            "spaces.update" => tools::spaces::update_space(&self.client, args).await,
+            "spaces.delete" => tools::spaces::delete_space(&self.client, args).await,
+            "spaces.apply_preset" => tools::spaces::apply_preset(&self.client, args).await,
+            "mounts.create" => tools::spaces::create_mount(&self.client, args).await,
+            "mounts.update" => tools::spaces::update_mount(&self.client, args).await,
+            "mounts.delete" => tools::spaces::delete_mount(&self.client, args).await,
+            "links.list" => tools::spaces::list_links(&self.client, args).await,
+            "links.create" => tools::spaces::create_link(&self.client, args).await,
+            "links.delete" => tools::spaces::delete_link(&self.client, args).await,
+
             _ => CallToolResult::error(format!("Unknown tool: {name}")),
         }
     }

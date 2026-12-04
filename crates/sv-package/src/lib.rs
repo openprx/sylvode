@@ -10,6 +10,7 @@ mod error;
 mod manifest;
 mod sign;
 mod strict;
+pub mod template_import;
 mod zipcheck;
 
 pub use container::{
@@ -28,3 +29,7 @@ pub use sign::{
     sha256_digest, sign, verify,
 };
 pub use strict::parse_manifest;
+pub use template_import::{
+    ALLOWED_SPDX_LICENSES, ImportOptions, ImportedPackage, TemplateFormat, import_template, import_template_to_dir,
+    validate_spdx_license, write_package_dir,
+};

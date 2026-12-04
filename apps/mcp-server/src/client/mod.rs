@@ -376,6 +376,28 @@ pub struct ListMilestonesQuery<'a> {
     pub per_page: Option<u64>,
 }
 
+/// Query parameters supported by `GET /api/v1/workspaces/{id}/spaces`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ListSpacesQuery<'a> {
+    pub region: Option<&'a str>,
+    pub locale: Option<&'a str>,
+    pub include_archived: Option<bool>,
+}
+
+/// Query parameters supported by `GET /api/v1/workspaces/{id}/links`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ListSpaceLinksQuery<'a> {
+    pub source_kind: Option<&'a str>,
+    pub source_id: Option<&'a str>,
+    pub target_kind: Option<&'a str>,
+    pub target_id: Option<&'a str>,
+    pub entity_kind: Option<&'a str>,
+    pub entity_id: Option<&'a str>,
+    pub space_id: Option<&'a str>,
+    pub relation_type: Option<&'a str>,
+    pub limit: Option<u64>,
+}
+
 /// Query parameters supported by `GET /api/v1/proposals`
 /// (`apps/api/src/routes/proposal.rs` `ListProposalsQuery`).
 #[derive(Debug, Clone, Copy, Default)]
@@ -1878,6 +1900,162 @@ impl SylvodeClient {
             ),
             &body,
         )
+        .await
+    }
+
+    // ---- Composable Spaces, Mounts & Links ----
+
+    pub async fn list_spaces(&self, query: &ListSpacesQuery<'_>) -> Result<Value, String> {
+        let mut params = Vec::new();
+        if let Some(region) = query.region {
+            params.push(format!("region={}", urlencoding::encode(region)));
+        }
+        if let Some(locale) = query.locale {
+            params.push(format!("locale={}", urlencoding::encode(locale)));
+        }
+        if let Some(include_archived) = query.include_archived {
+            params.push(format!("include_archived={include_archived}"));
+        }
+        self.get(&format!(
+            "/api/v1/workspaces/{}/spaces{}",
+            urlencoding::encode(&self.workspace().await?),
+            join_query(&params)
+        ))
+        .await
+    }
+
+    pub async fn create_space(&self, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/spaces",
+                urlencoding::encode(&self.workspace().await?)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn update_space(&self, space_id: &str, body: Value) -> Result<Value, String> {
+        self.patch(
+            &format!(
+                "/api/v1/workspaces/{}/spaces/{}",
+                urlencoding::encode(&self.workspace().await?),
+                urlencoding::encode(space_id)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn delete_space(&self, space_id: &str) -> Result<Value, String> {
+        self.delete(&format!(
+            "/api/v1/workspaces/{}/spaces/{}",
+            urlencoding::encode(&self.workspace().await?),
+            urlencoding::encode(space_id)
+        ))
+        .await
+    }
+
+    pub async fn apply_space_preset(&self, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/spaces/apply-preset",
+                urlencoding::encode(&self.workspace().await?)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn create_mount(&self, space_id: &str, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/spaces/{}/mounts",
+                urlencoding::encode(&self.workspace().await?),
+                urlencoding::encode(space_id)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn update_mount(&self, space_id: &str, mount_id: &str, body: Value) -> Result<Value, String> {
+        self.patch(
+            &format!(
+                "/api/v1/workspaces/{}/spaces/{}/mounts/{}",
+                urlencoding::encode(&self.workspace().await?),
+                urlencoding::encode(space_id),
+                urlencoding::encode(mount_id)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn delete_mount(&self, space_id: &str, mount_id: &str) -> Result<Value, String> {
+        self.delete(&format!(
+            "/api/v1/workspaces/{}/spaces/{}/mounts/{}",
+            urlencoding::encode(&self.workspace().await?),
+            urlencoding::encode(space_id),
+            urlencoding::encode(mount_id)
+        ))
+        .await
+    }
+
+    pub async fn list_space_links(&self, query: &ListSpaceLinksQuery<'_>) -> Result<Value, String> {
+        let mut params = Vec::new();
+        if let Some(source_kind) = query.source_kind {
+            params.push(format!("source_kind={}", urlencoding::encode(source_kind)));
+        }
+        if let Some(source_id) = query.source_id {
+            params.push(format!("source_id={}", urlencoding::encode(source_id)));
+        }
+        if let Some(target_kind) = query.target_kind {
+            params.push(format!("target_kind={}", urlencoding::encode(target_kind)));
+        }
+        if let Some(target_id) = query.target_id {
+            params.push(format!("target_id={}", urlencoding::encode(target_id)));
+        }
+        if let Some(entity_kind) = query.entity_kind {
+            params.push(format!("entity_kind={}", urlencoding::encode(entity_kind)));
+        }
+        if let Some(entity_id) = query.entity_id {
+            params.push(format!("entity_id={}", urlencoding::encode(entity_id)));
+        }
+        if let Some(space_id) = query.space_id {
+            params.push(format!("space_id={}", urlencoding::encode(space_id)));
+        }
+        if let Some(relation_type) = query.relation_type {
+            params.push(format!("relation_type={}", urlencoding::encode(relation_type)));
+        }
+        if let Some(limit) = query.limit {
+            params.push(format!("limit={limit}"));
+        }
+        self.get(&format!(
+            "/api/v1/workspaces/{}/links{}",
+            urlencoding::encode(&self.workspace().await?),
+            join_query(&params)
+        ))
+        .await
+    }
+
+    pub async fn create_space_link(&self, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/links",
+                urlencoding::encode(&self.workspace().await?)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn delete_space_link(&self, link_id: &str) -> Result<Value, String> {
+        self.delete(&format!(
+            "/api/v1/workspaces/{}/links/{}",
+            urlencoding::encode(&self.workspace().await?),
+            urlencoding::encode(link_id)
+        ))
         .await
     }
 

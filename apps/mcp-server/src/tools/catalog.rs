@@ -149,6 +149,11 @@ pub static CATEGORIES: &[Category] = &[
         summary: "Pages, collections, shares, comments, imports, exports and maintenance of Flow",
     },
     Category {
+        name: "spaces",
+        title: "Spaces",
+        summary: "Composable workspace spaces, module mounts, presets and cross-entity links",
+    },
+    Category {
         name: "tasks",
         title: "Agent tasks",
         summary: "The protocol of tasks assigned to a bot: get, acknowledge, report progress, complete, fail",
@@ -1360,6 +1365,88 @@ pub static CATALOG: &[ToolMeta] = &[
         keywords: &["at mention", "people"],
     },
     ToolMeta {
+        name: "spaces.list",
+        category: "spaces",
+        access: Access::Read,
+        summary: "List the composable spaces tree and mounted modules of the workspace",
+        keywords: &["spaces", "space tree", "navigation", "composable workspace"],
+    },
+    ToolMeta {
+        name: "spaces.create",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Create a composable space in the bound workspace",
+        keywords: &["new space", "add space", "create store", "create app space"],
+    },
+    ToolMeta {
+        name: "spaces.update",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Update, rename, move, archive or restore a composable space",
+        keywords: &["edit space", "move space", "rename space", "archive space"],
+    },
+    ToolMeta {
+        name: "spaces.delete",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Delete a composable space and its mounts",
+        keywords: &["remove space", "delete space"],
+    },
+    ToolMeta {
+        name: "spaces.apply_preset",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Scaffold workspace spaces and mounts from a built-in preset",
+        keywords: &[
+            "preset",
+            "scaffold workspace",
+            "retail store preset",
+            "factory ops preset",
+        ],
+    },
+    ToolMeta {
+        name: "mounts.create",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Mount a module onto a composable space",
+        keywords: &["mount module", "add mount", "attach module", "space mount"],
+    },
+    ToolMeta {
+        name: "mounts.update",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Update a module mount on a composable space",
+        keywords: &["edit mount", "toggle mount", "reorder mount", "configure mount"],
+    },
+    ToolMeta {
+        name: "mounts.delete",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Delete a module mount from a composable space",
+        keywords: &["unmount module", "remove mount", "delete mount"],
+    },
+    ToolMeta {
+        name: "links.list",
+        category: "spaces",
+        access: Access::Read,
+        summary: "List cross-entity links in the bound workspace",
+        keywords: &["space links", "cross entity links", "entity relations"],
+    },
+    ToolMeta {
+        name: "links.create",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Create a typed cross-entity link in the bound workspace",
+        keywords: &["create space link", "connect entities", "link entities"],
+    },
+    ToolMeta {
+        name: "links.delete",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Delete a cross-entity link in the bound workspace",
+        keywords: &["remove space link", "unlink entities", "delete link"],
+    },
+    ToolMeta {
         name: "sylvode_task_get",
         category: "tasks",
         access: Access::Read,
@@ -1428,6 +1515,9 @@ pub const CONFIRM_TOOLS: &[&str] = &[
     "flow.comments.delete",
     "form_attachments.archive",
     "form_records.child_archive",
+    "spaces.delete",
+    "mounts.delete",
+    "links.delete",
 ];
 
 /// Adds `annotations.readOnlyHint` from the catalogue to every listed tool that has an entry.
@@ -1470,7 +1560,7 @@ mod tests {
     use serde_json::json;
     use std::collections::BTreeSet;
 
-    const FROZEN_CATEGORIES: [&str; 20] = [
+    const FROZEN_CATEGORIES: [&str; 21] = [
         "projects",
         "project_types",
         "context",
@@ -1490,6 +1580,7 @@ mod tests {
         "operations",
         "workspace",
         "flow",
+        "spaces",
         "tasks",
     ];
 
@@ -1854,6 +1945,41 @@ mod tests {
         ("collab.status", "Flow administration"),
         ("objects.integrity", "Flow administration"),
         ("deliveries.replay", "Flow administration"),
+        // Composable spaces administration and workspace-wide mutations/links (`spaces.list` is filtered and allowed).
+        (
+            "spaces.create",
+            "workspace administration for creating composable spaces",
+        ),
+        ("spaces.update", "workspace-wide space update; refused for runner bots"),
+        (
+            "spaces.delete",
+            "workspace administration for deleting composable spaces",
+        ),
+        (
+            "spaces.apply_preset",
+            "workspace administration for applying space presets",
+        ),
+        (
+            "mounts.create",
+            "workspace-wide mount creation; refused for runner bots",
+        ),
+        ("mounts.update", "workspace-wide mount update; refused for runner bots"),
+        (
+            "mounts.delete",
+            "workspace-wide mount deletion; refused for runner bots",
+        ),
+        (
+            "links.list",
+            "workspace-wide cross-entity link listing; refused for runner bots",
+        ),
+        (
+            "links.create",
+            "workspace-wide cross-entity link creation; refused for runner bots",
+        ),
+        (
+            "links.delete",
+            "workspace-wide cross-entity link deletion; refused for runner bots",
+        ),
     ];
 
     fn pattern_matches(pattern: &str, path: &str) -> bool {

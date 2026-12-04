@@ -1,9 +1,12 @@
 //! `sv-pack`: build, sign and inspect `sv.package.v1` packages.
 //!
 //! ```text
-//! sv-pack keygen  <key-file> <public-key-file>
-//! sv-pack pack    <dir> <key-file> <out.svpkg>
-//! sv-pack inspect <package.svpkg>
+//! sv-pack keygen          <key-file> <public-key-file>
+//! sv-pack pack            <dir> <key-file> <out.svpkg>
+//! sv-pack inspect         <package.svpkg>
+//! sv-pack import-template --format <baserow-json|xlsform-json> --input <file.json> --out <dir>
+//!                         --package-key <org/name> --spdx <MIT|Apache-2.0|...>
+//!                         [--regions global,cn] [--locales en,zh] [--version 0.1.0]
 //! ```
 //!
 //! `<dir>` holds `sv-package.json` and a `contents/` tree. The key file is PKCS#8 and secret: it
@@ -28,8 +31,9 @@ fn main() -> ExitCode {
         ["keygen", key, public] => keygen(key, public),
         ["pack", dir, key, out] => pack(dir, key, out),
         ["inspect", pkg] => inspect(pkg),
+        ["import-template", rest @ ..] => import_template_cmd(rest),
         _ => Err(
-            "usage: sv-pack keygen <key-file> <public-key-file> | pack <dir> <key-file> <out> | inspect <package>"
+            "usage: sv-pack keygen <key-file> <public-key-file> | pack <dir> <key-file> <out> | inspect <package> | import-template --format <baserow-json|xlsform-json> --input <file> --out <dir> --package-key <org/name> --spdx <license> [--regions global,cn] [--locales en,zh] [--version 0.1.0]"
                 .into(),
         ),
     };
@@ -123,5 +127,64 @@ fn inspect(path: &str) -> Result<(), String> {
     println!("blob_digest {}", pkg.blob_digest);
     println!("files {}", pkg.files.len());
     println!("signature not verified (no key registry here)");
+    Ok(())
+}
+
+fn split_csv(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn import_template_cmd(args: &[&str]) -> Result<(), String> {
+    let mut format: Option<&str> = None;
+    let mut input: Option<&str> = None;
+    let mut out: Option<&str> = None;
+    let mut package_key: Option<&str> = None;
+    let mut spdx: Option<String> = None;
+    let mut regions: Option<Vec<String>> = None;
+    let mut locales: Option<Vec<String>> = None;
+    let mut version = "0.1.0".to_owned();
+
+    let mut iter = args.iter().copied();
+    while let Some(flag) = iter.next() {
+        let mut next_val = || iter.next().ok_or_else(|| format!("missing value for {flag}"));
+        match flag {
+            "--format" => format = Some(next_val()?),
+            "--input" => input = Some(next_val()?),
+            "--out" => out = Some(next_val()?),
+            "--package-key" => package_key = Some(next_val()?),
+            "--spdx" => spdx = Some(next_val()?.to_owned()),
+            "--regions" => regions = Some(split_csv(next_val()?)),
+            "--locales" => locales = Some(split_csv(next_val()?)),
+            "--version" => next_val()?.clone_into(&mut version),
+            other => return Err(format!("unknown flag `{other}`")),
+        }
+    }
+
+    let format = sv_package::TemplateFormat::parse(format.ok_or("missing required flag --format")?)
+        .map_err(|e| e.to_string())?;
+    let input_path = Path::new(input.ok_or("missing required flag --input")?);
+    let out_dir = Path::new(out.ok_or("missing required flag --out")?);
+    let package_key = package_key.ok_or("missing required flag --package-key")?;
+
+    let mut options = sv_package::ImportOptions::new(format, package_key, spdx);
+    options.version = version;
+    if let Some(r) = regions {
+        options.regions = r;
+    }
+    if let Some(l) = locales {
+        options.locales = l;
+    }
+
+    let imported = sv_package::import_template_to_dir(input_path, out_dir, &options).map_err(|e| e.to_string())?;
+    println!("package {package_key}");
+    println!("license {}", imported.license);
+    println!("forms {}", imported.form_keys.join(","));
+    println!("regions {}", imported.regions.join(","));
+    println!("locales {}", imported.locales.join(","));
+    println!("out {}", out_dir.display());
     Ok(())
 }

@@ -17,5 +17,5 @@ Push. Subscribe with subscriptions/listen to sylvode://tasks/{id}, sylvode://iss
 MCP tasks (tasks/get) are drafts waiting for a person's review; Sylvode work assigned to you uses the sylvode_task_* tools.
 Limits: 1,000 open listen streams per credential; streams end when the credential is revoked or expires.
 
-Categories: projects, project_types, context, forms, layouts, plugins, work_items, comments, files, labels, sprints, milestones, proposals, release, code, documents, operations, workspace, flow, tasks.
+Categories: projects, project_types, context, forms, layouts, plugins, work_items, comments, files, labels, sprints, milestones, proposals, release, code, documents, operations, workspace, flow, spaces, tasks.
 Read the resource sylvode://skills/sylvode-mcp for the full guide and sylvode://skills/sylvode-mcp/tools for every tool.
