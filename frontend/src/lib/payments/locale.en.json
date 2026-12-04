@@ -1,0 +1,43 @@
+{
+	"payments": {
+		"title": "Payment Gateways",
+		"subtitle": "Connect real regional and global payment providers. Webhooks are cryptographically verified by Sylvode Core before any order settles.",
+		"thing": "payment gateways",
+		"atomicGuarantee": "Core atomic settlement guarantee: paid amount, currency, signature, and receipt idempotency are strictly verified inside the core database lock.",
+		"statusEnabled": "Enabled",
+		"statusDisabled": "Disabled",
+		"statusUnconfigured": "Not configured",
+		"enableAria": "Enable {name}",
+		"currenciesLabel": "Supported currencies",
+		"secretKeyLabel": "Webhook secret key name",
+		"secretKeyHelper": "Name of the encrypted installation secret holding the provider signing key (lowercase letters, digits, underscores).",
+		"secretKeyInvalid": "Secret key name must match ^[a-z][a-z0-9_]{1,63}$ (e.g. stripe_webhook_secret).",
+		"webhookUrlLabel": "Signed webhook endpoint",
+		"copyWebhook": "Copy webhook URL",
+		"webhookCopied": "Webhook URL copied.",
+		"saveAction": "Save gateway",
+		"savedToast": "Saved {name} payment gateway configuration.",
+		"providers": {
+			"stripe": {
+				"name": "Stripe",
+				"desc": "Global cards, Apple Pay, Google Pay, and local methods across NA/EU/APAC.",
+				"signature": "HMAC-SHA256"
+			},
+			"adyen": {
+				"name": "Adyen",
+				"desc": "Enterprise European and global acquiring with local payment rails.",
+				"signature": "HMAC-SHA256"
+			},
+			"wechat": {
+				"name": "WeChat Pay",
+				"desc": "Native China Mainland WeChat Pay API v3 settlement and QR checkout.",
+				"signature": "APIv3-Verify"
+			},
+			"alipay": {
+				"name": "Alipay",
+				"desc": "China Mainland Alipay merchant checkout and async settlement notifications.",
+				"signature": "RSA/HMAC-Verify"
+			}
+		}
+	}
+}

@@ -19,6 +19,7 @@
 	import { copyText } from '#lib/clipboard.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import ProjectSettingsShell from '#lib/project/settings/ProjectSettingsShell.svelte';
+	import PaymentGatewaysPanel from '#lib/payments/PaymentGatewaysPanel.svelte';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { toast } from '#lib/stores/toast.js';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -466,6 +467,9 @@
 				</ul>
 			{/if}
 		</section>
+
+		<!-- Real Payment Gateways -->
+		<PaymentGatewaysPanel workspaceId={data.workspaceId} projectId={project.id} />
 
 		<!-- Danger Zone -->
 		<section class="settings-card danger-card">

@@ -278,6 +278,55 @@
 				"external": "外部链接"
 			},
 			"fallbackTarget": "已关联的{kind}"
+		},
+		"assembly": {
+			"openButton": "AI 一键装配",
+			"modalTitle": "AI 应用装配审查与一键上线",
+			"modalSubtitle": "审查 AI 生成的 sv.assembly.v1 蓝图零信任预检报告，并在单一数据库事务中原子创建空间、表单、模块与关联。",
+			"thing": "应用装配提案",
+			"tabProposals": "待审与历史提案（{count}）",
+			"tabPropose": "从蓝图 JSON 预检创建",
+			"zeroTrustHint": "每份提案均经过零信任预检并绑定校验摘要；点击上线后将在单一原子事务内完成全部创建，任意异常自动全量回滚。",
+			"emptyTitle": "暂无应用装配提案",
+			"emptyBody": "可通过 AI 智能体（MCP）一句话生成蓝图提案，或点击下方直接从示例蓝图 JSON 发起预检与一键上线。",
+			"publicExposureBadge": "含对外公开能力",
+			"warningsBadge": "{count} 条预检提醒",
+			"launchAction": "一键原子上线",
+			"launchedBadge": "已上线",
+			"metricSpaces": "新建空间",
+			"metricForms": "新建表单",
+			"metricMounts": "挂载模块",
+			"metricLinks": "跨对象关联",
+			"publicModulesLabel": "公开暴露模块",
+			"paymentHintLabel": "支付渠道提示",
+			"previewBlueprint": "展开蓝图结构预览",
+			"blueprintSpaces": "空间清单",
+			"blueprintForms": "表单清单",
+			"proposeLead": "可直接填充示例蓝图或粘贴自定义 sv.assembly.v1 JSON，先运行零信任预检再一键上线。",
+			"loadSample": "一键填充示例蓝图",
+			"blueprintJsonLabel": "应用蓝图 JSON（sv.assembly.v1）",
+			"blueprintJsonHelper": "声明空间层级、挂载模块、结构化表单、跨空间关联及可选支付渠道。",
+			"noteLabel": "提案说明（可选）",
+			"notePlaceholder": "例如：首期咖啡门店与点单后台装配",
+			"proposeSubmit": "运行预检并生成提案",
+			"proposedToast": "已生成应用装配提案“{title}”。",
+			"committedToast": "已原子上线“{title}”（新建 {spaces} 个空间、{mounts} 个模块）。",
+			"status": {
+				"pending": "待审批上线",
+				"approved": "已批准",
+				"committed": "已上线",
+				"rejected": "已拒绝"
+			},
+			"validation": {
+				"invalid_json": "蓝图内容必须是合法的 JSON。",
+				"not_object": "蓝图 JSON 顶层必须是对象。",
+				"invalid_schema": "蓝图 schema 字段必须为 \"sv.assembly.v1\"。",
+				"title_required": "请填写蓝图标题（title）。",
+				"spaces_required": "蓝图至少需要声明 1 个空间（spaces）。",
+				"too_many_spaces": "单次装配蓝图最多支持 24 个空间。",
+				"invalid_space_entry": "每个空间条目都必须包含非空的 slug 与 name。",
+				"duplicate_space_slug": "蓝图中存在重复的空间标识 “{detail}”。"
+			}
 		}
 	}
 }

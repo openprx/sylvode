@@ -1,0 +1,43 @@
+{
+	"payments": {
+		"title": "收款与支付网关",
+		"subtitle": "配置真实海内外支付渠道；所有入站支付回调均由 Sylvode 核心验签后再触发订单结算。",
+		"thing": "支付网关配置",
+		"atomicGuarantee": "核心强一致保障：实付金额与订单金额由核心锁内强校验，同时校验币种、签名及防重放回执，插件不可直接篡改支付状态。",
+		"statusEnabled": "已启用",
+		"statusDisabled": "已停用",
+		"statusUnconfigured": "未配置",
+		"enableAria": "启用 {name}",
+		"currenciesLabel": "支持结算币种",
+		"secretKeyLabel": "绑定验签密钥名称（Webhook Secret Key）",
+		"secretKeyHelper": "填写在插件「加密密钥」中保存的密钥键名（小写字母、数字和下划线）。",
+		"secretKeyInvalid": "密钥名称须符合 ^[a-z][a-z0-9_]{1,63}$ 格式（例如 stripe_webhook_secret）。",
+		"webhookUrlLabel": "签名回调地址（Webhook URL）",
+		"copyWebhook": "复制回调地址",
+		"webhookCopied": "已复制支付签名回调地址。",
+		"saveAction": "保存网关配置",
+		"savedToast": "已保存 {name} 支付网关配置。",
+		"providers": {
+			"stripe": {
+				"name": "Stripe",
+				"desc": "覆盖全球、北美与欧洲主流银行卡、Apple Pay 及本地支付方式。",
+				"signature": "HMAC-SHA256"
+			},
+			"adyen": {
+				"name": "Adyen",
+				"desc": "面向欧洲与跨国零售商户的企业级多币种收单网关。",
+				"signature": "HMAC-SHA256"
+			},
+			"wechat": {
+				"name": "微信支付 WeChat Pay",
+				"desc": "面向中国大陆商户的微信支付 API v3 扫码及公众号/小程序收款。",
+				"signature": "APIv3-验签"
+			},
+			"alipay": {
+				"name": "支付宝 Alipay",
+				"desc": "面向中国大陆商户的支付宝收单与异步结果验签通知。",
+				"signature": "签名校验"
+			}
+		}
+	}
+}
