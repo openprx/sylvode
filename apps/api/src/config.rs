@@ -22,6 +22,7 @@ use platform::config::{
     OutboundConfig, PackagesConfig, SiteConfig, StorageBackend, StorageConfig, SylvodeConfig,
 };
 
+use crate::extensions::secrets::PluginSecretsRuntime;
 use crate::forms::secrets::SecretsRuntime;
 use crate::security::default_trusted_proxies;
 
@@ -53,6 +54,8 @@ pub struct RuntimeConfig {
     pub public_url: Option<String>,
     /// `[forms.secrets]`: the key ring of the `secret` field type and its switches; no ring when unset.
     pub forms_secrets: Arc<SecretsRuntime>,
+    /// Domain-separated (`sylvode.plugin.secret.v1`) key ring for `installation_secrets`.
+    pub plugin_secrets: Arc<PluginSecretsRuntime>,
     pub mock_payments: bool,
 }
 
@@ -61,6 +64,8 @@ impl RuntimeConfig {
     pub fn from_config(config: &SylvodeConfig) -> Result<Self, String> {
         let forms_secrets = SecretsRuntime::from_config(&config.forms_secrets)
             .map_err(|error| format!("forms.secrets cannot be loaded: {error}"))?;
+        let plugin_secrets = PluginSecretsRuntime::from_config(&config.forms_secrets)
+            .map_err(|error| format!("plugin secrets cannot be loaded: {error}"))?;
         Ok(Self {
             storage: config.storage.clone(),
             outbound: config.outbound.clone(),
@@ -80,6 +85,7 @@ impl RuntimeConfig {
             site: config.site.clone(),
             public_url: config.server.public_url.clone(),
             forms_secrets: Arc::new(forms_secrets),
+            plugin_secrets: Arc::new(plugin_secrets),
             mock_payments: config.mock_payments,
         })
     }
@@ -115,6 +121,7 @@ impl RuntimeConfig {
             site: SiteConfig::default(),
             public_url: None,
             forms_secrets: Arc::new(SecretsRuntime::default()),
+            plugin_secrets: Arc::new(PluginSecretsRuntime::default()),
             mock_payments: false,
         }
     }

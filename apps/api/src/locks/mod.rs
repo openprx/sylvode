@@ -6,7 +6,12 @@
 mod batch;
 mod redemption;
 mod sprints;
+mod stage2;
 pub(crate) use redemption::Redemption;
+pub use stage2::{
+    ClaimedPluginJobRow, LockedPaymentIntent, claim_due_plugin_jobs, lock_installation_in_workspace,
+    lock_payment_intent_for_settlement,
+};
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};
 pub use writer::WriteCredential;

@@ -31,3 +31,4 @@ PUT /api/v1/auth/me/password account.password.update unsupported
 PUT /api/v1/auth/me/preferences account.me.update/preferences exempt
 PUT /api/v1/notifications/read-all integrations.notifications.update/read_all_put exempt
 PUT /api/v1/notifications/{id}/read integrations.notifications.update/read_put exempt
+PUT /api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets extensions.secrets.update unsupported

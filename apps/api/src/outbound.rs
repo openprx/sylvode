@@ -544,6 +544,18 @@ impl PolicyResolver {
         }
     }
 
+    /// Creates a standalone strict [`PolicyResolver`] for plugin outbound HTTP clients.
+    #[must_use]
+    pub fn strict_with(lookup: Arc<dyn Lookup>, blocked: BlockedFn) -> Self {
+        Self::new(lookup, blocked, Arc::new(PoolCounters::default()))
+    }
+
+    /// Creates a standalone strict [`PolicyResolver`] backed by [`SystemLookup`] and [`is_blocked_ip`].
+    #[must_use]
+    pub fn strict() -> Self {
+        Self::strict_with(Arc::new(SystemLookup), is_blocked_ip)
+    }
+
     /// Looks `host` up and returns its addresses (port 0) when the answer is non-empty and
     /// none of it is blocked.
     pub async fn resolve_checked(&self, host: &str) -> Result<Vec<SocketAddr>, ResolveRefusal> {

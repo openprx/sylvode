@@ -38,6 +38,8 @@ DELETE /api/v1/workflow-states/{state_id} Admin - false
 DELETE /api/v1/workflows/{workflow_id} Admin - false
 DELETE /api/v1/workspaces/{id} Admin - false
 DELETE /api/v1/workspaces/{workspace_id}/bots/{bot_id} Admin - false
+DELETE /api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress Admin - false
+DELETE /api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets Admin - false
 DELETE /api/v1/workspaces/{workspace_id}/links/{link_id} Refused - false
 DELETE /api/v1/workspaces/{workspace_id}/members/{user_id} Admin - false
 DELETE /api/v1/workspaces/{workspace_id}/nav/config NoProject - false
@@ -204,6 +206,10 @@ GET /api/v1/workspaces/{workspace_id}/bot-operation-logs Admin - false
 GET /api/v1/workspaces/{workspace_id}/bots Admin - false
 GET /api/v1/workspaces/{workspace_id}/bots/{bot_id}/project-access Admin - false
 GET /api/v1/workspaces/{workspace_id}/features/flow Admin - false
+GET /api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress Admin - false
+GET /api/v1/workspaces/{workspace_id}/installations/{installation_id}/jobs Admin - false
+GET /api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets Admin - false
+GET /api/v1/workspaces/{workspace_id}/installations/{installation_id}/settings Admin - false
 GET /api/v1/workspaces/{workspace_id}/labels Refused - false
 GET /api/v1/workspaces/{workspace_id}/links Refused - false
 GET /api/v1/workspaces/{workspace_id}/market/index/plugins Refused - false
@@ -220,6 +226,7 @@ GET /api/v1/workspaces/{workspace_id}/packages/{digest} Refused - false
 GET /api/v1/workspaces/{workspace_id}/project-templates/preview Admin - false
 GET /api/v1/workspaces/{workspace_id}/project-types Admin - false
 GET /api/v1/workspaces/{workspace_id}/projects Filtered - false
+GET /api/v1/workspaces/{workspace_id}/projects/{project_id}/payment-gateways Admin - false
 GET /api/v1/workspaces/{workspace_id}/spaces Filtered - false
 GET /api/v1/workspaces/{workspace_id}/users Admin - false
 GET /api/v1/workspaces/{workspace_id}/webhooks Admin - false
@@ -397,6 +404,8 @@ POST /api/v1/workspaces/{workspace_id}/bots Admin - false
 POST /api/v1/workspaces/{workspace_id}/import/project Admin - false
 POST /api/v1/workspaces/{workspace_id}/installations Admin - false
 POST /api/v1/workspaces/{workspace_id}/installations/preview Admin - false
+POST /api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress Admin - false
+POST /api/v1/workspaces/{workspace_id}/installations/{installation_id}/jobs/{job_id}/replay Admin - false
 POST /api/v1/workspaces/{workspace_id}/labels Admin - false
 POST /api/v1/workspaces/{workspace_id}/links Refused - false
 POST /api/v1/workspaces/{workspace_id}/members Admin - false
@@ -476,7 +485,10 @@ PUT /api/v1/workflows/{workflow_id}/states/reorder Admin - false
 PUT /api/v1/workspaces/{id} Admin - false
 PUT /api/v1/workspaces/{workspace_id}/bots/{bot_id}/project-access Admin - false
 PUT /api/v1/workspaces/{workspace_id}/features/flow Admin - false
+PUT /api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets Admin - false
+PUT /api/v1/workspaces/{workspace_id}/installations/{installation_id}/settings Admin - false
 PUT /api/v1/workspaces/{workspace_id}/nav/config NoProject - false
+PUT /api/v1/workspaces/{workspace_id}/projects/{project_id}/payment-gateways Admin - false
 PUT /api/v2/flow/objects/{object_id}/appearance Project FlowObject("object_id") false
 PUT /api/v2/flow/objects/{object_id}/grants Project FlowObject("object_id") false
 PUT /api/v2/flow/objects/{object_id}/inheritance Project FlowObject("object_id") false

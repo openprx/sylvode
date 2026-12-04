@@ -15,6 +15,7 @@ pub mod nav;
 pub mod oauth;
 pub mod outbound;
 pub mod packages;
+pub mod payments;
 pub mod plugins;
 pub mod request;
 pub mod response;
