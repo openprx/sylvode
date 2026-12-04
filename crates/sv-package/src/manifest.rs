@@ -22,6 +22,45 @@ pub const MAX_LOCALE_BUNDLE_FILES: usize = 32;
 pub const MAX_LOCALE_BUNDLE_BYTES: u64 = 256 * 1024;
 /// Maximum JSON object nesting depth for an external locale bundle file.
 pub const MAX_LOCALE_JSON_DEPTH: usize = 8;
+/// Maximum number of outbound HTTPS egress rules declared in a manifest.
+pub const MAX_EGRESS_RULES: usize = 16;
+/// Maximum JSON nesting depth for a plugin `config_schema` object.
+pub const MAX_CONFIG_SCHEMA_DEPTH: usize = 8;
+/// Maximum serialized byte size of a plugin `config_schema` object (64 KiB).
+pub const MAX_CONFIG_SCHEMA_BYTES: usize = 64 * 1024;
+/// Maximum number of JSON nodes in a plugin `config_schema` object.
+pub const MAX_CONFIG_SCHEMA_NODES: usize = 2048;
+/// Maximum number of secret declarations in a manifest.
+pub const MAX_SECRETS: usize = 16;
+/// Maximum number of background job subscriptions in a manifest.
+pub const MAX_JOBS: usize = 16;
+/// Maximum number of external data providers in a manifest.
+pub const MAX_PROVIDERS: usize = 16;
+/// Minimum cache TTL in seconds for an external data provider.
+pub const MIN_PROVIDER_CACHE_TTL_SECS: u32 = 5;
+/// Maximum cache TTL in seconds for an external data provider.
+pub const MAX_PROVIDER_CACHE_TTL_SECS: u32 = 3600;
+/// Minimum execution timeout in milliseconds for a background job.
+pub const MIN_JOB_TIMEOUT_MS: u32 = 100;
+/// Maximum execution timeout in milliseconds for a background job (5 minutes).
+pub const MAX_JOB_TIMEOUT_MS: u32 = 300_000;
+/// Maximum number of currencies a payment provider may declare.
+pub const MAX_PAYMENT_CURRENCIES: usize = 64;
+
+/// Sorted list of active ISO-4217 3-letter uppercase currency codes.
+pub const ISO4217_CURRENCIES: &[&str] = &[
+    "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD", "BDT", "BGN", "BHD", "BIF",
+    "BMD", "BND", "BOB", "BOV", "BRL", "BSD", "BTN", "BWP", "BYN", "BZD", "CAD", "CDF", "CHE", "CHF", "CHW", "CLF",
+    "CLP", "CNY", "COP", "COU", "CRC", "CUP", "CVE", "CZK", "DJF", "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR",
+    "FJD", "FKP", "GBP", "GEL", "GHS", "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD", "HNL", "HTG", "HUF", "IDR", "ILS",
+    "INR", "IQD", "IRR", "ISK", "JMD", "JOD", "JPY", "KES", "KGS", "KHR", "KMF", "KPW", "KRW", "KWD", "KYD", "KZT",
+    "LAK", "LBP", "LKR", "LRD", "LSL", "LYD", "MAD", "MDL", "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR",
+    "MWK", "MXN", "MXV", "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "OMR", "PAB", "PEN", "PGK", "PHP",
+    "PKR", "PLN", "PYG", "QAR", "RON", "RSD", "RUB", "RWF", "SAR", "SBD", "SCR", "SDG", "SEK", "SGD", "SHP", "SLE",
+    "SOS", "SRD", "SSP", "STN", "SVC", "SYP", "SZL", "THB", "TJS", "TMT", "TND", "TOP", "TRY", "TTD", "TWD", "TZS",
+    "UAH", "UGX", "USD", "USN", "UYI", "UYU", "UYW", "UZS", "VED", "VES", "VND", "VUV", "WST", "XAF", "XCD", "XCG",
+    "XOF", "XPF", "YER", "ZAR", "ZMW", "ZWG",
+];
 
 /// Canonical region codes accepted in `manifest.regions`.
 pub const CANONICAL_REGIONS: &[&str] = &[
@@ -86,6 +125,102 @@ pub fn is_locale_bundle_path(path: &str) -> bool {
         return false;
     };
     !tag.contains('/') && is_valid_bcp47_tag(tag)
+}
+
+/// Validates an exact lowercase public DNS hostname for plugin HTTPS egress.
+///
+/// Rejects wildcards (`*`), uppercase characters, ports, URL schemes, IP literals,
+/// `localhost`, `.localhost`, `.local`, `.internal`, `.localdomain`, `.home.arpa`,
+/// `.invalid`, and trailing dots.
+#[must_use]
+pub fn is_valid_egress_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 || !host.is_ascii() {
+        return false;
+    }
+    if host.starts_with('.') || host.ends_with('.') {
+        return false;
+    }
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return false;
+    }
+    if host == "localhost" {
+        return false;
+    }
+    let mut labels = 0usize;
+    let mut last_label = "";
+    for label in host.split('.') {
+        let bytes = label.as_bytes();
+        if bytes.is_empty() || bytes.len() > 63 {
+            return false;
+        }
+        let Some(first) = bytes.first() else {
+            return false;
+        };
+        let Some(last) = bytes.last() else {
+            return false;
+        };
+        if !(first.is_ascii_lowercase() || first.is_ascii_digit())
+            || !(last.is_ascii_lowercase() || last.is_ascii_digit())
+        {
+            return false;
+        }
+        if !bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        {
+            return false;
+        }
+        labels += 1;
+        last_label = label;
+    }
+    if labels < 2 {
+        return false;
+    }
+    if matches!(
+        last_label,
+        "localhost" | "local" | "internal" | "localdomain" | "arpa" | "invalid"
+    ) {
+        return false;
+    }
+    // TLD must be alphabetic (at least 2 chars) or a valid punycode `xn--` label; this also
+    // eliminates numeric/octal/hex IPv4 aliases such as `0177.0.0.1` or `127.0.0.1`.
+    let tld_alpha = last_label.len() >= 2 && last_label.bytes().all(|b| b.is_ascii_lowercase());
+    let tld_punycode = last_label.starts_with("xn--") && last_label.len() >= 6;
+    tld_alpha || tld_punycode
+}
+
+/// Validates a plugin secret key matching `^[a-z][a-z0-9_]{1,47}$`.
+#[must_use]
+pub fn is_valid_secret_key(key: &str) -> bool {
+    (2..=48).contains(&key.len()) && ident(key)
+}
+
+/// Validates an ISO-4217 uppercase 3-letter currency code (e.g. `USD`, `EUR`, `CNY`).
+#[must_use]
+pub fn is_valid_iso4217_currency(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase()) && ISO4217_CURRENCIES.binary_search(&code).is_ok()
+}
+
+/// Validates an HTTP header name used for webhook signature verification.
+#[must_use]
+pub fn is_valid_http_header_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=64).contains(&bytes.len())
+        && bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
+fn default_https_scheme() -> String {
+    "https".to_owned()
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_job_timeout_ms() -> u32 {
+    15_000
 }
 
 /// Package kind.
@@ -269,6 +404,88 @@ pub struct ProjectBlock {
     pub labels: Option<Vec<ProjectLabel>>,
 }
 
+/// An approved outbound HTTPS egress target declared by a plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EgressRule {
+    /// Exact lowercase public DNS hostname (no wildcards, IP literals, or local/internal suffixes).
+    pub host: String,
+    /// Must be `"https"`.
+    #[serde(default = "default_https_scheme")]
+    pub scheme: String,
+    /// Optional list of allowed uppercase HTTP methods (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<String>,
+    /// Optional list of allowed URL path prefixes (each starting with `/`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_prefixes: Vec<String>,
+}
+
+/// A secret credential declared by a plugin and stored encrypted per installation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretSpec {
+    /// Strict key matching `^[a-z][a-z0-9_]{1,47}$`, unique among `secrets`.
+    pub key: String,
+    /// Display label (i18n map, `en` required).
+    pub label: BTreeMap<String, String>,
+    /// Whether this secret must be configured before activation.
+    #[serde(default)]
+    pub required: bool,
+    /// When true (default), secret material is only injected host-side via `{{secret:<key>}}`
+    /// in `sv:plugin/http` and cannot be read directly by WASM guest memory.
+    #[serde(default = "default_true")]
+    pub inject_only: bool,
+}
+
+/// A background job subscription triggered by Sylvode domain events (world `job`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobSubscription {
+    /// `^[a-z][a-z0-9_]{0,63}$`, unique among `jobs`.
+    pub key: String,
+    /// Non-empty list of dotted lowercase event types (no wildcards, max 32).
+    pub event_types: Vec<String>,
+    /// Execution timeout in milliseconds (`100..=300_000`, defaults to `15_000`).
+    #[serde(default = "default_job_timeout_ms")]
+    pub timeout_ms: u32,
+    /// Optional package path of the component implementing world `job`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+}
+
+/// An external read-only data provider (world `provider`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderSpec {
+    /// `^[a-z][a-z0-9_]{0,63}$`, unique among `providers`.
+    pub key: String,
+    /// Display label (i18n map, `en` required).
+    pub label: BTreeMap<String, String>,
+    /// Short-lived cache TTL in seconds (`5..=3600`).
+    pub cache_ttl_secs: u32,
+    /// Optional package path of the component implementing world `provider`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+}
+
+/// Standardized payment gateway descriptor (world `payment-gateway`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentProviderSpec {
+    /// Gateway identifier matching `^[a-z][a-z0-9_]{1,31}$` (e.g. `stripe`, `adyen`, `wechat`, `alipay`).
+    pub provider_key: String,
+    /// Non-empty list of distinct ISO-4217 uppercase 3-letter currency codes.
+    pub supported_currencies: Vec<String>,
+    /// Non-empty list of distinct canonical region codes.
+    pub supported_regions: Vec<String>,
+    /// HTTP header carrying the cryptographic webhook signature.
+    pub webhook_signature_header: String,
+    /// Optional package path of the component implementing world `payment-gateway`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+}
+
 /// The package manifest.
 ///
 /// `custom_code` is deliberately not a field: the server computes it
@@ -332,6 +549,24 @@ pub struct Manifest {
     /// Supported BCP-47 locales (max 32, no duplicates).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locales: Vec<String>,
+    /// Declared outbound HTTPS egress targets (max 16, exact hosts, no duplicates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress: Vec<EgressRule>,
+    /// Bounded JSON Schema object for auto-rendering plugin settings forms (max depth 8, max 64 KiB).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_schema: Option<serde_json::Value>,
+    /// Declared encrypted installation secrets (max 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SecretSpec>,
+    /// Declared background job subscriptions (max 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jobs: Vec<JobSubscription>,
+    /// Declared external read-only data providers (max 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<ProviderSpec>,
+    /// Standardized payment gateway descriptor (world `payment-gateway`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_provider: Option<PaymentProviderSpec>,
     /// Content path to `sha256:<64 hex>`.
     pub files: BTreeMap<String, String>,
 }
@@ -428,6 +663,81 @@ fn check_projection_value(val: &serde_json::Value, depth: usize, nodes: &mut usi
                     return Err(bad("site_binding projection key is too long or contains NUL"));
                 }
                 check_projection_value(value, depth + 1, nodes)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn is_valid_egress_method(method: &str) -> bool {
+    matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD")
+}
+
+fn is_valid_path_prefix(prefix: &str) -> bool {
+    prefix.starts_with('/')
+        && prefix.len() <= 200
+        && !prefix.contains("//")
+        && prefix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'.' | b':' | b'~'))
+        && prefix.split('/').all(|seg| seg != "." && seg != "..")
+}
+
+fn is_valid_event_type(event_type: &str) -> bool {
+    if event_type.len() > 96 {
+        return false;
+    }
+    let segs: Vec<&str> = event_type.split('.').collect();
+    (2..=6).contains(&segs.len()) && segs.iter().all(|s| ident(s))
+}
+
+fn is_valid_provider_key(key: &str) -> bool {
+    (2..=32).contains(&key.len()) && ident(key)
+}
+
+fn check_config_schema_value(val: &serde_json::Value, depth: usize, nodes: &mut usize) -> Result<()> {
+    if depth > MAX_CONFIG_SCHEMA_DEPTH {
+        return Err(bad(format!(
+            "config_schema exceeds maximum nesting depth of {MAX_CONFIG_SCHEMA_DEPTH}"
+        )));
+    }
+    *nodes += 1;
+    if *nodes > MAX_CONFIG_SCHEMA_NODES {
+        return Err(bad(format!(
+            "config_schema exceeds maximum node count of {MAX_CONFIG_SCHEMA_NODES}"
+        )));
+    }
+    match val {
+        serde_json::Value::Null | serde_json::Value::Bool(_) => Ok(()),
+        serde_json::Value::Number(n) => {
+            let ok = n.as_i64().is_some_and(|i| (-MAX_SAFE_INT..=MAX_SAFE_INT).contains(&i))
+                || n.as_u64().is_some_and(|u| u <= MAX_SAFE_INT.unsigned_abs());
+            if !ok {
+                return Err(bad("config_schema numbers must be integers within +-2^53"));
+            }
+            Ok(())
+        }
+        serde_json::Value::String(s) => {
+            if s.len() > MAX_TEXT * 4 || s.contains('\0') {
+                return Err(bad("config_schema string is too long or contains NUL"));
+            }
+            Ok(())
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                check_config_schema_value(item, depth + 1, nodes)?;
+            }
+            Ok(())
+        }
+        serde_json::Value::Object(map) => {
+            for (key, value) in map {
+                if key.len() > 128 || key.contains('\0') {
+                    return Err(bad("config_schema key is too long or contains NUL"));
+                }
+                if matches!(key.as_str(), "__proto__" | "constructor" | "prototype") {
+                    return Err(bad(format!("config_schema contains forbidden prototype key `{key}`")));
+                }
+                check_config_schema_value(value, depth + 1, nodes)?;
             }
             Ok(())
         }
@@ -642,11 +952,16 @@ fn check_request(req: &Request, binds: &BTreeMap<String, Bind>) -> Result<()> {
 }
 
 impl Manifest {
-    /// Whether the package carries custom code through its manifest: any action or rule. The
-    /// server also counts a `custom-frame` layout node, which only the layout files show.
+    /// Whether the package carries custom code through its manifest: any action, rule, job,
+    /// provider, or payment gateway. The server also counts a `custom-frame` layout node, which
+    /// only the layout files show.
     #[must_use]
     pub const fn computed_custom_code(&self) -> bool {
-        !self.actions.is_empty() || !self.rules.is_empty()
+        !self.actions.is_empty()
+            || !self.rules.is_empty()
+            || !self.jobs.is_empty()
+            || !self.providers.is_empty()
+            || self.payment_provider.is_some()
     }
 
     /// Checks every rule of C3 §4.1 that needs only the manifest.
@@ -713,6 +1028,9 @@ impl Manifest {
         self.check_site_bindings()?;
         self.check_messages_and_depends()?;
         self.check_project()?;
+        self.check_egress()?;
+        self.check_config_schema()?;
+        self.check_secrets()?;
         for r in &self.requests {
             check_request(r, &self.binds)?;
         }
@@ -755,7 +1073,8 @@ impl Manifest {
 
     fn check_kind(&self) -> Result<()> {
         let create_from = self.binds.values().any(|b| b.create_from.is_some());
-        let code = !self.actions.is_empty() || !self.rules.is_empty();
+        let code = self.computed_custom_code();
+        let has_external_config = !self.egress.is_empty() || !self.secrets.is_empty() || self.config_schema.is_some();
         let forbid = |present: bool, what: &str| {
             if present {
                 Err(bad(format!("{what} is not allowed in this kind")))
@@ -767,7 +1086,7 @@ impl Manifest {
             let wit = self
                 .wit
                 .as_deref()
-                .ok_or_else(|| bad("wit is required with actions or rules"))?;
+                .ok_or_else(|| bad("wit is required with actions, rules, jobs, providers or payment_provider"))?;
             if !wit_ok(wit) {
                 return Err(bad("wit must be sv:plugin@4.<minor>.<patch>"));
             }
@@ -777,7 +1096,8 @@ impl Manifest {
                 forbid(!self.layouts.is_empty(), "layouts")?;
                 forbid(!self.pages.is_empty(), "pages")?;
                 forbid(!self.site_bindings.is_empty(), "site_bindings")?;
-                forbid(code, "actions or rules")?;
+                forbid(code, "actions, rules, jobs, providers or payment_provider")?;
+                forbid(has_external_config, "egress, secrets or config_schema")?;
                 forbid(!self.requests.is_empty(), "requests")?;
                 forbid(!self.messages.is_empty(), "messages")?;
                 if !create_from {
@@ -785,7 +1105,8 @@ impl Manifest {
                 }
             }
             Kind::PageTemplate => {
-                forbid(code, "actions or rules")?;
+                forbid(code, "actions, rules, jobs, providers or payment_provider")?;
+                forbid(has_external_config, "egress, secrets or config_schema")?;
                 forbid(!self.requests.is_empty(), "requests")?;
                 forbid(!self.messages.is_empty(), "messages")?;
                 forbid(create_from, "create_from")?;
@@ -798,13 +1119,15 @@ impl Manifest {
                 forbid(!self.site_bindings.is_empty(), "site_bindings")?;
                 forbid(create_from, "create_from")?;
                 if !code {
-                    return Err(bad("a plugin needs actions or rules"));
+                    return Err(bad(
+                        "a plugin needs actions, rules, jobs, providers or payment_provider",
+                    ));
                 }
             }
             Kind::App => {}
         }
         if !self.requests.is_empty() && !code {
-            return Err(bad("requests need actions or rules"));
+            return Err(bad("requests need actions, rules, jobs, providers or payment_provider"));
         }
         Ok(())
     }
@@ -888,6 +1211,190 @@ impl Manifest {
             }
             claim(&worlds, &r.component, "field-rule")?;
             worlds.insert(&r.component, "field-rule");
+        }
+        if self.jobs.len() > MAX_JOBS {
+            return Err(bad(format!("jobs lists more than {MAX_JOBS} entries")));
+        }
+        let mut job_keys = std::collections::BTreeSet::new();
+        for job in &self.jobs {
+            if !entry_name(&job.key) || !job_keys.insert(job.key.as_str()) {
+                return Err(bad(format!("job key `{}` is invalid or repeated", job.key)));
+            }
+            if job.event_types.is_empty() || job.event_types.len() > 32 {
+                return Err(bad(format!("job `{}`: event_types must list 1 to 32 entries", job.key)));
+            }
+            let mut seen_events = std::collections::BTreeSet::new();
+            for event_type in &job.event_types {
+                if !is_valid_event_type(event_type) || !seen_events.insert(event_type.as_str()) {
+                    return Err(bad(format!(
+                        "job `{}`: event_type `{event_type}` is invalid or repeated",
+                        job.key
+                    )));
+                }
+            }
+            if !(MIN_JOB_TIMEOUT_MS..=MAX_JOB_TIMEOUT_MS).contains(&job.timeout_ms) {
+                return Err(bad(format!(
+                    "job `{}`: timeout_ms must be between {MIN_JOB_TIMEOUT_MS} and {MAX_JOB_TIMEOUT_MS}",
+                    job.key
+                )));
+            }
+            if let Some(component) = &job.component {
+                claim(&worlds, component, "job")?;
+                worlds.insert(component, "job");
+            }
+        }
+        if self.providers.len() > MAX_PROVIDERS {
+            return Err(bad(format!("providers lists more than {MAX_PROVIDERS} entries")));
+        }
+        let mut provider_keys = std::collections::BTreeSet::new();
+        for provider in &self.providers {
+            if !entry_name(&provider.key) || !provider_keys.insert(provider.key.as_str()) {
+                return Err(bad(format!("provider key `{}` is invalid or repeated", provider.key)));
+            }
+            check_i18n("provider label", &provider.label)?;
+            if !(MIN_PROVIDER_CACHE_TTL_SECS..=MAX_PROVIDER_CACHE_TTL_SECS).contains(&provider.cache_ttl_secs) {
+                return Err(bad(format!(
+                    "provider `{}`: cache_ttl_secs must be between {MIN_PROVIDER_CACHE_TTL_SECS} and {MAX_PROVIDER_CACHE_TTL_SECS}",
+                    provider.key
+                )));
+            }
+            if let Some(component) = &provider.component {
+                claim(&worlds, component, "provider")?;
+                worlds.insert(component, "provider");
+            }
+        }
+        if let Some(payment) = &self.payment_provider {
+            if !is_valid_provider_key(&payment.provider_key) {
+                return Err(bad(format!(
+                    "payment_provider.provider_key `{}` must match ^[a-z][a-z0-9_]{{1,31}}$",
+                    payment.provider_key
+                )));
+            }
+            if payment.supported_currencies.is_empty() || payment.supported_currencies.len() > MAX_PAYMENT_CURRENCIES {
+                return Err(bad(format!(
+                    "payment_provider.supported_currencies must list 1 to {MAX_PAYMENT_CURRENCIES} ISO-4217 codes"
+                )));
+            }
+            let mut seen_currencies = std::collections::BTreeSet::new();
+            for currency in &payment.supported_currencies {
+                if !is_valid_iso4217_currency(currency) || !seen_currencies.insert(currency.as_str()) {
+                    return Err(bad(format!(
+                        "payment_provider currency `{currency}` is invalid or repeated"
+                    )));
+                }
+            }
+            if payment.supported_regions.is_empty() || payment.supported_regions.len() > MAX_MANIFEST_REGIONS {
+                return Err(bad(format!(
+                    "payment_provider.supported_regions must list 1 to {MAX_MANIFEST_REGIONS} canonical regions"
+                )));
+            }
+            let mut seen_regions = std::collections::BTreeSet::new();
+            for region in &payment.supported_regions {
+                if !is_canonical_region(region) || !seen_regions.insert(region.as_str()) {
+                    return Err(bad(format!(
+                        "payment_provider region `{region}` is invalid or repeated"
+                    )));
+                }
+            }
+            if !is_valid_http_header_name(&payment.webhook_signature_header) {
+                return Err(bad(format!(
+                    "payment_provider.webhook_signature_header `{}` is not a valid HTTP header name",
+                    payment.webhook_signature_header
+                )));
+            }
+            if let Some(component) = &payment.component {
+                claim(&worlds, component, "payment-gateway")?;
+                worlds.insert(component, "payment-gateway");
+            }
+        }
+        Ok(())
+    }
+
+    fn check_egress(&self) -> Result<()> {
+        if self.egress.len() > MAX_EGRESS_RULES {
+            return Err(bad(format!("egress lists more than {MAX_EGRESS_RULES} rules")));
+        }
+        let mut seen_hosts = std::collections::BTreeSet::new();
+        for rule in &self.egress {
+            if rule.scheme != "https" {
+                return Err(bad(format!(
+                    "egress `{}`: scheme must be `https`, got `{}`",
+                    rule.host, rule.scheme
+                )));
+            }
+            if !is_valid_egress_host(&rule.host) {
+                return Err(bad(format!(
+                    "egress host `{}` must be an exact lowercase public DNS hostname",
+                    rule.host
+                )));
+            }
+            if !seen_hosts.insert(rule.host.as_str()) {
+                return Err(bad(format!("egress host `{}` is listed twice", rule.host)));
+            }
+            if rule.methods.len() > 8 {
+                return Err(bad(format!("egress `{}`: too many HTTP methods", rule.host)));
+            }
+            let mut seen_methods = std::collections::BTreeSet::new();
+            for method in &rule.methods {
+                if !is_valid_egress_method(method) || !seen_methods.insert(method.as_str()) {
+                    return Err(bad(format!(
+                        "egress `{}`: method `{method}` is invalid or repeated",
+                        rule.host
+                    )));
+                }
+            }
+            if rule.path_prefixes.len() > 32 {
+                return Err(bad(format!("egress `{}`: too many path_prefixes", rule.host)));
+            }
+            let mut seen_prefixes = std::collections::BTreeSet::new();
+            for prefix in &rule.path_prefixes {
+                if !is_valid_path_prefix(prefix) || !seen_prefixes.insert(prefix.as_str()) {
+                    return Err(bad(format!(
+                        "egress `{}`: path_prefix `{prefix}` is invalid or repeated",
+                        rule.host
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_config_schema(&self) -> Result<()> {
+        let Some(schema) = &self.config_schema else {
+            return Ok(());
+        };
+        let Some(obj) = schema.as_object() else {
+            return Err(bad("config_schema must be a JSON object"));
+        };
+        if let Some(ty) = obj.get("type")
+            && ty.as_str() != Some("object")
+        {
+            return Err(bad("config_schema root `type` must be `object`"));
+        }
+        let size = serde_json::to_vec(schema).map_or(usize::MAX, |bytes| bytes.len());
+        if size > MAX_CONFIG_SCHEMA_BYTES {
+            return Err(bad(format!(
+                "config_schema exceeds maximum size of {MAX_CONFIG_SCHEMA_BYTES} bytes"
+            )));
+        }
+        let mut nodes = 0;
+        check_config_schema_value(schema, 0, &mut nodes)?;
+        Ok(())
+    }
+
+    fn check_secrets(&self) -> Result<()> {
+        if self.secrets.len() > MAX_SECRETS {
+            return Err(bad(format!("secrets lists more than {MAX_SECRETS} entries")));
+        }
+        let mut seen_keys = std::collections::BTreeSet::new();
+        for secret in &self.secrets {
+            if !is_valid_secret_key(&secret.key) || !seen_keys.insert(secret.key.as_str()) {
+                return Err(bad(format!(
+                    "secret key `{}` must match ^[a-z][a-z0-9_]{{1,47}}$ and be unique",
+                    secret.key
+                )));
+            }
+            check_i18n("secret label", &secret.label)?;
         }
         Ok(())
     }

@@ -48,6 +48,43 @@ interface clock {
   now-ms: func() -> u64;
 }
 
+interface config {
+  /// Returns the stringified installation setting for `key`, or `none` if unset.
+  get: func(key: string) -> option<string>;
+  /// Returns all installation settings serialized as a JSON object string.
+  get-all: func() -> string;
+}
+
+interface secrets {
+  /// Returns true when the named secret is configured for this installation.
+  /// Prefer host-side `{{secret:<key>}}` placeholder injection in `sv:plugin/http`
+  /// so raw merchant API keys never enter guest memory.
+  has: func(key: string) -> bool;
+  /// Optional audited read, refused by the host unless the secret is explicitly
+  /// declared with `inject_only = false` and granted to this installation.
+  get: func(key: string) -> result<option<string>, string>;
+}
+
+interface http {
+  /// Outbound HTTPS request subject to installation egress grants and SSRF policy.
+  /// `secret-injections` maps placeholder or header targets to declared secret keys
+  /// interpolated strictly on the host side via `{{secret:<key>}}`.
+  record http-request {
+    method: string,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+    timeout-ms: option<u32>,
+    secret-injections: list<tuple<string, string>>,
+  }
+  record http-response {
+    status: u16,
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+  send: func(req: http-request) -> result<http-response, string>;
+}
+
 interface rule-types {
   use types.{json};
   enum stage { normalize, validate, transform }
@@ -68,14 +105,28 @@ world action {
   export run: func(action: string, input: json) -> result<json, action-error>;
 }
 
-world provider {                                // declared only; not linked in the MVP
-  include action;
-  use types.{json as query-json, action-error as data-error};
-  export data: func(name: string, query: query-json) -> result<query-json, data-error>;
+world job {
+  import config;
+  import secrets;
+  import http;
+  export handle-event: func(event-json: string) -> result<string, string>;
 }
 
-world job {                                     // declared only; not linked in the MVP
-  include action;
-  use types.{json as event-json, action-error as event-error};
-  export on-event: func(event: event-json) -> result<_, event-error>;
+world provider {
+  import config;
+  import secrets;
+  import http;
+  export query: func(query-json: string) -> result<string, string>;
+}
+
+world payment-gateway {
+  import config;
+  import secrets;
+  import http;
+  /// Creates an external payment intent and returns provider intent JSON.
+  export create-intent: func(input-json: string) -> result<string, string>;
+  /// Verifies an inbound gateway webhook and returns verified settlement proof JSON:
+  /// `provider_reference`, `paid_minor_units`, `currency`, `status`.
+  /// Never mutates database state directly; core performs atomic settlement.
+  export verify-webhook: func(headers-json: string, body: list<u8>) -> result<string, string>;
 }
