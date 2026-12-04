@@ -156,8 +156,17 @@
 </script>
 
 <div class="section" data-testid="execution-section">
-	<PageHeader title={$t('execution.connection.title')} />
-	<p class="description">{$t('execution.connection.description')}</p>
+	<PageHeader
+		title={$t('execution.connection.title')}
+		description={$t('execution.connection.description')}
+		flush
+	>
+		{#if load === 'ready' && block.phase !== 'shown' && !formOpen}
+			<Button variant="primary" onclick={() => (formOpen = true)} data-testid="connect-bot">
+				{$t('execution.connection.connect')}
+			</Button>
+		{/if}
+	</PageHeader>
 
 	{#if load === 'loading'}
 		<StateBlock kind="loading" thing={$t('execution.connection.loadingThing')} />
@@ -184,7 +193,15 @@
 				{$t('execution.connection.conflict')}
 			</TipBar>
 		{/if}
-		{#if items.length === 0 && !formOpen}
+		{#if formOpen}
+			<ConnectForm
+				{workspaceId}
+				{projectId}
+				oncancel={() => (formOpen = false)}
+				onconnected={connected}
+				onreload={() => void reload()}
+			/>
+		{:else if items.length === 0}
 			<StateBlock
 				kind="empty"
 				message={$t('execution.connection.empty')}
@@ -209,21 +226,6 @@
 				onconflict={() => (conflict = true)}
 			/>
 		{/each}
-		{#if formOpen}
-			<ConnectForm
-				{workspaceId}
-				{projectId}
-				oncancel={() => (formOpen = false)}
-				onconnected={connected}
-				onreload={() => void reload()}
-			/>
-		{:else if items.length > 0}
-			<div>
-				<Button variant="secondary" onclick={() => (formOpen = true)} data-testid="connect-bot">
-					{$t('execution.connection.connect')}
-				</Button>
-			</div>
-		{/if}
 	{/if}
 </div>
 
@@ -233,10 +235,5 @@
 		flex-direction: column;
 		gap: var(--rf-space-5);
 		max-width: 800px;
-	}
-	.description {
-		margin: 0;
-		color: var(--rf-secondary);
-		font-size: var(--rf-size-secondary);
 	}
 </style>

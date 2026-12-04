@@ -1,7 +1,7 @@
 {
 	"execution": {
 		"connection": {
-			"title": "执行",
+			"title": "Tmux 通知",
 			"description": "通过已连接的机器人在 runner 上执行本项目的智能体任务。",
 			"empty": "尚未连接机器人。连接一个机器人以在 runner 上执行本项目的智能体任务。",
 			"loadingThing": "机器人连接",
@@ -205,7 +205,7 @@
 			"loadFailedThing": "机器人连接",
 			"managed": {
 				"chip": "由项目连接管理",
-				"reason": "请在项目的执行设置中修改"
+				"reason": "请在项目的 Tmux 通知设置中修改"
 			},
 			"workingDirectoryTmux": "工作目录（runner 启动会话时使用）",
 			"tmux": {
