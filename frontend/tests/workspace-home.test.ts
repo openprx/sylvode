@@ -450,13 +450,18 @@ await suite.checkAsync(
 
 // ---------------------------------------------------------------- i18n --------------------
 
-suite.check('every workspace.home key the page uses exists in both locales', () => {
+suite.check('every workspace.home and overview key the page uses exists in both locales', () => {
 	const page = readFileSync(
 		join(root, 'src/routes/(app)/workspace/[workspaceId]/+page.svelte'),
 		'utf8'
 	);
-	const used = [...page.matchAll(/'(workspace\.home\.[A-Za-z]+)'/g)].map((m) => m[1] as string);
-	assert(used.length >= 15, `expected the page to use workspace.home keys, found ${used.length}`);
+	const used = [...page.matchAll(/'((?:workspace\.home|overview)\.[A-Za-z0-9]+)'/g)].map(
+		(m) => m[1] as string
+	);
+	assert(
+		used.length >= 15,
+		`expected the page to use overview/workspace.home keys, found ${used.length}`
+	);
 	for (const locale of ['en', 'zh'] as const) {
 		const missing = used.filter((key) => typeof lookup(locales[locale], key) !== 'string');
 		assertDeepEqual(missing, [], `${locale} missing`);

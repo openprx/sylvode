@@ -76,6 +76,13 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         ),
     ),
     (
+        "MyIssuesQuery",
+        "workspace_id",
+        Exempt(
+            "narrows get_my_issues strictly within the caller's readable projects and workspace membership; a foreign workspace_id yields an empty list",
+        ),
+    ),
+    (
         "IdempotencyQuery",
         "idempotency_key",
         Exempt(

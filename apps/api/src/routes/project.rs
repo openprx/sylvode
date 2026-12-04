@@ -653,6 +653,26 @@ pub async fn get_project(
 
     require_workspace_access(&state, &extensions, project.workspace_id).await?;
 
+    #[derive(Debug, FromQueryResult)]
+    struct ProjectIssueCountRow {
+        state: String,
+        count: i64,
+    }
+
+    let count_rows = ProjectIssueCountRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT state, COUNT(*)::bigint AS count FROM work_items WHERE project_id = $1 GROUP BY state",
+        vec![project.id.into()],
+    ))
+    .all(&state.db)
+    .await?;
+
+    let mut issue_counts = IssueCounts::default();
+    for row in count_rows {
+        *issue_counts.by_state.entry(row.state).or_insert(0) += row.count;
+        issue_counts.total += row.count;
+    }
+
     Ok(ApiResponse::success(ProjectResponse {
         id: project.id,
         workspace_id: project.workspace_id,
@@ -663,7 +683,7 @@ pub async fn get_project(
         type_settings: project.type_settings,
         created_at: project.created_at.to_rfc3339(),
         updated_at: project.updated_at.to_rfc3339(),
-        issue_counts: None,
+        issue_counts: Some(issue_counts),
     }))
 }
 

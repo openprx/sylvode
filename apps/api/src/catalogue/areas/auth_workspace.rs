@@ -35,6 +35,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("workspace.workspaces.create", Post, "/api/v1/workspaces", WorkspaceAdmin, Admin),
     bot("workspace.workspaces.delete", Delete, "/api/v1/workspaces/{id}", WorkspaceAdmin, Admin),
     bot("workspace.workspaces.read", Get, "/api/v1/workspaces/{id}", WorkspaceAdmin, Admin),
+    console("workspace.overview.read", Get, "/api/v1/workspaces/{id}/overview", Workspace, Read).no_plugin(),
     bot("workspace.workspaces.read/list", Get, "/api/v1/workspaces", WorkspaceAdmin, Admin),
     bot("workspace.workspaces.update", Put, "/api/v1/workspaces/{id}", WorkspaceAdmin, Admin),
 ];

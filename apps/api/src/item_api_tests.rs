@@ -1107,3 +1107,120 @@ async fn mention_notification_links_the_comment() {
     );
     api.finish().await;
 }
+
+#[tokio::test]
+async fn overview_endpoints_return_accurate_stats_and_respect_membership() {
+    let Some(api) = Api::new("overview_stats").await else {
+        return;
+    };
+
+    // Create 3 issues with mixed states/priorities/assignees
+    let i1 = api
+        .post(
+            &format!("/api/v1/projects/{}/issues", api.project),
+            api.alice,
+            json!({
+                "title": "Urgent task",
+                "state": "in_progress",
+                "priority": "urgent",
+                "assignee_id": api.alice
+            }),
+        )
+        .await;
+    assert_eq!(i1.code(), Some(0), "{}", i1.body);
+
+    let i2 = api
+        .post(
+            &format!("/api/v1/projects/{}/issues", api.project),
+            api.alice,
+            json!({
+                "title": "Finished task",
+                "state": "done",
+                "priority": "medium",
+                "assignee_id": api.alice
+            }),
+        )
+        .await;
+    assert_eq!(i2.code(), Some(0), "{}", i2.body);
+
+    let i3 = api
+        .post(
+            &format!("/api/v1/projects/{}/issues", api.project),
+            api.alice,
+            json!({
+                "title": "Unassigned todo",
+                "state": "todo",
+                "priority": "high"
+            }),
+        )
+        .await;
+    assert_eq!(i3.code(), Some(0), "{}", i3.body);
+
+    // 1. GET /api/v1/my/overview
+    let my_ov = api.get("/api/v1/my/overview", api.alice).await;
+    assert_eq!(my_ov.status, StatusCode::OK);
+    assert_eq!(my_ov.code(), Some(0), "{}", my_ov.body);
+    assert_eq!(my_ov.data()["kpi"]["total_assigned"].as_i64(), Some(2));
+    assert_eq!(my_ov.data()["kpi"]["open_total"].as_i64(), Some(1));
+    assert_eq!(my_ov.data()["kpi"]["in_progress"].as_i64(), Some(1));
+    assert_eq!(my_ov.data()["kpi"]["done"].as_i64(), Some(1));
+    assert_eq!(my_ov.data()["kpi"]["urgent_high"].as_i64(), Some(1));
+    assert_eq!(my_ov.data()["workspaces"].as_array().map(Vec::len), Some(1));
+    assert_eq!(my_ov.data()["workspaces"][0]["project_count"].as_i64(), Some(1));
+    assert_eq!(my_ov.data()["workspaces"][0]["open_issues"].as_i64(), Some(2));
+    assert_eq!(my_ov.data()["workspaces"][0]["done_issues"].as_i64(), Some(1));
+
+    // 2. GET /api/v1/my/issues?exclude_done=true&workspace_id=...
+    let my_open = api
+        .get(
+            &format!("/api/v1/my/issues?exclude_done=true&workspace_id={}", api.ws),
+            api.alice,
+        )
+        .await;
+    assert_eq!(my_open.code(), Some(0), "{}", my_open.body);
+    assert_eq!(my_open.data()["total"].as_i64(), Some(1));
+
+    // 3. GET /api/v1/workspaces/{id}/overview
+    let ws_ov = api
+        .get(&format!("/api/v1/workspaces/{}/overview", api.ws), api.alice)
+        .await;
+    assert_eq!(ws_ov.status, StatusCode::OK);
+    assert_eq!(ws_ov.code(), Some(0), "{}", ws_ov.body);
+    assert_eq!(ws_ov.data()["kpi"]["project_total"].as_i64(), Some(1));
+    assert_eq!(ws_ov.data()["kpi"]["issues_total"].as_i64(), Some(3));
+    assert_eq!(ws_ov.data()["kpi"]["open_issues"].as_i64(), Some(2));
+    assert_eq!(ws_ov.data()["kpi"]["done_issues"].as_i64(), Some(1));
+    assert_eq!(ws_ov.data()["projects"].as_array().map(Vec::len), Some(1));
+
+    // Outsider Carol gets 404 (non-disclosure)
+    let carol_ws = api
+        .get(&format!("/api/v1/workspaces/{}/overview", api.ws), api.carol)
+        .await;
+    assert_eq!(carol_ws.code(), Some(404), "{}", carol_ws.body);
+
+    // 4. GET /api/v1/projects/{id}/overview & GET /api/v1/projects/{id}
+    let proj_ov = api
+        .get(&format!("/api/v1/projects/{}/overview", api.project), api.alice)
+        .await;
+    assert_eq!(proj_ov.status, StatusCode::OK);
+    assert_eq!(proj_ov.code(), Some(0), "{}", proj_ov.body);
+    assert_eq!(proj_ov.data()["issue_counts"]["total"].as_i64(), Some(3));
+    assert_eq!(proj_ov.data()["issue_counts"]["open"].as_i64(), Some(2));
+    assert_eq!(proj_ov.data()["issue_counts"]["unassigned"].as_i64(), Some(1));
+    assert_eq!(proj_ov.data()["trend_14d"].as_array().map(Vec::len), Some(14));
+    assert_eq!(proj_ov.data()["attention_issues"].as_array().map(Vec::len), Some(2));
+    assert_eq!(proj_ov.data()["recent_issues"].as_array().map(Vec::len), Some(3));
+
+    // Outsider Carol gets 404 on project overview
+    let carol_proj = api
+        .get(&format!("/api/v1/projects/{}/overview", api.project), api.carol)
+        .await;
+    assert_eq!(carol_proj.code(), Some(404), "{}", carol_proj.body);
+
+    // GET /api/v1/projects/{id} now returns real issue_counts instead of null
+    let proj_get = api.get(&format!("/api/v1/projects/{}", api.project), api.alice).await;
+    assert_eq!(proj_get.code(), Some(0), "{}", proj_get.body);
+    assert_eq!(proj_get.data()["issue_counts"]["total"].as_i64(), Some(3));
+
+    api.finish().await;
+}

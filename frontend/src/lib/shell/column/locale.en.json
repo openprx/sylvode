@@ -20,7 +20,10 @@
 				"flow": "Flow"
 			},
 			"home": {
-				"overview": "Overview",
+				"overview": "Personal hub",
+				"workspaceOverview": "Workspace overview",
+				"allWorkspaces": "All workspaces",
+				"projectsSection": "Projects",
 				"notifications": "Notifications",
 				"myWork": "My work",
 				"market": "Market",
@@ -28,7 +31,8 @@
 			},
 			"projects": {
 				"personalCaption": "Projects belong to a workspace",
-				"current": "Project"
+				"current": "Project",
+				"workspaceOverview": "Workspace overview"
 			},
 			"flow": {
 				"private": "Private",

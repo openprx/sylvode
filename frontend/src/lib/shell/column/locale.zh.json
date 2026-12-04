@@ -20,7 +20,10 @@
 				"flow": "Flow"
 			},
 			"home": {
-				"overview": "概览",
+				"overview": "个人大厅",
+				"workspaceOverview": "工作区总览",
+				"allWorkspaces": "全部工作区",
+				"projectsSection": "项目",
 				"notifications": "通知",
 				"myWork": "我的工作",
 				"market": "市场",
@@ -28,7 +31,8 @@
 			},
 			"projects": {
 				"personalCaption": "项目属于某个工作区",
-				"current": "项目"
+				"current": "项目",
+				"workspaceOverview": "工作区总览"
 			},
 			"flow": {
 				"private": "私人",

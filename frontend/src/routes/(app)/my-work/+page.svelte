@@ -36,7 +36,7 @@
 
 	async function loadMyIssues() {
 		loading = true;
-		const response = await myApi.getMyIssues();
+		const response = await myApi.getMyIssues({ page: 1, per_page: 100 });
 
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
@@ -185,28 +185,6 @@
 							{/each}
 						</div>
 					{/if}
-				</Card>
-			{/each}
-		</div>
-
-		<!-- Summary Stats -->
-		<div class="mt-8 grid grid-cols-2 gap-6 md:grid-cols-4">
-			<Card>
-				<div class="text-center">
-					<div class="text-metric font-semibold text-fg">{myIssues.length}</div>
-					<div class="mt-1 text-support text-fg-muted">{$t('common.total')}</div>
-				</div>
-			</Card>
-			{#each ['backlog', 'todo', 'in_progress', 'done'] as status, index (index)}
-				<Card>
-					<div class="text-center">
-						<div class="text-metric font-semibold text-fg">
-							{groupedIssues[status].length}
-						</div>
-						<div class="mt-1 text-support text-fg-muted">
-							{formatStatus(status)}
-						</div>
-					</div>
 				</Card>
 			{/each}
 		</div>

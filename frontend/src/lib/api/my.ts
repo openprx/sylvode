@@ -16,6 +16,7 @@ export interface MyIssue {
 	status: MyIssueStatus;
 	priority: MyIssuePriority;
 	assignee_id?: string;
+	due_at?: string;
 	updated_at: string;
 }
 
@@ -49,6 +50,7 @@ function mapIssue(raw: Record<string, unknown>): MyIssue {
 		status: String(raw.state ?? raw.status ?? 'todo') as MyIssueStatus,
 		priority: String(raw.priority ?? 'medium') as MyIssuePriority,
 		assignee_id: raw.assignee_id ? String(raw.assignee_id) : undefined,
+		due_at: raw.due_at ? String(raw.due_at) : undefined,
 		updated_at: String(raw.updated_at ?? '')
 	};
 }
@@ -77,10 +79,19 @@ export const myApi = {
 	async getMyIssues(params?: {
 		page?: number;
 		per_page?: number;
+		exclude_done?: boolean;
+		workspace_id?: string;
+		state?: string;
+		priority?: string;
 	}): Promise<ApiResult<PaginatedData<MyIssue>>> {
 		const queryParams = new URLSearchParams();
 		if (params?.page) queryParams.set('page', String(params.page));
 		if (params?.per_page) queryParams.set('per_page', String(params.per_page));
+		if (params?.exclude_done !== undefined)
+			queryParams.set('exclude_done', String(params.exclude_done));
+		if (params?.workspace_id) queryParams.set('workspace_id', params.workspace_id);
+		if (params?.state) queryParams.set('state', params.state);
+		if (params?.priority) queryParams.set('priority', params.priority);
 		const queryString = queryParams.toString();
 		const endpoint = queryString ? `/api/v1/my/issues?${queryString}` : '/api/v1/my/issues';
 

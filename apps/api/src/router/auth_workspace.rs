@@ -131,6 +131,13 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                     middleware::bot_auth::bot_or_user_auth_middleware,
                 )),
         )
+        .route(
+            "/api/v1/workspaces/{id}/overview",
+            get(routes::overview::get_workspace_overview).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
+        )
         // Workspace member routes (protected)
         .route(
             "/api/v1/workspaces/{workspace_id}/members",

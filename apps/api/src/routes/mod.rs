@@ -32,6 +32,7 @@ pub mod member;
 pub mod milestone;
 pub mod my;
 pub mod notification;
+pub mod overview;
 pub mod plugin;
 pub mod plugin_package;
 pub mod project;

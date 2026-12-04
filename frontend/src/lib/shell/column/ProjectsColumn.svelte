@@ -107,12 +107,31 @@
 	// --- personal scope ---
 	const workspaceRows = $derived(workspaceChoiceRows(data.workspaces.items));
 
-	// The workspace's Milestones row follows its projects.
+	// The workspace's Overview row sits above projects; Milestones follows below.
+	const workspaceOverviewNav = $derived<NavRow | null>(
+		personal
+			? null
+			: {
+					id: `projects-ws-overview:${scope}`,
+					label: tr('shell.column.projects.workspaceOverview'),
+					href: `/workspace/${encodeURIComponent(scope)}`,
+					glyph: 'house',
+					level: 0,
+					parentId: null,
+					attrs: { 'data-nav-workspace-overview': scope }
+				}
+	);
 	const milestonesNav = $derived(personal ? null : milestonesRow(scope, tr));
 
 	const selectedId = $derived(
 		selectedRowId(
-			personal ? workspaceRows : milestonesNav ? [...allRows, milestonesNav] : allRows,
+			personal
+				? workspaceRows
+				: [
+						...(workspaceOverviewNav ? [workspaceOverviewNav] : []),
+						...allRows,
+						...(milestonesNav ? [milestonesNav] : [])
+					],
 			url
 		)
 	);
@@ -219,6 +238,11 @@
 
 <svelte:window onfocus={onWindowFocus} />
 
+{#if workspaceOverviewNav}
+	<div class="workspace-home-link" data-nav-section="workspace-overview">
+		<NavList rows={[workspaceOverviewNav]} {selectedId} onfollow={follow} />
+	</div>
+{/if}
 {#if personal}
 	<p class="caption">{$t('shell.column.projects.personalCaption')}</p>
 	{#if data.workspaces.status === 'idle' || data.workspaces.status === 'loading'}
@@ -323,6 +347,11 @@
 	}
 	.milestones {
 		margin-top: var(--rf-space-2);
+	}
+	.workspace-home-link {
+		margin-bottom: var(--rf-space-2);
+		padding-bottom: var(--rf-space-2);
+		border-bottom: var(--rf-border-width) solid var(--rf-line);
 	}
 	.branches {
 		display: flex;

@@ -24,6 +24,22 @@ use crate::{
 };
 
 #[derive(Debug, Deserialize)]
+pub struct MyIssuesQuery {
+    #[serde(default = "default_page")]
+    pub page: i64,
+    #[serde(default = "default_issues_per_page")]
+    pub per_page: i64,
+    pub exclude_done: Option<bool>,
+    pub workspace_id: Option<Uuid>,
+    pub state: Option<String>,
+    pub priority: Option<String>,
+}
+
+const fn default_issues_per_page() -> i64 {
+    20
+}
+
+#[derive(Debug, Deserialize)]
 pub struct PaginationQuery {
     #[serde(default = "default_page")]
     pub page: i64,
@@ -52,6 +68,7 @@ pub struct MyIssueResponse {
     pub state: String,
     pub priority: String,
     pub assignee_id: Option<Uuid>,
+    pub due_at: Option<String>,
     pub updated_at: String,
 }
 
@@ -87,13 +104,27 @@ pub async fn get_my_issues(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
-    Query(pagination): Query<PaginationQuery>,
+    Query(query): Query<MyIssuesQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
 
-    let page = pagination.page.max(1);
-    let per_page = pagination.per_page.clamp(1, 100);
+    let page = query.page.max(1);
+    let per_page = query.per_page.clamp(1, 100);
     let offset = (page - 1) * per_page;
+    let exclude_done = query.exclude_done.unwrap_or(false);
+    let workspace_id = query.workspace_id;
+    let state_filter = query
+        .state
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToString::to_string);
+    let priority_filter = query
+        .priority
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToString::to_string);
     // A scoped bot sees the rows of the projects it can read only; the count and the page use the
     // same filter.
     let readable = caller_projects(&state.db, bot.as_ref().map(|Extension(bot_ctx)| bot_ctx.bot_id))
@@ -113,6 +144,7 @@ pub async fn get_my_issues(
         state: String,
         priority: String,
         assignee_id: Option<Uuid>,
+        due_at: Option<platform::timestamp::Timestamp>,
         updated_at: platform::timestamp::Timestamp,
     }
 
@@ -129,6 +161,10 @@ pub async fn get_my_issues(
             INNER JOIN projects p ON wi.project_id = p.id
             WHERE wi.assignee_id = $1
               AND ($2::uuid[] IS NULL OR p.id = ANY($2))
+              AND ($3::boolean = false OR wi.state <> 'done')
+              AND ($4::uuid IS NULL OR p.workspace_id = $4)
+              AND ($5::text IS NULL OR wi.state = $5)
+              AND ($6::text IS NULL OR wi.priority = $6)
               AND (
                 EXISTS (
                     SELECT 1
@@ -144,7 +180,14 @@ pub async fn get_my_issues(
                 )
               )
         ",
-        vec![user_id.into(), readable.clone().into()],
+        vec![
+            user_id.into(),
+            readable.clone().into(),
+            exclude_done.into(),
+            workspace_id.into(),
+            state_filter.clone().into(),
+            priority_filter.clone().into(),
+        ],
     ))
     .one(&state.db)
     .await?;
@@ -165,11 +208,16 @@ pub async fn get_my_issues(
                    wi.state,
                    wi.priority,
                    wi.assignee_id,
+                   wi.due_at,
                    wi.updated_at
             FROM work_items wi
             INNER JOIN projects p ON wi.project_id = p.id
             WHERE wi.assignee_id = $1
               AND ($2::uuid[] IS NULL OR p.id = ANY($2))
+              AND ($3::boolean = false OR wi.state <> 'done')
+              AND ($4::uuid IS NULL OR p.workspace_id = $4)
+              AND ($5::text IS NULL OR wi.state = $5)
+              AND ($6::text IS NULL OR wi.priority = $6)
               AND (
                 EXISTS (
                     SELECT 1
@@ -184,10 +232,22 @@ pub async fn get_my_issues(
                       AND wb.id = $1
                 )
               )
-            ORDER BY wi.updated_at DESC
-            LIMIT $3 OFFSET $4
+            ORDER BY
+                CASE WHEN wi.state = 'done' THEN 1 ELSE 0 END ASC,
+                CASE wi.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END ASC,
+                wi.updated_at DESC
+            LIMIT $7 OFFSET $8
         ",
-        vec![user_id.into(), readable.into(), per_page.into(), offset.into()],
+        vec![
+            user_id.into(),
+            readable.into(),
+            exclude_done.into(),
+            workspace_id.into(),
+            state_filter.into(),
+            priority_filter.into(),
+            per_page.into(),
+            offset.into(),
+        ],
     ))
     .all(&state.db)
     .await?;
@@ -205,6 +265,7 @@ pub async fn get_my_issues(
             state: issue.state,
             priority: issue.priority,
             assignee_id: issue.assignee_id,
+            due_at: issue.due_at.map(platform::timestamp::Timestamp::to_rfc3339),
             updated_at: issue.updated_at.to_rfc3339(),
         })
         .collect();

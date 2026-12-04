@@ -162,6 +162,13 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
         )
         // My routes (protected)
         .route(
+            "/api/v1/my/overview",
+            get(routes::overview::get_my_overview).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::auth::jwt_auth_middleware,
+            )),
+        )
+        .route(
             "/api/v1/my/issues",
             get(routes::my::get_my_issues).route_layer(axum_middleware::from_fn_with_state(
                 auth_state.clone(),
