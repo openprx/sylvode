@@ -6,16 +6,23 @@
 	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { authStore } from '#lib/stores/auth.js';
+	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import {
 		proposalsApi,
 		type Proposal,
 		type ProposalStatus,
 		type ProposalType
 	} from '#lib/api/proposals.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
+	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
+	import { directoryName } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
 
 	let loading = $state(true);
 	let items = $state<Proposal[]>([]);
+	let searchQuery = $state('');
+	let selectedProjectId = $state('');
 	let statusFilter = $state<'all' | ProposalStatus>('all');
 	let typeFilter = $state<'all' | ProposalType>('all');
 	let domainFilter = $state('');
@@ -25,24 +32,96 @@
 	let totalPages = $state(1);
 	let total = $state(0);
 	let nowTs = $state(Date.now());
+	let membersById = $state<Record<string, WorkspaceMember>>({});
+
+	let domainTimer: number | null = null;
+
+	const projectOptions = $derived($projectOptionsStore.items);
+	const groupedProjectOptions = $derived.by(() => groupProjectOptionsByWorkspace(projectOptions));
+	const selectedProject = $derived(
+		projectOptions.find((project) => project.id === selectedProjectId) ?? null
+	);
+	const meId = $derived($authStore.user?.id || '');
+	const meName = $derived($authStore.user?.name || '');
+
+	const hasActiveFilters = $derived(
+		Boolean(
+			searchQuery.trim() ||
+			selectedProjectId ||
+			statusFilter !== 'all' ||
+			typeFilter !== 'all' ||
+			domainFilter.trim()
+		)
+	);
+
+	const visibleItems = $derived.by(() => {
+		const keyword = searchQuery.trim().toLowerCase();
+		const targetWorkspaceId = selectedProject?.workspace_id || '';
+		return items.filter((item) => {
+			if (targetWorkspaceId && item.workspace_id && item.workspace_id !== targetWorkspaceId) {
+				return false;
+			}
+			if (keyword) {
+				const author = authorName(item.author_id).toLowerCase();
+				const domainsText = item.domains.join(' ').toLowerCase();
+				const matches =
+					item.title.toLowerCase().includes(keyword) ||
+					domainsText.includes(keyword) ||
+					author.includes(keyword);
+				if (!matches) return false;
+			}
+			return true;
+		});
+	});
 
 	onMount(() => {
-		void load();
+		void init();
 		const timer = window.setInterval(() => {
 			nowTs = Date.now();
 		}, 1000);
-		return () => window.clearInterval(timer);
+		return () => {
+			window.clearInterval(timer);
+			if (domainTimer !== null) window.clearTimeout(domainTimer);
+		};
 	});
+
+	async function init() {
+		const projects = await projectOptionsStore.ensureLoaded();
+		void loadMembers(projects.map((project) => project.workspace_id));
+		await load();
+	}
+
+	async function loadMembers(workspaceIds: string[]) {
+		const uniqueIds = Array.from(new Set(workspaceIds.filter(Boolean)));
+		if (uniqueIds.length === 0) return;
+		const results = await Promise.all(uniqueIds.map((wsId) => membersApi.list(wsId)));
+		const next: Record<string, WorkspaceMember> = {};
+		for (const res of results) {
+			if (res.code !== 0 || !res.data) continue;
+			for (const member of res.data.items ?? []) {
+				if (member.user_id) next[member.user_id] = member;
+			}
+		}
+		membersById = next;
+	}
+
+	function authorName(authorId: string): string {
+		if (authorId && authorId === meId && meName) return meName;
+		const member = authorId ? membersById[authorId] : undefined;
+		if (member) return directoryName(member, get(t));
+		return get(t)('governanceUi.proposals.authorFallback');
+	}
 
 	async function load() {
 		loading = true;
+		const effectivePerPage = selectedProjectId || searchQuery.trim() ? 100 : perPage;
 		const res = await proposalsApi.list({
 			status: statusFilter === 'all' ? undefined : statusFilter,
 			proposal_type: typeFilter === 'all' ? undefined : typeFilter,
 			domain: domainFilter.trim() || undefined,
 			sort,
 			page,
-			per_page: perPage
+			per_page: effectivePerPage
 		});
 		if (res.code !== 0 || !res.data) {
 			toast.error(describeResult(res, get(t)('governance.loadFailed')));
@@ -58,6 +137,23 @@
 	}
 
 	async function applyFilters() {
+		page = 1;
+		await load();
+	}
+
+	function onDomainInput() {
+		if (domainTimer !== null) window.clearTimeout(domainTimer);
+		domainTimer = window.setTimeout(() => {
+			void applyFilters();
+		}, 300);
+	}
+
+	async function resetFilters() {
+		searchQuery = '';
+		selectedProjectId = '';
+		statusFilter = 'all';
+		typeFilter = 'all';
+		domainFilter = '';
 		page = 1;
 		await load();
 	}
@@ -130,10 +226,32 @@
 			/>
 		</div>
 
-		<div class="mb-4 grid grid-cols-1 gap-2 md:grid-cols-5">
+		<div class="mb-4 grid grid-cols-1 gap-2 md:grid-cols-6">
+			<input
+				type="search"
+				bind:value={searchQuery}
+				placeholder={$t('governanceUi.proposals.searchPlaceholder')}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg md:col-span-2"
+			/>
+			<select
+				bind:value={selectedProjectId}
+				onchange={applyFilters}
+				aria-label={$t('impactReview.project')}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+			>
+				<option value="">{$t('governanceUi.proposals.allProjects')}</option>
+				{#each groupedProjectOptions as group, index (index)}
+					<optgroup label={group.workspaceName}>
+						{#each group.items as project (project.id)}
+							<option value={project.id}>{project.name}</option>
+						{/each}
+					</optgroup>
+				{/each}
+			</select>
 			<select
 				bind:value={statusFilter}
 				onchange={applyFilters}
+				aria-label={$t('common.status')}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="all">{$t('governance.status.all')}</option>
@@ -148,6 +266,7 @@
 			<select
 				bind:value={typeFilter}
 				onchange={applyFilters}
+				aria-label={$t('governance.typeLabel')}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="all">{$t('governance.type.all')}</option>
@@ -158,12 +277,6 @@
 				<option value="governance">{$t('governance.type.governance')}</option>
 				<option value="bugfix">{$t('governance.type.bugfix')}</option>
 			</select>
-			<input
-				bind:value={domainFilter}
-				onkeydown={(e) => e.key === 'Enter' && applyFilters()}
-				placeholder={$t('governance.domainPlaceholder')}
-				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-			/>
 			<select
 				bind:value={sort}
 				onchange={applyFilters}
@@ -176,37 +289,48 @@
 				<option value="status:asc">{$t('governance.sort.statusAsc')}</option>
 				<option value="status:desc">{$t('governance.sort.statusDesc')}</option>
 			</select>
-			<button
-				type="button"
-				onclick={applyFilters}
-				class="rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
-				>{$t('governance.filter')}</button
-			>
+			<input
+				bind:value={domainFilter}
+				oninput={onDomainInput}
+				placeholder={$t('governance.domainPlaceholder')}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg md:col-span-2"
+			/>
+			{#if hasActiveFilters}
+				<div class="flex items-center">
+					<button
+						type="button"
+						onclick={resetFilters}
+						class="rounded-control border border-line bg-surface px-3 py-2 text-meta text-fg hover:bg-raised"
+					>
+						{$t('governanceUi.proposals.clearFilters')}
+					</button>
+				</div>
+			{/if}
 		</div>
 
 		{#if loading}
 			<div class="py-8 text-center text-fg-muted">{$t('governance.loading')}</div>
-		{:else if items.length === 0}
+		{:else if visibleItems.length === 0}
 			<div class="py-8 text-center text-fg-muted">{$t('governance.empty')}</div>
 		{:else}
 			<div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-				{#each items as item (item.id)}
-					<button
-						type="button"
-						onclick={() => goto(resolve('/(app)/proposals/[id]', { id: item.id }))}
-						class="rounded-card border border-line bg-raised p-4 text-left motion-safe:transition"
+				{#each visibleItems as item (item.id)}
+					<a
+						href={resolve('/(app)/proposals/[id]', { id: item.id })}
+						class="block rounded-card border border-line bg-raised p-4 text-left hover:bg-surface motion-safe:transition"
 					>
 						<div class="mb-2 flex items-start justify-between gap-2">
 							<h2 class="line-clamp-2 text-body font-semibold text-fg">
 								{item.title}
 							</h2>
-							<span class={`rounded px-2 py-0.5 text-meta font-medium ${statusTone(item.status)}`}
+							<span
+								class={`shrink-0 rounded px-2 py-0.5 text-meta font-medium ${statusTone(item.status)}`}
 								>{statusLabel(item.status)}</span
 							>
 						</div>
 						<div class="space-y-1 text-meta text-fg-muted">
 							<p>{$t('governance.typeLabel')}: {typeLabel(item.proposal_type)}</p>
-							<p>{$t('governance.authorLabel')}: {item.author_id}</p>
+							<p>{$t('governance.authorLabel')}: {authorName(item.author_id)}</p>
 							<p>{$t('governance.domainLabel')}: {item.domains.join(', ') || '-'}</p>
 							{#if item.status === 'voting'}
 								<p>
@@ -215,14 +339,20 @@
 							{/if}
 							<p>{$t('governance.createdAtLabel')}: {new Date(item.created_at).toLocaleString()}</p>
 						</div>
-					</button>
+					</a>
 				{/each}
 			</div>
 		{/if}
 
 		<div class="flex items-center justify-between border-t border-line pt-3 text-support">
 			<p class="text-fg-muted">
-				{$t('governance.pagination', { values: { total, page, pages: totalPages } })}
+				{$t('governance.pagination', {
+					values: {
+						total: searchQuery.trim() || selectedProjectId ? visibleItems.length : total,
+						page,
+						pages: totalPages
+					}
+				})}
 			</p>
 			<div class="flex gap-2">
 				<button

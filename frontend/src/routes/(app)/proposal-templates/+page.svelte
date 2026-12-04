@@ -15,6 +15,15 @@
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
 
+	const TEMPLATE_TYPES = [
+		'feature',
+		'architecture',
+		'priority',
+		'resource',
+		'governance',
+		'bugfix'
+	] as const;
+
 	const projects = $derived($projectOptionsStore.items);
 	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
 	let selectedProjectId = $state('');
@@ -26,11 +35,26 @@
 	let formName = $state('');
 	let formDescription = $state('');
 	let formTemplateType = $state('governance');
+	let formDefaultTitle = $state('');
+	let formDefaultDomainsText = $state('governance');
+	let formBodyTemplate = $state('');
+	let extraContentFields = $state<Record<string, unknown>>({});
 	let formContentText = $state(
-		'{\n  "title": "",\n  "proposal_type": "governance",\n  "content": "",\n  "domains": ["governance"]\n}'
+		'{\n  "title": "",\n  "proposal_type": "governance",\n  "content": "",\n  "domains": [\n    "governance"\n  ]\n}'
 	);
 	let formIsDefault = $state(false);
 	let formIsActive = $state(true);
+
+	const parsedDomains = $derived.by(() =>
+		formDefaultDomainsText
+			.split(/[,，]/)
+			.map((item) => item.trim())
+			.filter(Boolean)
+	);
+
+	const isKnownType = $derived(
+		TEMPLATE_TYPES.includes(formTemplateType as (typeof TEMPLATE_TYPES)[number])
+	);
 
 	onMount(() => {
 		void init();
@@ -60,15 +84,60 @@
 		templates = res.data.items ?? [];
 	}
 
+	function buildContentObject(): Record<string, unknown> {
+		return {
+			...extraContentFields,
+			title: formDefaultTitle.trim(),
+			proposal_type: formTemplateType.trim() || 'governance',
+			content: formBodyTemplate,
+			domains: parsedDomains
+		};
+	}
+
+	function syncJsonFromFields() {
+		formContentText = JSON.stringify(buildContentObject(), null, 2);
+	}
+
+	function hydrateFieldsFromObject(content: Record<string, unknown>, fallbackType: string) {
+		const { title, proposal_type, content: body, domains, ...rest } = content;
+		extraContentFields = rest;
+		formDefaultTitle = typeof title === 'string' ? title : '';
+		if (typeof proposal_type === 'string' && proposal_type.trim()) {
+			formTemplateType = proposal_type.trim();
+		} else {
+			formTemplateType = fallbackType || 'governance';
+		}
+		formBodyTemplate = typeof body === 'string' ? body : '';
+		if (Array.isArray(domains)) {
+			formDefaultDomainsText = domains
+				.map((item) => String(item).trim())
+				.filter(Boolean)
+				.join(', ');
+		} else {
+			formDefaultDomainsText = '';
+		}
+		formContentText = JSON.stringify(content, null, 2);
+	}
+
+	function applyRawJsonToFields() {
+		const parsed = parseContent();
+		if (!parsed) return;
+		hydrateFieldsFromObject(parsed, formTemplateType);
+		toast.success(get(t)('governanceUi.templates.jsonApplied'));
+	}
+
 	function resetForm() {
 		editingId = '';
 		formName = '';
 		formDescription = '';
 		formTemplateType = 'governance';
-		formContentText =
-			'{\n  "title": "",\n  "proposal_type": "governance",\n  "content": "",\n  "domains": ["governance"]\n}';
+		formDefaultTitle = '';
+		formDefaultDomainsText = 'governance';
+		formBodyTemplate = '';
+		extraContentFields = {};
 		formIsDefault = false;
 		formIsActive = true;
+		syncJsonFromFields();
 	}
 
 	function startCreate() {
@@ -80,7 +149,7 @@
 		formName = item.name;
 		formDescription = item.description || '';
 		formTemplateType = item.template_type || 'governance';
-		formContentText = JSON.stringify(item.content ?? {}, null, 2);
+		hydrateFieldsFromObject(item.content ?? {}, formTemplateType);
 		formIsDefault = item.is_default;
 		formIsActive = item.is_active;
 	}
@@ -108,10 +177,8 @@
 			toast.error(get(t)('proposalTemplates.nameRequired'));
 			return;
 		}
-		const parsedContent = parseContent();
-		if (!parsedContent) {
-			return;
-		}
+		const contentObj = buildContentObject();
+		formContentText = JSON.stringify(contentObj, null, 2);
 
 		saving = true;
 		if (editingId) {
@@ -119,7 +186,7 @@
 				name: formName.trim(),
 				description: formDescription.trim() || undefined,
 				template_type: formTemplateType.trim(),
-				content: parsedContent,
+				content: contentObj,
 				is_default: formIsDefault,
 				is_active: formIsActive
 			};
@@ -136,7 +203,7 @@
 				name: formName.trim(),
 				description: formDescription.trim() || undefined,
 				template_type: formTemplateType.trim(),
-				content: parsedContent,
+				content: contentObj,
 				is_default: formIsDefault,
 				is_active: formIsActive
 			};
@@ -170,6 +237,7 @@
 			return;
 		}
 		toast.success(get(t)('proposalTemplates.deleteSuccess'));
+		if (editingId === item.id) resetForm();
 		await loadTemplates();
 	}
 
@@ -187,6 +255,12 @@
 		resetForm();
 		await loadTemplates();
 	}
+
+	function templateTypeLabel(type: string): string {
+		const key = `governance.type.${type}`;
+		const translated = get(t)(key);
+		return translated === key ? type : translated;
+	}
 </script>
 
 <svelte:head>
@@ -202,7 +276,7 @@
 
 	<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
 		<div class="rounded-card border border-line bg-raised p-4 lg:col-span-2">
-			<div class="mb-3 flex items-center justify-between gap-3">
+			<div class="mb-3 flex items-end justify-between gap-3">
 				<div class="flex-1">
 					<label for="proposal-template-project" class="mb-1 block text-support text-fg-muted"
 						>{$t('impactReview.project')}</label
@@ -238,12 +312,21 @@
 			{:else}
 				<div class="space-y-2">
 					{#each templates as item (item.id)}
-						<div class="rounded-control border border-line p-3">
+						<div
+							class={`rounded-control border p-3 transition ${
+								editingId === item.id ? 'border-fg bg-surface' : 'border-line bg-raised'
+							}`}
+						>
 							<div class="mb-2 flex flex-wrap items-center gap-2">
 								<p class="text-support font-medium text-fg">{item.name}</p>
 								<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg-muted"
-									>{item.template_type}</span
+									>{templateTypeLabel(item.template_type)}</span
 								>
+								{#if editingId === item.id}
+									<span class="rounded bg-primary px-2 py-0.5 text-meta text-on-primary"
+										>{$t('governanceUi.templates.editingBadge')}</span
+									>
+								{/if}
 								{#if item.is_default}
 									<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg"
 										>{$t('proposalTemplates.default')}</span
@@ -270,7 +353,7 @@
 									<button
 										type="button"
 										onclick={() => setDefault(item)}
-										class="rounded border px-2 py-1 text-meta text-success hover:bg-surface"
+										class="rounded border border-line bg-raised px-2 py-1 text-meta text-success hover:bg-surface"
 									>
 										{$t('proposalTemplates.setDefault')}
 									</button>
@@ -278,7 +361,7 @@
 								<button
 									type="button"
 									onclick={() => removeTemplate(item)}
-									class="rounded border px-2 py-1 text-meta text-danger hover:bg-danger-soft"
+									class="rounded border border-line bg-raised px-2 py-1 text-meta text-danger hover:bg-danger-soft"
 								>
 									{$t('common.delete')}
 								</button>
@@ -320,24 +403,90 @@
 					<label for="proposal-template-type" class="mb-1 block text-support text-fg-muted"
 						>{$t('proposalTemplates.templateType')}</label
 					>
-					<input
+					<select
 						id="proposal-template-type"
 						bind:value={formTemplateType}
+						onchange={syncJsonFromFields}
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+					>
+						{#each TEMPLATE_TYPES as type (type)}
+							<option value={type}>{$t(`governance.type.${type}`)}</option>
+						{/each}
+						{#if !isKnownType && formTemplateType}
+							<option value={formTemplateType}>{formTemplateType}</option>
+						{/if}
+					</select>
+				</div>
+				<div>
+					<label for="proposal-template-default-title" class="mb-1 block text-support text-fg-muted"
+						>{$t('governanceUi.templates.defaultTitle')}</label
+					>
+					<input
+						id="proposal-template-default-title"
+						bind:value={formDefaultTitle}
+						oninput={syncJsonFromFields}
 						type="text"
+						placeholder={$t('governanceUi.templates.defaultTitlePlaceholder')}
 						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 					/>
 				</div>
 				<div>
-					<label for="proposal-template-content" class="mb-1 block text-support text-fg-muted"
-						>{$t('proposalTemplates.content')}</label
+					<label
+						for="proposal-template-default-domains"
+						class="mb-1 block text-support text-fg-muted"
+						>{$t('governanceUi.templates.defaultDomains')}</label
 					>
+					<input
+						id="proposal-template-default-domains"
+						bind:value={formDefaultDomainsText}
+						oninput={syncJsonFromFields}
+						type="text"
+						placeholder={$t('governanceUi.templates.defaultDomainsPlaceholder')}
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
+					/>
+					{#if parsedDomains.length > 0}
+						<div class="mt-1.5 flex flex-wrap gap-1.5">
+							{#each parsedDomains as domain, idx (idx)}
+								<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg-muted">{domain}</span>
+							{/each}
+						</div>
+					{/if}
+				</div>
+				<div>
+					<label for="proposal-template-body" class="mb-1 block text-support text-fg-muted"
+						>{$t('governanceUi.templates.bodyTemplate')}</label
+					>
+					<textarea
+						id="proposal-template-body"
+						bind:value={formBodyTemplate}
+						oninput={syncJsonFromFields}
+						rows="7"
+						placeholder={$t('governanceUi.templates.bodyTemplatePlaceholder')}
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
+					></textarea>
+				</div>
+
+				<details class="rounded-control border border-line bg-surface p-2.5">
+					<summary class="cursor-pointer text-meta text-fg-muted">
+						{$t('governanceUi.templates.advancedJson')}
+					</summary>
 					<textarea
 						id="proposal-template-content"
 						bind:value={formContentText}
-						rows="12"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
+						rows="8"
+						class="mt-2 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
 					></textarea>
-				</div>
+					<div class="mt-2 flex justify-end">
+						<button
+							type="button"
+							onclick={applyRawJsonToFields}
+							class="rounded-control border border-line bg-raised px-2.5 py-1 text-meta text-fg hover:bg-surface"
+						>
+							{$t('governanceUi.templates.applyJson')}
+						</button>
+					</div>
+				</details>
+
 				<div class="grid grid-cols-2 gap-3">
 					<label class="flex items-center gap-2 text-meta text-fg-muted">
 						<input type="checkbox" bind:checked={formIsDefault} />

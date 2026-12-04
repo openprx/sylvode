@@ -10,6 +10,13 @@
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
 
+	const TRUST_MODES = ['review_based', 'auto', 'manual', 'disabled'] as const;
+	const CRON_PRESETS = [
+		{ id: 'daily', cron: '0 0 * * *', labelKey: 'governanceUi.config.cronPresets.daily' },
+		{ id: 'weekly', cron: '0 0 * * 1', labelKey: 'governanceUi.config.cronPresets.weekly' },
+		{ id: 'monthly', cron: '0 0 1 * *', labelKey: 'governanceUi.config.cronPresets.monthly' }
+	] as const;
+
 	const projects = $derived($projectOptionsStore.items);
 	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
 	let selectedProjectId = $state('');
@@ -23,8 +30,19 @@
 	let autoReviewDays = $state(30);
 	let reviewReminderDays = $state(7);
 	let auditReportCron = $state('0 0 1 * *');
-	let trustUpdateMode = $state('auto');
+	let customCronMode = $state(false);
+	let trustUpdateMode = $state('review_based');
 	let configText = $state('{}');
+
+	const activeCronPreset = $derived.by(() => {
+		if (customCronMode) return 'custom';
+		const matched = CRON_PRESETS.find((preset) => preset.cron === auditReportCron.trim());
+		return matched ? matched.id : 'custom';
+	});
+
+	const isKnownTrustMode = $derived(
+		TRUST_MODES.includes(trustUpdateMode as (typeof TRUST_MODES)[number])
+	);
 
 	onMount(() => {
 		void init();
@@ -52,9 +70,22 @@
 		reviewRequired = res.data.review_required;
 		autoReviewDays = res.data.auto_review_days;
 		reviewReminderDays = res.data.review_reminder_days;
-		auditReportCron = res.data.audit_report_cron;
-		trustUpdateMode = res.data.trust_update_mode;
+		auditReportCron = res.data.audit_report_cron || '0 0 1 * *';
+		customCronMode = !CRON_PRESETS.some((preset) => preset.cron === auditReportCron.trim());
+		trustUpdateMode = res.data.trust_update_mode || 'review_based';
 		configText = JSON.stringify(res.data.config ?? {}, null, 2);
+	}
+
+	function selectCronPreset(presetId: string) {
+		if (presetId === 'custom') {
+			customCronMode = true;
+			return;
+		}
+		const preset = CRON_PRESETS.find((item) => item.id === presetId);
+		if (preset) {
+			auditReportCron = preset.cron;
+			customCronMode = false;
+		}
 	}
 
 	function parseConfig(): Record<string, unknown> | null {
@@ -139,7 +170,7 @@
 				</div>
 
 				<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-					<label class="flex items-center gap-2 text-support text-fg">
+					<label class="flex items-center gap-2 text-support text-fg md:col-span-2">
 						<input
 							id="governance-config-review-required"
 							type="checkbox"
@@ -175,45 +206,89 @@
 							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 						/>
 					</div>
-					<div>
-						<label
-							for="governance-config-audit-report-cron"
-							class="mb-1 block text-support text-fg-muted"
-							>{$t('governanceConfig.auditReportCron')}</label
-						>
-						<input
-							id="governance-config-audit-report-cron"
-							bind:value={auditReportCron}
-							type="text"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
-						/>
-					</div>
 					<div class="md:col-span-2">
 						<label
 							for="governance-config-trust-update-mode"
 							class="mb-1 block text-support text-fg-muted"
 							>{$t('governanceConfig.trustUpdateMode')}</label
 						>
-						<input
+						<select
 							id="governance-config-trust-update-mode"
 							bind:value={trustUpdateMode}
-							type="text"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
-						/>
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+						>
+							{#each TRUST_MODES as mode (mode)}
+								<option value={mode}>{$t(`governanceUi.config.trustUpdateModes.${mode}`)}</option>
+							{/each}
+							{#if !isKnownTrustMode && trustUpdateMode}
+								<option value={trustUpdateMode}>{trustUpdateMode}</option>
+							{/if}
+						</select>
+					</div>
+					<div class="space-y-2 md:col-span-2">
+						<label
+							for="governance-config-audit-report-cron"
+							class="block text-support text-fg-muted"
+							>{$t('governanceConfig.auditReportCron')}</label
+						>
+						<div class="flex flex-wrap gap-2">
+							{#each CRON_PRESETS as preset (preset.id)}
+								<button
+									type="button"
+									onclick={() => selectCronPreset(preset.id)}
+									class={`rounded-control border px-3 py-1.5 text-meta ${
+										activeCronPreset === preset.id
+											? 'rf-filled border-primary bg-primary text-on-primary'
+											: 'border-line bg-surface text-fg hover:bg-raised'
+									}`}
+								>
+									{$t(preset.labelKey)}
+								</button>
+							{/each}
+							<button
+								type="button"
+								onclick={() => selectCronPreset('custom')}
+								class={`rounded-control border px-3 py-1.5 text-meta ${
+									activeCronPreset === 'custom'
+										? 'rf-filled border-primary bg-primary text-on-primary'
+										: 'border-line bg-surface text-fg hover:bg-raised'
+								}`}
+							>
+								{$t('governanceUi.config.cronPresets.custom')}
+							</button>
+						</div>
+						{#if activeCronPreset === 'custom'}
+							<input
+								id="governance-config-audit-report-cron"
+								bind:value={auditReportCron}
+								type="text"
+								placeholder="0 0 1 * *"
+								class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-label text-fg"
+							/>
+						{:else}
+							<p class="text-meta text-fg-muted">
+								<span class="font-mono">{auditReportCron}</span>
+							</p>
+						{/if}
 					</div>
 				</div>
 
-				<div>
-					<label for="governance-config-json" class="mb-1 block text-support text-fg-muted"
-						>{$t('governanceConfig.configJson')}</label
-					>
-					<textarea
-						id="governance-config-json"
-						bind:value={configText}
-						rows="10"
-						class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
-					></textarea>
-				</div>
+				<details class="rounded-control border border-line bg-surface p-3">
+					<summary class="cursor-pointer text-support font-medium text-fg">
+						{$t('governanceUi.config.advancedJsonSummary')}
+					</summary>
+					<div class="mt-3">
+						<label for="governance-config-json" class="mb-1 block text-meta text-fg-muted"
+							>{$t('governanceConfig.configJson')}</label
+						>
+						<textarea
+							id="governance-config-json"
+							bind:value={configText}
+							rows="8"
+							class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
+						></textarea>
+					</div>
+				</details>
 
 				<div class="flex justify-end">
 					<button
