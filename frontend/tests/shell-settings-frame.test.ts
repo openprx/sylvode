@@ -113,13 +113,13 @@ suite.check('workspace sections and the instance sections keep their URLs', () =
 		[
 			`/workspace/${W}/settings`,
 			`/workspace/${W}/members`,
+			`/workspace/${W}/settings/drafts`,
 			`/workspace/${W}/webhooks`,
 			`/workspace/${W}/connections`,
 			`/workspace/${W}/workflows`,
 			`/workspace/${W}/settings/flow`,
 			`/workspace/${W}/settings/navigation`,
-			`/workspace/${W}/settings/installations`,
-			`/workspace/${W}/settings/drafts`
+			`/workspace/${W}/settings/installations`
 		],
 		'workspace hrefs'
 	);
@@ -163,8 +163,8 @@ suite.check('project settings: the project group only, for owners and admins', (
 	assertEqual(model[0].caption, 'Core', 'project name as caption');
 	assertEqual(
 		model[0].sections[0].href,
-		`/workspace/${W}/projects/p1/settings/execution`,
-		'execution is first section'
+		`/workspace/${W}/projects/p1/settings`,
+		'general is first section'
 	);
 	const plugins = model[0].sections.find((s) => s.id === 'plugins');
 	assertEqual(plugins?.href, `/workspace/${W}/projects/p1/settings/plugins`, 'plugins section');
@@ -252,6 +252,8 @@ await suite.checkAsync(
 		const member = await render({ workspaceRole: 'member' });
 		assertEqual(count(member, /<h2 /g), 1, 'one heading');
 		assert(!member.includes('data-settings-group="workspace"'), 'no workspace group');
+		assert(member.includes('data-settings-non-admin'), 'non-admin workspace note shown');
+		assert(member.includes('data-shell="settings-workspace-switcher"'), 'workspace switcher shown');
 		const personal = await render({ scope: 'personal' });
 		assert(personal.includes('data-settings-choose'), 'choose a workspace');
 		assert(!personal.includes('data-settings-section="members"'), 'no workspace sections');

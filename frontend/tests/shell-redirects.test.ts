@@ -24,20 +24,20 @@ suite.check('path parameters are encoded in the target', () => {
 	);
 });
 
-suite.check('project settings landing goes to execution for every type', () => {
+suite.check('project settings landing goes to general settings for every type', () => {
 	assertEqual(
 		projectSettingsTarget(W, P, 'custom_form'),
-		`/workspace/${W}/projects/${P}/settings/execution`,
+		`/workspace/${W}/projects/${P}/settings`,
 		'case 11'
 	);
 	assertEqual(
 		projectSettingsTarget(W, P, 'software'),
-		`/workspace/${W}/projects/${P}/settings/execution`,
+		`/workspace/${W}/projects/${P}/settings`,
 		'case 12'
 	);
 	assertEqual(
 		projectSettingsTarget(W, P, undefined),
-		`/workspace/${W}/projects/${P}/settings/execution`,
+		`/workspace/${W}/projects/${P}/settings`,
 		'case 13'
 	);
 });
@@ -45,7 +45,7 @@ suite.check('project settings landing goes to execution for every type', () => {
 suite.check('project settings landing keeps query and fragment', () => {
 	assertEqual(
 		projectSettingsTarget(W, P, 'custom_form', '?x=1', '#h'),
-		`/workspace/${W}/projects/${P}/settings/execution?x=1#h`,
+		`/workspace/${W}/projects/${P}/settings?x=1#h`,
 		'case 14'
 	);
 });

@@ -1,0 +1,216 @@
+{
+	"uxP4": {
+		"shell": {
+			"search": "Search or jump…",
+			"searchButton": "Open command palette"
+		},
+		"settings": {
+			"backToWorkspace": "Back to workspace",
+			"backToProject": "Back to project",
+			"switchWorkspace": "Switch workspace",
+			"personalScope": "Personal",
+			"workspaceAdminOnly": "Only workspace administrators can manage workspace settings",
+			"subgroups": {
+				"general": "General & Overview",
+				"membersAccess": "Members & Access",
+				"automation": "Automation & Integrations",
+				"structure": "Structure & Docs"
+			}
+		},
+		"palette": {
+			"globalSearch": "Global Search"
+		},
+		"projectSettings": {
+			"navGeneral": "General Settings",
+			"navExecution": "AI Runners & Automation",
+			"groupGeneral": "General",
+			"pageTitle": "Sylvode - Project General Settings",
+			"title": "Project General Settings",
+			"description": "Manage project details, default workflow, workspace labels, and deletion.",
+			"thing": "project general settings",
+			"basicTitle": "Basic Information",
+			"basicDescription": "The project name and description appear in project lists and navigation.",
+			"nameLabel": "Project name",
+			"nameRequired": "Enter a project name",
+			"keyLabel": "Project key",
+			"keyHelper": "Used as the prefix for work items (such as {key}-1). Cannot be changed after creation.",
+			"copyKey": "Copy key",
+			"keyCopied": "Project key copied",
+			"descriptionLabel": "Description",
+			"descriptionPlaceholder": "Briefly describe the project's purpose or scope…",
+			"saveBasic": "Save changes",
+			"saving": "Saving…",
+			"saved": "Project settings saved",
+			"noChanges": "No unsaved changes",
+			"workflowTitle": "Workflow",
+			"workflowDescription": "Assign a specific workflow to this project, or inherit the workspace default.",
+			"workflowLabel": "Project workflow",
+			"workflowInherit": "Inherit workspace default workflow",
+			"workflowCurrentSource": "Active: {name} (source: {source})",
+			"workflowSourceProject": "Project override",
+			"workflowSourceWorkspace": "Workspace default",
+			"workflowSourceSystem": "System default",
+			"saveWorkflow": "Apply workflow",
+			"workflowSaved": "Project workflow updated",
+			"labelsTitle": "Project Labels",
+			"labelsDescription": "Labels are shared across projects in this workspace. Create or remove labels inline.",
+			"labelNamePlaceholder": "New label name…",
+			"labelColorLabel": "Choose label color",
+			"addLabel": "Add label",
+			"labelCreated": "Label created",
+			"labelDeleted": "Label deleted",
+			"labelEmpty": "No labels yet. Add one above to get started.",
+			"labelDeleteTitle": "Delete label \"{name}\"?",
+			"labelDeleteBody": "This label will be removed from the workspace and all work items using it. This cannot be undone.",
+			"labelDeleteConfirm": "Delete label",
+			"dangerTitle": "Danger Zone",
+			"dangerDescription": "Deleting this project permanently removes all its work items, forms, sites, and settings.",
+			"deleteProject": "Delete project",
+			"deleteDialogTitle": "Permanently delete project \"{name}\"?",
+			"deleteDialogBody": "This cannot be undone. Type the project name \"{name}\" to confirm deletion.",
+			"deleteConfirmLabel": "Type project name to confirm",
+			"deleteConfirmMismatch": "Enter the exact project name to continue",
+			"deleteAction": "Delete project permanently",
+			"deleting": "Deleting…",
+			"deleteSuccess": "Project deleted"
+		},
+		"approvals": {
+			"title": "Workspace Approval Center",
+			"description": "Review pending approvals for bot writes, form and layout drafts, site pages, and package uploads in one place.",
+			"categoryLabel": "Filter by approval category",
+			"categories": {
+				"all": "All",
+				"bot_write": "Bot writes",
+				"form_layout": "Forms & layouts",
+				"site_page": "Site pages",
+				"package_upload": "Package uploads"
+			},
+			"emptyFiltered": "No approvals match the current filter."
+		},
+		"connections": {
+			"allBots": "All bots",
+			"botSelectPlaceholder": "Select a bot…",
+			"toolPlaceholder": "Type a tool name or choose a common preset…",
+			"actionSummary": {
+				"issuesRead": "Read work items",
+				"issuesWrite": "Create or update work items",
+				"formsRead": "Read forms or records",
+				"formsWrite": "Write forms or records",
+				"flowRead": "Read Flow documents",
+				"flowWrite": "Edit Flow documents",
+				"sitesRead": "Read site configuration",
+				"sitesWrite": "Update site configuration",
+				"draftsAction": "Submit or manage approval drafts",
+				"projectsRead": "Read project details",
+				"projectsWrite": "Modify project configuration",
+				"fallbackGet": "Read API resource",
+				"fallbackPost": "Create resource or invoke action",
+				"fallbackPut": "Update resource configuration",
+				"fallbackPatch": "Partially update resource",
+				"fallbackDelete": "Delete resource"
+			}
+		},
+		"botWizard": {
+			"goalLegend": "Choose how this token will connect",
+			"goalHint": "Pick your goal and we will automatically select the matching transport protocol.",
+			"goals": {
+				"mcp": {
+					"title": "Connect AI Assistant (MCP)",
+					"description": "For Claude, Cursor, PRX, and other MCP-compatible agents over Streamable HTTP.",
+					"badge": "Recommended"
+				},
+				"cli": {
+					"title": "Command Line (CLI)",
+					"description": "For running sylvode CLI commands locally or inside CI/CD pipelines.",
+					"badge": "CLI"
+				},
+				"rest": {
+					"title": "Scripts & Services (REST API)",
+					"description": "For custom scripts, backend services, or direct HTTP API calls.",
+					"badge": "API"
+				}
+			},
+			"customToggle": "Custom transport protocol (advanced)",
+			"snippetTitle": "Ready-to-use setup snippet",
+			"snippetHint": "Includes your newly generated token. Copy and paste to connect right away.",
+			"copySnippet": "Copy snippet",
+			"snippetCopied": "Setup snippet copied",
+			"snippetMcpLabel": "mcp.json configuration",
+			"snippetCliLabel": "CLI environment & verify command",
+			"snippetRestLabel": "curl example"
+		},
+		"navEditor": {
+			"iconLabel": "Icon",
+			"iconNone": "Default",
+			"labelPrimary": "Display label",
+			"addOtherLocale": "Add translation in another language",
+			"otherLocaleEn": "English label",
+			"otherLocaleZh": "Chinese label (中文)",
+			"sectionName": "Section name",
+			"removeSectionNotEmpty": "Remove or move all entries out of this section first",
+			"unsavedTitle": "Discard unsaved navigation changes?",
+			"unsavedBody": "Your changes to the sidebar navigation have not been saved and will be lost if you leave.",
+			"unsavedConfirm": "Discard changes"
+		},
+		"sites": {
+			"previewDraft": "Preview draft site",
+			"previewOpen": "Open site",
+			"advancedDeploy": "Advanced: Custom domain & embedding",
+			"selectAllSafe": "Select all safe fields",
+			"clearFields": "Clear selection"
+		},
+		"inbound": {
+			"insertVarsLabel": "Click to insert placeholder:",
+			"sampleFormMode": "Visual form",
+			"editRawJson": "Edit raw JSON",
+			"backToForm": "Back to visual form",
+			"sampleKind": "Event kind",
+			"sampleSeverity": "Severity",
+			"sampleTitle": "Event title",
+			"sampleFormHint": "Fields below build a valid inbound event JSON envelope live."
+		},
+		"inbox": {
+			"filters": {
+				"label": "Filter notifications",
+				"all": "All",
+				"unread": "Unread",
+				"mentions": "Mentions",
+				"approvals": "Approvals"
+			},
+			"emptyFilter": "No notifications in this filter.",
+			"clickHint": "Click a notification card to open its target",
+			"opening": "Opening…",
+			"openTarget": "Open",
+			"deleteTitle": "Delete this notification?",
+			"deleteBody": "This notification will be permanently removed.",
+			"deleteConfirm": "Delete notification"
+		},
+		"personalSettings": {
+			"appearanceTitle": "Appearance & Language",
+			"appearanceDescription": "Theme and language preferences take effect immediately with no save needed.",
+			"instantApply": "Applies immediately",
+			"profileDescription": "Update your display name, email address, and avatar URL.",
+			"avatarPreview": "Avatar preview",
+			"loadFailedTitle": "Could not load your profile",
+			"thing": "personal settings"
+		},
+		"auditReport": {
+			"periodLabel": "Audit Period",
+			"reviewedProposals": "Reviewed",
+			"avgRating": "Average Rating",
+			"noData": "No data recorded",
+			"ratingShare": "{count} ({pct}%)",
+			"aiMetrics": {
+				"totalAiVotes": "AI Votes",
+				"aiProposalCount": "AI Proposals",
+				"humanVotes": "Human Votes",
+				"aiParticipationRate": "AI Participation",
+				"fallbackMetric": "Metric"
+			},
+			"domainPassed": "{approved} / {total} approved",
+			"domainPassRate": "{rate}% pass rate",
+			"insightsEmpty": "No key insights were recorded for this period.",
+			"technicalDetails": "Technical details (raw JSON)"
+		}
+	}
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import Search from '@lucide/svelte/icons/search';
 	import Avatar from '../../ui/avatar/Avatar.svelte';
 	import IconButton from '../../ui/icon-button/IconButton.svelte';
 	import Menu from '../../ui/menu/Menu.svelte';
@@ -26,6 +27,8 @@
 		confirmRestore: () => Promise<boolean>;
 		/** Whether the shortcut editor is open; the palette's "Edit navigation" sets it. */
 		editorOpen?: boolean;
+		/** Opens the command palette directly on narrow screens. */
+		onsearch?: () => void;
 	}
 
 	let {
@@ -35,7 +38,8 @@
 		shortcuts,
 		currentPage,
 		confirmRestore,
-		editorOpen = $bindable(false)
+		editorOpen = $bindable(false),
+		onsearch
 	}: Props = $props();
 
 	let list = $state<HTMLElement | null>(null);
@@ -115,6 +119,14 @@
 		{/each}
 	</div>
 
+	<span class="tool">
+		<IconButton
+			icon={Search}
+			label={$t('uxP4.shell.searchButton')}
+			data-shell="rail-search"
+			onclick={() => onsearch?.()}
+		/>
+	</span>
 	<span bind:this={moreButton} class="tool">
 		<IconButton
 			icon={Ellipsis}

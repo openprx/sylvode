@@ -51,7 +51,7 @@ suite.check('settings mode by route', () => {
 	const cases: Array<[string, string, string]> = [
 		[`/workspace/${W}/projects/${P}/settings/plugins`, 'project', 'plugins'],
 		[`/workspace/${W}/projects/${P}/settings/plugins/creator`, 'project', 'plugins'],
-		[`/workspace/${W}/projects/${P}/settings`, 'project', 'plugins'],
+		[`/workspace/${W}/projects/${P}/settings`, 'project', 'general'],
 		[`/workspace/${W}/settings/flow/operations`, 'workspace', 'flow'],
 		[`/workspace/${W}/settings/flow/package/imports/i`, 'workspace', 'flow'],
 		[`/workspace/${W}/settings/navigation`, 'workspace', 'navigation'],
@@ -198,13 +198,13 @@ suite.check('settings groups follow the viewer', () => {
 		[
 			`/workspace/${W}/settings`,
 			`/workspace/${W}/members`,
+			`/workspace/${W}/settings/drafts`,
 			`/workspace/${W}/webhooks`,
 			`/workspace/${W}/connections`,
 			`/workspace/${W}/workflows`,
 			`/workspace/${W}/settings/flow`,
 			`/workspace/${W}/settings/navigation`,
-			`/workspace/${W}/settings/installations`,
-			`/workspace/${W}/settings/drafts`
+			`/workspace/${W}/settings/installations`
 		],
 		'workspace hrefs keep today URLs'
 	);
@@ -216,11 +216,7 @@ suite.check('project settings show the project group only', () => {
 	const groups = settingsGroups({ ...viewer, project });
 	assertEqual(groups.length, 1, 'one group');
 	assertEqual(groups[0].id, 'project', 'project');
-	assertEqual(
-		groups[0].sections[0].href,
-		`/workspace/${W}/projects/${P}/settings/execution`,
-		'execution href'
-	);
+	assertEqual(groups[0].sections[0].href, `/workspace/${W}/projects/${P}/settings`, 'general href');
 	assert(
 		groups[0].sections.some((s) => s.href === `/workspace/${W}/projects/${P}/settings/plugins`),
 		'plugins href present'
@@ -278,7 +274,7 @@ suite.check('page titles', () => {
 	);
 	assertEqual(
 		pageTitle(`/workspace/${W}/projects/${P}/settings`, t),
-		'execution.connection.title',
+		'uxP4.projectSettings.pageTitle',
 		'settings landing'
 	);
 	assertEqual(pageTitle(`/workspace/${W}/projects/${P}`, t), 'pageTitle.projectDetail', 'project');

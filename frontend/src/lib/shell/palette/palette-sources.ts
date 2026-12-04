@@ -217,6 +217,24 @@ export function gotoEntries(input: GotoInput): PaletteEntry[] {
 		});
 	}
 	out.push({
+		id: 'goto:governance',
+		group: 'goto',
+		kind: 'destination',
+		title: t(DESTINATIONS.governance.labelKey),
+		verb,
+		glyph: DESTINATIONS.governance.glyph,
+		href: input.lastFor('governance', input.scope) ?? '/governance'
+	});
+	out.push({
+		id: 'goto:search',
+		group: 'goto',
+		kind: 'search',
+		title: t('uxP4.palette.globalSearch'),
+		verb,
+		glyph: 'search',
+		href: '/search'
+	});
+	out.push({
 		id: 'goto:settings',
 		group: 'goto',
 		kind: 'settings',

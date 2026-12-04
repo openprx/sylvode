@@ -405,6 +405,7 @@
 		<NarrowTopBar
 			model={railModel}
 			ondestination={chooseDestination}
+			onsearch={() => (paletteOpen = true)}
 			{account}
 			{shortcuts}
 			{currentPage}

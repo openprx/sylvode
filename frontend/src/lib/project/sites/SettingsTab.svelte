@@ -51,6 +51,7 @@
 	let originError = $state('');
 	let ancestorsError = $state('');
 	let formError = $state('');
+	let advancedDeployOpen = $state(false);
 
 	// The form follows the stored site: on load, and again after any save (which returns the site).
 	$effect(() => {
@@ -216,49 +217,51 @@
 		</div>
 	</section>
 
-	<section class="group">
-		<h2>{$t('sites.settings.deployHeading')}</h2>
-		<p class="note">{$t('sites.settings.deployLead')}</p>
-		{#if site.url_mode === 'same_origin'}
-			<TipBar tone="neutral" data-testid="same-origin-note">
-				{$t('sites.settings.sameOriginNote')}
-			</TipBar>
-		{/if}
-		<TextField
-			label={$t('sites.settings.origin')}
-			bind:value={origin}
-			helper={$t('sites.settings.originHelper')}
-			error={originError || undefined}
-			disabled={!isAdmin}
-			placeholder="https://help.example.com"
-			autocomplete="off"
-			inputmode="url"
-		/>
-		<Textarea
-			label={$t('sites.settings.ancestors')}
-			bind:value={ancestors}
-			helper={$t('sites.settings.ancestorsHelper')}
-			error={ancestorsError || undefined}
-			disabled={!isAdmin}
-			rows={3}
-		/>
-		{#if isAdmin}
-			<div class="row">
-				<Button
-					variant="secondary"
-					loading={busy === 'deploy'}
-					disabled={!deployDirty}
-					disabledReason={$t('sites.settings.noChanges')}
-					onclick={() => void saveDeploy()}
-					data-testid="save-deploy"
-				>
-					{$t('sites.settings.save')}
-				</Button>
-			</div>
-		{:else}
-			<p class="note">{$t('sites.settings.adminOnly')}</p>
-		{/if}
-	</section>
+	<details class="advanced-deploy" bind:open={advancedDeployOpen} data-testid="advanced-deploy">
+		<summary class="advanced-summary">{$t('uxP4.sites.advancedDeploy')}</summary>
+		<section class="group advanced-body">
+			<p class="note">{$t('sites.settings.deployLead')}</p>
+			{#if site.url_mode === 'same_origin'}
+				<TipBar tone="neutral" data-testid="same-origin-note">
+					{$t('sites.settings.sameOriginNote')}
+				</TipBar>
+			{/if}
+			<TextField
+				label={$t('sites.settings.origin')}
+				bind:value={origin}
+				helper={$t('sites.settings.originHelper')}
+				error={originError || undefined}
+				disabled={!isAdmin}
+				placeholder="https://help.example.com"
+				autocomplete="off"
+				inputmode="url"
+			/>
+			<Textarea
+				label={$t('sites.settings.ancestors')}
+				bind:value={ancestors}
+				helper={$t('sites.settings.ancestorsHelper')}
+				error={ancestorsError || undefined}
+				disabled={!isAdmin}
+				rows={3}
+			/>
+			{#if isAdmin}
+				<div class="row">
+					<Button
+						variant="secondary"
+						loading={busy === 'deploy'}
+						disabled={!deployDirty}
+						disabledReason={$t('sites.settings.noChanges')}
+						onclick={() => void saveDeploy()}
+						data-testid="save-deploy"
+					>
+						{$t('sites.settings.save')}
+					</Button>
+				</div>
+			{:else}
+				<p class="note">{$t('sites.settings.adminOnly')}</p>
+			{/if}
+		</section>
+	</details>
 </div>
 
 <style>
@@ -298,5 +301,20 @@
 	}
 	code {
 		overflow-wrap: anywhere;
+	}
+	.advanced-deploy {
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-card);
+		padding: var(--rf-space-4) var(--rf-space-5);
+		background: var(--rf-bg);
+	}
+	.advanced-summary {
+		cursor: pointer;
+		font-size: var(--rf-size-secondary);
+		font-weight: var(--rf-weight-semibold);
+		color: var(--rf-text);
+	}
+	.advanced-body {
+		margin-top: var(--rf-space-5);
 	}
 </style>

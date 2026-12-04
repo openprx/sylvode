@@ -83,7 +83,7 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 	});
 
 	if (inWorkspace && wsSection === 'projects' && segs[4] === 'settings')
-		return inSettings(settings('project', segs[5] ?? 'plugins'));
+		return inSettings(settings('project', segs[5] ?? 'general'));
 	if (inWorkspace && wsSection === 'settings')
 		return inSettings(
 			settings(

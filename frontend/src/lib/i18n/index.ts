@@ -28,6 +28,7 @@ register('zh', async () =>
 		(await import('./ux-guardrails.zh.json')).default as Messages,
 		(await import('./ux-plugins-nav.zh.json')).default as Messages,
 		(await import('./ux-work-surfaces.zh.json')).default as Messages,
+		(await import('./ux-p4-settings.zh.json')).default as Messages,
 		...Object.values(uiZh)
 	)
 );
@@ -37,6 +38,7 @@ register('en', async () =>
 		(await import('./ux-guardrails.en.json')).default as Messages,
 		(await import('./ux-plugins-nav.en.json')).default as Messages,
 		(await import('./ux-work-surfaces.en.json')).default as Messages,
+		(await import('./ux-p4-settings.en.json')).default as Messages,
 		...Object.values(uiEn)
 	)
 );

@@ -6,6 +6,8 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import { issuesApi } from '#lib/api/issues.js';
 	import {
 		notificationsApi,
@@ -16,13 +18,20 @@
 	import { TITLE_KEYS, changeContentText, isChangeKind } from '#lib/notifications/change-text.js';
 	import { nameOrSomeone } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import { timeAgo } from '#lib/utils/timeago.js';
+
+	type InboxFilter = 'all' | 'unread' | 'mentions' | 'approvals';
+
+	const FILTERS: readonly InboxFilter[] = ['all', 'unread', 'mentions', 'approvals'];
 
 	let notifications = $state<Notification[]>([]);
 	let loading = $state(true);
 	let errorMessage = $state('');
 	let operatingId = $state<string | null>(null);
+	let navigatingId = $state<string | null>(null);
 	let markingAll = $state(false);
+	let activeFilter = $state<InboxFilter>('all');
 
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain cache that nothing renders from
 	const issueRouteCache = new Map<string, string>();
@@ -31,17 +40,56 @@
 		await loadNotifications();
 	});
 
+	function isMention(item: Notification): boolean {
+		return (
+			item.type === 'mention' ||
+			item.type === 'mentioned' ||
+			item.content.startsWith('mentioned_by:')
+		);
+	}
+
+	function isApproval(item: Notification): boolean {
+		return (
+			item.type.includes('approval') ||
+			item.type.includes('draft') ||
+			item.content.startsWith('approval_requested:') ||
+			Boolean(item.link?.includes('/settings/drafts'))
+		);
+	}
+
+	function matchesFilter(item: Notification, filter: InboxFilter): boolean {
+		if (filter === 'all') return true;
+		if (filter === 'unread') return !item.is_read;
+		if (filter === 'mentions') return isMention(item);
+		if (filter === 'approvals') return isApproval(item);
+		return true;
+	}
+
+	const filterCounts = $derived.by(() => ({
+		all: notifications.length,
+		unread: notifications.filter((item) => !item.is_read).length,
+		mentions: notifications.filter(isMention).length,
+		approvals: notifications.filter(isApproval).length
+	}));
+
+	const filteredNotifications = $derived(
+		notifications.filter((item) => matchesFilter(item, activeFilter))
+	);
+
 	const unreadNotifications = $derived.by(() =>
-		notifications
+		filteredNotifications
 			.filter((item) => !item.is_read)
 			.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 	);
 
 	const readNotifications = $derived.by(() =>
-		notifications
+		filteredNotifications
 			.filter((item) => item.is_read)
 			.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 	);
+
+	const totalUnread = $derived(filterCounts.unread);
+	const totalRead = $derived(notifications.length - totalUnread);
 
 	async function loadNotifications() {
 		loading = true;
@@ -80,12 +128,10 @@
 	}
 
 	function getNotificationTitle(notification: Notification): string {
-		// A change notification is titled by its kind: the item's title is in its content.
 		if (isChangeKind(notification.type)) {
 			return get(t)(TITLE_KEYS[notification.type]);
 		}
 
-		// Prefer issue title when available
 		if (notification.issue_title) {
 			return notification.issue_title;
 		}
@@ -103,7 +149,6 @@
 		}
 	}
 
-	// The alert chain writes `<kind>:<argument>` content built from Sylvode values only.
 	function alertNotificationContent(content: string): string | null {
 		const translate = get(t);
 		const alertSeverity = content.match(/^alert_(opened|escalated):([A-Z]+):([\s\S]*)$/);
@@ -146,7 +191,6 @@
 		}
 
 		if (notification.content.startsWith('approval_requested:')) {
-			// `<bot name>|<operation>`, both built by the server.
 			const [bot = '', operation = ''] = notification.content
 				.substring('approval_requested:'.length)
 				.split('|');
@@ -154,7 +198,6 @@
 		}
 
 		if (notification.content.startsWith('mentioned_by:')) {
-			// An empty name is "Someone": the server never sends an id here.
 			const actor = nameOrSomeone(notification.content.substring('mentioned_by:'.length), get(t));
 			return get(t)('notification.mentionedContent', { values: { actor } });
 		}
@@ -168,6 +211,28 @@
 			default:
 				return notification.content;
 		}
+	}
+
+	function safeInternalLink(link?: string): string | null {
+		if (!link) return null;
+		const trimmed = link.trim();
+		if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+		return null;
+	}
+
+	function hasTarget(notification: Notification): boolean {
+		if (safeInternalLink(notification.link)) return true;
+		if (notification.related_issue_id) return true;
+		if (isApproval(notification) && notification.workspace_id) return true;
+		if (
+			notification.content.startsWith('alert_') &&
+			notification.workspace_id &&
+			notification.related_project_id
+		) {
+			return true;
+		}
+		if (notification.workspace_id && notification.related_project_id) return true;
+		return false;
 	}
 
 	async function markRead(id: string) {
@@ -186,7 +251,7 @@
 	}
 
 	async function markAllRead() {
-		if (markingAll || unreadNotifications.length === 0) return;
+		if (markingAll || totalUnread === 0) return;
 		markingAll = true;
 
 		const response = await notificationsApi.markAllRead();
@@ -202,6 +267,14 @@
 	}
 
 	async function deleteNotification(id: string) {
+		const ok = await confirmAction({
+			tone: 'destructive',
+			title: get(t)('uxP4.inbox.deleteTitle'),
+			body: get(t)('uxP4.inbox.deleteBody'),
+			confirmLabel: get(t)('uxP4.inbox.deleteConfirm')
+		});
+		if (!ok) return;
+
 		operatingId = id;
 		const response = await notificationsApi.delete(id);
 		operatingId = null;
@@ -239,13 +312,39 @@
 		return route;
 	}
 
-	async function goToIssue(notification: Notification) {
-		if (!notification.related_issue_id) {
-			return;
+	async function resolveTargetRoute(notification: Notification): Promise<string | null> {
+		const direct = safeInternalLink(notification.link);
+		if (direct) return direct;
+
+		if (notification.related_issue_id) {
+			return resolveIssueRoute(notification.related_issue_id);
 		}
 
-		const route = await resolveIssueRoute(notification.related_issue_id);
+		if (isApproval(notification) && notification.workspace_id) {
+			return `/workspace/${encodeURIComponent(notification.workspace_id)}/settings/drafts`;
+		}
+
+		if (
+			notification.content.startsWith('alert_') &&
+			notification.workspace_id &&
+			notification.related_project_id
+		) {
+			return `/workspace/${encodeURIComponent(notification.workspace_id)}/projects/${encodeURIComponent(notification.related_project_id)}/settings/alert-rules`;
+		}
+
+		if (notification.workspace_id && notification.related_project_id) {
+			return `/workspace/${encodeURIComponent(notification.workspace_id)}/projects/${encodeURIComponent(notification.related_project_id)}`;
+		}
+
+		return null;
+	}
+
+	async function openNotification(notification: Notification) {
+		if (navigatingId === notification.id || !hasTarget(notification)) return;
+		navigatingId = notification.id;
+		const route = await resolveTargetRoute(notification);
 		if (!route) {
+			navigatingId = null;
 			toast.error(get(t)('notification.cannotLocateIssue'));
 			return;
 		}
@@ -254,10 +353,111 @@
 			await markRead(notification.id);
 		}
 
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- cached in-app issue path
-		goto(route);
+		navigatingId = null;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in-app route
+		void goto(route);
+	}
+
+	function handleCardKeydown(event: KeyboardEvent, item: Notification) {
+		if (event.key === 'Enter' || event.key === ' ') {
+			event.preventDefault();
+			void openNotification(item);
+		}
 	}
 </script>
+
+{#snippet notificationBody(item: Notification, clickable: boolean, opening: boolean)}
+	<div class="flex items-start justify-between gap-3">
+		<div class="flex min-w-0 gap-3">
+			{#if !item.is_read}
+				<span class="mt-2 inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-badge"></span>
+			{/if}
+			<div
+				class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-surface text-fg-muted"
+			>
+				{#if opening}
+					<LoaderCircle size={16} class="animate-spin" aria-hidden="true" />
+				{:else}
+					<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							stroke-width="2"
+							d={getNotificationIcon(item.type)}
+						></path>
+					</svg>
+				{/if}
+			</div>
+			<div class="min-w-0">
+				<p class="font-medium text-fg">
+					{getNotificationTitle(item)}
+				</p>
+				<p class="mt-1 text-support text-fg-muted">
+					{getNotificationContent(item)}
+				</p>
+			</div>
+		</div>
+		<div class="flex shrink-0 items-center gap-2 text-meta text-fg-muted">
+			<span>{opening ? $t('uxP4.inbox.opening') : formatRelativeTime(item.created_at)}</span>
+			{#if clickable}
+				<ChevronRight size={15} aria-hidden="true" />
+			{/if}
+		</div>
+	</div>
+	<div class="mt-4 flex flex-wrap gap-2">
+		{#if !item.is_read}
+			<button
+				type="button"
+				onclick={(e) => {
+					e.stopPropagation();
+					void markRead(item.id);
+				}}
+				disabled={operatingId === item.id}
+				class="rounded-control border border-line bg-raised px-3 py-1.5 text-label text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+			>
+				{operatingId === item.id ? $t('common.processing') : $t('notification.markRead')}
+			</button>
+		{/if}
+		<button
+			type="button"
+			onclick={(e) => {
+				e.stopPropagation();
+				void deleteNotification(item.id);
+			}}
+			disabled={operatingId === item.id}
+			class="rounded-control border border-line bg-raised px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
+		>
+			{$t('common.delete')}
+		</button>
+	</div>
+{/snippet}
+
+{#snippet notificationCard(item: Notification, muted: boolean)}
+	{@const clickable = hasTarget(item)}
+	{@const opening = navigatingId === item.id}
+	{#if clickable}
+		<div
+			class="cursor-pointer rounded-card border border-line bg-raised p-4 transition-colors hover:bg-surface sm:p-5 {muted
+				? 'opacity-80'
+				: ''}"
+			role="button"
+			tabindex="0"
+			aria-busy={opening ? 'true' : undefined}
+			data-notification-id={item.id}
+			onclick={() => void openNotification(item)}
+			onkeydown={(e) => handleCardKeydown(e, item)}
+		>
+			{@render notificationBody(item, true, opening)}
+		</div>
+	{:else}
+		<div
+			class="rounded-card border border-line bg-raised p-4 sm:p-5 {muted ? 'opacity-80' : ''}"
+			data-notification-id={item.id}
+		>
+			{@render notificationBody(item, false, false)}
+		</div>
+	{/if}
+{/snippet}
 
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
@@ -266,7 +466,7 @@
 				flush
 				title={$t('notification.title')}
 				description={$t('notification.unreadReadCount', {
-					values: { unread: unreadNotifications.length, read: readNotifications.length }
+					values: { unread: totalUnread, read: totalRead }
 				})}
 				primary={{
 					id: 'mark-all-read',
@@ -275,11 +475,35 @@
 					run: markAllRead,
 					disabledReason: markingAll
 						? $t('common.processing')
-						: unreadNotifications.length === 0
+						: totalUnread === 0
 							? $t('notification.nothingUnread')
 							: undefined
 				}}
 			/>
+		</div>
+
+		<div
+			class="mt-4 flex flex-wrap items-center gap-2"
+			role="group"
+			aria-label={$t('uxP4.inbox.filters.label')}
+		>
+			{#each FILTERS as filter (filter)}
+				<button
+					type="button"
+					aria-pressed={activeFilter === filter}
+					data-inbox-filter={filter}
+					onclick={() => (activeFilter = filter)}
+					class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-support font-medium transition-colors {activeFilter ===
+					filter
+						? 'border-fg bg-surface text-fg'
+						: 'border-line bg-raised text-fg-muted hover:bg-surface hover:text-fg'}"
+				>
+					<span>{$t(`uxP4.inbox.filters.${filter}`)}</span>
+					<span class="rounded-full bg-surface px-1.5 py-0.5 text-meta tabular-nums">
+						{filterCounts[filter]}
+					</span>
+				</button>
+			{/each}
 		</div>
 	</div>
 
@@ -295,6 +519,7 @@
 			<p class="mb-2 text-support font-medium text-danger">{$t('notification.loadFailed')}</p>
 			<p class="mb-4 text-support text-danger">{errorMessage}</p>
 			<button
+				type="button"
 				onclick={loadNotifications}
 				class="rounded-control bg-danger-soft px-4 py-2 text-label text-danger"
 			>
@@ -315,137 +540,49 @@
 			</div>
 			<p class="text-support text-fg-muted">{$t('notification.noNotifications')}</p>
 		</div>
+	{:else if filteredNotifications.length === 0}
+		<div
+			class="rounded-card border border-line bg-raised p-10 text-center text-support text-fg-muted"
+		>
+			{$t('uxP4.inbox.emptyFilter')}
+		</div>
 	{:else}
-		<section class="space-y-3">
-			<h2 class="text-subhead font-semibold text-fg">
-				{$t('notification.unread')} ({unreadNotifications.length})
-			</h2>
-			{#if unreadNotifications.length === 0}
-				<div class="rounded-card border border-line bg-raised p-5 text-support text-fg-muted">
-					{$t('notification.noUnread')}
-				</div>
-			{:else}
-				<div class="space-y-3">
-					{#each unreadNotifications as item (item.id)}
-						<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-							<div class="flex items-start justify-between gap-3">
-								<div class="flex min-w-0 gap-3">
-									<span class="mt-2 inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-badge"></span>
-									<div
-										class="inline-flex h-8 w-8 items-center justify-center rounded-control bg-surface text-fg-muted"
-									>
-										<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												stroke-width="2"
-												d={getNotificationIcon(item.type)}
-											></path>
-										</svg>
-									</div>
-									<div class="min-w-0">
-										<p class="font-medium text-fg">
-											{getNotificationTitle(item)}
-										</p>
-										<p class="mt-1 text-support text-fg-muted">
-											{getNotificationContent(item)}
-										</p>
-									</div>
-								</div>
-								<span class="shrink-0 text-meta text-fg-muted"
-									>{formatRelativeTime(item.created_at)}</span
-								>
-							</div>
-							<div class="mt-4 flex flex-wrap gap-2">
-								{#if item.related_issue_id}
-									<button
-										onclick={() => goToIssue(item)}
-										class="rounded-control border border-fg bg-raised px-3 py-1.5 text-label text-fg hover:bg-surface"
-									>
-										{$t('notification.viewIssue')}
-									</button>
-								{/if}
-								<button
-									onclick={() => markRead(item.id)}
-									disabled={operatingId === item.id}
-									class="rounded-control border px-3 py-1.5 text-label text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
-								>
-									{operatingId === item.id ? $t('common.processing') : $t('notification.markRead')}
-								</button>
-								<button
-									onclick={() => deleteNotification(item.id)}
-									disabled={operatingId === item.id}
-									class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
-								>
-									{$t('common.delete')}
-								</button>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</section>
+		{#if unreadNotifications.length > 0 || activeFilter === 'unread'}
+			<section class="space-y-3">
+				<h2 class="text-subhead font-semibold text-fg">
+					{$t('notification.unread')} ({unreadNotifications.length})
+				</h2>
+				{#if unreadNotifications.length === 0}
+					<div class="rounded-card border border-line bg-raised p-5 text-support text-fg-muted">
+						{$t('notification.noUnread')}
+					</div>
+				{:else}
+					<div class="space-y-3">
+						{#each unreadNotifications as item (item.id)}
+							{@render notificationCard(item, false)}
+						{/each}
+					</div>
+				{/if}
+			</section>
+		{/if}
 
-		<section class="space-y-3">
-			<h2 class="text-subhead font-semibold text-fg">
-				{$t('notification.read')} ({readNotifications.length})
-			</h2>
-			{#if readNotifications.length === 0}
-				<div class="rounded-card border border-line bg-raised p-5 text-support text-fg-muted">
-					{$t('notification.noRead')}
-				</div>
-			{:else}
-				<div class="space-y-3">
-					{#each readNotifications as item (item.id)}
-						<div class="rounded-card border border-line bg-raised p-4 sm:p-5 opacity-80">
-							<div class="flex items-start justify-between gap-3">
-								<div class="flex min-w-0 gap-3">
-									<div
-										class="inline-flex h-8 w-8 items-center justify-center rounded-control bg-surface text-fg-muted"
-									>
-										<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												stroke-width="2"
-												d={getNotificationIcon(item.type)}
-											></path>
-										</svg>
-									</div>
-									<div class="min-w-0">
-										<p class="font-medium text-fg">
-											{getNotificationTitle(item)}
-										</p>
-										<p class="mt-1 text-support text-fg-muted">
-											{getNotificationContent(item)}
-										</p>
-									</div>
-								</div>
-								<span class="shrink-0 text-meta text-fg-muted"
-									>{formatRelativeTime(item.created_at)}</span
-								>
-							</div>
-							<div class="mt-4 flex flex-wrap gap-2">
-								{#if item.related_issue_id}
-									<button
-										onclick={() => goToIssue(item)}
-										class="rounded-control border border-fg bg-raised px-3 py-1.5 text-label text-fg hover:bg-surface"
-									>
-										{$t('notification.viewIssue')}
-									</button>
-								{/if}
-								<button
-									onclick={() => deleteNotification(item.id)}
-									disabled={operatingId === item.id}
-									class="rounded-control border px-3 py-1.5 text-label text-danger hover:bg-danger-soft disabled:bg-surface disabled:text-fg-muted"
-								>
-									{$t('common.delete')}
-								</button>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</section>
+		{#if activeFilter !== 'unread'}
+			<section class="space-y-3">
+				<h2 class="text-subhead font-semibold text-fg">
+					{$t('notification.read')} ({readNotifications.length})
+				</h2>
+				{#if readNotifications.length === 0}
+					<div class="rounded-card border border-line bg-raised p-5 text-support text-fg-muted">
+						{$t('notification.noRead')}
+					</div>
+				{:else}
+					<div class="space-y-3">
+						{#each readNotifications as item (item.id)}
+							{@render notificationCard(item, true)}
+						{/each}
+					</div>
+				{/if}
+			</section>
+		{/if}
 	{/if}
 </div>

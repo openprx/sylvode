@@ -132,23 +132,26 @@ suite.check('settings sections and landing', () => {
 	const sections = settingsSections('custom_form', true, { base: base('p2'), translate: t });
 	assertEqual(
 		sections.length,
-		5,
-		'execution, drafts, inbound-sources (alerts hub), navigation, plugins'
+		6,
+		'general, execution, drafts, inbound-sources (alerts hub), navigation, plugins'
 	);
-	assertEqual(sections[0].id, 'execution', 'execution is first');
-	assertEqual(sections[0].href, `${base('p2')}/settings/execution`, 'execution href');
-	assertEqual(sections[0].label, 'T(execution.connection.title)', 'execution label');
-	assertEqual(sections[1].id, 'drafts', 'drafts follows execution');
-	assertEqual(sections[1].href, `${base('p2')}/settings/drafts`, 'drafts href');
-	assertEqual(sections[2].id, 'inbound-sources', 'alerts hub follows drafts');
-	assertEqual(sections[2].href, `${base('p2')}/settings/inbound-sources`, 'alerts hub href');
-	assertEqual(sections[2].label, 'T(shell.sections.projectAlertsHub)', 'alerts hub label');
-	assertDeepEqual(sections[2].alsoMatches, ['alert-rules'], 'alerts hub also matches alert-rules');
-	assertEqual(sections[3].id, 'navigation', 'navigation follows alerts hub');
-	assertEqual(sections[3].href, `${base('p2')}/settings/navigation`, 'navigation href');
-	assertEqual(sections[4].id, 'plugins', 'plugins follows navigation');
-	assertEqual(sections[4].href, `${base('p2')}/settings/plugins`, 'plugins href');
-	assertEqual(sections[4].label, 'T(shell.sections.projectPlugins)', 'plugins label');
+	assertEqual(sections[0].id, 'general', 'general is first');
+	assertEqual(sections[0].href, `${base('p2')}/settings`, 'general href');
+	assertEqual(sections[0].label, 'T(uxP4.projectSettings.navGeneral)', 'general label');
+	assertEqual(sections[1].id, 'execution', 'execution follows general');
+	assertEqual(sections[1].href, `${base('p2')}/settings/execution`, 'execution href');
+	assertEqual(sections[1].label, 'T(uxP4.projectSettings.navExecution)', 'execution label');
+	assertEqual(sections[2].id, 'drafts', 'drafts follows execution');
+	assertEqual(sections[2].href, `${base('p2')}/settings/drafts`, 'drafts href');
+	assertEqual(sections[3].id, 'inbound-sources', 'alerts hub follows drafts');
+	assertEqual(sections[3].href, `${base('p2')}/settings/inbound-sources`, 'alerts hub href');
+	assertEqual(sections[3].label, 'T(shell.sections.projectAlertsHub)', 'alerts hub label');
+	assertDeepEqual(sections[3].alsoMatches, ['alert-rules'], 'alerts hub also matches alert-rules');
+	assertEqual(sections[4].id, 'navigation', 'navigation follows alerts hub');
+	assertEqual(sections[4].href, `${base('p2')}/settings/navigation`, 'navigation href');
+	assertEqual(sections[5].id, 'plugins', 'plugins follows navigation');
+	assertEqual(sections[5].href, `${base('p2')}/settings/plugins`, 'plugins href');
+	assertEqual(sections[5].label, 'T(shell.sections.projectPlugins)', 'plugins label');
 	assertEqual(
 		settingsSections('custom_form', false, { base: base('p2') }).some(
 			(x) => x.id === 'inbound-sources'
@@ -158,8 +161,8 @@ suite.check('settings sections and landing', () => {
 	);
 	assertEqual(
 		settingsLanding(W, 'p2', 'custom_form'),
-		`${base('p2')}/settings/execution`,
-		'landing opens Tmux Notifications'
+		`${base('p2')}/settings`,
+		'landing opens Project General Settings'
 	);
 });
 

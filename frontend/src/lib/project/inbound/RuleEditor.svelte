@@ -167,6 +167,20 @@
 	);
 	const instructionCount = $derived([...draft.instructions].length);
 	const severityOrder = [...SEVERITIES].reverse();
+	const INSTRUCTION_CHIPS = [
+		'{alert_identifier}',
+		'{severity}',
+		'{occurrences}',
+		'{title}',
+		'{summary}'
+	] as const;
+
+	function insertPlaceholder(token: string) {
+		const current = draft.instructions;
+		const sep = current.length > 0 && !/\s$/.test(current) ? ' ' : '';
+		draft.instructions = `${current}${sep}${token}`;
+		clearServer();
+	}
 
 	/**
 	 * The unsaved rule in the shape `inboundApi.testRules` takes as `draft_rule` (and `replaces`
@@ -370,6 +384,14 @@
 			/>
 
 			<div class="field">
+				<div class="chip-bar" data-testid="instruction-placeholder-chips">
+					<span class="chip-label">{$t('uxP4.inbound.insertVarsLabel')}</span>
+					{#each INSTRUCTION_CHIPS as chip (chip)}
+						<button type="button" class="placeholder-chip" onclick={() => insertPlaceholder(chip)}>
+							{chip}
+						</button>
+					{/each}
+				</div>
 				<Textarea
 					label={$t('inbound.rules.instructions')}
 					bind:value={draft.instructions}
@@ -559,6 +581,30 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-3);
+	}
+	.chip-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--rf-space-2);
+	}
+	.chip-label {
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+	}
+	.placeholder-chip {
+		padding: var(--rf-space-1) var(--rf-space-3);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-full);
+		background: var(--rf-bg);
+		color: var(--rf-text);
+		font-family: var(--rf-font-mono-stack);
+		font-size: var(--rf-size-meta);
+		cursor: pointer;
+	}
+	.placeholder-chip:hover {
+		background: var(--rf-hover);
+		border-color: var(--rf-primary);
 	}
 	.caption {
 		font-size: var(--rf-size-secondary);

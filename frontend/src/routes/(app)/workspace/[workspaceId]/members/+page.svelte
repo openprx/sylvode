@@ -67,7 +67,20 @@
 	// Deliberately no default: a token works on exactly one surface, and silently picking one
 	// is how every token created here used to end up usable for the REST API only.
 	let tokenSurface = $state<BotTransportSurface | ''>('');
+	let showCustomSurfaces = $state(false);
 	let bots = $state<Bot[]>([]);
+
+	interface BotGoalPreset {
+		id: 'mcp' | 'cli' | 'rest';
+		surface: BotTransportSurface;
+		recommendedPermissions: BotPermission[];
+	}
+
+	const BOT_GOAL_PRESETS: readonly BotGoalPreset[] = [
+		{ id: 'mcp', surface: 'mcp_http', recommendedPermissions: ['read', 'write'] },
+		{ id: 'cli', surface: 'cli', recommendedPermissions: ['read', 'write'] },
+		{ id: 'rest', surface: 'rest', recommendedPermissions: ['read'] }
+	];
 	let createdToken = $state<CreateBotResponse | null>(null);
 	let showAccessDialog = $state(false);
 	let accessBot = $state<Bot | null>(null);
@@ -231,7 +244,14 @@
 		tokenExpiresAt = '';
 		tokenPermissions = ['read'];
 		tokenSurface = '';
+		showCustomSurfaces = false;
 		showCreateTokenModal = true;
+	}
+
+	function pickGoalPreset(preset: BotGoalPreset) {
+		tokenSurface = preset.surface;
+		tokenPermissions = [...preset.recommendedPermissions];
+		tokenErrors.clear('surface');
 	}
 
 	function togglePermission(permission: BotPermission) {
@@ -320,6 +340,52 @@
 	async function copyCreatedToken() {
 		if (!createdToken?.token) return;
 		if (await copyText(createdToken.token)) toast.success(get(t)('members.copyTokenSuccess'));
+		else toast.error(get(t)('members.copyTokenFailed'));
+	}
+
+	const setupSnippet = $derived.by((): { labelKey: string; code: string } | null => {
+		if (!createdToken) return null;
+		const origin =
+			typeof window !== 'undefined' && window.location?.origin
+				? window.location.origin
+				: 'https://your-sylvode.example';
+		const token = createdToken.token;
+		const surface = createdToken.transport_surface;
+		if (surface === 'mcp_http' || surface === 'mcp_sse' || surface === 'mcp_stdio') {
+			const mcpEndpoint = surface === 'mcp_sse' ? `${origin}/mcp/sse` : `${origin}/mcp`;
+			return {
+				labelKey: 'uxP4.botWizard.snippetMcpLabel',
+				code: JSON.stringify(
+					{
+						mcpServers: {
+							sylvode: {
+								url: mcpEndpoint,
+								headers: {
+									Authorization: `Bearer ${token}`
+								}
+							}
+						}
+					},
+					null,
+					2
+				)
+			};
+		}
+		if (surface === 'cli' || surface === 'cli_tools_call') {
+			return {
+				labelKey: 'uxP4.botWizard.snippetCliLabel',
+				code: `export SYLVODE_URL="${origin}"\nexport SYLVODE_TOKEN="${token}"\nsylvode whoami`
+			};
+		}
+		return {
+			labelKey: 'uxP4.botWizard.snippetRestLabel',
+			code: `curl -sS "${origin}/api/v1/workspaces/${workspaceId}/projects" \\\n  -H "Authorization: Bearer ${token}"`
+		};
+	});
+
+	async function copySetupSnippet() {
+		if (!setupSnippet) return;
+		if (await copyText(setupSnippet.code)) toast.success(get(t)('uxP4.botWizard.snippetCopied'));
 		else toast.error(get(t)('members.copyTokenFailed'));
 	}
 
@@ -727,44 +793,85 @@
 				: 'tokenSurfaceHint'}
 		>
 			<legend class="mb-1 block text-support font-medium text-fg">
-				{$t('members.transportSurface')}
+				{$t('uxP4.botWizard.goalLegend')}
 				<span class="text-danger" aria-hidden="true">*</span>
 			</legend>
 			<p id="tokenSurfaceHint" class="mb-2 text-meta text-fg-muted">
-				{$t('members.transportSurfaceHint')}
+				{$t('uxP4.botWizard.goalHint')}
 			</p>
-			<div class="space-y-2">
-				{#each BOT_TRANSPORT_SURFACES as surface (surface)}
-					<label
-						class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-support {tokenSurface ===
-						surface
+			<div class="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="bot-goal-cards">
+				{#each BOT_GOAL_PRESETS as preset (preset.id)}
+					{@const active = tokenSurface === preset.surface}
+					<button
+						type="button"
+						data-bot-goal={preset.id}
+						aria-pressed={active}
+						onclick={() => pickGoalPreset(preset)}
+						class="flex flex-col items-start gap-1 rounded-control border p-3 text-left transition-colors {active
 							? 'border-fg bg-surface'
-							: 'border-input bg-field'}"
+							: 'border-input bg-field hover:bg-surface'}"
 					>
-						<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check reports it; eslint cannot see that diagnostic -->
-						<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
-						<input
-							type="radio"
-							name="tokenSurface"
-							value={surface}
-							bind:group={tokenSurface}
-							required
-							onchange={() => tokenErrors.clear('surface')}
-							aria-invalid={tokenErrors.get('surface') && surface === BOT_TRANSPORT_SURFACES[0]
-								? 'true'
-								: undefined}
-							aria-describedby={`tokenSurface-${surface}-description`}
-							class="mt-0.5 h-4 w-4 border-input accent-primary"
-						/>
-						<span>
-							<span class="block font-medium text-fg">{$t(surfaceLabelKey(surface))}</span>
-							<span id={`tokenSurface-${surface}-description`} class="block text-meta text-fg-muted"
-								>{$t(surfaceDescriptionKey(surface))}</span
-							>
+						<div class="flex w-full items-center justify-between gap-2">
+							<span class="text-support font-semibold text-fg">
+								{$t(`uxP4.botWizard.goals.${preset.id}.title`)}
+							</span>
+							<span class="rounded-full bg-raised px-2 py-0.5 text-meta font-medium text-fg-muted">
+								{$t(`uxP4.botWizard.goals.${preset.id}.badge`)}
+							</span>
+						</div>
+						<span class="text-meta text-fg-muted">
+							{$t(`uxP4.botWizard.goals.${preset.id}.description`)}
 						</span>
-					</label>
+					</button>
 				{/each}
 			</div>
+
+			<div class="mt-3">
+				<button
+					type="button"
+					class="text-meta font-medium text-fg-muted underline underline-offset-2 hover:text-fg"
+					aria-expanded={showCustomSurfaces}
+					onclick={() => (showCustomSurfaces = !showCustomSurfaces)}
+				>
+					{$t('uxP4.botWizard.customToggle')}
+				</button>
+			</div>
+
+			{#if showCustomSurfaces}
+				<div class="mt-2 space-y-2">
+					{#each BOT_TRANSPORT_SURFACES as surface (surface)}
+						<label
+							class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-support {tokenSurface ===
+							surface
+								? 'border-fg bg-surface'
+								: 'border-input bg-field'}"
+						>
+							<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check reports it; eslint cannot see that diagnostic -->
+							<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
+							<input
+								type="radio"
+								name="tokenSurface"
+								value={surface}
+								bind:group={tokenSurface}
+								required
+								onchange={() => tokenErrors.clear('surface')}
+								aria-invalid={tokenErrors.get('surface') && surface === BOT_TRANSPORT_SURFACES[0]
+									? 'true'
+									: undefined}
+								aria-describedby={`tokenSurface-${surface}-description`}
+								class="mt-0.5 h-4 w-4 border-input accent-primary"
+							/>
+							<span>
+								<span class="block font-medium text-fg">{$t(surfaceLabelKey(surface))}</span>
+								<span
+									id={`tokenSurface-${surface}-description`}
+									class="block text-meta text-fg-muted">{$t(surfaceDescriptionKey(surface))}</span
+								>
+							</span>
+						</label>
+					{/each}
+				</div>
+			{/if}
 			{#if tokenErrors.get('surface')}
 				<p id="tokenSurfaceError" class="mt-2 text-support text-danger">
 					{tokenErrors.get('surface')}
@@ -852,6 +959,27 @@
 					>{createdToken.token}</code
 				>
 			</div>
+
+			{#if setupSnippet}
+				<div
+					class="space-y-2 rounded-control border border-line bg-surface p-3"
+					data-testid="created-token-snippet"
+				>
+					<div class="flex items-center justify-between gap-2">
+						<div>
+							<p class="text-support font-medium text-fg">
+								{$t('uxP4.botWizard.snippetTitle')} · {$t(setupSnippet.labelKey)}
+							</p>
+							<p class="text-meta text-fg-muted">{$t('uxP4.botWizard.snippetHint')}</p>
+						</div>
+						<Button variant="secondary" size="sm" onclick={copySetupSnippet}>
+							{$t('uxP4.botWizard.copySnippet')}
+						</Button>
+					</div>
+					<pre
+						class="overflow-x-auto rounded-control border border-line bg-raised p-3 font-mono text-meta text-fg">{setupSnippet.code}</pre>
+				</div>
+			{/if}
 
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<div>

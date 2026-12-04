@@ -13,6 +13,7 @@
 	import { draftsApi } from '#lib/project/drafts/api.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import type { SurfaceAction } from '#lib/ui/page-header/page-header.js';
 	import Tabs from '#lib/ui/tabs/Tabs.svelte';
@@ -210,7 +211,8 @@
 		const actions: SurfaceAction[] = [
 			{
 				id: 'open',
-				label: $t('sites.actions.open'),
+				label:
+					site.status === 'draft' ? $t('uxP4.sites.previewDraft') : $t('uxP4.sites.previewOpen'),
 				kind: 'secondary',
 				run: openSite,
 				disabledReason: site.url ? undefined : $t('sites.list.notServed')
@@ -272,6 +274,20 @@
 			<StatusChip tone={statusTone(site.status)} data-testid="site-status">
 				{$t(`sites.status.${site.status}`)}
 			</StatusChip>
+			{#if site.url}
+				<a
+					class="preview-link"
+					href={site.url}
+					target="_blank"
+					rel="noopener noreferrer"
+					data-testid="site-preview-link"
+				>
+					<span>
+						{site.status === 'draft' ? $t('uxP4.sites.previewDraft') : $t('uxP4.sites.previewOpen')}
+					</span>
+					<ExternalLink size={13} aria-hidden="true" />
+				</a>
+			{/if}
 		</PageHeader>
 
 		{#if site.status === 'draft'}
@@ -340,5 +356,21 @@
 		padding: var(--rf-space-9);
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
+	}
+	.preview-link {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--rf-space-1);
+		padding: var(--rf-space-1) var(--rf-space-3);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-full);
+		background: var(--rf-surface-white);
+		color: var(--rf-text);
+		font-size: var(--rf-size-meta);
+		font-weight: var(--rf-weight-medium);
+		text-decoration: none;
+	}
+	.preview-link:hover {
+		background: var(--rf-hover);
 	}
 </style>

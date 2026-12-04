@@ -121,6 +121,25 @@
 		draft = { ...draft, [name]: next };
 	}
 
+	const safeSubmitKeys = $derived(fields.filter((f) => f.submit).map((f) => f.key));
+	const safeReadKeys = $derived(fields.filter((f) => f.read).map((f) => f.key));
+
+	function selectAllSafeSubmit(target: 'submit' | 'update'): void {
+		draft = { ...draft, [target]: { ...draft[target], fields: [...safeSubmitKeys] } };
+	}
+
+	function clearSubmit(target: 'submit' | 'update'): void {
+		draft = { ...draft, [target]: { ...draft[target], fields: [] } };
+	}
+
+	function selectAllSafeRead(name: 'visitorRead' | 'operatorRead', read: ReadDraft): void {
+		setRead(name, { ...read, fields: [...safeReadKeys] });
+	}
+
+	function clearRead(name: 'visitorRead' | 'operatorRead', read: ReadDraft): void {
+		setRead(name, { ...read, fields: [], filter: [], sort: [] });
+	}
+
 	async function submit(): Promise<void> {
 		keyError = '';
 		formError = '';
@@ -160,6 +179,23 @@
 </script>
 
 {#snippet readFields(name: 'visitorRead' | 'operatorRead', read: ReadDraft)}
+	{#if safeReadKeys.length > 0}
+		<div class="picker-tools">
+			<Button
+				variant="secondary"
+				size="sm"
+				onclick={() => selectAllSafeRead(name, read)}
+				data-testid={`${name}-select-all-safe`}
+			>
+				{$t('uxP4.sites.selectAllSafe')}
+			</Button>
+			{#if read.fields.length > 0}
+				<Button variant="text" size="sm" onclick={() => clearRead(name, read)}>
+					{$t('uxP4.sites.clearFields')}
+				</Button>
+			{/if}
+		</div>
+	{/if}
 	{#each fields.filter((field) => field.read) as field (field.key)}
 		{@const on = read.fields.includes(field.key)}
 		<div class="row">
@@ -271,6 +307,23 @@
 					data-testid="submit-on"
 				/>
 				{#if draft.submit.on}
+					{#if safeSubmitKeys.length > 0}
+						<div class="picker-tools">
+							<Button
+								variant="secondary"
+								size="sm"
+								onclick={() => selectAllSafeSubmit('submit')}
+								data-testid="submit-select-all-safe"
+							>
+								{$t('uxP4.sites.selectAllSafe')}
+							</Button>
+							{#if draft.submit.fields.length > 0}
+								<Button variant="text" size="sm" onclick={() => clearSubmit('submit')}>
+									{$t('uxP4.sites.clearFields')}
+								</Button>
+							{/if}
+						</div>
+					{/if}
 					{#each fields.filter((field) => field.submit) as field (field.key)}
 						<div class="row">
 							<Checkbox
@@ -363,6 +416,23 @@
 					data-testid="update-on"
 				/>
 				{#if draft.update.on}
+					{#if safeSubmitKeys.length > 0}
+						<div class="picker-tools">
+							<Button
+								variant="secondary"
+								size="sm"
+								onclick={() => selectAllSafeSubmit('update')}
+								data-testid="update-select-all-safe"
+							>
+								{$t('uxP4.sites.selectAllSafe')}
+							</Button>
+							{#if draft.update.fields.length > 0}
+								<Button variant="text" size="sm" onclick={() => clearSubmit('update')}>
+									{$t('uxP4.sites.clearFields')}
+								</Button>
+							{/if}
+						</div>
+					{/if}
 					{#each fields.filter((field) => field.submit) as field (field.key)}
 						<div class="row">
 							<Checkbox
@@ -431,6 +501,12 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--rf-space-5);
+	}
+	.picker-tools {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--rf-space-2);
 	}
 	.muted {
 		margin: 0;

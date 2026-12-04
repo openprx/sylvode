@@ -258,6 +258,7 @@ await suite.checkAsync(
 			nav
 		);
 		assertEqual((html.match(/data-rail-destination="/g) ?? []).length, 3, 'three destinations');
+		assert(html.includes('data-shell="rail-search"'), 'search button');
 		assert(html.includes('data-shell="rail-more"'), 'more button');
 	}
 );

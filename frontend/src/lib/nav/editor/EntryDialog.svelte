@@ -1,7 +1,34 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { t } from 'svelte-i18n';
+	import type { Component } from 'svelte';
+	import { locale, t } from 'svelte-i18n';
+	import AppWindow from '@lucide/svelte/icons/app-window';
+	import Bell from '@lucide/svelte/icons/bell';
+	import Bot from '@lucide/svelte/icons/bot';
+	import Briefcase from '@lucide/svelte/icons/briefcase';
+	import Clock from '@lucide/svelte/icons/clock';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import Flag from '@lucide/svelte/icons/flag';
+	import Folder from '@lucide/svelte/icons/folder';
+	import FolderKanban from '@lucide/svelte/icons/folder-kanban';
+	import Globe from '@lucide/svelte/icons/globe';
+	import House from '@lucide/svelte/icons/house';
+	import Kanban from '@lucide/svelte/icons/kanban';
+	import Landmark from '@lucide/svelte/icons/landmark';
+	import LayoutList from '@lucide/svelte/icons/layout-list';
+	import LayoutTemplate from '@lucide/svelte/icons/layout-template';
+	import Link from '@lucide/svelte/icons/link';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import Puzzle from '@lucide/svelte/icons/puzzle';
+	import Repeat from '@lucide/svelte/icons/repeat';
+	import Settings from '@lucide/svelte/icons/settings';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Star from '@lucide/svelte/icons/star';
+	import Table2 from '@lucide/svelte/icons/table-2';
+	import Users from '@lucide/svelte/icons/users';
+	import Workflow from '@lucide/svelte/icons/workflow';
 	import { flowApi } from '#lib/api/flow.js';
 	import { formsApi } from '#lib/api/forms.js';
 	import { layoutApi } from '#lib/layout/api.js';
@@ -18,6 +45,37 @@
 	import type { LocaleLabels, NavDoc, NavEntryDoc, NavScope, NavTarget } from '../types';
 	import { ICONS, cleanLabels, externalUrlOk, freeBuiltins, targetKinds, uniqueId } from './logic';
 
+	type IconComponent = Component<{ size?: number | string; 'aria-hidden'?: 'true' }>;
+
+	const ICON_COMPONENTS: Record<(typeof ICONS)[number], IconComponent> = {
+		house: House,
+		bell: Bell,
+		'list-checks': ListChecks,
+		clock: Clock,
+		folder: Folder,
+		'folder-kanban': FolderKanban,
+		'layout-list': LayoutList,
+		kanban: Kanban,
+		repeat: Repeat,
+		'table-2': Table2,
+		'file-text': FileText,
+		'app-window': AppWindow,
+		settings: Settings,
+		workflow: Workflow,
+		bot: Bot,
+		sparkles: Sparkles,
+		landmark: Landmark,
+		flag: Flag,
+		users: Users,
+		briefcase: Briefcase,
+		link: Link,
+		'external-link': ExternalLink,
+		star: Star,
+		'layout-template': LayoutTemplate,
+		globe: Globe,
+		puzzle: Puzzle
+	};
+
 	/**
 	 * Adds or edits one entry. The target is chosen with a picker per kind; what the pickers list
 	 * is only a convenience, the server checks every target again on save.
@@ -31,13 +89,26 @@
 		doc: NavDoc;
 		/** The entry being edited; null adds a new one. */
 		entry: NavEntryDoc | null;
+		/** Known display name of the target when editing an existing entry (e.g. a Flow page title). */
+		initialName?: string | null;
 		onsave: (entry: NavEntryDoc, name: string | null) => void;
 		onclose: () => void;
 	}
-	let { open, scope, scopeId, workspaceId, doc, entry, onsave, onclose }: Props = $props();
+	let {
+		open,
+		scope,
+		scopeId,
+		workspaceId,
+		doc,
+		entry,
+		initialName = null,
+		onsave,
+		onclose
+	}: Props = $props();
 
 	type Kind = NavTarget['kind'];
 	const kinds = $derived(targetKinds(scope));
+	const activeLocale = $derived<'en' | 'zh'>($locale === 'en' ? 'en' : 'zh');
 
 	let kind = $state<Kind>('builtin');
 	let page = $state<string | null>(null);
@@ -45,6 +116,7 @@
 	let formProject = $state<string | null>(null);
 	let formId = $state<string | null>(null);
 	let flowId = $state<string | null>(null);
+	let flowSelectedLabel = $state<string | null>(null);
 	let flowQuery = $state('');
 	let layoutId = $state<string | null>(null);
 	let layoutProblem = $state<string | null>(null);
@@ -56,6 +128,7 @@
 	let hidden = $state(false);
 	let pinned = $state(false);
 	let locked = $state(false);
+	let otherLocaleOpen = $state(false);
 
 	let forms = $state.raw<SelectOption[]>([]);
 	let flowHits = $state.raw<SelectOption[]>([]);
@@ -73,6 +146,7 @@
 		formId = e?.target.kind === 'form' ? e.target.form_id : null;
 		formProject = scope === 'project' ? scopeId : null;
 		flowId = e?.target.kind === 'flow_page' ? e.target.object_id : null;
+		flowSelectedLabel = e?.target.kind === 'flow_page' ? (initialName ?? null) : null;
 		flowQuery = '';
 		layoutId = e?.target.kind === 'layout_page' ? e.target.layout_id : null;
 		layoutProblem = null;
@@ -80,11 +154,29 @@
 		url = e?.target.kind === 'external' ? e.target.url : '';
 		labelEn = e?.label?.en ?? '';
 		labelZh = e?.label?.zh ?? '';
+		otherLocaleOpen = activeLocale === 'zh' ? Boolean(labelEn) : Boolean(labelZh);
 		icon = e?.icon ?? null;
 		hidden = e?.hidden ?? false;
 		pinned = e?.pinned ?? false;
 		locked = e?.locked ?? false;
 		flowHits = [];
+	});
+
+	// Preload the existing Flow page title when editing a flow_page entry so it never appears blank.
+	$effect(() => {
+		if (!open || kind !== 'flow_page' || !flowId) return;
+		const id = flowId;
+		if (flowSelectedLabel && flowSelectedLabel !== id) return;
+		const controller = new AbortController();
+		void flowApi
+			.getObject(id, {}, controller.signal)
+			.then((res) => {
+				if (res.code === 0 && res.data && flowId === id) {
+					flowSelectedLabel = res.data.title || id;
+				}
+			})
+			.catch(() => {});
+		return () => controller.abort();
 	});
 
 	// --- pickers ---
@@ -98,6 +190,12 @@
 			(p) => ({ value: p, label: $t(builtinInfo(p)?.labelKey ?? p) })
 		)
 	);
+
+	const flowOptions = $derived.by((): SelectOption[] => {
+		if (!flowId) return flowHits;
+		if (flowHits.some((hit) => hit.value === flowId)) return flowHits;
+		return [{ value: flowId, label: flowSelectedLabel || flowId }, ...flowHits];
+	});
 
 	$effect(() => {
 		if (!open || kind !== 'form' || !formProject) {
@@ -216,7 +314,7 @@
 				return formId ? { target: { kind, form_id: formId }, name } : null;
 			}
 			case 'flow_page': {
-				const name = flowHits.find((f) => f.value === flowId)?.label ?? null;
+				const name = flowOptions.find((f) => f.value === flowId)?.label ?? flowSelectedLabel;
 				return flowId ? { target: { kind, object_id: flowId }, name } : null;
 			}
 			case 'layout_page': {
@@ -238,14 +336,14 @@
 		if (!target) return;
 		const labels: LocaleLabels = { en: labelEn, zh: labelZh };
 		const base = cleanLabels(labels);
-		const id = entry?.id ?? uniqueId(doc, base?.en ?? target.name ?? target.target.kind);
+		const id =
+			entry?.id ?? uniqueId(doc, base?.en ?? base?.zh ?? target.name ?? target.target.kind);
 		onsave({ id, target: target.target, label: base, icon, hidden, pinned, locked }, target.name);
 	}
 
 	const kindOptions = $derived(
 		kinds.map((k) => ({ value: k, label: $t(`nav.editor.kinds.${k}`) }))
 	);
-	const iconOptions = $derived(ICONS.map((i) => ({ value: i, label: i })));
 	const projectForFormOptions = $derived(projectOptions);
 </script>
 
@@ -303,8 +401,11 @@
 			<Select
 				label={$t('nav.editor.flowPage')}
 				value={flowId}
-				options={flowHits}
-				onchange={(v) => (flowId = v)}
+				options={flowOptions}
+				onchange={(v) => {
+					flowId = v;
+					flowSelectedLabel = flowOptions.find((f) => f.value === v)?.label ?? null;
+				}}
 			/>
 		{:else if kind === 'layout_page'}
 			<Select
@@ -334,22 +435,80 @@
 			/>
 		{/if}
 
-		<div class="pair">
-			<TextField
-				label={$t('nav.editor.labelEn')}
-				bind:value={labelEn}
-				maxlength={64}
-				helper={$t('nav.editor.labelHelper')}
-			/>
-			<TextField label={$t('nav.editor.labelZh')} bind:value={labelZh} maxlength={64} />
+		<!-- Labels: active locale first, secondary locale under collapsible row -->
+		<div class="label-section">
+			{#if activeLocale === 'zh'}
+				<TextField
+					label={$t('uxP4.navEditor.labelPrimary')}
+					bind:value={labelZh}
+					maxlength={64}
+					helper={$t('nav.editor.labelHelper')}
+				/>
+			{:else}
+				<TextField
+					label={$t('uxP4.navEditor.labelPrimary')}
+					bind:value={labelEn}
+					maxlength={64}
+					helper={$t('nav.editor.labelHelper')}
+				/>
+			{/if}
+
+			<details class="other-locale" bind:open={otherLocaleOpen}>
+				<summary class="other-locale-summary">{$t('uxP4.navEditor.addOtherLocale')}</summary>
+				<div class="other-locale-body">
+					{#if activeLocale === 'zh'}
+						<TextField
+							label={$t('uxP4.navEditor.otherLocaleEn')}
+							bind:value={labelEn}
+							maxlength={64}
+						/>
+					{:else}
+						<TextField
+							label={$t('uxP4.navEditor.otherLocaleZh')}
+							bind:value={labelZh}
+							maxlength={64}
+						/>
+					{/if}
+				</div>
+			</details>
 		</div>
-		<Select
-			label={$t('nav.editor.icon')}
-			value={icon}
-			options={iconOptions}
-			allowEmpty
-			onchange={(v) => (icon = v)}
-		/>
+
+		<!-- Visual Lucide Icon Grid -->
+		<div class="icon-picker">
+			<span class="icon-label" id="nav-entry-icon-label">{$t('uxP4.navEditor.iconLabel')}</span>
+			<div
+				class="icon-grid"
+				role="radiogroup"
+				aria-labelledby="nav-entry-icon-label"
+				data-testid="nav-icon-grid"
+			>
+				<button
+					type="button"
+					class="icon-cell icon-none"
+					class:selected={icon === null}
+					aria-pressed={icon === null}
+					onclick={() => (icon = null)}
+				>
+					{$t('uxP4.navEditor.iconNone')}
+				</button>
+				{#each ICONS as name (name)}
+					{@const Glyph = ICON_COMPONENTS[name]}
+					<button
+						type="button"
+						class="icon-cell"
+						class:selected={icon === name}
+						title={name}
+						aria-label={name}
+						aria-pressed={icon === name}
+						data-icon-option={name}
+						onclick={() => (icon = name)}
+					>
+						<Glyph size={16} aria-hidden="true" />
+					</button>
+				{/each}
+			</div>
+		</div>
+
 		<div class="switches">
 			<Switch bind:checked={hidden} label={$t('nav.editor.hidden')} />
 			<Switch bind:checked={pinned} label={$t('nav.editor.pinned')} />
@@ -374,10 +533,71 @@
 		flex-direction: column;
 		gap: var(--rf-space-6);
 	}
-	.pair {
+	.label-section {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-3);
+	}
+	.other-locale {
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-sm);
+		padding: var(--rf-space-3) var(--rf-space-4);
+		background: var(--rf-bg);
+	}
+	.other-locale-summary {
+		cursor: pointer;
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-secondary);
+		font-weight: var(--rf-weight-medium);
+	}
+	.other-locale-body {
+		margin-top: var(--rf-space-3);
+	}
+	.icon-picker {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-2);
+	}
+	.icon-label {
+		color: var(--rf-text);
+		font-size: var(--rf-size-secondary);
+		font-weight: var(--rf-weight-medium);
+	}
+	.icon-grid {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: var(--rf-space-6);
+		grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+		gap: var(--rf-space-2);
+	}
+	.icon-cell {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: 36px;
+		padding: 0 var(--rf-space-2);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-sm);
+		background: var(--rf-surface-white);
+		color: var(--rf-secondary);
+		font-family: inherit;
+		font-size: var(--rf-size-meta);
+		cursor: pointer;
+		transition:
+			background-color var(--rf-duration-fast) var(--rf-ease-standard),
+			border-color var(--rf-duration-fast) var(--rf-ease-standard),
+			color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	.icon-cell:hover {
+		background: var(--rf-hover);
+		color: var(--rf-text);
+	}
+	.icon-cell.selected {
+		border-color: var(--rf-primary);
+		background: var(--rf-selected);
+		color: var(--rf-text);
+	}
+	.icon-none {
+		grid-column: span 2;
+		font-weight: var(--rf-weight-medium);
 	}
 	.switches {
 		display: flex;

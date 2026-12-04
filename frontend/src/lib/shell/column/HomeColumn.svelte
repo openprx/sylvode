@@ -5,11 +5,9 @@
 	import IconButton from '#lib/ui/icon-button/IconButton.svelte';
 	import { navStore } from '#lib/nav/store.svelte.js';
 	import { workspaceGroups } from '#lib/nav/rows.js';
-	import { projectOptionsStore } from '#lib/stores/project-options.js';
-	import { projectHome } from '#lib/project/nav.js';
 	import { PERSONAL_SCOPE, type FlowAvailability } from '../destinations';
 	import type { ShellState } from '../shell-state.svelte';
-	import { homeRows, projectsOfWorkspace, recentRows, type Translate } from './lists';
+	import { homeRows, recentRows, type Translate } from './lists';
 	import NavList from './NavList.svelte';
 	import { selectedRowId, type NavRow } from './rows';
 	import type { RouteUrl } from './types';
@@ -56,7 +54,7 @@
 	const workspaceQuickRows = $derived.by((): NavRow[] => {
 		if (!workspaceId) return [];
 		const ws = encodeURIComponent(workspaceId);
-		const rows: NavRow[] = [
+		return [
 			{
 				id: `ws-overview:${workspaceId}`,
 				label: tr('shell.column.home.workspaceOverview'),
@@ -67,41 +65,6 @@
 				attrs: { 'data-home-row': 'workspace-overview' }
 			}
 		];
-		if (flow.workspaces[workspaceId] === true) {
-			rows.push({
-				id: `ws-flow:${workspaceId}`,
-				label: tr('shell.column.things.flow'),
-				href: `/workspace/${ws}/flow`,
-				glyph: 'workflow',
-				level: 0,
-				parentId: null,
-				attrs: { 'data-home-row': 'workspace-flow' }
-			});
-		}
-		rows.push({
-			id: `ws-milestones:${workspaceId}`,
-			label: tr('milestones.title'),
-			href: `/workspace/${ws}/milestones`,
-			glyph: 'flag',
-			level: 0,
-			parentId: null,
-			attrs: { 'data-home-row': 'workspace-milestones' }
-		});
-		return rows;
-	});
-	const workspaceProjectRows = $derived.by((): NavRow[] => {
-		if (!workspaceId) return [];
-		return projectsOfWorkspace($projectOptionsStore.items, workspaceId, $locale ?? undefined).map(
-			(project) => ({
-				id: `home-project:${project.id}`,
-				label: project.name,
-				href: projectHome(workspaceId, project),
-				glyph: project.type_key === 'custom_form' ? ('table-2' as const) : ('folder' as const),
-				level: 0,
-				parentId: null,
-				attrs: { 'data-home-row': 'project', 'data-project-id': project.id }
-			})
-		);
 	});
 	let customising = $state(false);
 
@@ -113,8 +76,8 @@
 
 	const allRows = $derived(
 		groups
-			? [...workspaceQuickRows, ...groups.flatMap((g) => g.rows), ...workspaceProjectRows]
-			: [...workspaceQuickRows, ...main, ...workspaceProjectRows, ...recent]
+			? [...workspaceQuickRows, ...groups.flatMap((g) => g.rows)]
+			: [...workspaceQuickRows, ...main, ...recent]
 	);
 	const selectedId = $derived(selectedRowId(allRows, url));
 </script>
@@ -160,12 +123,6 @@
 			{/if}
 		</div>
 	{/each}
-	{#if workspaceProjectRows.length > 0}
-		<div class="group" data-column-group="workspace-projects">
-			<p class="caption">{$t('shell.column.home.projectsSection')}</p>
-			<NavList rows={workspaceProjectRows} {selectedId} {onfollow} />
-		</div>
-	{/if}
 {:else}
 	{#if workspaceQuickRows.length > 0}
 		<div class="group" data-column-group="workspace-quick">
@@ -175,12 +132,6 @@
 	<div class="group" data-column-group="home">
 		<NavList rows={main} {selectedId} {onfollow} />
 	</div>
-	{#if workspaceProjectRows.length > 0}
-		<div class="group" data-column-group="workspace-projects">
-			<p class="caption">{$t('shell.column.home.projectsSection')}</p>
-			<NavList rows={workspaceProjectRows} {selectedId} {onfollow} />
-		</div>
-	{/if}
 	{#if recent.length > 0}
 		<div class="group" data-column-group="recent">
 			<p class="caption">{$t('shell.column.home.recent')}</p>

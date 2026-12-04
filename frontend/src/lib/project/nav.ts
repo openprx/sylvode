@@ -50,8 +50,9 @@ export const PROJECT_NAV_KEYS = {
 	apps: 'uxPluginsNav.nav.projectApps',
 	sites: 'shell.projectNav.sites',
 	settings: 'shell.projectNav.settings',
+	generalSection: 'uxP4.projectSettings.navGeneral',
 	pluginsSection: 'shell.sections.projectPlugins',
-	executionSection: 'execution.connection.title',
+	executionSection: 'uxP4.projectSettings.navExecution',
 	alertsHubSection: 'shell.sections.projectAlertsHub',
 	inboundSourcesSection: 'inbound.sources.title',
 	alertRulesSection: 'inbound.rules.title',
@@ -97,8 +98,14 @@ export function projectHome(
 	return project.type_key === CUSTOM_FORM_TYPE ? `${base}/forms` : base;
 }
 
-export type ProjectSettingsGroup = 'automation' | 'alerts' | 'structure';
-export type ProjectSettingsIcon = 'terminal' | 'inbox' | 'webhook' | 'compass' | 'puzzle';
+export type ProjectSettingsGroup = 'general' | 'automation' | 'alerts' | 'structure';
+export type ProjectSettingsIcon =
+	| 'sliders'
+	| 'terminal'
+	| 'inbox'
+	| 'webhook'
+	| 'compass'
+	| 'puzzle';
 
 export interface SettingsSectionEntry {
 	id: string;
@@ -125,6 +132,14 @@ export function settingsSections(
 	const base = options.base ?? '';
 	const t = options.translate ?? identity;
 	return [
+		{
+			id: 'general',
+			label: t(PROJECT_NAV_KEYS.generalSection),
+			labelKey: PROJECT_NAV_KEYS.generalSection,
+			href: `${base}/settings`,
+			group: 'general',
+			icon: 'sliders'
+		},
 		{
 			id: 'execution',
 			label: t(PROJECT_NAV_KEYS.executionSection),
