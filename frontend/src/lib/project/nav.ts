@@ -47,7 +47,7 @@ export const PROJECT_NAV_KEYS = {
 	cycles: 'shell.projectNav.cycles',
 	forms: 'shell.projectNav.forms',
 	allForms: 'shell.projectNav.allForms',
-	apps: 'shell.projectNav.apps',
+	apps: 'uxPluginsNav.nav.projectApps',
 	sites: 'shell.projectNav.sites',
 	settings: 'shell.projectNav.settings',
 	pluginsSection: 'shell.sections.projectPlugins',
@@ -228,17 +228,16 @@ export function projectTree(input: ProjectTreeInput): TreeNode {
 	}
 	children.push(formsNode);
 
-	if ((appsCount ?? 0) > 0 || (input.apps?.length ?? 0) > 0 || isWorkspaceAdmin) {
-		const appsNode = row('apps', PROJECT_NAV_KEYS.apps, `${base}/apps`);
-		if (input.apps && input.apps.length > 0)
-			appsNode.children = input.apps.map((app) => ({
-				kind: 'app' as const,
-				id: `app:${project.id}:${app.key}:${app.route}`,
-				label: app.label,
-				href: `${base}/apps/${encodeURIComponent(app.key)}/${encodeURIComponent(app.route)}`
-			}));
-		children.push(appsNode);
-	}
+	void appsCount;
+	const appsNode = row('apps', PROJECT_NAV_KEYS.apps, `${base}/apps`);
+	if (input.apps && input.apps.length > 0)
+		appsNode.children = input.apps.map((app) => ({
+			kind: 'app' as const,
+			id: `app:${project.id}:${app.key}:${app.route}`,
+			label: app.label,
+			href: `${base}/apps/${encodeURIComponent(app.key)}/${encodeURIComponent(app.route)}`
+		}));
+	children.push(appsNode);
 	children.push(row('sites', PROJECT_NAV_KEYS.sites, `${base}/sites`));
 	if (isWorkspaceAdmin)
 		children.push(row('settings', PROJECT_NAV_KEYS.settings, `${base}/settings`));

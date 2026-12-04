@@ -82,8 +82,7 @@ export function settingsGroups(viewer: SettingsViewer): SettingsGroupModel[] {
 
 	const groups: SettingsGroupModel[] = [];
 	const account: SettingsSectionModel[] = [
-		{ id: 'profile', labelKey: 'shell.sections.profile', href: '/settings' },
-		{ id: 'plugins', labelKey: 'shell.sections.plugins', href: '/plugins' }
+		{ id: 'profile', labelKey: 'shell.sections.profile', href: '/settings' }
 	];
 	if (viewer.personalFlow)
 		account.push({
@@ -121,7 +120,7 @@ export function settingsGroups(viewer: SettingsViewer): SettingsGroupModel[] {
 				},
 				{
 					id: 'installations',
-					labelKey: 'shell.sections.installations',
+					labelKey: 'uxPluginsNav.nav.installedPlugins',
 					href: `${base}/settings/installations`
 				},
 				{

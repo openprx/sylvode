@@ -137,7 +137,7 @@ suite.check('tree rows: collapsed project is one row; expansion lists children w
 	const open = flattenTree(tree, new Set(['p1']), { workspaceId: W });
 	assertDeepEqual(
 		open.map((r) => r.attrs?.['data-tree-kind']),
-		['project', 'overview', 'issues', 'board', 'cycles', 'forms', 'sites'],
+		['project', 'overview', 'issues', 'board', 'cycles', 'forms', 'apps', 'sites'],
 		'kinds in order'
 	);
 	assert(
@@ -197,12 +197,12 @@ suite.check('tree rows: custom_form project selects Forms, not the project row, 
 	);
 });
 
-suite.check('tree rows: visibility of Apps and Settings follows the viewer', () => {
+suite.check('tree rows: Apps is always visible; Settings is admin only', () => {
 	const kinds = (admin: boolean, apps: number | null) =>
 		flattenTree(treeOf(project, { isWorkspaceAdmin: admin, appsCount: apps }), new Set(['p1']), {
 			workspaceId: W
 		}).map((r) => r.attrs?.['data-tree-kind']);
-	assert(!kinds(false, 0).includes('apps'), 'member, no apps');
+	assert(kinds(false, 0).includes('apps'), 'member sees Apps even with zero legacy count');
 	assert(kinds(false, 2).includes('apps'), 'member, apps exist');
 	assert(!kinds(false, 2).includes('settings'), 'member never sees Settings');
 	assert(kinds(true, 0).includes('apps') && kinds(true, 0).includes('settings'), 'admin sees both');
