@@ -161,7 +161,7 @@
 	.sub {
 		margin: var(--rf-space-3) 0 0;
 		font-size: var(--rf-size-secondary);
-		color: var(--rf-text-secondary);
+		color: var(--rf-secondary);
 	}
 	.counts {
 		margin: var(--rf-space-3) 0;
@@ -184,7 +184,7 @@
 	.diff td {
 		padding: var(--rf-space-3) var(--rf-space-4);
 		text-align: start;
-		border-bottom: 1px solid var(--rf-border);
+		border-bottom: 1px solid var(--rf-line);
 		vertical-align: top;
 	}
 	.head th {
@@ -197,6 +197,6 @@
 		white-space: pre-wrap;
 	}
 	.hidden {
-		color: var(--rf-text-secondary);
+		color: var(--rf-secondary);
 	}
 </style>

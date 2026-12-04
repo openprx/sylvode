@@ -38,31 +38,47 @@
 	testId="alerts-hub"
 >
 	<ol class="flow" aria-label={$t('inbound.hub.title')}>
-		<li class="step" class:current={activeTab === 'sources'}>
-			<span class="step-num">1</span>
-			<div class="step-copy">
-				<strong>{$t('inbound.hub.step1Title')}</strong>
-				<span>{$t('inbound.hub.step1Body')}</span>
-			</div>
+		<li class="step-item">
+			<button
+				type="button"
+				class="step interactive"
+				class:current={activeTab === 'sources'}
+				onclick={() => switchTab('sources')}
+			>
+				<span class="step-num">1</span>
+				<span class="step-copy">
+					<strong>{$t('inbound.hub.step1Title')}</strong>
+					<span>{$t('inbound.hub.step1Body')}</span>
+				</span>
+			</button>
 		</li>
 		<li class="arrow" aria-hidden="true">
-			<ArrowRight size={14} strokeWidth={1.75} />
+			<ArrowRight size={15} strokeWidth={1.75} />
 		</li>
-		<li class="step" class:current={activeTab === 'rules'}>
-			<span class="step-num">2</span>
-			<div class="step-copy">
-				<strong>{$t('inbound.hub.step2Title')}</strong>
-				<span>{$t('inbound.hub.step2Body')}</span>
-			</div>
+		<li class="step-item">
+			<button
+				type="button"
+				class="step interactive"
+				class:current={activeTab === 'rules'}
+				onclick={() => switchTab('rules')}
+			>
+				<span class="step-num">2</span>
+				<span class="step-copy">
+					<strong>{$t('inbound.hub.step2Title')}</strong>
+					<span>{$t('inbound.hub.step2Body')}</span>
+				</span>
+			</button>
 		</li>
 		<li class="arrow" aria-hidden="true">
-			<ArrowRight size={14} strokeWidth={1.75} />
+			<ArrowRight size={15} strokeWidth={1.75} />
 		</li>
-		<li class="step">
-			<span class="step-num">3</span>
-			<div class="step-copy">
-				<strong>{$t('inbound.hub.step3Title')}</strong>
-				<span>{$t('inbound.hub.step3Body')}</span>
+		<li class="step-item">
+			<div class="step">
+				<span class="step-num">3</span>
+				<span class="step-copy">
+					<strong>{$t('inbound.hub.step3Title')}</strong>
+					<span>{$t('inbound.hub.step3Body')}</span>
+				</span>
 			</div>
 		</li>
 	</ol>
@@ -82,7 +98,7 @@
 	.flow {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
-		align-items: center;
+		align-items: stretch;
 		gap: var(--rf-space-3);
 		list-style: none;
 		margin: 0;
@@ -91,13 +107,29 @@
 		border-radius: var(--rf-radius-card);
 		background: var(--rf-surface-white);
 	}
+	.step-item {
+		display: flex;
+		min-width: 0;
+	}
 	.step {
 		display: flex;
 		align-items: flex-start;
 		gap: var(--rf-space-3);
-		padding: var(--rf-space-2) var(--rf-space-3);
+		width: 100%;
+		padding: var(--rf-space-4);
+		border: 0;
 		border-radius: var(--rf-radius-sm);
+		background: transparent;
+		text-align: start;
+		font: inherit;
 		min-width: 0;
+	}
+	.step.interactive {
+		cursor: pointer;
+		transition: background-color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	.step.interactive:hover:not(.current) {
+		background: var(--rf-bg);
 	}
 	.step.current {
 		background: var(--rf-surface);
@@ -106,13 +138,13 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 22px;
-		height: 22px;
+		width: 24px;
+		height: 24px;
 		border-radius: var(--rf-radius-full);
 		background: var(--rf-surface);
 		border: var(--rf-border-width) solid var(--rf-line-strong);
 		color: var(--rf-text);
-		font-size: var(--rf-size-caption);
+		font-size: var(--rf-size-meta);
 		font-weight: var(--rf-weight-semibold);
 		flex-shrink: 0;
 		margin-top: 1px;
@@ -125,17 +157,18 @@
 	.step-copy {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-1);
+		gap: var(--rf-space-2);
 		min-width: 0;
 	}
 	.step-copy strong {
-		font-size: var(--rf-size-secondary);
+		font-size: var(--rf-size-button);
+		line-height: var(--rf-leading-button);
 		font-weight: var(--rf-weight-semibold);
 		color: var(--rf-text);
 	}
 	.step-copy span {
-		font-size: var(--rf-size-caption);
-		line-height: var(--rf-leading-meta);
+		font-size: var(--rf-size-meta);
+		line-height: var(--rf-leading-secondary);
 		color: var(--rf-secondary);
 	}
 	.arrow {

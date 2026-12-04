@@ -25,9 +25,19 @@
 		showTmux: boolean;
 		now: Date;
 		refreshing?: boolean;
+		/** True when the parent card header already renders a refresh control. */
+		hideRefresh?: boolean;
 		onrefresh: () => void;
 	}
-	let { status, cli, showTmux, now, refreshing = false, onrefresh }: Props = $props();
+	let {
+		status,
+		cli,
+		showTmux,
+		now,
+		refreshing = false,
+		hideRefresh = false,
+		onrefresh
+	}: Props = $props();
 
 	const language = $derived($locale ?? 'en');
 	const runner = $derived(status ? runnerChip(status.runner.state) : null);
@@ -43,14 +53,16 @@
 </script>
 
 <div class="status" data-testid="connection-status">
-	<div class="head">
-		<IconButton
-			icon={RefreshCw}
-			label={$t('execution.connection.status.refresh')}
-			disabled={refreshing}
-			onclick={onrefresh}
-		/>
-	</div>
+	{#if !hideRefresh}
+		<div class="head">
+			<IconButton
+				icon={RefreshCw}
+				label={$t('execution.connection.status.refresh')}
+				disabled={refreshing}
+				onclick={onrefresh}
+			/>
+		</div>
+	{/if}
 	{#if status && runner}
 		<SettingRow label={$t('execution.connection.status.runner.label')} value={runnerValue}>
 			{#snippet chip()}

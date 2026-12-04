@@ -258,8 +258,8 @@
 	.card {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-3);
-		padding: var(--rf-space-5);
+		gap: var(--rf-space-4);
+		padding: var(--rf-space-6);
 		border: var(--rf-border-width) solid var(--rf-line);
 		border-radius: var(--rf-radius-card);
 		background: var(--rf-surface-white);
@@ -268,11 +268,12 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--rf-space-4);
+		gap: var(--rf-space-3);
 	}
 	.name {
-		font-size: var(--rf-size-body);
-		font-weight: 600;
+		font-size: var(--rf-size-subheading);
+		line-height: var(--rf-leading-subheading);
+		font-weight: var(--rf-weight-semibold);
 		overflow-wrap: anywhere;
 	}
 	.rows {
@@ -304,5 +305,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--rf-space-3);
+		padding-top: var(--rf-space-2);
 	}
 </style>

@@ -155,11 +155,11 @@
 <style>
 	.row {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
-		gap: var(--rf-space-4);
-		min-height: 56px;
-		padding: var(--rf-space-3) var(--rf-space-4);
+		gap: var(--rf-space-5);
+		min-height: 64px;
+		padding: var(--rf-space-5) var(--rf-space-6);
 		border-bottom: var(--rf-border-width) solid var(--rf-line);
 		list-style: none;
 	}
@@ -169,7 +169,7 @@
 	.lines {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-1);
+		gap: var(--rf-space-2);
 		min-width: 0;
 	}
 	.line1 {

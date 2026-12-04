@@ -227,7 +227,7 @@
 	}
 	th,
 	td {
-		padding: var(--rf-space-4) var(--rf-space-5);
+		padding: var(--rf-space-5);
 		text-align: start;
 		border-bottom: var(--rf-border-width) solid var(--rf-line);
 		vertical-align: middle;
@@ -241,7 +241,7 @@
 	th {
 		font-weight: var(--rf-weight-semibold);
 		color: var(--rf-secondary);
-		font-size: var(--rf-size-meta);
+		font-size: var(--rf-size-secondary);
 		background: var(--rf-bg);
 	}
 	.chips {

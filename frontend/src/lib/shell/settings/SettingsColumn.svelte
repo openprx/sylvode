@@ -99,12 +99,15 @@
 						{#each group.sections as section, index (section.id)}
 							{@const prevSubgroup = index > 0 ? group.sections[index - 1]?.subgroupKey : undefined}
 							{#if section.subgroupKey && section.subgroupKey !== prevSubgroup}
-								<li class="subgroup" aria-hidden="true">{$t(section.subgroupKey)}</li>
+								<li class="subgroup" class:first={index === 0} aria-hidden="true">
+									{$t(section.subgroupKey)}
+								</li>
 							{/if}
 							<li>
 								<!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are built by the shell -->
 								<a
 									class="item"
+									class:indented={Boolean(section.subgroupKey)}
 									class:selected={section.selected}
 									href={section.href}
 									data-settings-section={section.id}
@@ -158,7 +161,7 @@
 		gap: var(--rf-space-5);
 		box-sizing: border-box;
 		min-height: 0;
-		padding: 28px var(--rf-space-7);
+		padding: var(--rf-space-7) var(--rf-space-6);
 		background: var(--rf-nav);
 		border-inline-end: var(--rf-border-width) solid var(--rf-line);
 		font-family: var(--rf-font-sans-stack);
@@ -170,7 +173,7 @@
 	.groups {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-6);
+		gap: var(--rf-space-8);
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
@@ -178,21 +181,31 @@
 	.group {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-2);
+		gap: var(--rf-space-3);
 	}
 	.caption {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--rf-space-2);
+		align-items: center;
+		gap: var(--rf-space-3);
 		margin: 0;
-		padding: var(--rf-space-4) var(--rf-space-5) var(--rf-space-2);
+		padding: 0 var(--rf-space-4) var(--rf-space-4);
+		border-bottom: var(--rf-border-width) solid var(--rf-line);
+		color: var(--rf-text);
+		font-size: var(--rf-size-body);
+		line-height: var(--rf-leading-body-tight);
+		font-weight: var(--rf-weight-semibold);
+	}
+	.sub {
+		display: inline-flex;
+		align-items: center;
+		padding: var(--rf-space-1) var(--rf-space-3);
+		border-radius: var(--rf-radius-chip);
+		background: var(--rf-selected);
 		color: var(--rf-secondary);
 		font-size: var(--rf-size-meta);
 		line-height: var(--rf-leading-meta);
 		font-weight: var(--rf-weight-medium);
-	}
-	.sub {
-		font-weight: var(--rf-weight-regular);
 	}
 	.list {
 		list-style: none;
@@ -200,18 +213,21 @@
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-1);
+		gap: var(--rf-space-2);
 	}
 	.subgroup {
-		padding: var(--rf-space-4) var(--rf-space-5) var(--rf-space-1);
-		color: var(--rf-secondary);
-		font-size: var(--rf-size-caption);
-		line-height: var(--rf-leading-caption);
-		font-weight: var(--rf-weight-medium);
-		letter-spacing: 0.02em;
+		margin-top: var(--rf-space-6);
+		padding: var(--rf-space-6) var(--rf-space-4) var(--rf-space-2);
+		border-top: var(--rf-border-width) solid var(--rf-line);
+		color: var(--rf-text);
+		font-size: var(--rf-size-button);
+		line-height: var(--rf-leading-button);
+		font-weight: var(--rf-weight-semibold);
 	}
-	.subgroup:first-child {
-		padding-top: var(--rf-space-1);
+	.subgroup.first {
+		margin-top: var(--rf-space-2);
+		padding-top: var(--rf-space-2);
+		border-top: 0;
 	}
 	.item {
 		position: relative;
@@ -219,35 +235,54 @@
 		align-items: center;
 		gap: var(--rf-space-3);
 		width: 100%;
+		min-height: 36px;
 		box-sizing: border-box;
-		padding: var(--rf-space-4) var(--rf-space-5);
+		padding: var(--rf-space-3) var(--rf-space-4);
 		border: 0;
-		border-radius: var(--rf-radius-xs);
+		border-radius: var(--rf-radius-sm);
 		background: transparent;
-		color: var(--rf-text);
+		color: var(--rf-secondary);
 		font-family: inherit;
 		font-size: var(--rf-size-secondary);
 		line-height: var(--rf-leading-secondary);
+		font-weight: var(--rf-weight-regular);
 		text-align: start;
 		text-decoration: none;
 		cursor: pointer;
+		transition:
+			background-color var(--rf-duration-fast) var(--rf-ease-standard),
+			color var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	.item.indented {
+		padding-inline-start: var(--rf-space-6);
 	}
 	.item :global(svg) {
 		flex: none;
 		color: var(--rf-secondary);
+		transition: color var(--rf-duration-fast) var(--rf-ease-standard);
 	}
 	.item:hover {
 		background: var(--rf-hover-nav);
+		color: var(--rf-text);
+	}
+	.item:hover :global(svg) {
+		color: var(--rf-text);
 	}
 	.item.selected {
 		background: var(--rf-selected);
+		color: var(--rf-text);
+		font-weight: var(--rf-weight-medium);
+	}
+	.item.selected :global(svg) {
+		color: var(--rf-text);
 	}
 	.item.selected::before {
 		content: '';
 		position: absolute;
 		inset-inline-start: 0;
-		inset-block: calc(50% - var(--rf-space-4));
-		width: var(--rf-border-width-focus);
+		inset-block: var(--rf-space-4);
+		width: 3px;
+		border-radius: var(--rf-radius-full);
 		background: var(--rf-primary);
 	}
 	.item:focus-visible {

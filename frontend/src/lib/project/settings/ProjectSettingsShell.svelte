@@ -30,15 +30,28 @@
 	.project-settings-shell {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-5);
+		gap: var(--rf-space-7);
 		width: 100%;
 		max-width: 920px;
 		min-width: 0;
 	}
+	.project-settings-shell :global(.ui-page-header.v-standard) {
+		height: auto;
+		min-height: 76px;
+		padding-top: var(--rf-space-2);
+		padding-bottom: var(--rf-space-6);
+		align-items: flex-start;
+	}
+	.project-settings-shell :global(.ui-page-header .lead) {
+		gap: var(--rf-space-2);
+	}
+	.project-settings-shell :global(.ui-page-header .actions) {
+		padding-top: var(--rf-space-1);
+	}
 	.shell-body {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-5);
+		gap: var(--rf-space-6);
 		min-width: 0;
 	}
 </style>
