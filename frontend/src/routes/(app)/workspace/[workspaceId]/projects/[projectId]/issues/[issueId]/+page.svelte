@@ -68,6 +68,7 @@
 	import { pageActivityText } from '#lib/project/page-links/rules.js';
 	import {
 		directoryName,
+		nameOrSomeone,
 		personLabel,
 		personLabelById,
 		someoneText,
@@ -760,7 +761,7 @@
 			currentText,
 			anchorIndex,
 			cursorPos,
-			directoryName(member, get(t))
+			nameOrSomeone(member.name, get(t))
 		);
 		return { nextText: inserted.text, cursorPos: inserted.cursor };
 	}
@@ -773,7 +774,7 @@
 		newComment = inserted.nextText;
 		pickedNew = withPicked(pickedNew, {
 			id: member.user_id,
-			text: directoryName(member, get(t))
+			text: nameOrSomeone(member.name, get(t))
 		});
 		await tick();
 		commentTextareaEl.focus();
@@ -796,7 +797,7 @@
 		editingCommentContent = inserted.nextText;
 		pickedEdit = withPicked(pickedEdit, {
 			id: member.user_id,
-			text: directoryName(member, get(t))
+			text: nameOrSomeone(member.name, get(t))
 		});
 		await tick();
 		editTextareaEl.focus();
@@ -1427,9 +1428,8 @@
 																			title={$t('admin.botBadge')}
 																		/>
 																	{/if}
-																	<span>{directoryName(member, $t)}</span>
+																	<span>{nameOrSomeone(member.name, $t)}</span>
 																</span>
-																<span class="ml-1 text-fg-muted">{member.email}</span>
 															</button>
 														{/each}
 													</div>
@@ -1655,9 +1655,8 @@
 										{#if isBotMember(member)}
 											<BotIcon class="h-3.5 w-3.5 text-fg-muted" title={$t('admin.botBadge')} />
 										{/if}
-										<span>{directoryName(member, $t)}</span>
+										<span>{nameOrSomeone(member.name, $t)}</span>
 									</span>
-									<span class="ml-1 text-fg-muted">{member.email}</span>
 								</button>
 							{/each}
 						</div>
