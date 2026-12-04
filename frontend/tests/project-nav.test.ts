@@ -34,14 +34,14 @@ function ids(node: TreeNode, out: string[] = []): string[] {
 	return out;
 }
 
-suite.check('code project: overview, issues, board, cycles, forms', () => {
+suite.check('code project: overview, issues, board, cycles, forms, apps, sites', () => {
 	const tree = projectTree({ ...input, project: code });
 	assertEqual(tree.kind, 'project', 'kind');
 	assertEqual(tree.label, 'Core', 'label');
 	assertEqual(tree.href, base('p1'), 'row goes to the overview');
 	assertDeepEqual(
 		kinds(tree),
-		['overview', 'issues', 'board', 'cycles', 'forms', 'sites'],
+		['overview', 'issues', 'board', 'cycles', 'forms', 'apps', 'sites'],
 		'children'
 	);
 	assertEqual(tree.children?.[0].label, 'T(shell.projectNav.overview)', 'translated');
@@ -51,7 +51,7 @@ suite.check('code project: overview, issues, board, cycles, forms', () => {
 suite.check('custom_form project has no overview and opens on forms', () => {
 	const tree = projectTree({ ...input, project: forms });
 	assertEqual(tree.href, `${base('p2')}/forms`, 'row href');
-	assertDeepEqual(kinds(tree), ['forms', 'sites'], 'children');
+	assertDeepEqual(kinds(tree), ['forms', 'apps', 'sites'], 'children');
 	assertEqual(projectHome(W, forms), `${base('p2')}/forms`, 'projectHome');
 	assertEqual(projectHome(W, code), base('p1'), 'projectHome code');
 });
@@ -82,14 +82,14 @@ suite.check('All forms appears past 100 forms', () => {
 	assertEqual(last?.href, `${base('p2')}/forms`, 'href');
 });
 
-suite.check('Apps row: count or admin; Settings row: admin only', () => {
+suite.check('Apps row: visible to members and admins; Settings row: admin only', () => {
 	assert(
-		!kinds(projectTree({ ...input, project: forms })).includes('apps'),
-		'hidden for member, unknown count'
+		kinds(projectTree({ ...input, project: forms })).includes('apps'),
+		'visible for member, unknown count'
 	);
 	assert(
-		!kinds(projectTree({ ...input, project: forms, appsCount: 0 })).includes('apps'),
-		'hidden for member, zero'
+		kinds(projectTree({ ...input, project: forms, appsCount: 0 })).includes('apps'),
+		'visible for member, zero legacy count'
 	);
 	assert(
 		kinds(projectTree({ ...input, project: forms, appsCount: 2 })).includes('apps'),
@@ -98,6 +98,7 @@ suite.check('Apps row: count or admin; Settings row: admin only', () => {
 	const admin = projectTree({ ...input, project: forms, isWorkspaceAdmin: true });
 	assertDeepEqual(kinds(admin), ['forms', 'apps', 'sites', 'settings'], 'admin sees all');
 	assertEqual(admin.children?.[1].href, `${base('p2')}/apps`, 'apps href');
+	assertEqual(admin.children?.[1].label, 'T(uxPluginsNav.nav.projectApps)', 'apps label');
 	assertEqual(admin.children?.[2].href, `${base('p2')}/sites`, 'sites href');
 	assertEqual(admin.children?.[3].href, `${base('p2')}/settings`, 'settings href');
 	assert(

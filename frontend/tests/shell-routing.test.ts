@@ -218,8 +218,12 @@ suite.check('project settings show the project group only', () => {
 	assertEqual(groups[0].id, 'project', 'project');
 	assertEqual(
 		groups[0].sections[0].href,
-		`/workspace/${W}/projects/${P}/settings/plugins`,
-		'plugins href'
+		`/workspace/${W}/projects/${P}/settings/execution`,
+		'execution href'
+	);
+	assert(
+		groups[0].sections.some((s) => s.href === `/workspace/${W}/projects/${P}/settings/plugins`),
+		'plugins href present'
 	);
 	assertEqual(
 		settingsGroups({ ...viewer, workspaceAdmin: false, project }).length,
@@ -235,7 +239,11 @@ suite.check('sectionFor finds the listed section', () => {
 		'members',
 		'members'
 	);
-	assertEqual(sectionFor(route('/plugins/creator'), groups)?.section.id, 'plugins', 'plugins');
+	assertEqual(
+		sectionFor(route('/plugins/creator'), groups),
+		null,
+		'retired legacy plugins route is not listed in account settings'
+	);
 	assertEqual(sectionFor(route('/admin/ui'), groups), null, 'gallery is not listed');
 	assertEqual(sectionFor(route('/inbox'), groups), null, 'not settings');
 });
@@ -270,7 +278,7 @@ suite.check('page titles', () => {
 	);
 	assertEqual(
 		pageTitle(`/workspace/${W}/projects/${P}/settings`, t),
-		'plugins.projectSettings',
+		'execution.connection.title',
 		'settings landing'
 	);
 	assertEqual(pageTitle(`/workspace/${W}/projects/${P}`, t), 'pageTitle.projectDetail', 'project');

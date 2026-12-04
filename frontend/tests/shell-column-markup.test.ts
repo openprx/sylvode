@@ -228,14 +228,11 @@ await suite.checkAsync(
 	}
 );
 
-await suite.checkAsync(
-	'projects column: a member sees no Settings row and no empty Apps row',
-	async () => {
-		const html = await projectsHtml(`${base('p1')}`, { expanded: ['p1'], admin: false });
-		assert(!html.includes('data-tree-kind="settings"'), 'no Settings');
-		assert(!html.includes('data-tree-kind="apps"'), 'no Apps while the count is zero or unknown');
-	}
-);
+await suite.checkAsync('projects column: a member sees Apps and no Settings row', async () => {
+	const html = await projectsHtml(`${base('p1')}`, { expanded: ['p1'], admin: false });
+	assert(!html.includes('data-tree-kind="settings"'), 'no Settings');
+	assert(html.includes('data-tree-kind="apps"'), 'Apps is visible for project members');
+});
 
 await suite.checkAsync(
 	'projects column: a form of the open project is listed and current',

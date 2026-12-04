@@ -1,0 +1,66 @@
+{
+	"uxPluginsNav": {
+		"nav": {
+			"installedPlugins": "已安装插件",
+			"projectApps": "应用与插件"
+		},
+		"installations": {
+			"bannerText": "在此管理工作区已安装的插件包与授权；如需浏览更多扩展或上传新包，请前往插件市场。",
+			"exploreMarket": "探索插件市场 / 上传插件包"
+		},
+		"scope": {
+			"project": "本项目",
+			"projectOwn": "本项目专属",
+			"workspace": "全工作区",
+			"workspaceInherited": "全工作区继承"
+		},
+		"status": {
+			"active": "运行中",
+			"disabled": "已停用",
+			"pending": "待审批",
+			"revoked": "已撤销"
+		},
+		"projectApps": {
+			"title": "应用与扩展",
+			"description": "查看当前项目已启用的插件包、前后台站点应用与表单扩展。",
+			"installMore": "+ 安装更多插件",
+			"thing": "项目应用与扩展",
+			"loadFailed": "无法加载当前项目的已安装应用与插件。",
+			"openSite": "打开站点",
+			"viewForms": "查看表单",
+			"managePlugins": "管理插件",
+			"emptyTitle": "尚未为本项目安装插件或应用",
+			"emptyDescription": "通过插件市场可快速添加行业表单模板、前后台站点应用、自动化操作按钮与数据校验规则。",
+			"goToMarket": "前往插件市场",
+			"memberInstalledHint": "由插件包 {key} 提供的项目站点应用",
+			"legacySectionTitle": "旧版项目视图扩展 (v3)"
+		},
+		"projectSettings": {
+			"title": "插件与扩展",
+			"description": "管理应用于本项目的插件包（包含本项目专属安装与工作区全局继承的插件）。",
+			"installFromMarket": "+ 去插件市场安装",
+			"manageInMarket": "去插件市场管理 / 升级 / 卸载",
+			"thing": "项目插件",
+			"loadFailed": "无法加载当前项目的插件列表。",
+			"installedHeading": "已应用的插件包",
+			"emptyTitle": "本项目尚未应用任何插件包",
+			"emptyDescription": "前往插件市场为本项目或当前工作区安装表单模板、站点应用与自动化插件。",
+			"disable": "停用",
+			"enable": "启用",
+			"openSite": "打开站点",
+			"reviewInMarket": "前往审阅",
+			"workspaceScopeHint": "此插件安装于工作区范围，停用或启用将影响整个工作区。",
+			"disableWorkspaceNote": "注意：此插件为全工作区安装，停用后将影响工作区内的所有项目。",
+			"legacyTitle": "旧版项目扩展 (v3)",
+			"legacyHint": "此服务器启用了旧版 v3 项目扩展，仅供历史包兼容维护使用。"
+		},
+		"legacyLibrary": {
+			"bannerTitle": "插件已升级至工作区插件市场",
+			"bannerBody": "新版插件包（.svpkg）统一在工作区插件市场中浏览、上传、审批与管理，无需再通过旧版个人插件库中转。",
+			"goToMarket": "前往工作区插件市场",
+			"chooseWorkspace": "前往选择工作区",
+			"unavailableNote": "当前服务器未开启旧版个人插件库（v3）。请直接使用工作区插件市场安装和管理插件。",
+			"legacySection": "旧版个人插件库 (v3)"
+		}
+	}
+}

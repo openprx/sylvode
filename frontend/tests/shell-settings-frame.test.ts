@@ -83,29 +83,25 @@ suite.check('groups by viewer: member, workspace admin, instance admin, personal
 	assertEqual(personal?.sections.length, 0, 'no sections in personal scope');
 });
 
-suite.check(
-	'account sections: profile, my plugins, Flow packages only when personal Flow exists',
-	() => {
-		const sections = (personalFlow: boolean) => {
-			const i = input({ personalFlow });
-			return settingsNavModel(buildSettingsViewer(i), i.ctx)[0].sections;
-		};
-		assertDeepEqual(
-			sections(false).map((s) => s.id),
-			['profile', 'plugins'],
-			'without Flow'
-		);
-		const withFlow = sections(true);
-		assertDeepEqual(
-			withFlow.map((s) => s.id),
-			['profile', 'plugins', 'flow-packages'],
-			'with Flow'
-		);
-		assertEqual(withFlow[1].href, '/plugins', 'plugin library URL unchanged');
-		assertEqual(withFlow[2].external, true, 'Flow packages leaves settings');
-		assertEqual(withFlow[2].href, '/flow/package', 'Flow packages URL unchanged');
-	}
-);
+suite.check('account sections: profile, and Flow packages only when personal Flow exists', () => {
+	const sections = (personalFlow: boolean) => {
+		const i = input({ personalFlow });
+		return settingsNavModel(buildSettingsViewer(i), i.ctx)[0].sections;
+	};
+	assertDeepEqual(
+		sections(false).map((s) => s.id),
+		['profile'],
+		'without Flow'
+	);
+	const withFlow = sections(true);
+	assertDeepEqual(
+		withFlow.map((s) => s.id),
+		['profile', 'flow-packages'],
+		'with Flow'
+	);
+	assertEqual(withFlow[1].external, true, 'Flow packages leaves settings');
+	assertEqual(withFlow[1].href, '/flow/package', 'Flow packages URL unchanged');
+});
 
 suite.check('workspace sections and the instance sections keep their URLs', () => {
 	const i = input({ user: user('admin'), workspaceRole: 'owner' });
@@ -142,7 +138,7 @@ suite.check('current section from the route', () => {
 			.join(',');
 	};
 	assertEqual(selected('/settings'), 'account/profile', 'profile');
-	assertEqual(selected('/plugins/creator'), 'account/plugins', 'creator belongs to My plugins');
+	assertEqual(selected('/plugins/creator'), '', 'retired legacy plugins route is not listed');
 	assertEqual(selected(`/workspace/${W}/settings`), 'workspace/general', 'general');
 	assertEqual(
 		selected(`/workspace/${W}/settings/flow/operations`),
@@ -244,7 +240,7 @@ await suite.checkAsync(
 		assert(html.includes('shell.settings.leavesSettings'), 'external link says it leaves settings');
 		assertEqual(
 			count(html, /<a [^>]*data-settings-section/g),
-			3 + 9 + 3,
+			2 + 9 + 3,
 			'every section is a link'
 		);
 	}

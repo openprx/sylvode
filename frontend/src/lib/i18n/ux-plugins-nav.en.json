@@ -1,0 +1,66 @@
+{
+	"uxPluginsNav": {
+		"nav": {
+			"installedPlugins": "Installed Plugins",
+			"projectApps": "Apps & Plugins"
+		},
+		"installations": {
+			"bannerText": "Manage installed packages and approvals for this workspace, or visit the Market to discover and upload new packages.",
+			"exploreMarket": "Explore Market / Upload Package"
+		},
+		"scope": {
+			"project": "This project",
+			"projectOwn": "Project-scoped",
+			"workspace": "Workspace-wide",
+			"workspaceInherited": "Inherited from workspace"
+		},
+		"status": {
+			"active": "Active",
+			"disabled": "Disabled",
+			"pending": "Pending approval",
+			"revoked": "Revoked"
+		},
+		"projectApps": {
+			"title": "Apps & Extensions",
+			"description": "View packages, front-site apps, and form extensions installed for this project.",
+			"installMore": "+ Install more plugins",
+			"thing": "project apps and extensions",
+			"loadFailed": "Could not load installed apps and plugins for this project.",
+			"openSite": "Open site",
+			"viewForms": "View forms",
+			"managePlugins": "Manage plugins",
+			"emptyTitle": "No plugins or apps installed for this project yet",
+			"emptyDescription": "Visit the Plugin Market to add industry form templates, storefront and portal site apps, automated action buttons, and validation rules.",
+			"goToMarket": "Go to Plugin Market",
+			"memberInstalledHint": "Project site app provided by package {key}",
+			"legacySectionTitle": "Legacy Project View Extensions (v3)"
+		},
+		"projectSettings": {
+			"title": "Plugins & Extensions",
+			"description": "Manage packages active in this project, including project-scoped installations and workspace-wide inherited packages.",
+			"installFromMarket": "+ Install from Market",
+			"manageInMarket": "Manage / Upgrade / Uninstall in Market",
+			"thing": "project plugins",
+			"loadFailed": "Could not load plugins for this project.",
+			"installedHeading": "Applied packages",
+			"emptyTitle": "No packages applied to this project yet",
+			"emptyDescription": "Visit the Plugin Market to install form templates, site apps, and automation plugins for this project or workspace.",
+			"disable": "Disable",
+			"enable": "Enable",
+			"openSite": "Open site",
+			"reviewInMarket": "Review in Market",
+			"workspaceScopeHint": "Installed at workspace scope; enabling or disabling applies across the whole workspace.",
+			"disableWorkspaceNote": "Note: this package is installed at workspace scope and disabling it affects every project in the workspace.",
+			"legacyTitle": "Legacy Project Extensions (v3)",
+			"legacyHint": "Legacy v3 project extensions are enabled on this server for backwards-compatible packages."
+		},
+		"legacyLibrary": {
+			"bannerTitle": "Plugins have moved to the Workspace Plugin Market",
+			"bannerBody": "Modern packages (.svpkg) are discovered, uploaded, approved, and managed directly in your Workspace Plugin Market.",
+			"goToMarket": "Open Workspace Plugin Market",
+			"chooseWorkspace": "Choose a workspace",
+			"unavailableNote": "The legacy personal plugin library (v3) is disabled on this server. Use the Workspace Plugin Market to install and manage plugins.",
+			"legacySection": "Legacy Personal Plugin Library (v3)"
+		}
+	}
+}
