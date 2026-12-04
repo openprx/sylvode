@@ -6,6 +6,7 @@
 //! applications can create and read drafts and can never approve or reject them.
 
 mod apply;
+pub mod assembly;
 mod base;
 pub mod bot_write;
 mod diff;

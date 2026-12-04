@@ -1,5 +1,8 @@
 [
   "approval.request",
+  "assembly.commit",
+  "assembly.list",
+  "assembly.propose",
   "bot_operation_logs.list",
   "check_results.create",
   "code.change_proposal.create",

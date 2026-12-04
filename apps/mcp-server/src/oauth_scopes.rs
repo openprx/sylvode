@@ -214,6 +214,9 @@ pub const WITHHELD_TOOLS: &[&str] = &[
     "links.list",
     "links.create",
     "links.delete",
+    "assembly.propose",
+    "assembly.list",
+    "assembly.commit",
     "flow.home",
     "objects.command",
     // The task tools act for a bot, and the API refuses anything but the task's own bot.
@@ -308,11 +311,11 @@ mod tests {
     #[test]
     fn the_first_release_exposes_exactly_these_totals() {
         assert_eq!(SCOPED_TOOLS.len(), 15);
-        assert_eq!(WITHHELD_TOOLS.len(), 167);
+        assert_eq!(WITHHELD_TOOLS.len(), 170);
         // The main registry and four search mode entry
         // tools are fully covered; the two extra names are Flow-only.
-        assert_eq!(crate::tools::get_all_tool_definitions().len(), 176);
-        assert_eq!(SCOPED_TOOLS.len() + WITHHELD_TOOLS.len(), 176 + 4 + 2);
+        assert_eq!(crate::tools::get_all_tool_definitions().len(), 179);
+        assert_eq!(SCOPED_TOOLS.len() + WITHHELD_TOOLS.len(), 179 + 4 + 2);
     }
 
     /// The five task tools are closed to every connected application, whatever its scopes, and

@@ -1248,6 +1248,11 @@ impl McpServer {
             "links.create" => tools::spaces::create_link(&self.client, args).await,
             "links.delete" => tools::spaces::delete_link(&self.client, args).await,
 
+            // Stage 3 Atomic App Assembly (`sv.assembly.v1`)
+            "assembly.propose" => tools::assembly::propose_assembly(&self.client, args).await,
+            "assembly.list" => tools::assembly::list_assemblies(&self.client, args).await,
+            "assembly.commit" => tools::assembly::commit_assembly(&self.client, args).await,
+
             _ => CallToolResult::error(format!("Unknown tool: {name}")),
         }
     }

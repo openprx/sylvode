@@ -855,6 +855,21 @@
     "name": "links.delete"
   },
   {
+    "access": "write",
+    "category": "spaces",
+    "name": "assembly.propose"
+  },
+  {
+    "access": "read",
+    "category": "spaces",
+    "name": "assembly.list"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "assembly.commit"
+  },
+  {
     "access": "read",
     "category": "tasks",
     "name": "sylvode_task_get"

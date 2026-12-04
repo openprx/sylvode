@@ -74,7 +74,8 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use self::cursor::{CursorError, CursorKey, Position};
-use self::envelope::{Candidacy, EventKind, FeedRow, GrantView, ProjectInfo, TypeFilter, control};
+use self::envelope::{Candidacy, EventKind, FeedRow, GrantView, ProjectInfo, StreamSpec, TypeFilter, control};
+use super::action_token::ActionTokenKey;
 use super::audit::{self, AuditEvent, AuditRecord, DetailValue};
 use super::delegated::{Grantee, reachable_projects};
 use super::error::{OAuthBearerError, OAuthError};
@@ -357,6 +358,7 @@ pub struct StreamContext {
     config: Arc<OAuthConfig>,
     hub: Arc<Hub>,
     key: OnceLock<Arc<CursorKey>>,
+    action_key: OnceLock<Arc<ActionTokenKey>>,
     resource_metadata: Option<String>,
 }
 
@@ -367,6 +369,14 @@ impl StreamContext {
         }
         let derived = Arc::new(CursorKey::derive(secret)?);
         Some(Arc::clone(self.key.get_or_init(|| derived)))
+    }
+
+    fn action_key(&self, secret: &str) -> Option<Arc<ActionTokenKey>> {
+        if let Some(key) = self.action_key.get() {
+            return Some(Arc::clone(key));
+        }
+        let derived = Arc::new(ActionTokenKey::derive(secret)?);
+        Some(Arc::clone(self.action_key.get_or_init(|| derived)))
     }
 
     /// Effective backfill window: the configured age, never more than the feed is kept.
@@ -778,6 +788,8 @@ struct Connection {
     db: DatabaseConnection,
     ctx: Arc<StreamContext>,
     key: Arc<CursorKey>,
+    action_key: Option<Arc<ActionTokenKey>>,
+    spec: StreamSpec,
     client_id: Arc<str>,
     token_id: Uuid,
     grant: GrantView,
@@ -949,7 +961,19 @@ impl Connection {
                     .key
                     .encode(self.grant.grant_id, position)
                     .ok_or(EndReason::Internal)?;
-                let json = envelope::event_json(&id, kind, &row, &visible, &self.ctx.config.issuer);
+                let json = match self.spec {
+                    StreamSpec::V1 => envelope::event_json(&id, kind, &row, &visible, &self.ctx.config.issuer),
+                    StreamSpec::V2 => envelope::event_json_v2(
+                        &id,
+                        kind,
+                        &row,
+                        &visible,
+                        &self.ctx.config.issuer,
+                        &self.grant,
+                        self.action_key.as_deref(),
+                        Timestamp::now().unix_timestamp(),
+                    ),
+                };
                 self.send_frame(envelope::event_frame(&id, &json)).await?;
                 self.sent += 1;
             }
@@ -1104,16 +1128,21 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, OAuthBearerError> {
     }
 }
 
-/// `types=a,b`: a comma separated subset of the catalogue.
-fn parse_types(text: &str) -> Result<TypeFilter, OAuthBearerError> {
+/// `types=a,b`: a comma separated subset of the catalogue for `spec`.
+fn parse_types_for_spec(text: &str, spec: StreamSpec) -> Result<TypeFilter, OAuthBearerError> {
     let mut kinds = Vec::new();
     for name in text.split(',') {
-        kinds.push(
-            EventKind::from_name(name.trim())
-                .ok_or(OAuthBearerError::invalid_request("types names an unknown event type"))?,
-        );
+        let kind = EventKind::from_name(name.trim())
+            .filter(|kind| spec == StreamSpec::V2 || kind.is_v1())
+            .ok_or(OAuthBearerError::invalid_request("types names an unknown event type"))?;
+        kinds.push(kind);
     }
     Ok(TypeFilter::from_kinds(kinds))
+}
+
+#[cfg(test)]
+fn parse_types(text: &str) -> Result<TypeFilter, OAuthBearerError> {
+    parse_types_for_spec(text, StreamSpec::V2)
 }
 
 fn presented_cursor<'a>(headers: &'a HeaderMap, query: &'a HashMap<String, String>) -> Option<&'a str> {
@@ -1190,15 +1219,28 @@ async fn open(state: &AppState, ctx: &Arc<StreamContext>, request: Request) -> R
         }
     };
 
-    let permitted = TypeFilter::permitted_by(validated.scopes);
+    let spec = StreamSpec::parse(query.get("spec").map(String::as_str))
+        .ok_or(OAuthBearerError::invalid_request("spec must be v1 or v2"))?;
+    let permitted = TypeFilter::permitted_by_for_spec(validated.scopes, spec);
     if permitted.is_empty() {
-        return Err(OAuthBearerError::insufficient_scope(
-            "the event stream needs the notifications:read or tasks:read scope",
-            Some(ScopeSet::from_scopes(&[Scope::NotificationsRead, Scope::TasksRead])),
-        ));
+        return match spec {
+            StreamSpec::V1 => Err(OAuthBearerError::insufficient_scope(
+                "the event stream needs the notifications:read or tasks:read scope",
+                Some(ScopeSet::from_scopes(&[Scope::NotificationsRead, Scope::TasksRead])),
+            )),
+            StreamSpec::V2 => Err(OAuthBearerError::insufficient_scope(
+                "the v2 event stream needs notifications:read, tasks:read, approvals:read, forms:events, or forms:read",
+                Some(ScopeSet::from_scopes(&[
+                    Scope::NotificationsRead,
+                    Scope::TasksRead,
+                    Scope::ApprovalsRead,
+                    Scope::FormsEvents,
+                ])),
+            )),
+        };
     }
     let requested = match query.get("types") {
-        Some(text) => parse_types(text)?,
+        Some(text) => parse_types_for_spec(text, spec)?,
         None => permitted,
     };
     let types = permitted.intersect(requested);
@@ -1217,6 +1259,14 @@ async fn open(state: &AppState, ctx: &Arc<StreamContext>, request: Request) -> R
     let key = ctx
         .cursor_key(state.cfg.jwt_secret.expose())
         .ok_or_else(OAuthBearerError::server_error)?;
+    let action_key = if spec == StreamSpec::V2 {
+        Some(
+            ctx.action_key(state.cfg.jwt_secret.expose())
+                .ok_or_else(OAuthBearerError::server_error)?,
+        )
+    } else {
+        None
+    };
     let presented = presented_cursor(&parts.headers, &query)
         .map(|text| key.decode(validated.grant_id, text))
         .transpose()
@@ -1310,6 +1360,8 @@ async fn open(state: &AppState, ctx: &Arc<StreamContext>, request: Request) -> R
         db: state.db.clone(),
         ctx: Arc::clone(ctx),
         key,
+        action_key,
+        spec,
         client_id: Arc::clone(&validated.client_id),
         token_id: validated.token_id,
         grant,
@@ -1372,6 +1424,7 @@ pub fn routes_with(
         config,
         hub: Arc::clone(&hub),
         key: OnceLock::new(),
+        action_key: OnceLock::new(),
     });
     let router = Router::new()
         .route(STREAM_PATH, get(stream_endpoint))

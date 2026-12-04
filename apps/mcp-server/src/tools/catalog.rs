@@ -1447,6 +1447,32 @@ pub static CATALOG: &[ToolMeta] = &[
         keywords: &["remove space link", "unlink entities", "delete link"],
     },
     ToolMeta {
+        name: "assembly.propose",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Validate an sv.assembly.v1 blueprint and create a pending app assembly draft",
+        keywords: &[
+            "app assembly",
+            "propose blueprint",
+            "scaffold app",
+            "preflight assembly",
+        ],
+    },
+    ToolMeta {
+        name: "assembly.list",
+        category: "spaces",
+        access: Access::Read,
+        summary: "List proposed, approved, or committed app assembly drafts in the bound workspace",
+        keywords: &["list assemblies", "assembly drafts", "app blueprints"],
+    },
+    ToolMeta {
+        name: "assembly.commit",
+        category: "spaces",
+        access: Access::Write,
+        summary: "Atomically commit a proposed app assembly blueprint into live spaces, forms, and links",
+        keywords: &["commit assembly", "launch app", "atomic assembly", "deploy blueprint"],
+    },
+    ToolMeta {
         name: "sylvode_task_get",
         category: "tasks",
         access: Access::Read,
@@ -1518,6 +1544,7 @@ pub const CONFIRM_TOOLS: &[&str] = &[
     "spaces.delete",
     "mounts.delete",
     "links.delete",
+    "assembly.commit",
 ];
 
 /// Adds `annotations.readOnlyHint` from the catalogue to every listed tool that has an entry.
@@ -1979,6 +2006,10 @@ mod tests {
         (
             "links.delete",
             "workspace-wide cross-entity link deletion; refused for runner bots",
+        ),
+        (
+            "assembly.commit",
+            "workspace admin atomic assembly commit; refused for runner bots",
         ),
     ];
 

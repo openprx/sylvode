@@ -7,10 +7,15 @@ mod batch;
 mod redemption;
 mod sprints;
 mod stage2;
+mod stage3;
 pub(crate) use redemption::Redemption;
 pub use stage2::{
     ClaimedPluginJobRow, LockedPaymentIntent, claim_due_plugin_jobs, lock_installation_in_workspace,
     lock_payment_intent_for_settlement,
+};
+pub use stage3::{
+    LockedAiTaskRow, LockedDraftRow, LockedFormRecordRow, lock_ai_task_in_workspace, lock_draft_in_workspace,
+    lock_form_record_in_workspace,
 };
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+pub use super::assembly::{commit_assembly, list_assemblies, propose_assembly};
 use super::bot_write::ReplayRouter;
 use super::{
     apply, base, diff,
