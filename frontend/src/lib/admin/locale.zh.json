@@ -1,12 +1,12 @@
 {
 	"agentTypes": {
-		"runner": "Runner",
+		"runner": "运行器",
 		"openclaw": "OpenClaw",
 		"openprx": "OpenPRX",
 		"webhook": "Webhook",
 		"custom": "自定义"
 	},
 	"admin": {
-		"agentTypeHelp": "选择处理该机器人任务的 runner Agent。Agent 的设置在 runner 配置中。"
+		"agentTypeHelp": "选择处理该机器人任务的运行器 Agent。Agent 的设置在运行器配置中。"
 	}
 }

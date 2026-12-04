@@ -432,7 +432,10 @@
 		</header>
 
 		<!-- Core KPI Strip -->
-		<section class="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Project KPI">
+		<section
+			class="grid grid-cols-2 gap-3 lg:grid-cols-5"
+			aria-label={$t('overview.projectKpiLabel')}
+		>
 			{#if !isFormProject}
 				<KpiCard
 					label={$t('project.workItems')}

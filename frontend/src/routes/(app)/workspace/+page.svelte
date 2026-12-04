@@ -476,7 +476,10 @@
 	/>
 
 	<!-- KPI Strip -->
-	<section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="KPI">
+	<section
+		class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+		aria-label={$t('overview.kpiLabel')}
+	>
 		<KpiCard
 			label={$t('overview.kpiInProgress')}
 			value={kpi.in_progress}

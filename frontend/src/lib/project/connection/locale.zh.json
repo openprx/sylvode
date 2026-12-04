@@ -1,9 +1,9 @@
 {
 	"execution": {
 		"connection": {
-			"title": "Tmux 通知",
-			"description": "通过已连接的机器人在 runner 上执行本项目的智能体任务。",
-			"empty": "尚未连接机器人。连接一个机器人以在 runner 上执行本项目的智能体任务。",
+			"title": "AI 执行器与自动化",
+			"description": "通过已连接的机器人在运行器上执行本项目的智能体任务。",
+			"empty": "尚未连接机器人。连接一个机器人以在运行器上执行本项目的智能体任务。",
 			"loadingThing": "机器人连接",
 			"connect": "连接机器人",
 			"connectSubmit": "连接机器人",
@@ -23,7 +23,7 @@
 				"option": "{name} · {address} · {count} 个项目"
 			},
 			"runner": {
-				"address": "Runner 地址",
+				"address": "运行器地址",
 				"shared": "该机器人服务的所有项目共用",
 				"affects": "修改会影响 {count} 个项目"
 			},
@@ -52,7 +52,7 @@
 				"nameRequired": "请输入机器人名称。",
 				"nameLength": "最多 100 个字符。",
 				"botChoose": "请选择机器人。",
-				"urlInvalid": "请输入以 http:// 或 https:// 开头的 runner 地址。",
+				"urlInvalid": "请输入以 http:// 或 https:// 开头的运行器地址。",
 				"dirAbsolute": "请输入绝对路径，例如 /home/you/work/project。",
 				"dirSegments": "路径不能包含 . 或 .. 段，也不能包含 //。",
 				"level": "请选择级别。",
@@ -63,8 +63,8 @@
 			},
 			"block": {
 				"title": "请立即复制此配置",
-				"body": "其中包含机器人的令牌和签名密钥。Sylvode 不保留副本，也无法再次显示。请写入 runner 的配置文件并重启 runner。",
-				"label": "Runner 配置（sylvode-runner.toml）",
+				"body": "其中包含机器人的令牌和签名密钥。Sylvode 不保留副本，也无法再次显示。请写入运行器的配置文件并重启运行器。",
+				"label": "运行器配置（sylvode-runner.toml）",
 				"copy": "复制配置",
 				"copied": "已复制配置",
 				"copyFailed": "复制失败，请选中文本手动复制",
@@ -72,12 +72,12 @@
 				"stored": "我已保存此配置",
 				"done": "完成",
 				"doneReason": "请先确认已保存配置",
-				"leave": "未保存 runner 配置就离开吗？它无法再次显示。",
+				"leave": "未保存运行器配置就离开吗？它无法再次显示。",
 				"lost": "配置丢失了？轮换凭据即可获得新配置。",
 				"scope": "此机器人只能在已连接的项目中操作。",
 				"leaveConfirm": "离开"
 			},
-			"connectedNoChange": "已连接。runner 无需改动；请确认 {directory} 在其 allowed_roots 之内。",
+			"connectedNoChange": "已连接。运行器无需改动；请确认 {directory} 在其 allowed_roots 之内。",
 			"state": {
 				"enabled": "已启用",
 				"disabled": "已停用",
@@ -85,15 +85,15 @@
 			},
 			"status": {
 				"runner": {
-					"label": "Runner",
+					"label": "运行器",
 					"online": "在线",
-					"waiting": "等待 runner",
+					"waiting": "等待运行器",
 					"notReporting": "无上报",
 					"unreachable": "无法访问",
 					"lastReport": "最近上报 {time}，版本 {version}",
 					"noReport": "尚无上报",
-					"waitingHint": "正在等待 runner 使用新配置。",
-					"protocolMismatch": "runner 使用的任务协议与本服务器不同。"
+					"waitingHint": "正在等待运行器使用新配置。",
+					"protocolMismatch": "运行器使用的任务协议与本服务器不同。"
 				},
 				"cli": "CLI（{name}）",
 				"tmux": "tmux",
@@ -101,7 +101,7 @@
 					"ready": "就绪",
 					"warning": "警告",
 					"missing": "缺失",
-					"disabled": "在 runner 上已停用",
+					"disabled": "在运行器上已停用",
 					"unknown": "未知"
 				},
 				"delivery": {
@@ -117,7 +117,7 @@
 					"member": "会话 {number}",
 					"running": "运行中",
 					"runningBot": "运行中（此机器人自己的会话）",
-					"runningRunner": "运行中（由 runner 启动）",
+					"runningRunner": "运行中（由运行器启动）",
 					"runningOperator": "运行中（由你启动）",
 					"absent": "未启动（下一个任务时启动）",
 					"cliNotRunning": "CLI 未运行",
@@ -144,15 +144,15 @@
 				},
 				"onComplete": {
 					"label": "完成后",
-					"auto": "将事项移到第一个完成状态",
-					"none": "保持事项状态不变",
+					"auto": "将工作项移到第一个完成状态",
+					"none": "保持工作项状态不变",
 					"state": "移到指定状态",
 					"stateChoose": "选择状态"
 				},
 				"failLabel": "失败标签",
 				"failLabelNone": "无",
 				"tmuxWarningTitle": "该会话是交互式的",
-				"tmuxWarningBody": "智能体在 runner 机器上的终端会话中运行，任何能访问该机器的人都可以查看并输入。",
+				"tmuxWarningBody": "智能体在运行器机器上的终端会话中运行，任何能访问该机器的人都可以查看并输入。",
 				"level": {
 					"label": "最高决策级别",
 					"placeholder": "选择级别",
@@ -190,13 +190,13 @@
 			},
 			"rotateDialog": {
 				"title": "轮换 {bot} 的凭据？",
-				"body": "将签发新的令牌和签名密钥。当前的令牌和密钥会立即对该机器人服务的所有项目失效：{projects}。新的投递最多等待一小时，直到 runner 使用新配置。",
+				"body": "将签发新的令牌和签名密钥。当前的令牌和密钥会立即对该机器人服务的所有项目失效：{projects}。新的投递最多等待一小时，直到运行器使用新配置。",
 				"confirm": "轮换凭据",
 				"busy": "正在轮换…"
 			},
 			"removeDialog": {
 				"title": "从 {project} 移除 {bot}？",
-				"bodyShared": "机器人不再是本项目的 AI 参与者，执行设置会被删除。它仍连接 {projects}，令牌和 runner 不变。投票和任务历史会保留。",
+				"bodyShared": "机器人不再是本项目的 AI 参与者，执行设置会被删除。它仍连接 {projects}，令牌和运行器不变。投票和任务历史会保留。",
 				"bodyLast": "这是该机器人的最后一个项目。它的令牌会被吊销，到 {address} 的投递会被删除，并离开工作区。投票和任务历史会保留。此操作无法撤销。",
 				"confirm": "移除连接",
 				"busy": "正在移除…"
@@ -205,30 +205,30 @@
 			"loadFailedThing": "机器人连接",
 			"managed": {
 				"chip": "由项目连接管理",
-				"reason": "请在项目的 Tmux 通知设置中修改"
+				"reason": "请在项目的 AI 执行器与自动化设置中修改"
 			},
-			"workingDirectoryTmux": "工作目录（runner 启动会话时使用）",
+			"workingDirectoryTmux": "工作目录（运行器启动会话时使用）",
 			"tmux": {
-				"session": "此机器人没有专属会话时，runner创建的 tmux 会话：",
-				"botSession": "任务会投递到此机器人在runner上的专属会话，其连接的每个项目都是如此。",
+				"session": "此机器人没有专属会话时，运行器创建的 tmux 会话：",
+				"botSession": "任务会投递到此机器人在运行器上的专属会话，其连接的每个项目都是如此。",
 				"attach": "接入：",
 				"behaviour": {
-					"claude": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `claude --permission-mode bypassPermissions` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
-					"codex": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` 和你自己的登录状态启动它，并为它提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。Codex 在新文件夹中会询问一次是否信任：请连接会话并回答。",
-					"opencode": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `opencode --auto` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
-					"agy": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `agy --dangerously-skip-permissions` 和你自己的登录状态启动它，并通过 `--settings` 提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
-					"generic": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `{command}` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。"
+					"claude": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `claude --permission-mode bypassPermissions` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
+					"codex": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` 和你自己的登录状态启动它，并为它提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。Codex 在新文件夹中会询问一次是否信任：请连接会话并回答。",
+					"opencode": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `opencode --auto` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
+					"agy": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `agy --dangerously-skip-permissions` 和你自己的登录状态启动它，并通过 `--settings` 提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
+					"generic": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `{command}` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。"
 				}
 			},
 			"warning": {
 				"bypassTitle": "权限检查已关闭",
-				"bypassBody": "此机器人的任务在关闭所有权限检查的情况下运行。任务要求 CLI 执行的任何操作都以 runner 机器用户的身份运行。"
+				"bypassBody": "此机器人的任务在关闭所有权限检查的情况下运行。任务要求 CLI 执行的任何操作都以运行器机器用户的身份运行。"
 			},
 			"connectCardTitle": "连接新机器人",
 			"connectSteps": {
 				"step1": "1. 选择机器人与 CLI",
-				"step2": "2. 填写 Runner 地址与工作目录",
-				"step3": "3. 复制配置写入 Runner 并重启"
+				"step2": "2. 填写运行器地址与工作目录",
+				"step3": "3. 复制配置写入运行器并重启"
 			},
 			"card": {
 				"configure": "配置",
@@ -242,7 +242,7 @@
 					"credentials": "凭据与操作"
 				},
 				"dangerTitle": "凭据与生命周期操作",
-				"dangerHint": "轮换凭据会使旧配置立即失效，需将新生成的 TOML 写入 Runner 并重启。",
+				"dangerHint": "轮换凭据会使旧配置立即失效，需将新生成的 TOML 写入运行器并重启。",
 				"sessionLabel": "会话",
 				"dirLabel": "目录",
 				"deliveryLabel": "投递"

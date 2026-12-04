@@ -28,7 +28,7 @@
 			"transitions": "状态转换",
 			"effects": "关联变更效果",
 			"unique": "唯一字段组合",
-			"when": "触发时机（link、create 或 state:状态标识）",
+			"when": "触发时机（link、create 或 state:<状态标识>）",
 			"target_field": "目标计数器字段",
 			"delta": "数量变化（CEL）",
 			"fields": "字段标识（用逗号分隔）",

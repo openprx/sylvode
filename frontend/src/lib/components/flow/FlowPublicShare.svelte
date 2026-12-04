@@ -147,7 +147,9 @@
 						<button
 							type="button"
 							class="px-1"
-							aria-label={collapsed.has(index) ? 'Expand section' : 'Collapse section'}
+							aria-label={collapsed.has(index)
+								? $t('flow.publicShare.expandSection')
+								: $t('flow.publicShare.collapseSection')}
 							aria-expanded={!collapsed.has(index)}
 							onclick={() => {
 								const next = new Set(collapsed);

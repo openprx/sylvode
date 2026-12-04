@@ -35,7 +35,7 @@
 			"projectAlertsHub": "告警接入",
 			"installations": "安装项",
 			"navigation": "侧边栏导航",
-			"drafts": "待审队列"
+			"drafts": "待审批队列"
 		},
 		"pageTitle": {
 			"projectApps": "Sylvode - 应用"
@@ -46,7 +46,7 @@
 		},
 		"projectNav": {
 			"overview": "概览",
-			"issues": "事项",
+			"issues": "工作项",
 			"board": "看板",
 			"cycles": "迭代",
 			"forms": "表单",

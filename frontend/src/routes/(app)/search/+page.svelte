@@ -15,6 +15,7 @@
 		type SearchResult
 	} from '#lib/api/search.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { previewText } from '#lib/utils/search.js';
 
@@ -40,6 +41,39 @@
 		results.filter((result): result is CommentSearchResult => result.type === 'comment')
 	);
 
+	const issueTitleById = $derived.by(() => {
+		const record: Record<string, string> = {};
+		for (const item of issues) {
+			record[item.id] = item.title;
+		}
+		return record;
+	});
+	const projectNameById = $derived.by(() => {
+		const record: Record<string, string> = {};
+		for (const option of $projectOptionsStore.items) {
+			record[option.id] = option.name;
+		}
+		for (const item of projects) {
+			record[item.id] = item.name;
+		}
+		return record;
+	});
+
+	function commentContextLabel(item: CommentSearchResult): string {
+		const issueTitle = issueTitleById[item.issue_id];
+		const projectName = projectNameById[item.project_id];
+		if (projectName && issueTitle) {
+			return `${projectName} · ${issueTitle}`;
+		}
+		if (issueTitle) {
+			return issueTitle;
+		}
+		if (projectName) {
+			return get(t)('search.commentInProject', { values: { project: projectName } });
+		}
+		return get(t)('issue.comments');
+	}
+
 	async function runSearch() {
 		if (!query.trim()) {
 			results = [];
@@ -51,7 +85,7 @@
 		goto(resolve(`/(app)/search?q=${encodeURIComponent(query.trim())}`), { replaceState: true });
 		const response = await searchApi.search(query.trim());
 		if (response.code !== 0) {
-			toast.error(describeResult(response));
+			toast.error(describeResult(response, get(t)('search.searchFailed')));
 			results = [];
 		} else if (response.data) {
 			results = response.data.results ?? [];
@@ -135,7 +169,12 @@
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
 			{$t('search.searching')}
 		</div>
-	{:else if query.trim() && results.length === 0}
+	{:else if !query.trim()}
+		<div class="rounded-card border border-line bg-raised p-10 text-center">
+			<p class="font-medium text-fg">{$t('search.emptyGuidanceTitle')}</p>
+			<p class="mt-1 text-support text-fg-muted">{$t('search.emptyGuidanceHint')}</p>
+		</div>
+	{:else if results.length === 0}
 		<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
 			{$t('search.noResults')}
 		</div>
@@ -144,7 +183,7 @@
 			{#if issues.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
 					<h2 class="text-support font-semibold text-fg-muted">
-						Issues ({issues.length})
+						{$t('search.issuesHeading', { values: { count: issues.length } })}
 					</h2>
 					<div class="mt-3 space-y-2">
 						{#each issues as item (item.id)}
@@ -170,7 +209,7 @@
 			{#if projects.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
 					<h2 class="text-support font-semibold text-fg-muted">
-						Projects ({projects.length})
+						{$t('search.projectsHeading', { values: { count: projects.length } })}
 					</h2>
 					<div class="mt-3 space-y-2">
 						{#each projects as item (item.id)}
@@ -196,7 +235,7 @@
 			{#if comments.length > 0}
 				<section class="rounded-card border border-line bg-raised p-4">
 					<h2 class="text-support font-semibold text-fg-muted">
-						Comments ({comments.length})
+						{$t('search.commentsHeading', { values: { count: comments.length } })}
 					</h2>
 					<div class="mt-3 space-y-2">
 						{#each comments as item (item.id)}
@@ -206,7 +245,7 @@
 								onclick={(event) => handleResultClick(event, item)}
 								class="block rounded-control border border-line p-3 hover:bg-surface"
 							>
-								<p class="font-medium text-fg">{$t('issue.comments')}</p>
+								<p class="font-medium text-fg">{commentContextLabel(item)}</p>
 								<p class="mt-1 text-support text-fg-muted line-clamp-2">
 									{previewText(item.body, 100)}
 								</p>

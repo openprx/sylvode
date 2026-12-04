@@ -184,7 +184,10 @@
 
 <div class="mb-5 border-b border-line pb-2" data-testid="project-workspace-nav">
 	<div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-		<nav class="flex min-w-0 items-center gap-1.5 text-meta text-fg-muted" aria-label="Breadcrumb">
+		<nav
+			class="flex min-w-0 items-center gap-1.5 text-meta text-fg-muted"
+			aria-label={$t('overview.breadcrumbLabel')}
+		>
 			<a
 				href={resolve('/(app)/workspace/[workspaceId]', { workspaceId })}
 				class="truncate rounded px-1.5 py-0.5 motion-safe:transition-colors hover:bg-surface hover:text-fg"

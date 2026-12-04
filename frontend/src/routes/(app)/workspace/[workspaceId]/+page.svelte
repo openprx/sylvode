@@ -469,7 +469,7 @@
 		<!-- 6-Dimension Workspace Health KPI Strip -->
 		<section
 			class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
-			aria-label="Workspace KPI"
+			aria-label={$t('overview.workspaceKpiLabel')}
 		>
 			<KpiCard
 				label={$t('overview.kpiProjects')}
@@ -712,11 +712,7 @@
 												{/if}
 											</div>
 											<div class="text-caption text-fg-muted">
-												{$t('overview.workspaceRecords', {
-													values: { count: project.record_count }
-												})
-													.replace(String(project.record_count), '')
-													.trim() || 'Records'}
+												{$t('overview.recordsLabel')}
 											</div>
 										</div>
 									</div>
@@ -1123,7 +1119,9 @@
 				>
 					<option value="">{$t('workflow.useWorkspaceDefault')}</option>
 					{#each availableWorkflows as wf (wf.id)}
-						<option value={wf.id}>{wf.name}{wf.is_system_default ? ' (System)' : ''}</option>
+						<option value={wf.id}
+							>{wf.name}{wf.is_system_default ? $t('overview.systemDefaultSuffix') : ''}</option
+						>
 					{/each}
 				</select>
 			</div>

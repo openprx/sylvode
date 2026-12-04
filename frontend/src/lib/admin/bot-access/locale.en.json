@@ -5,7 +5,7 @@
 		"button": "Project access",
 		"saved": "Project access saved",
 		"managed": "Managed by the project connection",
-		"managedHelp": "The access of this token follows the project connection that manages it. Change it in the project's Execution settings.",
+		"managedHelp": "The access of this token follows the project connection that manages it. Change it in the project's AI Runners & Execution settings.",
 		"scope": "Where the token may act",
 		"scopeWorkspace": "All projects (uses the token permission)",
 		"scopeWorkspaceHelp": "The token acts in every project of the workspace with the permissions it was created with.",

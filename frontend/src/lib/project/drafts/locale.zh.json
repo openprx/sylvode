@@ -1,12 +1,12 @@
 {
 	"drafts": {
-		"title": "待审队列",
-		"lead": "审核智能体或插件提交的表单结构、布局及写入草稿，工作区所有者或管理员批准后才会生效。",
+		"title": "待审批队列",
+		"lead": "审批智能体或插件提交的表单结构、布局及写入草稿，工作区所有者或管理员批准后才会生效。",
 		"filter": "按状态筛选草稿",
 		"thing": "草稿",
 		"invalid": "无效",
 		"status": {
-			"pending": "待审",
+			"pending": "待审批",
 			"approved": "已批准",
 			"rejected": "已驳回",
 			"superseded": "已被取代",
@@ -30,7 +30,7 @@
 			"created": "创建时间"
 		},
 		"review": {
-			"title": "审阅草稿",
+			"title": "审批草稿",
 			"by": "作者：{name}",
 			"byPlugin": "由插件 {plugin} 写入，由 {name} 运行",
 			"approve": "批准",
@@ -42,7 +42,7 @@
 			"rejectFailed": "无法驳回该草稿。",
 			"rejectReason": "驳回的原因？作者会看到这段话。",
 			"reasonNeeded": "请先写明原因。",
-			"cannotApprove": "只有有效且待审的草稿才能批准。",
+			"cannotApprove": "只有有效且待审批的草稿才能批准。",
 			"close": "关闭",
 			"working": "处理中...",
 			"problem": "出错了",
@@ -63,7 +63,7 @@
 			"noPublic": "已发布的站点上没有页面展示它。",
 			"publicWarning": "这会展示给已发布站点的访客",
 			"spec": "完整规格（JSON）",
-			"comment": "审阅意见",
+			"comment": "审批意见",
 			"package": "安装包",
 			"packageKey": "安装包",
 			"size": "大小",
@@ -72,7 +72,7 @@
 			"customCode": "此安装包包含自定义代码",
 			"customCodeBody": "它带有自定义框架或组件。批准前请确认构建者。",
 			"uploadNote": "签名已用此工作区登记的发布者密钥验证。批准只会存储安装包，不会安装。",
-			"back": "返回审阅",
+			"back": "返回审批",
 			"anySelector": "所有位置",
 			"glance": "概览",
 			"glance_fields": {
@@ -132,7 +132,7 @@
 		},
 		"uploads": {
 			"title": "包上传",
-			"lead": "智能体提交的已签名安装包。批准后才会存为安装包；安装需要另行审核。"
+			"lead": "智能体提交的已签名插件包。批准后才会存为插件包；安装需要另行审批。"
 		},
 		"changes": {
 			"title": "有哪些变化",

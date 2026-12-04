@@ -1,7 +1,7 @@
 {
 	"execution": {
 		"connection": {
-			"title": "Tmux Notifications",
+			"title": "AI Runners & Execution",
 			"description": "Run this project's agent tasks on runners through connected bots.",
 			"empty": "No bot is connected. Connect a bot to run this project's agent tasks on a runner.",
 			"loadingThing": "bot connection",
@@ -205,7 +205,7 @@
 			"loadFailedThing": "bot connection",
 			"managed": {
 				"chip": "Managed by project connection",
-				"reason": "Change it in the project's Tmux Notifications settings"
+				"reason": "Change it in the project's AI Runners & Execution settings"
 			},
 			"workingDirectoryTmux": "Working directory (used when the runner starts the session)",
 			"tmux": {
