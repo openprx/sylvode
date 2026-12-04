@@ -1,21 +1,25 @@
+<svelte:options runes />
+
 <script lang="ts">
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { directoryName, someoneText } from '#lib/people/display.js';
 	import { t } from 'svelte-i18n';
+	import { Plus, X, ArrowRightLeft } from '@lucide/svelte';
 	import { workflowStateLabel } from '#lib/utils/workflow-state.js';
 	import { page } from '$app/state';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
+	import { projectsApi } from '#lib/api/projects.js';
+	import { labelsApi, type Label } from '#lib/api/labels.js';
 	import { issuesApi, type Issue, type IssuePriority, type IssueStatus } from '#lib/api/issues.js';
 	import { workflowsApi, type WorkflowStateDef } from '#lib/api/workflows.js';
 	import { sprintsApi, type Sprint } from '#lib/api/sprints.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
-	import Input from '#lib/components/Input.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import Badge from '#lib/components/Badge.svelte';
@@ -26,6 +30,7 @@
 	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
 	const projectId = $derived(requireRouteParam(page.params.projectId, 'projectId'));
 
+	let projectName = $state('');
 	let workflowStates = $state<WorkflowStateDef[]>([]);
 	const columns = $derived.by(() => workflowStates.map((state) => state.key as IssueStatus));
 
@@ -38,26 +43,44 @@
 	let issues = $state<Issue[]>([]);
 	let totalIssues = $state(0);
 	let sprints = $state<Sprint[]>([]);
+	let workspaceLabels = $state<Label[]>([]);
 	let memberNameMap = $state<Record<string, string>>({});
 	let memberEntityTypeMap = $state<Record<string, string>>({});
 	let loading = $state(true);
-	let creatingQuick = $state(false);
 	let updatingIssueId = $state<string | null>(null);
 
 	let keyword = $state('');
 	let priorityFilter = $state<'all' | IssuePriority>('all');
 	let assigneeFilter = $state('all');
-	const sprintFilterId = $derived(page.url.searchParams.get('sprintId') ?? '');
+	let sprintFilter = $state('all');
+	let labelFilter = $state('all');
+	const urlSprintId = $derived(page.url.searchParams.get('sprintId') ?? '');
 
-	let quickTitle = $state('');
-	let showDetailedCreate = $state(false);
+	$effect(() => {
+		if (urlSprintId) {
+			sprintFilter = urlSprintId;
+		}
+	});
+
+	let showCreateModal = $state(false);
+	let activeInlineColumn = $state<IssueStatus | null>(null);
+	let inlineTitle = $state('');
+	let creatingColumn = $state<IssueStatus | null>(null);
+	let inlineInputEl = $state<HTMLInputElement | null>(null);
 
 	let draggingIssueId = $state<string | null>(null);
 	let dropTargetStatus = $state<IssueStatus | null>(null);
 
 	onMount(async () => {
-		await Promise.all([loadWorkflow(), loadIssues(), loadSprints()]);
+		await Promise.all([loadProject(), loadWorkflow(), loadIssues(), loadSprints(), loadLabels()]);
 	});
+
+	async function loadProject() {
+		const response = await projectsApi.get(projectId);
+		if (response.code === 0 && response.data?.name) {
+			projectName = response.data.name;
+		}
+	}
 
 	async function loadWorkflow() {
 		const response = await workflowsApi.getEffectiveByProject(projectId);
@@ -143,12 +166,51 @@
 		}
 	}
 
+	async function loadLabels() {
+		const response = await labelsApi.list(workspaceId);
+		if (response.code === 0 && response.data) {
+			workspaceLabels = response.data.items ?? [];
+		}
+	}
+
 	const assigneeOptions = $derived.by(() => {
-		const values = issues
-			.map((issue) => issue.assignee_id)
-			.filter((assigneeId): assigneeId is string => Boolean(assigneeId));
-		return Array.from(new Set(values));
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local scratch collection
+		const ids = new Set<string>(Object.keys(memberNameMap));
+		for (const issue of issues) {
+			if (issue.assignee_id) ids.add(issue.assignee_id);
+		}
+		return [...ids].sort((a, b) => getAssigneeLabel(a).localeCompare(getAssigneeLabel(b)));
 	});
+
+	const labelOptions = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local scratch collection
+		const map = new Map<string, { id: string; name: string }>();
+		for (const label of workspaceLabels) {
+			map.set(label.id, { id: label.id, name: label.name });
+		}
+		for (const issue of issues) {
+			for (const label of issue.labels ?? []) {
+				if (!map.has(label.id)) map.set(label.id, { id: label.id, name: label.name });
+			}
+		}
+		return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+	});
+
+	const hasActiveFilters = $derived(
+		keyword.trim().length > 0 ||
+			priorityFilter !== 'all' ||
+			assigneeFilter !== 'all' ||
+			sprintFilter !== 'all' ||
+			labelFilter !== 'all'
+	);
+
+	function clearFilters() {
+		keyword = '';
+		priorityFilter = 'all';
+		assigneeFilter = 'all';
+		sprintFilter = 'all';
+		labelFilter = 'all';
+	}
 
 	const filteredIssues = $derived.by(() => {
 		const query = keyword.trim().toLowerCase();
@@ -161,10 +223,18 @@
 				issue.identifier.toLowerCase().includes(query);
 
 			const priorityMatched = priorityFilter === 'all' || issue.priority === priorityFilter;
-			const assigneeMatched = assigneeFilter === 'all' || issue.assignee_id === assigneeFilter;
-			const sprintMatched = !sprintFilterId || issue.sprint_id === sprintFilterId;
+			const assigneeMatched =
+				assigneeFilter === 'all' ||
+				(assigneeFilter === 'unassigned'
+					? !issue.assignee_id
+					: issue.assignee_id === assigneeFilter);
+			const sprintMatched =
+				sprintFilter === 'all' ||
+				(sprintFilter === 'none' ? !issue.sprint_id : issue.sprint_id === sprintFilter);
+			const labelMatched =
+				labelFilter === 'all' || Boolean(issue.labels?.some((l) => l.id === labelFilter));
 
-			return keywordMatched && priorityMatched && assigneeMatched && sprintMatched;
+			return keywordMatched && priorityMatched && assigneeMatched && sprintMatched && labelMatched;
 		});
 	});
 
@@ -203,34 +273,46 @@
 		return isBotAssignee(assigneeId) ? `${name} (${get(t)('admin.botBadge')})` : name;
 	}
 
-	async function handleQuickCreate() {
-		if (creatingQuick) return;
+	async function openInlineAdd(column: IssueStatus) {
+		activeInlineColumn = column;
+		inlineTitle = '';
+		await tick();
+		inlineInputEl?.focus();
+	}
 
-		const title = quickTitle.trim();
+	function closeInlineAdd() {
+		activeInlineColumn = null;
+		inlineTitle = '';
+	}
+
+	async function handleInlineCreate(column: IssueStatus) {
+		if (creatingColumn) return;
+		const title = inlineTitle.trim();
 		if (!title) {
-			toast.error(get(t)('issue.enterTitle'));
+			closeInlineAdd();
 			return;
 		}
 
-		creatingQuick = true;
+		creatingColumn = column;
 		const response = await issuesApi.create(projectId, {
 			title,
-			status: (workflowStates.find((s) => s.is_initial)?.key ||
-				workflowStates[0]?.key ||
-				'backlog') as IssueStatus,
+			status: column,
 			priority: 'medium',
-			sprint_id: sprintFilterId || undefined
+			sprint_id: sprintFilter !== 'all' && sprintFilter !== 'none' ? sprintFilter : undefined
 		});
+		creatingColumn = null;
 
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
-		} else if (response.data) {
-			issues = [response.data, ...issues];
-			quickTitle = '';
-			toast.success(get(t)('issue.createSuccess'));
+			return;
 		}
-
-		creatingQuick = false;
+		if (response.data) {
+			issues = [response.data, ...issues];
+			inlineTitle = '';
+			toast.success(get(t)('issue.createSuccess'));
+			await tick();
+			inlineInputEl?.focus();
+		}
 	}
 
 	function handleDetailedCreated(issue: Issue) {
@@ -288,7 +370,7 @@
 
 		if (response.code !== 0) {
 			issues = previousIssues;
-			toast.error(get(t)('issue.statusUpdateFailed', { values: { message: response.message } }));
+			toast.error(describeResult(response));
 			return;
 		}
 
@@ -312,7 +394,7 @@
 	}
 </script>
 
-<div class="mx-auto max-w-7xl space-y-6">
+<div class="mx-auto max-w-7xl space-y-5">
 	<PageHeader
 		flush
 		title={$t('board.title')}
@@ -326,7 +408,7 @@
 				},
 				{
 					id: 'project',
-					label: $t('project.detail'),
+					label: projectName || $t('project.detail'),
 					href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
 						workspaceId,
 						projectId
@@ -335,14 +417,18 @@
 			],
 			current: $t('board.title')
 		}}
-	/>
+	>
+		<Button variant="primary" onclick={() => (showCreateModal = true)}>
+			+ {$t('issue.create')}
+		</Button>
+	</PageHeader>
 
-	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
+	<div class="rounded-card border border-line bg-raised p-4">
 		{#if !loading && (totalIssues > BOARD_LIMIT || issues.length >= BOARD_LIMIT)}
 			<div
 				role="status"
 				data-testid="board-truncated-notice"
-				class="mb-4 rounded-control border border-line bg-warning-soft px-3 py-2 text-meta text-fg"
+				class="mb-3 rounded-control border border-line bg-warning-soft px-3 py-2 text-meta text-fg"
 			>
 				{$t('board.truncatedNotice', {
 					values: {
@@ -352,91 +438,82 @@
 				})}
 			</div>
 		{/if}
-		{#if sprintFilterId}
-			<div
-				class="mb-4 flex items-center justify-between rounded-control border bg-surface px-3 py-2 text-support"
-			>
-				<span class="text-fg"
-					>{$t('board.filterBySprint', {
-						values: { sprint: sprintNameMap[sprintFilterId] ?? sprintFilterId }
-					})}</span
-				>
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/board', {
-						workspaceId,
-						projectId
-					})}
-					class="text-fg underline"
-				>
-					{$t('board.clearFilter')}
-				</a>
-			</div>
-		{/if}
 
-		<div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
-			<div class="xl:col-span-2">
-				<Input
-					label={$t('common.search')}
-					placeholder={$t('issue.searchPlaceholder')}
-					bind:value={keyword}
-					type="search"
-				/>
-			</div>
-			<div>
-				<label class="mb-1 block text-support font-medium text-fg" for="priorityFilter"
-					>{$t('common.priority')}</label
-				>
-				<select
-					id="priorityFilter"
-					bind:value={priorityFilter}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-				>
-					<option value="all">{$t('issue.all')}</option>
-					<option value="low">{$t('issue.low')}</option>
-					<option value="medium">{$t('issue.medium')}</option>
-					<option value="high">{$t('issue.high')}</option>
-					<option value="urgent">{$t('issue.urgent')}</option>
-				</select>
-			</div>
-			<div>
-				<label class="mb-1 block text-support font-medium text-fg" for="assigneeFilter"
-					>{$t('common.assignee')}</label
-				>
-				<select
-					id="assigneeFilter"
-					bind:value={assigneeFilter}
-					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-				>
-					<option value="all">{$t('issue.all')}</option>
-					{#each assigneeOptions as assigneeId, idx (idx)}
-						<option value={assigneeId}>{getAssigneeLabel(assigneeId)}</option>
-					{/each}
-				</select>
-			</div>
-			<div class="flex items-end gap-2">
-				<Button variant="secondary" onclick={() => (showDetailedCreate = true)}
-					>{$t('issue.detailedCreate')}</Button
-				>
-			</div>
-		</div>
-
-		<div class="mt-4 flex flex-col gap-2 sm:flex-row">
+		<div class="flex flex-wrap items-center gap-2.5">
 			<input
-				type="text"
-				bind:value={quickTitle}
-				placeholder={$t('issue.quickCreatePlaceholder')}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				type="search"
+				aria-label={$t('common.search')}
+				placeholder={$t('issue.searchPlaceholder')}
+				bind:value={keyword}
+				class="min-w-[13rem] flex-1 rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
-			<Button variant="primary" loading={creatingQuick} onclick={handleQuickCreate}
-				>+ {$t('issue.create')}</Button
+
+			<select
+				aria-label={$t('uxWork.board.sprintFilter')}
+				bind:value={sprintFilter}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
+				<option value="all">{$t('uxWork.board.allSprints')}</option>
+				<option value="none">{$t('uxWork.board.noSprint')}</option>
+				{#each sprints as sprint (sprint.id)}
+					<option value={sprint.id}>{sprint.name}</option>
+				{/each}
+			</select>
+
+			<select
+				id="priorityFilter"
+				aria-label={$t('common.priority')}
+				bind:value={priorityFilter}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+			>
+				<option value="all">{$t('common.priority')}: {$t('issue.all')}</option>
+				<option value="low">{$t('issue.low')}</option>
+				<option value="medium">{$t('issue.medium')}</option>
+				<option value="high">{$t('issue.high')}</option>
+				<option value="urgent">{$t('issue.urgent')}</option>
+			</select>
+
+			<select
+				id="assigneeFilter"
+				aria-label={$t('common.assignee')}
+				bind:value={assigneeFilter}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+			>
+				<option value="all">{$t('common.assignee')}: {$t('issue.all')}</option>
+				<option value="unassigned">{$t('uxWork.board.unassigned')}</option>
+				{#each assigneeOptions as assigneeId (assigneeId)}
+					<option value={assigneeId}>{getAssigneeLabel(assigneeId)}</option>
+				{/each}
+			</select>
+
+			<select
+				aria-label={$t('uxWork.board.labelFilter')}
+				bind:value={labelFilter}
+				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+			>
+				<option value="all">{$t('uxWork.board.allLabels')}</option>
+				{#each labelOptions as label (label.id)}
+					<option value={label.id}>{label.name}</option>
+				{/each}
+			</select>
+
+			{#if hasActiveFilters}
+				<button
+					type="button"
+					class="inline-flex items-center gap-1 rounded-control px-2.5 py-2 text-label text-fg-muted hover:bg-surface hover:text-fg"
+					onclick={clearFilters}
+				>
+					<X class="h-3.5 w-3.5" aria-hidden={true} />
+					{$t('uxWork.board.clearFilters')}
+				</button>
+			{/if}
 		</div>
 	</div>
 
 	{#if loading}
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-			{#each columns}
-				<div class="rounded-card border border-line bg-surface p-3">
+		<div class="flex items-start gap-4 overflow-x-auto pb-2">
+			{#each columns.length ? columns : ['backlog', 'todo', 'in_progress', 'done'] as col (col)}
+				<div class="w-72 shrink-0 rounded-card border border-line bg-surface p-3">
 					<div class="mb-3"><Skeleton width="96px" height="20px" /></div>
 					<div class="space-y-3">
 						{#each Array(2)}
@@ -447,13 +524,14 @@
 			{/each}
 		</div>
 	{:else}
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-			{#each columns as column, idx (idx)}
+		<div class="flex items-start gap-4 overflow-x-auto pb-2">
+			{#each columns as column (column)}
 				<div
-					class={`rounded-card border p-3 transition-colors ${
+					class={`w-72 shrink-0 rounded-card border p-3 transition-colors ${
 						dropTargetStatus === column ? 'border-fg bg-surface' : 'border-line bg-surface'
 					}`}
 					role="region"
+					aria-label={getColumnName(column)}
 					ondragover={handleDragOver}
 					ondragenter={() => handleDragEnter(column)}
 					ondragleave={(event) => handleDragLeave(event, column)}
@@ -463,19 +541,19 @@
 						<h2 class="text-support font-semibold text-fg">
 							{getColumnName(column)}
 						</h2>
-						<span class="rounded-full bg-surface px-2 py-1 text-meta text-fg-muted">
+						<span class="rounded-full bg-raised px-2 py-0.5 text-meta font-medium text-fg-muted">
 							{getIssuesByStatus(column).length}
 						</span>
 					</div>
 
-					<div class="space-y-3">
+					<div class="space-y-2.5">
 						{#each getIssuesByStatus(column) as issue (issue.id)}
 							<div
 								draggable="true"
 								role="article"
 								ondragstart={() => handleDragStart(issue.id)}
 								ondragend={handleDragEnd}
-								class={`group relative overflow-hidden rounded-control border bg-raised p-3 transition hover:border-line-strong ${draggingIssueId === issue.id ? 'opacity-50' : ''}`}
+								class={`group relative overflow-hidden rounded-control border border-line bg-raised p-3 transition hover:border-line-strong ${draggingIssueId === issue.id ? 'opacity-50' : ''}`}
 							>
 								<div
 									class={`absolute inset-y-0 left-0 w-1 ${getPriorityBarClass(issue.priority)}`}
@@ -492,7 +570,9 @@
 											{issue.title}
 										</a>
 										{#if updatingIssueId === issue.id}
-											<span class="text-caption text-fg-muted">{$t('common.updating')}</span>
+											<span class="shrink-0 text-caption text-fg-muted"
+												>{$t('common.updating')}</span
+											>
 										{/if}
 									</div>
 									{#if issue.labels?.length}
@@ -504,7 +584,7 @@
 									{/if}
 									{#if issue.sprint_id}
 										<span
-											class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
+											class="inline-flex w-fit items-center rounded-full border border-line bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 										>
 											<svg
 												class="mr-1 h-3.5 w-3.5"
@@ -527,34 +607,45 @@
 											<Badge kind="priority" value={issue.priority} />
 											<span class="font-mono text-meta text-fg-muted">{getIssueCode(issue)}</span>
 										</div>
-										{#if issue.assignee_id}
-											<div class="flex items-center gap-1.5">
-												<Avatar name={memberNameMap[issue.assignee_id]} />
-												{#if isBotAssignee(issue.assignee_id)}
-													<BotIcon class="h-3.5 w-3.5 text-fg-muted" title={$t('admin.botBadge')} />
-												{/if}
-											</div>
-										{/if}
-									</div>
-									{#if columns.length > 1}
-										<div class="pt-1">
-											<select
-												aria-label={$t('board.moveToColumn', { values: { title: issue.title } })}
-												data-testid="board-card-move"
-												value={issue.status}
-												disabled={updatingIssueId === issue.id}
-												onchange={(event) => {
-													const next = event.currentTarget.value as IssueStatus;
-													void moveIssueToStatus(issue.id, next);
-												}}
-												class="w-full rounded-control border border-input bg-field px-2 py-1 text-meta text-fg disabled:cursor-not-allowed disabled:opacity-60"
-											>
-												{#each columns as targetCol (targetCol)}
-													<option value={targetCol}>{getColumnName(targetCol)}</option>
-												{/each}
-											</select>
+										<div class="flex items-center gap-1.5">
+											{#if columns.length > 1}
+												<label
+													class="relative inline-flex items-center gap-1 rounded-control border border-line bg-surface px-1.5 py-0.5 text-caption text-fg-muted opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 focus-within:border-fg focus-within:opacity-100 pointer-coarse:opacity-100"
+												>
+													<ArrowRightLeft class="h-3 w-3 shrink-0" aria-hidden={true} />
+													<span>{$t('uxWork.board.move')}</span>
+													<select
+														aria-label={$t('board.moveToColumn', {
+															values: { title: issue.title }
+														})}
+														data-testid="board-card-move"
+														value={issue.status}
+														disabled={updatingIssueId === issue.id}
+														onchange={(event) => {
+															const next = event.currentTarget.value as IssueStatus;
+															void moveIssueToStatus(issue.id, next);
+														}}
+														class="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+													>
+														{#each columns as targetCol (targetCol)}
+															<option value={targetCol}>{getColumnName(targetCol)}</option>
+														{/each}
+													</select>
+												</label>
+											{/if}
+											{#if issue.assignee_id}
+												<div class="flex items-center gap-1">
+													<Avatar name={memberNameMap[issue.assignee_id]} />
+													{#if isBotAssignee(issue.assignee_id)}
+														<BotIcon
+															class="h-3.5 w-3.5 text-fg-muted"
+															title={$t('admin.botBadge')}
+														/>
+													{/if}
+												</div>
+											{/if}
 										</div>
-									{/if}
+									</div>
 								</div>
 							</div>
 						{/each}
@@ -566,6 +657,42 @@
 								{$t('issue.none')}
 							</div>
 						{/if}
+
+						{#if activeInlineColumn === column}
+							<div class="rounded-control border border-input bg-raised p-2">
+								<input
+									bind:this={inlineInputEl}
+									type="text"
+									bind:value={inlineTitle}
+									disabled={creatingColumn === column}
+									placeholder={$t('uxWork.board.addCardPlaceholder')}
+									class="w-full bg-transparent text-label text-fg outline-none placeholder:text-fg-muted"
+									onkeydown={(event) => {
+										if (event.key === 'Enter' && !event.isComposing) {
+											event.preventDefault();
+											void handleInlineCreate(column);
+										} else if (event.key === 'Escape') {
+											event.preventDefault();
+											closeInlineAdd();
+										}
+									}}
+									onblur={() => {
+										if (!inlineTitle.trim() && creatingColumn !== column) {
+											closeInlineAdd();
+										}
+									}}
+								/>
+							</div>
+						{:else}
+							<button
+								type="button"
+								class="flex w-full items-center gap-1.5 rounded-control px-2 py-1.5 text-left text-meta font-medium text-fg-muted transition hover:bg-raised hover:text-fg"
+								onclick={() => openInlineAdd(column)}
+							>
+								<Plus class="h-3.5 w-3.5" aria-hidden={true} />
+								<span>{$t('uxWork.board.addCard')}</span>
+							</button>
+						{/if}
 					</div>
 				</div>
 			{/each}
@@ -574,13 +701,13 @@
 </div>
 
 <IssueCreateModal
-	bind:open={showDetailedCreate}
+	bind:open={showCreateModal}
 	{workspaceId}
 	{projectId}
 	initialStatus={(workflowStates.find((s) => s.is_initial)?.key ||
 		workflowStates[0]?.key ||
 		'backlog') as IssueStatus}
-	initialSprintId={sprintFilterId}
+	initialSprintId={sprintFilter !== 'all' && sprintFilter !== 'none' ? sprintFilter : ''}
 	{workflowStates}
 	onCreated={handleDetailedCreated}
 />

@@ -1,11 +1,15 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import Search from '@lucide/svelte/icons/search';
 	import ListTree from '@lucide/svelte/icons/list-tree';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Plus from '@lucide/svelte/icons/plus';
+	import MessageSquare from '@lucide/svelte/icons/message-square';
+	import Share2 from '@lucide/svelte/icons/share-2';
+	import Download from '@lucide/svelte/icons/download';
 	import type { FlowObjectView } from '#lib/api/flow.js';
 	import type { SyncState } from '#lib/flow/types.js';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
@@ -50,6 +54,15 @@
 
 	function toggleComments() {
 		activeTool = activeTool === 'comments' ? null : 'comments';
+	}
+	async function openExport() {
+		activeTool = 'info';
+		await tick();
+		requestAnimationFrame(() => {
+			document
+				.querySelector('[data-testid="flow-panel-export"]')
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		});
 	}
 	/** Registers the toolbar element and the find/outline buttons with the canvas. */
 	function toolbarNode(node: HTMLElement) {
@@ -122,8 +135,11 @@
 			class={button}
 			aria-pressed={activeTool === 'comments'}
 			data-testid="flow-comments-toggle"
-			onclick={toggleComments}>{$t('flow.panel.tabs.comments')}</button
+			onclick={toggleComments}
 		>
+			<MessageSquare size={14} aria-hidden="true" />
+			{$t('flow.panel.tabs.comments')}
+		</button>
 	{/if}
 	<button
 		type="button"
@@ -132,8 +148,11 @@
 		onclick={() => {
 			activeTool = null;
 			shareOpen = true;
-		}}>{$t('flow.panel.tabs.share')}</button
+		}}
 	>
+		<Share2 size={14} aria-hidden="true" />
+		{$t('flow.panel.tabs.share')}
+	</button>
 	<button
 		type="button"
 		class={button}
@@ -199,6 +218,13 @@
 			>{$t(tool.labelKey)}</MenuItem
 		>
 	{/each}
+	<MenuSeparator />
+	<MenuItem data-testid="flow-open-export" onselect={() => void openExport()}>
+		<span class="inline-flex items-center gap-2">
+			<Download size={14} aria-hidden="true" />
+			{$t('uxWork.flow.exportMenu')}
+		</span>
+	</MenuItem>
 </Menu>
 
 <Dialog

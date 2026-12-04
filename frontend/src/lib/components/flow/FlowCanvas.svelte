@@ -41,16 +41,32 @@
 	} from '#lib/flow/presence.js';
 	import FlowPageBlocks from './FlowPageBlocks.svelte';
 	import {
+		ArrowDown,
+		ArrowUp,
 		Bold,
+		CheckSquare,
 		ChevronDown,
 		ChevronUp,
+		ClipboardType,
 		Code,
 		Copy,
+		CopyPlus,
+		FileOutput,
+		FilePlus2,
+		FolderInput,
 		GripVertical,
+		ImagePlus,
+		IndentDecrease,
+		IndentIncrease,
 		Italic,
+		Link2,
 		MessageSquare,
+		Paperclip,
 		Plus,
+		Scissors,
+		Share2,
 		Strikethrough,
+		Trash2,
 		X
 	} from '@lucide/svelte';
 	import type { Component } from 'svelte';
@@ -1142,6 +1158,69 @@
 	{/if}
 
 	{#if blockMenu && !readOnly}
+		{@const editActions = [
+			{
+				action: 'select',
+				icon: CheckSquare,
+				label: $t(blockActionKeys['select'] ?? 'flow.block.select')
+			},
+			{ action: 'copy', icon: Copy, label: $t(blockActionKeys['copy'] ?? 'flow.block.copy') },
+			{ action: 'cut', icon: Scissors, label: $t('flow.canvas.cutBlock') },
+			{
+				action: 'duplicate',
+				icon: CopyPlus,
+				label: $t(blockActionKeys['duplicate'] ?? 'flow.block.duplicate')
+			},
+			{ action: 'paste plain text', icon: ClipboardType, label: $t('flow.canvas.plainPasteMode') },
+			{
+				action: 'delete',
+				icon: Trash2,
+				label: $t(blockActionKeys['delete'] ?? 'flow.block.delete'),
+				destructive: true
+			}
+		]}
+		{@const insertActions = [
+			{ action: 'add image', icon: ImagePlus, label: $t('flow.body.addImage') },
+			{ action: 'add file', icon: Paperclip, label: $t('flow.body.addFile') },
+			{ action: 'new child page', icon: FilePlus2, label: $t('flow.body.newChild') },
+			{ action: 'link page', icon: Link2, label: $t('flow.body.linkPage') }
+		]}
+		{@const arrangeActions = [
+			{
+				action: 'move up',
+				icon: ArrowUp,
+				label: $t(blockActionKeys['move up'] ?? 'flow.block.moveUp')
+			},
+			{
+				action: 'move down',
+				icon: ArrowDown,
+				label: $t(blockActionKeys['move down'] ?? 'flow.block.moveDown')
+			},
+			{ action: 'nest', icon: IndentIncrease, label: $t('flow.block.nest') },
+			{ action: 'outdent', icon: IndentDecrease, label: $t('flow.block.outdent') },
+			...(onShareBlock
+				? [{ action: 'share block', icon: Share2, label: $t('flow.shared.shareBlock') }]
+				: []),
+			...(onTransferBlock
+				? [
+						...(canMoveToPage
+							? [
+									{
+										action: 'move to page',
+										icon: FolderInput,
+										label: $t('flow.transfer.moveToPage')
+									}
+								]
+							: []),
+						{ action: 'copy to page', icon: FileOutput, label: $t('flow.transfer.copyToPage') }
+					]
+				: [])
+		]}
+		{@const blockMenuSections = [
+			{ key: 'edit', title: $t('uxWork.flow.blockMenuEdit'), items: editActions },
+			{ key: 'insert', title: $t('uxWork.flow.blockMenuInsert'), items: insertActions },
+			{ key: 'arrange', title: $t('uxWork.flow.blockMenuArrange'), items: arrangeActions }
+		]}
 		<div
 			bind:this={menuElement}
 			role="menu"
@@ -1150,72 +1229,66 @@
 			onkeydown={onMenuKeyDown}
 			tabindex="-1"
 		>
-			<p class="px-3 py-2 text-meta text-fg-muted">{$t('flow.canvas.cutShareNotice')}</p>
-			{#each [...(onShareBlock ? ['share block'] : []), ...(onTransferBlock ? [...(canMoveToPage ? ['move to page'] : []), 'copy to page'] : []), 'select', 'copy', 'cut', 'duplicate', 'move up', 'move down', 'nest', 'outdent', 'paste plain text', 'add image', 'add file', 'new child page', 'link page', 'delete'] as action (action)}
-				<button
-					type="button"
-					role="menuitem"
-					tabindex="-1"
-					class={`${menuItemClass} capitalize`}
-					onclick={() => {
-						if (blockMenu && (action === 'move to page' || action === 'copy to page')) {
-							const id = blockMenuId;
-							if (id && adapter?.positionForBlock(id) != null)
-								onTransferBlock?.(id, action === 'move to page' ? 'move' : 'copy');
-						} else if (blockMenu && action === 'share block') {
-							const id = blockMenuId;
-							if (id && adapter?.positionForBlock(id) !== null) onShareBlock?.(id);
-						} else if (blockMenu && action === 'move up') adapter?.moveBlockStep(blockMenu.pos, -1);
-						else if (blockMenu && action === 'move down') adapter?.moveBlockStep(blockMenu.pos, 1);
-						else if (blockMenu && action === 'nest') adapter?.adjustIndentAtPos(blockMenu.pos, 1);
-						else if (blockMenu && action === 'outdent')
-							adapter?.adjustIndentAtPos(blockMenu.pos, -1);
-						else if (action === 'paste plain text') adapter?.togglePlainPaste();
-						else if (
-							blockMenu &&
-							['add image', 'add file', 'new child page', 'link page'].includes(action)
-						) {
-							const id = adapter?.blockIdAtPos(blockMenu.pos);
-							if (id)
-								openBody(
-									action === 'add image'
-										? 'image'
-										: action === 'add file'
-											? 'attachment'
-											: action === 'new child page'
-												? 'child'
-												: 'link',
-									{ blockId: id, side: 'after' }
-								);
-						} else if (blockMenu)
-							adapter?.blockAction(
-								blockMenu.pos,
-								action as 'select' | 'copy' | 'cut' | 'duplicate' | 'delete'
-							);
-						closeMenu();
-					}}
-					>{#if action === 'nest'}{$t('flow.block.nest')}{:else if action === 'outdent'}{$t(
-							'flow.block.outdent'
-						)}{:else}{action === 'move to page'
-							? $t('flow.transfer.moveToPage')
-							: action === 'copy to page'
-								? $t('flow.transfer.copyToPage')
-								: action === 'share block'
-									? $t('flow.shared.shareBlock')
-									: action === 'cut'
-										? $t('flow.canvas.cutBlock')
-										: action === 'paste plain text'
-											? $t('flow.canvas.plainPasteMode')
-											: action === 'add image'
-												? $t('flow.body.addImage')
+			<p class="px-3 py-1.5 text-caption text-fg-muted">{$t('flow.canvas.cutShareNotice')}</p>
+			{#each blockMenuSections as section, sIdx (section.key)}
+				<div class={sIdx > 0 ? 'mt-1 border-t border-line pt-1' : ''}>
+					<p class="px-3 py-1 text-caption font-semibold text-fg-muted" role="presentation">
+						{section.title}
+					</p>
+					{#each section.items as entry (entry.action)}
+						{@const EntryIcon = entry.icon}
+						<button
+							type="button"
+							role="menuitem"
+							tabindex="-1"
+							class={`${menuItemClass} flex items-center gap-2 ${'destructive' in entry && entry.destructive ? 'text-danger' : ''}`}
+							onclick={() => {
+								const action = entry.action;
+								if (blockMenu && (action === 'move to page' || action === 'copy to page')) {
+									const id = blockMenuId;
+									if (id && adapter?.positionForBlock(id) != null)
+										onTransferBlock?.(id, action === 'move to page' ? 'move' : 'copy');
+								} else if (blockMenu && action === 'share block') {
+									const id = blockMenuId;
+									if (id && adapter?.positionForBlock(id) !== null) onShareBlock?.(id);
+								} else if (blockMenu && action === 'move up')
+									adapter?.moveBlockStep(blockMenu.pos, -1);
+								else if (blockMenu && action === 'move down')
+									adapter?.moveBlockStep(blockMenu.pos, 1);
+								else if (blockMenu && action === 'nest')
+									adapter?.adjustIndentAtPos(blockMenu.pos, 1);
+								else if (blockMenu && action === 'outdent')
+									adapter?.adjustIndentAtPos(blockMenu.pos, -1);
+								else if (action === 'paste plain text') adapter?.togglePlainPaste();
+								else if (
+									blockMenu &&
+									['add image', 'add file', 'new child page', 'link page'].includes(action)
+								) {
+									const id = adapter?.blockIdAtPos(blockMenu.pos);
+									if (id)
+										openBody(
+											action === 'add image'
+												? 'image'
 												: action === 'add file'
-													? $t('flow.body.addFile')
+													? 'attachment'
 													: action === 'new child page'
-														? $t('flow.body.newChild')
-														: action === 'link page'
-															? $t('flow.body.linkPage')
-															: $t(blockActionKeys[action] ?? 'flow.block.select')}{/if}</button
-				>
+														? 'child'
+														: 'link',
+											{ blockId: id, side: 'after' }
+										);
+								} else if (blockMenu)
+									adapter?.blockAction(
+										blockMenu.pos,
+										action as 'select' | 'copy' | 'cut' | 'duplicate' | 'delete'
+									);
+								closeMenu();
+							}}
+						>
+							<EntryIcon size={14} class="shrink-0 opacity-75" aria-hidden="true" />
+							<span>{entry.label}</span>
+						</button>
+					{/each}
+				</div>
 			{/each}
 		</div>
 	{/if}
@@ -1257,7 +1330,7 @@
 						event.preventDefault();
 						if (adapter?.setLink(linkHref)) {
 							linkOpen = false;
-						} else linkError = 'Enter a safe web, email or page address';
+						} else linkError = $t('uxWork.flow.invalidLinkUrl');
 					}}
 				>
 					<input

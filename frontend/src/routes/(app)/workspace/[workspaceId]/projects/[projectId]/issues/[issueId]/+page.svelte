@@ -3,7 +3,7 @@
 <script lang="ts">
 	import { getRailShortcuts } from '#lib/shell/context.js';
 	import { shortcutId } from '#lib/shell/shortcuts.svelte.js';
-	import { Pin, PinOff } from '@lucide/svelte';
+	import { Pin, PinOff, MessageSquareQuote } from '@lucide/svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -18,6 +18,7 @@
 	import { sprintsApi, type Sprint } from '#lib/api/sprints.js';
 	import { milestonesApi, type Milestone } from '#lib/api/milestones.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
+	import { projectsApi } from '#lib/api/projects.js';
 	import { workflowsApi, type WorkflowStateDef } from '#lib/api/workflows.js';
 	import { authStore } from '#lib/stores/auth.js';
 	import { isWorkspaceAdminRole } from '#lib/workspace/home.js';
@@ -56,7 +57,10 @@
 	import QuoteCommentPopover, {
 		type QuoteCommentTarget
 	} from '#lib/components/comments/QuoteCommentPopover.svelte';
-	import { extractSelectionInElement } from '#lib/components/comments/quote-comment.js';
+	import {
+		extractSelectionInElement,
+		formatQuotedBlock
+	} from '#lib/components/comments/quote-comment.js';
 	import AgentTasksPanel from '#lib/project/agent-tasks/AgentTasksPanel.svelte';
 	import ActivityPanel from '#lib/project/issue-detail/ActivityPanel.svelte';
 	import { itemFieldActivityText } from '#lib/project/issue-detail/activity-text.js';
@@ -120,6 +124,7 @@
 
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
+	let projectName = $state('');
 	let issue = $state<Issue | null>(null);
 	let comments = $state<Comment[]>([]);
 	let activities = $state<Activity[]>([]);
@@ -139,6 +144,7 @@
 	let memberEntityTypeMap = $state<Record<string, string>>({});
 
 	let editingIssue = $state(false);
+	let descriptionTab = $state<'edit' | 'preview'>('edit');
 	let issueForm = $state({
 		title: '',
 		description: ''
@@ -256,8 +262,10 @@
 	const existingIssueAttachments = $derived.by(() =>
 		extractMarkdownAttachments(issueForm.description)
 	);
-	const terminalStateKey = $derived.by(
-		() => workflowStates.find((s) => s.is_terminal)?.key || 'done'
+	const terminalStateDef = $derived.by(() => workflowStates.find((s) => s.is_terminal));
+	const terminalStateKey = $derived.by(() => terminalStateDef?.key || 'done');
+	const terminalStateLabel = $derived.by(() =>
+		workflowStateLabel(terminalStateDef ?? { key: terminalStateKey }, $t)
 	);
 
 	async function loadPageData() {
@@ -273,7 +281,8 @@
 			issueLabelsResponse,
 			sprintsResponse,
 			workflowResponse,
-			milestonesResponse
+			milestonesResponse,
+			projectResponse
 		] = await Promise.all([
 			issuesApi.get(issueId),
 			commentsApi.list(issueId, 1, COMMENTS_PAGE_SIZE),
@@ -282,8 +291,13 @@
 			labelsApi.listForIssue(issueId),
 			sprintsApi.list(projectId),
 			workflowsApi.getEffectiveByProject(projectId),
-			loadAllMilestones(milestonesApi.list, workspaceId)
+			loadAllMilestones(milestonesApi.list, workspaceId),
+			projectsApi.get(projectId)
 		]);
+
+		if (projectResponse.code === 0 && projectResponse.data?.name) {
+			projectName = projectResponse.data.name;
+		}
 
 		if (issueResponse.code !== 0) {
 			issue = null;
@@ -543,6 +557,7 @@
 
 	function toggleIssueEditMode() {
 		editingIssue = !editingIssue;
+		descriptionTab = 'edit';
 		issueDescriptionAttachments = [];
 	}
 
@@ -769,19 +784,39 @@
 			name,
 			color: newLabelColor
 		});
-		creatingLabel = false;
 
 		if (response.code !== 0) {
+			creatingLabel = false;
 			toast.error(describeResult(response));
 			return;
 		}
 
 		if (response.data) {
-			projectLabels = [...projectLabels, response.data];
+			const created = response.data;
+			projectLabels = [...projectLabels, created];
 			newLabelName = '';
-			selectedLabelId = response.data.id;
+
+			if (issue) {
+				const attachRes = await labelsApi.addToIssue(issue.id, created.id);
+				creatingLabel = false;
+				if (attachRes.code === 0) {
+					if (!issueLabels?.some((item) => item.id === created.id)) {
+						issueLabels = [...(issueLabels || []), created];
+					}
+					selectedLabelId = '';
+					void reloadActivities();
+					toast.success(get(t)('uxWork.issues.labelCreatedAndAdded'));
+				} else {
+					selectedLabelId = created.id;
+					toast.error(describeResult(attachRes));
+				}
+				return;
+			}
+
+			selectedLabelId = created.id;
 			toast.success(get(t)('issue.labelCreated'));
 		}
+		creatingLabel = false;
 	}
 
 	function canManageComment(comment: Comment): boolean {
@@ -1071,6 +1106,20 @@
 			return true;
 		}
 		return false;
+	}
+
+	async function handleQuoteCommentButton(comment: Comment) {
+		const translate = get(t);
+		const authorMember = workspaceMembers.find((m) => m.user_id === comment.user_id) ?? null;
+		const authorLabel = authorMember
+			? nameOrSomeone(authorMember.name, translate)
+			: personLabel(comment.author, translate);
+		const quoted = formatQuotedBlock(comment.content, authorLabel);
+		if (!quoted) return;
+		await handleTransferQuotedComment({
+			content: `${quoted}\n\n`,
+			picked: []
+		});
 	}
 
 	async function handleTransferQuotedComment(payload: {
@@ -1371,6 +1420,14 @@
 					>
 					<span class="mx-1 text-fg-muted">/</span>
 					<a
+						href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
+							workspaceId,
+							projectId
+						})}
+						class="hover:underline">{projectName || $t('project.detail')}</a
+					>
+					<span class="mx-1 text-fg-muted">/</span>
+					<a
 						href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues', {
 							workspaceId,
 							projectId
@@ -1413,7 +1470,7 @@
 						onclick={handleCloseIssue}
 						disabled={issue.status === terminalStateKey}
 					>
-						{$t('issue.close')}
+						{$t('uxWork.issues.markAsState', { values: { state: terminalStateLabel } })}
 					</Button>
 				</div>
 			</div>
@@ -1452,13 +1509,60 @@
 									maxlength={200}
 									required
 								/>
-								<Textarea
-									label={$t('issue.addDescription')}
-									bind:value={issueForm.description}
-									rows={8}
-									placeholder={$t('issue.descriptionInputPlaceholder')}
-									onpaste={handleDescriptionPaste}
-								/>
+								<div class="space-y-2">
+									<div class="flex items-center justify-between">
+										<label class="text-support font-medium text-fg" for="editIssueDescription"
+											>{$t('issue.addDescription')}</label
+										>
+										<div class="inline-flex rounded-control border border-line bg-surface p-0.5">
+											<button
+												type="button"
+												class={`rounded px-2 py-1 text-meta ${
+													descriptionTab === 'edit'
+														? 'bg-raised text-fg'
+														: 'text-fg-muted hover:text-fg'
+												}`}
+												onclick={() => (descriptionTab = 'edit')}
+											>
+												{$t('issue.editMode')}
+											</button>
+											<button
+												type="button"
+												class={`rounded px-2 py-1 text-meta ${
+													descriptionTab === 'preview'
+														? 'bg-raised text-fg'
+														: 'text-fg-muted hover:text-fg'
+												}`}
+												onclick={() => (descriptionTab = 'preview')}
+											>
+												{$t('issue.previewMode')}
+											</button>
+										</div>
+									</div>
+
+									{#if descriptionTab === 'edit'}
+										<Textarea
+											id="editIssueDescription"
+											bind:value={issueForm.description}
+											rows={8}
+											placeholder={$t('issue.descriptionInputPlaceholder')}
+											onpaste={handleDescriptionPaste}
+										/>
+									{:else}
+										<div class="min-h-[12rem] rounded-control border border-line bg-surface p-4">
+											{#if issueForm.description.trim()}
+												<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
+													<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
+													{@html renderMarkdown(issueForm.description)}
+												</div>
+											{:else}
+												<p class="text-support text-fg-muted">
+													{$t('issue.noDescriptionPreview')}
+												</p>
+											{/if}
+										</div>
+									{/if}
+								</div>
 								<FileUpload
 									{workspaceId}
 									{projectId}
@@ -1532,15 +1636,20 @@
 					<LinkedPages {issueId} {workspaceId} onchange={reloadActivities} />
 
 					<div class="rounded-card border border-line bg-raised p-5">
-						<h2 class="mb-4 text-subhead font-semibold text-fg">
-							{$t('issue.comments')}（{commentsTotal}）
+						<h2 class="mb-4 flex items-center gap-2 text-subhead font-semibold text-fg">
+							<span>{$t('issue.comments')}</span>
+							<span
+								class="inline-flex items-center rounded-full bg-surface px-2 py-0.5 text-meta font-medium text-fg-muted"
+							>
+								{commentsTotal}
+							</span>
 						</h2>
 						<div class="space-y-4">
 							{#if comments.length === 0}
 								<p class="text-support text-fg-muted">{$t('issue.noComments')}</p>
 							{:else}
 								{#each comments as comment (comment.id)}
-									<div class="rounded-card border border-line p-4">
+									<div class="group rounded-card border border-line p-4">
 										<div class="mb-2 flex items-start justify-between gap-3">
 											<div>
 												<p class="text-support font-medium text-fg">
@@ -1550,8 +1659,18 @@
 													{formatDate(comment.created_at)}
 												</p>
 											</div>
-											{#if canManageComment(comment)}
-												<div class="flex gap-1">
+											<div class="flex items-center gap-1">
+												<button
+													type="button"
+													aria-label={$t('uxWork.issues.quoteCommentAria')}
+													title={$t('uxWork.issues.quoteComment')}
+													class="inline-flex items-center gap-1 rounded-control px-2 py-1 text-meta text-fg-muted opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-surface hover:text-fg focus:opacity-100 pointer-coarse:opacity-100"
+													onclick={() => handleQuoteCommentButton(comment)}
+												>
+													<MessageSquareQuote class="h-3.5 w-3.5" aria-hidden={true} />
+													<span>{$t('uxWork.issues.quoteComment')}</span>
+												</button>
+												{#if canManageComment(comment)}
 													<Button variant="text" size="sm" onclick={() => startEditComment(comment)}
 														>{$t('common.edit')}</Button
 													>
@@ -1564,8 +1683,8 @@
 													>
 														{$t('common.delete')}
 													</Button>
-												</div>
-											{/if}
+												{/if}
+											</div>
 										</div>
 
 										{#if editingCommentId === comment.id}
@@ -1742,7 +1861,7 @@
 									onclick={handleAddLabel}
 									disabled={!selectedLabelId || labelSaving}
 								>
-									{$t('common.create')}
+									{$t('uxWork.issues.addLabel')}
 								</Button>
 							</div>
 							<div class="flex flex-wrap items-center gap-2">
