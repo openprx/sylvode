@@ -22,6 +22,10 @@
 	import { shortDate } from './index-logic';
 	import { riskTone } from './logic';
 	import { friendlyPackageTitle, type UpgradeCandidate } from './scenario-meta';
+	import InstallationEgressTab from './InstallationEgressTab.svelte';
+	import InstallationJobsTab from './InstallationJobsTab.svelte';
+	import InstallationSecretsTab from './InstallationSecretsTab.svelte';
+	import InstallationSettingsTab from './InstallationSettingsTab.svelte';
 
 	let {
 		open = $bindable(false),
@@ -43,7 +47,15 @@
 		pkg?: PackageSummary | null;
 		projectName?: string | null;
 		upgradeCandidate?: UpgradeCandidate | null;
-		initialTab?: 'overview' | 'grants' | 'history' | 'logs';
+		initialTab?:
+			| 'overview'
+			| 'settings'
+			| 'secrets'
+			| 'egress'
+			| 'jobs'
+			| 'grants'
+			| 'history'
+			| 'logs';
 		onupgrade?: () => void;
 		onreview?: () => void;
 		ondisable?: () => void;
@@ -51,7 +63,15 @@
 		onuninstall?: () => void;
 	} = $props();
 
-	type DrawerTab = 'overview' | 'grants' | 'history' | 'logs';
+	type DrawerTab =
+		| 'overview'
+		| 'settings'
+		| 'secrets'
+		| 'egress'
+		| 'jobs'
+		| 'grants'
+		| 'history'
+		| 'logs';
 	let activeTab = $state<DrawerTab>('overview');
 	let projectForms = $state.raw<UniversalForm[]>([]);
 	let invocations = $state.raw<InvocationRow[]>([]);
@@ -96,6 +116,10 @@
 
 	const tabOptions = $derived([
 		{ value: 'overview' as const, label: $t('market.drawer.tabOverview') },
+		{ value: 'settings' as const, label: $t('market.drawer.tabSettings') },
+		{ value: 'secrets' as const, label: $t('market.drawer.tabSecrets') },
+		{ value: 'egress' as const, label: $t('market.drawer.tabEgress') },
+		{ value: 'jobs' as const, label: $t('market.drawer.tabJobs') },
 		{ value: 'grants' as const, label: $t('market.drawer.tabGrants') },
 		{ value: 'history' as const, label: $t('market.drawer.tabHistory') },
 		{ value: 'logs' as const, label: $t('market.drawer.tabLogs') }
@@ -149,7 +173,7 @@
 	);
 </script>
 
-<Modal bind:open {title} maxWidthClass="max-w-2xl" onclose={() => (open = false)}>
+<Modal bind:open {title} maxWidthClass="max-w-3xl" onclose={() => (open = false)}>
 	<div class="space-y-4" data-market-installation-drawer>
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap items-center gap-2">
@@ -252,6 +276,14 @@
 						{/if}
 					</div>
 				</div>
+			{:else if activeTab === 'settings'}
+				<InstallationSettingsTab {workspaceId} installationId={installation.id} />
+			{:else if activeTab === 'secrets'}
+				<InstallationSecretsTab {workspaceId} installationId={installation.id} />
+			{:else if activeTab === 'egress'}
+				<InstallationEgressTab {workspaceId} installationId={installation.id} />
+			{:else if activeTab === 'jobs'}
+				<InstallationJobsTab {workspaceId} installationId={installation.id} />
 			{:else if activeTab === 'grants'}
 				<div class="space-y-4 pt-2">
 					<section class="space-y-2">

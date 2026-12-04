@@ -48,10 +48,12 @@
 	} from './tree.js';
 	import { resolveSpaceIcon } from './icons.js';
 	import AddModuleModal from './AddModuleModal.svelte';
+	import AppAssemblyPanel from './AppAssemblyPanel.svelte';
 	import PresetPickerModal from './PresetPickerModal.svelte';
 	import SpaceDiyDrawer from './SpaceDiyDrawer.svelte';
 	import SpaceTreeItem from './SpaceTreeItem.svelte';
 	import UniversalLinksPanel from './UniversalLinksPanel.svelte';
+	import { listAssemblies, type CommitAssemblyResponse } from '#lib/api/assemblies.js';
 
 	interface Props {
 		workspaceId: string;
@@ -76,6 +78,8 @@
 	const collapsedIds = new SvelteSet<string>();
 
 	// Modals & drawers
+	let assemblyModalOpen = $state(false);
+	let pendingAssembliesCount = $state(0);
 	let presetModalOpen = $state(false);
 	let drawerOpen = $state(false);
 	let drawerMode = $state<'create' | 'edit'>('create');
@@ -126,6 +130,11 @@
 		const ws = workspaceId;
 		if (!ws) return;
 		void spacesStore.load(ws);
+		void listAssemblies(ws, 'pending').then((res) => {
+			if (res.code === 0 && res.data) {
+				pendingAssembliesCount = (res.data.assemblies ?? []).length;
+			}
+		});
 	});
 
 	// Keep selection valid whenever tree or URL `?space=` changes (supports deep-linking & sidebar clicks).
@@ -216,6 +225,13 @@
 	}
 
 	function handlePresetApplied(result: ApplyPresetResponse) {
+		const firstCreatedId = result.spaces[0]?.id ?? null;
+		spaceConflictRefs = [];
+		mountConflictRefs = [];
+		if (firstCreatedId) selectedSpaceId = firstCreatedId;
+	}
+
+	function handleAssemblyCommitted(result: CommitAssemblyResponse) {
 		const firstCreatedId = result.spaces[0]?.id ?? null;
 		spaceConflictRefs = [];
 		mountConflictRefs = [];
@@ -319,6 +335,17 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				variant="secondary"
+				onclick={() => (assemblyModalOpen = true)}
+				data-testid="spaces-open-assembly-btn"
+			>
+				<Sparkles size={15} aria-hidden="true" />
+				{$t('spaces.assembly.openButton')}
+				{#if pendingAssembliesCount > 0}
+					<StatusChip tone="warning">{pendingAssembliesCount}</StatusChip>
+				{/if}
+			</Button>
 			<Button
 				variant="secondary"
 				onclick={() => (presetModalOpen = true)}
@@ -793,6 +820,14 @@
 		</div>
 	{/if}
 </div>
+
+<AppAssemblyPanel
+	bind:open={assemblyModalOpen}
+	{workspaceId}
+	onclose={() => (assemblyModalOpen = false)}
+	oncommitted={handleAssemblyCommitted}
+	onpendingcount={(count) => (pendingAssembliesCount = count)}
+/>
 
 <PresetPickerModal
 	open={presetModalOpen}

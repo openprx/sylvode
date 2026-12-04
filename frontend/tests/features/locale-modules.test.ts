@@ -27,7 +27,8 @@ const MERGED_ROOTS = [
 	'nav',
 	'forms',
 	'market',
-	'spaces'
+	'spaces',
+	'payments'
 ];
 
 function globRoots(language: 'en' | 'zh'): string[] {

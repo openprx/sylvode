@@ -278,6 +278,55 @@
 				"external": "External Link"
 			},
 			"fallbackTarget": "Linked {kind}"
+		},
+		"assembly": {
+			"openButton": "AI App Assembly",
+			"modalTitle": "AI App Assembly & 1-Click Launch",
+			"modalSubtitle": "Review zero-trust preflight reports for sv.assembly.v1 blueprints and launch spaces, forms, mounts, and links atomically in one transaction.",
+			"thing": "app assembly proposals",
+			"tabProposals": "Proposals ({count})",
+			"tabPropose": "Propose Blueprint",
+			"zeroTrustHint": "Every proposal is verified by zero-trust preflight and bound to its digest. Launching executes all spaces, forms, mounts, and links inside a single atomic transaction.",
+			"emptyTitle": "No app assembly proposals yet",
+			"emptyBody": "Ask an AI agent over MCP to propose an app blueprint, or test launching a sv.assembly.v1 blueprint directly from JSON.",
+			"publicExposureBadge": "Public exposure",
+			"warningsBadge": "{count} warning(s)",
+			"launchAction": "Launch App",
+			"launchedBadge": "Launched",
+			"metricSpaces": "Spaces",
+			"metricForms": "Forms",
+			"metricMounts": "Modules",
+			"metricLinks": "Links",
+			"publicModulesLabel": "Public modules",
+			"paymentHintLabel": "Payment provider",
+			"previewBlueprint": "Preview blueprint structure",
+			"blueprintSpaces": "Spaces",
+			"blueprintForms": "Forms",
+			"proposeLead": "Paste or load a sample sv.assembly.v1 JSON blueprint to run zero-trust preflight before launching.",
+			"loadSample": "Load sample blueprint",
+			"blueprintJsonLabel": "Blueprint JSON (sv.assembly.v1)",
+			"blueprintJsonHelper": "Defines spaces, modules, forms, cross-space links, and optional payment provider hints.",
+			"noteLabel": "Proposal note (optional)",
+			"notePlaceholder": "e.g. Initial cafe storefront rollout",
+			"proposeSubmit": "Run preflight & create proposal",
+			"proposedToast": "Created assembly proposal “{title}”.",
+			"committedToast": "Launched “{title}” ({spaces} spaces, {mounts} modules).",
+			"status": {
+				"pending": "Pending review",
+				"approved": "Approved",
+				"committed": "Committed",
+				"rejected": "Rejected"
+			},
+			"validation": {
+				"invalid_json": "Blueprint must be valid JSON.",
+				"not_object": "Blueprint JSON must be an object.",
+				"invalid_schema": "Blueprint schema must be \"sv.assembly.v1\".",
+				"title_required": "Blueprint title is required.",
+				"spaces_required": "Blueprint must declare at least one space.",
+				"too_many_spaces": "Blueprint cannot declare more than 24 spaces.",
+				"invalid_space_entry": "Every space entry must include a non-empty slug and name.",
+				"duplicate_space_slug": "Duplicate space slug \"{detail}\" in blueprint."
+			}
 		}
 	}
 }
