@@ -128,7 +128,7 @@ A plugin package (`sv.package.v1`) bundles a manifest, WASM components, layouts,
 
 ### Tool categories
 
-Sylvode has 165 tools in 20 categories. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
+Sylvode has 176 tools in 21 categories. Find a tool with `sylvode_search`, call a `read` tool with `sylvode_read` and a `write` tool with `sylvode_write`. The five task tools are called directly.
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
@@ -151,4 +151,5 @@ Sylvode has 165 tools in 20 categories. Find a tool with `sylvode_search`, call 
 | `operations`: Operations | 2 | 0 | 2 | Governed inspection reports and corrective actions |
 | `workspace`: Workspace | 3 | 3 | 0 | Members, global search and bot operation records |
 | `flow`: Flow | 53 | 20 | 33 | Pages, collections, shares, comments, imports, exports and maintenance of Flow |
+| `spaces`: Spaces | 11 | 2 | 9 | Composable workspace spaces, module mounts, presets and cross-entity links |
 | `tasks`: Agent tasks | 5 | 1 | 4 | The protocol of tasks assigned to a bot: get, acknowledge, report progress, complete, fail |

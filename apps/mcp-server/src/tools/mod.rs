@@ -28,6 +28,7 @@ pub mod release;
 pub mod scenario_tools;
 pub mod schema_check;
 pub mod search;
+pub mod spaces;
 pub mod sprints;
 pub mod tasks;
 #[cfg(test)]
@@ -166,6 +167,7 @@ pub fn get_all_tool_definitions() -> Vec<ToolDefinition> {
     tools.extend(flow_hardening_tool_definitions());
     tools.push(objects::repair_quarantine_tool());
     tools.extend(flow_social::tool_definitions());
+    tools.extend(spaces::tool_definitions());
     tools.extend(tasks::tool_definitions());
     tools
 }
@@ -503,6 +505,17 @@ mod tests {
             "objects.relations",
             "objects.search",
             "collab.projection_lag",
+            "spaces.list",
+            "spaces.create",
+            "spaces.update",
+            "spaces.delete",
+            "spaces.apply_preset",
+            "mounts.create",
+            "mounts.update",
+            "mounts.delete",
+            "links.list",
+            "links.create",
+            "links.delete",
         ] {
             assert!(
                 unique.contains(expected),

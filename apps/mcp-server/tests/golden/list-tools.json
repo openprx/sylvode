@@ -801,6 +801,61 @@
   },
   {
     "access": "read",
+    "category": "spaces",
+    "name": "spaces.list"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "spaces.create"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "spaces.update"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "spaces.delete"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "spaces.apply_preset"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "mounts.create"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "mounts.update"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "mounts.delete"
+  },
+  {
+    "access": "read",
+    "category": "spaces",
+    "name": "links.list"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "links.create"
+  },
+  {
+    "access": "write",
+    "category": "spaces",
+    "name": "links.delete"
+  },
+  {
+    "access": "read",
     "category": "tasks",
     "name": "sylvode_task_get"
   },
