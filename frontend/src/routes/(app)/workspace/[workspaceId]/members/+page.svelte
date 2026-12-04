@@ -164,8 +164,13 @@
 		removingMemberId = null;
 	}
 
-	async function changeRole(member: WorkspaceMember, nextRole: WorkspaceMemberRole) {
+	async function changeRole(
+		member: WorkspaceMember,
+		nextRole: WorkspaceMemberRole,
+		selectEl: HTMLSelectElement
+	) {
 		if (member.role === nextRole || nextRole === 'owner') {
+			selectEl.value = member.role;
 			return;
 		}
 
@@ -178,6 +183,7 @@
 				confirmLabel: get(t)('members.changeRoleAction', roleValues)
 			}))
 		) {
+			selectEl.value = member.role;
 			return;
 		}
 
@@ -185,6 +191,7 @@
 		const response = await membersApi.updateRole(workspaceId, member.user_id, nextRole);
 
 		if (response.code !== 0) {
+			selectEl.value = member.role;
 			toast.error(get(t)('members.changeRoleFailed', { values: { message: response.message } }));
 		} else {
 			toast.success(get(t)('members.changeRoleSuccess'));
@@ -424,7 +431,7 @@
 											disabled={member.role === 'owner' || changingRoleMemberId === member.user_id}
 											onchange={(event) => {
 												const target = event.currentTarget as HTMLSelectElement;
-												changeRole(member, target.value as WorkspaceMemberRole);
+												void changeRole(member, target.value as WorkspaceMemberRole, target);
 											}}
 											class="rounded-control border border-input bg-field px-2 py-1 text-label text-fg disabled:cursor-not-allowed disabled:bg-surface"
 										>
@@ -680,7 +687,7 @@
 								loading={addingUserId === user.id}
 								onclick={() => addInternalUser(user.id)}
 							>
-								{$t('common.create')}
+								{$t('uxGuardrails.members.addAction')}
 							</Button>
 						{/if}
 					</div>

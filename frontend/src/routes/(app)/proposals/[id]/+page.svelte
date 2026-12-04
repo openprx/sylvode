@@ -826,8 +826,7 @@
 						<label
 							class="inline-flex cursor-pointer items-center gap-1 text-support text-fg underline"
 						>
-							<span>{uploadingCommentImage ? $t('search.searching') : $t('issue.uploadImage')}</span
-							>
+							<span>{uploadingCommentImage ? $t('issue.uploading') : $t('issue.uploadImage')}</span>
 							<input
 								type="file"
 								accept={UPLOAD_ACCEPT_ATTR}

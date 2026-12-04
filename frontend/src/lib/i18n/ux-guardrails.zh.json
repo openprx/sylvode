@@ -1,0 +1,85 @@
+{
+	"uxGuardrails": {
+		"workspaceDelete": {
+			"typeNamePrompt": "请在下方输入「{name}」以确认永久删除。",
+			"inputLabel": "工作区名称确认",
+			"inputPlaceholder": "输入 {name}",
+			"mismatchHint": "输入完整的工作区名称后才可确认删除。"
+		},
+		"flowShare": {
+			"revokeTitle": "撤销公开链接 {prefix}…？",
+			"revokeBody": "使用此链接的所有访问者将立即失去访问权限，且此操作不可撤销。",
+			"revokeConfirm": "撤销链接"
+		},
+		"flowComments": {
+			"deleteTitle": "删除此评论？",
+			"deleteBody": "该评论将被永久移除，此操作无法撤销。",
+			"deleteConfirm": "删除评论"
+		},
+		"admin": {
+			"manageUsers": "用户管理",
+			"healthTitle": "API 健康状态",
+			"healthChecking": "检测中…",
+			"healthHealthy": "正常",
+			"healthUnreachable": "不可达",
+			"healthCheckedAt": "上次检测：{time}",
+			"healthRecheck": "重新检测",
+			"serverConfigTitle": "实例服务与安全配置",
+			"serverConfigNote": "实例级的站点地址、工作区创建权限、密码策略与会话时长均通过服务端 sylvode.toml 文件配置，修改后需重启服务生效。",
+			"entityFilterLabel": "账号类型",
+			"entityAll": "全部",
+			"entityHumans": "人类用户",
+			"entityBots": "机器人",
+			"usersThing": "用户列表",
+			"roleLabel": "角色：{role}",
+			"userTargetLabel": "用户：{email}"
+		},
+		"members": {
+			"addAction": "添加"
+		},
+		"webhook": {
+			"statusActive": "已启用",
+			"statusInactive": "已停用",
+			"deliverySuccess": "成功 ({status})",
+			"deliveryClientError": "客户端错误 ({status})",
+			"deliveryServerError": "服务端错误 ({status})",
+			"networkError": "网络错误",
+			"generateSecret": "生成密钥",
+			"showSecret": "显示密钥",
+			"hideSecret": "隐藏密钥",
+			"secretKeepHint": "留空将保留当前已配置的签名密钥。"
+		},
+		"workflow": {
+			"reorderFailed": "调整状态顺序失败。"
+		},
+		"milestones": {
+			"closeTitle": "关闭里程碑「{name}」？",
+			"closeBody": "关闭后里程碑将移出进行中列表，在重新打开前无法关联新的工作项。",
+			"closeConfirm": "关闭里程碑",
+			"unlinkTitle": "从此里程碑移除 {count} 个关联工作项？",
+			"unlinkBody": "工作项本身不会被删除，仅解除与此里程碑的关联。",
+			"unlinkConfirm": "移除关联"
+		},
+		"appeals": {
+			"reviewAcceptTitle": "通过申诉",
+			"reviewRejectTitle": "驳回申诉",
+			"reviewNotePlaceholder": "可选：填写审核说明…",
+			"confirmAccept": "确认通过",
+			"confirmReject": "确认驳回"
+		},
+		"proposals": {
+			"titleCount": "{count} / 200 字符（至少 10 字符）",
+			"contentCount": "{count} 字符（至少 50 字符）"
+		},
+		"myWork": {
+			"otherClosed": "其他 / 已关闭",
+			"things": "工作项",
+			"cancelled": "已取消"
+		},
+		"auth": {
+			"showPassword": "显示密码",
+			"hidePassword": "隐藏密码",
+			"switchLanguage": "切换语言"
+		}
+	}
+}

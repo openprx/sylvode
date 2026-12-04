@@ -26,6 +26,10 @@
 
 	const meId = $derived($authStore.user?.id || '');
 	const isAuthor = $derived(Boolean(proposal && meId && proposal.author_id === meId));
+	const canEditProposal = $derived(Boolean(isAuthor && proposal?.status === 'draft'));
+	const canWithdrawVeto = $derived(
+		Boolean(vetoEvent && meId === vetoEvent.vetoer_id && vetoEvent.status === 'active')
+	);
 	const hasEscalation = $derived(Boolean(vetoEvent?.escalation_started_at));
 	const canEscalate = $derived(
 		Boolean(isAuthor && vetoEvent?.status === 'active' && !hasEscalation)
@@ -339,22 +343,26 @@
 			{/if}
 		</div>
 
-		<div class="rounded-card border border-line bg-raised p-4">
-			<h2 class="text-support font-semibold text-fg">
-				{$t('vetoDetail.authorActions')}
-			</h2>
-			<div class="mt-3 flex flex-wrap gap-2">
-				<Button
-					variant="secondary"
-					onclick={() => goto(resolve('/(app)/proposals/[id]/edit', { id: proposalId }))}
-					>{$t('vetoDetail.editProposal')}</Button
-				>
-				{#if meId === vetoEvent.vetoer_id && vetoEvent.status === 'active'}
-					<Button variant="danger-quiet" onclick={withdrawVeto} loading={actionLoading}
-						>{$t('vetoDetail.withdrawVeto')}</Button
-					>
-				{/if}
+		{#if canEditProposal || canWithdrawVeto}
+			<div class="rounded-card border border-line bg-raised p-4">
+				<h2 class="text-support font-semibold text-fg">
+					{$t('vetoDetail.authorActions')}
+				</h2>
+				<div class="mt-3 flex flex-wrap gap-2">
+					{#if canEditProposal}
+						<Button
+							variant="secondary"
+							onclick={() => goto(resolve('/(app)/proposals/[id]/edit', { id: proposalId }))}
+							>{$t('vetoDetail.editProposal')}</Button
+						>
+					{/if}
+					{#if canWithdrawVeto}
+						<Button variant="danger-quiet" onclick={withdrawVeto} loading={actionLoading}
+							>{$t('vetoDetail.withdrawVeto')}</Button
+						>
+					{/if}
+				</div>
 			</div>
-		</div>
+		{/if}
 	{/if}
 </div>

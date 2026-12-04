@@ -2,6 +2,7 @@
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
@@ -12,6 +13,8 @@
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import Segmented from '#lib/ui/segmented/Segmented.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import Input from '#lib/components/Input.svelte';
 	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import { AGENT_TYPES, agentTypeKey, type AgentType } from '#lib/admin/agent-types.js';
@@ -25,11 +28,19 @@
 
 	let users = $state<ManagedUser[]>([]);
 	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 	let creating = $state(false);
 	let keyword = $state('');
+	let entityFilter = $state<'all' | 'human' | 'bot'>('all');
 	let roleFilter = $state<'all' | 'admin' | 'user'>('all');
 	let statusFilter = $state<'all' | 'active' | 'disabled'>('all');
 	let actionLoadingUserId = $state<string | null>(null);
+
+	const entityFilterOptions = $derived([
+		{ value: 'all' as const, label: $t('uxGuardrails.admin.entityAll') },
+		{ value: 'human' as const, label: $t('uxGuardrails.admin.entityHumans') },
+		{ value: 'bot' as const, label: $t('uxGuardrails.admin.entityBots') }
+	]);
 
 	let showCreateModal = $state(false);
 	let createForm = $state({ email: '', password: '', name: '' });
@@ -56,17 +67,25 @@
 		}
 
 		await loadUsers();
-		loading = false;
+		if (page.url.searchParams.get('create') === '1') {
+			openCreateModal();
+		}
 	});
 
 	async function loadUsers() {
+		loading = true;
+		loadError = null;
 		const usersResponse = await adminApi.listUsers();
 		if (usersResponse.code !== 0 || !usersResponse.data) {
-			toast.error(describeResult(usersResponse, get(t)('admin.loadUsersFailed')));
+			const msg = describeResult(usersResponse, get(t)('admin.loadUsersFailed'));
+			loadError = msg;
+			toast.error(msg);
+			loading = false;
 			return;
 		}
 
 		users = (usersResponse.data.items || []).map(mapUser);
+		loading = false;
 	}
 
 	function mapUser(user: AdminUser): ManagedUser {
@@ -85,9 +104,11 @@
 				user.name.toLowerCase().includes(q) ||
 				user.email.toLowerCase().includes(q) ||
 				user.id.toLowerCase().includes(q);
+			const entityMatched =
+				entityFilter === 'all' || (entityFilter === 'bot' ? isBot(user) : !isBot(user));
 			const roleMatched = roleFilter === 'all' || user.role === roleFilter;
 			const statusMatched = statusFilter === 'all' || user.status === statusFilter;
-			return queryMatched && roleMatched && statusMatched;
+			return queryMatched && entityMatched && roleMatched && statusMatched;
 		});
 	});
 
@@ -229,8 +250,10 @@
 	async function toggleUserStatus(user: ManagedUser) {
 		if (actionLoadingUserId) return;
 
-		const actionText = user.status === 'active' ? get(t)('admin.disabled') : get(t)('admin.active');
 		const disabling = user.status === 'active';
+		const actionText = disabling
+			? get(t)('admin.toggleDisableAction')
+			: get(t)('admin.toggleEnableAction');
 		const values = { email: user.email };
 		if (
 			!(await confirmAction({
@@ -284,6 +307,14 @@
 		const key = agentTypeKey(agentTypeValue);
 		return get(t)(key ?? 'admin.botBadge');
 	}
+
+	function roleLabel(role: ManagedUser['role']): string {
+		return role === 'admin' ? get(t)('roles.admin') : get(t)('roles.user');
+	}
+
+	function statusLabel(status: ManagedUser['status']): string {
+		return status === 'active' ? get(t)('admin.active') : get(t)('admin.disabled');
+	}
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
@@ -299,48 +330,68 @@
 		}}
 	/>
 
-	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 lg:grid-cols-4">
-		<div class="lg:col-span-2">
-			<Input
-				type="search"
-				label={$t('common.search')}
-				placeholder={$t('admin.userSearchPlaceholder')}
-				bind:value={keyword}
+	<div class="space-y-3 rounded-card border border-line bg-raised p-4">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<Segmented
+				options={entityFilterOptions}
+				value={entityFilter}
+				onchange={(next) => (entityFilter = next)}
+				label={$t('uxGuardrails.admin.entityFilterLabel')}
 			/>
 		</div>
-		<div>
-			<label class="mb-1 block text-support font-medium text-fg" for="roleFilter"
-				>{$t('admin.role')}</label
-			>
-			<select
-				id="roleFilter"
-				bind:value={roleFilter}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-			>
-				<option value="all">{$t('issue.all')}</option>
-				<option value="admin">{$t('roles.admin')}</option>
-				<option value="user">{$t('roles.user')}</option>
-			</select>
-		</div>
-		<div>
-			<label class="mb-1 block text-support font-medium text-fg" for="statusFilter"
-				>{$t('admin.status')}</label
-			>
-			<select
-				id="statusFilter"
-				bind:value={statusFilter}
-				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-			>
-				<option value="all">{$t('issue.all')}</option>
-				<option value="active">{$t('admin.active')}</option>
-				<option value="disabled">{$t('admin.disabled')}</option>
-			</select>
+		<div class="grid grid-cols-1 gap-3 lg:grid-cols-4">
+			<div class="lg:col-span-2">
+				<Input
+					type="search"
+					label={$t('common.search')}
+					placeholder={$t('admin.userSearchPlaceholder')}
+					bind:value={keyword}
+				/>
+			</div>
+			<div>
+				<label class="mb-1 block text-support font-medium text-fg" for="roleFilter"
+					>{$t('admin.role')}</label
+				>
+				<select
+					id="roleFilter"
+					bind:value={roleFilter}
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				>
+					<option value="all">{$t('issue.all')}</option>
+					<option value="admin">{$t('roles.admin')}</option>
+					<option value="user">{$t('roles.user')}</option>
+				</select>
+			</div>
+			<div>
+				<label class="mb-1 block text-support font-medium text-fg" for="statusFilter"
+					>{$t('admin.status')}</label
+				>
+				<select
+					id="statusFilter"
+					bind:value={statusFilter}
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				>
+					<option value="all">{$t('issue.all')}</option>
+					<option value="active">{$t('admin.active')}</option>
+					<option value="disabled">{$t('admin.disabled')}</option>
+				</select>
+			</div>
 		</div>
 	</div>
 
 	{#if loading}
 		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
 			{$t('common.loading')}
+		</div>
+	{:else if loadError}
+		<div class="rounded-card border border-line bg-raised">
+			<StateBlock
+				kind="loadFailed"
+				thing={$t('uxGuardrails.admin.usersThing')}
+				message={loadError}
+				action={{ run: () => void loadUsers() }}
+				data-testid="admin-users-load-failed"
+			/>
 		</div>
 	{:else if filteredUsers.length === 0}
 		<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
@@ -372,14 +423,16 @@
 							<span
 								class="inline-flex rounded-full px-2.5 py-1 text-meta font-medium {user.status ===
 								'active'
-									? 'bg-surface text-fg'
+									? 'bg-success-soft text-success'
 									: 'bg-danger-soft text-danger'}"
 							>
-								{user.status}
+								{statusLabel(user.status)}
 							</span>
 						</div>
 						<div class="mt-3 flex flex-wrap items-center gap-2 text-meta text-fg-muted">
-							<span>{$t('admin.role')}：{user.role}</span>
+							<span>
+								{$t('uxGuardrails.admin.roleLabel', { values: { role: roleLabel(user.role) } })}
+							</span>
 							{#if isBot(user)}
 								<span
 									class="inline-flex rounded-full bg-surface px-2 py-0.5 text-meta font-medium text-fg"
@@ -403,7 +456,9 @@
 								loading={actionLoadingUserId === user.id}
 								onclick={() => toggleUserStatus(user)}
 							>
-								{user.status === 'active' ? $t('admin.disabled') : $t('admin.active')}
+								{user.status === 'active'
+									? $t('admin.toggleDisableAction')
+									: $t('admin.toggleEnableAction')}
 							</Button>
 						</div>
 					</div>
@@ -447,7 +502,11 @@
 								<td class="px-4 py-3 text-support text-fg-muted">{user.email}</td>
 								<td class="px-4 py-3 text-support text-fg-muted">
 									<div class="flex items-center gap-2">
-										<span>{user.role}</span>
+										<span
+											class="inline-flex rounded-full bg-surface px-2.5 py-0.5 text-meta font-medium text-fg"
+										>
+											{roleLabel(user.role)}
+										</span>
 										{#if isBot(user)}
 											<span
 												class="inline-flex rounded-full bg-surface px-2 py-0.5 text-meta font-medium text-fg"
@@ -462,10 +521,10 @@
 									<span
 										class="inline-flex rounded-full px-2.5 py-1 text-meta font-medium {user.status ===
 										'active'
-											? 'bg-surface text-fg'
+											? 'bg-success-soft text-success'
 											: 'bg-danger-soft text-danger'}"
 									>
-										{user.status}
+										{statusLabel(user.status)}
 									</span>
 								</td>
 								<td class="px-4 py-3 text-right">
@@ -484,7 +543,9 @@
 											loading={actionLoadingUserId === user.id}
 											onclick={() => toggleUserStatus(user)}
 										>
-											{user.status === 'active' ? $t('admin.disabled') : $t('admin.active')}
+											{user.status === 'active'
+												? $t('admin.toggleDisableAction')
+												: $t('admin.toggleEnableAction')}
 										</Button>
 									</div>
 								</td>
@@ -630,7 +691,7 @@
 			class="space-y-4"
 		>
 			<div class="text-support text-fg-muted">
-				{$t('common.user')}：{passwordUser.email}
+				{$t('uxGuardrails.admin.userTargetLabel', { values: { email: passwordUser.email } })}
 			</div>
 			<Input
 				type="password"

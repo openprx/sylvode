@@ -73,7 +73,7 @@
 	}
 
 	async function nextPage() {
-		if (totalPages > 0 && page >= totalPages) return;
+		if (totalPages === 0 || page >= totalPages) return;
 		page += 1;
 		await loadReviews();
 	}
@@ -251,8 +251,8 @@
 				<button
 					type="button"
 					onclick={nextPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
-					disabled={totalPages > 0 && page >= totalPages}
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+					disabled={totalPages === 0 || page >= totalPages}
 				>
 					{$t('governance.nextPage')}
 				</button>
