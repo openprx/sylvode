@@ -14,6 +14,7 @@
 	import { toast } from '#lib/stores/toast.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import Card from '#lib/components/Card.svelte';
 
 	interface SystemStats {
@@ -149,8 +150,19 @@
 	/>
 
 	{#if loading}
-		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
-			{$t('common.loading')}
+		<div class="space-y-4" role="status" aria-label={$t('common.loading')}>
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+				{#each Array(4)}
+					<div class="space-y-2 rounded-card border border-line bg-raised p-5">
+						<Skeleton width="45%" height="14px" />
+						<Skeleton width="35%" height="32px" />
+					</div>
+				{/each}
+			</div>
+			<div class="space-y-2 rounded-card border border-line bg-raised p-5">
+				<Skeleton width="25%" height="20px" />
+				<Skeleton width="40%" height="24px" />
+			</div>
 		</div>
 	{:else}
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -186,16 +198,13 @@
 								: healthState === 'unreachable'
 									? 'bg-danger-soft text-danger'
 									: 'bg-surface text-fg-muted'}"
+							title={healthHttpStatus ? `HTTP ${healthHttpStatus}` : undefined}
 							data-testid="admin-api-health-status"
 						>
 							{#if healthState === 'healthy'}
-								{$t('uxGuardrails.admin.healthHealthy')}{healthHttpStatus
-									? ` (HTTP ${healthHttpStatus})`
-									: ''}
+								{$t('uxGuardrails.admin.healthHealthy')}
 							{:else if healthState === 'unreachable'}
-								{$t('uxGuardrails.admin.healthUnreachable')}{healthHttpStatus
-									? ` (HTTP ${healthHttpStatus})`
-									: ''}
+								{$t('uxGuardrails.admin.healthUnreachable')}
 							{:else}
 								{$t('uxGuardrails.admin.healthChecking')}
 							{/if}

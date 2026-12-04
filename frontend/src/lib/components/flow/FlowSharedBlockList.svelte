@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { randomUuid } from '#lib/utils/uuid.js';
-	import { onMount, onDestroy, getContext } from 'svelte';
+	import { onMount, onDestroy, getContext, untrack } from 'svelte';
 	import { SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { t } from 'svelte-i18n';
 	import { resolve } from '$app/paths';
@@ -70,19 +70,33 @@
 			const caps = await flowApi.getCapabilities();
 			if (dead || !apiClient.isAuthSessionEpoch(epoch)) return;
 			enabled = sharedBlocksSupported(caps);
-			if (!enabled) return;
+		})();
+	});
+	$effect(() => {
+		const wsId = workspaceId;
+		const projId = projectId;
+		if (!enabled || !wsId) return;
+		void projId;
+		untrack(() => {
+			items = [];
+			management = [];
+			managementOpen = false;
+			confirmRemove = null;
 			void load();
 			if (canManageTarget === undefined) {
-				const members = await workspacesApi.getMembers(workspaceId);
-				if (!dead && apiClient.isAuthSessionEpoch(epoch))
-					ownAdmin =
-						members.code === 0 &&
-						members.data?.items.some(
-							(member) =>
-								member.user_id === $authStore.user?.id && ['owner', 'admin'].includes(member.role)
-						) === true;
+				const epoch = apiClient.getAuthSessionEpoch();
+				void workspacesApi.getMembers(wsId).then((members) => {
+					if (!dead && apiClient.isAuthSessionEpoch(epoch) && workspaceId === wsId) {
+						ownAdmin =
+							members.code === 0 &&
+							members.data?.items.some(
+								(member) =>
+									member.user_id === $authStore.user?.id && ['owner', 'admin'].includes(member.role)
+							) === true;
+					}
+				});
 			}
-		})();
+		});
 	});
 	onDestroy(() => {
 		dead = true;
@@ -134,7 +148,7 @@
 	}
 </script>
 
-{#if enabled}<section
+{#if enabled && (failed || items.length > 0)}<section
 		class="mt-6 rounded-card border border-line bg-raised p-5"
 		aria-label={$t('flow.shared.sharedHere')}
 		data-testid="flow-shared-target-list"

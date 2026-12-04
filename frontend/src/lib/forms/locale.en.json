@@ -185,7 +185,53 @@
 			"replaceImportFile": "Choose another file",
 			"pasteCsvToggle": "Paste CSV or JSON text instead",
 			"importShowTransforms": "Show field cleanup transforms",
-			"importRowsReady": "{count} data rows detected"
+			"importRowsReady": "{count} data rows detected",
+			"fromStates": "From states",
+			"requiredFields": "Required fields",
+			"uniqueFields": "Unique fields",
+			"keyAuto": "Auto",
+			"fieldKeyPlaceholder": "unnamed_field",
+			"fieldKeyExamplePlaceholder": "e.g. order_amount",
+			"defaultCelPlaceholder": "e.g. now",
+			"formulaOps": {
+				"add": "Add",
+				"sum": "Sum",
+				"subtract": "Subtract",
+				"multiply": "Multiply",
+				"divide": "Divide",
+				"min": "Minimum",
+				"max": "Maximum",
+				"count": "Count",
+				"child_sum": "Child table sum",
+				"child_count": "Child table count",
+				"child_min": "Child table minimum",
+				"child_max": "Child table maximum",
+				"rollup_sum": "Rollup sum",
+				"rollup_count": "Rollup count",
+				"rollup_min": "Rollup minimum",
+				"rollup_max": "Rollup maximum"
+			},
+			"relationTypes": {
+				"relation": "Relation",
+				"parent_child": "Parent-child"
+			},
+			"computedResults": {
+				"int": "Integer",
+				"decimal": "Decimal",
+				"string": "Text",
+				"bool": "Boolean",
+				"timestamp": "Timestamp"
+			},
+			"swatchColors": {
+				"blue": "Blue",
+				"green": "Green",
+				"amber": "Amber",
+				"red": "Red",
+				"purple": "Purple",
+				"pink": "Pink",
+				"teal": "Teal",
+				"slate": "Slate"
+			}
 		}
 	},
 	"lowcode": {

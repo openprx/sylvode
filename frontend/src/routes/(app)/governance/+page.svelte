@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { Plus } from '@lucide/svelte';
 	import { authStore } from '#lib/stores/auth.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import { proposalsApi } from '#lib/api/proposals.js';
@@ -686,8 +687,9 @@
 				{/if}
 				<a
 					href={resolve('/(app)/proposals/new')}
-					class="inline-flex shrink-0 items-center rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary"
+					class="inline-flex shrink-0 items-center gap-1.5 rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary"
 				>
+					<Plus class="h-4 w-4" aria-hidden="true" />
 					{$t('governanceUi.overview.newProposal')}
 				</a>
 			</div>

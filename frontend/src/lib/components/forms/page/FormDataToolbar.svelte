@@ -72,8 +72,8 @@
 				form={s.selectedForm}
 			/>
 
-			<Button variant="secondary" size="sm" onclick={() => (s.showCreateForm = !s.showCreateForm)}>
-				<Plus class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+			<Button variant="secondary" size="md" onclick={() => (s.showCreateForm = !s.showCreateForm)}>
+				<Plus class="h-3.5 w-3.5" aria-hidden="true" />
 				{$t('forms.newForm')}
 			</Button>
 
@@ -179,8 +179,8 @@
 				</div>
 			</Popover>
 
-			<Button variant="primary" size="sm" onclick={openRecordCreateDrawer}>
-				<Plus class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+			<Button variant="primary" size="md" onclick={openRecordCreateDrawer}>
+				<Plus class="h-3.5 w-3.5" aria-hidden="true" />
 				{$t('forms.newRecordAction')}
 			</Button>
 		</div>

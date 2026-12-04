@@ -50,7 +50,7 @@
 		{ id: 'relations', labelKey: 'flow.panel.tabs.relations' }
 	] as const;
 	const button =
-		'inline-flex min-h-10 items-center gap-1.5 rounded-control px-3 text-support text-fg-muted hover:bg-surface aria-expanded:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent';
+		'inline-flex min-h-10 items-center gap-1.5 rounded-control px-3 text-support text-fg-muted hover:bg-surface aria-expanded:bg-surface aria-expanded:text-fg aria-pressed:bg-selected aria-pressed:text-fg disabled:text-fg-muted disabled:hover:bg-transparent';
 
 	function toggleComments() {
 		activeTool = activeTool === 'comments' ? null : 'comments';
@@ -239,6 +239,7 @@
 			{object}
 			{permittedActions}
 			selectedTool="share"
+			inDialog
 			onclose={() => (shareOpen = false)}
 		/>{/if}
 </Dialog>

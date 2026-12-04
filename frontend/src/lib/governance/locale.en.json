@@ -50,13 +50,19 @@
 	},
 	"governanceUi": {
 		"overview": {
-			"newProposal": "+ New proposal"
+			"newProposal": "New proposal"
 		},
 		"proposals": {
 			"searchPlaceholder": "Search by title, domain, or author...",
 			"allProjects": "All projects",
 			"authorFallback": "Member",
-			"clearFilters": "Reset filters"
+			"clearFilters": "Reset filters",
+			"sortLabel": "Sort by"
+		},
+		"countdown": {
+			"days": "{value}d",
+			"hours": "{value}h",
+			"minutes": "{value}m"
 		},
 		"tabs": {
 			"label": "Proposal sections",
@@ -66,6 +72,7 @@
 			"chain": "Decision chain & records"
 		},
 		"detail": {
+			"finalOutcome": "Outcome",
 			"myVote": "Your vote: {choice}",
 			"decisionRecorded": "Formal decision recorded",
 			"viewFullReview": "Full review page",
@@ -92,9 +99,16 @@
 		},
 		"review": {
 			"ratingUnselected": "Not rated / Select",
+			"ratings": {
+				"S": "S - Exceeded expectations",
+				"A": "A - Achieved goals",
+				"B": "B - Mostly achieved",
+				"C": "C - Partially achieved",
+				"F": "F - Not achieved"
+			},
 			"goals": {
-				"empty": "No goals added yet. Add expected outcomes below to track completion.",
-				"add": "+ Add goal",
+				"empty": "No goals added yet. Click \"Add goal\" above to track expected outcomes.",
+				"add": "Add goal",
 				"namePlaceholder": "Goal title (e.g. Reduce API latency by 30%)",
 				"notePlaceholder": "Notes or verification outcome (optional)",
 				"remove": "Remove",
@@ -171,6 +185,7 @@
 			"projectFallback": "Project"
 		},
 		"analytics": {
+			"hoursValue": "{value}h",
 			"emptyByTypeTitle": "No decisions by type yet",
 			"emptyByTypeDesc": "There are no completed decision records in the selected filter range.",
 			"emptyByDomainTitle": "No decisions by domain yet",
@@ -188,6 +203,10 @@
 		},
 		"appeals": {
 			"appellantFallback": "Member",
+			"logIdPlaceholder": "e.g. 1024",
+			"reasonPlaceholder": "Explain why this trust score change should be reviewed…",
+			"invalidLogId": "Enter a valid positive log ID",
+			"reasonRequired": "Please provide a reason for your appeal",
 			"evidenceSummaryLabel": "Supporting details",
 			"evidenceSummaryPlaceholder": "Briefly describe the facts or context to review (optional)",
 			"evidenceLinkLabel": "Reference link",
@@ -207,7 +226,8 @@
 				"monthly": "Monthly (1st)",
 				"custom": "Custom Cron"
 			},
-			"advancedJsonSummary": "Advanced extension config (JSON)"
+			"advancedJsonSummary": "Advanced extension config (JSON)",
+			"noProjects": "No projects available to configure yet. Create a project in your workspace first."
 		},
 		"audit": {
 			"allActions": "All actions",

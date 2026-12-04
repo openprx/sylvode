@@ -88,8 +88,8 @@
 			type="button"
 			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
 			'zh'
-				? 'rf-filled bg-primary text-on-primary'
-				: 'text-fg-muted hover:text-fg'}"
+				? 'border border-fg bg-selected text-fg'
+				: 'border border-transparent text-fg-muted hover:text-fg'}"
 			aria-pressed={currentLocale === 'zh'}
 			onclick={() => setLocale('zh')}
 		>
@@ -99,8 +99,8 @@
 			type="button"
 			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
 			'en'
-				? 'rf-filled bg-primary text-on-primary'
-				: 'text-fg-muted hover:text-fg'}"
+				? 'border border-fg bg-selected text-fg'
+				: 'border border-transparent text-fg-muted hover:text-fg'}"
 			aria-pressed={currentLocale === 'en'}
 			onclick={() => setLocale('en')}
 		>
@@ -117,7 +117,11 @@
 			<p class="mt-2 text-support text-fg-muted">{$t('auth.subtitle')}</p>
 		</div>
 
-		<form class="mt-8 space-y-6 rounded-card bg-raised p-8" novalidate onsubmit={handleLogin}>
+		<form
+			class="mt-8 space-y-6 rounded-card border border-line bg-raised p-8"
+			novalidate
+			onsubmit={handleLogin}
+		>
 			{#if formError}
 				<div
 					class="rounded-control border border-danger bg-danger-soft px-3 py-2 text-support text-danger"

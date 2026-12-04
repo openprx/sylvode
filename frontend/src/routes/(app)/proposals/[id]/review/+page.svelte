@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { Plus } from '@lucide/svelte';
 	import { proposalsApi, type Proposal } from '#lib/api/proposals.js';
 	import {
 		impactReviewsApi,
@@ -310,11 +311,11 @@
 								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							>
 								<option value="">{$t('governanceUi.review.ratingUnselected')}</option>
-								<option value="S">S</option>
-								<option value="A">A</option>
-								<option value="B">B</option>
-								<option value="C">C</option>
-								<option value="F">F</option>
+								<option value="S">{$t('governanceUi.review.ratings.S')}</option>
+								<option value="A">{$t('governanceUi.review.ratings.A')}</option>
+								<option value="B">{$t('governanceUi.review.ratings.B')}</option>
+								<option value="C">{$t('governanceUi.review.ratings.C')}</option>
+								<option value="F">{$t('governanceUi.review.ratings.F')}</option>
 							</select>
 						</div>
 					</div>
@@ -327,8 +328,9 @@
 							<button
 								type="button"
 								onclick={addGoalRow}
-								class="rounded-control border border-line bg-surface px-2.5 py-1 text-meta text-fg hover:bg-raised"
+								class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1 text-meta text-fg hover:bg-raised"
 							>
+								<Plus class="h-3.5 w-3.5" aria-hidden="true" />
 								{$t('governanceUi.review.goals.add')}
 							</button>
 						</div>

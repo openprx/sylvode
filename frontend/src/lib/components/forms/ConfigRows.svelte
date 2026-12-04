@@ -7,7 +7,7 @@
 	import Select from '#lib/ui/select/Select.svelte';
 	import { strings, withOption, type Config } from '#lib/forms/commerce.js';
 	import type { FieldDraft } from '#lib/forms/page-types.js';
-	import { slugifyKey } from '#lib/forms/ux-helpers.js';
+	import { uniqueSlugKey } from '#lib/forms/ux-helpers.js';
 
 	let {
 		kind,
@@ -81,11 +81,18 @@
 						oninput={(e) => {
 							const nextLabel = e.currentTarget.value;
 							const currentKey = String(row.key ?? '');
-							const prevAuto = slugifyKey(String(row.label ?? ''));
+							const prevLabel = String(row.label ?? '');
+							const siblingKeys = items
+								.filter((_, idx) => idx !== i)
+								.map((item) => String(item.key ?? ''));
+							const prevAuto = prevLabel.trim()
+								? uniqueSlugKey(prevLabel, siblingKeys, 'step')
+								: '';
 							const nextPatch: Record<string, unknown> = { label: nextLabel };
 							if (!currentKey || currentKey === prevAuto) {
-								const generated = slugifyKey(nextLabel);
-								if (generated) nextPatch.key = generated;
+								nextPatch.key = nextLabel.trim()
+									? uniqueSlugKey(nextLabel, siblingKeys, 'step')
+									: '';
 							}
 							updateMany(i, nextPatch);
 						}}
@@ -101,7 +108,7 @@
 					{#if selectOptions.length > 0}
 						<div class="space-y-1 sm:col-span-2">
 							<span class="block text-meta font-medium text-fg-muted"
-								>{$t('forms.commerce.from')}</span
+								>{$t('forms.ux.fromStates')}</span
 							>
 							<div class="flex flex-wrap gap-2 rounded-control border border-input bg-field p-2">
 								{#each selectOptions as opt (opt)}
@@ -184,7 +191,7 @@
 						{#if fieldOptions.length > 0}
 							<div class="space-y-1 sm:col-span-2">
 								<span class="block text-caption font-medium text-fg-muted"
-									>{$t('forms.commerce.requires')}</span
+									>{$t('forms.ux.requiredFields')}</span
 								>
 								<div class="flex flex-wrap gap-2 rounded-control border border-input bg-field p-2">
 									{#each fieldOptions as opt (opt.value)}
@@ -236,7 +243,7 @@
 					{#if fieldOptions.length > 0}
 						<div class="space-y-1 sm:col-span-2">
 							<span class="block text-meta font-medium text-fg-muted"
-								>{$t('forms.commerce.fields')}</span
+								>{$t('forms.ux.uniqueFields')}</span
 							>
 							<div class="flex flex-wrap gap-2 rounded-control border border-input bg-field p-2">
 								{#each fieldOptions as opt (opt.value)}

@@ -147,6 +147,8 @@
 	<div class="rounded-card border border-line bg-raised p-5">
 		{#if loading}
 			<p class="text-support text-fg-muted">{$t('common.loading')}</p>
+		{:else if projects.length === 0}
+			<p class="text-support text-fg-muted">{$t('governanceUi.config.noProjects')}</p>
 		{:else}
 			<div class="space-y-4">
 				<div>
@@ -226,19 +228,18 @@
 						</select>
 					</div>
 					<div class="space-y-2 md:col-span-2">
-						<label
-							for="governance-config-audit-report-cron"
-							class="block text-support text-fg-muted"
-							>{$t('governanceConfig.auditReportCron')}</label
-						>
+						<p class="block text-support text-fg-muted">
+							{$t('governanceConfig.auditReportCron')}
+						</p>
 						<div class="flex flex-wrap gap-2">
 							{#each CRON_PRESETS as preset (preset.id)}
 								<button
 									type="button"
+									aria-pressed={activeCronPreset === preset.id}
 									onclick={() => selectCronPreset(preset.id)}
 									class={`rounded-control border px-3 py-1.5 text-meta ${
 										activeCronPreset === preset.id
-											? 'rf-filled border-primary bg-primary text-on-primary'
+											? 'border-fg bg-selected font-medium text-fg'
 											: 'border-line bg-surface text-fg hover:bg-raised'
 									}`}
 								>
@@ -247,10 +248,11 @@
 							{/each}
 							<button
 								type="button"
+								aria-pressed={activeCronPreset === 'custom'}
 								onclick={() => selectCronPreset('custom')}
 								class={`rounded-control border px-3 py-1.5 text-meta ${
 									activeCronPreset === 'custom'
-										? 'rf-filled border-primary bg-primary text-on-primary'
+										? 'border-fg bg-selected font-medium text-fg'
 										: 'border-line bg-surface text-fg hover:bg-raised'
 								}`}
 							>
@@ -260,15 +262,12 @@
 						{#if activeCronPreset === 'custom'}
 							<input
 								id="governance-config-audit-report-cron"
+								aria-label={$t('governanceConfig.auditReportCron')}
 								bind:value={auditReportCron}
 								type="text"
 								placeholder="0 0 1 * *"
 								class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-label text-fg"
 							/>
-						{:else}
-							<p class="text-meta text-fg-muted">
-								<span class="font-mono">{auditReportCron}</span>
-							</p>
 						{/if}
 					</div>
 				</div>

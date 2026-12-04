@@ -176,9 +176,16 @@
 			}}
 		/>
 	{:else}
-		<div class="detail min-w-0">
+		<div class="detail min-w-0 space-y-4">
+			<PageHeader flush title={$t('cyclePage.title')}>
+				<Button variant="secondary" onclick={() => (editor = { mode: 'create' })}>
+					<Plus class="h-4 w-4" aria-hidden={true} />
+					{$t('cyclePage.create')}
+				</Button>
+			</PageHeader>
+
 			<div
-				class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-raised p-4"
+				class="flex flex-wrap items-start justify-between gap-3 rounded-card border border-line bg-raised p-4"
 			>
 				<div class="flex min-w-0 flex-wrap items-center gap-3">
 					<div class="flex items-center gap-2">
@@ -190,15 +197,13 @@
 							aria-label={$t('uxWork.cycles.switcherLabel')}
 							value={cycle.id}
 							onchange={(e) => select(e.currentTarget.value)}
-							class="max-w-xs rounded-control border border-input bg-field px-3 py-1.5 text-support font-semibold text-fg"
+							class="h-8 max-w-xs rounded-control border border-input bg-field px-3 text-support font-semibold text-fg"
 						>
 							{#each groups as group (group.key)}
 								{#if group.cycles.length}
 									<optgroup label={$t('cyclePage.' + group.key)}>
 										{#each group.cycles as s (s.id)}
-											<option value={s.id}>
-												{s.name} ({range(s, $locale)})
-											</option>
+											<option value={s.id}>{s.name}</option>
 										{/each}
 									</optgroup>
 								{/if}
@@ -211,14 +216,10 @@
 					<span class="text-meta text-fg-muted">{range(cycle, $locale)}</span>
 				</div>
 
-				<div class="flex flex-wrap items-center gap-2">
-					<Button variant="secondary" size="sm" onclick={() => (editor = { mode: 'create' })}>
-						<Plus class="mr-1 inline h-3.5 w-3.5" aria-hidden={true} />
-						{$t('cyclePage.create')}
-					</Button>
+				<div class="flex flex-wrap items-start gap-2">
 					<Button
 						variant="primary"
-						size="sm"
+						size="md"
 						disabled={(isOpen(cycle) && !canManage) || busy}
 						disabledReason={isOpen(cycle) && !canManage ? denied : undefined}
 						onclick={() => primary(cycle)}

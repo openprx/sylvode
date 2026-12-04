@@ -284,8 +284,8 @@
 							preset.hex.toLowerCase()
 								? 'border-fg ring-1 ring-fg'
 								: 'border-line'}"
-							aria-label={preset.key}
-							title={preset.key}
+							aria-label={$t(`forms.ux.swatchColors.${preset.key}`)}
+							title={$t(`forms.ux.swatchColors.${preset.key}`)}
 							onclick={() => {
 								updateRow(activeColorRow.id, { color: preset.hex });
 								colorRowId = null;

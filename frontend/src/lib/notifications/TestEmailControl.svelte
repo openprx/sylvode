@@ -26,7 +26,15 @@
 		<Button variant="secondary" loading={sending} onclick={send} data-testid="send-test-email"
 			>{$t('notificationPrefs.testEmail.send')}</Button
 		>
-		<span class="text-support text-fg-muted" role="status" data-testid="test-email-outcome">
+		<span
+			class="text-support {outcome?.kind === 'queued'
+				? 'text-success'
+				: outcome?.kind === 'failed' || outcome?.kind === 'forbidden'
+					? 'text-danger'
+					: 'text-fg-muted'}"
+			role="status"
+			data-testid="test-email-outcome"
+		>
 			{#if outcome?.kind === 'queued'}
 				{$t('notificationPrefs.testEmail.queued')}
 			{:else if outcome?.kind === 'not_set_up'}

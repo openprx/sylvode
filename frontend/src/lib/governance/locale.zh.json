@@ -50,13 +50,19 @@
 	},
 	"governanceUi": {
 		"overview": {
-			"newProposal": "+ 新建提案"
+			"newProposal": "新建提案"
 		},
 		"proposals": {
 			"searchPlaceholder": "搜索提案标题、领域或发起人...",
 			"allProjects": "全部项目",
 			"authorFallback": "成员",
-			"clearFilters": "重置筛选"
+			"clearFilters": "重置筛选",
+			"sortLabel": "排序方式"
+		},
+		"countdown": {
+			"days": "{value} 天",
+			"hours": "{value} 小时",
+			"minutes": "{value} 分钟"
 		},
 		"tabs": {
 			"label": "提案内容分组",
@@ -66,6 +72,7 @@
 			"chain": "决策链路与记录"
 		},
 		"detail": {
+			"finalOutcome": "决议结果",
 			"myVote": "我的投票：{choice}",
 			"decisionRecorded": "已生成正式决策记录",
 			"viewFullReview": "独立评审页",
@@ -92,9 +99,16 @@
 		},
 		"review": {
 			"ratingUnselected": "未评分 / 请选择",
+			"ratings": {
+				"S": "S - 超出预期",
+				"A": "A - 达成目标",
+				"B": "B - 基本达成",
+				"C": "C - 部分达成",
+				"F": "F - 未达成"
+			},
 			"goals": {
-				"empty": "尚未添加目标条目，点击下方按钮添加需要复核的预期目标。",
-				"add": "+ 添加目标",
+				"empty": "尚未添加目标条目，点击上方「添加目标」按钮添加需要复核的预期目标。",
+				"add": "添加目标",
 				"namePlaceholder": "目标名称（例如：接口延迟降低 30%）",
 				"notePlaceholder": "补充说明或验证结果（可选）",
 				"remove": "删除",
@@ -171,6 +185,7 @@
 			"projectFallback": "项目"
 		},
 		"analytics": {
+			"hoursValue": "{value} 小时",
 			"emptyByTypeTitle": "暂无按类型统计数据",
 			"emptyByTypeDesc": "当前筛选范围内还没有已完成的提案决策记录。",
 			"emptyByDomainTitle": "暂无按领域统计数据",
@@ -188,6 +203,10 @@
 		},
 		"appeals": {
 			"appellantFallback": "成员",
+			"logIdPlaceholder": "例如：1024",
+			"reasonPlaceholder": "请说明需要复核该信任分变更的具体原因…",
+			"invalidLogId": "请输入有效的正整数变更记录 ID",
+			"reasonRequired": "请填写申诉原因",
 			"evidenceSummaryLabel": "补充说明",
 			"evidenceSummaryPlaceholder": "简述需要复核的事实依据或上下文（可选）",
 			"evidenceLinkLabel": "参考链接",
@@ -207,7 +226,8 @@
 				"monthly": "每月一号",
 				"custom": "自定义 Cron"
 			},
-			"advancedJsonSummary": "高级扩展配置 (JSON)"
+			"advancedJsonSummary": "高级扩展配置 (JSON)",
+			"noProjects": "当前暂无可配置的项目，请先在工作区中创建项目。"
 		},
 		"audit": {
 			"allActions": "全部操作类型",

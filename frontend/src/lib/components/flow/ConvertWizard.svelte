@@ -280,29 +280,36 @@
 
 					{#if snap.step === 'source'}
 						<div class="mt-3 space-y-4" data-testid="flow-convert-source">
-							<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-3">
+							<dl class="grid grid-cols-1 gap-3 text-support">
 								<div>
 									<dt class={dtClass}>{$t('flow.bridge.convert.source.title')}</dt>
 									<dd class={ddClass} data-testid="flow-convert-source-title">
 										{snap.source.title}
 									</dd>
 								</div>
-								<div>
-									<dt class={dtClass}>{$t('flow.bridge.convert.source.documentSeq')}</dt>
-									<dd class={ddClass} data-testid="flow-convert-source-seq">
-										{snap.source.document_seq}
-									</dd>
-								</div>
-								<div>
-									<dt class={dtClass}>{$t('flow.bridge.convert.source.frontier')}</dt>
-									<dd
-										class="break-all font-mono text-meta {ddClass}"
-										data-testid="flow-convert-source-frontier"
-									>
-										{snap.source.frontier}
-									</dd>
-								</div>
 							</dl>
+							<details class="rounded-control border border-line bg-surface p-3">
+								<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+									{$t('uxWork.flow.technicalDetails')}
+								</summary>
+								<dl class="mt-2 grid grid-cols-1 gap-3 text-support md:grid-cols-2">
+									<div>
+										<dt class={dtClass}>{$t('flow.bridge.convert.source.documentSeq')}</dt>
+										<dd class={ddClass} data-testid="flow-convert-source-seq">
+											{snap.source.document_seq}
+										</dd>
+									</div>
+									<div>
+										<dt class={dtClass}>{$t('flow.bridge.convert.source.frontier')}</dt>
+										<dd
+											class="break-all font-mono text-meta {ddClass}"
+											data-testid="flow-convert-source-frontier"
+										>
+											{snap.source.frontier}
+										</dd>
+									</div>
+								</dl>
+							</details>
 							<div class="rounded-card bg-surface p-4 text-support text-fg">
 								<p class="font-medium">{$t('flow.bridge.convert.ownership.title')}</p>
 								<ul class="mt-2 list-disc space-y-1 pl-5">

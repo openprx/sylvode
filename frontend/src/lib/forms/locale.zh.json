@@ -185,7 +185,53 @@
 			"replaceImportFile": "更换文件",
 			"pasteCsvToggle": "或直接粘贴 CSV / JSON 文本",
 			"importShowTransforms": "显示字段清洗转换",
-			"importRowsReady": "已识别 {count} 条数据行"
+			"importRowsReady": "已识别 {count} 条数据行",
+			"fromStates": "起始状态",
+			"requiredFields": "前置必填字段",
+			"uniqueFields": "唯一约束字段",
+			"keyAuto": "自动生成",
+			"fieldKeyPlaceholder": "未命名标识",
+			"fieldKeyExamplePlaceholder": "例如：order_amount",
+			"defaultCelPlaceholder": "例如：now",
+			"formulaOps": {
+				"add": "相加",
+				"sum": "求和",
+				"subtract": "相减",
+				"multiply": "相乘",
+				"divide": "相除",
+				"min": "最小值",
+				"max": "最大值",
+				"count": "计数",
+				"child_sum": "子表求和",
+				"child_count": "子表计数",
+				"child_min": "子表最小值",
+				"child_max": "子表最大值",
+				"rollup_sum": "汇总求和",
+				"rollup_count": "汇总计数",
+				"rollup_min": "汇总最小值",
+				"rollup_max": "汇总最大值"
+			},
+			"relationTypes": {
+				"relation": "普通关联",
+				"parent_child": "主子表关联"
+			},
+			"computedResults": {
+				"int": "整数",
+				"decimal": "小数",
+				"string": "文本",
+				"bool": "布尔值",
+				"timestamp": "时间戳"
+			},
+			"swatchColors": {
+				"blue": "蓝色",
+				"green": "绿色",
+				"amber": "琥珀色",
+				"red": "红色",
+				"purple": "紫色",
+				"pink": "粉色",
+				"teal": "青色",
+				"slate": "石板灰"
+			}
 		}
 	},
 	"lowcode": {

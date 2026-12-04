@@ -14,6 +14,7 @@
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Segmented from '#lib/ui/segmented/Segmented.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import Input from '#lib/components/Input.svelte';
 	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
@@ -299,8 +300,30 @@
 		agentType = 'runner';
 	}
 
+	const hasActiveFilters = $derived(
+		keyword.trim().length > 0 ||
+			entityFilter !== 'all' ||
+			roleFilter !== 'all' ||
+			statusFilter !== 'all'
+	);
+
+	function resetFilters() {
+		keyword = '';
+		entityFilter = 'all';
+		roleFilter = 'all';
+		statusFilter = 'all';
+	}
+
 	function isBot(user: ManagedUser): boolean {
 		return user.entity_type === 'bot';
+	}
+
+	function isSyntheticBotEmail(user: ManagedUser): boolean {
+		return isBot(user) || user.email.toLowerCase().endsWith('@bot.sylvode.local');
+	}
+
+	function displayEmail(user: ManagedUser): string {
+		return isSyntheticBotEmail(user) ? get(t)('uxGuardrails.admin.botAccount') : user.email;
 	}
 
 	function getAgentTypeLabel(agentTypeValue: string | null | undefined): string {
@@ -322,6 +345,10 @@
 		flush
 		title={$t('admin.users')}
 		description={$t('admin.usersSubtitle')}
+		context={{
+			segments: [{ id: 'admin', label: $t('admin.dashboard'), href: resolve('/(app)/admin') }],
+			current: $t('admin.users')
+		}}
 		primary={{
 			id: 'primary',
 			label: $t('admin.createUser'),
@@ -380,8 +407,14 @@
 	</div>
 
 	{#if loading}
-		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
-			{$t('common.loading')}
+		<div
+			class="space-y-3 rounded-card border border-line bg-raised p-4"
+			role="status"
+			aria-label={$t('common.loading')}
+		>
+			{#each Array(5)}
+				<Skeleton height="44px" />
+			{/each}
 		</div>
 	{:else if loadError}
 		<div class="rounded-card border border-line bg-raised">
@@ -394,8 +427,15 @@
 			/>
 		</div>
 	{:else if filteredUsers.length === 0}
-		<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
-			{$t('admin.noMatchedUsers')}
+		<div class="space-y-3 rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
+			<p>{$t('admin.noMatchedUsers')}</p>
+			{#if hasActiveFilters}
+				<div>
+					<Button variant="secondary" size="sm" onclick={resetFilters}>
+						{$t('uxGuardrails.admin.resetFilters')}
+					</Button>
+				</div>
+			{/if}
 		</div>
 	{:else}
 		<div class="overflow-hidden rounded-card border border-line bg-raised">
@@ -413,7 +453,7 @@
 									<span>{user.name}</span>
 								</p>
 								<p class="mt-1 break-all text-support text-fg-muted">
-									{user.email}
+									{displayEmail(user)}
 								</p>
 								<p class="mt-1 text-meta text-fg-muted">
 									{$t('common.createdAt')}
@@ -421,7 +461,7 @@
 								</p>
 							</div>
 							<span
-								class="inline-flex rounded-full px-2.5 py-1 text-meta font-medium {user.status ===
+								class="inline-flex shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-meta font-medium {user.status ===
 								'active'
 									? 'bg-success-soft text-success'
 									: 'bg-danger-soft text-danger'}"
@@ -435,7 +475,7 @@
 							</span>
 							{#if isBot(user)}
 								<span
-									class="inline-flex rounded-full bg-surface px-2 py-0.5 text-meta font-medium text-fg"
+									class="inline-flex whitespace-nowrap rounded-full border border-line bg-raised px-2 py-0.5 text-meta font-medium text-fg"
 								>
 									{getAgentTypeLabel(user.agent_type)}
 								</span>
@@ -451,7 +491,7 @@
 								>
 							{/if}
 							<Button
-								variant={user.status === 'active' ? 'danger-quiet' : 'primary'}
+								variant={user.status === 'active' ? 'danger-quiet' : 'secondary'}
 								size="sm"
 								loading={actionLoadingUserId === user.id}
 								onclick={() => toggleUserStatus(user)}
@@ -474,16 +514,16 @@
 							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('admin.email')}</th
 							>
-							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
+							<th class="whitespace-nowrap px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('admin.role')}</th
 							>
-							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
+							<th class="whitespace-nowrap px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('common.createdAt')}</th
 							>
-							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
+							<th class="whitespace-nowrap px-4 py-3 text-left text-meta font-medium text-fg-muted"
 								>{$t('admin.status')}</th
 							>
-							<th class="px-4 py-3 text-right text-meta font-medium text-fg-muted"
+							<th class="whitespace-nowrap px-4 py-3 text-right text-meta font-medium text-fg-muted"
 								>{$t('common.actions')}</th
 							>
 						</tr>
@@ -494,32 +534,41 @@
 								<td class="px-4 py-3 text-support text-fg">
 									<div class="flex items-center gap-1.5">
 										{#if isBot(user)}
-											<BotIcon class="h-4 w-4 text-fg-muted" title={$t('admin.botBadge')} />
+											<BotIcon
+												class="h-4 w-4 shrink-0 text-fg-muted"
+												title={$t('admin.botBadge')}
+											/>
 										{/if}
 										<span>{user.name}</span>
 									</div>
 								</td>
-								<td class="px-4 py-3 text-support text-fg-muted">{user.email}</td>
-								<td class="px-4 py-3 text-support text-fg-muted">
-									<div class="flex items-center gap-2">
+								<td class="px-4 py-3 text-support text-fg-muted">{displayEmail(user)}</td>
+								<td class="whitespace-nowrap px-4 py-3 text-support text-fg-muted">
+									<div class="flex items-center gap-2 whitespace-nowrap">
 										<span
-											class="inline-flex rounded-full bg-surface px-2.5 py-0.5 text-meta font-medium text-fg"
+											class="inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-meta font-medium text-fg {isBot(
+												user
+											)
+												? 'border border-line bg-raised'
+												: 'bg-surface'}"
 										>
 											{roleLabel(user.role)}
 										</span>
 										{#if isBot(user)}
 											<span
-												class="inline-flex rounded-full bg-surface px-2 py-0.5 text-meta font-medium text-fg"
+												class="inline-flex whitespace-nowrap rounded-full border border-line bg-raised px-2 py-0.5 text-meta font-medium text-fg"
 											>
 												{getAgentTypeLabel(user.agent_type)}
 											</span>
 										{/if}
 									</div>
 								</td>
-								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(user.created_at)}</td>
-								<td class="px-4 py-3 text-support">
+								<td class="whitespace-nowrap px-4 py-3 text-support text-fg-muted"
+									>{formatDate(user.created_at)}</td
+								>
+								<td class="whitespace-nowrap px-4 py-3 text-support">
 									<span
-										class="inline-flex rounded-full px-2.5 py-1 text-meta font-medium {user.status ===
+										class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-meta font-medium {user.status ===
 										'active'
 											? 'bg-success-soft text-success'
 											: 'bg-danger-soft text-danger'}"
@@ -527,8 +576,8 @@
 										{statusLabel(user.status)}
 									</span>
 								</td>
-								<td class="px-4 py-3 text-right">
-									<div class="flex justify-end gap-2">
+								<td class="whitespace-nowrap px-4 py-3 text-right">
+									<div class="flex justify-end gap-2 whitespace-nowrap">
 										<Button variant="text" size="sm" onclick={() => openEditUser(user)}
 											>{$t('common.edit')}</Button
 										>
@@ -538,7 +587,7 @@
 											</Button>
 										{/if}
 										<Button
-											variant={user.status === 'active' ? 'danger-quiet' : 'primary'}
+											variant={user.status === 'active' ? 'danger-quiet' : 'secondary'}
 											size="sm"
 											loading={actionLoadingUserId === user.id}
 											onclick={() => toggleUserStatus(user)}
@@ -583,6 +632,7 @@
 		<Input
 			type="email"
 			label={$t('admin.email')}
+			placeholder={$t('uxGuardrails.admin.emailPlaceholder')}
 			bind:value={createForm.email}
 			error={createErrors.get('email')}
 			oninput={() => createErrors.clear('email')}
@@ -592,6 +642,7 @@
 			<Input
 				type="password"
 				label={$t('auth.password')}
+				placeholder={$t('uxGuardrails.admin.passwordPlaceholder')}
 				bind:value={createForm.password}
 				error={createErrors.get('password')}
 				oninput={() => createErrors.clear('password')}
@@ -601,6 +652,7 @@
 		{/if}
 		<Input
 			label={$t('admin.name')}
+			placeholder={$t('uxGuardrails.admin.namePlaceholder')}
 			bind:value={createForm.name}
 			error={createErrors.get('name')}
 			oninput={() => createErrors.clear('name')}
@@ -644,6 +696,7 @@
 		>
 			<Input
 				label={$t('admin.name')}
+				placeholder={$t('uxGuardrails.admin.namePlaceholder')}
 				bind:value={editForm.name}
 				error={editErrors.get('name')}
 				oninput={() => editErrors.clear('name')}
@@ -652,6 +705,7 @@
 			<Input
 				type="email"
 				label={$t('admin.email')}
+				placeholder={$t('uxGuardrails.admin.emailPlaceholder')}
 				bind:value={editForm.email}
 				error={editErrors.get('email')}
 				oninput={() => editErrors.clear('email')}
@@ -696,6 +750,7 @@
 			<Input
 				type="password"
 				label={$t('settings.newPassword')}
+				placeholder={$t('uxGuardrails.admin.passwordPlaceholder')}
 				bind:value={passwordForm.newPassword}
 				error={passwordErrors.get('newPassword')}
 				oninput={() => passwordErrors.clear('newPassword')}
@@ -705,6 +760,7 @@
 			<Input
 				type="password"
 				label={$t('settings.confirmPassword')}
+				placeholder={$t('uxGuardrails.admin.passwordPlaceholder')}
 				bind:value={passwordForm.confirmPassword}
 				error={passwordErrors.get('confirmPassword')}
 				oninput={() => passwordErrors.clear('confirmPassword')}

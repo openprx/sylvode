@@ -75,8 +75,8 @@
 			type="button"
 			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
 			'zh'
-				? 'rf-filled bg-primary text-on-primary'
-				: 'text-fg-muted hover:text-fg'}"
+				? 'border border-fg bg-selected text-fg'
+				: 'border border-transparent text-fg-muted hover:text-fg'}"
 			aria-pressed={currentLocale === 'zh'}
 			onclick={() => setLocale('zh')}
 		>
@@ -86,8 +86,8 @@
 			type="button"
 			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
 			'en'
-				? 'rf-filled bg-primary text-on-primary'
-				: 'text-fg-muted hover:text-fg'}"
+				? 'border border-fg bg-selected text-fg'
+				: 'border border-transparent text-fg-muted hover:text-fg'}"
 			aria-pressed={currentLocale === 'en'}
 			onclick={() => setLocale('en')}
 		>
@@ -107,7 +107,7 @@
 		{#if checking && !statusError}
 			<p class="text-center text-support text-fg-muted" role="status">{$t('setup.checking')}</p>
 		{:else if statusError}
-			<div class="rounded-card bg-raised p-8 space-y-4 text-center">
+			<div class="rounded-card border border-line bg-raised p-8 space-y-4 text-center">
 				<p class="text-support text-danger" role="alert">{statusError}</p>
 				<a
 					class="inline-flex min-h-11 items-center text-support text-fg underline"
@@ -115,7 +115,11 @@
 				>
 			</div>
 		{:else}
-			<form class="rounded-card bg-raised p-8 space-y-4" novalidate onsubmit={submit}>
+			<form
+				class="rounded-card border border-line bg-raised p-8 space-y-4"
+				novalidate
+				onsubmit={submit}
+			>
 				{#if formError}
 					<div
 						class="rounded-control border border-danger bg-danger-soft px-3 py-2 text-support text-danger"
@@ -127,6 +131,7 @@
 
 				<Input
 					label={$t('setup.name')}
+					placeholder={$t('uxGuardrails.admin.namePlaceholder')}
 					bind:value={form.name}
 					oninput={() => (formError = '')}
 					required
@@ -134,6 +139,7 @@
 				<Input
 					type="email"
 					label={$t('setup.email')}
+					placeholder={$t('placeholders.emailPlaceholder')}
 					bind:value={form.email}
 					oninput={() => (formError = '')}
 					required
@@ -148,6 +154,7 @@
 						<input
 							id="setup-password"
 							type={showPassword ? 'text' : 'password'}
+							placeholder={$t('uxGuardrails.admin.passwordPlaceholder')}
 							bind:value={form.password}
 							oninput={() => (formError = '')}
 							required
@@ -181,6 +188,7 @@
 						<input
 							id="setup-confirm"
 							type={showConfirm ? 'text' : 'password'}
+							placeholder={$t('placeholders.passwordPlaceholder')}
 							bind:value={form.confirm}
 							oninput={() => (formError = '')}
 							required
@@ -205,8 +213,13 @@
 				</div>
 
 				<div class="flex justify-end">
-					<Button variant="primary" type="submit" loading={saving}>
-						{saving ? $t('setup.submitting') : $t('setup.submit')}
+					<Button
+						variant="primary"
+						type="submit"
+						loading={saving}
+						loadingLabel={$t('setup.submitting')}
+					>
+						{$t('setup.submit')}
 					</Button>
 				</div>
 			</form>

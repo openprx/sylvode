@@ -61,20 +61,35 @@
 			void openForm(formId, { syncUrl: false });
 	});
 
-	onMount(async () => {
-		await Promise.all([
-			fp.loaders.loadCommerce(),
-			loadProject(),
-			loadForms(),
-			loadTemplatePackages(),
-			loadWorkspaceMembers()
-		]);
+	let projectLoadGen = 0;
+	$effect(() => {
+		const workspaceId = s.workspaceId;
+		const projectId = s.projectId;
+		if (!workspaceId || !projectId) return;
+		const gen = ++projectLoadGen;
+		void untrack(async () => {
+			s.loading = true;
+			s.formsSessionReady = false;
+			s.project = null;
+			s.forms = [];
+			s.showCreateForm = false;
+			fp.loaders.clearSelectedFormState();
+			await Promise.all([
+				fp.loaders.loadCommerce(),
+				loadProject(),
+				loadForms(),
+				loadTemplatePackages(),
+				loadWorkspaceMembers()
+			]);
+			if (gen !== projectLoadGen) return;
 
-		await restoreRecordDetailFromUrl();
-		s.loading = false;
-		if (!s.formsSessionKey) cleanFormsSession();
-		s.formsSessionReady = true;
-		await attachFormsSession();
+			await restoreRecordDetailFromUrl();
+			if (gen !== projectLoadGen) return;
+			s.loading = false;
+			if (!s.formsSessionKey) cleanFormsSession();
+			s.formsSessionReady = true;
+			await attachFormsSession();
+		});
 	});
 
 	$effect(() => {

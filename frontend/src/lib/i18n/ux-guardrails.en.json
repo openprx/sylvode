@@ -32,7 +32,12 @@
 			"entityBots": "Bots",
 			"usersThing": "users",
 			"roleLabel": "Role: {role}",
-			"userTargetLabel": "User: {email}"
+			"userTargetLabel": "User: {email}",
+			"botAccount": "Bot account",
+			"resetFilters": "Reset filters",
+			"emailPlaceholder": "name@example.com",
+			"namePlaceholder": "Enter display name",
+			"passwordPlaceholder": "At least 8 characters"
 		},
 		"members": {
 			"addAction": "Add"

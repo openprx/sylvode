@@ -32,7 +32,12 @@
 			"entityBots": "机器人",
 			"usersThing": "用户列表",
 			"roleLabel": "角色：{role}",
-			"userTargetLabel": "用户：{email}"
+			"userTargetLabel": "用户：{email}",
+			"botAccount": "机器人账号",
+			"resetFilters": "重置筛选",
+			"emailPlaceholder": "name@example.com",
+			"namePlaceholder": "输入显示名称",
+			"passwordPlaceholder": "至少 8 位字符"
 		},
 		"members": {
 			"addAction": "添加"

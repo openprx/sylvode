@@ -13,6 +13,7 @@
 	import { managedInput, rows, strings, transitionActorAllowed } from '#lib/forms/commerce.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import DialogFeedbackBar from '#lib/ui/dialog/DialogFeedbackBar.svelte';
+	import { focusTrap } from '#lib/ui/foundations/focus-trap.js';
 	import {
 		registerDialogFeedback,
 		type DialogFeedbackTone
@@ -145,6 +146,8 @@
 
 		<section
 			bind:this={s.recordEditorPanel}
+			tabindex="-1"
+			use:focusTrap={{ active: true }}
 			class="relative z-10 flex h-full w-full max-w-3xl flex-col overflow-y-auto bg-overlay p-4 shadow-sheet"
 		>
 			<div class="mb-3 flex items-center justify-between gap-3">

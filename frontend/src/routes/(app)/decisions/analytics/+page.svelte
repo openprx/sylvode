@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
@@ -11,6 +12,7 @@
 	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
 
 	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 	const projects = $derived($projectOptionsStore.items);
 	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
 	let selectedProjectId = $state('');
@@ -25,21 +27,21 @@
 	async function init() {
 		loading = true;
 		await projectOptionsStore.ensureLoaded();
-		if (projects.length > 0) {
-			selectedProjectId = projects[0].id;
-		}
 		await loadAnalytics();
 		loading = false;
 	}
 
 	async function loadAnalytics() {
+		loadError = null;
 		const res = await governanceExtApi.getDecisionAnalytics({
 			project_id: selectedProjectId || undefined,
 			start_at: startAt ? new Date(startAt).toISOString() : undefined,
 			end_at: endAt ? new Date(endAt).toISOString() : undefined
 		});
 		if (res.code !== 0 || !res.data) {
-			toast.error(describeResult(res, get(t)('governanceExt.analyticsLoadFailed')));
+			const msg = describeResult(res, get(t)('governanceExt.analyticsLoadFailed'));
+			loadError = msg;
+			toast.error(msg);
 			analytics = null;
 			return;
 		}
@@ -90,6 +92,7 @@
 				onchange={loadAnalytics}
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
+				<option value="">{$t('governanceUi.trust.allProjects')}</option>
 				{#each groupedProjects as group, index (index)}
 					<optgroup label={group.workspaceName}>
 						{#each group.items as project (project.id)}
@@ -129,6 +132,14 @@
 		<div class="rounded-card border border-line bg-raised p-6 text-support text-fg-muted">
 			{$t('common.loading')}
 		</div>
+	{:else if loadError}
+		<div class="rounded-card border border-line bg-raised">
+			<StateBlock
+				kind="loadFailed"
+				message={loadError}
+				action={{ run: () => void loadAnalytics() }}
+			/>
+		</div>
 	{:else if analytics}
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-4">
 			<div class="rounded-card border border-line bg-raised p-4">
@@ -146,7 +157,9 @@
 			<div class="rounded-card border border-line bg-raised p-4">
 				<p class="text-meta text-fg-muted">{$t('governanceExt.avgCycleHours')}</p>
 				<p class="mt-1 text-page font-semibold text-fg">
-					{(analytics.overview.avg_cycle_hours ?? 0).toFixed(1)}h
+					{$t('governanceUi.analytics.hoursValue', {
+						values: { value: (analytics.overview.avg_cycle_hours ?? 0).toFixed(1) }
+					})}
 				</p>
 			</div>
 			<div class="rounded-card border border-line bg-raised p-4">
@@ -239,7 +252,11 @@
 										<td class="px-2 py-2">{proposalTypeLabel(row.proposal_type)}</td>
 										<td class="px-2 py-2">{row.total_decisions}</td>
 										<td class="px-2 py-2">{pct(row.pass_rate)}</td>
-										<td class="px-2 py-2">{(row.avg_cycle_hours ?? 0).toFixed(1)}h</td>
+										<td class="px-2 py-2"
+											>{$t('governanceUi.analytics.hoursValue', {
+												values: { value: (row.avg_cycle_hours ?? 0).toFixed(1) }
+											})}</td
+										>
 									</tr>
 								{/each}
 							</tbody>
@@ -275,7 +292,11 @@
 										<td class="px-2 py-2">{domainLabel(row.domain)}</td>
 										<td class="px-2 py-2">{row.total_decisions}</td>
 										<td class="px-2 py-2">{pct(row.pass_rate)}</td>
-										<td class="px-2 py-2">{(row.avg_cycle_hours ?? 0).toFixed(1)}h</td>
+										<td class="px-2 py-2"
+											>{$t('governanceUi.analytics.hoursValue', {
+												values: { value: (row.avg_cycle_hours ?? 0).toFixed(1) }
+											})}</td
+										>
 									</tr>
 								{/each}
 							</tbody>

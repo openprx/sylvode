@@ -20,7 +20,6 @@
 	let projectId = $state('');
 	let page = $state(1);
 	let totalPages = $state(1);
-	let total = $state(0);
 
 	const projects = $derived($projectOptionsStore.items);
 	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
@@ -84,13 +83,11 @@
 			toast.error(describeResult(res, get(t)('trustBoard.loadFailed')));
 			items = [];
 			totalPages = 1;
-			total = 0;
 			loading = false;
 			return;
 		}
 		items = res.data.items;
 		totalPages = Math.max(1, res.data.total_pages || 1);
-		total = res.data.total || items.length;
 		if (domains.length > 0 && !domains.includes(selectedDomain)) {
 			selectedDomain = domains[0];
 		}
@@ -208,11 +205,12 @@
 			{#each domains as domain, index (index)}
 				<button
 					type="button"
+					aria-pressed={selectedDomain === domain}
 					onclick={() => (selectedDomain = domain)}
-					class={`rounded-control px-3 py-1.5 text-label ${
+					class={`rounded-control border px-3 py-1.5 text-label ${
 						selectedDomain === domain
-							? 'rf-filled bg-primary text-on-primary'
-							: 'bg-surface text-fg hover:bg-surface'
+							? 'border-fg bg-selected font-medium text-fg'
+							: 'border-transparent bg-surface text-fg-muted hover:text-fg'
 					}`}
 				>
 					{domainLabel(domain)}
@@ -232,7 +230,11 @@
 							<div class="min-w-0 flex-1">
 								<div class="flex items-center gap-2">
 									<span
-										class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-meta font-semibold text-on-primary"
+										class={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-meta font-semibold ${
+											index < 3
+												? 'bg-primary text-on-primary'
+												: 'border border-line bg-surface text-fg-muted'
+										}`}
 									>
 										#{index + 1}
 									</span>
@@ -248,7 +250,10 @@
 											: $t('trustBoard.typeHuman')}</span
 									>
 									{#if item.level === 'vetoer' || item.level === 'autonomous'}
-										<span title={$t('trustBoard.hasVeto')} class="text-warning">⚡</span>
+										<span
+											class="rounded bg-warning-soft px-1.5 py-0.5 text-caption font-medium text-warning"
+											>{$t('trustBoard.hasVeto')}</span
+										>
 									{/if}
 								</div>
 								<div class="mt-1 text-meta text-fg-muted">
@@ -288,7 +293,11 @@
 		{/if}
 
 		<div class="mt-4 flex items-center justify-end gap-2 text-support text-fg-muted">
-			<span>{$t('trustBoard.pagination', { values: { total, page, pages: totalPages } })}</span>
+			<span
+				>{$t('trustBoard.pagination', {
+					values: { total: filteredItems.length, page, pages: totalPages }
+				})}</span
+			>
 			<Button size="sm" variant="secondary" onclick={prevPage} disabled={loading || page <= 1}
 				>{$t('trustBoard.prevPage')}</Button
 			>

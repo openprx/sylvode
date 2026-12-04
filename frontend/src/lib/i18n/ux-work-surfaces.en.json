@@ -30,7 +30,8 @@
 			"quoteComment": "Quote",
 			"quoteCommentAria": "Quote this comment",
 			"markAsState": "Mark as {state}",
-			"unassigned": "Unassigned"
+			"unassigned": "Unassigned",
+			"viewSourceProposal": "View source proposal"
 		},
 		"board": {
 			"addCard": "Add work item",
@@ -39,6 +40,8 @@
 			"sprintFilter": "Cycle",
 			"allSprints": "All cycles",
 			"noSprint": "No cycle",
+			"allPriorities": "All priorities",
+			"allAssignees": "All assignees",
 			"labelFilter": "Label",
 			"allLabels": "All labels",
 			"unassigned": "Unassigned",
@@ -76,7 +79,9 @@
 			"doneReposition": "Done",
 			"exportMenu": "Export",
 			"advancedAccess": "Advanced access settings",
-			"technicalDetails": "Technical details"
+			"technicalDetails": "Technical details",
+			"historySummaryBlocks": "Revision #{seq} · {count} blocks changed",
+			"historySummarySeq": "Revision #{seq}"
 		}
 	}
 }

@@ -5,8 +5,9 @@
 		"digest": "改为每天发送一封汇总邮件",
 		"digestNeedsEmail": "每日汇总需要先开启邮件通知。",
 		"mentionOnly": "仅在有人提及我时通知",
-		"mentionOnlyHelp": "开启后，指派以及你的工作项的状态、优先级变更不再通知你（收件箱和邮件均不发送），告警通知仍会发送。",
+		"mentionOnlyHelp": "开启后，指派以及你的工作项的状态、优先级变更不再通知你（通知中心和邮件均不发送），告警通知仍会发送。",
 		"emailUnavailable": "此服务器尚未设置邮件发送。",
+		"loadFailed": "加载通知偏好失败。",
 		"languageNote": "邮件使用当前页面的语言（{language}），保存偏好时一并保存。",
 		"save": "保存偏好",
 		"saved": "通知偏好已保存",
@@ -20,6 +21,16 @@
 		}
 	},
 	"notification": {
+		"markAllReadSuccess": "已将全部通知标为已读",
+		"stateInReview": "评审中",
+		"stateCancelled": "已取消",
+		"alertSeverity": {
+			"critical": "严重",
+			"high": "高",
+			"medium": "中",
+			"low": "低",
+			"info": "提示"
+		},
 		"issueStateChangedTitle": "状态已变更",
 		"issueStateChangedContent": "{title}：状态从 {old} 变为 {new}",
 		"issueStateChangedFallback": "一个工作项的状态已变更",

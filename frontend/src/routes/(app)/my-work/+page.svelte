@@ -10,6 +10,7 @@
 	import { goto } from '$app/navigation';
 	import Card from '#lib/components/Card.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import { timeAgo } from '#lib/utils/timeago.js';
 
@@ -128,14 +129,26 @@
 	}
 </script>
 
-<div class="mx-auto max-w-7xl">
+<div class="mx-auto max-w-7xl space-y-6">
 	<!-- Header -->
 	<PageHeader flush title={$t('workspace.myWork')} description={$t('workspace.myWorkDesc')} />
 
 	<!-- Loading State -->
 	{#if loading}
-		<div class="flex items-center justify-center py-12">
-			<div class="text-fg-muted">{$t('common.loading')}</div>
+		<div
+			class="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-4"
+			role="status"
+			aria-label={$t('common.loading')}
+		>
+			{#each CORE_STATUSES as status (status)}
+				<Card>
+					<div class="space-y-3">
+						<Skeleton height="20px" width="55%" />
+						<Skeleton height="72px" />
+						<Skeleton height="72px" />
+					</div>
+				</Card>
+			{/each}
 		</div>
 
 		<!-- Error State -->
@@ -163,68 +176,75 @@
 		<div class="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-4">
 			{#each visibleStatuses as status (status)}
 				{@const issues = groupedIssues[status]}
-				<Card>
-					<div class="mb-4 flex items-center justify-between">
-						<h3 class="flex items-center gap-2 text-subhead font-semibold text-fg">
-							<svg
-								class="h-5 w-5 text-fg-muted"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d={getStatusIcon(status)}
-								></path>
-							</svg>
-							{formatStatus(status)}
-						</h3>
-						<span class="rounded-full bg-surface px-2 py-1 text-meta font-medium text-fg-muted">
-							{issues.length}
-						</span>
-					</div>
-
-					{#if issues.length === 0}
-						<div class="py-8 text-center text-support text-fg-muted">
-							{$t('common.noItems')}
-						</div>
-					{:else}
-						<div class="space-y-3">
-							{#each issues as issue (issue.id)}
-								<button
-									class="w-full rounded-card border border-line bg-raised p-3 text-left motion-safe:transition-all hover:border-line-strong"
-									onclick={() => goToIssue(issue.workspace_id, issue.project_id, issue.id)}
+				{@const fullWidth = status === 'other'}
+				<div class={fullWidth ? 'lg:col-span-2 xl:col-span-4' : ''}>
+					<Card>
+						<div class="mb-4 flex items-center justify-between">
+							<h3 class="flex items-center gap-2 text-subhead font-semibold text-fg">
+								<svg
+									class="h-5 w-5 text-fg-muted"
+									fill="none"
+									stroke="currentColor"
+									viewBox="0 0 24 24"
 								>
-									<div class="mb-2 flex items-start justify-between gap-2">
-										<p class="line-clamp-2 text-support font-medium text-fg">
-											{issue.title}
-										</p>
-									</div>
-									<div class="mb-2 text-meta text-fg-muted">
-										{issue.project_name}
-									</div>
-									<div class="flex flex-wrap items-center gap-2">
-										{#if status === 'other'}
-											<span class="rounded-full bg-surface px-2 py-1 text-meta text-fg-muted">
-												{formatStatus(issue.status)}
-											</span>
-										{/if}
-										<span
-											class={`rounded-full px-2 py-1 text-meta ${getPriorityClass(issue.priority)}`}
-										>
-											{formatPriority(issue.priority)}
-										</span>
-										<span class="text-meta text-fg-muted">
-											{formatRelativeTime(issue.updated_at)}
-										</span>
-									</div>
-								</button>
-							{/each}
+									<path
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										stroke-width="2"
+										d={getStatusIcon(status)}
+									></path>
+								</svg>
+								{formatStatus(status)}
+							</h3>
+							<span class="rounded-full bg-surface px-2 py-1 text-meta font-medium text-fg-muted">
+								{issues.length}
+							</span>
 						</div>
-					{/if}
-				</Card>
+
+						{#if issues.length === 0}
+							<div class="py-8 text-center text-support text-fg-muted">
+								{$t('common.noItems')}
+							</div>
+						{:else}
+							<div
+								class={fullWidth
+									? 'grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4'
+									: 'space-y-3'}
+							>
+								{#each issues as issue (issue.id)}
+									<button
+										class="w-full rounded-card border border-line bg-raised p-3 text-left motion-safe:transition-all hover:border-line-strong"
+										onclick={() => goToIssue(issue.workspace_id, issue.project_id, issue.id)}
+									>
+										<div class="mb-2 flex items-start justify-between gap-2">
+											<p class="line-clamp-2 text-support font-medium text-fg">
+												{issue.title}
+											</p>
+										</div>
+										<div class="mb-2 text-meta text-fg-muted">
+											{issue.project_name}
+										</div>
+										<div class="flex flex-wrap items-center gap-2">
+											{#if status === 'other'}
+												<span class="rounded-full bg-surface px-2 py-1 text-meta text-fg-muted">
+													{formatStatus(issue.status)}
+												</span>
+											{/if}
+											<span
+												class={`rounded-full px-2 py-1 text-meta ${getPriorityClass(issue.priority)}`}
+											>
+												{formatPriority(issue.priority)}
+											</span>
+											<span class="text-meta text-fg-muted">
+												{formatRelativeTime(issue.updated_at)}
+											</span>
+										</div>
+									</button>
+								{/each}
+							</div>
+						{/if}
+					</Card>
+				</div>
 			{/each}
 		</div>
 	{/if}
