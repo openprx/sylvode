@@ -188,7 +188,7 @@ function QuickRowSubmit(props: {
                   type="button"
                   disabled={submitting() || qty() <= 1}
                   onClick={() => setQty((n) => Math.max(1, n - 1))}
-                  class="grid size-8 cursor-pointer place-items-center rounded-l-full border-0 bg-transparent text-secondary hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                  class="grid size-8 cursor-pointer place-items-center rounded-s-full border-0 bg-transparent text-secondary hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Icon icon={Minus} size={14} />
                 </button>
@@ -199,7 +199,7 @@ function QuickRowSubmit(props: {
                   type="button"
                   disabled={submitting() || qty() >= maxQty()}
                   onClick={() => setQty((n) => Math.min(maxQty(), n + 1))}
-                  class="grid size-8 cursor-pointer place-items-center rounded-r-full border-0 bg-transparent text-secondary hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                  class="grid size-8 cursor-pointer place-items-center rounded-e-full border-0 bg-transparent text-secondary hover:bg-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Icon icon={Plus} size={14} />
                 </button>
@@ -446,7 +446,7 @@ function Reverse(props: {
               </ol>
             }
           >
-            <ol class="relative m-0 ml-2.5 list-none space-y-5 border-l-2 border-line pl-6 pt-1">
+            <ol class="relative m-0 ms-2.5 list-none space-y-5 border-s-2 border-line ps-6 pt-1">
               <For each={items()}>
                 {(item, index) => {
                   const entries = () => Object.entries(object(object(item).values));
@@ -454,7 +454,7 @@ function Reverse(props: {
                     <li class="relative">
                       <span
                         aria-hidden="true"
-                        class={`absolute -left-[31px] top-1 size-3.5 rounded-full border-2 border-surface-white ${
+                        class={`absolute -start-[31px] top-1 size-3.5 rounded-full border-2 border-surface-white ${
                           index() === 0 ? "bg-primary ring-4 ring-primary/15" : "bg-line-strong"
                         }`}
                       />

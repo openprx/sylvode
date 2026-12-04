@@ -97,7 +97,7 @@ export function FieldValue(props: FieldValueProps): JSX.Element {
     return {
       status: obj.status,
       tone: statusBadgeTone(obj.status) ?? ("neutral" as const),
-      amount: obj.amount ? fieldText("amount", obj.amount) : "",
+      amount: obj.amount ? fieldText("amount", obj.amount, site.locale) : "",
     };
   };
   const numeric = () => isNumericField(props.type, props.format, props.value);
@@ -239,8 +239,8 @@ export function FieldValue(props: FieldValueProps): JSX.Element {
 }
 
 function textOf(props: FieldValueProps): string {
-  const text = fieldText(props.type, props.value);
-  // Amounts already carry their currency and exact, server-formatted decimal scale.
+  const text = fieldText(props.type, props.value, props.locale);
+  // Amounts carry their currency and are formatted with native ISO-4217 decimal precision.
   if (typeof object(props.value).currency === "string") return text;
   const format = isValueFormat(props.format) ? props.format : props.type;
   switch (format) {

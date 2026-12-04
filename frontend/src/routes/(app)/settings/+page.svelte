@@ -16,6 +16,7 @@
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import ConnectedAppsPersonal from '#lib/oauth/ConnectedAppsPersonal.svelte';
 	import NotificationPreferences from '#lib/notifications/NotificationPreferences.svelte';
+	import PersonalTimezoneCard from '#lib/enterprise/PersonalTimezoneCard.svelte';
 	import { t } from 'svelte-i18n';
 
 	let loading = $state(true);
@@ -279,6 +280,8 @@
 				</div>
 			</form>
 		</Card>
+
+		<PersonalTimezoneCard />
 
 		<NotificationPreferences />
 

@@ -48,7 +48,7 @@ export function Toaster(): JSX.Element {
   return (
     <Portal>
       <Toast.Region>
-        <Toast.List class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 m-0 p-0 list-none outline-none" />
+        <Toast.List class="fixed bottom-4 end-4 z-[60] flex flex-col gap-2 m-0 p-0 list-none outline-none" />
       </Toast.Region>
     </Portal>
   );
