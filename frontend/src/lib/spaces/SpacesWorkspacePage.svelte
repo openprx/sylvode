@@ -26,7 +26,6 @@
 		deleteMount,
 		deleteSpace,
 		extractReferencingSpaces,
-		listSpaces,
 		updateMount,
 		type ApplyPresetResponse,
 		type MountResponse,
@@ -35,7 +34,9 @@
 	} from '#lib/api/spaces.js';
 	import { getLocaleMeta } from '#lib/i18n/locales.js';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { spacesStore } from './store.svelte.js';
 	import {
 		buildSpaceTree,
 		getModuleMeta,
@@ -58,10 +59,17 @@
 
 	let { workspaceId }: Props = $props();
 
-	let loading = $state(true);
-	let loadError = $state<string | null>(null);
-	let allSpaces = $state<SpaceResponse[]>([]);
-	let allMounts = $state<MountResponse[]>([]);
+	const storeState = $derived(spacesStore.state(workspaceId));
+	const allSpaces = $derived(storeState.spaces);
+	const allMounts = $derived(storeState.mounts);
+	const loading = $derived(
+		(storeState.status === 'idle' || storeState.status === 'loading') && allSpaces.length === 0
+	);
+	const loadError = $derived(
+		(storeState.status === 'error' || storeState.status === 'forbidden') && allSpaces.length === 0
+			? (storeState.error ?? $t('common.loadFailed'))
+			: null
+	);
 
 	let regionFilter = $state<string>('all');
 	let selectedSpaceId = $state<string | null>(null);
@@ -84,7 +92,7 @@
 	let mountConflictRefs = $state<SpaceConflictRef[]>([]);
 	let busyMountId = $state<string | null>(null);
 
-	let loadGen = 0;
+	let lastHandledQuerySpace: string | null = null;
 
 	const tree = $derived(
 		buildSpaceTree(allSpaces, allMounts, {
@@ -117,15 +125,27 @@
 	$effect(() => {
 		const ws = workspaceId;
 		if (!ws) return;
-		void refreshTree(ws);
+		void spacesStore.load(ws);
 	});
 
-	// Keep selection valid whenever tree or URL `?space=` changes
+	// Keep selection valid whenever tree or URL `?space=` changes (supports deep-linking & sidebar clicks).
 	$effect(() => {
 		const requested = page.url.searchParams.get('space');
-		if (requested && tree.byId.has(requested) && selectedSpaceId === null) {
+		if (requested && tree.byId.has(requested) && requested !== lastHandledQuerySpace) {
+			lastHandledQuerySpace = requested;
 			selectedSpaceId = requested;
+			spaceConflictRefs = [];
+			mountConflictRefs = [];
+			const node = tree.byId.get(requested);
+			if (node) {
+				for (const ancestorId of node.space.path) {
+					collapsedIds.delete(ancestorId);
+				}
+			}
 			return;
+		}
+		if (!requested) {
+			lastHandledQuerySpace = null;
 		}
 		if (selectedSpaceId && tree.byId.has(selectedSpaceId)) {
 			return;
@@ -140,25 +160,10 @@
 	});
 
 	async function refreshTree(ws = workspaceId, preferredSpaceId?: string | null) {
-		const gen = ++loadGen;
-		loading = allSpaces.length === 0;
-		loadError = null;
-
-		const res = await listSpaces(ws);
-		if (gen !== loadGen) return;
-		loading = false;
-
-		if (res.code !== 0 || !res.data) {
-			loadError = describeResult(res);
-			return;
-		}
-
-		allSpaces = res.data.spaces;
-		allMounts = res.data.mounts;
+		await spacesStore.refresh(ws);
 		spaceConflictRefs = [];
 		mountConflictRefs = [];
-
-		if (preferredSpaceId) {
+		if (preferredSpaceId !== undefined) {
 			selectedSpaceId = preferredSpaceId;
 		}
 	}
@@ -210,13 +215,17 @@
 		return null;
 	}
 
-	async function handlePresetApplied(result: ApplyPresetResponse) {
+	function handlePresetApplied(result: ApplyPresetResponse) {
 		const firstCreatedId = result.spaces[0]?.id ?? null;
-		await refreshTree(workspaceId, firstCreatedId);
+		spaceConflictRefs = [];
+		mountConflictRefs = [];
+		if (firstCreatedId) selectedSpaceId = firstCreatedId;
 	}
 
-	async function handleSpaceSaved(saved: SpaceResponse) {
-		await refreshTree(workspaceId, saved.id);
+	function handleSpaceSaved(saved: SpaceResponse) {
+		spaceConflictRefs = [];
+		mountConflictRefs = [];
+		selectedSpaceId = saved.id;
 	}
 
 	async function handleToggleMount(mount: MountResponse, nextEnabled: boolean) {
@@ -232,7 +241,7 @@
 			return;
 		}
 
-		allMounts = allMounts.map((item) => (item.id === mount.id ? res.data! : item));
+		spacesStore.upsertMount(workspaceId, res.data);
 		toast.success(nextEnabled ? $t('spaces.mounts.toggledOn') : $t('spaces.mounts.toggledOff'));
 	}
 
@@ -254,7 +263,7 @@
 			return;
 		}
 
-		allMounts = allMounts.filter((item) => item.id !== mount.id);
+		spacesStore.removeMount(workspaceId, mount.id);
 		detachCandidate = null;
 		toast.success($t('spaces.mounts.detached'));
 	}
@@ -289,6 +298,7 @@
 
 		deleteSpaceOpen = false;
 		toast.success($t('spaces.deleteDialog.deleted'));
+		void projectOptionsStore.ensureLoaded(true);
 		await refreshTree(workspaceId, null);
 	}
 </script>
@@ -813,7 +823,10 @@
 		{allSpaces}
 		{allMounts}
 		onclose={() => (addModuleOpen = false)}
-		onmounted={() => refreshTree(workspaceId, selectedSpace.id)}
+		onmounted={() => {
+			spaceConflictRefs = [];
+			mountConflictRefs = [];
+		}}
 	/>
 
 	<DestructiveDialog

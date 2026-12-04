@@ -24,6 +24,8 @@ suite.check('destinations by route', () => {
 		['/my-work', 'home'],
 		['/search?q=a', 'home'],
 		[`/workspace/${W}/projects`, 'projects'],
+		[`/workspace/${W}/spaces`, 'projects'],
+		[`/workspace/${W}/spaces?space=s1`, 'projects'],
 		[`/workspace/${W}/projects/${P}/issues/i1`, 'projects'],
 		[`/workspace/${W}/projects/${P}/forms/records/r1`, 'projects'],
 		[`/workspace/${W}/projects/${P}/apps`, 'projects'],
@@ -120,8 +122,8 @@ suite.check('destination roots by scope', () => {
 	);
 	assertDeepEqual(
 		destinationRoot('projects', W, off),
-		{ available: true, href: `/workspace/${W}/projects` },
-		'projects ws'
+		{ available: true, href: `/workspace/${W}/spaces` },
+		'spaces ws'
 	);
 	assertDeepEqual(
 		destinationRoot('flow', 'personal', on),
@@ -155,7 +157,7 @@ suite.check('rail href prefers the remembered location when reachable', () => {
 	);
 	assertDeepEqual(
 		railHref('projects', W, undefined, on),
-		{ available: true, href: `/workspace/${W}/projects` },
+		{ available: true, href: `/workspace/${W}/spaces` },
 		'root'
 	);
 	assertEqual(

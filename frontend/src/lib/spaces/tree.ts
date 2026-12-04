@@ -474,6 +474,22 @@ export function resolveMountHref(
 	}
 }
 
+/**
+ * Resolves the primary landing href for a space: its first enabled mounted module (by mount
+ * position), or `/workspace/{ws}/spaces?space={id}` when the space has no enabled mounts.
+ */
+export function resolveSpacePrimaryHref(
+	workspaceId: string,
+	space: Pick<SpaceResponse, 'id' | 'is_system_root'>,
+	mounts: readonly MountResponse[]
+): string {
+	const enabled = mounts.filter((mount) => mount.enabled).sort(compareMounts);
+	if (enabled.length > 0) {
+		return resolveMountHref(workspaceId, space, enabled[0]);
+	}
+	return `/workspace/${enc(workspaceId)}/spaces?space=${enc(space.id)}`;
+}
+
 // -----------------------------------------------------------------------------
 // Region Options (13 canonical regions)
 // -----------------------------------------------------------------------------

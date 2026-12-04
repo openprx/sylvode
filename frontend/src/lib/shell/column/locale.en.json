@@ -14,7 +14,7 @@
 				"all": "All workspaces…"
 			},
 			"things": {
-				"projects": "projects",
+				"projects": "spaces",
 				"workspaces": "workspaces",
 				"forms": "forms",
 				"flow": "Flow"
@@ -23,16 +23,21 @@
 				"overview": "Personal hub",
 				"workspaceOverview": "Workspace overview",
 				"allWorkspaces": "All workspaces",
-				"projectsSection": "Projects",
+				"projectsSection": "Spaces",
 				"notifications": "Notifications",
 				"myWork": "My work",
 				"market": "Market",
 				"recent": "Recent"
 			},
 			"projects": {
-				"personalCaption": "Projects belong to a workspace",
-				"current": "Project",
-				"workspaceOverview": "Workspace overview"
+				"personalCaption": "Spaces belong to a workspace",
+				"current": "Space",
+				"workspaceOverview": "Workspace overview",
+				"allSpaces": "All spaces · Assembler",
+				"directWorkbench": "Direct Workbench",
+				"manageModules": "Space settings & modules",
+				"emptyTitle": "No spaces yet",
+				"emptyAction": "Open Assembler & Templates"
 			},
 			"flow": {
 				"private": "Private",

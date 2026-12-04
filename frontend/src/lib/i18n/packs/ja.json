@@ -70,7 +70,7 @@
 	"shell": {
 		"destinations": {
 			"home": "ホーム",
-			"projects": "プロジェクト",
+			"projects": "スペース",
 			"flow": "Flow",
 			"governance": "ガバナンス",
 			"settings": "設定",

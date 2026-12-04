@@ -10,7 +10,9 @@
 	import { applySpacePreset, type ApplyPresetResponse, type PresetKind } from '#lib/api/spaces.js';
 	import { SUPPORTED_LOCALES } from '#lib/i18n/locales.js';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { spacesStore } from './store.svelte.js';
 	import { getModuleMeta, presetCatalog, REGION_OPTION_BY_CODE, regionOptions } from './tree.js';
 	import { resolveSpaceIcon } from './icons.js';
 
@@ -78,6 +80,8 @@
 				}
 			})
 		);
+		await spacesStore.refresh(workspaceId);
+		void projectOptionsStore.ensureLoaded(true);
 		await onapplied?.(res.data);
 		onclose();
 	}

@@ -119,7 +119,7 @@
 	.caption {
 		margin: 0;
 		padding: var(--rf-space-4) var(--rf-space-4) var(--rf-space-2);
-		padding-inline-start: calc(var(--rf-space-4) + var(--level, 0) * var(--rf-space-6));
+		padding-inline-start: calc(var(--rf-space-4) + min(var(--level, 0), 6) * var(--rf-space-6));
 		color: var(--rf-secondary);
 		font-size: var(--rf-size-meta);
 		line-height: var(--rf-leading-meta);
@@ -133,7 +133,8 @@
 		gap: var(--rf-space-4);
 		min-height: var(--rf-space-9);
 		padding-block: 0;
-		padding-inline: calc(var(--rf-space-4) + var(--level, 0) * var(--rf-space-6)) var(--rf-space-4);
+		padding-inline: calc(var(--rf-space-4) + min(var(--level, 0), 6) * var(--rf-space-6))
+			var(--rf-space-4);
 		border-radius: var(--rf-radius-sm);
 		color: var(--rf-text);
 		font-family: var(--rf-font-sans-stack);

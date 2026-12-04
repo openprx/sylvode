@@ -1,183 +1,174 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { get } from 'svelte/store';
-	import { locale, t } from 'svelte-i18n';
+	import { t } from 'svelte-i18n';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import {
-		Bot,
+		ArrowRight,
 		CheckCircle2,
-		Code2,
-		Ellipsis,
 		Flag,
-		FolderKanban,
 		Globe,
-		Kanban,
 		Layers,
-		ListChecks,
+		Lock,
 		Plus,
 		Puzzle,
 		Repeat,
 		Search,
 		Settings,
 		ShieldAlert,
+		SlidersHorizontal,
 		Sparkles,
 		TableProperties,
 		Users,
 		Workflow
 	} from '@lucide/svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
-	import Modal from '#lib/components/Modal.svelte';
-	import Input from '#lib/components/Input.svelte';
-	import { pickText } from '#lib/market/logic.js';
-	import { friendlyPackageTitle } from '#lib/market/scenario-meta.js';
 	import Button from '#lib/ui/button/Button.svelte';
-	import DestructiveDialog from '#lib/ui/dialog/DestructiveDialog.svelte';
-	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
+	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import FlowSharedBlockList from '#lib/components/flow/FlowSharedBlockList.svelte';
 	import KpiCard from '#lib/components/overview/KpiCard.svelte';
-	import ProgressBar from '#lib/components/overview/ProgressBar.svelte';
 	import WorkloadList from '#lib/components/overview/WorkloadList.svelte';
 	import PresetPickerModal from '#lib/spaces/PresetPickerModal.svelte';
+	import SpaceDiyDrawer from '#lib/spaces/SpaceDiyDrawer.svelte';
+	import { resolveSpaceIcon } from '#lib/spaces/icons.js';
+	import { spacesStore } from '#lib/spaces/store.svelte.js';
+	import {
+		buildSpaceTree,
+		getModuleMeta,
+		getSpaceBreadcrumb,
+		nodeKindDefaultIcon,
+		REGION_OPTION_BY_CODE,
+		resolveMountHref,
+		resolveSpacePrimaryHref
+	} from '#lib/spaces/tree.js';
+	import type { MountResponse, SpaceResponse, UserNodeKind } from '#lib/api/spaces.js';
 	import {
 		overviewApi,
 		type WorkspaceOverviewResponse,
 		type WorkspaceProjectCard
 	} from '#lib/api/overview.js';
-	import { projectsApi, type ProjectType, type TemplatePackage } from '#lib/api/projects.js';
-	import { workflowsApi, type WorkflowSummary } from '#lib/api/workflows.js';
-	import { projectOptionsStore } from '#lib/stores/project-options.js';
-	import { toast } from '#lib/stores/toast.js';
-	import { describeResult } from '#lib/i18n/describe.js';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
 	import { timeAgo } from '#lib/utils/timeago.js';
-	import { projectTypeDescription, projectTypeName } from '#lib/utils/project-type-i18n.js';
-	import { suggestProjectKey } from '#lib/project/preferred-view.js';
 	import { isWorkspaceAdminRole, rememberWorkspaceName } from '#lib/workspace/home.js';
 
 	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
 
 	let view = $state<'loading' | 'ready' | 'not_found' | 'failed'>('loading');
 	let overview = $state<WorkspaceOverviewResponse | null>(null);
-	let projectTypes = $state<ProjectType[]>([]);
-	let templatePackages = $state<TemplatePackage[]>([]);
 
-	// Project matrix filter & sort
+	// Space grid filter & sort
 	let searchQuery = $state('');
-	let typeFilter = $state<'all' | 'code' | 'form'>('all');
-	let sortBy = $state<'recent' | 'name' | 'open'>('recent');
-	let openMenuProjectId = $state<string | null>(null);
+	let kindFilter = $state<'all' | UserNodeKind>('all');
+	let sortBy = $state<'tree' | 'recent' | 'name'>('tree');
 
-	// Create project modal
-	let showCreateModal = $state(false);
+	// Unified Spaces CTAs: 1-click industry templates & Space DIY drawer
 	let showPresetModal = $state(false);
-	let keyTouched = $state(false);
-	let createForm = $state({
-		name: '',
-		key: '',
-		description: '',
-		type_key: 'code_project',
-		template_package: ''
-	});
-	let creating = $state(false);
-	const createErrors = new FieldErrors<'name' | 'key'>();
+	let showCreateDrawer = $state(false);
 
-	// Edit project modal
-	let showEditModal = $state(false);
-	let editingProject = $state<WorkspaceProjectCard | null>(null);
-	let editForm = $state({ name: '', description: '', workflow_id: '' });
-	let availableWorkflows = $state<WorkflowSummary[]>([]);
-	let updating = $state(false);
-	const editErrors = new FieldErrors<'name'>();
+	let loadGen = 0;
 
-	// Delete project modal
-	let showDeleteModal = $state(false);
-	let deletingProject = $state<WorkspaceProjectCard | null>(null);
-	let deleteConfirmInput = $state('');
-	let deleting = $state(false);
-	const deleteNameMatches = $derived(
-		deletingProject !== null && deleteConfirmInput.trim() === deletingProject.name
-	);
+	const spacesState = $derived(spacesStore.state(workspaceId));
+	const allSpaces = $derived(spacesState.spaces);
+	const allMounts = $derived(spacesState.mounts);
+	const spaceTree = $derived(buildSpaceTree(allSpaces, allMounts));
+
+	const enabledRootMounts = $derived(spaceTree.rootMounts.filter((mount) => mount.enabled));
+	const activeMountsTotal = $derived(allMounts.filter((mount) => mount.enabled).length);
 
 	const isAdmin = $derived(isWorkspaceAdminRole(overview?.role ?? null));
-
-	const selectableProjectTypes = $derived.by(() => {
-		const preferred = ['code_project', 'custom_form'];
-		const ordered = preferred
-			.map((key) => projectTypes.find((item) => item.key === key))
-			.filter((item): item is ProjectType => Boolean(item));
-		return ordered.length > 0 ? ordered : projectTypes;
-	});
 
 	const completionRate = $derived.by(() => {
 		if (!overview || overview.kpi.issues_total === 0) return 0;
 		return Math.round((overview.kpi.done_issues / overview.kpi.issues_total) * 100);
 	});
 
-	const filteredProjects = $derived.by(() => {
-		const list = overview?.projects ?? [];
-		const q = searchQuery.trim().toLowerCase();
-		let result = list.filter((p) => {
-			if (typeFilter === 'form' && p.type_key !== 'custom_form') return false;
-			if (typeFilter === 'code' && p.type_key === 'custom_form') return false;
-			if (!q) return true;
-			return (
-				p.name.toLowerCase().includes(q) ||
-				p.key.toLowerCase().includes(q) ||
-				p.description.toLowerCase().includes(q)
-			);
-		});
-		if (sortBy === 'name') {
-			result = [...result].sort((a, b) => a.name.localeCompare(b.name));
-		} else if (sortBy === 'open') {
-			result = [...result].sort((a, b) => openCount(b) - openCount(a));
-		} else {
-			result = [...result].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+	const overviewProjectsById = $derived(
+		new Map<string, WorkspaceProjectCard>(
+			(overview?.projects ?? []).map((project) => [project.id, project])
+		)
+	);
+
+	const presentNodeKinds = $derived.by((): UserNodeKind[] => {
+		const seen: UserNodeKind[] = [];
+		for (const space of spaceTree.flatSpaces) {
+			if (space.node_kind !== 'workspace_root' && !seen.includes(space.node_kind)) {
+				seen.push(space.node_kind);
+			}
 		}
-		return result;
+		return seen;
 	});
 
-	function openCount(project: WorkspaceProjectCard): number {
-		const done = project.issue_counts.by_state?.done ?? 0;
-		return Math.max(0, project.issue_counts.total - done);
+	const filteredSpaces = $derived.by(() => {
+		const q = searchQuery.trim().toLowerCase();
+		let list = spaceTree.flatSpaces.filter((space) => {
+			if (kindFilter !== 'all' && space.node_kind !== kindFilter) return false;
+			if (!q) return true;
+			if (space.name.toLowerCase().includes(q) || space.slug.toLowerCase().includes(q)) {
+				return true;
+			}
+			const mounts = spaceTree.byId.get(space.id)?.mounts ?? [];
+			return mounts.some(
+				(mount) =>
+					mount.enabled && $t(getModuleMeta(mount.module_kind).titleKey).toLowerCase().includes(q)
+			);
+		});
+
+		if (sortBy === 'name') {
+			list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+		} else if (sortBy === 'recent') {
+			list = [...list].sort((a, b) => {
+				const aTime = Date.parse(overviewProjectsById.get(a.id)?.updated_at ?? a.updated_at);
+				const bTime = Date.parse(overviewProjectsById.get(b.id)?.updated_at ?? b.updated_at);
+				return bTime - aTime;
+			});
+		}
+		return list;
+	});
+
+	function regionLabelOf(code: string): string {
+		const opt = REGION_OPTION_BY_CODE.get(code);
+		return opt ? $t(opt.labelKey) : code.toUpperCase();
 	}
 
-	function stateCount(
-		project: WorkspaceProjectCard,
-		state: 'backlog' | 'todo' | 'in_progress' | 'done'
-	): number {
-		return project.issue_counts.by_state?.[state] ?? 0;
+	function enabledMountsOf(spaceId: string): MountResponse[] {
+		return (spaceTree.byId.get(spaceId)?.mounts ?? []).filter((mount) => mount.enabled);
 	}
 
-	function projectHref(project: WorkspaceProjectCard): string {
-		const params = { workspaceId, projectId: project.id };
-		return project.type_key === 'custom_form'
-			? resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/forms', params)
-			: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', params);
+	function childCountOf(spaceId: string): number {
+		return spaceTree.byId.get(spaceId)?.children.length ?? 0;
 	}
 
-	function openProject(project: WorkspaceProjectCard) {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- projectHref uses resolve()
-		void goto(projectHref(project));
+	function parentTrailOf(space: SpaceResponse): string | null {
+		const crumbs = getSpaceBreadcrumb(space.id, spaceTree.byId);
+		if (crumbs.length <= 1) return null;
+		return crumbs
+			.slice(0, -1)
+			.map((crumb) => crumb.name)
+			.join(' / ');
 	}
 
-	function sprintDaysText(endDate: string | null): string | null {
-		if (!endDate) return null;
-		const end = Date.parse(`${endDate}T23:59:59Z`);
-		if (Number.isNaN(end)) return null;
-		const diff = Math.ceil((end - Date.now()) / 86_400_000);
-		if (diff < 0) return get(t)('overview.sprintEnded');
-		return get(t)('overview.sprintDaysLeft', { values: { days: diff } });
+	function openSpace(space: SpaceResponse) {
+		const href = resolveSpacePrimaryHref(workspaceId, space, enabledMountsOf(space.id));
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by resolveSpacePrimaryHref
+		void goto(href);
 	}
 
-	async function load() {
-		view = 'loading';
-		const [res, typesRes, templatesRes] = await Promise.all([
-			overviewApi.getWorkspaceOverview(workspaceId),
-			projectsApi.listTypes(workspaceId),
-			projectsApi.listTemplatePackages(workspaceId)
+	function configureSpaceHref(spaceId: string): string {
+		const base = resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId });
+		return `${base}?space=${encodeURIComponent(spaceId)}`;
+	}
+
+	async function load(ws = workspaceId, forceSpaces = false) {
+		const gen = ++loadGen;
+		if (!overview || overview.workspace.id !== ws) {
+			view = 'loading';
+		}
+
+		const [res] = await Promise.all([
+			overviewApi.getWorkspaceOverview(ws),
+			spacesStore.load(ws, forceSpaces)
 		]);
+		if (gen !== loadGen) return;
 
 		if (res.code !== 0 || !res.data) {
 			if (
@@ -194,165 +185,22 @@
 		}
 
 		overview = res.data;
-		rememberWorkspaceName(workspaceId, res.data.workspace.name);
-
-		if (typesRes.code === 0 && typesRes.data) {
-			projectTypes = typesRes.data.items ?? [];
-		}
-		if (templatesRes.code === 0 && templatesRes.data) {
-			templatePackages = (templatesRes.data.items ?? []).filter(
-				(item) => item.tier === 'builtin' && !item.custom_code
-			);
-		}
+		rememberWorkspaceName(ws, res.data.workspace.name);
 		view = 'ready';
 
 		if (page.url.searchParams.get('create') === '1') {
-			openCreateModal();
+			showCreateDrawer = true;
 		}
 	}
 
-	onMount(() => {
-		void load();
+	$effect(() => {
+		const ws = workspaceId;
+		if (!ws) return;
+		kindFilter = 'all';
+		searchQuery = '';
+		void load(ws, false);
 	});
-
-	function openCreateModal() {
-		createErrors.clear();
-		keyTouched = false;
-		createForm = {
-			name: '',
-			key: '',
-			description: '',
-			type_key: projectTypes.some((item) => item.key === 'code_project')
-				? 'code_project'
-				: (projectTypes[0]?.key ?? 'code_project'),
-			template_package: ''
-		};
-		showCreateModal = true;
-	}
-
-	function handleProjectNameInput(event: Event & { currentTarget: HTMLInputElement }) {
-		createErrors.clear('name');
-		createForm.name = event.currentTarget.value;
-		if (!keyTouched) {
-			createForm.key = suggestProjectKey(createForm.name);
-		}
-	}
-
-	async function handleCreate() {
-		if (creating) return;
-		createErrors.clear();
-		if (!createForm.name.trim()) createErrors.set('name', get(t)('project.enterName'));
-		const effectiveKey = (
-			createForm.key.trim() || suggestProjectKey(createForm.name)
-		).toUpperCase();
-		if (!effectiveKey) createErrors.set('key', get(t)('project.enterKey'));
-		else if (!/^[A-Z0-9]{2,10}$/.test(effectiveKey)) {
-			createErrors.set('key', get(t)('project.keyValidation'));
-		}
-		if (createErrors.any) {
-			void focusFirstInvalid();
-			return;
-		}
-
-		creating = true;
-		const res = await projectsApi.create(workspaceId, {
-			name: createForm.name.trim(),
-			key: effectiveKey,
-			description: createForm.description.trim() || undefined,
-			type_key: createForm.template_package ? undefined : createForm.type_key || 'code_project',
-			template_package: createForm.template_package || undefined
-		});
-		if (res.code !== 0) {
-			toast.error(describeResult(res));
-		} else if (res.data) {
-			toast.success(get(t)('project.createSuccess'));
-			showCreateModal = false;
-			void projectOptionsStore.ensureLoaded(true);
-			await load();
-		}
-		creating = false;
-	}
-
-	async function openEditModal(project: WorkspaceProjectCard, event: Event) {
-		event.stopPropagation();
-		openMenuProjectId = null;
-		editErrors.clear();
-		editingProject = project;
-		editForm = {
-			name: project.name,
-			description: project.description || '',
-			workflow_id: ''
-		};
-		const wfRes = await workflowsApi.listByWorkspace(workspaceId);
-		if (wfRes.code === 0 && wfRes.data) {
-			availableWorkflows = wfRes.data.items ?? [];
-		}
-		showEditModal = true;
-	}
-
-	async function handleUpdate() {
-		if (!editingProject) return;
-		editErrors.clear();
-		if (!editForm.name.trim()) {
-			editErrors.set('name', get(t)('project.enterName'));
-			void focusFirstInvalid();
-			return;
-		}
-		updating = true;
-		const res = await projectsApi.update(editingProject.id, {
-			name: editForm.name.trim(),
-			description: editForm.description.trim() || undefined,
-			expected_updated_at: editingProject.updated_at
-		});
-		if (res.code !== 0) {
-			toast.error(describeResult(res));
-			updating = false;
-			return;
-		}
-		if (editForm.workflow_id !== '') {
-			const wfRes = await workflowsApi.setProjectWorkflow(
-				editingProject.id,
-				editForm.workflow_id || null
-			);
-			if (wfRes.code !== 0) {
-				toast.error(describeResult(wfRes));
-				updating = false;
-				return;
-			}
-		}
-		toast.success(get(t)('project.updateSuccess'));
-		showEditModal = false;
-		void projectOptionsStore.ensureLoaded(true);
-		await load();
-		updating = false;
-	}
-
-	function openDeleteModal(project: WorkspaceProjectCard, event: Event) {
-		event.stopPropagation();
-		openMenuProjectId = null;
-		deletingProject = project;
-		deleteConfirmInput = '';
-		showDeleteModal = true;
-	}
-
-	async function handleDelete() {
-		if (!deletingProject || !deleteNameMatches) return;
-		deleting = true;
-		const res = await projectsApi.delete(deletingProject.id);
-		if (res.code !== 0) {
-			toast.error(describeResult(res));
-		} else {
-			toast.success(get(t)('project.deleteSuccess'));
-			showDeleteModal = false;
-			deleteConfirmInput = '';
-			void projectOptionsStore.ensureLoaded(true);
-			await load();
-		}
-		deleting = false;
-	}
 </script>
-
-<svelte:window onclick={() => (openMenuProjectId = null)} />
 
 <div class="mx-auto max-w-7xl space-y-6">
 	{#if view === 'loading'}
@@ -383,7 +231,9 @@
 					>
 						{$t('workspace.home.backToList')}
 					</a>
-					<Button variant="secondary" onclick={() => void load()}>{$t('common.retry')}</Button>
+					<Button variant="secondary" onclick={() => void load(workspaceId, true)}>
+						{$t('common.retry')}
+					</Button>
 				{/snippet}
 			</EmptyState>
 		</div>
@@ -393,7 +243,9 @@
 			role="alert"
 		>
 			<p>{$t('workspace.home.loadFailed')}</p>
-			<Button variant="secondary" onclick={() => void load()}>{$t('common.retry')}</Button>
+			<Button variant="secondary" onclick={() => void load(workspaceId, true)}>
+				{$t('common.retry')}
+			</Button>
 		</div>
 	{:else if overview}
 		{@const ws = overview.workspace}
@@ -447,25 +299,6 @@
 				{/if}
 
 				<a
-					href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
-					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
-					data-testid="workspace-home-spaces-link"
-				>
-					<Layers class="h-4 w-4 text-fg-muted" aria-hidden={true} />
-					{$t('spaces.quickEntry')}
-				</a>
-
-				<button
-					type="button"
-					onclick={() => (showPresetModal = true)}
-					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
-					data-testid="workspace-home-preset-btn"
-				>
-					<Sparkles class="h-4 w-4 text-fg-muted" aria-hidden={true} />
-					{$t('spaces.presetQuickAction')}
-				</button>
-
-				<a
 					href={resolve('/(app)/workspace/[workspaceId]/milestones', { workspaceId })}
 					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 				>
@@ -491,9 +324,31 @@
 					</a>
 				{/if}
 
-				<Button variant="primary" onclick={openCreateModal}>
-					<Plus class="mr-1 inline h-4 w-4" aria-hidden={true} />
-					{$t('project.create')}
+				<a
+					href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
+					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
+					data-testid="workspace-home-spaces-link"
+				>
+					<Layers class="h-4 w-4 text-fg-muted" aria-hidden={true} />
+					{$t('spaces.home.manageSpaces')}
+				</a>
+
+				<Button
+					variant="secondary"
+					onclick={() => (showPresetModal = true)}
+					data-testid="workspace-home-preset-btn"
+				>
+					<Sparkles class="h-4 w-4" aria-hidden={true} />
+					{$t('spaces.applyPreset')}
+				</Button>
+
+				<Button
+					variant="primary"
+					onclick={() => (showCreateDrawer = true)}
+					data-testid="workspace-home-create-space-btn"
+				>
+					<Plus class="h-4 w-4" aria-hidden={true} />
+					{$t('spaces.newSpace')}
 				</Button>
 			</div>
 		</header>
@@ -504,12 +359,13 @@
 			aria-label={$t('overview.workspaceKpiLabel')}
 		>
 			<KpiCard
-				label={$t('overview.kpiProjects')}
-				value={kpi.project_total}
-				sub={$t('overview.kpiProjectsSub', {
-					values: { code: kpi.code_projects, form: kpi.form_projects }
+				label={$t('spaces.home.kpiSpaces')}
+				value={spaceTree.flatSpaces.length}
+				sub={$t('spaces.home.kpiSpacesSub', {
+					values: { mounts: activeMountsTotal }
 				})}
-				icon={FolderKanban}
+				icon={Layers}
+				href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
 			/>
 			<KpiCard
 				label={$t('overview.kpiIssuesOpen')}
@@ -564,30 +420,84 @@
 			/>
 		</section>
 
-		<!-- Unified Project Matrix -->
-		<section class="space-y-4" data-testid="workspace-home-projects">
+		<!-- Solo / 0-Project Direct Workbench Mounts (if any) -->
+		{#if spaceTree.systemRoot && enabledRootMounts.length > 0}
+			<section
+				class="rounded-card border border-line bg-raised p-4"
+				data-testid="workspace-home-direct-workbench"
+			>
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Sparkles class="h-4 w-4 text-primary" aria-hidden={true} />
+						<h2 class="text-label font-semibold text-fg">{$t('spaces.directWorkbench')}</h2>
+						<span class="text-caption text-fg-muted">{$t('spaces.directWorkbenchHint')}</span>
+					</div>
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- configureSpaceHref uses resolve() -->
+					<a
+						href={configureSpaceHref(spaceTree.systemRoot.id)}
+						class="inline-flex items-center gap-1 text-caption font-medium text-fg-muted hover:text-fg"
+					>
+						<SlidersHorizontal class="h-3.5 w-3.5" aria-hidden={true} />
+						{$t('spaces.home.configureSpace')}
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					{#each enabledRootMounts as mount (mount.id)}
+						{@const meta = getModuleMeta(mount.module_kind)}
+						{@const ModIcon = resolveSpaceIcon(meta.icon)}
+						{@const href = resolveMountHref(workspaceId, spaceTree.systemRoot, mount)}
+						<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveMountHref -->
+						<a
+							{href}
+							class="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface px-3 py-1.5 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
+						>
+							<ModIcon size={14} class="text-fg-muted" aria-hidden="true" />
+							<span>{$t(meta.titleKey)}</span>
+							<ArrowRight class="h-3 w-3 text-fg-muted" aria-hidden={true} />
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		<!-- Unified Spaces Matrix -->
+		<section class="space-y-4" data-testid="workspace-home-spaces">
 			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex flex-wrap items-center gap-2">
 					<h2 class="text-subhead font-semibold text-fg">
-						{$t('project.title')}
+						{$t('spaces.title')}
 						<span class="ml-1 text-support font-normal text-fg-muted">
-							({filteredProjects.length})
+							({filteredSpaces.length})
 						</span>
 					</h2>
-					<div class="ml-1 flex items-center gap-1 rounded-control bg-surface p-0.5">
-						{#each [{ id: 'all', label: $t('overview.filterAllProjects') }, { id: 'code', label: $t('overview.filterCodeProjects') }, { id: 'form', label: $t('overview.filterFormProjects') }] as tab (tab.id)}
+					{#if presentNodeKinds.length > 1}
+						<div class="ml-1 flex flex-wrap items-center gap-1 rounded-control bg-surface p-0.5">
 							<button
 								type="button"
-								onclick={() => (typeFilter = tab.id as 'all' | 'code' | 'form')}
-								class="rounded-control px-2.5 py-1 text-caption font-medium motion-safe:transition-colors {typeFilter ===
-								tab.id
+								onclick={() => (kindFilter = 'all')}
+								class="rounded-control px-2.5 py-1 text-caption font-medium motion-safe:transition-colors {kindFilter ===
+								'all'
 									? 'bg-raised text-fg shadow-xs'
 									: 'text-fg-muted hover:text-fg'}"
 							>
-								{tab.label}
+								{$t('overview.filterAllProjects')}
 							</button>
-						{/each}
-					</div>
+							{#each presentNodeKinds as kind (kind)}
+								<button
+									type="button"
+									onclick={() => (kindFilter = kind)}
+									class="rounded-control px-2.5 py-1 text-caption font-medium motion-safe:transition-colors {kindFilter ===
+									kind
+										? 'bg-raised text-fg shadow-xs'
+										: 'text-fg-muted hover:text-fg'}"
+								>
+									{$t(`spaces.nodeKinds.${kind}`)}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</div>
 
 				<div class="flex flex-wrap items-center gap-2">
@@ -598,7 +508,7 @@
 						/>
 						<input
 							type="search"
-							placeholder={$t('project.searchPlaceholder')}
+							placeholder={$t('spaces.home.searchPlaceholder')}
 							bind:value={searchQuery}
 							class="w-full rounded-control border border-input bg-field py-1.5 pl-8 pr-3 text-meta text-fg placeholder:text-fg-muted"
 						/>
@@ -608,311 +518,162 @@
 						bind:value={sortBy}
 						class="rounded-control border border-input bg-field py-1.5 pl-2.5 pr-7 text-meta text-fg"
 					>
+						<option value="tree">{$t('spaces.home.sortTree')}</option>
 						<option value="recent">{$t('overview.sortRecent')}</option>
 						<option value="name">{$t('overview.sortName')}</option>
-						<option value="open">{$t('overview.sortProgress')}</option>
 					</select>
 				</div>
 			</div>
 
-			{#if overview.projects.length === 0}
+			{#if spaceTree.flatSpaces.length === 0 && enabledRootMounts.length === 0}
 				<div data-testid="workspace-home-empty">
-					<EmptyState icon="box" title={$t('project.none')} description={$t('project.noneDesc')}>
+					<EmptyState
+						icon="box"
+						title={$t('spaces.treeEmptyTitle')}
+						description={$t('spaces.treeEmptyBody')}
+					>
 						{#snippet action()}
-							<Button variant="primary" onclick={openCreateModal}>{$t('project.create')}</Button>
+							<Button variant="primary" onclick={() => (showPresetModal = true)}>
+								<Sparkles class="h-4 w-4" aria-hidden={true} />
+								{$t('spaces.applyPreset')}
+							</Button>
+							<Button variant="secondary" onclick={() => (showCreateDrawer = true)}>
+								<Plus class="h-4 w-4" aria-hidden={true} />
+								{$t('spaces.newSpace')}
+							</Button>
 						{/snippet}
 					</EmptyState>
 				</div>
-			{:else if filteredProjects.length === 0}
+			{:else if filteredSpaces.length === 0 && spaceTree.flatSpaces.length > 0}
 				<EmptyState
 					icon="search"
-					title={$t('project.notFound')}
-					description={$t('project.notFoundDesc')}
+					title={$t('spaces.home.noMatchesTitle')}
+					description={$t('spaces.home.noMatchesDesc')}
 				/>
-			{:else}
+			{:else if filteredSpaces.length > 0}
 				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-					{#each filteredProjects as project (project.id)}
-						{@const isForm = project.type_key === 'custom_form'}
-						{@const backlog = stateCount(project, 'backlog')}
-						{@const todo = stateCount(project, 'todo')}
-						{@const inProgress = stateCount(project, 'in_progress')}
-						{@const done = stateCount(project, 'done')}
-						{@const total = project.issue_counts.total}
-						{@const pct = total > 0 ? Math.round((done / total) * 100) : 0}
-						{@const sprintDays = project.active_sprint
-							? sprintDaysText(project.active_sprint.end_date)
-							: null}
+					{#each filteredSpaces as space (space.id)}
+						{@const SpaceIcon = resolveSpaceIcon(
+							space.icon || nodeKindDefaultIcon(space.node_kind)
+						)}
+						{@const mounts = enabledMountsOf(space.id)}
+						{@const childrenCount = childCountOf(space.id)}
+						{@const trail = parentTrailOf(space)}
+						{@const stats = overviewProjectsById.get(space.id)}
 						<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 						<article
 							role="button"
 							tabindex="0"
-							onclick={() => openProject(project)}
+							data-testid={`workspace-space-card-${space.id}`}
+							onclick={() => openSpace(space)}
 							onkeydown={(e) => {
 								if (e.key === 'Enter' || e.key === ' ') {
 									e.preventDefault();
-									openProject(project);
+									openSpace(space);
 								}
 							}}
 							class="group relative flex cursor-pointer flex-col justify-between gap-4 rounded-card border border-line bg-raised p-5 text-left motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface/35"
 						>
 							<div class="space-y-3">
 								<div class="flex items-start justify-between gap-2">
-									<div class="min-w-0">
-										<div class="flex items-center gap-2">
-											<span
-												class="shrink-0 rounded bg-surface px-1.5 py-0.5 font-mono text-caption font-semibold text-fg-muted"
-											>
-												{project.key}
-											</span>
+									<div class="flex min-w-0 items-start gap-3">
+										<span
+											class="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-surface text-fg"
+										>
+											<SpaceIcon size={18} aria-hidden="true" />
+										</span>
+										<div class="min-w-0">
+											{#if trail}
+												<p class="truncate text-caption text-fg-muted">{trail}</p>
+											{/if}
 											<h3 class="truncate text-subhead font-semibold text-fg">
-												{project.name}
+												{space.name}
 											</h3>
 										</div>
-										<p class="mt-1.5 line-clamp-2 min-h-9 text-meta text-fg-muted">
-											{project.description || $t('project.noDescription')}
-										</p>
 									</div>
 
-									{#if isAdmin}
-										<div class="relative shrink-0">
-											<button
-												type="button"
-												class="rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
-												aria-label={$t('overview.moreActions')}
-												onclick={(e) => {
-													e.stopPropagation();
-													openMenuProjectId = openMenuProjectId === project.id ? null : project.id;
-												}}
-											>
-												<Ellipsis class="h-4 w-4" aria-hidden={true} />
-											</button>
-											{#if openMenuProjectId === project.id}
-												<div
-													class="absolute right-0 top-full z-20 mt-1 w-36 rounded-card border border-line bg-raised py-1 shadow-md"
-													role="menu"
-												>
-													<button
-														type="button"
-														role="menuitem"
-														class="block w-full px-3 py-1.5 text-left text-meta text-fg hover:bg-surface"
-														onclick={(e) => openEditModal(project, e)}
-													>
-														{$t('common.edit')}
-													</button>
-													<button
-														type="button"
-														role="menuitem"
-														class="block w-full px-3 py-1.5 text-left text-meta text-fg hover:bg-surface"
-														onclick={(e) => {
-															e.stopPropagation();
-															openMenuProjectId = null;
-															void goto(
-																resolve(
-																	'/(app)/workspace/[workspaceId]/projects/[projectId]/settings',
-																	{ workspaceId, projectId: project.id }
-																)
-															);
-														}}
-													>
-														{$t('shell.projectNav.settings')}
-													</button>
-													<button
-														type="button"
-														role="menuitem"
-														class="block w-full px-3 py-1.5 text-left text-meta text-danger hover:bg-danger-soft"
-														onclick={(e) => openDeleteModal(project, e)}
-													>
-														{$t('common.delete')}
-													</button>
-												</div>
-											{/if}
-										</div>
+									<!-- eslint-disable svelte/no-navigation-without-resolve -- configureSpaceHref uses resolve() -->
+									<a
+										href={configureSpaceHref(space.id)}
+										onclick={(e) => e.stopPropagation()}
+										aria-label={$t('spaces.home.configureSpace')}
+										title={$t('spaces.home.configureSpace')}
+										class="shrink-0 rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
+									>
+										<SlidersHorizontal class="h-4 w-4" aria-hidden={true} />
+									</a>
+									<!-- eslint-enable svelte/no-navigation-without-resolve -->
+								</div>
+
+								<!-- Node Kind + Region + Access Badges -->
+								<div class="flex flex-wrap items-center gap-1.5">
+									<StatusChip tone="neutral">
+										{$t(`spaces.nodeKinds.${space.node_kind}`)}
+									</StatusChip>
+									<StatusChip tone="neutral">
+										<Globe class="mr-1 inline h-3 w-3" aria-hidden={true} />
+										{regionLabelOf(space.region_code)}
+									</StatusChip>
+									{#if !space.inherit_acl}
+										<StatusChip tone="warning">
+											<Lock class="mr-1 inline h-3 w-3" aria-hidden={true} />
+											{$t('spaces.badges.aclIsolated')}
+										</StatusChip>
 									{/if}
 								</div>
 
-								{#if isForm}
-									<div class="grid grid-cols-2 gap-2">
-										<div class="rounded-control bg-surface px-3 py-2">
-											<div class="text-body font-semibold text-fg">{project.form_count}</div>
-											<div class="text-caption text-fg-muted">{$t('shell.projectNav.forms')}</div>
-										</div>
-										<div class="rounded-control bg-surface px-3 py-2">
-											<div class="flex items-baseline gap-1.5">
-												<span class="text-body font-semibold text-fg">{project.record_count}</span>
-												{#if project.records_last_7d > 0}
-													<span class="text-caption text-success">+{project.records_last_7d}</span>
-												{/if}
-											</div>
-											<div class="text-caption text-fg-muted">
-												{$t('overview.recordsLabel')}
-											</div>
-										</div>
-									</div>
-									<div class="flex flex-wrap items-center gap-2 text-caption text-fg-muted">
-										<span class="inline-flex items-center gap-1">
-											<Globe class="h-3.5 w-3.5" aria-hidden={true} />
-											{project.published_site_count > 0
-												? $t('overview.publishedSites', {
-														values: { count: project.published_site_count }
-													})
-												: $t('overview.noPublishedSites')}
-										</span>
-									</div>
-								{:else}
-									<!-- 4-state Progress Bar + Counters -->
-									<div class="space-y-2">
-										<div class="flex items-center justify-between text-caption">
-											<span class="text-fg-muted">
-												{$t('overview.kpiCompletion', { values: { rate: pct } })}
-											</span>
-											<span class="font-medium text-fg">{done} / {total}</span>
-										</div>
-										<ProgressBar
-											compact
-											segments={[
-												{ label: $t('issue.done'), value: done, colorClass: 'bg-success' },
-												{
-													label: $t('issue.inProgress'),
-													value: inProgress,
-													colorClass: 'bg-warning'
-												},
-												{ label: $t('issue.todo'), value: todo, colorClass: 'bg-fg-muted/60' },
-												{ label: $t('issue.backlog'), value: backlog, colorClass: 'bg-line-strong' }
-											]}
-										/>
-										<div class="grid grid-cols-4 gap-1.5 text-center">
-											<div class="rounded bg-surface py-1">
-												<div class="text-meta font-semibold text-fg-muted">{backlog}</div>
-												<div class="text-caption text-fg-muted">{$t('workflow.backlog')}</div>
-											</div>
-											<div class="rounded bg-surface py-1">
-												<div class="text-meta font-semibold text-fg">{todo}</div>
-												<div class="text-caption text-fg-muted">{$t('workflow.todo')}</div>
-											</div>
-											<div class="rounded bg-warning-soft/70 py-1">
-												<div class="text-meta font-semibold text-warning">{inProgress}</div>
-												<div class="text-caption text-warning">{$t('workflow.inProgress')}</div>
-											</div>
-											<div class="rounded bg-success-soft/70 py-1">
-												<div class="text-meta font-semibold text-success">{done}</div>
-												<div class="text-caption text-success">{$t('workflow.done')}</div>
-											</div>
-										</div>
-									</div>
-
-									<!-- Active Sprint + Bots + Risk Chips -->
-									<div class="flex flex-wrap items-center gap-1.5 text-caption">
-										{#if project.active_sprint}
-											<span
-												class="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-fg-muted"
+								<!-- Mounted Module Chips -->
+								<div class="flex flex-wrap items-center gap-1.5">
+									{#if mounts.length === 0}
+										<span class="text-caption text-fg-muted">{$t('spaces.home.noMountsHint')}</span>
+									{:else}
+										{#each mounts as mount (mount.id)}
+											{@const meta = getModuleMeta(mount.module_kind)}
+											{@const ModIcon = resolveSpaceIcon(meta.icon)}
+											{@const href = resolveMountHref(workspaceId, space, mount)}
+											<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveMountHref -->
+											<a
+												{href}
+												onclick={(e) => e.stopPropagation()}
+												class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
 											>
-												<Repeat class="h-3 w-3" aria-hidden={true} />
-												{project.active_sprint.name}
-												{#if sprintDays}· {sprintDays}{/if}
-											</span>
-										{/if}
-										{#if project.connected_bots > 0}
-											<span
-												class="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-fg-muted"
-											>
-												<Bot class="h-3 w-3" aria-hidden={true} />
-												{project.connected_bots}
-												{#if project.running_ai_tasks > 0}
-													<span class="text-warning">({project.running_ai_tasks})</span>
-												{/if}
-											</span>
-										{/if}
-										{#if project.urgent_issues > 0}
-											<span class="rounded-full bg-danger-soft px-2 py-0.5 font-medium text-danger">
-												{$t('overview.workspaceUrgent', {
-													values: { count: project.urgent_issues }
-												})}
-											</span>
-										{/if}
-										{#if project.pending_drafts > 0}
-											<span
-												class="rounded-full bg-warning-soft px-2 py-0.5 font-medium text-warning"
-											>
-												{$t('overview.workspacePendingDrafts', {
-													values: { count: project.pending_drafts }
-												})}
-											</span>
-										{/if}
-										{#if project.open_alerts > 0}
-											<span class="rounded-full bg-danger-soft px-2 py-0.5 font-medium text-danger">
-												{$t('overview.workspaceAlerts', { values: { count: project.open_alerts } })}
-											</span>
-										{/if}
-									</div>
-								{/if}
+												<ModIcon size={12} class="text-fg-muted" aria-hidden="true" />
+												<span>{$t(meta.titleKey)}</span>
+											</a>
+											<!-- eslint-enable svelte/no-navigation-without-resolve -->
+										{/each}
+									{/if}
+								</div>
 							</div>
 
-							<!-- Quick Jump Footer -->
-							<div class="flex items-center justify-between gap-2 border-t border-line pt-3">
-								<div class="flex flex-wrap items-center gap-1.5">
-									{#if isForm}
-										<a
-											href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/forms', {
-												workspaceId,
-												projectId: project.id
+							<!-- Footer: Sub-space count + shadow metrics + last active -->
+							<div
+								class="flex items-center justify-between gap-2 border-t border-line pt-3 text-caption text-fg-muted"
+							>
+								<div class="flex flex-wrap items-center gap-2">
+									{#if childrenCount > 0}
+										<span>
+											{$t('spaces.home.childCount', { values: { count: childrenCount } })}
+										</span>
+									{/if}
+									{#if stats && stats.form_count > 0}
+										<span>{$t('overview.quickForms')} · {stats.form_count}</span>
+									{/if}
+									{#if stats && stats.urgent_issues > 0}
+										<span class="font-medium text-danger">
+											{$t('overview.workspaceUrgent', {
+												values: { count: stats.urgent_issues }
 											})}
-											onclick={(e) => e.stopPropagation()}
-											class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg hover:border-line-strong"
-										>
-											<TableProperties class="h-3 w-3" aria-hidden={true} />
-											{$t('overview.quickForms')}
-										</a>
-										<a
-											href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/sites', {
-												workspaceId,
-												projectId: project.id
-											})}
-											onclick={(e) => e.stopPropagation()}
-											class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg hover:border-line-strong"
-										>
-											<Globe class="h-3 w-3" aria-hidden={true} />
-											{$t('overview.quickSites')}
-										</a>
-									{:else}
-										<a
-											href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/board', {
-												workspaceId,
-												projectId: project.id
-											})}
-											onclick={(e) => e.stopPropagation()}
-											class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg hover:border-line-strong"
-										>
-											<Kanban class="h-3 w-3" aria-hidden={true} />
-											{$t('overview.quickBoard')}
-										</a>
-										<a
-											href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues', {
-												workspaceId,
-												projectId: project.id
-											})}
-											onclick={(e) => e.stopPropagation()}
-											class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg hover:border-line-strong"
-										>
-											<ListChecks class="h-3 w-3" aria-hidden={true} />
-											{$t('overview.quickIssues')}
-										</a>
-										{#if project.form_count > 0}
-											<a
-												href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/forms', {
-													workspaceId,
-													projectId: project.id
-												})}
-												onclick={(e) => e.stopPropagation()}
-												class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg hover:border-line-strong"
-											>
-												<TableProperties class="h-3 w-3" aria-hidden={true} />
-												{$t('overview.quickForms')} ({project.form_count})
-											</a>
-										{/if}
+										</span>
+									{/if}
+									{#if stats && stats.open_alerts > 0}
+										<span class="font-medium text-danger">
+											{$t('overview.workspaceAlerts', { values: { count: stats.open_alerts } })}
+										</span>
 									{/if}
 								</div>
-								<span class="shrink-0 text-caption text-fg-muted">
-									{timeAgo(project.updated_at)}
+								<span class="shrink-0">
+									{timeAgo(stats?.updated_at ?? space.updated_at)}
 								</span>
 							</div>
 						</article>
@@ -931,7 +692,7 @@
 
 				{#if isAdmin}
 					<section
-						class="rounded-card border border-line bg-raised p-5 space-y-3"
+						class="space-y-3 rounded-card border border-line bg-raised p-5"
 						data-testid="workspace-home-admin"
 					>
 						<h2 class="text-subhead font-semibold text-fg">{$t('workspace.home.adminTitle')}</h2>
@@ -981,239 +742,22 @@
 	{/if}
 </div>
 
-<!-- Simplified Create Project Modal -->
-<Modal bind:open={showCreateModal} title={$t('project.create')} maxWidthClass="max-w-3xl">
-	<form
-		novalidate
-		onsubmit={(e) => {
-			e.preventDefault();
-			handleCreate();
-		}}
-		class="space-y-5"
-	>
-		<div class="space-y-2">
-			<p class="text-support font-medium text-fg">{$t('overview.step1Type')}</p>
-			<div class="grid gap-3 md:grid-cols-2">
-				{#each selectableProjectTypes as item (item.key)}
-					{@const Icon = item.key === 'code_project' ? Code2 : TableProperties}
-					<button
-						type="button"
-						onclick={() => (createForm.type_key = item.key)}
-						class="rounded-card border p-4 text-left motion-safe:transition-colors {createForm.type_key ===
-						item.key
-							? 'border-fg bg-surface'
-							: 'border-line bg-raised hover:border-line-strong hover:bg-surface'}"
-					>
-						<div class="flex items-start justify-between gap-2">
-							<div class="min-w-0">
-								<div class="flex items-center gap-2">
-									<Icon class="h-5 w-5 text-fg-muted" />
-									<p class="truncate text-support font-semibold text-fg">
-										{projectTypeName(item.key, projectTypes, $t)}
-									</p>
-								</div>
-								<p class="mt-2 line-clamp-2 text-meta text-fg-muted">
-									{projectTypeDescription(item, $t)}
-								</p>
-							</div>
-							{#if createForm.type_key === item.key}
-								<CheckCircle2 class="h-5 w-5 shrink-0 text-fg" />
-							{/if}
-						</div>
-					</button>
-				{/each}
-			</div>
-		</div>
-
-		<div class="space-y-3">
-			<p class="text-support font-medium text-fg">{$t('overview.step2Info')}</p>
-			<Input
-				label={$t('project.name')}
-				placeholder={$t('project.namePlaceholder')}
-				value={createForm.name}
-				error={createErrors.get('name')}
-				oninput={handleProjectNameInput}
-				required
-				maxlength={100}
-			/>
-			{#if createForm.key && !keyTouched}
-				<p class="text-caption text-fg-muted">
-					{$t('overview.autoGeneratedKey', { values: { key: createForm.key } })}
-				</p>
-			{:else}
-				<p class="text-caption text-fg-muted">{$t('overview.createProjectEasyHint')}</p>
-			{/if}
-
-			<div class="grid gap-3 sm:grid-cols-2">
-				<Input
-					label={$t('project.key')}
-					placeholder={$t('project.keyPlaceholder')}
-					bind:value={createForm.key}
-					error={createErrors.get('key')}
-					oninput={(e) => {
-						keyTouched = true;
-						const input = e.currentTarget;
-						input.value = input.value.toUpperCase();
-						createForm.key = input.value;
-						createErrors.clear('key');
-					}}
-					required
-					maxlength={10}
-					hint={$t('project.keyHint')}
-				/>
-				{#if templatePackages.length > 0}
-					<div class="space-y-1">
-						<label class="block text-support font-medium text-fg" for="ws-create-template">
-							{$t('project.template')}
-						</label>
-						<select
-							id="ws-create-template"
-							class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-							bind:value={createForm.template_package}
-						>
-							<option value="">{$t('project.noTemplate')}</option>
-							{#each templatePackages as item (item.id)}
-								{@const tplLang = $locale ?? 'zh'}
-								{@const tplTitle = friendlyPackageTitle(item, tplLang)}
-								{@const tplSummary = pickText(item.summary, tplLang).trim()}
-								<option value={item.package_key}>
-									{tplTitle}{tplSummary && tplSummary !== tplTitle ? ` — ${tplSummary}` : ''}
-								</option>
-							{/each}
-						</select>
-					</div>
-				{/if}
-			</div>
-
-			<div class="space-y-1">
-				<label class="block text-support font-medium text-fg" for="ws-create-desc">
-					{$t('project.description')}
-				</label>
-				<textarea
-					id="ws-create-desc"
-					class="block w-full resize-y rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
-					placeholder={$t('project.descriptionPlaceholder')}
-					bind:value={createForm.description}
-					maxlength={350}
-					rows="2"></textarea>
-			</div>
-		</div>
-	</form>
-
-	{#snippet footer()}
-		<Button variant="secondary" onclick={() => (showCreateModal = false)}>
-			{$t('common.cancel')}
-		</Button>
-		<Button variant="primary" type="submit" loading={creating} onclick={handleCreate}>
-			{$t('common.create')}
-		</Button>
-	{/snippet}
-</Modal>
-
-<!-- Edit Project Modal -->
-<Modal bind:open={showEditModal} title={$t('project.editProject')}>
-	<form
-		novalidate
-		onsubmit={(e) => {
-			e.preventDefault();
-			handleUpdate();
-		}}
-		class="space-y-4"
-	>
-		<Input
-			label={$t('project.name')}
-			placeholder={$t('project.namePlaceholder')}
-			bind:value={editForm.name}
-			error={editErrors.get('name')}
-			oninput={() => editErrors.clear('name')}
-			required
-			maxlength={100}
-		/>
-		<div class="space-y-1">
-			<label class="block text-support font-medium text-fg" for="ws-edit-desc">
-				{$t('project.description')}
-			</label>
-			<textarea
-				id="ws-edit-desc"
-				class="block w-full resize-y rounded-control border border-input bg-field px-3 py-2 text-label text-fg placeholder:text-fg-muted"
-				placeholder={$t('project.descriptionPlaceholder')}
-				bind:value={editForm.description}
-				maxlength={350}
-				rows="3"></textarea>
-		</div>
-		{#if availableWorkflows.length > 0}
-			<div class="space-y-1">
-				<label class="block text-support font-medium text-fg" for="ws-edit-wf">
-					{$t('project.workflow')}
-				</label>
-				<select
-					id="ws-edit-wf"
-					bind:value={editForm.workflow_id}
-					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-				>
-					<option value="">{$t('workflow.useWorkspaceDefault')}</option>
-					{#each availableWorkflows as wf (wf.id)}
-						<option value={wf.id}
-							>{wf.name}{wf.is_system_default ? $t('overview.systemDefaultSuffix') : ''}</option
-						>
-					{/each}
-				</select>
-			</div>
-		{/if}
-	</form>
-
-	{#snippet footer()}
-		<Button variant="secondary" onclick={() => (showEditModal = false)}>
-			{$t('common.cancel')}
-		</Button>
-		<Button variant="primary" type="submit" loading={updating} onclick={handleUpdate}>
-			{$t('common.save')}
-		</Button>
-	{/snippet}
-</Modal>
-
-<!-- Delete Project Dialog -->
-{#if deletingProject}
-	<DestructiveDialog
-		open={showDeleteModal}
-		title={$t('uxP4.projectSettings.deleteDialogTitle', {
-			values: { name: deletingProject.name }
-		})}
-		confirmLabel={$t('uxP4.projectSettings.deleteAction')}
-		busyLabel={$t('uxP4.projectSettings.deleting')}
-		busy={deleting}
-		confirmDisabled={!deleteNameMatches}
-		onconfirm={() => void handleDelete()}
-		onclose={() => {
-			if (!deleting) {
-				showDeleteModal = false;
-				deleteConfirmInput = '';
-			}
-		}}
-		testId="workspace-project-delete-dialog"
-	>
-		<div class="space-y-4">
-			<p class="text-support text-fg-muted">
-				{$t('uxP4.projectSettings.deleteDialogBody', {
-					values: { name: deletingProject.name }
-				})}
-			</p>
-			<Input
-				label={$t('uxP4.projectSettings.deleteConfirmLabel')}
-				placeholder={deletingProject.name}
-				bind:value={deleteConfirmInput}
-				autocomplete="off"
-			/>
-		</div>
-	</DestructiveDialog>
-{/if}
-
 <PresetPickerModal
 	open={showPresetModal}
 	{workspaceId}
 	onclose={() => (showPresetModal = false)}
 	onapplied={async () => {
-		void projectOptionsStore.ensureLoaded(true);
-		await goto(resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId }));
+		await load(workspaceId, false);
+	}}
+/>
+
+<SpaceDiyDrawer
+	open={showCreateDrawer}
+	mode="create"
+	{workspaceId}
+	spaces={allSpaces}
+	onclose={() => (showCreateDrawer = false)}
+	onsaved={async () => {
+		await load(workspaceId, false);
 	}}
 />

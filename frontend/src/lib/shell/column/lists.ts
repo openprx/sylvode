@@ -100,7 +100,7 @@ export function workspaceChoiceRows(workspaces: readonly WorkspaceRef[]): NavRow
 	return workspaces.map((w) => ({
 		id: `workspace:${w.id}`,
 		label: w.name,
-		href: `/workspace/${enc(w.id)}/projects`,
+		href: `/workspace/${enc(w.id)}/spaces`,
 		glyph: 'briefcase' as const,
 		level: 0,
 		parentId: null,

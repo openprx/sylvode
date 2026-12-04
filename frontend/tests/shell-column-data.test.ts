@@ -9,7 +9,10 @@ import { installRuneModules } from './shell-rune-loader';
 
 await installRuneModules();
 const { ColumnData, loadFromResult } = await import('../src/lib/shell/column/column-data.svelte');
+const { SpacesStore } = await import('../src/lib/spaces/store.svelte');
 type Apis = import('../src/lib/shell/column/column-data.svelte').ColumnApis;
+type SpaceResponse = import('../src/lib/api/spaces').SpaceResponse;
+type MountResponse = import('../src/lib/api/spaces').MountResponse;
 
 const suite = new Suite('shell-column-data');
 const ok = <T>(data: T) => ({ code: 0, message: 'ok', data });
@@ -107,5 +110,80 @@ suite.check('apps count: unknown until set', () => {
 	data.setAppsCount('p1', null);
 	assertEqual(data.appsCountOf('p1'), null, 'reset');
 });
+
+await suite.checkAsync(
+	'spaces store: deduplicates in-flight loads, caches by workspace, supports sync mount updates and refresh',
+	async () => {
+		let calls = 0;
+		const resolvers: Array<() => void> = [];
+		const sampleSpace: SpaceResponse = {
+			id: 's1',
+			workspace_id: 'w1',
+			parent_id: null,
+			path: ['s1'],
+			depth: 1,
+			node_kind: 'space',
+			slug: 's1',
+			name: 'Store 1',
+			icon: 'store',
+			inherit_acl: true,
+			is_system_root: false,
+			region_code: 'global',
+			default_locale: null,
+			position: 0,
+			properties: {},
+			created_at: '2026-12-01T00:00:00Z',
+			updated_at: '2026-12-01T00:00:00Z',
+			archived_at: null
+		};
+		const sampleMount: MountResponse = {
+			id: 'm1',
+			workspace_id: 'w1',
+			space_id: 's1',
+			module_kind: 'work_items',
+			target_id: null,
+			mount_mode: 'owned',
+			position: 0,
+			enabled: true,
+			regions: ['global'],
+			locales: [],
+			config: {},
+			created_at: '2026-12-01T00:00:00Z',
+			updated_at: '2026-12-01T00:00:00Z'
+		};
+		const store = new SpacesStore(async () => {
+			calls += 1;
+			await new Promise<void>((resolve) => resolvers.push(resolve));
+			return ok({ spaces: [sampleSpace], mounts: [sampleMount] });
+		});
+
+		const p1 = store.load('w1');
+		const p2 = store.load('w1');
+		assertEqual(calls, 1, 'concurrent loads deduplicated');
+		assertEqual(store.state('w1').status, 'loading', 'loading state');
+		resolvers.shift()?.();
+		await Promise.all([p1, p2]);
+		assertEqual(store.state('w1').status, 'ready', 'ready');
+		assertEqual(store.state('w1').spaces.length, 1, 'spaces stored');
+
+		await store.load('w1');
+		assertEqual(calls, 1, 'cached ready state skips reload');
+
+		store.upsertMount('w1', { ...sampleMount, enabled: false });
+		assertEqual(store.state('w1').mounts[0].enabled, false, 'sync mount toggle');
+		store.removeMount('w1', 'm1');
+		assertEqual(store.state('w1').mounts.length, 0, 'sync mount detach');
+
+		const ref = store.refresh('w1');
+		assertEqual(calls, 2, 'refresh forces reload');
+		assertEqual(store.state('w1').status, 'ready', 'keeps rendered data while refreshing');
+		resolvers.shift()?.();
+		await ref;
+		assertEqual(store.state('w1').mounts.length, 1, 'refreshed mounts restored');
+
+		store.invalidate('w1');
+		assertEqual(store.state('w1').status, 'idle', 'invalidate resets workspace');
+	}
+);
 
 finish(suite.result());
