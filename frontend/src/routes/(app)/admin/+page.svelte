@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { t } from 'svelte-i18n';
+	import { locale, t } from 'svelte-i18n';
 	import { goto } from '$app/navigation';
 	import { authApi } from '#lib/api/auth.js';
 	import { workspacesApi } from '#lib/api/workspaces.js';
@@ -13,6 +13,7 @@
 	import { membersApi } from '#lib/api/members.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
+	import Button from '#lib/ui/button/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 
 	interface SystemStats {
@@ -22,25 +23,13 @@
 		issues: number;
 	}
 
+	type HealthState = 'checking' | 'healthy' | 'unreachable';
+
 	let loading = $state(true);
 	let stats = $state<SystemStats>({ users: 0, workspaces: 0, projects: 0, issues: 0 });
-	const statusItems = $derived([
-		{
-			label: $t('admin.apiService'),
-			value: $t('admin.statusOk'),
-			color: 'text-fg bg-surface'
-		},
-		{
-			label: $t('admin.databaseConnection'),
-			value: $t('admin.statusOk'),
-			color: 'text-fg bg-surface'
-		},
-		{
-			label: $t('admin.webhookJobs'),
-			value: $t('admin.statusMonitoring'),
-			color: 'text-fg bg-surface'
-		}
-	]);
+	let healthState = $state<HealthState>('checking');
+	let healthCheckedAt = $state<Date | null>(null);
+	let healthHttpStatus = $state<number | null>(null);
 
 	onMount(async () => {
 		const meResponse = await authApi.me();
@@ -50,8 +39,33 @@
 			return;
 		}
 
-		await loadStats();
+		await Promise.all([loadStats(), probeHealth()]);
 	});
+
+	async function probeHealth() {
+		healthState = 'checking';
+		try {
+			const response = await fetch('/health', { cache: 'no-store' });
+			healthHttpStatus = response.status;
+			healthState = response.ok ? 'healthy' : 'unreachable';
+		} catch {
+			healthHttpStatus = null;
+			healthState = 'unreachable';
+		}
+		healthCheckedAt = new Date();
+	}
+
+	function formatCheckedAt(date: Date | null): string {
+		if (!date) return '-';
+		return date.toLocaleString(get(locale) === 'en' ? 'en-US' : 'zh-CN', {
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit'
+		});
+	}
 
 	async function loadStats() {
 		loading = true;
@@ -109,17 +123,27 @@
 		title={$t('admin.dashboard')}
 		description={$t('admin.overview')}
 		primary={{
-			id: 'recent-activity',
-			label: $t('admin.viewRecentActivity'),
+			id: 'manage-users',
+			label: $t('uxGuardrails.admin.manageUsers'),
 			kind: 'primary',
-			run: () => void goto(resolve('/(app)/inbox'))
+			run: () => void goto(resolve('/(app)/admin/users'))
 		}}
 		secondary={[
 			{
 				id: 'create-user',
 				label: $t('admin.createUser'),
 				kind: 'secondary',
-				run: () => void goto(resolve('/(app)/admin/users'))
+				run: () => {
+					const href = `${resolve('/(app)/admin/users')}?create=1`;
+					// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved route with query string
+					void goto(href);
+				}
+			},
+			{
+				id: 'system-settings',
+				label: $t('admin.systemSettings'),
+				kind: 'secondary',
+				run: () => void goto(resolve('/(app)/admin/settings'))
 			}
 		]}
 	/>
@@ -149,20 +173,50 @@
 		</div>
 
 		<Card>
-			<h2 class="text-subhead font-semibold text-fg">
-				{$t('admin.systemStatus')}
-			</h2>
-			<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-				{#each statusItems as item, index (index)}
-					<div class="rounded-control border border-line p-3">
-						<p class="text-support text-fg-muted">{item.label}</p>
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h2 class="text-subhead font-semibold text-fg">
+						{$t('uxGuardrails.admin.healthTitle')}
+					</h2>
+					<div class="mt-2 flex flex-wrap items-center gap-3">
 						<span
-							class="mt-2 inline-flex rounded-full px-2.5 py-1 text-meta font-medium {item.color}"
+							class="inline-flex rounded-full px-2.5 py-1 text-meta font-medium {healthState ===
+							'healthy'
+								? 'bg-success-soft text-success'
+								: healthState === 'unreachable'
+									? 'bg-danger-soft text-danger'
+									: 'bg-surface text-fg-muted'}"
+							data-testid="admin-api-health-status"
 						>
-							{item.value}
+							{#if healthState === 'healthy'}
+								{$t('uxGuardrails.admin.healthHealthy')}{healthHttpStatus
+									? ` (HTTP ${healthHttpStatus})`
+									: ''}
+							{:else if healthState === 'unreachable'}
+								{$t('uxGuardrails.admin.healthUnreachable')}{healthHttpStatus
+									? ` (HTTP ${healthHttpStatus})`
+									: ''}
+							{:else}
+								{$t('uxGuardrails.admin.healthChecking')}
+							{/if}
 						</span>
+						{#if healthCheckedAt}
+							<span class="text-meta text-fg-muted">
+								{$t('uxGuardrails.admin.healthCheckedAt', {
+									values: { time: formatCheckedAt(healthCheckedAt) }
+								})}
+							</span>
+						{/if}
 					</div>
-				{/each}
+				</div>
+				<Button
+					variant="secondary"
+					size="sm"
+					loading={healthState === 'checking'}
+					onclick={probeHealth}
+				>
+					{$t('uxGuardrails.admin.healthRecheck')}
+				</Button>
 			</div>
 		</Card>
 	{/if}

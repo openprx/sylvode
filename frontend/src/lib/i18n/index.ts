@@ -23,10 +23,18 @@ const uiEn = import.meta.glob<Messages>(
 );
 
 register('zh', async () =>
-	mergeMessages((await import('./zh.json')).default as Messages, ...Object.values(uiZh))
+	mergeMessages(
+		(await import('./zh.json')).default as Messages,
+		(await import('./ux-guardrails.zh.json')).default as Messages,
+		...Object.values(uiZh)
+	)
 );
 register('en', async () =>
-	mergeMessages((await import('./en.json')).default as Messages, ...Object.values(uiEn))
+	mergeMessages(
+		(await import('./en.json')).default as Messages,
+		(await import('./ux-guardrails.en.json')).default as Messages,
+		...Object.values(uiEn)
+	)
 );
 
 const supportedLocales = new Set(['zh', 'en']);

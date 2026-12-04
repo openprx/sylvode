@@ -9,13 +9,12 @@
 	import { resolve } from '$app/paths';
 	import { workspacesApi, type Workspace } from '#lib/api/workspaces.js';
 	import { toast } from '#lib/stores/toast.js';
-	import { confirmAction } from '#lib/ui/dialog/confirm.js';
+	import DestructiveDialog from '#lib/ui/dialog/DestructiveDialog.svelte';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
 	import Card from '#lib/components/Card.svelte';
 	import Input from '#lib/components/Input.svelte';
 	import Textarea from '#lib/components/Textarea.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
-	import { resolveWorkspaceAdmin } from '#lib/flow/flow-settings.js';
 	import ConnectedAppsWorkspace from '#lib/oauth/ConnectedAppsWorkspace.svelte';
 
 	const workspaceId = requireRouteParam(page.params.workspaceId, 'workspaceId');
@@ -23,12 +22,16 @@
 	let loading = $state(true);
 	let saving = $state(false);
 	let deleting = $state(false);
+	let deleteDialogOpen = $state(false);
+	let deleteConfirmInput = $state('');
 	let workspace = $state<Workspace | null>(null);
 	let form = $state({ name: '', slug: '', description: '' });
-	let canManageFlow = $state(false);
+
+	const deleteNameMatched = $derived(
+		Boolean(workspace && deleteConfirmInput.trim() === workspace.name)
+	);
 
 	onMount(async () => {
-		void resolveWorkspaceAdmin(workspaceId).then((isAdmin) => (canManageFlow = isAdmin));
 		await loadWorkspace();
 	});
 
@@ -67,19 +70,20 @@
 		saving = false;
 	}
 
-	async function handleDeleteWorkspace() {
+	function openDeleteDialog() {
 		if (!workspace) return;
-		const nameValues = { values: { name: workspace.name } };
-		if (
-			!(await confirmAction({
-				tone: 'destructive',
-				title: get(t)('workspace.deleteTitle', nameValues),
-				body: get(t)('workspace.deleteBody'),
-				confirmLabel: get(t)('workspace.deleteAction', nameValues)
-			}))
-		) {
-			return;
-		}
+		deleteConfirmInput = '';
+		deleteDialogOpen = true;
+	}
+
+	function closeDeleteDialog() {
+		if (deleting) return;
+		deleteDialogOpen = false;
+		deleteConfirmInput = '';
+	}
+
+	async function confirmDeleteWorkspace() {
+		if (!workspace || !deleteNameMatched || deleting) return;
 
 		deleting = true;
 		const response = await workspacesApi.delete(workspaceId);
@@ -89,6 +93,8 @@
 			return;
 		}
 
+		deleteDialogOpen = false;
+		deleteConfirmInput = '';
 		toast.success(get(t)('workspace.deleteSuccess'));
 		goto(resolve('/(app)/workspace'));
 	}
@@ -127,91 +133,47 @@
 			</div>
 		</Card>
 
-		<Card>
-			<h2 class="text-subhead font-semibold text-fg">
-				{$t('workspace.labelManagement')}
-			</h2>
-			<p class="mt-2 text-support text-fg-muted">
-				{$t('workspace.labelManagementDesc')}
-			</p>
-			<div class="mt-4">
-				<Button
-					variant="secondary"
-					onclick={() => goto(resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId }))}
-				>
-					{$t('workspace.goToProjectList')}
-				</Button>
-			</div>
-		</Card>
-
-		<Card>
-			<div class="flex items-center justify-between">
-				<div>
-					<h2 class="text-subhead font-semibold text-fg">
-						{$t('workflow.settingsTitle')}
-					</h2>
-					<p class="mt-1 text-support text-fg-muted">
-						{$t('workflow.settingsDesc')}
-					</p>
-				</div>
-				<Button
-					variant="secondary"
-					onclick={() => goto(resolve('/(app)/workspace/[workspaceId]/workflows', { workspaceId }))}
-				>
-					{$t('workflow.manageWorkflows')}
-				</Button>
-			</div>
-		</Card>
-
-		{#if canManageFlow}
-			<Card>
-				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-					<div>
-						<h2 class="text-subhead font-semibold text-fg">
-							{$t('flow.settings.entry.title')}
-						</h2>
-						<p class="mt-1 text-support text-fg-muted">
-							{$t('flow.settings.entry.description')}
-						</p>
-					</div>
-
-					<Button
-						variant="secondary"
-						onclick={() =>
-							goto(resolve('/(app)/workspace/[workspaceId]/settings/flow', { workspaceId }))}
-						>{$t('flow.settings.entry.open')}</Button
-					>
-				</div>
-			</Card>
-		{/if}
-
-		{#if canManageFlow}
-			<Card>
-				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-					<div>
-						<h2 class="text-subhead font-semibold text-fg">{$t('drafts.held.title')}</h2>
-						<p class="mt-1 text-support text-fg-muted">{$t('drafts.held.lead')}</p>
-					</div>
-					<Button
-						variant="secondary"
-						onclick={() =>
-							goto(resolve('/(app)/workspace/[workspaceId]/settings/drafts', { workspaceId }))}
-						>{$t('writeApproval.review')}</Button
-					>
-				</div>
-			</Card>
-		{/if}
-
 		<ConnectedAppsWorkspace {workspaceId} workspaceName={workspace?.name ?? ''} />
 
 		<Card>
 			<h2 class="text-subhead font-semibold text-danger">{$t('workspace.dangerZone')}</h2>
 			<p class="mt-2 text-support text-fg-muted">{$t('workspace.deleteDesc')}</p>
 			<div class="mt-4">
-				<Button variant="danger-quiet" loading={deleting} onclick={handleDeleteWorkspace}
+				<Button variant="danger-quiet" loading={deleting} onclick={openDeleteDialog}
 					>{$t('workspace.deleteWorkspace')}</Button
 				>
 			</div>
 		</Card>
 	{/if}
 </div>
+
+{#if workspace}
+	<DestructiveDialog
+		open={deleteDialogOpen}
+		title={$t('workspace.deleteTitle', { values: { name: workspace.name } })}
+		confirmLabel={$t('workspace.deleteAction', { values: { name: workspace.name } })}
+		busy={deleting}
+		confirmDisabled={!deleteNameMatched}
+		confirmDisabledReason={!deleteNameMatched
+			? $t('uxGuardrails.workspaceDelete.mismatchHint')
+			: undefined}
+		onconfirm={confirmDeleteWorkspace}
+		onclose={closeDeleteDialog}
+		testId="workspace-delete-dialog"
+	>
+		<div class="space-y-4">
+			<p class="text-support text-fg-muted">{$t('workspace.deleteBody')}</p>
+			<p class="text-support font-medium text-fg">
+				{$t('uxGuardrails.workspaceDelete.typeNamePrompt', { values: { name: workspace.name } })}
+			</p>
+			<Input
+				label={$t('uxGuardrails.workspaceDelete.inputLabel')}
+				placeholder={$t('uxGuardrails.workspaceDelete.inputPlaceholder', {
+					values: { name: workspace.name }
+				})}
+				bind:value={deleteConfirmInput}
+				autocomplete="off"
+			/>
+		</div>
+	</DestructiveDialog>
+{/if}

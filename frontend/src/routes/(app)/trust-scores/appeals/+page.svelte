@@ -18,7 +18,6 @@
 	let myVetoScopeKeys = $state<Set<string>>(new Set());
 
 	const isProjectAdmin = $derived(isAdminUser($authStore.user));
-	const canReview = $derived(isProjectAdmin || myVetoScopeKeys.size > 0);
 
 	let loading = $state(false);
 	let saving = $state(false);
@@ -27,6 +26,8 @@
 	let mineOnly = $state(true);
 	let items = $state<Appeal[]>([]);
 	let reviewingId = $state<number | null>(null);
+	let showReviewModal = $state(false);
+	let reviewTarget = $state<Appeal | null>(null);
 
 	let createForm = $state({
 		log_id: '',
@@ -148,10 +149,18 @@
 		await load();
 	}
 
-	async function reviewAppeal(item: Appeal, status: 'accepted' | 'rejected') {
+	function openReviewModal(item: Appeal, status: 'accepted' | 'rejected') {
+		reviewTarget = item;
+		reviewForm = { status, review_note: '' };
+		showReviewModal = true;
+	}
+
+	async function submitReview() {
+		if (!reviewTarget || reviewingId !== null) return;
+		const item = reviewTarget;
 		reviewingId = item.id;
 		const res = await trustApi.updateAppeal(item.id, {
-			status,
+			status: reviewForm.status,
 			review_note: reviewForm.review_note.trim() || undefined
 		});
 		reviewingId = null;
@@ -160,6 +169,8 @@
 			return;
 		}
 		toast.success(get(t)('appeals.reviewSuccess'));
+		showReviewModal = false;
+		reviewTarget = null;
 		reviewForm = { status: 'accepted', review_note: '' };
 		await load();
 	}
@@ -263,13 +274,13 @@
 									<Button
 										variant="primary"
 										size="sm"
-										onclick={() => reviewAppeal(item, 'accepted')}
+										onclick={() => openReviewModal(item, 'accepted')}
 										loading={reviewingId === item.id}>{$t('appeals.accept')}</Button
 									>
 									<Button
 										size="sm"
 										variant="danger-quiet"
-										onclick={() => reviewAppeal(item, 'rejected')}
+										onclick={() => openReviewModal(item, 'rejected')}
 										loading={reviewingId === item.id}>{$t('appeals.reject')}</Button
 									>
 								{/if}
@@ -320,13 +331,64 @@
 			rows={3}
 			hint={$t('appeals.evidenceHint')}
 		/>
-		{#if canReview}
-			<Textarea label={$t('appeals.reviewNote')} bind:value={reviewForm.review_note} rows={2} />
-		{/if}
 		<div class="flex justify-end gap-2">
 			<Button variant="secondary" onclick={() => (showCreate = false)}>{$t('common.cancel')}</Button
 			>
 			<Button variant="primary" type="submit" loading={saving}>{$t('common.submit')}</Button>
 		</div>
 	</form>
+</Modal>
+
+<Modal
+	bind:open={showReviewModal}
+	title={reviewForm.status === 'accepted'
+		? $t('uxGuardrails.appeals.reviewAcceptTitle')
+		: $t('uxGuardrails.appeals.reviewRejectTitle')}
+	onclose={() => {
+		reviewTarget = null;
+	}}
+>
+	{#if reviewTarget}
+		<form
+			novalidate
+			onsubmit={(event) => {
+				event.preventDefault();
+				void submitReview();
+			}}
+			class="space-y-4"
+		>
+			<div class="rounded-control border border-line bg-surface p-3 space-y-1">
+				<p class="text-support font-medium text-fg">
+					{$t('appeals.logId', { values: { id: reviewTarget.log_id } })}
+				</p>
+				<p class="text-support text-fg-muted">{reviewTarget.reason}</p>
+			</div>
+			<Textarea
+				label={$t('appeals.reviewNote')}
+				placeholder={$t('uxGuardrails.appeals.reviewNotePlaceholder')}
+				bind:value={reviewForm.review_note}
+				rows={3}
+			/>
+			<div class="flex justify-end gap-2">
+				<Button
+					variant="secondary"
+					onclick={() => {
+						showReviewModal = false;
+						reviewTarget = null;
+					}}
+				>
+					{$t('common.cancel')}
+				</Button>
+				<Button
+					variant={reviewForm.status === 'accepted' ? 'primary' : 'danger'}
+					type="submit"
+					loading={reviewingId === reviewTarget.id}
+				>
+					{reviewForm.status === 'accepted'
+						? $t('uxGuardrails.appeals.confirmAccept')
+						: $t('uxGuardrails.appeals.confirmReject')}
+				</Button>
+			</div>
+		</form>
+	{/if}
 </Modal>

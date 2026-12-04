@@ -110,6 +110,17 @@
 
 	async function setStatus(milestone: Milestone, next: MilestoneStatus) {
 		if (busyId) return;
+		if (next === 'closed') {
+			const confirmed = await confirmAction({
+				tone: 'neutral',
+				title: get(t)('uxGuardrails.milestones.closeTitle', {
+					values: { name: milestone.name }
+				}),
+				body: get(t)('uxGuardrails.milestones.closeBody'),
+				confirmLabel: get(t)('uxGuardrails.milestones.closeConfirm')
+			});
+			if (!confirmed) return;
+		}
 		busyId = milestone.id;
 		const response = await milestonesApi.update(milestone.id, { status: next });
 		busyId = null;

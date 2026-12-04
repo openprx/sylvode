@@ -10,9 +10,13 @@
 	import { goto } from '$app/navigation';
 	import Card from '#lib/components/Card.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import { timeAgo } from '#lib/utils/timeago.js';
 
+	const CORE_STATUSES = ['backlog', 'todo', 'in_progress', 'done'] as const;
+
 	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 	let myIssues = $state<MyIssue[]>([]);
 
 	const groupedIssues = $derived.by(() => {
@@ -20,15 +24,27 @@
 			backlog: [],
 			todo: [],
 			in_progress: [],
-			done: []
+			done: [],
+			other: []
 		};
 		myIssues.forEach((issue) => {
-			if (groups[issue.status]) {
+			if (
+				issue.status === 'backlog' ||
+				issue.status === 'todo' ||
+				issue.status === 'in_progress' ||
+				issue.status === 'done'
+			) {
 				groups[issue.status].push(issue);
+			} else {
+				groups.other.push(issue);
 			}
 		});
 		return groups;
 	});
+
+	const visibleStatuses = $derived<string[]>(
+		groupedIssues.other.length > 0 ? [...CORE_STATUSES, 'other'] : [...CORE_STATUSES]
+	);
 
 	onMount(async () => {
 		await loadMyIssues();
@@ -36,10 +52,13 @@
 
 	async function loadMyIssues() {
 		loading = true;
+		loadError = null;
 		const response = await myApi.getMyIssues({ page: 1, per_page: 100 });
 
 		if (response.code !== 0) {
-			toast.error(describeResult(response));
+			const msg = describeResult(response);
+			loadError = msg;
+			toast.error(msg);
 		} else if (response.data) {
 			myIssues = response.data.items ?? [];
 		}
@@ -66,7 +85,9 @@
 			backlog: get(t)('issue.backlog'),
 			todo: get(t)('issue.todo'),
 			in_progress: get(t)('issue.inProgress'),
-			done: get(t)('issue.done')
+			done: get(t)('issue.done'),
+			cancelled: get(t)('uxGuardrails.myWork.cancelled'),
+			other: get(t)('uxGuardrails.myWork.otherClosed')
 		};
 		return map[status] || status;
 	}
@@ -97,7 +118,8 @@
 				'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
 			todo: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2',
 			in_progress: 'M13 10V3L4 14h7v7l9-11h-7z',
-			done: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'
+			done: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+			other: 'M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4'
 		};
 		return (
 			map[status] ||
@@ -116,6 +138,18 @@
 			<div class="text-fg-muted">{$t('common.loading')}</div>
 		</div>
 
+		<!-- Error State -->
+	{:else if loadError}
+		<div class="rounded-card border border-line bg-raised">
+			<StateBlock
+				kind="loadFailed"
+				thing={$t('uxGuardrails.myWork.things')}
+				message={loadError}
+				action={{ run: () => void loadMyIssues() }}
+				data-testid="my-work-load-failed"
+			/>
+		</div>
+
 		<!-- Empty State -->
 	{:else if myIssues.length === 0}
 		<EmptyState
@@ -127,7 +161,7 @@
 		<!-- Issues by Status -->
 	{:else}
 		<div class="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-4">
-			{#each ['backlog', 'todo', 'in_progress', 'done'] as status, index (index)}
+			{#each visibleStatuses as status (status)}
 				{@const issues = groupedIssues[status]}
 				<Card>
 					<div class="mb-4 flex items-center justify-between">
@@ -172,6 +206,11 @@
 										{issue.project_name}
 									</div>
 									<div class="flex flex-wrap items-center gap-2">
+										{#if status === 'other'}
+											<span class="rounded-full bg-surface px-2 py-1 text-meta text-fg-muted">
+												{formatStatus(issue.status)}
+											</span>
+										{/if}
 										<span
 											class={`rounded-full px-2 py-1 text-meta ${getPriorityClass(issue.priority)}`}
 										>

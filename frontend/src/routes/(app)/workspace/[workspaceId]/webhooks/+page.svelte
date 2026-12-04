@@ -1,5 +1,8 @@
 <script lang="ts">
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
+	import Eye from '@lucide/svelte/icons/eye';
+	import EyeOff from '@lucide/svelte/icons/eye-off';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import { agentTypeKey } from '#lib/admin/agent-types.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
@@ -50,6 +53,7 @@
 	let showModal = $state(false);
 	let editingWebhook = $state<Webhook | null>(null);
 	let botUserId = $state('');
+	let showSecret = $state(false);
 	let form = $state({
 		url: '',
 		events: ['issue.created'] as string[],
@@ -91,6 +95,7 @@
 	function openCreate() {
 		errors.clear();
 		editingWebhook = null;
+		showSecret = false;
 		form = { url: '', events: ['issue.created'], is_active: true, secret: '' };
 		botUserId = '';
 		showModal = true;
@@ -99,6 +104,7 @@
 	function openEdit(webhook: Webhook) {
 		errors.clear();
 		editingWebhook = webhook;
+		showSecret = false;
 		form = {
 			url: webhook.url,
 			events: webhook.events,
@@ -108,6 +114,13 @@
 		};
 		botUserId = webhook.bot_user_id ?? '';
 		showModal = true;
+	}
+
+	function generateSecret() {
+		const bytes = new Uint8Array(32);
+		crypto.getRandomValues(bytes);
+		form.secret = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+		showSecret = true;
 	}
 
 	function editWebhook(webhook: Webhook) {
@@ -275,31 +288,37 @@
 	} {
 		if (delivery.response_status === null) {
 			return {
-				label: `❌ ${delivery.error ?? 'network error'}`,
-				className: 'text-danger'
+				label: delivery.error ?? get(t)('uxGuardrails.webhook.networkError'),
+				className: 'bg-danger-soft text-danger'
 			};
 		}
 		if (delivery.response_status >= 200 && delivery.response_status <= 299) {
 			return {
-				label: `✅ ${delivery.response_status}`,
-				className: 'text-success'
+				label: get(t)('uxGuardrails.webhook.deliverySuccess', {
+					values: { status: delivery.response_status }
+				}),
+				className: 'bg-success-soft text-success'
 			};
 		}
 		if (delivery.response_status >= 400 && delivery.response_status <= 499) {
 			return {
-				label: `⚠️ ${delivery.response_status}`,
-				className: 'text-warning'
+				label: get(t)('uxGuardrails.webhook.deliveryClientError', {
+					values: { status: delivery.response_status }
+				}),
+				className: 'bg-warning-soft text-warning'
 			};
 		}
 		if (delivery.response_status >= 500) {
 			return {
-				label: `❌ ${delivery.response_status}`,
-				className: 'text-danger'
+				label: get(t)('uxGuardrails.webhook.deliveryServerError', {
+					values: { status: delivery.response_status }
+				}),
+				className: 'bg-danger-soft text-danger'
 			};
 		}
 		return {
 			label: String(delivery.response_status),
-			className: 'text-fg-muted'
+			className: 'bg-surface text-fg-muted'
 		};
 	}
 
@@ -381,7 +400,7 @@
 	function buildResponseText(delivery: WebhookDelivery | null): string {
 		if (!delivery) return '';
 		if (delivery.response_status === null) {
-			return `ERROR\n\n${delivery.error ?? 'Network error'}`;
+			return `ERROR\n\n${delivery.error ?? get(t)('uxGuardrails.webhook.networkError')}`;
 		}
 		return `HTTP ${delivery.response_status}\n\n${formatResponseBody(delivery.response_body)}`;
 	}
@@ -461,7 +480,9 @@
 										webhook.active)
 											? 'bg-success-soft text-success'
 											: 'bg-surface text-fg'}"
-										>{(webhook.is_active ?? webhook.active) ? 'active' : 'inactive'}</span
+										>{(webhook.is_active ?? webhook.active)
+											? $t('uxGuardrails.webhook.statusActive')
+											: $t('uxGuardrails.webhook.statusInactive')}</span
 									>
 								</td>
 								<td class="px-4 py-3 text-support text-fg-muted"
@@ -530,7 +551,45 @@
 			required
 			placeholder={$t('placeholders.webhookUrl')}
 		/>
-		<Input label={$t('webhook.secretOptional')} bind:value={form.secret} />
+		<div>
+			<div class="mb-1 flex items-center justify-between gap-2">
+				<label class="block text-support font-medium text-fg" for="webhook-secret">
+					{$t('webhook.secretOptional')}
+				</label>
+				<Button variant="text" size="sm" onclick={generateSecret}>
+					<RefreshCw size={14} aria-hidden="true" />
+					{$t('uxGuardrails.webhook.generateSecret')}
+				</Button>
+			</div>
+			<div class="relative flex items-center">
+				<input
+					id="webhook-secret"
+					type={showSecret ? 'text' : 'password'}
+					bind:value={form.secret}
+					autocomplete="new-password"
+					class="w-full rounded-control border border-input bg-field py-2 pl-3 pr-10 font-mono text-label text-fg"
+				/>
+				<button
+					type="button"
+					class="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-control text-fg-muted hover:bg-surface hover:text-fg"
+					aria-label={showSecret
+						? $t('uxGuardrails.webhook.hideSecret')
+						: $t('uxGuardrails.webhook.showSecret')}
+					onclick={() => (showSecret = !showSecret)}
+				>
+					{#if showSecret}
+						<EyeOff size={16} aria-hidden="true" />
+					{:else}
+						<Eye size={16} aria-hidden="true" />
+					{/if}
+				</button>
+			</div>
+			{#if editingWebhook}
+				<p class="mt-1 text-meta text-fg-muted">
+					{$t('uxGuardrails.webhook.secretKeepHint')}
+				</p>
+			{/if}
+		</div>
 		<div>
 			<label class="mb-1 block text-support font-medium text-fg" for="botUserId"
 				>{$t('webhook.linkedBot')}</label
@@ -648,9 +707,13 @@
 							<tr>
 								<td class="px-3 py-2 text-fg">{formatDate(delivery.created_at)}</td>
 								<td class="px-3 py-2 text-fg">{delivery.event_type}</td>
-								<td class={`px-3 py-2 font-medium ${getDeliveryStatus(delivery).className}`}
-									>{getDeliveryStatus(delivery).label}</td
-								>
+								<td class="px-3 py-2">
+									<span
+										class={`inline-flex rounded-full px-2 py-0.5 text-meta font-medium ${getDeliveryStatus(delivery).className}`}
+									>
+										{getDeliveryStatus(delivery).label}
+									</span>
+								</td>
 								<td class="px-3 py-2 text-fg">{formatDuration(delivery.duration_ms)}</td>
 								<td class="px-3 py-2 text-right">
 									<button

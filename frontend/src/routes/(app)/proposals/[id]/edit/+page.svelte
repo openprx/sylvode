@@ -282,9 +282,20 @@
 			</h1>
 			<div class="space-y-4">
 				<div>
-					<label for="proposal-title" class="mb-1 block text-support text-fg-muted"
-						>{$t('governance.field.title')}</label
-					>
+					<div class="mb-1 flex items-center justify-between gap-2">
+						<label for="proposal-title" class="block text-support text-fg-muted"
+							>{$t('governance.field.title')}</label
+						>
+						<span
+							class={`text-meta ${
+								title.trim().length > 0 && (title.trim().length < 10 || title.trim().length > 200)
+									? 'text-danger'
+									: 'text-fg-muted'
+							}`}
+						>
+							{$t('uxGuardrails.proposals.titleCount', { values: { count: title.trim().length } })}
+						</span>
+					</div>
 					<input
 						id="proposal-title"
 						type="text"
@@ -354,9 +365,22 @@
 				</div>
 
 				<div>
-					<label for="proposal-content" class="mb-1 block text-support text-fg-muted"
-						>{$t('governance.field.content')}</label
-					>
+					<div class="mb-1 flex items-center justify-between gap-2">
+						<label for="proposal-content" class="block text-support text-fg-muted"
+							>{$t('governance.field.content')}</label
+						>
+						<span
+							class={`text-meta ${
+								content.trim().length > 0 && content.trim().length < 50
+									? 'text-danger'
+									: 'text-fg-muted'
+							}`}
+						>
+							{$t('uxGuardrails.proposals.contentCount', {
+								values: { count: content.trim().length }
+							})}
+						</span>
+					</div>
 
 					<div
 						class="mb-2 inline-flex overflow-hidden rounded-control border border-input bg-field text-meta"
@@ -394,7 +418,7 @@
 								class="inline-flex cursor-pointer items-center gap-1 text-support text-fg underline"
 							>
 								<span
-									>{uploadingContentImage ? $t('search.searching') : $t('issue.uploadImage')}</span
+									>{uploadingContentImage ? $t('issue.uploading') : $t('issue.uploadImage')}</span
 								>
 								<input
 									type="file"

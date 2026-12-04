@@ -1,0 +1,85 @@
+{
+	"uxGuardrails": {
+		"workspaceDelete": {
+			"typeNamePrompt": "Type \"{name}\" below to confirm permanent deletion.",
+			"inputLabel": "Workspace name confirmation",
+			"inputPlaceholder": "Enter {name}",
+			"mismatchHint": "Enter the exact workspace name to enable deletion."
+		},
+		"flowShare": {
+			"revokeTitle": "Revoke public link {prefix}…?",
+			"revokeBody": "Anyone using this link will immediately lose access. This action cannot be undone.",
+			"revokeConfirm": "Revoke link"
+		},
+		"flowComments": {
+			"deleteTitle": "Delete this comment?",
+			"deleteBody": "This comment will be permanently removed and cannot be undone.",
+			"deleteConfirm": "Delete comment"
+		},
+		"admin": {
+			"manageUsers": "Manage Users",
+			"healthTitle": "API Health",
+			"healthChecking": "Checking…",
+			"healthHealthy": "Healthy",
+			"healthUnreachable": "Unreachable",
+			"healthCheckedAt": "Last checked: {time}",
+			"healthRecheck": "Recheck",
+			"serverConfigTitle": "Instance Server & Security Configuration",
+			"serverConfigNote": "Instance-level site URL, workspace creation policy, password rules, and session lifetime are configured via sylvode.toml on the server and require a service restart to apply.",
+			"entityFilterLabel": "Account type",
+			"entityAll": "All",
+			"entityHumans": "Humans",
+			"entityBots": "Bots",
+			"usersThing": "users",
+			"roleLabel": "Role: {role}",
+			"userTargetLabel": "User: {email}"
+		},
+		"members": {
+			"addAction": "Add"
+		},
+		"webhook": {
+			"statusActive": "Active",
+			"statusInactive": "Inactive",
+			"deliverySuccess": "Success ({status})",
+			"deliveryClientError": "Client error ({status})",
+			"deliveryServerError": "Server error ({status})",
+			"networkError": "Network error",
+			"generateSecret": "Generate secret",
+			"showSecret": "Show secret",
+			"hideSecret": "Hide secret",
+			"secretKeepHint": "Leave blank to keep the existing signing secret."
+		},
+		"workflow": {
+			"reorderFailed": "Failed to reorder states."
+		},
+		"milestones": {
+			"closeTitle": "Close milestone \"{name}\"?",
+			"closeBody": "Closed milestones move out of the open list and stop accepting new linked work items until reopened.",
+			"closeConfirm": "Close milestone",
+			"unlinkTitle": "Unlink {count} work item(s) from this milestone?",
+			"unlinkBody": "The work items themselves will not be deleted, only detached from this milestone.",
+			"unlinkConfirm": "Unlink"
+		},
+		"appeals": {
+			"reviewAcceptTitle": "Accept Appeal",
+			"reviewRejectTitle": "Reject Appeal",
+			"reviewNotePlaceholder": "Optional note explaining your decision…",
+			"confirmAccept": "Confirm Accept",
+			"confirmReject": "Confirm Reject"
+		},
+		"proposals": {
+			"titleCount": "{count} / 200 characters (min 10)",
+			"contentCount": "{count} characters (min 50)"
+		},
+		"myWork": {
+			"otherClosed": "Other / Closed",
+			"things": "work items",
+			"cancelled": "Cancelled"
+		},
+		"auth": {
+			"showPassword": "Show password",
+			"hidePassword": "Hide password",
+			"switchLanguage": "Switch language"
+		}
+	}
+}

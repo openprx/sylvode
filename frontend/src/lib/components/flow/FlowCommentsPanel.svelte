@@ -5,6 +5,7 @@
 	const workbench = getContext<TaskWorkbench | undefined>(WORKBENCH_CONTEXT);
 	import { apiClient } from '#lib/api/client.js';
 	import { authStore } from '#lib/stores/auth.js';
+	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import { get } from 'svelte/store';
 	import {
 		commentActions,
@@ -239,6 +240,13 @@
 	async function remove(commentId: string): Promise<void> {
 		const comment = items.find((item) => item.id === commentId);
 		if (busy || !comment || !actions(comment).delete) return;
+		const confirmed = await confirmAction({
+			tone: 'destructive',
+			title: get(t)('uxGuardrails.flowComments.deleteTitle'),
+			body: get(t)('uxGuardrails.flowComments.deleteBody'),
+			confirmLabel: get(t)('uxGuardrails.flowComments.deleteConfirm')
+		});
+		if (!confirmed) return;
 		busy = true;
 		const op = operation('delete', commentId);
 		const result = await flowApi.deleteComment(objectId, commentId, intents.key(op, {}));
