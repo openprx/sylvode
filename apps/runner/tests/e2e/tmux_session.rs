@@ -428,7 +428,7 @@ async fn a_task_is_typed_into_a_session_the_runner_created_and_the_next_waits_it
             .join("\n")
     );
     assert!(
-        typed[0].contains(&format!("[Sylvode task] id={T1} attempt=1/3")),
+        typed[0].contains(&format!("[Sylvode task] task_id={T1} attempt=1/3")),
         "{typed:?}"
     );
     assert!(

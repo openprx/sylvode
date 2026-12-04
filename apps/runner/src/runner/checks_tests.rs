@@ -554,7 +554,7 @@ async fn channel_and_cli_prerequisites() {
     };
     assert_eq!(accepted.channel, Channel::Tmux);
     assert!(
-        accepted.message.starts_with("[Sylvode task] id="),
+        accepted.message.starts_with("[Sylvode task] task_id="),
         "{}",
         accepted.message
     );

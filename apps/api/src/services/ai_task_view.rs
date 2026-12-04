@@ -19,7 +19,11 @@ use crate::{
 };
 
 /// A mention comment longer than this many characters is cut and flagged `truncated`.
-const MAX_COMMENT_CHARS: usize = 4000;
+const MAX_COMMENT_CHARS: usize = 16_000;
+
+/// Guidance attached to a truncated mention comment so the agent knows how to read the rest.
+const TRUNCATED_COMMENT_HINT: &str =
+    "Call comments.list with source.issue.id as work_item_id to read the full comment body.";
 
 /// The steps the agent follows, by tool name.
 const PROCEDURE: [&str; 4] = [
@@ -151,10 +155,14 @@ async fn comment_view<C: ConnectionTrait>(
         };
         stored.body
     };
+    let total_chars = body.chars().count();
     let (body, truncated) = cut_chars(&body, MAX_COMMENT_CHARS);
     let mut view = json!({ "id": comment_id, "body": body });
     if truncated && let Some(object) = view.as_object_mut() {
         object.insert("truncated".to_string(), json!(true));
+        object.insert("truncated_at".to_string(), json!(MAX_COMMENT_CHARS));
+        object.insert("total_chars".to_string(), json!(total_chars));
+        object.insert("full_text_hint".to_string(), json!(TRUNCATED_COMMENT_HINT));
     }
     Ok(Some(view))
 }
@@ -441,7 +449,7 @@ pub async fn build_task_view<C: ConnectionTrait>(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
-    use super::{build_task_view, cut_chars};
+    use super::{MAX_COMMENT_CHARS, TRUNCATED_COMMENT_HINT, build_task_view, cut_chars};
     use crate::routes::context::tenant_fixture::{
         exec, seed_bot_user, seed_connection, seed_proposal, seed_tenant, seed_work_item,
     };
@@ -559,14 +567,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_mention_view_carries_the_comment_cut_at_4000_characters() {
+    async fn a_mention_view_carries_the_comment_cut_at_16000_characters() {
         let scratch = scratch_or_skip!("aitv_mention");
         let db = &scratch.db;
         let tenant = seed_tenant(db, "mn").await;
         let bot = seed_bot_user(db, &tenant).await;
         let issue = seed_work_item(db, &tenant, "Question").await;
         let comment_id = Uuid::new_v4();
-        let long = "x".repeat(4500);
+        let long = "x".repeat(MAX_COMMENT_CHARS + 500);
         let task = seed_task_for(
             db,
             &tenant,
@@ -589,15 +597,19 @@ mod tests {
                 .expect("body")
                 .chars()
                 .count(),
-            4000
+            MAX_COMMENT_CHARS
         );
         assert_eq!(view["source"]["comment"]["truncated"], true);
+        assert_eq!(view["source"]["comment"]["truncated_at"], MAX_COMMENT_CHARS);
+        assert_eq!(view["source"]["comment"]["total_chars"], MAX_COMMENT_CHARS + 500);
+        assert_eq!(view["source"]["comment"]["full_text_hint"], TRUNCATED_COMMENT_HINT);
         assert_eq!(
             view["reply_policy"],
             json!({"on_complete": "comment", "on_fail": "comment"})
         );
 
-        let short = seed_task_for(
+        let medium = "y".repeat(4500);
+        let medium_task = seed_task_for(
             db,
             &tenant,
             bot,
@@ -605,13 +617,23 @@ mod tests {
             1,
             0,
             ("review_requested", Some("comment"), Some(comment_id)),
-            json!({"issue_id": issue.to_string(), "comment": {"id": comment_id.to_string(), "body": "short"}}),
+            json!({"issue_id": issue.to_string(), "comment": {"id": comment_id.to_string(), "body": medium}}),
         )
         .await;
-        let view = view_of(db, short).await;
+        let view = view_of(db, medium_task).await;
         assert_eq!(view["source"]["kind"], "review_request");
-        assert_eq!(view["source"]["comment"]["body"], "short");
+        assert_eq!(
+            view["source"]["comment"]["body"]
+                .as_str()
+                .expect("body")
+                .chars()
+                .count(),
+            4500
+        );
         assert!(view["source"]["comment"].get("truncated").is_none());
+        assert!(view["source"]["comment"].get("truncated_at").is_none());
+        assert!(view["source"]["comment"].get("total_chars").is_none());
+        assert!(view["source"]["comment"].get("full_text_hint").is_none());
         scratch.drop_self().await;
     }
 
