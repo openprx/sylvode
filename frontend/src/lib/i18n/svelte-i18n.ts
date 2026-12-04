@@ -16,7 +16,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function getValue(dict: Dictionary, path: string): unknown {
 	return path.split('.').reduce<unknown>((acc, key) => {
-		if (isObject(acc) && key in acc) {
+		if (isObject(acc) && Object.hasOwn(acc, key)) {
 			return acc[key];
 		}
 		return undefined;
@@ -98,7 +98,7 @@ function resolvePlurals(template: string, values: Record<string, unknown>): stri
 
 		const key = headerMatch[1];
 		const casesSource = template.slice(openIndex + headerMatch[0].length, cursor - 1);
-		const rawVal = values[key];
+		const rawVal = Object.hasOwn(values, key) ? values[key] : undefined;
 		const numericVal = Number(rawVal);
 		const formattedVal = rawVal === undefined || rawVal === null ? '' : String(rawVal);
 
@@ -122,7 +122,7 @@ export function interpolate(template: string, values?: Record<string, unknown>):
 	const withPlurals = template.includes('plural') ? resolvePlurals(template, values) : template;
 
 	return withPlurals.replace(/\{(\w+)\}/g, (_match, key: string) => {
-		const value = values[key];
+		const value = Object.hasOwn(values, key) ? values[key] : undefined;
 		return value === undefined || value === null ? '' : String(value);
 	});
 }
@@ -150,7 +150,8 @@ function syncDocumentDirection(lang: string): void {
 }
 
 async function loadSingleLocale(lang: string): Promise<void> {
-	const existing = get(dictionaries)[lang];
+	const current = get(dictionaries);
+	const existing = Object.hasOwn(current, lang) ? current[lang] : undefined;
 	if (existing) {
 		return;
 	}
@@ -231,7 +232,7 @@ export const t: Readable<(key: string, options?: { values?: Record<string, unkno
 		return (key: string, options?: { values?: Record<string, unknown> }) => {
 			let raw: unknown;
 			for (const code of chain) {
-				const dict = $dicts[code];
+				const dict = Object.hasOwn($dicts, code) ? $dicts[code] : undefined;
 				if (!dict) continue;
 				const value = getValue(dict, key);
 				if (value !== undefined) {

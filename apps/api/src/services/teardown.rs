@@ -197,11 +197,19 @@ pub async fn delete_workspace_content(
 /// Returns the workspace and authorization epoch when a connected bot's seat left with the project,
 /// for the caller to settle (`bot_connections::settle_epoch`) once its transaction commits.
 pub async fn delete_project_content(locks: &crate::locks::ProjectTeardown) -> Result<Option<(Uuid, i64)>, ApiError> {
-    let project_id = locks.project();
-    let tx = locks.tx();
+    delete_project_content_locked(&locks.fence()?, locks.project()).await
+}
+
+/// Deletes blocking content for `project_id` under an already-acquired teardown `fence` (runners
+/// locked at S, project locked `FOR UPDATE` at P).
+pub async fn delete_project_content_locked(
+    fence: &crate::locks::AuthorityFence<'_>,
+    project_id: Uuid,
+) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let tx = fence.tx();
     // A connected bot's token, webhook and seat go with its last project, so a deleted project never
     // leaves a live credential or an orphaned managed webhook behind.
-    let released = crate::services::bot_connections::release_for_project(locks).await?;
+    let released = crate::services::bot_connections::release_for_project_locked(fence, project_id).await?;
     let pr = || vec![project_id.into()];
     let in_project = "(SELECT id FROM flow_objects WHERE project_id = $1)";
     run(

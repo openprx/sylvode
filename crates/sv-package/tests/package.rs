@@ -659,4 +659,15 @@ fn external_locale_bundles_are_validated() {
         many.insert(format!("locales/{a}{b}-US.json"), br#"{"ok":"1"}"#.to_vec());
     }
     assert_eq!(code(pack(manifest(), &many, &key())), ErrorCode::ManifestInvalid);
+
+    // L1: Prototype-pollution keys (`__proto__`, `constructor`, `prototype`) in locale JSON rejected
+    for proto_json in [
+        br#"{"__proto__":{"polluted":"yes"}}"#.as_slice(),
+        br#"{"nested":{"constructor":"bad"}}"#.as_slice(),
+        br#"{"nested":{"prototype":{"x":"y"}}}"#.as_slice(),
+    ] {
+        let mut bc = contents();
+        bc.insert("locales/de.json".into(), proto_json.to_vec());
+        assert_eq!(code(pack(manifest(), &bc, &key())), ErrorCode::ManifestInvalid);
+    }
 }

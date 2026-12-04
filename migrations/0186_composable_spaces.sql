@@ -150,6 +150,9 @@ CREATE INDEX IF NOT EXISTS idx_sv_links_ws_target_space
   ON sv_links (workspace_id, target_space_id);
 
 -- 5. Orphan cleanup triggers on primary entity tables so hard deletes leave no dangling links.
+--    Deletes are strictly scoped by `workspace_id` and split into two separate index-backed
+--    statements (`idx_sv_links_ws_source` and `idx_sv_links_ws_target`) to prevent cross-tenant
+--    side channels and full table scans.
 CREATE OR REPLACE FUNCTION sv_cleanup_links_for_deleted_entity()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -157,10 +160,55 @@ AS $$
 DECLARE
   v_kind TEXT := TG_ARGV[0];
   v_id   TEXT := OLD.id::text;
+  v_ws   UUID := OLD.workspace_id;
 BEGIN
+  IF v_ws IS NULL THEN
+    RETURN OLD;
+  END IF;
+
   DELETE FROM sv_links
-  WHERE (source_kind = v_kind AND source_id = v_id)
-     OR (target_kind = v_kind AND target_id = v_id);
+  WHERE workspace_id = v_ws
+    AND source_kind = v_kind
+    AND source_id = v_id;
+
+  DELETE FROM sv_links
+  WHERE workspace_id = v_ws
+    AND target_kind = v_kind
+    AND target_id = v_id;
+
+  RETURN OLD;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION sv_cleanup_links_for_deleted_project_entity()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_kind TEXT := TG_ARGV[0];
+  v_id   TEXT := OLD.id::text;
+  v_ws   UUID;
+BEGIN
+  SELECT p.workspace_id INTO v_ws
+  FROM projects p
+  WHERE p.id = OLD.project_id;
+
+  -- Skip cleanly when the parent workspace/project is already being cascade-deleted;
+  -- `sv_links.workspace_id` has ON DELETE CASCADE.
+  IF v_ws IS NULL THEN
+    RETURN OLD;
+  END IF;
+
+  DELETE FROM sv_links
+  WHERE workspace_id = v_ws
+    AND source_kind = v_kind
+    AND source_id = v_id;
+
+  DELETE FROM sv_links
+  WHERE workspace_id = v_ws
+    AND target_kind = v_kind
+    AND target_id = v_id;
+
   RETURN OLD;
 END;
 $$;
@@ -175,7 +223,7 @@ DROP TRIGGER IF EXISTS trg_sv_links_cleanup_work_items ON work_items;
 CREATE TRIGGER trg_sv_links_cleanup_work_items
   AFTER DELETE ON work_items
   FOR EACH ROW
-  EXECUTE FUNCTION sv_cleanup_links_for_deleted_entity('work_item');
+  EXECUTE FUNCTION sv_cleanup_links_for_deleted_project_entity('work_item');
 
 DROP TRIGGER IF EXISTS trg_sv_links_cleanup_project_forms ON project_forms;
 CREATE TRIGGER trg_sv_links_cleanup_project_forms
@@ -211,7 +259,7 @@ DROP TRIGGER IF EXISTS trg_sv_links_cleanup_inbound_alerts ON inbound_alerts;
 CREATE TRIGGER trg_sv_links_cleanup_inbound_alerts
   AFTER DELETE ON inbound_alerts
   FOR EACH ROW
-  EXECUTE FUNCTION sv_cleanup_links_for_deleted_entity('alert');
+  EXECUTE FUNCTION sv_cleanup_links_for_deleted_project_entity('alert');
 
 DROP TRIGGER IF EXISTS trg_sv_links_cleanup_installations ON installations;
 CREATE TRIGGER trg_sv_links_cleanup_installations

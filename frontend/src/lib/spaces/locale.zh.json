@@ -188,7 +188,7 @@
 			"localeInherit": "不限制（跟随用户语言）",
 			"inheritAclLabel": "继承上级 / 工作区权限",
 			"inheritAclHintOn": "开启后，空间成员自动继承工作区与上级空间的访问权限，省去重复授权。",
-			"inheritAclHintOff": "关闭后，此空间采用独立权限边界，适合财务、分店或敏感区域隔离。",
+			"inheritAclHintOff": "独立隔离（仅管理员与显式授权可见）：普通工作区成员无法查看或操作此空间及其子空间。",
 			"initialModulesLabel": "初始挂载模块（可选）",
 			"saveAction": "保存修改",
 			"createAction": "创建空间",

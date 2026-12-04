@@ -352,6 +352,12 @@ fn validate_locale_object(name: &str, map: &serde_json::Map<String, Value>, dept
         ));
     }
     for (k, v) in map {
+        if matches!(k.as_str(), "__proto__" | "constructor" | "prototype") {
+            return Err(err(
+                ErrorCode::ManifestInvalid,
+                format!("`{name}` contains forbidden prototype key `{k}`"),
+            ));
+        }
         match v {
             Value::String(_) => {}
             Value::Object(child) => validate_locale_object(name, child, depth + 1)?,

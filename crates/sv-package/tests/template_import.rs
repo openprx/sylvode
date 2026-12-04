@@ -462,3 +462,87 @@ fn sv_pack_cli_import_template_and_pack_end_to_end() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn spdx_license_gate_blocks_bypass_via_shadowing_or_non_string_values() {
+    let tables = json!([{
+        "name": "Items",
+        "fields": [{ "name": "Title", "type": "text" }]
+    }]);
+
+    // Empty top-level `license` must NOT shadow copyleft `spdx`.
+    let empty_license_with_gpl_spdx = json!({
+        "license": "",
+        "spdx": "GPL-3.0-only",
+        "tables": tables,
+    });
+    let err = import_template(
+        &serde_json::to_vec(&empty_license_with_gpl_spdx).expect("ser"),
+        &ImportOptions::new(TemplateFormat::BaserowJson, "sv/bypass-1", Some("MIT".into())),
+    )
+    .expect_err("must reject GPL in spdx even when license is empty string");
+    assert_eq!(err.code, ErrorCode::ManifestInvalid);
+
+    // Explicit `null` top-level `license` must NOT shadow copyleft `/metadata/license`.
+    let null_license_with_agpl_meta = json!({
+        "license": null,
+        "metadata": { "license": "AGPL-3.0-only" },
+        "tables": tables,
+    });
+    let err = import_template(
+        &serde_json::to_vec(&null_license_with_agpl_meta).expect("ser"),
+        &ImportOptions::new(TemplateFormat::BaserowJson, "sv/bypass-2", Some("MIT".into())),
+    )
+    .expect_err("must reject AGPL in metadata.license when top-level license is null");
+    assert_eq!(err.code, ErrorCode::ManifestInvalid);
+
+    // Non-string license value (object/array/number/bool) must fail closed.
+    let object_license = json!({
+        "license": { "id": "GPL-3.0" },
+        "tables": tables,
+    });
+    let err = import_template(
+        &serde_json::to_vec(&object_license).expect("ser"),
+        &ImportOptions::new(TemplateFormat::BaserowJson, "sv/bypass-3", Some("MIT".into())),
+    )
+    .expect_err("must fail closed on non-string license object");
+    assert_eq!(err.code, ErrorCode::ManifestInvalid);
+
+    // Conflicting permissive licenses across metadata locations (including `/settings/spdx`) must fail.
+    let conflicting_settings = json!({
+        "license": "MIT",
+        "settings": { "spdx": "Apache-2.0" },
+        "tables": tables,
+    });
+    let err = import_template(
+        &serde_json::to_vec(&conflicting_settings).expect("ser"),
+        &ImportOptions::new(TemplateFormat::BaserowJson, "sv/bypass-4", Some("MIT".into())),
+    )
+    .expect_err("must reject conflicting SPDX licenses between root and settings");
+    assert_eq!(err.code, ErrorCode::ManifestInvalid);
+
+    // Copyleft hidden in `/settings/license` must fail even with `--spdx MIT`.
+    let gpl_in_settings = json!({
+        "settings": { "license": "GPL-3.0-only" },
+        "tables": tables,
+    });
+    let err = import_template(
+        &serde_json::to_vec(&gpl_in_settings).expect("ser"),
+        &ImportOptions::new(TemplateFormat::BaserowJson, "sv/bypass-5", Some("MIT".into())),
+    )
+    .expect_err("must reject GPL in settings.license");
+    assert_eq!(err.code, ErrorCode::ManifestInvalid);
+
+    // Explicit null + valid matching `/metadata/spdx` still succeeds.
+    let valid_fallback = json!({
+        "license": null,
+        "metadata": { "spdx": "MIT" },
+        "tables": tables,
+    });
+    let ok = import_template(
+        &serde_json::to_vec(&valid_fallback).expect("ser"),
+        &ImportOptions::new(TemplateFormat::BaserowJson, "sv/valid-meta", Some("MIT".into())),
+    )
+    .expect("null license + matching metadata.spdx must succeed");
+    assert_eq!(ok.license, "MIT");
+}

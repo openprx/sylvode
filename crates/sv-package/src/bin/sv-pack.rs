@@ -99,13 +99,20 @@ fn pack(dir: &str, key_path: &str, out: &str) -> Result<(), String> {
     let manifest = sv_package::parse_manifest(&fs::read(root.join(MANIFEST_NAME)).map_err(io("read manifest"))?)
         .map_err(|e| e.to_string())?;
     let mut contents = BTreeMap::new();
-    let contents_dir = root.join("contents");
-    if contents_dir.is_dir() {
-        collect(root, &contents_dir, &mut contents)?;
-    }
-    let locales_dir = root.join("locales");
-    if locales_dir.is_dir() {
-        collect(root, &locales_dir, &mut contents)?;
+    for subdir in ["contents", "locales"] {
+        let dir_path = root.join(subdir);
+        match fs::symlink_metadata(&dir_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(format!("symlink refused: {}", dir_path.display()));
+                }
+                if meta.is_dir() {
+                    collect(root, &dir_path, &mut contents)?;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(format!("stat {}: {err}", dir_path.display())),
+        }
     }
     let pair =
         sv_package::keypair_from_pkcs8(&fs::read(key_path).map_err(io("read key"))?).map_err(|e| e.to_string())?;

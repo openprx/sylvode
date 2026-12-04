@@ -237,7 +237,7 @@
 
 		if (kind === 'external') {
 			const safe = safeLinkUrl(id);
-			return safe ? { href: safe, external: true } : null;
+			return safe && /^(?:https?:\/\/|mailto:)/i.test(safe) ? { href: safe, external: true } : null;
 		}
 		const internal = resolveLinkEndpointHref(workspaceId, kind, id, linkedSpaceId);
 		return internal ? { href: internal, external: false } : null;

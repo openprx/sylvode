@@ -402,6 +402,19 @@ export function getModuleMeta(kind: ModuleKind): ModuleCatalogItem {
 }
 
 const enc = encodeURIComponent;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_PATH_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function isSafePathSegment(raw: string): boolean {
+	const trimmed = raw.trim();
+	return (
+		trimmed.length > 0 &&
+		trimmed !== '.' &&
+		trimmed !== '..' &&
+		!trimmed.includes('..') &&
+		SAFE_PATH_SEGMENT_RE.test(trimmed)
+	);
+}
 
 /**
  * Resolves the real Console href for a mounted module inside a space.
@@ -417,13 +430,13 @@ export function resolveMountHref(
 	}
 ): string {
 	const ws = enc(workspaceId);
-	const target = mount.target_id ? enc(mount.target_id) : null;
-	const linkedSourceId =
-		mount.mount_mode === 'linked' &&
-		typeof mount.config?.source_space_id === 'string' &&
-		mount.config.source_space_id.trim().length > 0
+	const rawTarget = mount.target_id?.trim() ?? '';
+	const target = rawTarget && isSafePathSegment(rawTarget) ? enc(rawTarget) : null;
+	const rawLinkedSourceId =
+		mount.mount_mode === 'linked' && typeof mount.config?.source_space_id === 'string'
 			? mount.config.source_space_id.trim()
-			: null;
+			: '';
+	const linkedSourceId = UUID_RE.test(rawLinkedSourceId) ? rawLinkedSourceId : null;
 
 	const useRootScope = space.is_system_root && !linkedSourceId;
 	const projectBase = `/workspace/${ws}/projects/${enc(linkedSourceId ?? space.id)}`;
@@ -635,9 +648,14 @@ export function resolveLinkEndpointHref(
 	entityId: string,
 	spaceId?: string | null
 ): string | null {
+	if (kind === 'external') return null;
+	const trimmedId = entityId.trim();
+	if (!isSafePathSegment(trimmedId)) return null;
+
 	const ws = enc(workspaceId);
-	const id = enc(entityId);
-	const projectId = spaceId ? enc(spaceId) : null;
+	const id = enc(trimmedId);
+	const trimmedSpace = spaceId?.trim() ?? '';
+	const projectId = trimmedSpace && UUID_RE.test(trimmedSpace) ? enc(trimmedSpace) : null;
 
 	switch (kind) {
 		case 'space':
@@ -660,7 +678,5 @@ export function resolveLinkEndpointHref(
 			return projectId
 				? `/workspace/${ws}/projects/${projectId}/apps`
 				: `/workspace/${ws}/settings/installations`;
-		case 'external':
-			return null;
 	}
 }

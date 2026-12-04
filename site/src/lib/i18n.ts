@@ -395,10 +395,13 @@ type MessageTable = Partial<Record<Locale, Record<string, string>>>;
 
 function lookupLocalized(table: MessageTable, locale: Locale, key: string): string | undefined {
   for (const code of getSiteLocaleFallbackChain(locale)) {
-    const found = table[code]?.[key];
-    if (found !== undefined) return found;
+    const bucket = Object.hasOwn(table, code) ? table[code] : undefined;
+    if (bucket && Object.hasOwn(bucket, key)) {
+      return bucket[key];
+    }
   }
-  return table.en?.[key];
+  const enBucket = Object.hasOwn(table, "en") ? table.en : undefined;
+  return enBucket && Object.hasOwn(enBucket, key) ? enBucket[key] : undefined;
 }
 
 export function translate(
@@ -408,18 +411,21 @@ export function translate(
 ): string {
   const template: string =
     lookupLocalized(MESSAGES as MessageTable, locale, key) ?? MESSAGES.en[key];
-  return template.replace(/\{(\w+)\}/g, (_all, name: string) => String(values[name] ?? ""));
+  return template.replace(/\{(\w+)\}/g, (_all, name: string) =>
+    Object.hasOwn(values, name) ? String(values[name] ?? "") : "",
+  );
 }
 
 /** An i18n map or plain text of the site content, in the given locale. */
 export function pickText(value: string | I18nText | null | undefined, locale: string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
-  if (value[locale]) return value[locale];
+  if (Object.hasOwn(value, locale) && value[locale]) return value[locale];
   for (const code of getSiteLocaleFallbackChain(locale)) {
-    if (value[code]) return value[code];
+    if (Object.hasOwn(value, code) && value[code]) return value[code];
   }
-  return value.en || Object.values(value).find(Boolean) || "";
+  const enVal = Object.hasOwn(value, "en") ? value.en : undefined;
+  return enVal || Object.values(value).find(Boolean) || "";
 }
 
 /** Converts a snake_case or kebab-case identifier to readable Title Case. */
@@ -666,7 +672,7 @@ export function statusBadgeTone(value: string): SemanticTone | null {
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
-  return STATUS_TONES[normalized] ?? null;
+  return Object.hasOwn(STATUS_TONES, normalized) ? (STATUS_TONES[normalized] ?? null) : null;
 }
 
 /** Localized display label for a status value (falls back to humanized text). */
