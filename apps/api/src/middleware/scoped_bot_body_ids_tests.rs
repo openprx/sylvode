@@ -83,6 +83,27 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         ),
     ),
     (
+        "ProposeAssemblyRequest",
+        "blueprint",
+        Exempt(
+            "propose_assembly only runs zero-trust preflight validation on declarative slugs/schemas and persists a pending app_assembly draft with project_id NULL; no existing project or entity id is resolved",
+        ),
+    ),
+    (
+        "AssemblyFormSpec",
+        "fields",
+        Exempt(
+            "propose_assembly only runs zero-trust preflight validation and persists a pending app_assembly draft with project_id NULL; no existing project or entity id is resolved",
+        ),
+    ),
+    (
+        "AssemblyFormSpec",
+        "transitions",
+        Exempt(
+            "propose_assembly only validates CEL guards and persists a pending app_assembly draft with project_id NULL; no existing project or entity id is resolved",
+        ),
+    ),
+    (
         "IdempotencyQuery",
         "idempotency_key",
         Exempt(

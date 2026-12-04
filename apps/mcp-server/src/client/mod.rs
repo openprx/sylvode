@@ -2059,6 +2059,42 @@ impl SylvodeClient {
         .await
     }
 
+    // ---- Atomic App Assembly (`sv.assembly.v1`) ----
+
+    pub async fn propose_assembly(&self, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/assemblies/propose",
+                urlencoding::encode(&self.workspace().await?)
+            ),
+            &body,
+        )
+        .await
+    }
+
+    pub async fn list_assemblies(&self, status: Option<&str>) -> Result<Value, String> {
+        let query = status
+            .map(|s| format!("?status={}", urlencoding::encode(s)))
+            .unwrap_or_default();
+        self.get(&format!(
+            "/api/v1/workspaces/{}/assemblies{query}",
+            urlencoding::encode(&self.workspace().await?)
+        ))
+        .await
+    }
+
+    pub async fn commit_assembly(&self, draft_id: &str, body: Value) -> Result<Value, String> {
+        self.post(
+            &format!(
+                "/api/v1/workspaces/{}/assemblies/{}/commit",
+                urlencoding::encode(&self.workspace().await?),
+                urlencoding::encode(draft_id)
+            ),
+            &body,
+        )
+        .await
+    }
+
     // ---- Labels ----
 
     pub async fn create_label(&self, body: Value) -> Result<Value, String> {

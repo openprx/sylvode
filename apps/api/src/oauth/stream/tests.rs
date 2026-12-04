@@ -201,6 +201,7 @@ fn the_backfill_window_never_exceeds_what_the_feed_keeps() {
         config: Arc::new(config.clone()),
         hub: hub(3, 20, 100),
         key: OnceLock::new(),
+        action_key: OnceLock::new(),
         resource_metadata: None,
     };
     assert_eq!(context(&config).window_secs(), 72 * 3600);

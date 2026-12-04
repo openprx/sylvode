@@ -8,7 +8,7 @@ use platform::app::AppState;
 use platform::config::OAuthConfig;
 use std::sync::Arc;
 
-use super::{authorize, delegated, manage, metadata, stream};
+use super::{actions, authorize, delegated, manage, metadata, stream};
 
 /// Routes that exist for every deployment. Without `[oauth] issuer` they answer 404.
 pub fn routes(state: &AppState) -> Router<AppState> {
@@ -24,4 +24,5 @@ pub fn routes_with(state: &AppState, config: Option<&Arc<OAuthConfig>>) -> Route
         .merge(delegated::routes(state))
         .merge(manage::routes(config))
         .merge(stream::routes(config))
+        .merge(actions::routes(config))
 }

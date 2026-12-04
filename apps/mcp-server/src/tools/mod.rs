@@ -1,3 +1,4 @@
+pub mod assembly;
 pub mod capabilities;
 pub mod catalog;
 pub mod comments;
@@ -168,6 +169,7 @@ pub fn get_all_tool_definitions() -> Vec<ToolDefinition> {
     tools.push(objects::repair_quarantine_tool());
     tools.extend(flow_social::tool_definitions());
     tools.extend(spaces::tool_definitions());
+    tools.extend(assembly::tool_definitions());
     tools.extend(tasks::tool_definitions());
     tools
 }
@@ -516,6 +518,9 @@ mod tests {
             "links.list",
             "links.create",
             "links.delete",
+            "assembly.propose",
+            "assembly.list",
+            "assembly.commit",
         ] {
             assert!(
                 unique.contains(expected),

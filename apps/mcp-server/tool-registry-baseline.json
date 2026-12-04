@@ -1,7 +1,7 @@
 {
   "schema_version": "sylvode.mcp-tool-registry-baseline.v1",
   "source": "mcp_server::get_all_tool_definitions",
-  "count": 176,
-  "names_sha256": "61fea5032d2e30a943994efdb30ca5efd3b4642fc038e4cf5c873cd5356fe243",
-  "catalog_sha256": "842e334c317125f03dc6bf4fe52cdc2bb398e56516502502749a85c533624e06"
+  "count": 179,
+  "names_sha256": "0fbe89ebbcfc3b262690076067c237a60df419dca52e05ced63e40c92f5a62ef",
+  "catalog_sha256": "a273fbdc4c115293751a2151419c650f0b4f6d5b0cc4d2ca699ffc861d6e9354"
 }

@@ -260,6 +260,10 @@ pub(super) const TOOL_POLICY_SCOPES: &[(&str, PolicyScope)] = &[
     ("links.list", PolicyScope::WorkspaceWide),
     ("links.create", PolicyScope::WorkspaceWide),
     ("links.delete", PolicyScope::WorkspaceWide),
+    // Stage 3 Atomic App Assembly (`sv.assembly.v1`).
+    ("assembly.propose", PolicyScope::WorkspaceWide),
+    ("assembly.list", PolicyScope::WorkspaceWide),
+    ("assembly.commit", PolicyScope::WorkspaceWide),
     (tools::tasks::TASK_GET, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
     (tools::tasks::TASK_ACK, PolicyScope::OwnedBy(OwnerLookup::AiTask)),
     (tools::tasks::TASK_PROGRESS, PolicyScope::OwnedBy(OwnerLookup::AiTask)),

@@ -16,6 +16,7 @@ POST /api/v1/projects/{project_id}/inbound-sources alerts.sources.create unsuppo
 POST /api/v1/projects/{project_id}/upload-slots files.upload_slots.create unsupported
 POST /api/v1/upload integrations.uploads.create unsupported
 POST /api/v1/uploads/signatures/{file_name}/signed-url uploads.signatures.sign unsupported
+POST /api/v1/workspaces/{workspace_id}/assemblies/propose drafts.assemblies.create exempt
 POST /api/v1/workspaces/{workspace_id}/bots integrations.bots.create unsupported
 POST /api/v1/workspaces/{workspace_id}/package-uploads packages.package_uploads.create exempt
 POST /api/v1/workspaces/{workspace_id}/webhooks integrations.webhooks.create unsupported
