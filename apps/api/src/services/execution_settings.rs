@@ -16,17 +16,36 @@ use crate::{error::ApiError, services::workflow_service::resolve_effective_workf
 
 /// The channels a runner can use to run a task.
 pub const CHANNELS: [&str; 2] = ["tmux", "headless"];
-/// The CLI types that can run in a tmux session.
-const TMUX_CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
-/// The tmux channel is for the CLIs of [`TMUX_CLIS`]; every CLI may use the headless channel.
-fn check_tmux_cli(channel: &str, cli: &str) -> Result<(), &'static str> {
-    if channel == "tmux" && !TMUX_CLIS.contains(&cli) {
-        return Err("only claude, codex, opencode and agy can use the tmux channel");
-    }
-    Ok(())
+/// Longest accepted CLI identifier, in ASCII lowercase alphanumeric bytes.
+pub const MAX_CLI_NAME_LEN: usize = 32;
+/// Built-in command line agents shipped with runner presets. Operators may also configure custom
+/// CLIs whose identifier satisfies [`is_valid_cli`].
+pub const CLIS: [&str; 16] = [
+    "claude",
+    "codex",
+    "agy",
+    "opencode",
+    "gemini",
+    "grok",
+    "qwen",
+    "kimi",
+    "muse",
+    "vibe",
+    "mimo",
+    "kiro",
+    "trae",
+    "rovodev",
+    "openclaude",
+    "pi",
+];
+
+/// Whether `cli` is a valid CLI identifier (`^[a-z0-9]{1,32}$`), mirroring `pbc_cli_check`.
+#[must_use]
+pub fn is_valid_cli(cli: &str) -> bool {
+    !cli.is_empty()
+        && cli.len() <= MAX_CLI_NAME_LEN
+        && cli.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
-/// The command line agents a runner can start.
-pub const CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
 /// Longest accepted working directory, in bytes.
 const MAX_WORKING_DIRECTORY_BYTES: usize = 1024;
 /// Longest workflow state key a `state:<key>` value can name.
@@ -254,11 +273,8 @@ pub async fn validate(
     if !CHANNELS.contains(&input.channel.as_str()) {
         return Err(invalid("channel", "must be tmux or headless"));
     }
-    if !CLIS.contains(&input.cli.as_str()) {
-        return Err(invalid("cli", "must be claude, codex, opencode or agy"));
-    }
-    if let Err(why) = check_tmux_cli(&input.channel, &input.cli) {
-        return Err(invalid("cli", why));
+    if !is_valid_cli(&input.cli) {
+        return Err(invalid("cli", "must be 1 to 32 lowercase ASCII letters or digits"));
     }
     if let Some(key) = complete_state_key(&input.on_complete_state).map_err(|why| invalid("on_complete_state", why))? {
         let workflow = resolve_effective_workflow_for_project_with_conn(conn, project.id).await?;
@@ -294,18 +310,17 @@ pub async fn validate(
 
 #[cfg(test)]
 mod tests {
-    use super::{check_tmux_cli, complete_state_key, normalize_working_directory, session_name};
+    use super::{CLIS, complete_state_key, is_valid_cli, normalize_working_directory, session_name};
 
     #[test]
-    fn the_tmux_and_headless_channels_take_all_four_clis() {
-        for cli in ["claude", "codex", "opencode", "agy"] {
-            assert_eq!(check_tmux_cli("tmux", cli), Ok(()), "tmux takes {cli}");
-            assert_eq!(check_tmux_cli("headless", cli), Ok(()), "headless takes {cli}");
+    fn all_builtin_and_custom_cli_identifiers_are_validated() {
+        for cli in CLIS {
+            assert!(is_valid_cli(cli), "built-in preset {cli} must be valid");
         }
-        assert_eq!(
-            check_tmux_cli("tmux", "vim"),
-            Err("only claude, codex, opencode and agy can use the tmux channel")
-        );
+        assert!(is_valid_cli("customcli2"));
+        for bad in ["", "Claude", "bad-cli", "bad_cli", "a b", &"a".repeat(33)] {
+            assert!(!is_valid_cli(bad), "{bad:?} must be refused");
+        }
     }
 
     #[test]

@@ -283,9 +283,9 @@ suite.check(
 			'string version'
 		);
 		assertEqual(
-			broken((c) => ((c.execution as Record<string, unknown>).cli = 'vim')),
+			broken((c) => ((c.execution as Record<string, unknown>).cli = 'Bad-CLI!')),
 			null,
-			'unknown CLI'
+			'malformed CLI'
 		);
 		assertEqual(
 			broken((c) => ((c.governance as Record<string, unknown>).max_domain_level = 'boss')),

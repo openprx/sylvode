@@ -31,9 +31,21 @@
 				"label": "命令行",
 				"claude": "Claude Code",
 				"codex": "Codex",
-				"opencode": "opencode",
+				"opencode": "OpenCode",
 				"agy": "Antigravity (agy)",
-				"tmuxOnly": "Claude Code、Codex、opencode 和 Antigravity (agy) 均可在 tmux 会话中运行"
+				"gemini": "Gemini CLI",
+				"grok": "Grok Build",
+				"qwen": "Qwen Code",
+				"kimi": "Kimi Code",
+				"muse": "Muse Code",
+				"vibe": "Mistral Vibe",
+				"mimo": "MiMo Code",
+				"kiro": "Kiro CLI",
+				"trae": "Trae CLI",
+				"rovodev": "Rovo Dev",
+				"openclaude": "OpenClaude",
+				"pi": "Pi",
+				"tmuxOnly": "所有内置 CLI 预设及已配置的自定义 CLI 均可在 tmux 会话中运行"
 			},
 			"workingDirectory": "工作目录",
 			"error": {
@@ -128,7 +140,7 @@
 					"label": "通道",
 					"tmux": "交互式会话（tmux）",
 					"headless": "一次性（headless）",
-					"onlyTmuxClis": "Claude Code、Codex、opencode 和 Antigravity (agy) 均可在 tmux 会话中运行"
+					"onlyTmuxClis": "所有内置 CLI 预设及已配置的自定义 CLI 均可在 tmux 会话中运行"
 				},
 				"onComplete": {
 					"label": "完成后",
@@ -203,8 +215,9 @@
 				"behaviour": {
 					"claude": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `claude --permission-mode bypassPermissions` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
 					"codex": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` 和你自己的登录状态启动它，并为它提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。Codex 在新文件夹中会询问一次是否信任：请连接会话并回答。",
-					"opencode": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `opencode` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
-					"agy": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `agy --dangerously-skip-permissions` 和你自己的登录状态启动它，并通过 `--settings` 提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。"
+					"opencode": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `opencode --auto` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
+					"agy": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `agy --dangerously-skip-permissions` 和你自己的登录状态启动它，并通过 `--settings` 提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
+					"generic": "若该会话已在 runner 机器上存在，任务会原样输入其中。若不存在，runner 会在此处用 `{command}` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。"
 				}
 			},
 			"warning": {

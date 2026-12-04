@@ -127,9 +127,43 @@ pub static AGY: CliProfile = CliProfile {
     dialogs: agy_dialogs,
 };
 
-/// The profile of the CLI called `name`.
+/// Generic fallback profile for the 12 additional built-in CLI presets and any custom operator CLI.
+pub static GENERIC: CliProfile = CliProfile {
+    name: "generic",
+    tmux: true,
+    prompt_glyphs: &['>', '\u{276f}', '\u{203a}'],
+    options_use_prompt_glyph: true,
+    placeholders: &["Ask anything", "Type a message", "Send a message"],
+    pasted_markers: &["[Sylvode", "[Pasted"],
+    footer_bypass: None,
+    mcp_probe: None,
+    dialogs: generic_dialogs,
+};
+
+/// The profile of the CLI called `name`. Built-in native profiles (`claude`, `codex`, `opencode`,
+/// `agy`) return their verified profile; all other valid CLI identifiers fall back to [`GENERIC`].
 pub fn profile(name: &str) -> Option<&'static CliProfile> {
-    [&CLAUDE, &CODEX, &OPENCODE, &AGY].into_iter().find(|p| p.name == name)
+    [&CLAUDE, &CODEX, &OPENCODE, &AGY]
+        .into_iter()
+        .find(|p| p.name == name)
+        .or_else(|| super::config::is_valid_cli_name(name).then_some(&GENERIC))
+}
+
+fn generic_dialogs(screen: &str) -> Option<Dialog> {
+    if screen.contains("usage limit") || screen.contains("quota exceeded") || screen.contains("rate limit exceeded") {
+        Some(Dialog::UsageLimit)
+    } else if screen.contains("Please log in")
+        || screen.contains("Please sign in")
+        || screen.contains("Select login method")
+    {
+        Some(Dialog::NotLoggedIn)
+    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this directory") {
+        Some(Dialog::Trust)
+    } else if screen.contains("Permission required") || screen.contains("Approve command") {
+        Some(Dialog::CommandPermission)
+    } else {
+        None
+    }
 }
 
 fn opencode_dialogs(screen: &str) -> Option<Dialog> {

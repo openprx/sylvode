@@ -191,10 +191,10 @@ impl Handshake {
 
 /// The report body: the subset Sylvode keeps. Information counts as ok; paths, hints and details
 /// never leave the process.
-pub fn report_body(
+pub fn report_body<S: AsRef<str>>(
     rows: &[Component],
     sessions: &[crate::runner::session_report::Assessment],
-    postures: &[(&'static str, crate::runner::session_report::Posture)],
+    postures: &[(S, crate::runner::session_report::Posture)],
 ) -> Value {
     let components: Vec<Value> = rows
         .iter()
@@ -214,7 +214,11 @@ pub fn report_body(
         })
         .collect();
     let mut components = components;
-    components.extend(postures.iter().map(|(cli, posture)| posture_row(cli, *posture)));
+    components.extend(
+        postures
+            .iter()
+            .map(|(cli, posture)| posture_row(cli.as_ref(), *posture)),
+    );
     components.extend(sessions.iter().map(session_row));
     json!({
         "generated_by": {"version": env!("CARGO_PKG_VERSION"), "task_protocol": TASK_PROTOCOL},

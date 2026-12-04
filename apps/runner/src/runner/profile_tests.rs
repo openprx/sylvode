@@ -1,4 +1,4 @@
-use super::profile::{AGY, CLAUDE, CODEX, McpProbe, OPENCODE, profile};
+use super::profile::{AGY, CLAUDE, CODEX, GENERIC, McpProbe, OPENCODE, profile};
 
 #[test]
 fn a_profile_is_found_by_its_name() {
@@ -6,8 +6,27 @@ fn a_profile_is_found_by_its_name() {
     assert_eq!(profile("codex").map(|p| p.name), Some("codex"));
     assert_eq!(profile("opencode").map(|p| p.name), Some("opencode"));
     assert_eq!(profile("agy").map(|p| p.name), Some("agy"));
-    assert!(profile("other").is_none() && profile("").is_none() && profile("Claude").is_none());
-    for name in ["claude", "codex", "opencode", "agy"] {
+    assert_eq!(profile("gemini").map(|p| p.name), Some(GENERIC.name));
+    assert_eq!(profile("pi").map(|p| p.name), Some(GENERIC.name));
+    assert!(profile("").is_none() && profile("Claude").is_none() && profile("bad-cli").is_none());
+    for name in [
+        "claude",
+        "codex",
+        "opencode",
+        "agy",
+        "gemini",
+        "grok",
+        "qwen",
+        "kimi",
+        "muse",
+        "vibe",
+        "mimo",
+        "kiro",
+        "trae",
+        "rovodev",
+        "openclaude",
+        "pi",
+    ] {
         assert!(profile(name).is_some_and(|p| p.tmux), "{name} supports tmux");
     }
 }

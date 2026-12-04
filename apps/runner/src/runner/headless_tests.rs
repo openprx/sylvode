@@ -171,7 +171,10 @@ fn the_codex_and_opencode_argvs() {
         Path::new("/m"),
     )
     .expect("opencode");
-    assert_eq!(opencode.args, ["/usr/bin/opencode", "run", "[Sylvode task] id=x"]);
+    assert_eq!(
+        opencode.args,
+        ["/usr/bin/opencode", "run", "--auto", "[Sylvode task] id=x"]
+    );
 }
 
 #[test]

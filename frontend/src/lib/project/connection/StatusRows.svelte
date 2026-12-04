@@ -15,6 +15,7 @@
 		sessionChip,
 		statusBadges
 	} from './status';
+	import { cliDisplayName } from './tmux';
 	import type { Cli, Status } from './wire';
 
 	interface Props {
@@ -62,7 +63,7 @@
 		{@const cliChip = componentChip(status.cli.state)}
 		<SettingRow
 			label={$t('execution.connection.status.cli', {
-				values: { name: $t(`execution.connection.cli.${cli}`) }
+				values: { name: cliDisplayName(cli, $t) }
 			})}
 			value={status.cli.version ?? ''}
 		>

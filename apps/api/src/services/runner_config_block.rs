@@ -180,7 +180,7 @@ pub fn build(input: &BlockInput<'_>) -> ConfigBlock {
         toml_string(input.working_directory)
     );
     text.push_str(CLAUDE_LAUNCH_COMMENT);
-    if matches!(input.cli, "codex" | "opencode" | "agy") {
+    if input.cli != "claude" && super::execution_settings::is_valid_cli(input.cli) {
         let _ = write!(text, "[runner.cli.{cli}]\nenabled = true\n\n", cli = input.cli);
     }
     let _ = write!(
@@ -377,7 +377,23 @@ mod tests {
     #[test]
     fn non_default_clis_add_their_enabled_section() {
         let (token, secret) = (token(), secret());
-        for cli in ["codex", "opencode", "agy"] {
+        for cli in [
+            "codex",
+            "opencode",
+            "agy",
+            "gemini",
+            "grok",
+            "qwen",
+            "kimi",
+            "muse",
+            "vibe",
+            "mimo",
+            "kiro",
+            "trae",
+            "rovodev",
+            "openclaude",
+            "pi",
+        ] {
             let block = build(&input(&token, &secret, "Build bot", "http://127.0.0.1:9090", cli));
             let table = parse(&block.text);
             assert_eq!(table["runner"]["cli"][cli]["enabled"].as_bool(), Some(true), "{cli}");

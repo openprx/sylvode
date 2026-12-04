@@ -688,13 +688,30 @@ async fn the_tmux_channel_has_no_switch_and_claude_and_codex_are_verified() {
             "{cli} is accepted on tmux when enabled"
         );
     }
-    // An unknown CLI on tmux is refused with cli_unverified.
+    // An unknown, unconfigured CLI on tmux is refused with cli_unavailable.
     let m = ok_mock(task_view(&fx.project_dir, "tmux", "vim"));
     let (addr, _server) = serve(m.clone()).await;
     let mut config = fx.config(addr);
     config.runner.tmux.binary = path.to_string_lossy().into_owned();
     let (code, _) = refused(&fx.run(&config, m, addr, &delivery()).await);
-    assert_eq!(code, "cli_unverified");
+    assert_eq!(code, "cli_unavailable");
+    // A built-in extra preset (e.g. gemini) is accepted on tmux once enabled with a valid binary.
+    let m = ok_mock(task_view(&fx.project_dir, "tmux", "gemini"));
+    let (addr, _server) = serve(m.clone()).await;
+    let mut config = fx.config(addr);
+    config.runner.tmux.binary = path.to_string_lossy().into_owned();
+    config.runner.cli.extra.insert(
+        "gemini".to_string(),
+        crate::runner::config::RunnerGenericCliConfig {
+            enabled: true,
+            binary: Some(path.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+    );
+    assert!(
+        matches!(fx.run(&config, m, addr, &delivery()).await, Verdict::Run(_)),
+        "gemini preset is accepted on tmux when enabled"
+    );
     // codex on tmux follows its own switch: off by default, and its binary must exist.
     for (enabled, binary_exists, want) in [
         (false, true, Some("cli_disabled")),

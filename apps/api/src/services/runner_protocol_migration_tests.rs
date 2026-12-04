@@ -208,14 +208,13 @@ async fn the_tmux_channel_takes_claude_and_codex_only_in_the_database() {
         seed_bot_runner(db, &tenant, bot).await;
     }
 
-    // All four CLIs (claude, codex, opencode, agy) are accepted on tmux, and unknown CLIs are refused.
+    // Built-in presets and valid lowercase alphanumeric CLI names are accepted on tmux;
+    // malformed CLI identifiers are refused by pbc_cli_check.
     assert!(
-        insert(bots[0], "vim").await.is_err(),
-        "tmux with unknown cli must be refused"
+        insert(bots[0], "Bad-CLI!").await.is_err(),
+        "tmux with malformed cli must be refused"
     );
-    insert(bots[0], "opencode")
-        .await
-        .expect("tmux with opencode is accepted");
+    insert(bots[0], "gemini").await.expect("tmux with gemini is accepted");
     insert(bots[1], "claude").await.expect("tmux with claude is accepted");
     insert(bots[2], "codex").await.expect("tmux with codex is accepted");
     insert(bots[3], "agy").await.expect("tmux with agy is accepted");

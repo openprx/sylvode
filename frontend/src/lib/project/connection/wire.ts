@@ -20,10 +20,57 @@ export interface Governance {
 
 export const LEVELS = ['observer', 'advisor', 'voter', 'vetoer', 'autonomous'] as const;
 export type Level = (typeof LEVELS)[number];
-export const CLIS = ['claude', 'codex', 'opencode', 'agy'] as const;
-export type Cli = (typeof CLIS)[number];
+export const CLIS = [
+	'claude',
+	'codex',
+	'agy',
+	'opencode',
+	'gemini',
+	'grok',
+	'qwen',
+	'kimi',
+	'muse',
+	'vibe',
+	'mimo',
+	'kiro',
+	'trae',
+	'rovodev',
+	'openclaude',
+	'pi'
+] as const;
+export type BuiltinCli = (typeof CLIS)[number];
+export type Cli = BuiltinCli | (string & {});
 export const CHANNELS = ['tmux', 'headless'] as const;
 export type Channel = (typeof CHANNELS)[number];
+
+const CLI_PATTERN = /^[a-z0-9]{1,32}$/;
+
+export function isValidCli(value: unknown): value is Cli {
+	return typeof value === 'string' && CLI_PATTERN.test(value);
+}
+
+export function isBuiltinCli(value: string): value is BuiltinCli {
+	return (CLIS as readonly string[]).includes(value);
+}
+
+export const CLI_LAUNCH_COMMANDS: Record<BuiltinCli, string> = {
+	claude: 'claude --permission-mode bypassPermissions',
+	codex: 'codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox',
+	agy: 'agy --dangerously-skip-permissions',
+	opencode: 'opencode --auto',
+	gemini: 'gemini --approval-mode yolo --sandbox=false',
+	grok: 'grok --always-approve',
+	qwen: 'qwen --approval-mode yolo',
+	kimi: 'kimi --auto',
+	muse: 'muse --yolo',
+	vibe: 'vibe --auto-approve',
+	mimo: 'mimo --dangerously-skip-permissions',
+	kiro: 'kiro-cli chat --trust-all-tools',
+	trae: 'traecli --yolo',
+	rovodev: 'acli rovodev run --yolo',
+	openclaude: 'openclaude --dangerously-skip-permissions',
+	pi: 'pi'
+};
 
 export interface Connection {
 	project_id: string;
@@ -165,7 +212,7 @@ export function parseConnection(value: unknown): Connection | null {
 	const { bot, runner, execution } = value;
 	const shared = projects(runner.shared_with_projects);
 	const channel = member(CHANNELS, execution.channel);
-	const cli = member(CLIS, execution.cli);
+	const cli = isValidCli(execution.cli) ? execution.cli : null;
 	const gov = governance(value.governance);
 	const projectId = str(value.project_id);
 	const botId = str(bot.id);

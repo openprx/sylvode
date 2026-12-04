@@ -49,8 +49,6 @@ const SESSION_FIELDS: [(&str, &[&str]); 5] = [
     ("permissions", &["bypass", "normal", "unknown"]),
     ("mcp", &["ok", "missing", "other", "stale"]),
 ];
-/// The CLI types a session row may name.
-const SESSION_CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
 /// The channels the `posture` component reports on.
 const POSTURE_CHANNELS: [&str; 2] = ["tmux", "headless"];
 
@@ -58,13 +56,13 @@ const POSTURE_CHANNELS: [&str; 2] = ["tmux", "headless"];
 // The report
 // ---------------------------------------------------------------------------------------------
 
-/// Whether `name` is a component the API keeps: `tmux`, `cli.claude`, `cli.codex`, `cli.opencode`,
-/// `cli.agy`, `mcp_server` or `api_protocol`.
+/// Whether `name` is a component the API keeps: `tmux`, `cli.<valid_cli>`, `mcp_server` or
+/// `api_protocol`.
 fn is_known_component(name: &str) -> bool {
-    matches!(
-        name,
-        "tmux" | "cli.claude" | "cli.codex" | "cli.opencode" | "cli.agy" | "mcp_server" | "api_protocol"
-    )
+    matches!(name, "tmux" | "mcp_server" | "api_protocol")
+        || name
+            .strip_prefix("cli.")
+            .is_some_and(super::execution_settings::is_valid_cli)
 }
 
 /// One `tmux_session` row. A `scope: bot` row (the session of one bot, whatever the project) carries
@@ -85,7 +83,7 @@ fn sanitize_session_row(row: &Value) -> Option<Value> {
     let cli = row
         .get("cli")
         .and_then(Value::as_str)
-        .filter(|cli| SESSION_CLIS.contains(cli))?;
+        .filter(|cli| super::execution_settings::is_valid_cli(cli))?;
     let status = row
         .get("status")
         .and_then(Value::as_str)
@@ -127,7 +125,7 @@ fn sanitize_posture_row(row: &Value) -> Option<Value> {
     let cli = row
         .get("cli")
         .and_then(Value::as_str)
-        .filter(|cli| SESSION_CLIS.contains(cli))?;
+        .filter(|cli| super::execution_settings::is_valid_cli(cli))?;
     let status = row
         .get("status")
         .and_then(Value::as_str)
@@ -894,7 +892,8 @@ mod tests {
             "components": [
                 {"component": "tmux", "status": "ok", "version": "3.4", "detail": "/usr/bin/tmux", "hint": "install it"},
                 {"component": "cli.claude", "status": "warn", "version": "v".repeat(65), "path": "/opt/claude"},
-                {"component": "cli.vim", "status": "ok"},
+                {"component": "cli.Bad!", "status": "ok"},
+                {"component": "cli.gemini", "status": "ok", "version": "0.1.0"},
                 {"component": "mcp_server", "status": "great"},
                 {"component": "api_protocol", "status": "fail"},
                 "not an object",
@@ -910,6 +909,7 @@ mod tests {
                 "components": [
                     {"component": "tmux", "status": "ok", "version": "3.4"},
                     {"component": "cli.claude", "status": "warn"},
+                    {"component": "cli.gemini", "status": "ok", "version": "0.1.0"},
                     {"component": "api_protocol", "status": "fail"},
                 ]
             })
@@ -1031,7 +1031,7 @@ mod tests {
             {"component": "tmux_session", "project_key": "Q-1", "cli": "claude", "status": "ok"},
             {"component": "tmux_session", "project_key": "", "cli": "claude", "status": "ok"},
             {"component": "tmux_session", "project_key": "A".repeat(33), "cli": "claude", "status": "ok"},
-            {"component": "tmux_session", "project_key": "QLA", "cli": "vim", "status": "ok"},
+            {"component": "tmux_session", "project_key": "QLA", "cli": "Bad-CLI!", "status": "ok"},
             {"component": "tmux_session", "project_key": "QLA", "cli": "claude", "status": "great"},
             {"component": "tmux_session", "cli": "claude", "status": "ok"},
         ]});
@@ -1091,7 +1091,8 @@ mod tests {
              "bypass": {"tmux": true, "headless": false, "other": true}, "launch_command": ["claude"]},
             {"component": "posture", "cli": "codex", "status": "ok", "bypass": {"tmux": "yes"}},
             {"component": "posture", "cli": "codex", "status": "warn", "bypass": {"tmux": true}},
-            {"component": "posture", "cli": "other", "status": "ok", "bypass": {"tmux": true}},
+            {"component": "posture", "cli": "Bad-CLI", "status": "ok", "bypass": {"tmux": true}},
+            {"component": "posture", "cli": "gemini", "status": "warn", "bypass": {"tmux": true, "headless": true}},
             {"component": "posture", "status": "ok", "bypass": {"tmux": true}},
             {"component": "posture", "cli": "opencode", "status": "nope"},
         ]}));
@@ -1101,8 +1102,10 @@ mod tests {
                 {"component": "posture", "cli": "claude", "status": "warn",
                  "bypass": {"tmux": true, "headless": false}},
                 {"component": "posture", "cli": "codex", "status": "ok", "bypass": {}},
+                {"component": "posture", "cli": "gemini", "status": "warn",
+                 "bypass": {"tmux": true, "headless": true}},
             ]),
-            "a row without a known cli, a bad status and a second row of one CLI are dropped"
+            "a row without a valid cli, a bad status and a second row of one CLI are dropped"
         );
     }
 

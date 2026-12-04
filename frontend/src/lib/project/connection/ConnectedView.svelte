@@ -19,7 +19,12 @@
 	import { loadDomains, loadLabels, loadStates, type Choice } from './options';
 	import { routeServerMessage } from './server-errors';
 	import { runsWithoutPermissionChecks } from './status';
-	import { attachCommand, tmuxBlock as tmuxBlockOf } from './tmux';
+	import {
+		attachCommand,
+		cliDisplayName,
+		tmuxBehaviourCopy,
+		tmuxBlock as tmuxBlockOf
+	} from './tmux';
 	import {
 		normalizeDirectory,
 		normalizeRunnerUrl,
@@ -244,7 +249,7 @@
 					<code data-testid="tmux-attach">{attachCommand(sessionName)}</code>
 				</p>
 			{/if}
-			<p class="hint">{$t(`execution.connection.tmux.behaviour.${connection.execution.cli}`)}</p>
+			<p class="hint">{tmuxBehaviourCopy(connection.execution.cli, $t)}</p>
 		</div>
 	{/if}
 
@@ -278,9 +283,7 @@
 
 		<SettingRow
 			label={$t('execution.connection.cli.label')}
-			value={editing === 'cli'
-				? undefined
-				: $t(`execution.connection.cli.${connection.execution.cli}`)}
+			value={editing === 'cli' ? undefined : cliDisplayName(connection.execution.cli, $t)}
 		>
 			{#snippet action()}
 				{#if isTmux}
@@ -300,7 +303,7 @@
 					value={editValue}
 					options={CLIS.map((value: Cli) => ({
 						value,
-						label: $t(`execution.connection.cli.${value}`)
+						label: cliDisplayName(value, $t)
 					}))}
 					onchange={(value) => (editValue = value ?? editValue)}
 				/>

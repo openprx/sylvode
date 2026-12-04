@@ -126,7 +126,7 @@ fn session_names_and_pane_ids_are_validated() {
             "{bad_key:?}"
         );
     }
-    for bad_cli in ["", "Claude", "gemini", "claude ", "claude-x", "cla.ude"] {
+    for bad_cli in ["", "Claude", "Bad-CLI!", "claude ", "claude-x", "cla.ude"] {
         assert!(
             matches!(Slot::project("SVWL", bad_cli), Err(TmuxError::Invalid(_))),
             "{bad_cli:?}"
@@ -1290,7 +1290,8 @@ fn a_bot_slot_formats_and_parses_and_never_folds_onto_a_project_slot() {
         format!("bot-{BOT}-claude")
     );
     assert!(Slot::bot("not-a-uuid", "claude").is_err());
-    assert!(Slot::bot(BOT, "gemini").is_err());
+    assert!(Slot::bot(BOT, "gemini").is_ok());
+    assert!(Slot::bot(BOT, "Bad-CLI!").is_err());
     // A project slot has a key and no bot.
     let project = Slot::project("SV", "claude").expect("project slot");
     assert_eq!(
@@ -1303,7 +1304,7 @@ fn a_bot_slot_formats_and_parses_and_never_folds_onto_a_project_slot() {
         format!("bot-{upper}-claude"),
         format!("BOT-{BOT}-claude"),
         format!("bot-{BOT}"),
-        format!("bot-{BOT}-gemini"),
+        format!("bot-{BOT}-Bad!"),
         format!("bot-{BOT}-claude-x"),
         format!("bot-{}-claude", BOT.replace('-', "")),
         format!("bot-{BOT}-claude\n"),

@@ -234,7 +234,7 @@ fn the_headless_codex_and_opencode_argv() {
     let oc_cfg = super::config::RunnerOpencodeConfig::default();
     assert_eq!(
         opencode_headless_argv(Path::new("/usr/bin/opencode"), &oc_cfg, "p").expect("argv"),
-        strings(&["/usr/bin/opencode", "run", "p"])
+        strings(&["/usr/bin/opencode", "run", "--auto", "p"])
     );
     assert!(opencode_headless_argv(Path::new("/o"), &oc_cfg, "-x").is_err());
 
@@ -273,7 +273,7 @@ fn the_headless_codex_and_opencode_argv() {
     );
     assert_eq!(
         super::launch::opencode_session_argv(Path::new("/usr/bin/opencode"), &oc_cfg).expect("argv"),
-        strings(&["/usr/bin/opencode"])
+        strings(&["/usr/bin/opencode", "--auto"])
     );
 }
 

@@ -87,6 +87,16 @@ pub fn components(config: Option<&Config>, config_state: ConfigState, mode: Mode
     rows.push(checker.check_cli(sylvode_prereq::Cli::Codex, selected_codex, codex.as_deref()));
     rows.push(checker.check_cli(sylvode_prereq::Cli::Opencode, selected_opencode, opencode.as_deref()));
     rows.push(checker.check_cli(sylvode_prereq::Cli::Agy, selected_agy, agy.as_deref()));
+    if let Some(config) = config {
+        for cli in config.runner.cli.extra.keys() {
+            if let Some(resolved) = config.runner.resolve_cli(cli)
+                && resolved.enabled
+            {
+                let bin = PathBuf::from(&resolved.binary);
+                rows.push(checker.check_cli_named(cli, true, Some(bin.as_path())));
+            }
+        }
+    }
     let server = config.map(|c| PathBuf::from(&c.runner.mcp.server_binary));
     rows.push(checker.check_peer(Peer::McpServer, server.as_deref(), Some(TASK_PROTOCOL)));
     rows.push(runner_row(config, config_state, checker));
@@ -118,12 +128,7 @@ fn runner_row(config: Option<&Config>, config_state: ConfigState, checker: &Chec
         let codex = &config.runner.cli.codex;
         let bypass: serde_json::Map<String, Value> = postures
             .iter()
-            .map(|(cli, posture)| {
-                (
-                    (*cli).to_string(),
-                    json!({"tmux": posture.tmux, "headless": posture.headless}),
-                )
-            })
+            .map(|(cli, posture)| (cli.clone(), json!({"tmux": posture.tmux, "headless": posture.headless})))
             .collect();
         row = row
             .with_detail("launch_command", json!(claude.launch_command))
@@ -145,6 +150,17 @@ fn runner_row(config: Option<&Config>, config_state: ConfigState, checker: &Chec
             row = row
                 .with_detail("agy_launch_command", json!(agy.launch_command))
                 .with_detail("agy_headless_args", json!(agy.headless_args));
+        }
+        for cli in config.runner.cli.extra.keys() {
+            if let Some(resolved) = config.runner.resolve_cli(cli)
+                && resolved.enabled
+            {
+                let launch_key = format!("{cli}_launch_command");
+                let headless_key = format!("{cli}_headless_args");
+                row = row
+                    .with_detail(&launch_key, json!(resolved.launch_command))
+                    .with_detail(&headless_key, json!(resolved.headless_args));
+            }
         }
         if postures.iter().any(|(_, posture)| posture.tmux || posture.headless) && row.status == Status::Ok {
             row.status = Status::Warn;

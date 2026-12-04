@@ -59,3 +59,4 @@ until the owning batch adds the real migration.
 | 0182 | performance indexes for gallery lookups and worker job polling (added: `0182_perf_indexes.sql`; `upload_objects (workspace_id, project_id, object_key)`, `form_export_jobs`, `form_attachment_package_jobs`) |
 | 0183 | oauth_event_outbox retention and workspace cursor indexes (added: `0183_polling_indexes.sql`; `oauth_event_outbox (created_at)` and `(workspace_id, id)`) |
 | 0184 | Raise upload size CHECK constraints to 1 GiB (`0184_upload_max_size.sql`; `upload_objects`, `upload_slots`, `pending_multipart_uploads`) |
+| 0185 | Extensible CLI catalog check (`0185_cli_catalog_extensible.sql`; replaces fixed 4-CLI CHECK on `project_bot_connections` with `^[a-z0-9]{1,32}$` for all 16 built-in presets and custom CLIs) |
