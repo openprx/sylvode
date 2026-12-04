@@ -12,7 +12,7 @@ use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use super::{PaymentWebhookOutcome, VerifiedPaymentEvent};
+use super::{PaymentWebhookOutcome, VerifiedPaymentEvent, currency_minor_exponent};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -92,7 +92,12 @@ pub fn verify_webhook(
         "adyen" => verify_adyen_webhook(headers, raw_body, secret),
         "wechat" => verify_wechat_webhook(headers, raw_body, secret, now_unix, DEFAULT_TIMESTAMP_TOLERANCE_SECS),
         "alipay" => verify_alipay_webhook(headers, raw_body, secret),
-        "mock" => verify_mock_webhook(headers, raw_body, secret),
+        "mock" => {
+            if !crate::forms::payments::mock_enabled() {
+                return Err(VerifyError::UnsupportedProvider("mock".to_owned()));
+            }
+            verify_mock_webhook(headers, raw_body, secret)
+        }
         other => Err(VerifyError::UnsupportedProvider(other.to_owned())),
     }
 }
@@ -121,7 +126,8 @@ pub fn verify_stripe_webhook(
     if v1_sigs.is_empty() {
         return Err(VerifyError::MalformedSignature);
     }
-    if (now_unix - ts).abs() > tolerance_secs {
+    let max_skew = u64::try_from(tolerance_secs).unwrap_or(0);
+    if now_unix.abs_diff(ts) > max_skew {
         return Err(VerifyError::TimestampOutOfTolerance);
     }
 
@@ -251,10 +257,33 @@ pub fn verify_adyen_webhook(
         .map(str::to_ascii_uppercase)
         .filter(|c| c.len() == 3)
         .ok_or_else(|| VerifyError::MalformedPayload("missing amount.currency".to_string()))?;
+    let event_code = item
+        .get("eventCode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| VerifyError::MalformedPayload("missing eventCode".to_string()))?;
     let success = match item.get("success") {
         Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        Some(Value::String(s)) => {
+            if s.eq_ignore_ascii_case("true") {
+                true
+            } else if s.eq_ignore_ascii_case("false") {
+                false
+            } else {
+                return Err(VerifyError::MalformedPayload("invalid success field".to_string()));
+            }
+        }
         _ => return Err(VerifyError::MalformedPayload("missing success field".to_string())),
+    };
+    let outcome = match (event_code, success) {
+        ("AUTHORISATION", true) => PaymentWebhookOutcome::Succeeded,
+        ("AUTHORISATION", false) | ("CANCELLATION" | "OFFER_CLOSED", true) => PaymentWebhookOutcome::Failed,
+        _ => {
+            return Err(VerifyError::MalformedPayload(format!(
+                "unsupported adyen eventCode `{event_code}` with success={success}"
+            )));
+        }
     };
 
     Ok(VerifiedPaymentEvent {
@@ -264,14 +293,10 @@ pub fn verify_adyen_webhook(
         provider_ref: Some(merchant_ref.unwrap_or(&psp_ref).to_owned()),
         amount_minor,
         currency,
-        outcome: if success {
-            PaymentWebhookOutcome::Succeeded
-        } else {
-            PaymentWebhookOutcome::Failed
-        },
+        outcome,
         raw_summary: json!({
             "psp_reference": psp_ref,
-            "event_code": item.get("eventCode").and_then(Value::as_str),
+            "event_code": event_code,
         }),
     })
 }
@@ -324,7 +349,8 @@ pub fn verify_wechat_webhook(
     let nonce = header_str(headers, "wechatpay-nonce").ok_or(VerifyError::MissingSignature)?;
     let sig = header_str(headers, "wechatpay-signature").ok_or(VerifyError::MissingSignature)?;
     let ts = ts_str.parse::<i64>().map_err(|_| VerifyError::MalformedSignature)?;
-    if (now_unix - ts).abs() > tolerance_secs {
+    let max_skew = u64::try_from(tolerance_secs).unwrap_or(0);
+    if now_unix.abs_diff(ts) > max_skew {
         return Err(VerifyError::TimestampOutOfTolerance);
     }
 
@@ -408,16 +434,37 @@ pub fn verify_alipay_webhook(
     let out_trade_no = payload.get("out_trade_no").and_then(Value::as_str);
     let trade_no = payload.get("trade_no").and_then(Value::as_str);
     let intent_id = out_trade_no.and_then(|s| Uuid::parse_str(s).ok());
+    let currency = payload
+        .get("currency")
+        .and_then(Value::as_str)
+        .unwrap_or("CNY")
+        .trim()
+        .to_ascii_uppercase();
+    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(VerifyError::MalformedPayload("invalid currency".to_string()));
+    }
     let amount_minor = if let Some(minor) = payload.get("total_amount_minor").and_then(Value::as_i64) {
+        if minor <= 0 {
+            return Err(VerifyError::MalformedPayload(
+                "total_amount_minor must be positive".to_string(),
+            ));
+        }
         minor
     } else if let Some(total_str) = payload.get("total_amount").and_then(Value::as_str) {
         let dec = total_str
+            .trim()
             .parse::<Decimal>()
             .map_err(|_| VerifyError::MalformedPayload("invalid total_amount".to_string()))?;
-        let scaled = dec * Decimal::from(100);
+        if dec <= Decimal::ZERO {
+            return Err(VerifyError::MalformedPayload(
+                "total_amount must be positive".to_string(),
+            ));
+        }
+        let scale = 10_i64.pow(currency_minor_exponent(&currency));
+        let scaled = dec * Decimal::from(scale);
         if !scaled.fract().is_zero() {
             return Err(VerifyError::MalformedPayload(
-                "total_amount has sub-cent precision".to_string(),
+                "total_amount has fractional sub-minor precision".to_string(),
             ));
         }
         scaled
@@ -426,11 +473,6 @@ pub fn verify_alipay_webhook(
     } else {
         return Err(VerifyError::MalformedPayload("missing total_amount".to_string()));
     };
-    let currency = payload
-        .get("currency")
-        .and_then(Value::as_str)
-        .unwrap_or("CNY")
-        .to_ascii_uppercase();
     let trade_status = payload
         .get("trade_status")
         .and_then(Value::as_str)
@@ -536,7 +578,10 @@ mod tests {
     use sha2::Sha256;
     use uuid::Uuid;
 
-    use super::{VerifyError, sign_stripe_header, verify_adyen_webhook, verify_stripe_webhook, verify_wechat_webhook};
+    use super::{
+        VerifyError, sign_stripe_header, verify_adyen_webhook, verify_alipay_webhook, verify_stripe_webhook,
+        verify_webhook, verify_wechat_webhook,
+    };
     use crate::payments::PaymentWebhookOutcome;
 
     #[test]
@@ -649,5 +694,127 @@ mod tests {
         assert_eq!(wx.amount_minor, 8800);
         assert_eq!(wx.currency, "CNY");
         assert_eq!(wx.intent_id, Some(intent_id));
+    }
+
+    #[test]
+    fn adyen_event_code_prevents_cancellation_or_refund_from_settling_as_paid() {
+        let intent_id = Uuid::new_v4();
+        let secret_hex = "00112233445566778899aabbccddeeff";
+        let sign_adyen = |event_code: &str, success: &str| {
+            let body = json!({
+                "notificationItems": [{
+                    "NotificationRequestItem": {
+                        "pspReference": format!("ADYEN_{event_code}"),
+                        "merchantReference": intent_id.to_string(),
+                        "amount": { "currency": "EUR", "value": 4500 },
+                        "eventCode": event_code,
+                        "success": success
+                    }
+                }]
+            })
+            .to_string();
+            let mut mac = Hmac::<Sha256>::new_from_slice(&hex::decode(secret_hex).expect("hex")).expect("mac");
+            mac.update(body.as_bytes());
+            let sig = STANDARD.encode(mac.finalize().into_bytes());
+            let mut headers = HeaderMap::new();
+            headers.insert("x-adyen-hmac-signature", HeaderValue::from_str(&sig).expect("hdr"));
+            (headers, body)
+        };
+
+        // CANCELLATION / OFFER_CLOSED with success=true must map to Failed, NEVER Succeeded.
+        let (h, b) = sign_adyen("CANCELLATION", "true");
+        let evt = verify_adyen_webhook(&h, b.as_bytes(), secret_hex).expect("cancellation maps to failed");
+        assert_eq!(evt.outcome, PaymentWebhookOutcome::Failed);
+
+        let (h, b) = sign_adyen("OFFER_CLOSED", "true");
+        let evt = verify_adyen_webhook(&h, b.as_bytes(), secret_hex).expect("offer_closed maps to failed");
+        assert_eq!(evt.outcome, PaymentWebhookOutcome::Failed);
+
+        // AUTHORISATION with success=false maps to Failed.
+        let (h, b) = sign_adyen("AUTHORISATION", "false");
+        let evt = verify_adyen_webhook(&h, b.as_bytes(), secret_hex).expect("auth false maps to failed");
+        assert_eq!(evt.outcome, PaymentWebhookOutcome::Failed);
+
+        // REFUND / CAPTURE / unknown eventCode must be rejected, never settle as Succeeded.
+        for code in ["REFUND", "CAPTURE", "CHARGEBACK"] {
+            let (h, b) = sign_adyen(code, "true");
+            assert!(
+                matches!(
+                    verify_adyen_webhook(&h, b.as_bytes(), secret_hex),
+                    Err(VerifyError::MalformedPayload(_))
+                ),
+                "expected {code} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn extreme_timestamps_do_not_overflow_and_alipay_respects_currency_exponent() {
+        let now = 1_750_000_000_i64;
+        // Stripe ts = i64::MIN must return TimestampOutOfTolerance without signed-integer overflow.
+        let mut stripe_hdrs = HeaderMap::new();
+        stripe_hdrs.insert(
+            "stripe-signature",
+            HeaderValue::from_str(&format!("t={},v1=deadbeef", i64::MIN)).expect("hdr"),
+        );
+        assert_eq!(
+            verify_stripe_webhook(&stripe_hdrs, b"{}", "whsec_test", now, 300).err(),
+            Some(VerifyError::TimestampOutOfTolerance)
+        );
+
+        // WeChat ts = i64::MIN must return TimestampOutOfTolerance without overflow.
+        let mut wc_hdrs = HeaderMap::new();
+        wc_hdrs.insert(
+            "wechatpay-timestamp",
+            HeaderValue::from_str(&i64::MIN.to_string()).expect("ts"),
+        );
+        wc_hdrs.insert("wechatpay-nonce", HeaderValue::from_static("nonce"));
+        wc_hdrs.insert("wechatpay-signature", HeaderValue::from_static("deadbeef"));
+        assert_eq!(
+            verify_wechat_webhook(&wc_hdrs, b"{}", "secret", now, 300).err(),
+            Some(VerifyError::TimestampOutOfTolerance)
+        );
+
+        // Alipay uses ISO-4217 currency minor exponent (JPY=0, KWD=3, CNY=2).
+        let sign_alipay = |secret: &str, body: &str| {
+            let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("mac");
+            mac.update(body.as_bytes());
+            let sig = hex::encode(mac.finalize().into_bytes());
+            let mut headers = HeaderMap::new();
+            headers.insert("x-alipay-signature", HeaderValue::from_str(&sig).expect("hdr"));
+            headers
+        };
+        let intent_id = Uuid::new_v4();
+        let jpy_body = json!({
+            "notify_id": "ali_jpy_1",
+            "out_trade_no": intent_id.to_string(),
+            "total_amount": "1500",
+            "currency": "JPY",
+            "trade_status": "TRADE_SUCCESS"
+        })
+        .to_string();
+        let jpy =
+            verify_alipay_webhook(&sign_alipay("ali_sec", &jpy_body), jpy_body.as_bytes(), "ali_sec").expect("jpy ok");
+        assert_eq!(jpy.amount_minor, 1500);
+        assert_eq!(jpy.currency, "JPY");
+
+        let kwd_body = json!({
+            "notify_id": "ali_kwd_1",
+            "out_trade_no": intent_id.to_string(),
+            "total_amount": "12.345",
+            "currency": "KWD",
+            "trade_status": "TRADE_SUCCESS"
+        })
+        .to_string();
+        let kwd =
+            verify_alipay_webhook(&sign_alipay("ali_sec", &kwd_body), kwd_body.as_bytes(), "ali_sec").expect("kwd ok");
+        assert_eq!(kwd.amount_minor, 12345);
+        assert_eq!(kwd.currency, "KWD");
+
+        // Mock provider is rejected by verify_webhook when runtime mock_payments is false.
+        assert_eq!(
+            verify_webhook("mock", &HeaderMap::new(), b"{}", "secret", now).err(),
+            Some(VerifyError::UnsupportedProvider("mock".to_owned()))
+        );
     }
 }

@@ -204,7 +204,7 @@ GET /api/v1/workflows/{workflow_id}/states Admin - false
 GET /api/v1/workspaces Admin - false
 GET /api/v1/workspaces/{id} Admin - false
 GET /api/v1/workspaces/{workspace_id}/activities Refused - false
-GET /api/v1/workspaces/{workspace_id}/assemblies Filtered - false
+GET /api/v1/workspaces/{workspace_id}/assemblies Refused - false
 GET /api/v1/workspaces/{workspace_id}/bot-operation-logs Admin - false
 GET /api/v1/workspaces/{workspace_id}/bots Admin - false
 GET /api/v1/workspaces/{workspace_id}/bots/{bot_id}/project-access Admin - false
@@ -409,7 +409,7 @@ POST /api/v1/vetoers Admin - false
 POST /api/v1/work-items/{id}/sprints Project Issue("id") false
 POST /api/v1/workflows/{workflow_id}/states Admin - false
 POST /api/v1/workspaces Admin - false
-POST /api/v1/workspaces/{workspace_id}/assemblies/propose Filtered - false
+POST /api/v1/workspaces/{workspace_id}/assemblies/propose Refused - false
 POST /api/v1/workspaces/{workspace_id}/assemblies/{draft_id}/commit Admin - false
 POST /api/v1/workspaces/{workspace_id}/bots Admin - false
 POST /api/v1/workspaces/{workspace_id}/gdpr/erasure Admin - false

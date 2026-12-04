@@ -344,46 +344,77 @@ fn is_secret_marked_object(value: &Value) -> bool {
         || obj.get("is_secret").and_then(Value::as_bool) == Some(true)
 }
 
-fn collect_declared_secret_keys(map: &Map<String, Value>, inherited: &HashSet<String>) -> HashSet<String> {
-    let mut keys = inherited.clone();
-    for list_key in ["secret_field_keys", "secret_keys"] {
-        if let Some(items) = map.get(list_key).and_then(Value::as_array) {
-            for item in items {
-                if let Some(name) = item.as_str() {
-                    keys.insert(name.to_owned());
+fn record_secret_identifiers(obj: &Map<String, Value>, keys: &mut HashSet<String>) {
+    for id_field in ["key", "field_id", "id"] {
+        if let Some(ident) = obj.get(id_field).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            keys.insert(ident.to_owned());
+        }
+    }
+}
+
+fn collect_all_declared_secret_keys(value: &Value, keys: &mut HashSet<String>) {
+    match value {
+        Value::Object(map) => {
+            if is_secret_marked_object(value) {
+                record_secret_identifiers(map, keys);
+            }
+            for list_key in ["secret_field_keys", "secret_keys"] {
+                if let Some(items) = map.get(list_key).and_then(Value::as_array) {
+                    for item in items {
+                        if let Some(name) = item.as_str().filter(|s| !s.is_empty()) {
+                            keys.insert(name.to_owned());
+                        }
+                    }
                 }
             }
-        }
-    }
-    if let Some(fields) = map.get("fields").and_then(Value::as_array) {
-        for field in fields {
-            if is_secret_marked_object(field)
-                && let Some(key) = field.get("key").and_then(Value::as_str)
-            {
-                keys.insert(key.to_owned());
+            if let Some(fields) = map.get("fields").and_then(Value::as_array) {
+                for field in fields {
+                    if is_secret_marked_object(field)
+                        && let Some(obj) = field.as_object()
+                    {
+                        record_secret_identifiers(obj, keys);
+                    }
+                }
+            }
+            for v in map.values() {
+                collect_all_declared_secret_keys(v, keys);
             }
         }
+        Value::Array(items) => {
+            for item in items {
+                collect_all_declared_secret_keys(item, keys);
+            }
+        }
+        _ => {}
     }
-    keys
+}
+
+fn item_matches_secret_key(value: &Value, secret_keys: &HashSet<String>) -> bool {
+    value.as_object().is_some_and(|obj| {
+        ["key", "field_id", "id"].iter().any(|id_field| {
+            obj.get(*id_field)
+                .and_then(Value::as_str)
+                .is_some_and(|s| secret_keys.contains(s))
+        })
+    })
 }
 
 fn strip_secret_fields_inner(value: &Value, secret_keys: &HashSet<String>) -> Value {
     match value {
         Value::Object(map) => {
-            let scoped_keys = collect_declared_secret_keys(map, secret_keys);
             let mut out = Map::new();
             for (k, v) in map {
-                if is_secret_key_name(k) || scoped_keys.contains(k) || is_secret_marked_object(v) {
+                if is_secret_key_name(k) || secret_keys.contains(k) || is_secret_marked_object(v) {
                     continue;
                 }
-                out.insert(k.clone(), strip_secret_fields_inner(v, &scoped_keys));
+                out.insert(k.clone(), strip_secret_fields_inner(v, secret_keys));
             }
             Value::Object(out)
         }
         Value::Array(items) => Value::Array(
             items
                 .iter()
-                .filter(|item| !is_secret_marked_object(item))
+                .filter(|item| !is_secret_marked_object(item) && !item_matches_secret_key(item, secret_keys))
                 .map(|item| strip_secret_fields_inner(item, secret_keys))
                 .collect(),
         ),
@@ -391,10 +422,14 @@ fn strip_secret_fields_inner(value: &Value, secret_keys: &HashSet<String>) -> Va
     }
 }
 
-/// Recursively strips every field marked as secret, nested `secrets`/`secret_values` containers,
-/// credential-named keys, and any value whose schema key is marked secret BEFORE v2 emission.
+/// Recursively strips secret fields and credential containers before v2 stream emission.
+///
+/// Uses a two-pass walk to collect declared secret `key`/`field_id`/`id` identifiers anywhere in
+/// the payload tree before pruning matching keys and array items.
 pub fn strip_secret_fields(value: &Value) -> Value {
-    strip_secret_fields_inner(value, &HashSet::new())
+    let mut secret_keys = HashSet::new();
+    collect_all_declared_secret_keys(value, &mut secret_keys);
+    strip_secret_fields_inner(value, &secret_keys)
 }
 
 /// The subject of an event, reduced to the fields the frozen v1 shape names. Whatever else the
@@ -690,6 +725,7 @@ pub fn event_json_v2<S: std::hash::BuildHasher>(
             allowed_actions: allowed.iter().map(|a| (*a).to_owned()).collect(),
             exp: now_unix_secs.saturating_add(ACTION_TOKEN_TTL_SECS),
             jti: Uuid::new_v4(),
+            review_digest: subject.get("review_digest").and_then(Value::as_str).map(str::to_owned),
         };
         key.mint(&claims).ok()
     } else {
@@ -1250,5 +1286,44 @@ mod tests {
         let v2_approvals = TypeFilter::permitted_by_for_spec(approvals, StreamSpec::V2);
         assert!(v2_approvals.contains(EventKind::ApprovalRequested));
         assert!(v2_approvals.contains(EventKind::ApprovalResolved));
+    }
+
+    #[test]
+    fn strip_secret_fields_catches_nested_schema_fields_and_field_ids() {
+        let payload = json!({
+            "schema": {
+                "version": "sv.form.schema.v2",
+                "fields": [
+                    {"key": "customer", "field_id": "f_cust", "type": "text"},
+                    {"key": "tax_id", "field_id": "f_tax_01", "id": "id_tax_01", "type": "secret"},
+                    {"key": "iban", "field_id": "f_iban_02", "field_type": "secret"}
+                ]
+            },
+            "values": {
+                "customer": "Acme Corp",
+                "tax_id": "TAX-999-DO-NOT-LEAK",
+                "f_tax_01": "TAX-BY-FIELD-ID-LEAK",
+                "id_tax_01": "TAX-BY-ID-LEAK",
+                "f_iban_02": "DE89-IBAN-DO-NOT-LEAK",
+                "iban": "IBAN-KEY-LEAK"
+            },
+            "changes": [
+                {"field_id": "f_cust", "value": "Acme Corp"},
+                {"field_id": "f_iban_02", "value": "DE89-CHANGE-LEAK"}
+            ]
+        });
+        let cleaned = strip_secret_fields(&payload);
+        let rendered = cleaned.to_string();
+        assert!(rendered.contains("Acme Corp"));
+        for leaked in [
+            "TAX-999-DO-NOT-LEAK",
+            "TAX-BY-FIELD-ID-LEAK",
+            "TAX-BY-ID-LEAK",
+            "DE89-IBAN-DO-NOT-LEAK",
+            "IBAN-KEY-LEAK",
+            "DE89-CHANGE-LEAK",
+        ] {
+            assert!(!rendered.contains(leaked), "secret `{leaked}` leaked in {rendered}");
+        }
     }
 }

@@ -19,7 +19,7 @@ use axum::{
     response::IntoResponse,
 };
 use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -49,6 +49,15 @@ pub const KIND_APP_ASSEMBLY: &str = "app_assembly";
 pub const MAX_ASSEMBLY_SPACES: usize = 24;
 pub const MAX_ASSEMBLY_FORMS: usize = 64;
 pub const MAX_ASSEMBLY_LINKS: usize = 128;
+pub const MAX_ASSEMBLY_SPEC_BYTES: usize = 380_000;
+pub const MAX_ASSEMBLY_FIELDS_PER_FORM: usize = 200;
+pub const MAX_ASSEMBLY_TRANSITIONS_PER_FORM: usize = 200;
+pub const MAX_ASSEMBLY_CEL_EXPRESSIONS: usize = 256;
+pub const MAX_ASSEMBLY_CEL_EXPR_LEN: usize = 2_048;
+const MAX_ASSEMBLY_CEL_DEPTH: usize = 16;
+const ASSEMBLY_CREATIONS_PER_MINUTE: i64 = 30;
+const MAX_PENDING_ASSEMBLIES_PER_AUTHOR: i64 = 20;
+const MAX_PENDING_ASSEMBLIES_PER_WORKSPACE: i64 = 50;
 
 const VALID_PAYMENT_PROVIDERS: [&str; 4] = ["stripe", "adyen", "wechat", "alipay"];
 const PUBLIC_MODULES: [&str; 1] = ["site"];
@@ -223,10 +232,23 @@ struct NormalizedLink {
     relation_type: String,
 }
 
-fn validate_cel_expr(expr: &str, env: sv_rules::Env, path: &str) -> Result<(), ApiError> {
+fn validate_cel_expr(expr: &str, env: sv_rules::Env, path: &str, cel_count: &mut usize) -> Result<(), ApiError> {
     let trimmed = expr.trim();
     if trimmed.is_empty() {
         return Ok(());
+    }
+    if trimmed.len() > MAX_ASSEMBLY_CEL_EXPR_LEN {
+        return Err(ApiError::bad_request_coded(
+            "assembly_cel_too_long",
+            format!("CEL expression at {path} exceeds maximum length of {MAX_ASSEMBLY_CEL_EXPR_LEN} bytes"),
+        ));
+    }
+    *cel_count = cel_count.saturating_add(1);
+    if *cel_count > MAX_ASSEMBLY_CEL_EXPRESSIONS {
+        return Err(ApiError::bad_request_coded(
+            "assembly_cel_limit_exceeded",
+            format!("blueprint cannot declare more than {MAX_ASSEMBLY_CEL_EXPRESSIONS} CEL expressions"),
+        ));
     }
     sv_rules::compile(trimmed, env).map_err(|err| {
         ApiError::bad_request_coded(
@@ -237,7 +259,13 @@ fn validate_cel_expr(expr: &str, env: sv_rules::Env, path: &str) -> Result<(), A
     Ok(())
 }
 
-fn validate_cel_in_value(value: &Value, path: &str) -> Result<(), ApiError> {
+fn validate_cel_in_value(value: &Value, path: &str, depth: usize, cel_count: &mut usize) -> Result<(), ApiError> {
+    if depth > MAX_ASSEMBLY_CEL_DEPTH {
+        return Err(ApiError::bad_request_coded(
+            "assembly_nesting_too_deep",
+            format!("blueprint JSON nesting at {path} exceeds maximum depth of {MAX_ASSEMBLY_CEL_DEPTH}"),
+        ));
+    }
     match value {
         Value::Object(map) => {
             for (k, v) in map {
@@ -245,24 +273,28 @@ fn validate_cel_in_value(value: &Value, path: &str) -> Result<(), ApiError> {
                 if let Some(expr) = v.as_str() {
                     match k.as_str() {
                         "visible_if" | "required_if" | "read_only_if" | "condition" | "guard" | "when" | "validate" => {
-                            validate_cel_expr(expr, sv_rules::Env::FieldRule, &child_path)?;
+                            validate_cel_expr(expr, sv_rules::Env::FieldRule, &child_path, cel_count)?;
                         }
                         "formula" | "delta" | "default_expr" => {
-                            validate_cel_expr(expr, sv_rules::Env::Computed, &child_path)?;
+                            validate_cel_expr(expr, sv_rules::Env::Computed, &child_path, cel_count)?;
                         }
                         "cel" | "expr" if sv_rules::compile(expr.trim(), sv_rules::Env::Computed).is_err() => {
-                            validate_cel_expr(expr, sv_rules::Env::FieldRule, &child_path)?;
+                            validate_cel_expr(expr, sv_rules::Env::FieldRule, &child_path, cel_count)?;
+                        }
+                        "cel" | "expr" => {
+                            // Count even expressions that compiled cleanly as Computed.
+                            validate_cel_expr(expr, sv_rules::Env::Computed, &child_path, cel_count)?;
                         }
                         _ => {}
                     }
                 } else {
-                    validate_cel_in_value(v, &child_path)?;
+                    validate_cel_in_value(v, &child_path, depth.saturating_add(1), cel_count)?;
                 }
             }
         }
         Value::Array(items) => {
             for (idx, item) in items.iter().enumerate() {
-                validate_cel_in_value(item, &format!("{path}[{idx}]"))?;
+                validate_cel_in_value(item, &format!("{path}[{idx}]"), depth.saturating_add(1), cel_count)?;
             }
         }
         _ => {}
@@ -481,9 +513,10 @@ fn validate_and_normalize(blueprint: &AppAssemblyBlueprint) -> Result<Normalized
         }
     }
 
-    // Validate forms + field schemas + CEL expressions.
+    // Validate forms + field schemas + bounded CEL expressions.
     let mut forms: Vec<NormalizedForm> = Vec::with_capacity(blueprint.forms.len());
     let mut seen_form_keys: HashSet<(String, String)> = HashSet::with_capacity(blueprint.forms.len());
+    let mut cel_count: usize = 0;
     for (fidx, form) in blueprint.forms.iter().enumerate() {
         let space_slug = validate_slug(&form.space_slug)?;
         if !slug_to_idx.contains_key(&space_slug) {
@@ -501,11 +534,19 @@ fn validate_and_normalize(blueprint: &AppAssemblyBlueprint) -> Result<Normalized
             ));
         }
         let name = validate_name(&form.name)?;
-
-        for (fld_idx, field) in form.fields.iter().enumerate() {
-            validate_cel_in_value(field, &format!("forms[{fidx}].fields[{fld_idx}]"))?;
+        if form.fields.len() > MAX_ASSEMBLY_FIELDS_PER_FORM {
+            return Err(ApiError::bad_request_coded(
+                "assembly_form_fields_limit_exceeded",
+                format!("form '{key}' cannot declare more than {MAX_ASSEMBLY_FIELDS_PER_FORM} fields"),
+            ));
         }
         if let Some(transitions) = &form.transitions {
+            if transitions.len() > MAX_ASSEMBLY_TRANSITIONS_PER_FORM {
+                return Err(ApiError::bad_request_coded(
+                    "assembly_form_transitions_limit_exceeded",
+                    format!("form '{key}' cannot declare more than {MAX_ASSEMBLY_TRANSITIONS_PER_FORM} transitions"),
+                ));
+            }
             for (tr_idx, tr) in transitions.iter().enumerate() {
                 if !tr.is_object() {
                     return Err(ApiError::bad_request_coded(
@@ -513,10 +554,10 @@ fn validate_and_normalize(blueprint: &AppAssemblyBlueprint) -> Result<Normalized
                         format!("forms[{fidx}].transitions[{tr_idx}] must be a JSON object"),
                     ));
                 }
-                validate_cel_in_value(tr, &format!("forms[{fidx}].transitions[{tr_idx}]"))?;
             }
         }
 
+        // Run structural schema validation BEFORE compiling arbitrary CEL expressions.
         let mut schema_obj = Map::new();
         schema_obj.insert("version".to_owned(), json!("sv.form.schema.v2"));
         schema_obj.insert("fields".to_owned(), Value::Array(form.fields.clone()));
@@ -528,6 +569,15 @@ fn validate_and_normalize(blueprint: &AppAssemblyBlueprint) -> Result<Normalized
         let schema = ensure_schema_field_ids(Value::Object(schema_obj))
             .map_err(|msg| ApiError::bad_request_coded("assembly_form_schema_invalid", msg))?;
         validate_schema(&schema).map_err(|msg| ApiError::bad_request_coded("assembly_form_schema_invalid", msg))?;
+
+        for (fld_idx, field) in form.fields.iter().enumerate() {
+            validate_cel_in_value(field, &format!("forms[{fidx}].fields[{fld_idx}]"), 0, &mut cel_count)?;
+        }
+        if let Some(transitions) = &form.transitions {
+            for (tr_idx, tr) in transitions.iter().enumerate() {
+                validate_cel_in_value(tr, &format!("forms[{fidx}].transitions[{tr_idx}]"), 0, &mut cel_count)?;
+            }
+        }
 
         forms.push(NormalizedForm {
             space_slug,
@@ -738,6 +788,73 @@ fn format_assembly_item(row: &AssemblyDraftRow) -> Value {
     })
 }
 
+#[derive(Debug, FromQueryResult)]
+struct BotScopeRow {
+    project_scope: String,
+    is_runner: bool,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct CountRow {
+    total: i64,
+}
+
+async fn ensure_workspace_wide_bot(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    bot_ctx: Option<&BotAuthContext>,
+) -> Result<(), ApiError> {
+    let Some(bot) = bot_ctx else {
+        return Ok(());
+    };
+    let row = BotScopeRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT wb.project_scope, EXISTS(SELECT 1 FROM bot_runners br WHERE br.bot_id = wb.id) AS is_runner \
+         FROM workspace_bots wb \
+         WHERE wb.id = $1 AND wb.workspace_id = $2",
+        vec![bot.bot_id.into(), workspace_id.into()],
+    ))
+    .one(db)
+    .await?
+    .ok_or_else(|| ApiError::forbidden("bot does not belong to this workspace"))?;
+    if row.is_runner || row.project_scope != "all" {
+        return Err(ApiError::forbidden(
+            "project-scoped bots cannot access workspace app assemblies",
+        ));
+    }
+    Ok(())
+}
+
+async fn count_pending_assemblies_workspace(db: &impl ConnectionTrait, workspace_id: Uuid) -> Result<i64, ApiError> {
+    Ok(CountRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT COUNT(*)::bigint AS total FROM artefact_drafts \
+         WHERE workspace_id = $1 AND kind = 'app_assembly' AND status = 'pending'",
+        vec![workspace_id.into()],
+    ))
+    .one(db)
+    .await?
+    .map_or(0, |r| r.total))
+}
+
+async fn count_pending_assemblies_author(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    author_kind: &str,
+    author_id: Uuid,
+) -> Result<i64, ApiError> {
+    Ok(CountRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT COUNT(*)::bigint AS total FROM artefact_drafts \
+         WHERE workspace_id = $1 AND kind = 'app_assembly' AND status = 'pending' \
+           AND author_kind = $2 AND author_id = $3",
+        vec![workspace_id.into(), author_kind.to_owned().into(), author_id.into()],
+    ))
+    .one(db)
+    .await?
+    .map_or(0, |r| r.total))
+}
+
 /// `POST /api/v1/workspaces/{workspace_id}/assemblies/propose`
 pub async fn propose_assembly(
     State(state): State<AppState>,
@@ -750,7 +867,11 @@ pub async fn propose_assembly(
     if let Some(b) = bot_ctx {
         ensure_bot_permission(b, BotPermission::Write)?;
     }
-    require_workspace_access_from_auth(&state, &claims, bot_ctx, workspace_id).await?;
+    ensure_workspace_wide_bot(&state.db, workspace_id, bot_ctx).await?;
+    let (_actor_id, role, _is_bot) = require_workspace_access_from_auth(&state, &claims, bot_ctx, workspace_id).await?;
+    if !matches!(role.as_str(), "owner" | "admin" | "member") {
+        return Err(ApiError::forbidden("viewers cannot propose app assemblies"));
+    }
 
     if let Some(note) = &req.note
         && note.chars().count() > 2000
@@ -761,7 +882,14 @@ pub async fn propose_assembly(
         ));
     }
 
-    let normalized = validate_and_normalize(&req.blueprint)?;
+    let blueprint_json = serde_json::to_value(&req.blueprint).map_err(|_| ApiError::Internal)?;
+    if serde_json::to_vec(&blueprint_json).map_or(true, |bytes| bytes.len() > MAX_ASSEMBLY_SPEC_BYTES) {
+        return Err(ApiError::bad_request_coded(
+            "draft_too_large",
+            "the assembly blueprint exceeds the maximum allowed size",
+        ));
+    }
+
     let (author_kind, author_id) = match bot_ctx {
         Some(b) => ("bot", b.bot_id),
         None => (
@@ -770,8 +898,23 @@ pub async fn propose_assembly(
         ),
     };
 
+    // Enforce rate and pending quotas BEFORE compiling CEL expressions so throttled callers cannot
+    // burn CPU during validation.
+    if super::store::count_last_minute(&state.db, author_kind, author_id).await? >= ASSEMBLY_CREATIONS_PER_MINUTE {
+        return Err(super::handlers::rate_limited("too many drafts in the last minute"));
+    }
+    if count_pending_assemblies_author(&state.db, workspace_id, author_kind, author_id).await?
+        >= MAX_PENDING_ASSEMBLIES_PER_AUTHOR
+        || count_pending_assemblies_workspace(&state.db, workspace_id).await? >= MAX_PENDING_ASSEMBLIES_PER_WORKSPACE
+    {
+        return Err(super::handlers::rate_limited(
+            "too many pending app assembly drafts; review or withdraw existing ones first",
+        ));
+    }
+
+    let normalized = validate_and_normalize(&req.blueprint)?;
+
     let draft_id = Uuid::new_v4();
-    let blueprint_json = serde_json::to_value(&req.blueprint).map_err(|_| ApiError::Internal)?;
     let preflight_json = serde_json::to_value(&normalized.preflight).map_err(|_| ApiError::Internal)?;
     let target_json = json!({
         "schema": ASSEMBLY_SCHEMA_V1,
@@ -781,28 +924,41 @@ pub async fn propose_assembly(
         "payment_provider": normalized.payment_provider,
     });
 
-    state
-        .db
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "INSERT INTO artefact_drafts \
-             (id, workspace_id, project_id, kind, target, spec, author_kind, author_id, note, \
-              validation, capability_diff, review_digest, status) \
-             VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, '[]'::jsonb, $10, 'pending')",
-            vec![
-                draft_id.into(),
-                workspace_id.into(),
-                KIND_APP_ASSEMBLY.to_owned().into(),
-                target_json.into(),
-                blueprint_json.clone().into(),
-                author_kind.to_owned().into(),
-                author_id.into(),
-                req.note.into(),
-                preflight_json.into(),
-                normalized.preflight.digest.clone().into(),
-            ],
-        ))
-        .await?;
+    let tx = state.db.begin().await?;
+    super::store::lock_author(&tx, author_id).await?;
+    super::store::lock_author(&tx, workspace_id).await?;
+    if super::store::count_last_minute(&tx, author_kind, author_id).await? >= ASSEMBLY_CREATIONS_PER_MINUTE {
+        return Err(super::handlers::rate_limited("too many drafts in the last minute"));
+    }
+    if count_pending_assemblies_author(&tx, workspace_id, author_kind, author_id).await?
+        >= MAX_PENDING_ASSEMBLIES_PER_AUTHOR
+        || count_pending_assemblies_workspace(&tx, workspace_id).await? >= MAX_PENDING_ASSEMBLIES_PER_WORKSPACE
+    {
+        return Err(super::handlers::rate_limited(
+            "too many pending app assembly drafts; review or withdraw existing ones first",
+        ));
+    }
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO artefact_drafts \
+         (id, workspace_id, project_id, kind, target, spec, author_kind, author_id, note, \
+          validation, capability_diff, review_digest, status) \
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, '[]'::jsonb, $10, 'pending')",
+        vec![
+            draft_id.into(),
+            workspace_id.into(),
+            KIND_APP_ASSEMBLY.to_owned().into(),
+            target_json.into(),
+            blueprint_json.clone().into(),
+            author_kind.to_owned().into(),
+            author_id.into(),
+            req.note.into(),
+            preflight_json.into(),
+            normalized.preflight.digest.clone().into(),
+        ],
+    ))
+    .await?;
+    tx.commit().await?;
 
     Ok(ApiResponse::success(json!({
         "draft_id": draft_id,
@@ -824,6 +980,7 @@ pub async fn list_assemblies(
     if let Some(b) = bot_ctx {
         ensure_bot_permission(b, BotPermission::Read)?;
     }
+    ensure_workspace_wide_bot(&state.db, workspace_id, bot_ctx).await?;
     require_workspace_access_from_auth(&state, &claims, bot_ctx, workspace_id).await?;
 
     let status_filter = query.status.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -944,9 +1101,20 @@ pub async fn commit_assembly(
     })?;
     let normalized = validate_and_normalize(&blueprint)?;
 
-    if let Some(expected_digest) = req.digest.as_deref().map(str::trim).filter(|s| !s.is_empty())
-        && expected_digest != normalized.preflight.digest
-    {
+    let Some(expected_digest) = req.digest.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(ApiError::bad_request_coded(
+            "assembly_digest_required",
+            "preflight digest is required to commit an assembly",
+        ));
+    };
+    if normalized.preflight.digest != draft.review_digest {
+        return Err(ApiError::conflict_coded(
+            "assembly_digest_mismatch",
+            "stored assembly blueprint does not match its reviewed digest",
+            Some(json!({ "expected_digest": normalized.preflight.digest })),
+        ));
+    }
+    if expected_digest != draft.review_digest {
         return Err(ApiError::conflict_coded(
             "assembly_digest_mismatch",
             "the provided preflight digest does not match this blueprint",
@@ -1298,5 +1466,35 @@ mod tests {
         let mut bad_provider = sample_blueprint();
         bad_provider.payment_provider = Some("unknown_pay".to_owned());
         assert!(preflight_assembly(&bad_provider).is_err());
+
+        // Excess fields in a single form rejected before CEL compilation.
+        let mut too_many_fields = sample_blueprint();
+        too_many_fields.forms[0].fields = (0..=MAX_ASSEMBLY_FIELDS_PER_FORM)
+            .map(|i| json!({"key": format!("f_{i}"), "label": format!("F {i}"), "type": "text"}))
+            .collect();
+        too_many_fields.forms[0].transitions = None;
+        assert!(preflight_assembly(&too_many_fields).is_err());
+
+        // Excess CEL expressions across blueprint rejected.
+        let mut too_many_cel = sample_blueprint();
+        too_many_cel.forms = (0..2)
+            .map(|form_idx| AssemblyFormSpec {
+                space_slug: "coffee-hq".to_owned(),
+                key: format!("form_{form_idx}"),
+                name: format!("Form {form_idx}"),
+                fields: (0..140)
+                    .map(|i| {
+                        json!({
+                            "key": format!("f_{i}"),
+                            "label": format!("F {i}"),
+                            "type": "text",
+                            "conditional": { "visible_if": "true" }
+                        })
+                    })
+                    .collect(),
+                transitions: None,
+            })
+            .collect();
+        assert!(preflight_assembly(&too_many_cel).is_err());
     }
 }

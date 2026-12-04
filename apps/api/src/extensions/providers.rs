@@ -96,6 +96,18 @@ pub async fn put_cached(
     let ttl = validate_cache_ttl(ttl_secs)?;
     scrub_json_value(&mut payload, active_secrets);
 
+    let owned = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM installations WHERE id = $1 AND workspace_id = $2",
+            vec![installation_id.into(), workspace_id.into()],
+        ))
+        .await?
+        .is_some();
+    if !owned {
+        return Err(ApiError::not_found("installation not found"));
+    }
+
     let row = ProviderCacheEntry::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO plugin_provider_cache
@@ -105,6 +117,7 @@ pub async fn put_cached(
            payload = EXCLUDED.payload,
            expires_at = EXCLUDED.expires_at,
            cached_at = now()
+         WHERE plugin_provider_cache.workspace_id = EXCLUDED.workspace_id
          RETURNING installation_id, workspace_id, provider_key, query_hash, payload, expires_at, cached_at",
         vec![
             installation_id.into(),

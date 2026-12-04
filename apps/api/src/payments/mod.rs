@@ -29,6 +29,30 @@ pub fn normalize_provider_key(raw: &str) -> Result<String, ApiError> {
     Ok(key)
 }
 
+/// Ensures the requested payment provider is enabled in this server's runtime configuration.
+/// In particular, `"mock"` is forbidden unless `[forms] mock_payments = true` (or test scope).
+pub(crate) fn ensure_provider_enabled(provider_key: &str) -> Result<(), ApiError> {
+    if provider_key == "mock" && !crate::forms::payments::mock_enabled() {
+        return Err(ApiError::Coded {
+            status: 422,
+            code: "payment_provider_disabled",
+            message: "mock payment provider is disabled on this server".to_string(),
+            details: None,
+        });
+    }
+    Ok(())
+}
+
+/// ISO-4217 minor-unit exponent (`0` for JPY/KRW/..., `3` for KWD/BHD/..., `2` default).
+pub(crate) fn currency_minor_exponent(currency: &str) -> u32 {
+    match currency {
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV"
+        | "XAF" | "XOF" | "XPF" => 0,
+        "BHD" | "JOD" | "KWD" | "OMR" | "TND" => 3,
+        _ => 2,
+    }
+}
+
 /// Verified outcome reported by an external payment provider webhook.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -19,6 +19,8 @@ pub struct LockedDraftRow {
     pub validation: Value,
     pub review_digest: String,
     pub status: String,
+    pub expires_at: Option<Timestamp>,
+    pub is_expired: bool,
     pub created_at: Timestamp,
 }
 
@@ -54,7 +56,8 @@ pub async fn lock_draft_in_workspace(
 ) -> Result<Option<LockedDraftRow>, ApiError> {
     let row = LockedDraftRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT id, workspace_id, project_id, kind, target, spec, validation, review_digest, status, created_at \
+        "SELECT id, workspace_id, project_id, kind, target, spec, validation, review_digest, status, \
+                expires_at, (expires_at IS NOT NULL AND expires_at <= clock_timestamp()) AS is_expired, created_at \
          FROM artefact_drafts \
          WHERE workspace_id = $1 AND id = $2 \
          FOR UPDATE",

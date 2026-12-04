@@ -36,6 +36,7 @@ pub struct LockedPaymentIntent {
     pub record_id: Uuid,
     pub field_id: String,
     pub amount: Value,
+    pub provider_key: String,
     pub provider_ref: String,
     pub status: String,
     pub expires_at: Timestamp,
@@ -47,6 +48,10 @@ pub struct LockedPaymentIntent {
 
 /// Atomically claims due `plugin_job_runs` rows with `FOR UPDATE SKIP LOCKED`, enforcing at most
 /// `max_per_workspace` concurrently running jobs per workspace.
+///
+/// Serializes per-workspace slot accounting via ordered transaction-scoped advisory locks and
+/// re-verifies `status`/`next_attempt_at` inside both `picked` and the outer `UPDATE` to eliminate
+/// `PostgreSQL` `READ COMMITTED` `EvalPlanQual` double-claim races and concurrency overshoots.
 pub async fn claim_due_plugin_jobs(
     db: &DatabaseConnection,
     batch_limit: i64,
@@ -56,6 +61,22 @@ pub async fn claim_due_plugin_jobs(
         return Ok(Vec::new());
     }
     let tx = db.begin().await?;
+    // Acquire per-workspace advisory locks in deterministic workspace_id order so concurrent
+    // workers cannot read stale `running` counts and overshoot `max_per_workspace`.
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT pg_advisory_xact_lock(hashtextextended('plugin_job_claim:' || w.workspace_id::text, 0))
+         FROM (
+             SELECT DISTINCT workspace_id
+             FROM plugin_job_runs
+             WHERE status IN ('pending', 'failed')
+               AND next_attempt_at <= now()
+             ORDER BY workspace_id ASC
+         ) w",
+        vec![],
+    ))
+    .await?;
+
     let rows = ClaimedPluginJobRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "WITH running AS (
@@ -78,6 +99,8 @@ pub async fn claim_due_plugin_jobs(
              FROM plugin_job_runs p
              JOIN candidates c ON c.id = p.id
              WHERE c.running_cnt + c.rn <= $2
+               AND p.status IN ('pending', 'failed')
+               AND p.next_attempt_at <= now()
              ORDER BY p.next_attempt_at, p.id
              LIMIT $1
              FOR UPDATE OF p SKIP LOCKED
@@ -88,6 +111,8 @@ pub async fn claim_due_plugin_jobs(
              updated_at = now()
          FROM picked
          WHERE j.id = picked.id
+           AND j.status IN ('pending', 'failed')
+           AND j.next_attempt_at <= now()
          RETURNING j.id, j.workspace_id, j.installation_id, j.job_key, j.event_type,
                    j.idempotency_key, j.payload, j.status, j.attempts, j.max_attempts,
                    j.next_attempt_at, j.last_error, j.result, j.created_at, j.updated_at",
@@ -100,10 +125,11 @@ pub async fn claim_due_plugin_jobs(
 }
 
 /// Locks a `form_payment_intents` row `FOR UPDATE` inside a workspace-guarded transaction,
-/// verifying that the linked record's project belongs to `workspace_id`.
+/// strictly binding the intent to both `workspace_id` and the verified gateway config's `project_id`.
 pub async fn lock_payment_intent_for_settlement(
     tx: &DatabaseTransaction,
     workspace_id: Uuid,
+    project_id: Uuid,
     intent_id: Option<Uuid>,
     provider_ref: Option<&str>,
 ) -> Result<Option<LockedPaymentIntent>, ApiError> {
@@ -112,7 +138,7 @@ pub async fn lock_payment_intent_for_settlement(
     }
     let row = LockedPaymentIntent::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT i.id, i.record_id, i.field_id, i.amount, i.provider_ref, i.status,
+        "SELECT i.id, i.record_id, i.field_id, i.amount, i.provider_key, i.provider_ref, i.status,
                 i.expires_at, i.paid_at,
                 (i.expires_at <= clock_timestamp()) AS is_expired,
                 f.id AS form_id, p.id AS project_id
@@ -121,13 +147,15 @@ pub async fn lock_payment_intent_for_settlement(
          JOIN project_forms f ON f.id = r.form_id
          JOIN projects p ON p.id = f.project_id
          WHERE p.workspace_id = $1
+           AND p.id = $2
            AND (
-               ($2::uuid IS NOT NULL AND i.id = $2)
-               OR ($2::uuid IS NULL AND $3::text IS NOT NULL AND i.provider_ref = $3)
+               ($3::uuid IS NOT NULL AND i.id = $3)
+               OR ($3::uuid IS NULL AND $4::text IS NOT NULL AND i.provider_ref = $4)
            )
          FOR UPDATE OF i",
         vec![
             workspace_id.into(),
+            project_id.into(),
             intent_id.into(),
             provider_ref.map(str::to_owned).into(),
         ],

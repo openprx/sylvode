@@ -4,7 +4,6 @@
 //! bounded response size/timeout, host-side `{{secret:<key>}}` header interpolation, and
 //! deterministic secret leak scrubbing.
 
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +18,7 @@ use uuid::Uuid;
 use crate::error::ApiError;
 use crate::extensions::secrets::{
     PluginSecretKeyRing, PluginSecretValue, load_all_decrypted_secrets, load_decrypted_secret, record_secret_audit,
-    scrub_secrets, validate_secret_key,
+    scrub_secret_bytes, scrub_secrets, validate_secret_key,
 };
 use crate::outbound::{BlockedFn, Lookup, PolicyResolver, SystemLookup, is_blocked_ip};
 
@@ -93,56 +92,16 @@ pub enum EgressError {
     Internal(String),
 }
 
-/// Validates and normalizes an egress hostname: lowercase DNS name, no wildcards, no IP literals,
-/// no `localhost`, `.local`, or `.internal`.
+/// Validates and normalizes an egress hostname via [`sv_package::is_valid_egress_host`].
+///
+/// Requires an exact lowercase public DNS name with no wildcards, IP literals, numeric/octal IP
+/// aliases, `localhost`, `.local`, `.internal`, `.localdomain`, `.arpa`, or `.invalid`.
 pub fn normalize_and_validate_egress_host(raw: &str) -> Result<String, ApiError> {
     let host = raw.trim().to_ascii_lowercase();
-    if host.is_empty() || host.len() > 253 {
+    if !sv_package::is_valid_egress_host(&host) {
         return Err(ApiError::BadRequest(
-            "egress host must be a non-empty DNS hostname up to 253 characters".to_string(),
+            "egress host must be a valid exact public DNS hostname (no wildcards, ports, IPs, localhost, .local, .internal, .localdomain, .arpa, or .invalid)".to_string(),
         ));
-    }
-    if host.contains('*')
-        || host.contains(':')
-        || host.contains('/')
-        || host.contains('?')
-        || host.contains('#')
-        || host.contains('@')
-        || host.starts_with('[')
-        || host.ends_with(']')
-    {
-        return Err(ApiError::BadRequest(
-            "egress host must be an exact DNS hostname without wildcards, ports, or paths".to_string(),
-        ));
-    }
-    if host.parse::<IpAddr>().is_ok() {
-        return Err(ApiError::BadRequest(
-            "egress host must not be a literal IP address".to_string(),
-        ));
-    }
-    if host == "localhost"
-        || !host.contains('.')
-        || host
-            .rsplit_once('.')
-            .is_some_and(|(_, tld)| matches!(tld, "localhost" | "local" | "internal"))
-    {
-        return Err(ApiError::BadRequest(
-            "egress host must be a public DNS domain (localhost, .local, and .internal are forbidden)".to_string(),
-        ));
-    }
-    for label in host.split('.') {
-        if label.is_empty()
-            || label.len() > 63
-            || label.starts_with('-')
-            || label.ends_with('-')
-            || !label
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        {
-            return Err(ApiError::BadRequest(format!(
-                "egress host contains an invalid DNS label: `{label}`"
-            )));
-        }
     }
     Ok(host)
 }
@@ -165,6 +124,17 @@ pub fn normalize_allowed_methods(methods: &[String]) -> Result<Vec<String>, ApiE
     Ok(out)
 }
 
+fn has_forbidden_path_traversal(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    path.split('/').any(|seg| seg == ".." || seg == ".")
+        || path.contains('\\')
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%25")
+        || lower.contains("%00")
+}
+
 /// Validates an egress grant's path prefixes.
 pub fn normalize_path_prefixes(prefixes: &[String]) -> Result<Vec<String>, ApiError> {
     if prefixes.is_empty() {
@@ -173,7 +143,12 @@ pub fn normalize_path_prefixes(prefixes: &[String]) -> Result<Vec<String>, ApiEr
     let mut out = Vec::with_capacity(prefixes.len());
     for prefix in prefixes {
         let trimmed = prefix.trim();
-        if !trimmed.starts_with('/') || trimmed.contains("..") || trimmed.contains('?') || trimmed.contains('#') {
+        if !trimmed.starts_with('/')
+            || trimmed.contains("..")
+            || trimmed.contains('?')
+            || trimmed.contains('#')
+            || has_forbidden_path_traversal(trimmed)
+        {
             return Err(ApiError::BadRequest(format!(
                 "path_prefix `{prefix}` must start with `/` and contain no traversal or query"
             )));
@@ -188,8 +163,7 @@ pub fn normalize_path_prefixes(prefixes: &[String]) -> Result<Vec<String>, ApiEr
 /// Checks whether a parsed URL path matches a granted prefix without path traversal.
 #[must_use]
 pub fn path_matches_prefixes(path: &str, prefixes: &[String]) -> bool {
-    let lower = path.to_ascii_lowercase();
-    if path.split('/').any(|seg| seg == "..") || lower.contains("%2e%2e") || lower.contains("%2f") {
+    if has_forbidden_path_traversal(path) {
         return false;
     }
     prefixes.iter().any(|prefix| {
@@ -233,6 +207,11 @@ pub fn check_egress_policy(
         .ok_or_else(|| EgressError::InvalidUrl("URL must contain a host".to_string()))?
         .to_ascii_lowercase();
     if !allow_http_for_test {
+        if url.port().is_some_and(|p| p != 443) {
+            return Err(EgressError::InvalidUrl(
+                "non-standard HTTPS ports are forbidden for plugin egress".to_string(),
+            ));
+        }
         normalize_and_validate_egress_host(&host).map_err(|err| EgressError::ForbiddenHost(err.to_string()))?;
     }
     let method_upper = method.trim().to_ascii_uppercase();
@@ -334,6 +313,7 @@ pub async fn upsert_egress_grant(
            approved_by = EXCLUDED.approved_by,
            approved_at = now(),
            revoked_at = NULL
+         WHERE installation_egress_grants.workspace_id = EXCLUDED.workspace_id
          RETURNING id, workspace_id, installation_id, host, allowed_methods, path_prefixes,
                    approved_by, approved_at, revoked_at",
         vec![
@@ -439,7 +419,14 @@ impl PluginHttpClient {
             .map_err(|err| EgressError::Internal(err.to_string()))?;
         let (url, method, host) = check_egress_policy(&req.url, &req.method, &grants, self.allow_http_for_test)?;
 
-        // Also check that raw body does not accidentally embed a secret placeholder we do not support.
+        // Reject secret placeholders in raw request bodies; secrets may only be injected into headers.
+        if let Some(body) = req.body.as_deref()
+            && body.windows(b"{{secret:".len()).any(|w| w == b"{{secret:")
+        {
+            return Err(EgressError::InvalidSecretPlaceholder(
+                "secret placeholders are only allowed inside HTTP headers, never in request bodies".to_string(),
+            ));
+        }
         let mut all_headers = req.headers;
         for (header_name, secret_key) in req.secret_injections {
             validate_secret_key(&secret_key).map_err(|_| EgressError::InvalidSecretPlaceholder(secret_key.clone()))?;
@@ -528,10 +515,7 @@ impl PluginHttpClient {
             body_bytes.extend_from_slice(&chunk);
         }
 
-        let scrubbed_body = match String::from_utf8(body_bytes) {
-            Ok(text) => scrub_secrets(&text, &scrub_refs).into_bytes(),
-            Err(err) => err.into_bytes(),
-        };
+        let scrubbed_body = scrub_secret_bytes(&body_bytes, &scrub_refs);
 
         Ok(PluginHttpResponse {
             status: status.as_u16(),
@@ -600,6 +584,10 @@ mod tests {
         assert!(normalize_and_validate_egress_host("localhost").is_err());
         assert!(normalize_and_validate_egress_host("db.internal").is_err());
         assert!(normalize_and_validate_egress_host("svc.local").is_err());
+        assert!(normalize_and_validate_egress_host("box.localdomain").is_err());
+        assert!(normalize_and_validate_egress_host("router.home.arpa").is_err());
+        assert!(normalize_and_validate_egress_host("0177.0.0.1").is_err());
+        assert!(normalize_and_validate_egress_host("bad.invalid").is_err());
     }
 
     #[test]
@@ -649,6 +637,33 @@ mod tests {
             "/v1/charges%2e%2e/secret",
             &["/v1/charges".to_string()]
         ));
+        assert!(!path_matches_prefixes(
+            "/v1/charges/.%2e/customers",
+            &["/v1/charges".to_string()]
+        ));
+        assert!(!path_matches_prefixes(
+            "/v1/charges/%2e./customers",
+            &["/v1/charges".to_string()]
+        ));
+        assert!(!path_matches_prefixes(
+            "/v1/charges/%252e%252e/customers",
+            &["/v1/charges".to_string()]
+        ));
+        assert!(!path_matches_prefixes(
+            "/v1/charges/%5c../customers",
+            &["/v1/charges".to_string()]
+        ));
+        assert!(!path_matches_prefixes(
+            "/v1/charges\\../customers",
+            &["/v1/charges".to_string()]
+        ));
+
+        // Non-443 HTTPS port rejected in production policy
+        assert!(matches!(
+            check_egress_policy("https://api.stripe.com:8443/v1/charges", "GET", &grants, false),
+            Err(EgressError::InvalidUrl(_))
+        ));
+        assert!(check_egress_policy("https://api.stripe.com:443/v1/charges", "GET", &grants, false).is_ok());
 
         // Secret placeholders in URLs rejected
         assert!(matches!(
