@@ -43,6 +43,7 @@ mod proposal_mentions;
 pub mod proposal_template;
 pub mod release_readiness;
 pub mod search;
+pub mod spaces;
 pub mod sprint;
 pub mod trust_score;
 pub mod upload;

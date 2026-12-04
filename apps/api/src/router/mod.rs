@@ -25,6 +25,7 @@ mod packages;
 mod planning;
 mod projects;
 mod site;
+mod spaces;
 mod uploads;
 
 const MAX_HTTP_REQUEST_BYTES: usize = 200 * 1024 * 1024;
@@ -49,6 +50,7 @@ pub const ROUTER_SOURCES: &[(&str, &str)] = &[
     ("planning.rs", include_str!("planning.rs")),
     ("projects.rs", include_str!("projects.rs")),
     ("site.rs", include_str!("site.rs")),
+    ("spaces.rs", include_str!("spaces.rs")),
     ("uploads.rs", include_str!("uploads.rs")),
 ];
 
@@ -96,6 +98,7 @@ pub fn build_router_with_inbound(
         .merge(nav::routes(&auth_state))
         .merge(packages::routes(&auth_state))
         .merge(site::routes(&auth_state))
+        .merge(spaces::routes(&auth_state))
         // Defence in depth for the catalogue: a matched route with no entry is refused.
         .layer(axum_middleware::from_fn(api::catalogue::guard::guard))
         // Every request runs with its transport (TLS or not) known, for the secret field rules.
