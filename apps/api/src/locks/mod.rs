@@ -8,6 +8,7 @@ mod redemption;
 mod sprints;
 mod stage2;
 mod stage3;
+mod stage4;
 pub(crate) use redemption::Redemption;
 pub use stage2::{
     ClaimedPluginJobRow, LockedPaymentIntent, claim_due_plugin_jobs, lock_installation_in_workspace,
@@ -16,6 +17,10 @@ pub use stage2::{
 pub use stage3::{
     LockedAiTaskRow, LockedDraftRow, LockedFormRecordRow, lock_ai_task_in_workspace, lock_draft_in_workspace,
     lock_form_record_in_workspace,
+};
+pub use stage4::{
+    ConsumedSsoAuthState, LockedSsoProviderRow, LockedUserRow, consume_sso_auth_state, lock_sso_provider_in_workspace,
+    lock_user_for_revocation,
 };
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};

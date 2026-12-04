@@ -4,6 +4,7 @@ mod alerts;
 mod auth_workspace;
 mod catalogue;
 mod drafts;
+mod enterprise;
 mod extensions;
 mod flow;
 mod forms;
@@ -29,6 +30,7 @@ pub static TABLES: &[&[Entry]] = &[
     auth_workspace::ENTRIES,
     catalogue::ENTRIES,
     drafts::ENTRIES,
+    enterprise::ENTRIES,
     extensions::ENTRIES,
     flow::ENTRIES,
     forms::ENTRIES,

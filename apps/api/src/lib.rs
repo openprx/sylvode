@@ -1,6 +1,7 @@
 pub mod catalogue;
 pub mod config;
 pub mod drafts;
+pub mod enterprise;
 pub mod entities;
 pub mod error;
 pub mod events;

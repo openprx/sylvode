@@ -77,18 +77,18 @@ fn account_address_key(email: &str, headers: &HeaderMap, peer: &Peer) -> RateKey
 }
 
 #[derive(Debug, Serialize)]
-struct UserResponse {
-    id: String,
-    email: String,
-    name: String,
+pub(crate) struct UserResponse {
+    pub(crate) id: String,
+    pub(crate) email: String,
+    pub(crate) name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    role: Option<String>,
+    pub(crate) role: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    avatar_url: Option<String>,
+    pub(crate) avatar_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    created_at: Option<String>,
+    pub(crate) created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    updated_at: Option<String>,
+    pub(crate) updated_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,8 +138,8 @@ pub struct AuthTokens {
 
 #[derive(Debug, Serialize)]
 pub struct AuthResponse {
-    user: UserResponse,
-    tokens: AuthTokens,
+    pub(crate) user: UserResponse,
+    pub(crate) tokens: AuthTokens,
 }
 
 #[derive(Debug, Serialize)]
@@ -932,6 +932,37 @@ async fn build_auth_response(
     )?;
 
     Ok((tokens, (access_cookie, refresh_cookie)))
+}
+
+/// Issues a fresh console session (`console_sessions` row + access/refresh JWT pair + cookies)
+/// for an already-authenticated active user (e.g. after Enterprise SSO OIDC/SAML verification).
+pub(crate) async fn issue_sso_console_session(
+    state: &AppState,
+    user_id: uuid::Uuid,
+) -> Result<(AuthResponse, (HeaderValue, HeaderValue)), ApiError> {
+    let row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id::text AS id, email, name, role, avatar_url, is_active, session_version, \
+                    created_at, updated_at \
+             FROM users WHERE id = $1",
+            vec![user_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| ApiError::Unauthorized("user not found".to_string()))?;
+
+    let is_active = row.try_get::<bool>("", "is_active").map_err(|_| ApiError::Internal)?;
+    if !is_active {
+        return Err(ApiError::Unauthorized("user account is inactive".to_string()));
+    }
+    let session_version = row
+        .try_get::<i64>("", "session_version")
+        .map_err(|_| ApiError::Internal)?;
+    let user = user_response_from_row(&row)?;
+    let jwt = jwt_manager(state);
+    let (tokens, cookies) = build_auth_response(&jwt, state, &user, session_version, &new_session_id()).await?;
+    Ok((AuthResponse { user, tokens }, cookies))
 }
 
 /// `Secure` is dropped only when `allow_insecure_cookies` is true, which
