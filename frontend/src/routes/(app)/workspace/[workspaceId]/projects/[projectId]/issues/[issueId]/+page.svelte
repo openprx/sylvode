@@ -64,6 +64,7 @@
 	} from '#lib/components/comments/quote-comment.js';
 	import AgentTasksPanel from '#lib/project/agent-tasks/AgentTasksPanel.svelte';
 	import ActivityPanel from '#lib/project/issue-detail/ActivityPanel.svelte';
+	import UniversalLinksPanel from '#lib/spaces/UniversalLinksPanel.svelte';
 	import { itemFieldActivityText } from '#lib/project/issue-detail/activity-text.js';
 	import {
 		ACTIVITY_PAGE_SIZE,
@@ -1962,6 +1963,16 @@
 						text={formatActivity}
 						author={getActivityAuthor}
 						date={formatDate}
+					/>
+
+					<UniversalLinksPanel
+						{workspaceId}
+						entityKind="work_item"
+						entityId={issue.id}
+						spaceId={projectId}
+						compact
+						collapsible
+						defaultOpen={false}
 					/>
 				</div>
 			</div>

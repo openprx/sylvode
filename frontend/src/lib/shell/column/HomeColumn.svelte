@@ -55,7 +55,10 @@
 	const workspaceQuickRows = $derived.by((): NavRow[] => {
 		if (!workspaceId) return [];
 		const ws = encodeURIComponent(workspaceId);
-		return [
+		const spacesHref = `/workspace/${ws}/spaces`;
+		const hasCustomSpacesRow =
+			groups?.some((group) => group.rows.some((row) => row.href === spacesHref)) ?? false;
+		const rows: NavRow[] = [
 			{
 				id: `ws-overview:${workspaceId}`,
 				label: tr('shell.column.home.workspaceOverview'),
@@ -66,6 +69,18 @@
 				attrs: { 'data-home-row': 'workspace-overview' }
 			}
 		];
+		if (!hasCustomSpacesRow) {
+			rows.push({
+				id: `ws-spaces:${workspaceId}`,
+				label: tr('spaces.navLabel'),
+				href: spacesHref,
+				glyph: 'layers',
+				level: 0,
+				parentId: null,
+				attrs: { 'data-home-row': 'workspace-spaces' }
+			});
+		}
+		return rows;
 	});
 	let customising = $state(false);
 

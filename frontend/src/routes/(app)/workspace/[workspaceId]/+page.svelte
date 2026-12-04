@@ -14,6 +14,7 @@
 		FolderKanban,
 		Globe,
 		Kanban,
+		Layers,
 		ListChecks,
 		Plus,
 		Puzzle,
@@ -21,6 +22,7 @@
 		Search,
 		Settings,
 		ShieldAlert,
+		Sparkles,
 		TableProperties,
 		Users,
 		Workflow
@@ -37,6 +39,7 @@
 	import KpiCard from '#lib/components/overview/KpiCard.svelte';
 	import ProgressBar from '#lib/components/overview/ProgressBar.svelte';
 	import WorkloadList from '#lib/components/overview/WorkloadList.svelte';
+	import PresetPickerModal from '#lib/spaces/PresetPickerModal.svelte';
 	import {
 		overviewApi,
 		type WorkspaceOverviewResponse,
@@ -68,6 +71,7 @@
 
 	// Create project modal
 	let showCreateModal = $state(false);
+	let showPresetModal = $state(false);
 	let keyTouched = $state(false);
 	let createForm = $state({
 		name: '',
@@ -441,6 +445,25 @@
 						{$t('workspace.home.flowEnable')}
 					</a>
 				{/if}
+
+				<a
+					href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
+					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
+					data-testid="workspace-home-spaces-link"
+				>
+					<Layers class="h-4 w-4 text-fg-muted" aria-hidden={true} />
+					{$t('spaces.quickEntry')}
+				</a>
+
+				<button
+					type="button"
+					onclick={() => (showPresetModal = true)}
+					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
+					data-testid="workspace-home-preset-btn"
+				>
+					<Sparkles class="h-4 w-4 text-fg-muted" aria-hidden={true} />
+					{$t('spaces.presetQuickAction')}
+				</button>
 
 				<a
 					href={resolve('/(app)/workspace/[workspaceId]/milestones', { workspaceId })}
@@ -1184,3 +1207,13 @@
 		</div>
 	</DestructiveDialog>
 {/if}
+
+<PresetPickerModal
+	open={showPresetModal}
+	{workspaceId}
+	onclose={() => (showPresetModal = false)}
+	onapplied={async () => {
+		void projectOptionsStore.ensureLoaded(true);
+		await goto(resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId }));
+	}}
+/>

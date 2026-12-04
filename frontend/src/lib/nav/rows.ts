@@ -72,7 +72,8 @@ export function glyphOf(icon: string | null, fallback: GlyphName): GlyphName {
 		'star',
 		'layout-template',
 		'globe',
-		'puzzle'
+		'puzzle',
+		'layers'
 	];
 	return icon && known.includes(icon) ? (icon as GlyphName) : fallback;
 }
