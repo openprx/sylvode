@@ -1,8 +1,9 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { latestWatchActivity, refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
-	import WatchControl from '#lib/nav/WatchControl.svelte';
+	import { getRailShortcuts } from '#lib/shell/context.js';
+	import { shortcutId } from '#lib/shell/shortcuts.svelte.js';
+	import { Pin, PinOff } from '@lucide/svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -459,9 +460,58 @@
 			dueValue = timestampToDueDate(response.data.due_at);
 		}
 
-		refreshWatchedTarget(workspaceId, { kind: 'work_item', id: issue.id });
 		void reloadActivities();
 		return true;
+	}
+
+	const railShortcuts = getRailShortcuts();
+	const issueShortcutId = $derived(issue ? shortcutId('issue', issue.id) : null);
+	const isPinnedToRail = $derived(
+		Boolean(railShortcuts && issueShortcutId && railShortcuts.has(issueShortcutId))
+	);
+
+	$effect(() => {
+		if (!issue || !railShortcuts || !issueShortcutId || !railShortcuts.has(issueShortcutId)) return;
+		const code = formatIssueCode(issue);
+		railShortcuts.refresh({
+			id: issueShortcutId,
+			label: code,
+			tooltip: `${code} · ${issue.title}`,
+			href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]', {
+				workspaceId,
+				projectId,
+				issueId: issue.id
+			})
+		});
+	});
+
+	function togglePinToRail() {
+		if (!issue || !railShortcuts || !issueShortcutId) return;
+		if (railShortcuts.has(issueShortcutId)) {
+			railShortcuts.remove(issueShortcutId);
+			toast.success(get(t)('issue.unpinnedFromRail'));
+			return;
+		}
+		const code = formatIssueCode(issue);
+		const result = railShortcuts.add({
+			id: issueShortcutId,
+			kind: 'issue',
+			label: code,
+			tooltip: `${code} · ${issue.title}`,
+			href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]', {
+				workspaceId,
+				projectId,
+				issueId: issue.id
+			}),
+			workspaceId,
+			projectId,
+			objectId: issue.id
+		});
+		if (!result.ok) {
+			toast.error(get(t)(result.reason));
+		} else {
+			toast.success(get(t)('issue.pinnedToRail'));
+		}
 	}
 
 	async function saveIssueEdit() {
@@ -1331,18 +1381,21 @@
 					<span class="font-medium text-fg">{formatIssueCode(issue)}</span>
 				</div>
 				<div class="flex flex-wrap gap-2">
-					<WatchControl
-						ws={workspaceId}
-						kind="work_item"
-						id={issue.id}
-						title={issue.title}
-						seenUntil={latestWatchActivity([
-							issue.updated_at,
-							...comments.map((comment) => comment.updated_at),
-							...activities.map((activity) => activity.created_at)
-						])}
-						header
-					/>
+					{#if railShortcuts}
+						<Button
+							variant={isPinnedToRail ? 'secondary' : 'text'}
+							size="sm"
+							onclick={togglePinToRail}
+						>
+							{#if isPinnedToRail}
+								<PinOff class="mr-1 inline h-3.5 w-3.5" aria-hidden={true} />
+								{$t('issue.unpinFromRail')}
+							{:else}
+								<Pin class="mr-1 inline h-3.5 w-3.5" aria-hidden={true} />
+								{$t('issue.pinToRail')}
+							{/if}
+						</Button>
+					{/if}
 					<Button variant="text" size="sm" onclick={toggleIssueEditMode}>
 						{editingIssue ? $t('issue.cancelEdit') : $t('common.edit')}
 					</Button>

@@ -1,4 +1,3 @@
-import { refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
 import { get } from 'svelte/store';
 import { t as translate } from 'svelte-i18n';
 import { formsApi } from '#lib/api/forms.js';
@@ -186,8 +185,6 @@ export class LayoutRuntime {
 				return { status: 'error', error: 'record_missing' };
 			}
 			result = await formsApi.updateRecord(recordId, { values });
-			if (result.code === 0 && result.data)
-				refreshWatchedTarget(result.data.workspace_id, { kind: 'record', id: recordId });
 		} else {
 			result = await formsApi.createRecord(formId, { values });
 		}

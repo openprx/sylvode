@@ -8,7 +8,6 @@
 </script>
 
 <script lang="ts">
-	import RecordWatchHeader from '#lib/nav/RecordWatchHeader.svelte';
 	/**
 	 * Read-only record details beside the record list.
 	 *
@@ -36,13 +35,7 @@
 		Trash2,
 		X
 	} from '@lucide/svelte';
-	import {
-		formsApi,
-		type FormChildRecord,
-		type FormField,
-		type FormRecord,
-		type UniversalForm
-	} from '#lib/api/forms.js';
+	import type { FormChildRecord, FormField, FormRecord, UniversalForm } from '#lib/api/forms.js';
 	import type { RecordPluginActionSurface } from '#lib/plugins/record-entries.js';
 	import type { DetailHeaderFields, DetailSection } from '#lib/forms/detail-layout.js';
 	import { sectionFieldsForRecord } from '#lib/forms/detail-layout.js';
@@ -172,16 +165,6 @@
 		onrecalculate,
 		hosted = false
 	}: Props = $props();
-
-	const openRecordId = $derived(record?.id);
-	const activity = $derived(
-		openRecordId
-			? Promise.all([
-					formsApi.listRecordComments(openRecordId, { per_page: 1 }),
-					formsApi.listRecordEvents(openRecordId, 1)
-				])
-			: undefined
-	);
 
 	const MIN_WIDTH = 360;
 	const DOCK_MIN_CONTAINER = 1000;
@@ -844,15 +827,6 @@
 			{#key record.id}
 				<div class="record-content">
 					<header class="sticky top-0 z-10 space-y-1.5 bg-raised px-4 pt-4 pb-3">
-						{#await activity then snapshot}
-							<RecordWatchHeader
-								{record}
-								formKey={form.key}
-								comments={snapshot?.[0].data?.items ?? []}
-								events={snapshot?.[1].data?.items ?? []}
-								formatDate={formatInstant}
-							/>
-						{/await}
 						<h2
 							id={headingId}
 							tabindex="-1"

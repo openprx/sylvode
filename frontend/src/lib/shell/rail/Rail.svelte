@@ -127,7 +127,12 @@
 			<div class="divider" role="separator" data-shell="rail-divider"></div>
 			<div class="shortcuts" data-shell="rail-shortcuts">
 				{#each model.shortcuts as item (item.id)}
-					<RailItem {item} tabindex={item.id === stopId ? 0 : -1} onactivate={activate} />
+					<RailItem
+						{item}
+						tabindex={item.id === stopId ? 0 : -1}
+						onactivate={activate}
+						onremove={(id) => shortcuts.remove(id)}
+					/>
 				{/each}
 			</div>
 		{/if}

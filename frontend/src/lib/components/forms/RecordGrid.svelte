@@ -11,7 +11,6 @@
 </script>
 
 <script lang="ts">
-	import WatchControl from '#lib/nav/WatchControl.svelte';
 	/**
 	 * The record table. A row opens the record side panel: a click anywhere on the row except its
 	 * own controls, or Enter on the title link. The title is a real link to the full record page,
@@ -199,7 +198,7 @@
 	}
 
 	const headerButton =
-		'inline-flex min-h-6 items-center gap-1 rounded-control text-start font-medium hover:text-fg';
+		'inline-flex min-h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-control text-start font-medium hover:text-fg';
 
 	const pageIds = $derived(records.map((record) => record.id));
 	const allPageSelected = $derived(
@@ -218,11 +217,11 @@
 {#snippet sortIcon(key: string)}
 	{#if sort?.field === key}
 		{#if sort.direction === 'desc'}<ArrowDown
-				class="h-3.5 w-3.5"
+				class="h-3.5 w-3.5 shrink-0"
 				aria-hidden="true"
-			/>{:else}<ArrowUp class="h-3.5 w-3.5" aria-hidden="true" />{/if}
+			/>{:else}<ArrowUp class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{/if}
 	{:else}
-		<ArrowUpDown class="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
+		<ArrowUpDown class="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
 	{/if}
 {/snippet}
 
@@ -247,7 +246,7 @@
 					/>
 				</th>
 				<th
-					class="w-56 px-4 py-3 text-start font-medium text-fg-muted"
+					class="min-w-60 max-w-80 px-4 py-3 text-start font-medium whitespace-nowrap text-fg-muted"
 					aria-sort={ariaSort('title')}
 				>
 					<button
@@ -261,10 +260,10 @@
 				{#each fields as field (field.key)}
 					{@const sortable = sortableKeys.includes(field.key)}
 					<th
-						class="px-4 py-3 text-start font-medium text-fg-muted"
+						class="px-4 py-3 text-start font-medium whitespace-nowrap text-fg-muted"
 						aria-sort={sortable ? ariaSort(field.key) : undefined}
 					>
-						<div class="flex flex-wrap items-center gap-1.5">
+						<div class="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
 							{#if sortable}
 								<button
 									type="button"
@@ -274,11 +273,11 @@
 									>{fieldLabel(field)}{@render sortIcon(field.key)}</button
 								>
 							{:else}
-								<span>{fieldLabel(field)}</span>
+								<span class="whitespace-nowrap">{fieldLabel(field)}</span>
 							{/if}
 							{#each headerBadges(field) as badge (badge.attr)}
 								<span
-									class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-caption font-medium {toneClass[
+									class="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-caption font-medium whitespace-nowrap {toneClass[
 										badge.tone
 									]}"
 									{...{ [`data-${badge.attr}`]: badge.value }}>{badge.label}</span
@@ -287,7 +286,9 @@
 						</div>
 					</th>
 				{/each}
-				<th class="px-4 py-3 text-end font-medium text-fg-muted">{$t('common.actions')}</th>
+				<th class="px-4 py-3 text-end font-medium whitespace-nowrap text-fg-muted"
+					>{$t('common.actions')}</th
+				>
 			</tr>
 		</thead>
 		<tbody bind:this={tbody} class="divide-y divide-line">
@@ -311,19 +312,14 @@
 							onchange={() => onToggleSelected(record.id)}
 						/>
 					</td>
-					<td class="relative px-4 py-3"
-						><WatchControl
-							ws={record.workspace_id}
-							kind="record"
-							id={record.id}
-							title={record.title}
-						/>
+					<td class="relative min-w-60 max-w-80 px-4 py-3">
 						{#if selected}
 							<span class="absolute inset-y-0 start-0 w-[3px] bg-primary" aria-hidden="true"></span>
 						{/if}
 						<a
 							href={recordHref(record.id)}
-							class="rounded-[var(--radius-sm)] font-medium text-fg hover:underline"
+							title={record.title}
+							class="block truncate rounded-[var(--radius-sm)] font-medium text-fg hover:underline"
 							tabindex={record.id === rovingId ? 0 : -1}
 							aria-controls="record-panel"
 							aria-expanded={selected}
@@ -336,8 +332,8 @@
 						</div>
 					</td>
 					{#each fields as field (field.key)}
-						<td class="max-w-64 px-4 py-3 text-fg">
-							<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+						<td class="max-w-64 px-4 py-3 whitespace-nowrap text-fg">
+							<div class="flex min-w-0 flex-nowrap items-center gap-1.5">
 								<span class="min-w-0 max-w-full truncate"
 									><FieldValue
 										{field}
@@ -348,7 +344,7 @@
 								>
 								{#each cellBadges(field, record) as badge (badge.attr)}
 									<span
-										class="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-caption font-medium {toneClass[
+										class="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-caption font-medium whitespace-nowrap {toneClass[
 											badge.tone
 										]}"
 										{...{ [`data-${badge.attr}`]: badge.value }}>{badge.label}</span

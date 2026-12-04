@@ -5,6 +5,7 @@
 			"destinations": "Destinations",
 			"homeUnread": "{label}, {count} unread notifications",
 			"editNavigation": "Edit navigation",
+			"unpinShortcut": "Unpin {label} from rail",
 			"more": "More",
 			"account": "Account: {name}",
 			"editor": {

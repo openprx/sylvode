@@ -1,4 +1,3 @@
-import { refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
 import { tick } from 'svelte';
 import {
 	cloneFormsSnapshot,
@@ -378,8 +377,6 @@ export class SessionController extends FormsController {
 		);
 		if (!version) return { code: 409, message: translate('forms.session.conflict'), data: null };
 		const result = await formsApi.updateRecord(recordId, { ...data, ...version });
-		if (result.code === 0 && result.data)
-			refreshWatchedTarget(result.data.workspace_id, { kind: 'record', id: recordId });
 		if (result.code === 409 && result.error_code !== 'unique_conflict') {
 			this.s.formsSessionConflict = true;
 			this.s.formsSessionRemoteChanged = true;

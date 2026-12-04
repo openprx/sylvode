@@ -4,7 +4,6 @@
 	import { commerceCapabilities } from '#lib/forms/commerce.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import RecordCommerceActions from '#lib/components/forms/RecordCommerceActions.svelte';
-	import RecordWatchHeader from '#lib/nav/RecordWatchHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
@@ -648,13 +647,6 @@
 						<p class="mt-1 font-mono text-meta text-fg-muted">{record.id}</p>
 					</div>
 					<div class="grid gap-2 text-right text-meta text-fg-muted">
-						<RecordWatchHeader
-							{record}
-							formKey={form.key}
-							{comments}
-							events={recordEvents}
-							{formatDate}
-						/>
 						{#if detailHeaderBadgeField}
 							<div
 								class="flex justify-end"

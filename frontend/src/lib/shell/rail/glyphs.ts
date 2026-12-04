@@ -1,5 +1,6 @@
 import type { Component } from 'svelte';
 import Bot from '@lucide/svelte/icons/bot';
+import CircleDot from '@lucide/svelte/icons/circle-dot';
 import FileText from '@lucide/svelte/icons/file-text';
 import Folder from '@lucide/svelte/icons/folder';
 import FolderKanban from '@lucide/svelte/icons/folder-kanban';
@@ -19,6 +20,7 @@ const GLYPHS: Record<string, Glyph> = {
 	'folder-kanban': FolderKanban,
 	workflow: Workflow,
 	bot: Bot,
+	'circle-dot': CircleDot,
 	landmark: Landmark,
 	folder: Folder,
 	'table-2': Table2,

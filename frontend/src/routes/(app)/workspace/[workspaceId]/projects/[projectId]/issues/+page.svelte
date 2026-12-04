@@ -1,7 +1,6 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import WatchControl from '#lib/nav/WatchControl.svelte';
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
@@ -671,12 +670,6 @@
 								<td class="px-4 py-3">
 									<div class="space-y-1">
 										<p class="text-support font-medium text-fg">
-											<WatchControl
-												ws={workspaceId}
-												kind="work_item"
-												id={issue.id}
-												title={issue.title}
-											/>
 											<a
 												href={resolve(
 													'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
@@ -751,7 +744,6 @@
 				{#each issues as issue (issue.id)}
 					<div class="flex items-start gap-2 pl-4">
 						<div class="pt-4">{@render checkbox(issue)}</div>
-						<WatchControl ws={workspaceId} kind="work_item" id={issue.id} title={issue.title} />
 						<button
 							class="w-full space-y-2 p-4 text-left hover:bg-surface"
 							onclick={() => goToIssue(issue.id)}

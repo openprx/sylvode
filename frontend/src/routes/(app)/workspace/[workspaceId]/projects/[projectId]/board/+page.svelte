@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
@@ -294,7 +293,6 @@
 		}
 
 		if (response.data) {
-			refreshWatchedTarget(workspaceId, { kind: 'work_item', id: issueId });
 			const updatedIssue = response.data;
 			issues = issues.map((issue) => (issue.id === issueId ? updatedIssue : issue));
 		}

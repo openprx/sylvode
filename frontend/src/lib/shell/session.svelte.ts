@@ -8,6 +8,7 @@ import { apiClient } from '#lib/api/client.js';
 import { authApi, type User } from '#lib/api/auth.js';
 import { flowApi } from '#lib/api/flow.js';
 import { formsApi } from '#lib/api/forms.js';
+import { issuesApi } from '#lib/api/issues.js';
 import { notificationsApi } from '#lib/api/notifications.js';
 import { workspacesApi } from '#lib/api/workspaces.js';
 import { clearLayoutDataCache } from '#lib/layout/data.js';
@@ -99,11 +100,13 @@ export async function checkShortcut(
 	if (shortcut.kind === 'project')
 		return projects.some((p) => p.id === shortcut.projectId) ? 'available' : 'gone';
 	const result =
-		shortcut.kind === 'form' && shortcut.formId
-			? await formsApi.get(shortcut.formId)
-			: shortcut.kind === 'flow-page' && shortcut.objectId
-				? await flowApi.getObject(shortcut.objectId)
-				: null;
+		shortcut.kind === 'issue' && shortcut.objectId
+			? await issuesApi.get(shortcut.objectId)
+			: shortcut.kind === 'form' && shortcut.formId
+				? await formsApi.get(shortcut.formId)
+				: shortcut.kind === 'flow-page' && shortcut.objectId
+					? await flowApi.getObject(shortcut.objectId)
+					: null;
 	if (!result) return 'available';
 	if (result.code === 0) return 'available';
 	return result.code === 403 || result.code === 404 ? 'gone' : 'error';
