@@ -12,6 +12,7 @@
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import { catalogueApi, type Risk } from './api';
+	import { describeCapability } from './capability-labels';
 	import ImportModal from './ImportModal.svelte';
 	import IndexImage from './IndexImage.svelte';
 	import { indexApi, type IndexPluginDetail, type IndexVersion } from './index-api';
@@ -25,6 +26,7 @@
 		type Role
 	} from './index-logic';
 	import { pickText, riskTone } from './logic';
+	import { describeSlot } from './scenario-meta';
 
 	/**
 	 * One plugin of a public index: what it is, its pictures, what each version asks for and
@@ -91,9 +93,7 @@
 	const html = $derived(detail ? descriptionHtml(pickText(detail.description, lang)) : '');
 
 	function words(capability: string): string {
-		const key = `market.cap.${capability}`;
-		const text = get(t)(key);
-		return text === key ? capability : text;
+		return describeCapability(capability, lang);
 	}
 
 	function lookup(prefix: string, value: string): string {
@@ -382,7 +382,12 @@
 												.map((layout) =>
 													layout.slots.length
 														? $t('market.slotsOf', {
-																values: { key: layout.key, slots: layout.slots.join(', ') }
+																values: {
+																	key: layout.key,
+																	slots: layout.slots
+																		.map((slot) => describeSlot(slot, lang).label)
+																		.join(', ')
+																}
 															})
 														: layout.key
 												)

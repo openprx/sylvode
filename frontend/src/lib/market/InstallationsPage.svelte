@@ -4,8 +4,14 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
-	import { t } from 'svelte-i18n';
+	import { locale, t } from 'svelte-i18n';
+	import ArrowUpCircle from '@lucide/svelte/icons/arrow-up-circle';
+	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
+	import { projectsApi, type Project } from '#lib/api/projects.js';
+	import { workspacesApi } from '#lib/api/workspaces.js';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { authStore } from '#lib/stores/auth.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -13,100 +19,138 @@
 	import DraftsSection from '#lib/project/drafts/DraftsSection.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
+	import Switch from '#lib/ui/switch/Switch.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
-	import Input from '#lib/components/Input.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import {
 		allRequests,
+		catalogueApi,
 		confirmedFor,
 		grantsFor,
 		marketApi,
 		marketDetailApi,
-		catalogueApi,
-		type BindChoice,
-		type CallRow,
 		type InstallPreview,
 		type Installation,
-		type InvocationRow,
 		type PackageDetail,
 		type PackageSummary
 	} from './api';
+	import { describeArea, describeCapability } from './capability-labels';
 	import { indexApi } from './index-api';
-	import { updateAvailable } from './index-logic';
+	import type { Role } from './index-logic';
 	import { dataAccess, groupRequests, opCounts, riskTone } from './logic';
+	import {
+		describeSiteBinding,
+		describeSlot,
+		detectUpgradeCandidate,
+		friendlyPackageTitle,
+		type UpgradeCandidate
+	} from './scenario-meta';
+	import InstallWizardModal from './InstallWizardModal.svelte';
+	import UpgradeModal from './UpgradeModal.svelte';
+	import InstallationDetailDrawer from './InstallationDetailDrawer.svelte';
 
 	let {
 		workspaceId,
 		embedded = false,
-		installDigest = null
+		installDigest = null,
+		role: roleProp,
+		refreshKey = 0,
+		onchanged
 	}: {
 		workspaceId: string;
 		/** Inside the Market page: the page title is the market's. */
 		embedded?: boolean;
-		/** A package chosen on the Discover tab: the install dialog opens with it. */
+		/** A package chosen on another tab: the install wizard opens with it. */
 		installDigest?: string | null;
+		role?: Role;
+		refreshKey?: number;
+		onchanged?: () => void;
 	} = $props();
+
+	const lang = $derived($locale ?? 'zh');
 
 	/** The installation routes are for owners and administrators; a member's list is refused. */
 	let admin = $state(false);
+	let detectedRole = $state<Role>('member');
+	const effectiveRole = $derived<Role>(roleProp ?? detectedRole);
 
 	let loading = $state(true);
 	/** Why the list could not be loaded, when the failure is not the 403 of a member. */
 	let loadError = $state<string | null>(null);
-	let installations = $state<Installation[]>([]);
-	let packages = $state<PackageSummary[]>([]);
+	let installations = $state.raw<Installation[]>([]);
+	let packages = $state.raw<PackageSummary[]>([]);
+	let projects = $state.raw<Project[]>([]);
 
-	// Request dialog.
-	let requestOpen = $state(false);
-	let digest = $state('');
-	let detail = $state<PackageDetail | null>(null);
-	let scopeKind = $state<'workspace' | 'project'>('workspace');
-	let projectId = $state('');
-	let bindKind = $state<Record<string, 'create' | 'existing'>>({});
-	let bindForm = $state<Record<string, string>>({});
-	let checked = $state<InstallPreview | null>(null);
-	/** The package, scope and binds `checked` was computed for. */
-	let checkedFor = $state('');
-	let busy = $state(false);
-	/** The server refused a request or an approval because the installation changed since it was shown. */
-	let changedNotice = $state(false);
+	/** Hide revoked (uninstalled) rows by default to keep the active list clean. */
+	let showRevoked = $state(false);
 
-	// Review dialog.
+	// Guided install wizard modal.
+	let wizardOpen = $state(false);
+	let wizardDigest = $state<string | null>(null);
+
+	// Upgrade modal.
+	let upgradeOpen = $state(false);
+	let upgradingInstallation = $state<Installation | null>(null);
+	let upgradingCandidate = $state<UpgradeCandidate | null>(null);
+
+	// Detail / management drawer.
+	let drawerOpen = $state(false);
+	let drawerInstallation = $state<Installation | null>(null);
+	let drawerInitialTab = $state<'overview' | 'grants' | 'history' | 'logs'>('overview');
+
+	// Review dialog (for pending requests or approver_lost re-approval).
 	let reviewOpen = $state(false);
-	let review = $state<InstallPreview | null>(null);
+	let review = $state.raw<InstallPreview | null>(null);
 	let reviewing = $state<Installation | null>(null);
 	let ticked = $state<boolean[]>([]);
-	let reviewDetail = $state<PackageDetail | null>(null);
-	/** The package details (publisher, tier, public pages) arrive after the review itself. */
+	let reviewDetail = $state.raw<PackageDetail | null>(null);
 	let reviewDetailState = $state<'loading' | 'ready' | 'failed'>('loading');
 	let reviewToken = 0;
-
-	// Invocation log dialog.
-	let logOpen = $state(false);
-	let logFor = $state<Installation | null>(null);
-	let log = $state<InvocationRow[]>([]);
-	let calls = $state<CallRow[]>([]);
+	let busy = $state(false);
+	let changedNotice = $state(false);
 
 	/** Operations behind each plugin-exposed capability id; `null` until the catalogue answered. */
 	let counts = $state.raw<Map<string, number> | null>(null);
 
+	/** The newest compatible version the public index lists, per `source/plugin_id`. */
+	let latestByOrigin = $state.raw<Record<string, string | null>>({});
+
+	const projectMap = $derived(new Map(projects.map((project) => [project.id, project])));
+	const revokedCount = $derived(installations.filter((item) => item.status === 'revoked').length);
+	const visibleInstallations = $derived(
+		showRevoked ? installations : installations.filter((item) => item.status !== 'revoked')
+	);
+
 	onMount(async () => {
+		if (!roleProp) {
+			void probeRole();
+		}
 		await load();
 		if (installDigest && admin) {
-			openRequest();
-			digest = installDigest;
-			await choosePackage();
+			wizardDigest = installDigest;
+			wizardOpen = true;
 		}
 	});
 
+	$effect(() => {
+		if (refreshKey > 0) {
+			void load();
+		}
+	});
+
+	async function probeRole() {
+		const userId = get(authStore).user?.id;
+		const members = await workspacesApi.getMembers(workspaceId);
+		detectedRole = members.data?.items.find((m) => m.user_id === userId)?.role ?? 'member';
+	}
+
 	async function load() {
 		loading = true;
-		const [list, pkgs] = await Promise.all([
+		const [list, pkgs, projRes] = await Promise.all([
 			marketApi.list(workspaceId),
-			marketApi.packages(workspaceId)
+			marketApi.listPackages(workspaceId, { per_page: 200 }),
+			projectsApi.list(workspaceId, { per_page: 200 })
 		]);
-		// Only the answer of the server decides: 200 is an administrator, 403 a member. Anything else
-		// is a failure to load, never a statement about the person's role.
 		admin = list.code === 0;
 		if (list.code !== 0 && list.code !== 403) {
 			loadError = describeResult(list, get(t)('market.loadFailed'));
@@ -117,18 +161,24 @@
 		}
 		installations = list.data?.items ?? [];
 		packages = pkgs.data?.items ?? [];
+		projects = projRes.code === 0 ? (projRes.data?.items ?? []) : [];
 		loading = false;
+		// Keep drawer synced if open.
+		if (drawerInstallation) {
+			const updated = installations.find((item) => item.id === drawerInstallation?.id) ?? null;
+			drawerInstallation = updated;
+			if (!updated) drawerOpen = false;
+		}
 		void loadUpdates();
 	}
-
-	/** The newest compatible version the index lists, per `source/plugin id` of an imported package. */
-	let latestByOrigin = $state<Record<string, string | null>>({});
 
 	function originKey(origin: { source: string; plugin_id: string }): string {
 		return `${origin.source}/${origin.plugin_id}`;
 	}
 
-	/** Where the package of an installation came from, when it was imported from a public index. */
+	const pendingOf = (installation: Installation) =>
+		installation.generations.find((generation) => generation.status === 'pending');
+
 	function originOf(installation: Installation) {
 		const generation =
 			installation.generations.find((item) => item.generation === installation.active_generation) ??
@@ -136,7 +186,6 @@
 		return packages.find((pkg) => pkg.digest === generation?.package.digest)?.origin ?? null;
 	}
 
-	/** Asks the cached index once per imported plugin; a source that is hidden or down just adds nothing. */
 	async function loadUpdates() {
 		const wanted: Record<string, { source: string; plugin_id: string }> = {};
 		for (const installation of installations) {
@@ -154,114 +203,39 @@
 		latestByOrigin = found;
 	}
 
-	function updateOf(installation: Installation): string | null {
+	function upgradeCandidateFor(installation: Installation): UpgradeCandidate | null {
 		const origin = originOf(installation);
-		const generation = installation.generations.find(
-			(item) => item.generation === installation.active_generation
-		);
-		if (!origin || !generation) return null;
-		const latest = latestByOrigin[originKey(origin)] ?? null;
-		return updateAvailable(generation.package.version, latest) ? latest : null;
+		const latestPublic = origin ? (latestByOrigin[originKey(origin)] ?? null) : null;
+		return detectUpgradeCandidate(installation, packages, latestPublic);
 	}
 
-	function scopeBody() {
-		return scopeKind === 'project'
-			? { kind: 'project' as const, project_id: projectId.trim() }
-			: { kind: 'workspace' as const };
+	function projectOf(installation: Installation): Project | null {
+		return installation.scope.project_id
+			? (projectMap.get(installation.scope.project_id) ?? null)
+			: null;
 	}
 
-	function bindMap(): Record<string, BindChoice> {
-		const out: Record<string, BindChoice> = {};
-		for (const form of detail?.analysis.forms ?? []) {
-			out[form.bind] =
-				bindKind[form.bind] === 'existing'
-					? { form_id: (bindForm[form.bind] ?? '').trim() }
-					: { create: true };
-		}
-		return out;
+	function openWizard(presetDigest: string | null = null) {
+		wizardDigest = presetDigest;
+		wizardOpen = true;
 	}
 
-	/** What a preview must match to be sent: the package, the scope and the form binds. */
-	function selectionKey(): string {
-		return JSON.stringify({ digest, scope: scopeBody(), binds: bindMap() });
+	function openUpgrade(installation: Installation, candidate: UpgradeCandidate) {
+		drawerOpen = false;
+		upgradingInstallation = installation;
+		upgradingCandidate = candidate;
+		upgradeOpen = true;
 	}
 
-	/** The preview, only while it still describes what the dialog would send. */
-	const fresh = $derived(checked !== null && checkedFor === selectionKey());
-
-	function openRequest() {
-		changedNotice = false;
-		digest = '';
-		detail = null;
-		checked = null;
-		scopeKind = 'workspace';
-		projectId = '';
-		bindKind = {};
-		bindForm = {};
-		requestOpen = true;
+	function openDrawer(
+		installation: Installation,
+		tab: 'overview' | 'grants' | 'history' | 'logs' = 'overview'
+	) {
+		drawerInstallation = installation;
+		drawerInitialTab = tab;
+		drawerOpen = true;
 	}
 
-	async function choosePackage() {
-		changedNotice = false;
-		checked = null;
-		detail = null;
-		if (!digest) return;
-		const response = await marketDetailApi.package(workspaceId, digest);
-		if (response.code !== 0 || !response.data) {
-			toast.error(describeResult(response, get(t)('market.previewFailed')));
-			return;
-		}
-		detail = response.data;
-		bindKind = Object.fromEntries(
-			response.data.analysis.forms.map((form) => [form.bind, form.create ? 'create' : 'existing'])
-		);
-	}
-
-	async function check() {
-		changedNotice = false;
-		const key = selectionKey();
-		busy = true;
-		const response = await marketApi.preview(workspaceId, {
-			package_digest: digest,
-			scope: scopeBody(),
-			bind_map: bindMap()
-		});
-		busy = false;
-		if (response.code !== 0 || !response.data) {
-			toast.error(describeResult(response, get(t)('market.previewFailed')));
-			return;
-		}
-		checked = response.data;
-		checkedFor = key;
-		void ensureCatalogue();
-	}
-
-	async function submitRequest() {
-		if (!checked || !fresh) return;
-		busy = true;
-		const response = await marketApi.request(workspaceId, {
-			package_digest: digest,
-			scope: scopeBody(),
-			bind_map: bindMap(),
-			preview_digest: checked.preview_digest
-		});
-		busy = false;
-		if (response.error_code === 'installation_preview_stale') {
-			// Never retried silently: the administrator checks the changed installation again.
-			checked = null;
-			changedNotice = true;
-			return;
-		}
-		if (response.code !== 0) {
-			toast.error(describeResult(response, get(t)('market.requestFailed')));
-			return;
-		}
-		toast.success(get(t)('market.requested'));
-		requestOpen = false;
-		await load();
-	}
-
-	/** The operation counts of a review; a catalogue that does not load only drops the counts. */
 	async function ensureCatalogue() {
 		if (counts) return;
 		const response = await catalogueApi.plugin();
@@ -269,6 +243,7 @@
 	}
 
 	async function openReview(installation: Installation) {
+		drawerOpen = false;
 		const token = ++reviewToken;
 		changedNotice = false;
 		reviewing = installation;
@@ -288,7 +263,6 @@
 		await loadReviewDetail(response.data.package.digest, token);
 	}
 
-	/** Loads the package details of the open review; a newer review makes this answer stale. */
 	async function loadReviewDetail(packageDigest: string, token = reviewToken) {
 		reviewDetailState = 'loading';
 		const found = await marketDetailApi.package(workspaceId, packageDigest);
@@ -297,14 +271,15 @@
 		reviewDetailState = found.code === 0 && found.data ? 'ready' : 'failed';
 	}
 
-	/** Ticking a destructive id asks first: it is granted only with the explicit confirm. */
 	async function toggle(index: number, on: boolean) {
 		const request = review?.requests[index];
 		if (on && request?.risk === 'destructive') {
 			const confirmed = await confirmAction({
 				tone: 'destructive',
 				title: get(t)('market.destructiveTitle'),
-				body: get(t)('market.destructiveBody', { values: { name: words(request.capability) } }),
+				body: get(t)('market.destructiveBody', {
+					values: { name: describeCapability(request.capability, lang) }
+				}),
 				confirmLabel: get(t)('market.destructiveGrant')
 			});
 			if (!confirmed) {
@@ -327,7 +302,6 @@
 		);
 		busy = false;
 		if (response.error_code === 'installation_preview_stale') {
-			// Reload what the installation is now; the ticks start again, for the administrator to confirm.
 			await openReview(reviewing);
 			changedNotice = true;
 			return;
@@ -339,6 +313,7 @@
 		toast.success(get(t)('market.approved'));
 		reviewOpen = false;
 		await load();
+		onchanged?.();
 	}
 
 	async function reject() {
@@ -353,21 +328,23 @@
 		toast.success(get(t)('market.rejected'));
 		reviewOpen = false;
 		await load();
+		onchanged?.();
 	}
 
-	/** Disable and revoke name the forms whose writes would stop before they ask. */
+	/** Disable and uninstall name the forms whose writes would stop before they ask. */
 	async function stop(installation: Installation, kind: 'disable' | 'revoke') {
 		const detailed = await marketDetailApi.get(installation.id);
 		const forms = detailed.data?.forms_using_rules ?? [];
-		const values = { values: { name: installation.package_key } };
+		const displayName = friendlyPackageTitle({ package_key: installation.package_key }, lang);
+		const values = { values: { name: displayName } };
 		const list = forms.length
 			? `\n\n${get(t)('market.formsUsingRules')}\n${forms.map((form) => `- ${form.name}`).join('\n')}`
 			: '';
 		const confirmed = await confirmAction({
 			tone: 'destructive',
-			title: get(t)(kind === 'disable' ? 'market.disableTitle' : 'market.revokeTitle', values),
-			body: get(t)(kind === 'disable' ? 'market.disableBody' : 'market.revokeBody') + list,
-			confirmLabel: get(t)(kind === 'disable' ? 'market.disable' : 'market.revoke')
+			title: get(t)(kind === 'disable' ? 'market.disableTitle' : 'market.uninstallTitle', values),
+			body: get(t)(kind === 'disable' ? 'market.disableBody' : 'market.uninstallBody') + list,
+			confirmLabel: get(t)(kind === 'disable' ? 'market.disable' : 'market.uninstall')
 		});
 		if (!confirmed) return;
 		const response =
@@ -378,8 +355,12 @@
 			toast.error(describeResult(response, get(t)('market.actionFailed')));
 			return;
 		}
-		toast.success(get(t)(kind === 'disable' ? 'market.disabled' : 'market.revoked'));
+		toast.success(get(t)(kind === 'disable' ? 'market.disabled' : 'market.uninstalled'));
+		if (kind === 'revoke' && drawerInstallation?.id === installation.id) {
+			drawerOpen = false;
+		}
 		await load();
+		onchanged?.();
 	}
 
 	async function enable(installation: Installation) {
@@ -390,19 +371,7 @@
 		}
 		toast.success(get(t)('market.enabled'));
 		await load();
-	}
-
-	async function openLog(installation: Installation) {
-		logFor = installation;
-		log = [];
-		calls = [];
-		logOpen = true;
-		const [response, written] = await Promise.all([
-			marketApi.invocations(installation.id),
-			marketApi.calls(installation.id)
-		]);
-		log = response.data?.items ?? [];
-		calls = written.data?.items ?? [];
+		onchanged?.();
 	}
 
 	function tone(status: Installation['status']): 'neutral' | 'success' | 'warning' | 'danger' {
@@ -412,60 +381,53 @@
 		return 'neutral';
 	}
 
-	/** A capability in words; an id the catalogue of the UI does not know is shown as it is. */
-	function words(capability: string): string {
-		const key = `market.cap.${capability}`;
-		const text = get(t)(key);
-		return text === key ? capability : text;
-	}
-
 	function tierLabel(tier: string): string {
 		const key = `market.tier.${tier}`;
 		const text = get(t)(key);
 		return text === key ? tier : text;
 	}
 
-	function areaName(area: string): string {
-		const key = `market.areas.${area}.name`;
-		const text = get(t)(key);
-		return text === key ? area : text;
-	}
-
-	function areaDescription(area: string): string {
-		const key = `market.areas.${area}.desc`;
-		const text = get(t)(key);
-		return text === key ? '' : text;
-	}
-
-	function createdList(values: string[]): string {
-		return values.join(', ');
-	}
-
-	const sortedPackages = $derived(
-		[...packages].sort((a, b) => a.package_key.localeCompare(b.package_key))
-	);
-	/** The console page of the site the package's pages live on (project scope, active, with pages). */
 	function siteHref(installation: Installation): string | null {
 		const project = installation.scope.project_id;
 		if (installation.status !== 'active' || !installation.site_id || !project) return null;
 		return `/workspace/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(project)}/sites/${encodeURIComponent(installation.site_id)}`;
 	}
 
-	const pendingOf = (installation: Installation) =>
-		installation.generations.find((generation) => generation.status === 'pending');
+	function isKeyBlocked(installation: Installation): boolean {
+		return (
+			installation.status === 'disabled' &&
+			(installation.disabled_reason === 'key_revoked' ||
+				installation.disabled_reason === 'index_revoked')
+		);
+	}
+
+	function isApproverLost(installation: Installation): boolean {
+		return installation.status === 'disabled' && installation.disabled_reason === 'approver_lost';
+	}
 </script>
 
-<div class="space-y-6 p-6">
-	<div class="flex items-start justify-between gap-4">
+<div class="space-y-6" class:p-6={!embedded}>
+	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div>
 			{#if !embedded}
 				<h1 class="text-page font-semibold text-fg">{$t('market.title')}</h1>
 			{/if}
 			<p class="mt-1 max-w-2xl text-support text-fg-muted">{$t('market.lead')}</p>
 		</div>
-		{#if admin && !loadError}
-			<Button variant="primary" onclick={openRequest}>{$t('market.request')}</Button>
-		{/if}
+		<div class="flex flex-wrap items-center gap-3">
+			{#if admin && !loading && !loadError && revokedCount > 0}
+				<Switch
+					bind:checked={showRevoked}
+					label={$t('market.showUninstalledToggle', { values: { count: revokedCount } })}
+					data-market-show-revoked
+				/>
+			{/if}
+			{#if admin && !loadError}
+				<Button variant="primary" onclick={() => openWizard(null)} data-market-install-btn>
+					{$t('market.request')}
+				</Button>
+			{/if}
+		</div>
 	</div>
 
 	{#if loading}
@@ -487,83 +449,116 @@
 		>
 			{$t('market.adminOnly')}
 		</div>
-	{:else if installations.length === 0}
+	{:else if visibleInstallations.length === 0}
 		<div class="rounded-card border border-line bg-raised p-10 text-center text-fg-muted">
-			{$t('market.empty')}
+			{revokedCount > 0 ? $t('market.noActiveInstallations') : $t('market.empty')}
 		</div>
 	{:else}
 		<div class="overflow-x-auto rounded-card border border-line bg-raised">
 			<table class="min-w-full divide-y divide-line">
 				<thead class="bg-nav">
 					<tr>
-						{#each ['colPackage', 'colVersion', 'colGeneration', 'colScope', 'colStatus'] as column (column)}
-							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted"
-								>{$t(`market.${column}`)}</th
-							>
+						{#each ['colPackage', 'colVersion', 'colScope', 'colStatus'] as column (column)}
+							<th class="px-4 py-3 text-left text-meta font-medium text-fg-muted">
+								{$t(`market.${column}`)}
+							</th>
 						{/each}
 						<th class="px-4 py-3"></th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
-					{#each installations as installation (installation.id)}
+					{#each visibleInstallations as installation (installation.id)}
 						{@const active = installation.generations.find(
 							(generation) => generation.generation === installation.active_generation
 						)}
+						{@const pending = pendingOf(installation)}
 						{@const origin = originOf(installation)}
-						{@const update = updateOf(installation)}
-						<tr>
+						{@const upgrade = upgradeCandidateFor(installation)}
+						{@const proj = projectOf(installation)}
+						{@const keyBlocked = isKeyBlocked(installation)}
+						{@const approverLost = isApproverLost(installation)}
+						<tr data-market-installation-row={installation.package_key}>
 							<td class="px-4 py-3 text-support text-fg">
-								{installation.package_key}
+								<div class="font-medium text-fg">
+									{friendlyPackageTitle({ package_key: installation.package_key }, lang)}
+								</div>
+								<div class="mono text-meta text-fg-muted">{installation.package_key}</div>
 								{#if origin}
-									<div class="mt-1 flex flex-wrap items-center gap-2" data-market-origin>
-										<StatusChip
-											>{$t('market.index.originBadge', {
-												values: { source: origin.source }
-											})}</StatusChip
-										>
-										{#if update}
-											<StatusChip tone="warning" data-market-update-available
-												>{$t('market.index.updateAvailable', {
-													values: { version: update }
-												})}</StatusChip
-											>
-										{/if}
+									<div class="mt-1 flex flex-wrap items-center gap-1.5" data-market-origin>
+										<StatusChip>
+											{$t('market.index.originBadge', { values: { source: origin.source } })}
+										</StatusChip>
 									</div>
 								{/if}
 							</td>
 							<td class="px-4 py-3 text-support text-fg-muted">
-								{active?.package.version ?? pendingOf(installation)?.package.version ?? ''}
-								{#if pendingOf(installation) && active}
-									<span class="ml-1 text-warning">→ {pendingOf(installation)?.package.version}</span
-									>
+								<div class="flex flex-wrap items-center gap-1.5">
+									<span>v{active?.package.version ?? pending?.package.version ?? '-'}</span>
+									{#if installation.active_generation}
+										<span class="text-meta text-fg-muted">G{installation.active_generation}</span>
+									{/if}
+									{#if pending && active}
+										<span class="text-warning">→ v{pending.package.version}</span>
+									{/if}
+								</div>
+								{#if upgrade}
+									<div class="mt-1.5">
+										<Button
+											variant="secondary"
+											size="sm"
+											onclick={() => openUpgrade(installation, upgrade)}
+											data-market-upgrade-btn
+										>
+											<span class="btn-inline">
+												<ArrowUpCircle size={14} aria-hidden="true" />
+												{$t('market.upgrade.buttonToVersion', {
+													values: { version: upgrade.version }
+												})}
+											</span>
+										</Button>
+									</div>
 								{/if}
 							</td>
-							<td class="px-4 py-3 text-support text-fg-muted">
-								{installation.active_generation ?? '-'}
-								{#if pendingOf(installation)}
-									<span class="ml-1 text-warning">→ {pendingOf(installation)?.generation}</span>
+							<td class="px-4 py-3 text-support text-fg-muted" data-market-scope-cell>
+								{#if installation.scope.kind === 'project'}
+									{#if proj}
+										<div class="font-medium text-fg">{proj.name}</div>
+										<div class="mono text-meta text-fg-muted">{proj.key}</div>
+									{:else}
+										{$t('market.scopeProjectShort')}
+									{/if}
+								{:else}
+									{$t('market.scopeWorkspaceShort')}
 								{/if}
-							</td>
-							<td class="px-4 py-3 text-support text-fg-muted">
-								{installation.scope.kind === 'project'
-									? $t('market.scopeProjectShort')
-									: $t('market.scopeWorkspaceShort')}
 							</td>
 							<td class="px-4 py-3 text-support">
-								<StatusChip tone={tone(installation.status)}
-									>{$t(`market.status.${installation.status}`)}</StatusChip
-								>
+								<div class="flex flex-wrap items-center gap-1.5">
+									<StatusChip tone={tone(installation.status)}>
+										{$t(`market.status.${installation.status}`)}
+									</StatusChip>
+									{#if keyBlocked}
+										<StatusChip tone="danger" data-market-key-revoked-badge>
+											<span class="btn-inline">
+												<ShieldAlert size={12} aria-hidden="true" />
+												{$t('market.keyBlockedBadge')}
+											</span>
+										</StatusChip>
+									{/if}
+								</div>
 								{#if installation.status === 'active' && installation.approver_active === false}
 									<div class="mt-1 text-meta text-warning">{$t('market.needsReapproval')}</div>
 								{/if}
 								{#if installation.disabled_reason}
 									<div class="mt-1 text-meta text-fg-muted">
 										{$t(`market.disabledReason.${installation.disabled_reason}`)}
+										{#if keyBlocked}
+											<span> {$t('market.revokedKeyGuidance')}</span>
+										{/if}
 									</div>
 								{/if}
 							</td>
 							<td class="px-4 py-3 text-right">
-								<div class="flex flex-wrap items-center justify-end gap-2">
+								<div class="flex flex-wrap items-center justify-end gap-1.5">
 									{#if siteHref(installation)}
 										<Button
 											variant="text"
@@ -572,31 +567,62 @@
 											onclick={() => {
 												// eslint-disable-next-line svelte/no-navigation-without-resolve -- console path built in full
 												void goto(siteHref(installation) ?? '');
-											}}>{$t('market.openSite')}</Button
+											}}
 										>
+											{$t('market.openSite')}
+										</Button>
 									{/if}
-									{#if installation.status !== 'revoked'}
-										<Button variant="text" size="sm" onclick={() => openReview(installation)}
-											>{$t('market.review')}</Button
+
+									{#if installation.status === 'pending' || pending}
+										<Button
+											variant="primary"
+											size="sm"
+											onclick={() => openReview(installation)}
+											data-market-review-btn
 										>
+											{$t('market.review')}
+										</Button>
+									{:else if approverLost}
+										<Button
+											variant="primary"
+											size="sm"
+											onclick={() => openReview(installation)}
+											data-market-reapprove-btn
+										>
+											{$t('market.reapproveAndRestore')}
+										</Button>
+									{:else if installation.status === 'disabled' && !keyBlocked}
+										<Button variant="secondary" size="sm" onclick={() => enable(installation)}>
+											{$t('market.enable')}
+										</Button>
+									{:else if installation.status === 'active'}
+										<Button variant="text" size="sm" onclick={() => stop(installation, 'disable')}>
+											{$t('market.disable')}
+										</Button>
 									{/if}
-									{#if installation.status === 'active'}
-										<Button variant="text" size="sm" onclick={() => stop(installation, 'disable')}
-											>{$t('market.disable')}</Button
-										>
-									{:else if installation.status === 'disabled'}
-										<Button variant="text" size="sm" onclick={() => enable(installation)}
-											>{$t('market.enable')}</Button
-										>
-									{/if}
-									{#if installation.status !== 'revoked'}
-										<Button variant="text" size="sm" onclick={() => stop(installation, 'revoke')}
-											>{$t('market.revoke')}</Button
-										>
-									{/if}
-									<Button variant="text" size="sm" onclick={() => openLog(installation)}
-										>{$t('market.log')}</Button
+
+									<Button
+										variant="text"
+										size="sm"
+										onclick={() => openDrawer(installation, 'overview')}
+										data-market-manage-btn
 									>
+										<span class="btn-inline">
+											<Settings2 size={14} aria-hidden="true" />
+											{$t('market.manage')}
+										</span>
+									</Button>
+
+									{#if installation.status !== 'revoked'}
+										<Button
+											variant="text"
+											size="sm"
+											onclick={() => stop(installation, 'revoke')}
+											data-market-uninstall-btn
+										>
+											<span class="text-danger">{$t('market.uninstall')}</span>
+										</Button>
+									{/if}
 								</div>
 							</td>
 						</tr>
@@ -606,98 +632,62 @@
 		</div>
 	{/if}
 
-	{#if admin && !loading && !loadError}
+	{#if admin && !loading && !loadError && !embedded}
 		<DraftsSection {workspaceId} kind="package_upload" />
 	{/if}
 </div>
 
-<Modal bind:open={requestOpen} title={$t('market.request')} maxWidthClass="max-w-2xl">
-	<div class="space-y-4">
-		{#if sortedPackages.length === 0}
-			<p class="text-support text-fg-muted">{$t('market.noPackages')}</p>
-		{:else}
-			<label class="block text-support text-fg">
-				<span class="mb-1 block">{$t('market.package')}</span>
-				<select
-					class="w-full rounded-control border border-line bg-raised px-3 py-2 text-label"
-					bind:value={digest}
-					onchange={choosePackage}
-				>
-					<option value="">{$t('market.choosePackage')}</option>
-					{#each sortedPackages as pkg (pkg.digest)}
-						<option value={pkg.digest}>{pkg.package_key} {pkg.version}</option>
-					{/each}
-				</select>
-			</label>
+<InstallWizardModal
+	bind:open={wizardOpen}
+	{workspaceId}
+	{packages}
+	initialDigest={wizardDigest}
+	isAdmin={admin}
+	oninstalled={() => {
+		void load();
+		onchanged?.();
+	}}
+/>
 
-			{#if detail}
-				<fieldset class="space-y-2">
-					<legend class="text-support text-fg">{$t('market.scope')}</legend>
-					<label class="flex items-center gap-2 text-support text-fg">
-						<input type="radio" bind:group={scopeKind} value="workspace" />
-						{$t('market.scopeWorkspace')}
-					</label>
-					<label class="flex items-center gap-2 text-support text-fg">
-						<input type="radio" bind:group={scopeKind} value="project" />
-						{$t('market.scopeProject')}
-					</label>
-					{#if scopeKind === 'project'}
-						<Input label={$t('market.projectId')} bind:value={projectId} />
-					{/if}
-				</fieldset>
+{#if upgradingInstallation && upgradingCandidate}
+	<UpgradeModal
+		bind:open={upgradeOpen}
+		{workspaceId}
+		role={effectiveRole}
+		installation={upgradingInstallation}
+		candidate={upgradingCandidate}
+		onupgraded={() => {
+			void load();
+			onchanged?.();
+		}}
+	/>
+{/if}
 
-				{#if detail.analysis.forms.length > 0}
-					<fieldset class="space-y-3">
-						<legend class="text-support text-fg">{$t('market.binds')}</legend>
-						{#each detail.analysis.forms as form (form.bind)}
-							<div class="space-y-1 rounded-card border border-line p-3">
-								<div class="text-support font-medium text-fg">{form.bind}</div>
-								{#if form.create}
-									<label class="flex items-center gap-2 text-support text-fg">
-										<input type="radio" bind:group={bindKind[form.bind]} value="create" />
-										{$t('market.bindCreate')}
-									</label>
-								{/if}
-								<label class="flex items-center gap-2 text-support text-fg">
-									<input type="radio" bind:group={bindKind[form.bind]} value="existing" />
-									{$t('market.bindExisting')}
-								</label>
-								{#if bindKind[form.bind] === 'existing'}
-									<Input label={$t('market.formId')} bind:value={bindForm[form.bind]} />
-								{/if}
-							</div>
-						{/each}
-					</fieldset>
-				{/if}
-
-				{#if changedNotice}
-					<TipBar tone="warning" data-market-preview-changed>{$t('market.previewChanged')}</TipBar>
-				{/if}
-				{#if checked && fresh}
-					{@render previewBody(checked, false, detail)}
-				{:else if checked}
-					<TipBar tone="warning" data-market-preview-stale>{$t('market.previewStale')}</TipBar>
-				{/if}
-			{/if}
-		{/if}
-	</div>
-	{#snippet footer()}
-		<Button variant="text" onclick={() => (requestOpen = false)}>{$t('common.cancel')}</Button>
-		<Button variant="secondary" disabled={!detail || busy} onclick={check}
-			>{$t('market.preview')}</Button
-		>
-		<Button
-			variant="primary"
-			disabled={!detail || !fresh || !checked?.valid || busy}
-			disabledReason={detail && !fresh ? $t('market.submitNeedsCheck') : undefined}
-			onclick={submitRequest}>{$t('market.submit')}</Button
-		>
-	{/snippet}
-</Modal>
+{#if drawerInstallation}
+	{@const drawerUpgrade = upgradeCandidateFor(drawerInstallation)}
+	{@const drawerProj = projectOf(drawerInstallation)}
+	<InstallationDetailDrawer
+		bind:open={drawerOpen}
+		{workspaceId}
+		installation={drawerInstallation}
+		projectName={drawerProj ? `${drawerProj.name} (${drawerProj.key})` : null}
+		upgradeCandidate={drawerUpgrade}
+		initialTab={drawerInitialTab}
+		onupgrade={drawerUpgrade ? () => openUpgrade(drawerInstallation!, drawerUpgrade) : undefined}
+		onreview={() => openReview(drawerInstallation!)}
+		ondisable={() => void stop(drawerInstallation!, 'disable')}
+		onenable={() => void enable(drawerInstallation!)}
+		onuninstall={() => void stop(drawerInstallation!, 'revoke')}
+	/>
+{/if}
 
 <Modal
 	bind:open={reviewOpen}
-	title={$t('market.reviewTitle', { values: { name: reviewing?.package_key ?? '' } })}
+	title={$t('market.reviewTitle', {
+		values: {
+			name: reviewing ? friendlyPackageTitle({ package_key: reviewing.package_key }, lang) : ''
+		}
+	})}
 	maxWidthClass="max-w-2xl"
 >
 	{#if review}
@@ -709,8 +699,10 @@
 						label: $t('market.retry'),
 						run: () => void loadReviewDetail(review?.package.digest ?? '')
 					}}
-					data-market-details-unavailable>{$t('market.detailsUnavailable')}</TipBar
+					data-market-details-unavailable
 				>
+					{$t('market.detailsUnavailable')}
+				</TipBar>
 			</div>
 		{/if}
 		{#if changedNotice}
@@ -720,9 +712,9 @@
 		{/if}
 		{#if review.pending && review.changed_since_request}
 			<div class="mb-4">
-				<TipBar tone="warning" data-market-changed-since-request
-					>{$t('market.changedSinceRequest')}</TipBar
-				>
+				<TipBar tone="warning" data-market-changed-since-request>
+					{$t('market.changedSinceRequest')}
+				</TipBar>
 			</div>
 		{/if}
 		{@render previewBody(review, true, reviewDetail)}
@@ -743,79 +735,21 @@
 					: reviewDetailState === 'failed'
 						? $t('market.approveDetailsUnavailable')
 						: undefined}
-				onclick={approve}>{$t('market.approve')}</Button
+				onclick={approve}
 			>
+				{$t('market.approve')}
+			</Button>
 		{/if}
 	{/snippet}
 </Modal>
 
-<Modal
-	bind:open={logOpen}
-	title={$t('market.logTitle', { values: { name: logFor?.package_key ?? '' } })}
-	maxWidthClass="max-w-2xl"
->
-	<div class="mb-2 text-support font-medium text-fg">{$t('market.logInvocations')}</div>
-	{#if log.length === 0}
-		<p class="text-support text-fg-muted">{$t('market.logEmpty')}</p>
-	{:else}
-		<table class="min-w-full divide-y divide-line text-support">
-			<thead>
-				<tr class="text-left text-meta text-fg-muted">
-					<th class="py-2 pr-3">{$t('market.logColWhen')}</th>
-					<th class="py-2 pr-3">{$t('market.logColEntry')}</th>
-					<th class="py-2 pr-3">{$t('market.logColOutcome')}</th>
-					<th class="py-2">{$t('market.logColDuration')}</th>
-				</tr>
-			</thead>
-			<tbody class="divide-y divide-line">
-				{#each log as row (row.id)}
-					<tr>
-						<td class="py-2 pr-3 text-fg-muted">{new Date(row.created_at).toLocaleString()}</td>
-						<td class="py-2 pr-3 text-fg">{row.entry}</td>
-						<td class="py-2 pr-3 text-fg">{row.error_code ?? row.outcome}</td>
-						<td class="py-2 text-fg-muted">{row.duration_ms} ms</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
-	<p class="mt-3 text-meta text-fg-muted">{$t('market.logNote')}</p>
-
-	<div class="mb-2 mt-6 text-support font-medium text-fg">{$t('market.callsTitle')}</div>
-	{#if calls.length === 0}
-		<p class="text-support text-fg-muted" data-market-calls-empty>{$t('market.callsEmpty')}</p>
-	{:else}
-		<table class="min-w-full divide-y divide-line text-support" data-market-calls>
-			<thead>
-				<tr class="text-left text-meta text-fg-muted">
-					<th class="py-2 pr-3">{$t('market.logColWhen')}</th>
-					<th class="py-2 pr-3">{$t('market.callsColOp')}</th>
-					<th class="py-2 pr-3">{$t('market.logColOutcome')}</th>
-					<th class="py-2">{$t('market.logColDuration')}</th>
-				</tr>
-			</thead>
-			<tbody class="divide-y divide-line">
-				{#each calls as call (call.id)}
-					<tr>
-						<td class="py-2 pr-3 text-fg-muted">{new Date(call.created_at).toLocaleString()}</td>
-						<td class="py-2 pr-3 text-fg">
-							<div>{call.op}</div>
-							<div class="text-meta text-fg-muted">
-								<StatusChip tone={riskTone(call.risk)}>{$t(`market.risk.${call.risk}`)}</StatusChip>
-								{call.method}
-							</div>
-						</td>
-						<td class="py-2 pr-3 text-fg">{call.error_code ?? call.outcome}</td>
-						<td class="py-2 text-fg-muted">{call.duration_ms} ms</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
-	<p class="mt-3 text-meta text-fg-muted">{$t('market.callsNote')}</p>
-</Modal>
-
 {#snippet previewBody(preview: InstallPreview, selectable: boolean, info: PackageDetail | null)}
+	{@const hasCreates =
+		preview.creates.forms.length > 0 ||
+		preview.creates.layouts.length > 0 ||
+		preview.creates.placements.length > 0 ||
+		preview.creates.pages.length > 0 ||
+		(preview.creates.site_bindings?.length ?? 0) > 0}
 	<div class="space-y-4">
 		<div class="flex flex-wrap items-center gap-2 text-support text-fg-muted" data-market-trust>
 			<span>{$t('market.version', { values: { version: preview.package.version } })}</span>
@@ -835,7 +769,7 @@
 				<div class="font-medium">{$t('market.problems')}</div>
 				<ul class="mt-1 list-disc pl-5">
 					{#each preview.errors as problem (problem.code + problem.path)}
-						<li>{problem.code} {problem.path} {problem.message}</li>
+						<li>{problem.message || problem.code}</li>
 					{/each}
 				</ul>
 			</div>
@@ -846,7 +780,7 @@
 				<div>{$t('market.changedGrants')}</div>
 				<ul class="mt-1 list-disc pl-5">
 					{#each preview.installation.changed_grants as grant (grant.capability + JSON.stringify(grant.selector))}
-						<li>{words(grant.capability)}</li>
+						<li>{describeCapability(grant.capability, lang)}</li>
 					{/each}
 				</ul>
 			</div>
@@ -859,18 +793,19 @@
 			{:else}
 				<div class="mt-2 space-y-4" data-market-areas>
 					{#each groupRequests(preview.requests, counts) as group (group.area)}
+						{@const area = describeArea(group.area, lang)}
 						<section class="rounded-card border border-line" data-market-area={group.area}>
 							<header class="border-b border-line bg-nav px-3 py-2">
 								<div class="flex flex-wrap items-baseline justify-between gap-2">
-									<span class="text-support font-medium text-fg">{areaName(group.area)}</span>
+									<span class="text-support font-medium text-fg">{area.name}</span>
 									{#if group.ops !== null}
-										<span class="text-meta text-fg-muted"
-											>{$t('market.areaOps', { values: { count: group.ops } })}</span
-										>
+										<span class="text-meta text-fg-muted">
+											{$t('market.areaOps', { values: { count: group.ops } })}
+										</span>
 									{/if}
 								</div>
-								{#if areaDescription(group.area)}
-									<p class="mt-0.5 text-meta text-fg-muted">{areaDescription(group.area)}</p>
+								{#if area.description}
+									<p class="mt-0.5 text-meta text-fg-muted">{area.description}</p>
 								{/if}
 							</header>
 							{#each group.tiers as tier (tier.tier)}
@@ -880,32 +815,33 @@
 									</div>
 									<ul class="space-y-2">
 										{#each tier.items as { index, request } (index)}
+											{@const label = describeCapability(request.capability, lang)}
 											<li class="flex items-start gap-3 rounded-card border border-line p-3">
 												{#if selectable}
 													<Checkbox
 														checked={ticked[index] === true}
 														onchange={(event) => void toggle(index, event.currentTarget.checked)}
-														aria-label={words(request.capability)}
+														aria-label={label}
 													/>
 												{/if}
 												<div class="text-support">
 													<div class="text-fg">
-														{words(request.capability)}
+														{label}
 														{#if request.new && preview.existing.installation_id}
 															<StatusChip tone="warning">{$t('market.newRequest')}</StatusChip>
 														{/if}
 													</div>
-													<div class="text-meta text-fg-muted">
-														<StatusChip tone={riskTone(request.risk)}
-															>{$t(`market.risk.${request.risk}`)}</StatusChip
-														>
+													<div class="mt-1 text-meta text-fg-muted">
+														<StatusChip tone={riskTone(request.risk)}>
+															{$t(`market.risk.${request.risk}`)}
+														</StatusChip>
 														{#if request.selector.form}
 															· {$t('market.onForm', { values: { form: request.selector.form } })}
 														{:else if request.form_bind}
 															· {$t('market.bindNote')}
 														{:else}
 															· {$t(
-																(preview.installation?.scope.kind ?? scopeKind) === 'project'
+																preview.installation?.scope.kind === 'project'
 																	? 'market.wholeProject'
 																	: 'market.wholeWorkspace'
 															)}
@@ -930,23 +866,23 @@
 			<div class="text-support text-fg" data-market-data-access>
 				<div class="font-medium">{$t('market.dataAccess')}</div>
 				<ul class="mt-1 space-y-1 text-fg-muted">
-					{#each dataAccess(preview.requests, words) as row, at (at)}
+					{#each dataAccess( preview.requests, (cap) => describeCapability(cap, lang) ) as row, at (at)}
 						<li>
-							<span class="text-fg"
-								>{row.target
+							<span class="text-fg">
+								{row.target
 									? $t('market.onForm', { values: { form: row.target } })
 									: $t(
-											(preview.installation?.scope.kind ?? scopeKind) === 'project'
+											preview.installation?.scope.kind === 'project'
 												? 'market.wholeProject'
 												: 'market.wholeWorkspace'
-										)}</span
-							>
-							{#if row.reads.length}<div>
-									{$t('market.dataReads', { values: { list: row.reads.join(', ') } })}
-								</div>{/if}
-							{#if row.writes.length}<div>
-									{$t('market.dataWrites', { values: { list: row.writes.join(', ') } })}
-								</div>{/if}
+										)}
+							</span>
+							{#if row.reads.length}
+								<div>{$t('market.dataReads', { values: { list: row.reads.join('、') } })}</div>
+							{/if}
+							{#if row.writes.length}
+								<div>{$t('market.dataWrites', { values: { list: row.writes.join('、') } })}</div>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -967,32 +903,57 @@
 			<ul class="mt-1 space-y-1 text-fg-muted">
 				{#if preview.creates.forms.length}
 					<li>
-						{$t('market.createsForms', { values: { list: createdList(preview.creates.forms) } })}
+						{$t('market.createsForms', { values: { list: preview.creates.forms.join('、') } })}
 					</li>
 				{/if}
 				{#if preview.creates.layouts.length}
 					<li>
 						{$t('market.createsLayouts', {
-							values: { list: createdList(preview.creates.layouts) }
+							values: { list: preview.creates.layouts.join('、') }
 						})}
 					</li>
 				{/if}
 				{#if preview.creates.placements.length}
 					<li>
 						{$t('market.createsPlacements', {
-							values: { list: createdList(preview.creates.placements.map((p) => p.slot_id)) }
+							values: {
+								list: preview.creates.placements
+									.map((p) => describeSlot(p.slot_id, lang).label)
+									.join('、')
+							}
 						})}
 					</li>
 				{/if}
 				{#if preview.creates.pages.length}
 					<li>
-						{$t('market.createsPages', { values: { list: createdList(preview.creates.pages) } })}
+						{$t('market.createsPages', { values: { list: preview.creates.pages.join('、') } })}
 					</li>
 				{/if}
-				{#if !preview.creates.forms.length && !preview.creates.layouts.length && !preview.creates.pages.length}
+				{#if (preview.creates.site_bindings?.length ?? 0) > 0}
+					{#each preview.creates.site_bindings ?? [] as sb (sb.binding_key)}
+						{@const desc = describeSiteBinding(sb, lang)}
+						<li>
+							{$t('market.wizard.siteBindingsItem', {
+								values: { key: desc.bindingKey, summary: desc.exposures.join(' · ') }
+							})}
+						</li>
+					{/each}
+				{/if}
+				{#if !hasCreates}
 					<li>{$t('market.createsNothing')}</li>
 				{/if}
 			</ul>
 		</div>
 	</div>
 {/snippet}
+
+<style>
+	.btn-inline {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--rf-space-2);
+	}
+	.mono {
+		font-family: var(--rf-font-mono-stack, ui-monospace, monospace);
+	}
+</style>

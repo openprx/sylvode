@@ -1,4 +1,9 @@
-import { apiClient, type ApiResult } from '#lib/api/client.js';
+import {
+	apiClient,
+	type ApiResult,
+	type PaginatedData,
+	type UploadProgress
+} from '#lib/api/client.js';
 
 const enc = encodeURIComponent;
 
@@ -56,8 +61,34 @@ export interface PreviewRequest {
 	/** The package bind a grant selector names as `$bind.<name>` when the form is created on approval. */
 	form_bind: string | null;
 	risk: Risk;
+	default_ticked?: boolean;
+	confirm_required?: boolean;
 	label_key: string;
 	new: boolean;
+}
+
+export interface SiteBindingSummary {
+	binding_key: string;
+	bind: string;
+}
+
+export interface ProjectBlockState {
+	key: string;
+	name: Record<string, string>;
+	category: string;
+	initial?: boolean;
+	color?: string | null;
+}
+
+export interface ProjectBlockLabel {
+	name: Record<string, string>;
+	color: string;
+}
+
+export interface ProjectBlock {
+	type_key?: string | null;
+	workflow_states?: ProjectBlockState[] | null;
+	labels?: ProjectBlockLabel[] | null;
 }
 
 export interface InstallPreview {
@@ -83,6 +114,7 @@ export interface InstallPreview {
 		layouts: string[];
 		placements: { slot_id: string; scope_kind: string }[];
 		pages: string[];
+		site_bindings?: SiteBindingSummary[];
 	};
 	actions: { name: string; label: Record<string, string> | null }[];
 	rules: { name: string; stages: string[]; field_types: string[] }[];
@@ -92,6 +124,8 @@ export interface InstallPreview {
 	existing: { installation_id: string | null; active_generation: number | null };
 	/** Binds a request or an approval to what was shown; the server refuses a changed state. */
 	preview_digest: string;
+	/** Set to `"not_applied"` when the package carries a `project` block (applied only on project creation). */
+	project_settings?: string;
 	/** Only on a review. */
 	installation?: Installation;
 	pending?: boolean;
@@ -123,6 +157,21 @@ export interface PackageSummary {
 	installed?: boolean;
 	/** Only in a market search, and only for a workspace owner or admin. */
 	installation_id?: string;
+}
+
+export interface PublisherKey {
+	id: string;
+	publisher: string;
+	key_id: string;
+	status: 'active' | 'revoked';
+	created_at: string;
+	revoked_at: string | null;
+}
+
+export interface RegisterPublisherKeyBody {
+	publisher: string;
+	/** The 32-byte Ed25519 public key, base64url without padding. */
+	public_key: string;
 }
 
 export interface ApproveGrant {
@@ -177,6 +226,17 @@ export interface CatalogueCapability {
 
 export type BindChoice = { form_id: string } | { create: true };
 
+export interface UpgradeBody {
+	package_digest: string;
+	bind_map: Record<string, BindChoice>;
+	preview_digest: string;
+}
+
+/** Workspace package quota enforced by the server (`MAX_PACKAGES_PER_WORKSPACE`). */
+export const WORKSPACE_PACKAGE_LIMIT = 200;
+/** Maximum `.svpkg` archive size accepted by the server (`Limits::default().max_zip_bytes`). */
+export const MAX_PACKAGE_UPLOAD_BYTES = 32 * 1024 * 1024;
+
 export const marketApi = {
 	packages(
 		workspaceId: string,
@@ -187,6 +247,50 @@ export const marketApi = {
 		if (filter.q) query.set('q', filter.q);
 		return apiClient.get(
 			`/api/v1/workspaces/${enc(workspaceId)}/market/search?${query.toString()}`
+		);
+	},
+	listPackages(
+		workspaceId: string,
+		filter: { kind?: string; q?: string; page?: number; per_page?: number } = {}
+	): Promise<ApiResult<PaginatedData<PackageSummary>>> {
+		const query = new URLSearchParams({ per_page: String(filter.per_page ?? 200) });
+		if (filter.kind) query.set('kind', filter.kind);
+		if (filter.q) query.set('q', filter.q);
+		if (filter.page) query.set('page', String(filter.page));
+		return apiClient.get(`/api/v1/workspaces/${enc(workspaceId)}/packages?${query.toString()}`);
+	},
+	uploadPackage(
+		workspaceId: string,
+		file: File,
+		onProgress?: (progress: UploadProgress) => void,
+		signal?: AbortSignal
+	): Promise<ApiResult<PackageSummary>> {
+		const formData = new FormData();
+		formData.append('file', file);
+		return apiClient.postFormDataWithProgress<PackageSummary>(
+			`/api/v1/workspaces/${enc(workspaceId)}/packages`,
+			formData,
+			{},
+			signal,
+			onProgress
+		);
+	},
+	deletePackage(workspaceId: string, digest: string): Promise<ApiResult<null>> {
+		return apiClient.delete(`/api/v1/workspaces/${enc(workspaceId)}/packages/${enc(digest)}`);
+	},
+	listPublisherKeys(workspaceId: string): Promise<ApiResult<PaginatedData<PublisherKey>>> {
+		return apiClient.get(`/api/v1/workspaces/${enc(workspaceId)}/publisher-keys`);
+	},
+	registerPublisherKey(
+		workspaceId: string,
+		body: RegisterPublisherKeyBody
+	): Promise<ApiResult<PublisherKey>> {
+		return apiClient.post(`/api/v1/workspaces/${enc(workspaceId)}/publisher-keys`, body);
+	},
+	revokePublisherKey(workspaceId: string, keyId: string): Promise<ApiResult<PublisherKey>> {
+		return apiClient.post(
+			`/api/v1/workspaces/${enc(workspaceId)}/publisher-keys/${enc(keyId)}/revoke`,
+			{}
 		);
 	},
 	list(workspaceId: string): Promise<ApiResult<{ items: Installation[] }>> {
@@ -212,6 +316,9 @@ export const marketApi = {
 		}
 	): Promise<ApiResult<Installation>> {
 		return apiClient.post(`/api/v1/workspaces/${enc(workspaceId)}/installations`, body);
+	},
+	upgrade(installationId: string, body: UpgradeBody): Promise<ApiResult<Installation>> {
+		return apiClient.post(`/api/v1/installations/${enc(installationId)}/generations`, body);
 	},
 	review(installationId: string): Promise<ApiResult<InstallPreview>> {
 		return apiClient.get(`/api/v1/installations/${enc(installationId)}/review`);
@@ -291,7 +398,21 @@ export function confirmedFor(requests: PreviewRequest[], ticked: readonly boolea
 		.map((request) => request.capability);
 }
 
+export interface PackageManifestMeta {
+	license?: string;
+	sv?: { min?: string; layout?: string; form_schema?: string };
+	project?: ProjectBlock | null;
+	site_bindings?: {
+		binding_key: string;
+		bind: string;
+		projection?: Record<string, unknown>;
+	}[];
+	[key: string]: unknown;
+}
+
 export interface PackageDetail extends PackageSummary {
+	manifest?: PackageManifestMeta;
+	files?: { path: string; size: number }[];
 	analysis: {
 		forms: { bind: string; create: boolean; requires_fields: Record<string, string> }[];
 		requests: { id: string; risk: string | null; form_hint: string | null }[];
@@ -304,6 +425,7 @@ export interface PackageDetail extends PackageSummary {
 			audience: string;
 			nav: Record<string, string> | null;
 		}[];
+		site_bindings?: SiteBindingSummary[];
 	};
 }
 

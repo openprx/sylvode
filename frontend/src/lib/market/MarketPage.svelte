@@ -4,6 +4,8 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
+	import Upload from '@lucide/svelte/icons/upload';
+	import KeyRound from '@lucide/svelte/icons/key-round';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { toast } from '#lib/stores/toast.js';
 	import Modal from '#lib/components/Modal.svelte';
@@ -17,20 +19,27 @@
 	import { marketApi, marketDetailApi, type PackageDetail, type PackageSummary } from './api';
 	import CatalogueBrowser from './CatalogueBrowser.svelte';
 	import InstallationsPage from './InstallationsPage.svelte';
+	import InstallWizardModal from './InstallWizardModal.svelte';
 	import type { Role } from './index-logic';
 	import { KINDS, pickText, type Kind } from './logic';
 	import PackageDetailView from './PackageDetail.svelte';
+	import PrivateLibraryPanel from './PrivateLibraryPanel.svelte';
 	import PublicTab from './PublicTab.svelte';
+	import PublisherKeysDrawer from './PublisherKeysDrawer.svelte';
+	import { friendlyPackageTitle, scenarioBadges } from './scenario-meta';
+	import UploadPackageModal from './UploadPackageModal.svelte';
 
 	/**
-	 * The workspace Market: Discover (built-in and this workspace's private packages, filtered by
-	 * kind and searched on the server), Public (plugins of the public index sources) and Installed
-	 * (the installations of the workspace). Nothing
-	 * here decides who may install; the server does, and the buttons only follow its answer.
+	 * The workspace Plugin Center:
+	 * - Discover (built-in and workspace packages with scenario chips and quick install)
+	 * - Public (plugins from configured public index sources)
+	 * - Private & Uploads (workspace `.svpkg` uploads, quota, publisher keys, delete unused)
+	 * - Installed (active installations, upgrades, management drawer, smart enable/disable)
+	 * - Developers (plugin API catalogue)
 	 */
 	let { workspaceId }: { workspaceId: string } = $props();
 
-	type Tab = 'discover' | 'public' | 'installed' | 'developers';
+	type Tab = 'discover' | 'public' | 'private' | 'installed' | 'developers';
 	let tab = $state<Tab>('discover');
 	let kind = $state<Kind | 'all'>('all');
 	let query = $state('');
@@ -45,7 +54,15 @@
 
 	let detail = $state.raw<PackageDetail | null>(null);
 	let detailOpen = $state(false);
-	let installDigest = $state<string | null>(null);
+
+	let wizardOpen = $state(false);
+	let wizardDigest = $state<string | null>(null);
+
+	let uploadOpen = $state(false);
+	let keysOpen = $state(false);
+	let refreshKey = $state(0);
+
+	const lang = $derived($locale ?? 'zh');
 
 	let searchToken = 0;
 	async function search() {
@@ -89,7 +106,7 @@
 		return () => clearTimeout(timer);
 	});
 
-	async function open(pkg: PackageSummary) {
+	async function openDetail(pkg: PackageSummary) {
 		const response = await marketDetailApi.package(workspaceId, pkg.digest);
 		if (response.code !== 0 || !response.data) {
 			toast.error(describeResult(response, get(t)('market.detailLoadFailed')));
@@ -99,17 +116,16 @@
 		detailOpen = true;
 	}
 
-	function install() {
-		if (!detail) return;
-		installDigest = detail.digest;
+	function openInstallWizard(digest: string) {
 		detailOpen = false;
-		tab = 'installed';
+		wizardDigest = digest;
+		wizardOpen = true;
 	}
 
-	/** A package imported from the public index: its install flow opens on the Installed tab. */
-	function imported(digest: string) {
-		installDigest = digest;
-		tab = 'installed';
+	function refreshAll() {
+		refreshKey += 1;
+		void search();
+		void probeInstalled();
 	}
 
 	function kindName(value: string): string {
@@ -125,16 +141,49 @@
 	const tabOptions = $derived([
 		{ value: 'discover' as const, label: $t('market.tabDiscover') },
 		{ value: 'public' as const, label: $t('market.tabPublic') },
+		{ value: 'private' as const, label: $t('market.tabPrivate') },
 		{ value: 'installed' as const, label: $t('market.tabInstalled') },
 		{ value: 'developers' as const, label: $t('market.tabDevelopers') }
 	]);
-	const sorted = $derived([...packages].sort((a, b) => a.package_key.localeCompare(b.package_key)));
+	const sorted = $derived(
+		[...packages].sort((a, b) =>
+			friendlyPackageTitle(a, lang).localeCompare(friendlyPackageTitle(b, lang))
+		)
+	);
 </script>
 
 <div class="space-y-6 p-6" data-market-page>
-	<div>
-		<h1 class="text-page font-semibold text-fg">{$t('market.marketTitle')}</h1>
-		<p class="mt-1 max-w-2xl text-support text-fg-muted">{$t('market.marketLead')}</p>
+	<div class="flex flex-wrap items-start justify-between gap-4">
+		<div>
+			<h1 class="text-page font-semibold text-fg">{$t('market.marketTitle')}</h1>
+			<p class="mt-1 max-w-2xl text-support text-fg-muted">{$t('market.marketLead')}</p>
+		</div>
+		{#if admin}
+			<div class="flex flex-wrap items-center gap-2">
+				<Button
+					variant="secondary"
+					size="sm"
+					onclick={() => (keysOpen = true)}
+					data-market-header-keys-btn
+				>
+					<span class="btn-inline">
+						<KeyRound size={14} aria-hidden="true" />
+						{$t('market.keys.manageButton')}
+					</span>
+				</Button>
+				<Button
+					variant="primary"
+					size="sm"
+					onclick={() => (uploadOpen = true)}
+					data-market-header-upload-btn
+				>
+					<span class="btn-inline">
+						<Upload size={14} aria-hidden="true" />
+						{$t('market.upload.headerButton')}
+					</span>
+				</Button>
+			</div>
+		{/if}
 	</div>
 
 	<Tabs
@@ -143,7 +192,6 @@
 		value={tab}
 		onchange={(value) => {
 			tab = value;
-			if (value === 'discover') installDigest = null;
 		}}
 	>
 		{#if tab === 'discover'}
@@ -172,59 +220,118 @@
 			{:else}
 				<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
 					{#each sorted as pkg (pkg.digest)}
+						{@const isInstalled = installedKeys.has(pkg.package_key) || pkg.installed === true}
+						{@const badges = scenarioBadges({ kind: pkg.kind, custom_code: pkg.custom_code }, lang)}
 						<li
-							class="flex flex-col gap-2 rounded-card border border-line bg-raised p-4"
+							class="flex flex-col gap-3 rounded-card border border-line bg-raised p-4"
 							data-market-package={pkg.package_key}
 						>
 							<div class="flex items-start justify-between gap-2">
 								<div class="min-w-0">
-									<div class="truncate text-support font-semibold text-fg">{pkg.package_key}</div>
-									<div class="text-meta text-fg-muted">
-										{$t('market.version', { values: { version: pkg.version } })}
+									<div class="truncate text-label font-semibold text-fg">
+										{friendlyPackageTitle(pkg, lang)}
+									</div>
+									<div class="mono truncate text-meta text-fg-muted">
+										{pkg.package_key} · v{pkg.version}
 									</div>
 								</div>
-								{#if installedKeys.has(pkg.package_key)}
+								{#if isInstalled}
 									<StatusChip tone="success">{$t('market.installedBadge')}</StatusChip>
 								{/if}
 							</div>
 							<p class="line-clamp-2 min-h-8 text-support text-fg-muted">
-								{pickText(pkg.summary, $locale ?? 'en')}
+								{pickText(pkg.summary, lang) || $t('market.noSummary')}
 							</p>
-							<div class="flex flex-wrap items-center gap-2 text-meta">
+							<div class="flex flex-wrap items-center gap-1.5 text-meta">
 								<StatusChip>{kindName(pkg.kind)}</StatusChip>
 								<StatusChip>{$t(`market.tier.${pkg.tier}`)}</StatusChip>
-								{#if pkg.custom_code}
-									<StatusChip tone="warning">{$t('market.customCode')}</StatusChip>
-								{/if}
+								{#each badges as badge (badge.key)}
+									<StatusChip tone={badge.tone}>{badge.label}</StatusChip>
+								{/each}
 							</div>
-							<div class="mt-auto flex justify-end">
-								<Button variant="secondary" size="sm" onclick={() => void open(pkg)}
-									>{$t('market.details')}</Button
-								>
+							<div class="mt-auto flex items-center justify-end gap-2 border-t border-line pt-3">
+								<Button variant="secondary" size="sm" onclick={() => void openDetail(pkg)}>
+									{$t('market.details')}
+								</Button>
+								{#if admin}
+									<Button
+										variant={isInstalled ? 'text' : 'primary'}
+										size="sm"
+										onclick={() => openInstallWizard(pkg.digest)}
+										data-market-card-install
+									>
+										{isInstalled ? $t('market.installAnother') : $t('market.install')}
+									</Button>
+								{/if}
 							</div>
 						</li>
 					{/each}
 				</ul>
 			{/if}
 		{:else if tab === 'public'}
-			<PublicTab {workspaceId} {role} onimported={imported} />
+			<PublicTab {workspaceId} {role} onimported={(digest) => openInstallWizard(digest)} />
+		{:else if tab === 'private'}
+			<PrivateLibraryPanel
+				{workspaceId}
+				{role}
+				{refreshKey}
+				onupload={() => (uploadOpen = true)}
+				onmanagekeys={() => (keysOpen = true)}
+				oninstall={(digest) => openInstallWizard(digest)}
+				ondetail={(pkg) => void openDetail(pkg)}
+				ondeleted={refreshAll}
+			/>
 		{:else if tab === 'developers'}
 			<CatalogueBrowser />
 		{:else}
-			{#key installDigest}
-				<InstallationsPage {workspaceId} embedded {installDigest} />
-			{/key}
+			<InstallationsPage {workspaceId} {role} {refreshKey} embedded onchanged={refreshAll} />
 		{/if}
 	</Tabs>
 </div>
 
 <Modal
 	bind:open={detailOpen}
-	title={detail?.package_key ?? ''}
+	title={detail ? friendlyPackageTitle(detail, lang) : ''}
 	maxWidthClass="max-w-2xl"
 	onclose={() => (detail = null)}
 >
 	{#if detail}
-		<PackageDetailView {detail} canInstall={admin} oninstall={install} />
+		<PackageDetailView
+			{detail}
+			canInstall={admin}
+			oninstall={() => detail && openInstallWizard(detail.digest)}
+		/>
 	{/if}
 </Modal>
+
+<InstallWizardModal
+	bind:open={wizardOpen}
+	{workspaceId}
+	initialDigest={wizardDigest}
+	isAdmin={admin}
+	oninstalled={refreshAll}
+	onviewinstalled={() => {
+		tab = 'installed';
+	}}
+/>
+
+<UploadPackageModal
+	bind:open={uploadOpen}
+	{workspaceId}
+	onuploaded={refreshAll}
+	oninstall={(digest) => openInstallWizard(digest)}
+	onopenkeys={() => (keysOpen = true)}
+/>
+
+<PublisherKeysDrawer bind:open={keysOpen} {workspaceId} {role} onchanged={refreshAll} />
+
+<style>
+	.btn-inline {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--rf-space-2);
+	}
+	.mono {
+		font-family: var(--rf-font-mono-stack, ui-monospace, monospace);
+	}
+</style>
