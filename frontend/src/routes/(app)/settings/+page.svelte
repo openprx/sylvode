@@ -227,51 +227,65 @@
 				</div>
 			</div>
 
-			<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-				<Input label={$t('admin.name')} bind:value={profileForm.name} />
-				<Input label={$t('auth.email')} type="email" bind:value={profileForm.email} />
-				<div class="md:col-span-2">
-					<Input
-						label={$t('settings.avatarUrl')}
-						type="url"
-						bind:value={profileForm.avatarUrl}
-						placeholder="https://..."
-					/>
+			<form
+				onsubmit={(e) => {
+					e.preventDefault();
+					void saveProfile();
+				}}
+			>
+				<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+					<Input label={$t('admin.name')} bind:value={profileForm.name} />
+					<Input label={$t('auth.email')} type="email" bind:value={profileForm.email} />
+					<div class="md:col-span-2">
+						<Input
+							label={$t('settings.avatarUrl')}
+							type="url"
+							bind:value={profileForm.avatarUrl}
+							placeholder="https://..."
+						/>
+					</div>
 				</div>
-			</div>
-			<div class="mt-4 flex justify-end">
-				<Button variant="primary" loading={savingProfile} onclick={saveProfile}
-					>{$t('settings.saveProfile')}</Button
-				>
-			</div>
+				<div class="mt-4 flex justify-end">
+					<Button variant="primary" type="submit" loading={savingProfile}
+						>{$t('settings.saveProfile')}</Button
+					>
+				</div>
+			</form>
 		</Card>
 
 		<Card>
 			<h2 class="text-subhead font-semibold text-fg">
 				{$t('settings.changePassword')}
 			</h2>
-			<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-				<Input
-					type="password"
-					label={$t('settings.currentPassword')}
-					bind:value={passwordForm.currentPassword}
-				/>
-				<Input
-					type="password"
-					label={$t('settings.newPassword')}
-					bind:value={passwordForm.newPassword}
-				/>
-				<Input
-					type="password"
-					label={$t('settings.confirmPassword')}
-					bind:value={passwordForm.confirmPassword}
-				/>
-			</div>
-			<div class="mt-4 flex justify-end">
-				<Button variant="primary" loading={savingPassword} onclick={updatePassword}
-					>{$t('settings.updatePassword')}</Button
-				>
-			</div>
+			<form
+				onsubmit={(e) => {
+					e.preventDefault();
+					void updatePassword();
+				}}
+			>
+				<div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+					<Input
+						type="password"
+						label={$t('settings.currentPassword')}
+						bind:value={passwordForm.currentPassword}
+					/>
+					<Input
+						type="password"
+						label={$t('settings.newPassword')}
+						bind:value={passwordForm.newPassword}
+					/>
+					<Input
+						type="password"
+						label={$t('settings.confirmPassword')}
+						bind:value={passwordForm.confirmPassword}
+					/>
+				</div>
+				<div class="mt-4 flex justify-end">
+					<Button variant="secondary" type="submit" loading={savingPassword}
+						>{$t('settings.updatePassword')}</Button
+					>
+				</div>
+			</form>
 		</Card>
 
 		<NotificationPreferences />

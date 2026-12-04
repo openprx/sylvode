@@ -91,6 +91,14 @@
 	let renameTargetId = $state<string | null>(null);
 	let renameTitle = $state('');
 	let renaming = $state(false);
+	let renameInput = $state<HTMLInputElement | null>(null);
+
+	$effect(() => {
+		if (renameTargetId && renameInput) {
+			renameInput.focus();
+			renameInput.select();
+		}
+	});
 
 	function openRename(objectId: string): void {
 		closeContextMenu();
@@ -1195,11 +1203,9 @@
 						aria-expanded={parentIds.has(node.object.id) ? expanded.has(node.object.id) : undefined}
 						aria-selected={selectedObjectId === node.object.id}
 						draggable={canReorderPage(node.object.id)}
-						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-support text-fg outline-none ${
+						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-support text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus ${
 							selectedObjectId === node.object.id ? 'bg-selected' : 'hover:bg-surface'
-						} ${liftedId === node.object.id ? 'ring-2 ring-warning' : ''} ${
-							focusedId === node.object.id ? 'ring-2 ring-focus' : ''
-						}`}
+						} ${liftedId === node.object.id ? 'ring-2 ring-warning' : ''}`}
 						style={`padding-left: ${node.depth * 16 + 8}px`}
 						onclick={() => select(node.object.id)}
 						onkeydown={(e) => onTreeKeydown(e, node)}
@@ -1406,6 +1412,14 @@
 								>
 									{$t('flow.trash.confirmDelete')}
 								</button>
+								<button
+									type="button"
+									class="text-meta text-fg-muted underline"
+									disabled={trashBusy}
+									onclick={() => (confirmingDelete = null)}
+								>
+									{$t('common.cancel')}
+								</button>
 							{:else}
 								<button
 									type="button"
@@ -1518,6 +1532,7 @@
 					{$t('uxWork.flow.renameLabel')}
 				</label>
 				<input
+					bind:this={renameInput}
 					id="flow-rename-input"
 					type="text"
 					bind:value={renameTitle}

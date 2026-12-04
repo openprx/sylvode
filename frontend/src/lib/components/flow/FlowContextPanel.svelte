@@ -6,6 +6,7 @@
 	// Share and Relations mount the first time their tab is opened and stay mounted afterwards, so
 	// their reads are lazy and are not repeated on every tab switch.
 	import { t } from 'svelte-i18n';
+	import { X } from '@lucide/svelte';
 	import PackageExportWarnings from './PackageExportWarnings.svelte';
 	import PortablePagePackage from './PortablePagePackage.svelte';
 	import PortableGraphPackage from './PortableGraphPackage.svelte';
@@ -56,6 +57,7 @@
 		commentNonce?: number;
 		commentRevision?: string;
 		selectedTool?: 'info' | 'comments' | 'share' | 'relations' | 'history';
+		inDialog?: boolean;
 		onclose?: () => void;
 	}
 
@@ -73,6 +75,7 @@
 		commentNonce = 0,
 		commentRevision = '',
 		selectedTool,
+		inDialog = false,
 		onclose
 	}: Props = $props();
 
@@ -379,7 +382,11 @@
 		if (summary && typeof summary === 'object' && 'accepted_seq' in summary) {
 			const s = summary as { accepted_seq: number; changed_block_ids?: unknown[] };
 			const blocks = Array.isArray(s.changed_block_ids) ? s.changed_block_ids.length : 0;
-			return `seq ${s.accepted_seq}${blocks > 0 ? ` · ${blocks}` : ''}`;
+			return blocks > 0
+				? $t('uxWork.flow.historySummaryBlocks', {
+						values: { seq: s.accepted_seq, count: blocks }
+					})
+				: $t('uxWork.flow.historySummarySeq', { values: { seq: s.accepted_seq } });
 		}
 		return typeof summary === 'string' ? summary : '';
 	}
@@ -391,18 +398,20 @@
 </script>
 
 <aside
-	class="flex w-full shrink-0 flex-col gap-4 border-t border-line bg-canvas p-4 lg:w-full lg:border-l lg:border-t-0"
+	class={inDialog
+		? 'flex w-full shrink-0 flex-col gap-4 bg-canvas p-4'
+		: 'flex w-full shrink-0 flex-col gap-4 border-t border-line bg-canvas p-4 lg:w-full lg:border-l lg:border-t-0'}
 	aria-label={$t('flow.panel.title')}
 >
 	<p class="sr-only" aria-live="polite">{liveMessage}</p>
 	{#if selectedTool}
 		<div class="flex items-center justify-between gap-3">
-			<h2 class="font-semibold">{$t(TAB_KEYS[selectedTool])}</h2>
+			<h2 class="font-semibold text-fg">{$t(TAB_KEYS[selectedTool])}</h2>
 			<button
 				type="button"
-				class="min-h-11 min-w-11 rounded hover:bg-surface"
+				class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-fg-muted hover:bg-surface hover:text-fg"
 				aria-label={$t('common.close')}
-				onclick={onclose}>✕</button
+				onclick={onclose}><X class="h-4 w-4" aria-hidden="true" /></button
 			>
 		</div>
 	{:else}
@@ -442,9 +451,11 @@
 		class="space-y-6"
 	>
 		<div>
-			<h2 class="mb-3 text-support font-semibold text-fg">
-				{$t('flow.panel.title')}
-			</h2>
+			{#if !selectedTool}
+				<h2 class="mb-3 text-support font-semibold text-fg">
+					{$t('flow.panel.title')}
+				</h2>
+			{/if}
 			<dl class="space-y-2 text-support">
 				<div>
 					<details>
@@ -636,9 +647,11 @@
 		data-tab-label="flow-panel-tab-comments"
 		hidden={activeTab !== 'comments'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.comments.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.comments.title')}
+			</h2>
+		{/if}
 		{#if visited.comments}
 			<FlowCommentsPanel
 				canComment={currentActions?.includes('comment') ?? true}
@@ -659,9 +672,11 @@
 		data-tab-label="flow-panel-tab-share"
 		hidden={activeTab !== 'share'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.share.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.share.title')}
+			</h2>
+		{/if}
 		{#if visited.share}
 			<FlowSharePanel
 				permittedActions={currentActions}
@@ -691,9 +706,11 @@
 		data-tab-label="flow-panel-tab-relations"
 		hidden={activeTab !== 'relations'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.relations.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.relations.title')}
+			</h2>
+		{/if}
 		{#if visited.relations}
 			<FlowRelationsPanel objectId={object.id} scopeId={object.scope_id} />
 			{#if object.object_type === 'page'}
@@ -709,9 +726,11 @@
 		data-tab-label="flow-panel-tab-history"
 		hidden={activeTab !== 'history'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.history.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.history.title')}
+			</h2>
+		{/if}
 		{#if object.historical_asset_reads_supported === false && (object.minimum_editor_model ?? 1) >= 5}<p
 				class="mb-3 text-meta text-fg-muted"
 			>

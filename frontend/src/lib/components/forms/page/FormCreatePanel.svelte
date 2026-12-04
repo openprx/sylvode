@@ -13,13 +13,24 @@
 	import { fieldTypeOptions } from '#lib/forms/page-constants.js';
 	import { loadSecretSwitches } from '#lib/forms/secret.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
-	import { slugifyKey, templateDisplayInfo, uniqueSlugKey } from '#lib/forms/ux-helpers.js';
+	import { templateDisplayInfo, uniqueSlugKey } from '#lib/forms/ux-helpers.js';
 	import { parseOptionsText } from '#lib/forms/designer-schema.js';
 
 	// A secret field needs a server key ring; the option is disabled, with its reason, until one exists.
 	let secretConfigured = $state(true);
 	let keyManuallyEdited = $state(false);
-	let manualFieldKeyIndices = $state<number[]>([]);
+	let manualFieldKeyIds = $state<number[]>([]);
+	const draftIds = new WeakMap<object, number>();
+	let nextDraftId = 1;
+
+	function draftRowId(field: object): number {
+		let id = draftIds.get(field);
+		if (!id) {
+			id = nextDraftId++;
+			draftIds.set(field, id);
+		}
+		return id;
+	}
 
 	onMount(() => {
 		void loadSecretSwitches().then((switches) => (secretConfigured = switches.configured));
@@ -40,8 +51,7 @@
 	function handleNameInput(name: string) {
 		s.formDraft.name = name;
 		if (!keyManuallyEdited) {
-			const slug = slugifyKey(name);
-			s.formDraft.key = slug
+			s.formDraft.key = name.trim()
 				? uniqueSlugKey(
 						name,
 						s.forms.map((form) => form.key),
@@ -55,7 +65,8 @@
 		const field = s.fieldDrafts[index];
 		if (!field) return;
 		field.label = label;
-		if (!manualFieldKeyIndices.includes(index)) {
+		const rowId = draftRowId(field);
+		if (!manualFieldKeyIds.includes(rowId)) {
 			const siblingKeys = s.fieldDrafts
 				.filter((_, itemIndex) => itemIndex !== index)
 				.map((item) => item.key);
@@ -64,15 +75,20 @@
 	}
 
 	function markFieldKeyManual(index: number) {
-		if (!manualFieldKeyIndices.includes(index)) {
-			manualFieldKeyIndices = [...manualFieldKeyIndices, index];
+		const field = s.fieldDrafts[index];
+		if (!field) return;
+		const rowId = draftRowId(field);
+		if (!manualFieldKeyIds.includes(rowId)) {
+			manualFieldKeyIds = [...manualFieldKeyIds, rowId];
 		}
 	}
 
 	function handleRemoveField(index: number) {
-		manualFieldKeyIndices = manualFieldKeyIndices
-			.filter((item) => item !== index)
-			.map((item) => (item > index ? item - 1 : item));
+		const field = s.fieldDrafts[index];
+		if (field) {
+			const rowId = draftRowId(field);
+			manualFieldKeyIds = manualFieldKeyIds.filter((item) => item !== rowId);
+		}
 		removeFieldDraft(index);
 	}
 </script>
@@ -204,7 +220,7 @@
 			</div>
 
 			<div class="divide-y divide-line">
-				{#each s.fieldDrafts as field, index (index)}
+				{#each s.fieldDrafts as field, index (draftRowId(field))}
 					<div class="space-y-3 p-3.5">
 						<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_90px_40px]">
 							<label class="space-y-1">
@@ -335,7 +351,7 @@
 											value={field.computedResult ?? 'string'}
 											options={['int', 'decimal', 'string', 'bool', 'timestamp'].map((value) => ({
 												value,
-												label: value
+												label: $t(`forms.ux.computedResults.${value}`)
 											}))}
 											onchange={(v) => v && (field.computedResult = v)}
 										/>
@@ -354,12 +370,13 @@
 
 						<details class="text-meta">
 							<summary class="cursor-pointer text-caption text-fg-muted hover:text-fg">
-								{$t('forms.fieldKey')}: <span class="font-mono">{field.key || 'auto'}</span>
+								{$t('forms.fieldKey')}:
+								<span class="font-mono">{field.key || $t('forms.ux.keyAuto')}</span>
 							</summary>
 							<div class="mt-2 max-w-xs">
 								<input
 									class="w-full rounded-control border border-input bg-field px-3 py-1.5 font-mono text-meta text-fg"
-									placeholder="customer_name"
+									placeholder={$t('forms.ux.fieldKeyExamplePlaceholder')}
 									value={field.key}
 									oninput={(event) => {
 										markFieldKeyManual(index);
@@ -442,7 +459,12 @@
 		</details>
 	</div>
 
-	<div class="flex justify-end">
+	<div class="flex justify-end gap-2">
+		{#if s.forms.length > 0}
+			<Button variant="secondary" onclick={() => (s.showCreateForm = false)}>
+				{$t('common.cancel')}
+			</Button>
+		{/if}
 		<Button variant="primary" loading={s.formSubmitting} onclick={handleCreateForm}>
 			{$t('forms.createForm')}
 		</Button>

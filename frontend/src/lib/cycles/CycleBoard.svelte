@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { t } from 'svelte-i18n';
 	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
 	import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
 	import { issuesApi, type IssuePriority } from '#lib/api/issues.js';
 	import type { Sprint } from '#lib/api/sprints.js';
@@ -298,7 +299,7 @@
 				allowEmpty
 				options={people.map((p) => ({
 					value: p.user_id,
-					label: p.name || p.email || $t('cyclePage.unnamed')
+					label: directoryName(p, $t)
 				}))}
 			/>
 			<Select
@@ -325,7 +326,7 @@
 					disabled={busy}
 					onclick={toggleBacklog}
 				>
-					<Plus class="mr-1 inline h-3.5 w-3.5" aria-hidden={true} />
+					<Plus class="h-3.5 w-3.5" aria-hidden={true} />
 					{$t('uxWork.cycles.addFromBacklog')}
 				</Button>
 			{/if}
@@ -358,7 +359,7 @@
 				{#each groups as group (group.state.key)}
 					<!-- svelte-ignore a11y_no_static_element_interactions (All drop actions have button or select equivalents.) -->
 					<section
-						class={`w-72 shrink-0 rounded-card border p-3 transition-colors ${
+						class={`min-w-[236px] max-w-[320px] flex-1 shrink-0 rounded-card border p-3 transition-colors ${
 							dropColumn === group.state.key ? 'border-fg bg-surface' : 'border-line bg-surface'
 						}`}
 						ondragover={(e) => {
@@ -476,7 +477,9 @@
 																}}
 															>
 																{#if !options.some((o) => o.value === item.state)}
-																	<option value={item.state}>{item.state}</option>
+																	<option value={item.state}
+																		>{workflowStateLabel({ key: item.state }, $t)}</option
+																	>
 																{/if}
 																{#each options as opt (opt.value)}
 																	<option value={opt.value}>{opt.label}</option>
@@ -528,9 +531,19 @@
 
 			{#if backlogOpen}
 				<aside class="rounded-card border border-line bg-raised p-3">
-					<h3 class="mb-2 text-support font-semibold text-fg">
-						{$t('uxWork.cycles.backlogPoolTitle')}
-					</h3>
+					<div class="mb-2 flex items-center justify-between gap-2">
+						<h3 class="text-support font-semibold text-fg">
+							{$t('uxWork.cycles.backlogPoolTitle')}
+						</h3>
+						<button
+							type="button"
+							class="inline-flex h-7 w-7 items-center justify-center rounded-control text-fg-muted hover:bg-surface hover:text-fg"
+							aria-label={$t('common.close')}
+							onclick={() => (backlogOpen = false)}
+						>
+							<X class="h-4 w-4" aria-hidden={true} />
+						</button>
+					</div>
 					<input
 						class="mb-2 w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-label text-fg"
 						type="search"

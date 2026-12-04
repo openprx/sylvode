@@ -66,6 +66,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{title || $t('flow.publicShare.untitled')} · Sylvode</title>
+</svelte:head>
+
 <main class="min-h-screen bg-canvas" data-testid="flow-public-page">
 	{#if status === 'loading'}
 		<p class="mx-auto max-w-3xl px-4 py-10 text-fg-muted">{$t('flow.publicShare.loading')}</p>
@@ -92,7 +96,9 @@
 				{/if}
 			</div>
 		{/if}
-		<article class="flow-canvas prose prose-slate mx-auto max-w-3xl px-16 pt-8 pb-16">
+		<article
+			class="flow-canvas prose prose-slate mx-auto max-w-3xl px-4 pt-8 pb-16 sm:px-8 md:px-16"
+		>
 			{#if emoji}
 				<p class="text-5xl">{emoji}</p>
 			{:else if iconUrl}

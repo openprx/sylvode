@@ -3,7 +3,6 @@
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import type { Sprint } from '#lib/api/sprints.js';
-	import ProgressBar from '#lib/ui/progress-bar/ProgressBar.svelte';
 	import type { Stats } from './page-api';
 
 	let { cycle, stats }: { cycle: Sprint; stats: Stats } = $props();
@@ -27,28 +26,19 @@
 </script>
 
 <section class="grid gap-5">
-	<div class="grid gap-3">
-		<ProgressBar
-			label={$t('cyclePage.progress')}
-			value={stats.completion_pct}
-			valueText={$t('cycles.completedLabel', {
-				values: { done: stats.completed, total: stats.completed + stats.remaining }
-			})}
-		/>
-		<p class="flex flex-wrap items-center gap-2">
-			<span
-				class="rounded-control px-2 py-1 font-medium"
-				class:bg-success-soft={stats.health === 'on_track'}
-				class:bg-warning-soft={stats.health === 'at_risk'}
-				class:bg-danger-soft={stats.health === 'off_track'}>{$t('cyclePage.' + stats.health)}</span
-			>
-			<span class="text-fg-muted"
-				>{$t('cyclePage.healthReason', {
-					values: { remaining: stats.remaining, days: stats.days_left }
-				})}</span
-			>
-		</p>
-	</div>
+	<p class="flex flex-wrap items-center gap-2 text-support">
+		<span
+			class="rounded-control px-2 py-0.5 text-meta font-medium text-fg"
+			class:bg-success-soft={stats.health === 'on_track'}
+			class:bg-warning-soft={stats.health === 'at_risk'}
+			class:bg-danger-soft={stats.health === 'off_track'}>{$t('cyclePage.' + stats.health)}</span
+		>
+		<span class="text-fg-muted"
+			>{$t('cyclePage.healthReason', {
+				values: { remaining: stats.remaining, days: stats.days_left }
+			})}</span
+		>
+	</p>
 	<dl
 		class="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
 	>
@@ -65,7 +55,12 @@
 						><i class={kind}></i>{$t('cyclePage.' + kind)}</span
 					>{/each}
 			</div>
-			<svg viewBox="0 0 452 130" class="w-full" role="img" aria-label={$t('cyclePage.chart')}>
+			<svg
+				viewBox="0 0 452 130"
+				class="w-full max-w-2xl"
+				role="img"
+				aria-label={$t('cyclePage.chart')}
+			>
 				{#each [max, 0] as tick (tick)}<line
 						x1="34"
 						x2="438"

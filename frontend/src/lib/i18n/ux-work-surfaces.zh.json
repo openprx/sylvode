@@ -30,7 +30,8 @@
 			"quoteComment": "引用",
 			"quoteCommentAria": "引用此评论",
 			"markAsState": "标记为{state}",
-			"unassigned": "未分配"
+			"unassigned": "未分配",
+			"viewSourceProposal": "查看来源提案"
 		},
 		"board": {
 			"addCard": "添加工作项",
@@ -39,6 +40,8 @@
 			"sprintFilter": "迭代",
 			"allSprints": "全部迭代",
 			"noSprint": "无迭代",
+			"allPriorities": "全部优先级",
+			"allAssignees": "全部负责人",
 			"labelFilter": "标签",
 			"allLabels": "全部标签",
 			"unassigned": "未分配",
@@ -76,7 +79,9 @@
 			"doneReposition": "完成",
 			"exportMenu": "导出",
 			"advancedAccess": "高级访问设置",
-			"technicalDetails": "技术详情"
+			"technicalDetails": "技术详情",
+			"historySummaryBlocks": "版本 #{seq} · 修改了 {count} 个内容块",
+			"historySummarySeq": "版本 #{seq}"
 		}
 	}
 }

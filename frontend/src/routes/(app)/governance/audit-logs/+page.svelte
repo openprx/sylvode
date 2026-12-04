@@ -117,6 +117,20 @@
 		totalPages = res.data.total_pages;
 	}
 
+	const hasActiveFilters = $derived(
+		Boolean(selectedProjectId || action || resourceType || startAt || endAt)
+	);
+
+	async function resetFilters() {
+		selectedProjectId = '';
+		action = '';
+		resourceType = '';
+		startAt = '';
+		endAt = '';
+		page = 1;
+		await loadLogs();
+	}
+
 	async function onFilterChange() {
 		page = 1;
 		await loadLogs();
@@ -256,6 +270,17 @@
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			/>
 		</div>
+		{#if hasActiveFilters}
+			<div class="flex items-end md:col-span-6">
+				<button
+					type="button"
+					onclick={resetFilters}
+					class="rounded-control border border-line bg-surface px-3 py-1.5 text-meta text-fg hover:bg-raised"
+				>
+					{$t('governanceUi.proposals.clearFilters')}
+				</button>
+			</div>
+		{/if}
 	</div>
 
 	<div class="rounded-card border border-line bg-raised p-4">
@@ -338,7 +363,7 @@
 				<button
 					type="button"
 					onclick={prevPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface disabled:cursor-not-allowed disabled:bg-surface disabled:text-fg-muted"
 					disabled={page <= 1}
 				>
 					{$t('governance.prevPage')}

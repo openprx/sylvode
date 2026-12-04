@@ -36,6 +36,7 @@
 	async function loadLanding() {
 		loading = true;
 		errorKey = null;
+		let redirected = false;
 		let scopeId: string;
 		try {
 			scopeId = flowScopeId();
@@ -54,6 +55,7 @@
 					.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 				if (pages.length > 0) {
 					recentPages = pages.slice(0, 6);
+					redirected = true;
 					// eslint-disable-next-line svelte/no-navigation-without-resolve -- objectHref calls resolve(...)
 					await goto(objectHref(pages[0].id), { replaceState: true });
 					return;
@@ -64,7 +66,7 @@
 		} catch (error) {
 			errorKey = flowErrorDetailKey(error as FlowError);
 		} finally {
-			loading = false;
+			if (!redirected) loading = false;
 		}
 	}
 

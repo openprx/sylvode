@@ -140,7 +140,7 @@
 <button
 	type="button"
 	bind:this={filterButton}
-	class="{toolButton} {activeFilters.length > 0 ? 'text-fg' : ''}"
+	class="{toolButton} {activeFilters.length > 0 ? 'bg-selected font-medium text-fg' : ''}"
 	aria-haspopup="dialog"
 	aria-expanded={open === 'filter'}
 	data-view-filter-button={activeFilters.length}
@@ -154,7 +154,7 @@
 <button
 	type="button"
 	bind:this={sortButton}
-	class="{toolButton} {sort ? 'text-fg' : ''}"
+	class="{toolButton} {sort ? 'bg-selected font-medium text-fg' : ''}"
 	aria-haspopup="dialog"
 	aria-expanded={open === 'sort'}
 	data-view-sort-button={sort ? `${sort.field}:${sort.direction}` : ''}

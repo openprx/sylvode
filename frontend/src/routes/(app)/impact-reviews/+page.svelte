@@ -89,6 +89,18 @@
 		void hydrateProposalTitles(reviews);
 	}
 
+	const hasActiveFilters = $derived(
+		Boolean(selectedProjectId || status !== 'all' || rating !== 'all')
+	);
+
+	async function resetFilters() {
+		selectedProjectId = '';
+		status = 'all';
+		rating = 'all';
+		page = 1;
+		await loadReviews();
+	}
+
 	async function onFilterChange() {
 		page = 1;
 		await loadReviews();
@@ -195,13 +207,24 @@
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="all">{$t('impactReview.ratingAll')}</option>
-				<option value="S">S</option>
-				<option value="A">A</option>
-				<option value="B">B</option>
-				<option value="C">C</option>
-				<option value="F">F</option>
+				<option value="S">{$t('governanceUi.review.ratings.S')}</option>
+				<option value="A">{$t('governanceUi.review.ratings.A')}</option>
+				<option value="B">{$t('governanceUi.review.ratings.B')}</option>
+				<option value="C">{$t('governanceUi.review.ratings.C')}</option>
+				<option value="F">{$t('governanceUi.review.ratings.F')}</option>
 			</select>
 		</div>
+		{#if hasActiveFilters}
+			<div class="flex items-end md:col-span-3">
+				<button
+					type="button"
+					onclick={resetFilters}
+					class="rounded-control border border-line bg-surface px-3 py-1.5 text-meta text-fg hover:bg-raised"
+				>
+					{$t('governanceUi.proposals.clearFilters')}
+				</button>
+			</div>
+		{/if}
 	</div>
 
 	<div class="rounded-card border border-line bg-raised p-4">
@@ -266,7 +289,7 @@
 				<button
 					type="button"
 					onclick={prevPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface disabled:cursor-not-allowed disabled:bg-surface disabled:text-fg-muted"
 					disabled={page <= 1}
 				>
 					{$t('governance.prevPage')}

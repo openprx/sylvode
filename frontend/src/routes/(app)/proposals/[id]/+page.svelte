@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { Plus } from '@lucide/svelte';
 	import { authStore } from '#lib/stores/auth.js';
 	import { apiClient } from '#lib/api/client.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
@@ -801,9 +802,10 @@
 		const hours = Math.floor((totalSeconds % 86400) / 3600);
 		const minutes = Math.floor((totalSeconds % 3600) / 60);
 		const chunks: string[] = [];
-		if (days > 0) chunks.push(`${days}d`);
-		if (hours > 0 || days > 0) chunks.push(`${hours}h`);
-		chunks.push(`${minutes}m`);
+		if (days > 0) chunks.push(get(t)('governanceUi.countdown.days', { values: { value: days } }));
+		if (hours > 0 || days > 0)
+			chunks.push(get(t)('governanceUi.countdown.hours', { values: { value: hours } }));
+		chunks.push(get(t)('governanceUi.countdown.minutes', { values: { value: minutes } }));
 		return get(t)('governance.countdown.remaining', { values: { time: chunks.join(' ') } });
 	}
 
@@ -824,9 +826,18 @@
 
 	function stageLabel(stage: (typeof progressStages)[number], status: ProposalStatus): string {
 		if (stage === 'final') {
-			return status === 'approved'
-				? get(t)('governance.progress.approved')
-				: get(t)('governance.progress.rejected');
+			switch (status) {
+				case 'approved':
+					return get(t)('governance.progress.approved');
+				case 'rejected':
+					return get(t)('governance.progress.rejected');
+				case 'vetoed':
+					return get(t)('governance.status.vetoed');
+				case 'archived':
+					return get(t)('governance.status.archived');
+				default:
+					return get(t)('governanceUi.detail.finalOutcome');
+			}
 		}
 		return get(t)(`governance.progress.${stage}`);
 	}
@@ -1003,23 +1014,23 @@
 									{/if}
 
 									<div
-										class="mb-1 inline-flex overflow-hidden rounded-control border border-input bg-field text-meta"
+										class="mb-1 inline-flex rounded-control border border-line bg-surface p-0.5 text-meta"
 									>
 										<button
 											type="button"
-											class={`px-2 py-1 ${
+											class={`rounded px-2 py-1 ${
 												newCommentMode === 'edit'
-													? 'rf-filled bg-primary text-on-primary'
-													: 'bg-raised text-fg-muted'
+													? 'bg-raised font-medium text-fg'
+													: 'text-fg-muted hover:text-fg'
 											}`}
 											onclick={() => (newCommentMode = 'edit')}>{$t('issue.editMode')}</button
 										>
 										<button
 											type="button"
-											class={`px-2 py-1 ${
+											class={`rounded px-2 py-1 ${
 												newCommentMode === 'preview'
-													? 'rf-filled bg-primary text-on-primary'
-													: 'bg-raised text-fg-muted'
+													? 'bg-raised font-medium text-fg'
+													: 'text-fg-muted hover:text-fg'
 											}`}
 											onclick={() => (newCommentMode = 'preview')}>{$t('issue.previewMode')}</button
 										>
@@ -1146,11 +1157,11 @@
 													class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 												>
 													<option value="">{$t('governanceUi.review.ratingUnselected')}</option>
-													<option value="S">S</option>
-													<option value="A">A</option>
-													<option value="B">B</option>
-													<option value="C">C</option>
-													<option value="F">F</option>
+													<option value="S">{$t('governanceUi.review.ratings.S')}</option>
+													<option value="A">{$t('governanceUi.review.ratings.A')}</option>
+													<option value="B">{$t('governanceUi.review.ratings.B')}</option>
+													<option value="C">{$t('governanceUi.review.ratings.C')}</option>
+													<option value="F">{$t('governanceUi.review.ratings.F')}</option>
 												</select>
 											</div>
 										</div>
@@ -1163,8 +1174,9 @@
 												<button
 													type="button"
 													onclick={addGoalRow}
-													class="rounded-control border border-line bg-surface px-2.5 py-1 text-meta text-fg hover:bg-raised"
+													class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1 text-meta text-fg hover:bg-raised"
 												>
+													<Plus class="h-3.5 w-3.5" aria-hidden="true" />
 													{$t('governanceUi.review.goals.add')}
 												</button>
 											</div>
@@ -1518,8 +1530,8 @@
 							onclick={() => vote('yes')}
 							class={`rounded px-2 py-2 text-meta ${
 								myVoteChoice === 'yes'
-									? 'rf-filled bg-primary text-on-primary font-semibold'
-									: 'rf-filled bg-primary text-on-primary'
+									? 'bg-success-soft font-semibold text-success ring-1 ring-fg'
+									: 'bg-success-soft text-success hover:bg-selected'
 							}`}>{$t('governance.voteButton.yes')}</button
 						>
 						<button
@@ -1527,7 +1539,7 @@
 							onclick={() => vote('no')}
 							class={`rounded px-2 py-2 text-meta ${
 								myVoteChoice === 'no'
-									? 'bg-danger-soft text-danger font-semibold'
+									? 'bg-danger-soft font-semibold text-danger ring-1 ring-fg'
 									: 'bg-danger-soft text-danger'
 							}`}>{$t('governance.voteButton.no')}</button
 						>
@@ -1536,7 +1548,7 @@
 							onclick={() => vote('abstain')}
 							class={`rounded px-2 py-2 text-meta ${
 								myVoteChoice === 'abstain'
-									? 'bg-surface text-fg font-semibold'
+									? 'bg-surface font-semibold text-fg ring-1 ring-fg'
 									: 'bg-surface text-fg'
 							}`}>{$t('governance.voteButton.abstain')}</button
 						>
@@ -1610,7 +1622,7 @@
 							<button
 								type="button"
 								onclick={searchIssues}
-								class="rounded-control rf-filled bg-primary px-3 py-1 text-meta text-on-primary"
+								class="shrink-0 rounded-control border border-input bg-surface px-3 py-1 text-meta font-medium text-fg hover:bg-selected"
 								>{$t('common.search')}</button
 							>
 						</div>
@@ -1627,7 +1639,7 @@
 										<button
 											type="button"
 											onclick={() => linkIssue(issue.id)}
-											class="rounded rf-filled bg-primary px-2 py-1 text-on-primary"
+											class="shrink-0 rounded border border-input bg-surface px-2 py-1 font-medium text-fg hover:bg-selected"
 											>{$t('governance.select')}</button
 										>
 									</div>

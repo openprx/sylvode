@@ -18,7 +18,9 @@
 	import { TITLE_KEYS, changeContentText, isChangeKind } from '#lib/notifications/change-text.js';
 	import { nameOrSomeone } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
+	import Button from '#lib/ui/button/Button.svelte';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import { timeAgo } from '#lib/utils/timeago.js';
 
 	type InboxFilter = 'all' | 'unread' | 'mentions' | 'approvals';
@@ -149,6 +151,14 @@
 		}
 	}
 
+	const ALERT_SEVERITY_KEYS: Record<string, string> = {
+		CRITICAL: 'notification.alertSeverity.critical',
+		HIGH: 'notification.alertSeverity.high',
+		MEDIUM: 'notification.alertSeverity.medium',
+		LOW: 'notification.alertSeverity.low',
+		INFO: 'notification.alertSeverity.info'
+	};
+
 	function alertNotificationContent(content: string): string | null {
 		const translate = get(t);
 		const alertSeverity = content.match(/^alert_(opened|escalated):([A-Z]+):([\s\S]*)$/);
@@ -157,8 +167,10 @@
 				alertSeverity[1] === 'opened'
 					? 'notification.alertOpenedContent'
 					: 'notification.alertEscalatedContent';
+			const severityKey = ALERT_SEVERITY_KEYS[alertSeverity[2]];
+			const severity = severityKey ? translate(severityKey) : alertSeverity[2];
 			return translate(key, {
-				values: { severity: alertSeverity[2], title: alertSeverity[3] }
+				values: { severity, title: alertSeverity[3] }
 			});
 		}
 		const withArgument: Array<[string, string, string]> = [
@@ -258,7 +270,7 @@
 		markingAll = false;
 
 		if (response.code === 0) {
-			toast.success(get(t)('notification.markAllRead'));
+			toast.success(get(t)('notification.markAllReadSuccess'));
 			await loadNotifications();
 			return;
 		}
@@ -432,14 +444,12 @@
 	</div>
 {/snippet}
 
-{#snippet notificationCard(item: Notification, muted: boolean)}
+{#snippet notificationCard(item: Notification)}
 	{@const clickable = hasTarget(item)}
 	{@const opening = navigatingId === item.id}
 	{#if clickable}
 		<div
-			class="cursor-pointer rounded-card border border-line bg-raised p-4 transition-colors hover:bg-surface sm:p-5 {muted
-				? 'opacity-80'
-				: ''}"
+			class="cursor-pointer rounded-card border border-line bg-raised p-4 transition-colors hover:bg-surface sm:p-5"
 			role="button"
 			tabindex="0"
 			aria-busy={opening ? 'true' : undefined}
@@ -451,7 +461,7 @@
 		</div>
 	{:else}
 		<div
-			class="rounded-card border border-line bg-raised p-4 sm:p-5 {muted ? 'opacity-80' : ''}"
+			class="rounded-card border border-line bg-raised p-4 sm:p-5"
 			data-notification-id={item.id}
 		>
 			{@render notificationBody(item, false, false)}
@@ -461,26 +471,24 @@
 
 <div class="mx-auto max-w-7xl space-y-6">
 	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<PageHeader
-				flush
-				title={$t('notification.title')}
-				description={$t('notification.unreadReadCount', {
-					values: { unread: totalUnread, read: totalRead }
-				})}
-				primary={{
-					id: 'mark-all-read',
-					label: markingAll ? $t('common.processing') : $t('notification.markAllRead'),
-					kind: 'primary',
-					run: markAllRead,
-					disabledReason: markingAll
-						? $t('common.processing')
-						: totalUnread === 0
-							? $t('notification.nothingUnread')
-							: undefined
-				}}
-			/>
-		</div>
+		<PageHeader
+			flush
+			title={$t('notification.title')}
+			description={$t('notification.unreadReadCount', {
+				values: { unread: totalUnread, read: totalRead }
+			})}
+			primary={{
+				id: 'mark-all-read',
+				label: markingAll ? $t('common.processing') : $t('notification.markAllRead'),
+				kind: 'primary',
+				run: markAllRead,
+				disabledReason: markingAll
+					? $t('common.processing')
+					: totalUnread === 0
+						? $t('notification.nothingUnread')
+						: undefined
+			}}
+		/>
 
 		<div
 			class="mt-4 flex flex-wrap items-center gap-2"
@@ -499,7 +507,11 @@
 						: 'border-line bg-raised text-fg-muted hover:bg-surface hover:text-fg'}"
 				>
 					<span>{$t(`uxP4.inbox.filters.${filter}`)}</span>
-					<span class="rounded-full bg-surface px-1.5 py-0.5 text-meta tabular-nums">
+					<span
+						class="rounded-full px-1.5 py-0.5 text-meta tabular-nums {activeFilter === filter
+							? 'bg-raised text-fg'
+							: 'bg-surface text-fg-muted'}"
+					>
 						{filterCounts[filter]}
 					</span>
 				</button>
@@ -508,23 +520,27 @@
 	</div>
 
 	{#if loading}
-		<div class="rounded-card border border-line bg-raised p-8 text-center text-fg-muted">
-			<div
-				class="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-fg border-t-transparent"
-			></div>
-			{$t('notification.loading')}
+		<div class="space-y-3" role="status" aria-label={$t('notification.loading')}>
+			<div class="rounded-card border border-line bg-raised p-4 sm:p-5 space-y-2">
+				<Skeleton height="18px" width="35%" />
+				<Skeleton height="14px" width="75%" />
+			</div>
+			<div class="rounded-card border border-line bg-raised p-4 sm:p-5 space-y-2">
+				<Skeleton height="18px" width="42%" />
+				<Skeleton height="14px" width="65%" />
+			</div>
+			<div class="rounded-card border border-line bg-raised p-4 sm:p-5 space-y-2">
+				<Skeleton height="18px" width="30%" />
+				<Skeleton height="14px" width="70%" />
+			</div>
 		</div>
 	{:else if errorMessage}
-		<div class="rounded-card border bg-danger-soft p-6 text-center">
+		<div class="rounded-card border border-danger bg-danger-soft p-6 text-center">
 			<p class="mb-2 text-support font-medium text-danger">{$t('notification.loadFailed')}</p>
 			<p class="mb-4 text-support text-danger">{errorMessage}</p>
-			<button
-				type="button"
-				onclick={loadNotifications}
-				class="rounded-control bg-danger-soft px-4 py-2 text-label text-danger"
-			>
+			<Button variant="secondary" size="sm" onclick={loadNotifications}>
 				{$t('common.retry')}
-			</button>
+			</Button>
 		</div>
 	{:else if notifications.length === 0}
 		<div class="rounded-card border border-line bg-raised p-12 text-center">
@@ -559,14 +575,14 @@
 				{:else}
 					<div class="space-y-3">
 						{#each unreadNotifications as item (item.id)}
-							{@render notificationCard(item, false)}
+							{@render notificationCard(item)}
 						{/each}
 					</div>
 				{/if}
 			</section>
 		{/if}
 
-		{#if activeFilter !== 'unread'}
+		{#if activeFilter !== 'unread' && (readNotifications.length > 0 || unreadNotifications.length === 0)}
 			<section class="space-y-3">
 				<h2 class="text-subhead font-semibold text-fg">
 					{$t('notification.read')} ({readNotifications.length})
@@ -578,7 +594,7 @@
 				{:else}
 					<div class="space-y-3">
 						{#each readNotifications as item (item.id)}
-							{@render notificationCard(item, true)}
+							{@render notificationCard(item)}
 						{/each}
 					</div>
 				{/if}

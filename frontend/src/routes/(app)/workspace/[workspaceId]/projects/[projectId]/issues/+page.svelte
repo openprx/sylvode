@@ -15,7 +15,6 @@
 	import { SlidersHorizontal, X, Plus, Search } from '@lucide/svelte';
 	import { authStore } from '#lib/stores/auth.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
-	import { projectsApi } from '#lib/api/projects.js';
 	import { issuesApi, type Issue, type IssuePriority, type IssueStatus } from '#lib/api/issues.js';
 	import { workflowsApi, type WorkflowStateDef } from '#lib/api/workflows.js';
 	import { labelsApi, type Label } from '#lib/api/labels.js';
@@ -28,6 +27,8 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import BotIcon from '#lib/components/BotIcon.svelte';
+	import Button from '#lib/ui/button/Button.svelte';
+	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import IssueCreateModal from '#lib/components/IssueCreateModal.svelte';
 
 	type QuickFilter = 'all' | 'mine' | 'open' | 'high';
@@ -36,7 +37,6 @@
 	const projectId = $derived(requireRouteParam(page.params.projectId, 'projectId'));
 	const currentUserId = $derived($authStore.user?.id ?? '');
 
-	let projectName = $state('');
 	let issues = $state<Issue[]>([]);
 	let selection = $state<Issue[]>([]);
 	let bulkMilestoneTarget = $state('');
@@ -324,11 +324,18 @@
 			if (moreFiltersContainer?.contains(node)) return;
 			showMoreFilters = false;
 		};
+		const handleDocumentKeydown = (event: KeyboardEvent) => {
+			if (event.key === 'Escape' && showMoreFilters) {
+				showMoreFilters = false;
+			}
+		};
 
 		document.addEventListener('click', handleDocumentClick);
+		document.addEventListener('keydown', handleDocumentKeydown);
 
 		return () => {
 			document.removeEventListener('click', handleDocumentClick);
+			document.removeEventListener('keydown', handleDocumentKeydown);
 			if (searchTimer) clearTimeout(searchTimer);
 		};
 	});
@@ -336,14 +343,27 @@
 	$effect(() => {
 		void projectId;
 		void workspaceId;
+		if (searchTimer) {
+			clearTimeout(searchTimer);
+			searchTimer = null;
+		}
 		clearSelection();
 		issues = [];
+		sprints = [];
+		workflowStates = [];
 		milestones = [];
-		projectName = '';
+		keyword = '';
+		quickFilter = 'all';
+		sprintFilter = 'all';
+		statusFilter = 'all';
+		priorityFilter = 'all';
+		assigneeFilter = 'all';
+		milestoneFilter = 'all';
+		selectedLabelIds = [];
+		showMoreFilters = false;
 		currentPage = 1;
 		loading = true;
 		untrack(() => {
-			void loadProject();
 			void loadWorkflow();
 			void loadSprints();
 			void loadMilestones();
@@ -352,15 +372,6 @@
 			void loadIssues(1);
 		});
 	});
-
-	async function loadProject() {
-		const owner = projectId;
-		const res = await projectsApi.get(projectId);
-		if (owner !== projectId) return;
-		if (res.code === 0 && res.data?.name) {
-			projectName = res.data.name;
-		}
-	}
 
 	function scheduleSearch() {
 		if (searchTimer) clearTimeout(searchTimer);
@@ -377,6 +388,12 @@
 			statusFilter = 'all';
 			priorityFilter = 'all';
 			assigneeFilter = 'all';
+		} else if (next === 'mine') {
+			assigneeFilter = 'all';
+		} else if (next === 'open') {
+			statusFilter = 'all';
+		} else if (next === 'high') {
+			priorityFilter = 'all';
 		}
 		resetPageAndLoad();
 	}
@@ -693,36 +710,14 @@
 {/snippet}
 
 <div class="mx-auto max-w-7xl space-y-5">
-	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
-		<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div class="text-support text-fg-muted">
-				<a href={resolve('/(app)/workspace')} class="hover:underline">{$t('nav.myWorkspace')}</a>
-				<span class="mx-1 text-fg-muted">/</span>
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })}
-					class="hover:underline">{$t('project.title')}</a
-				>
-				<span class="mx-1 text-fg-muted">/</span>
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
-						workspaceId,
-						projectId
-					})}
-					class="hover:underline">{projectName || $t('project.detail')}</a
-				>
-				<span class="mx-1 text-fg-muted">/</span>
-				<span class="font-medium text-fg">{$t('issue.list')}</span>
-			</div>
-			<button
-				type="button"
-				class="inline-flex items-center justify-center gap-1.5 rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary transition"
-				onclick={() => (showCreateModal = true)}
-			>
-				<Plus class="h-4 w-4" aria-hidden={true} />
-				{$t('issue.create')}
-			</button>
-		</div>
+	<PageHeader flush title={$t('issue.list')}>
+		<Button variant="primary" onclick={() => (showCreateModal = true)}>
+			<Plus class="h-4 w-4" aria-hidden={true} />
+			{$t('issue.create')}
+		</Button>
+	</PageHeader>
 
+	<div class="rounded-card border border-line bg-raised p-4 sm:p-5">
 		<div class="flex flex-wrap items-center gap-2.5">
 			<div class="relative min-w-[14rem] flex-1">
 				<Search
@@ -809,7 +804,10 @@
 							<select
 								id="statusFilter"
 								bind:value={statusFilter}
-								onchange={resetPageAndLoad}
+								onchange={() => {
+									if (quickFilter === 'open') quickFilter = 'all';
+									resetPageAndLoad();
+								}}
 								class="w-full rounded-control border border-input bg-field px-3 py-1.5 text-label text-fg"
 							>
 								<option value="all">{$t('issue.all')}</option>
@@ -826,7 +824,10 @@
 							<select
 								id="priorityFilter"
 								bind:value={priorityFilter}
-								onchange={resetPageAndLoad}
+								onchange={() => {
+									if (quickFilter === 'high') quickFilter = 'all';
+									resetPageAndLoad();
+								}}
 								class="w-full rounded-control border border-input bg-field px-3 py-1.5 text-label text-fg"
 							>
 								<option value="all">{$t('issue.all')}</option>
@@ -844,7 +845,10 @@
 							<select
 								id="assigneeFilter"
 								bind:value={assigneeFilter}
-								onchange={resetPageAndLoad}
+								onchange={() => {
+									if (quickFilter === 'mine') quickFilter = 'all';
+									resetPageAndLoad();
+								}}
 								class="w-full rounded-control border border-input bg-field px-3 py-1.5 text-label text-fg"
 							>
 								<option value="all">{$t('issue.all')}</option>
@@ -886,23 +890,17 @@
 									class="max-h-40 space-y-1 overflow-y-auto rounded-control border border-line p-1.5"
 								>
 									{#each workspaceLabels as label (label.id)}
-										<button
-											type="button"
-											class="flex w-full items-center justify-between rounded px-2 py-1 text-left text-label hover:bg-surface"
-											onclick={() => toggleLabelSelection(label.id)}
+										<label
+											class="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 text-left text-label hover:bg-surface"
 										>
-											<span class="flex min-w-0 items-center gap-2">
-												<input
-													type="checkbox"
-													checked={selectedLabelIds.includes(label.id)}
-													readonly
-												/>
-												<Tag label={label.name} color={label.color} />
-											</span>
-											{#if selectedLabelIds.includes(label.id)}
-												<span class="text-meta text-fg">✓</span>
-											{/if}
-										</button>
+											<input
+												type="checkbox"
+												class="h-4 w-4 rounded border-input accent-primary"
+												checked={selectedLabelIds.includes(label.id)}
+												onchange={() => toggleLabelSelection(label.id)}
+											/>
+											<Tag label={label.name} color={label.color} />
+										</label>
 									{/each}
 								</div>
 							{/if}
@@ -1145,7 +1143,7 @@
 										{/if}
 										{#if issue.sprint_id}
 											<span
-												class="inline-flex w-fit items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
+												class="inline-flex w-fit items-center rounded-full border border-line bg-surface px-2 py-0.5 text-meta font-medium text-fg"
 											>
 												<svg
 													class="mr-1 h-3.5 w-3.5"
@@ -1180,7 +1178,9 @@
 										class="rounded-control border border-transparent bg-surface px-2 py-1 text-meta font-medium text-fg hover:border-input focus:border-input focus:bg-field disabled:opacity-60"
 									>
 										{#if !effectiveWorkflowStates.some((s) => s.key === issue.status)}
-											<option value={issue.status}>{issue.status}</option>
+											<option value={issue.status}
+												>{workflowStateLabel({ key: issue.status }, $t)}</option
+											>
 										{/if}
 										{#each effectiveWorkflowStates as state (state.key)}
 											<option value={state.key}>{workflowStateLabel(state, $t)}</option>
@@ -1308,7 +1308,7 @@
 				>
 				<div class="flex items-center gap-1">
 					<button
-						class="rounded border px-3 py-1 text-label {currentPage === 1
+						class="rounded border border-line px-3 py-1 text-label {currentPage === 1
 							? 'cursor-not-allowed bg-surface text-fg-muted'
 							: 'hover:bg-surface'}"
 						onclick={() => goToPage(currentPage - 1)}
@@ -1323,7 +1323,7 @@
 							<button
 								class="rounded px-3 py-1 text-label {p === currentPage
 									? 'bg-selected text-fg'
-									: 'border hover:bg-surface'}"
+									: 'border border-line hover:bg-surface'}"
 								onclick={() => goToPage(p)}
 							>
 								{p}
@@ -1331,7 +1331,7 @@
 						{/if}
 					{/each}
 					<button
-						class="rounded border px-3 py-1 text-label {currentPage === totalPages
+						class="rounded border border-line px-3 py-1 text-label {currentPage === totalPages
 							? 'cursor-not-allowed bg-surface text-fg-muted'
 							: 'hover:bg-surface'}"
 						onclick={() => goToPage(currentPage + 1)}

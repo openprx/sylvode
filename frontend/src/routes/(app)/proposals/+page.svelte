@@ -35,6 +35,7 @@
 	let membersById = $state<Record<string, WorkspaceMember>>({});
 
 	let domainTimer: number | null = null;
+	let searchTimer: number | null = null;
 
 	const projectOptions = $derived($projectOptionsStore.items);
 	const groupedProjectOptions = $derived.by(() => groupProjectOptionsByWorkspace(projectOptions));
@@ -82,6 +83,7 @@
 		return () => {
 			window.clearInterval(timer);
 			if (domainTimer !== null) window.clearTimeout(domainTimer);
+			if (searchTimer !== null) window.clearTimeout(searchTimer);
 		};
 	});
 
@@ -139,6 +141,13 @@
 	async function applyFilters() {
 		page = 1;
 		await load();
+	}
+
+	function onSearchInput() {
+		if (searchTimer !== null) window.clearTimeout(searchTimer);
+		searchTimer = window.setTimeout(() => {
+			void applyFilters();
+		}, 250);
 	}
 
 	function onDomainInput() {
@@ -203,16 +212,17 @@
 		const minutes = Math.floor((totalSeconds % 3600) / 60);
 
 		const chunks: string[] = [];
-		if (days > 0) chunks.push(`${days}d`);
-		if (hours > 0 || days > 0) chunks.push(`${hours}h`);
-		chunks.push(`${minutes}m`);
+		if (days > 0) chunks.push(get(t)('governanceUi.countdown.days', { values: { value: days } }));
+		if (hours > 0 || days > 0)
+			chunks.push(get(t)('governanceUi.countdown.hours', { values: { value: hours } }));
+		chunks.push(get(t)('governanceUi.countdown.minutes', { values: { value: minutes } }));
 		return get(t)('governance.countdown.remaining', { values: { time: chunks.join(' ') } });
 	}
 </script>
 
 <div class="mx-auto max-w-6xl space-y-4">
 	<div class="rounded-card border border-line bg-raised p-4">
-		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+		<div class="mb-4">
 			<PageHeader
 				flush
 				title={$t('governance.title')}
@@ -230,6 +240,7 @@
 			<input
 				type="search"
 				bind:value={searchQuery}
+				oninput={onSearchInput}
 				placeholder={$t('governanceUi.proposals.searchPlaceholder')}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg md:col-span-2"
 			/>
@@ -280,6 +291,7 @@
 			<select
 				bind:value={sort}
 				onchange={applyFilters}
+				aria-label={$t('governanceUi.proposals.sortLabel')}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
 				<option value="created_at:desc">{$t('governance.sort.createdDesc')}</option>

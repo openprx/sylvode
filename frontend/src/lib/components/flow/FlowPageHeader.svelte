@@ -64,6 +64,7 @@
 
 	let crumbs = $state<Crumb[]>([]);
 	let menu = $state<'icon' | 'cover' | null>(null);
+	let appearanceMenuRoot = $state<HTMLDivElement | null>(null);
 	let failureKey = $state<string | null>(null);
 	let coverUrl = $state<string | null>(null);
 	let repositioning = $state(false);
@@ -225,9 +226,27 @@
 		dragging = false;
 		draftPosition = null;
 	}
+	function handleWindowKeydown(event: KeyboardEvent): void {
+		noteTabKey(event);
+		if (event.key === 'Escape' && menu !== null) {
+			event.preventDefault();
+			menu = null;
+		}
+	}
+
+	function handleWindowPointerDown(event: PointerEvent): void {
+		if (menu === null || !appearanceMenuRoot) return;
+		if (event.target instanceof Node && !appearanceMenuRoot.contains(event.target)) {
+			menu = null;
+		}
+	}
 </script>
 
-<svelte:window onresize={resizeTitle} onkeydown={noteTabKey} />
+<svelte:window
+	onresize={resizeTitle}
+	onkeydown={handleWindowKeydown}
+	onpointerdown={handleWindowPointerDown}
+/>
 
 <header class="flow-page-header bg-canvas" data-testid="flow-page-header" data-scope-id={scopeId}>
 	{#if cover}
@@ -397,12 +416,13 @@
 		</div>
 
 		{#if !readOnly}
-			<div class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
+			<div bind:this={appearanceMenuRoot} class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
 				<div class="relative">
 					<button
 						type="button"
 						class="appearance-action text-label text-fg-muted hover:text-fg"
 						data-testid="flow-add-icon"
+						aria-expanded={menu === 'icon'}
 						onclick={() => (menu = menu === 'icon' ? null : 'icon')}
 					>
 						{appearance?.icon ? $t('flow.header.changeIcon') : $t('flow.header.addIcon')}
@@ -422,24 +442,30 @@
 									</button>
 								{/each}
 							</div>
-							<label class="mt-2 block text-meta text-fg-muted">
-								{$t('flow.header.uploadIcon')}
-								<input
-									class="mt-1 block w-full text-label"
-									type="file"
-									accept="image/png,image/jpeg,image/webp,image/gif"
-									onchange={(event) => onUpload(event, 'icon')}
-								/>
-							</label>
-							{#if appearance?.icon}
-								<button
-									type="button"
-									class="mt-2 text-meta text-fg-muted"
-									onclick={() => save(withAppearance({ icon: null }))}
+							<div
+								class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5"
+							>
+								<label
+									class="inline-flex cursor-pointer items-center justify-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 								>
-									{$t('flow.header.removeIcon')}
-								</button>
-							{/if}
+									{$t('flow.header.uploadIcon')}
+									<input
+										class="sr-only"
+										type="file"
+										accept="image/png,image/jpeg,image/webp,image/gif"
+										onchange={(event) => onUpload(event, 'icon')}
+									/>
+								</label>
+								{#if appearance?.icon}
+									<button
+										type="button"
+										class="rounded-control px-2 py-1 text-meta text-fg-muted hover:bg-surface hover:text-fg"
+										onclick={() => save(withAppearance({ icon: null }))}
+									>
+										{$t('flow.header.removeIcon')}
+									</button>
+								{/if}
+							</div>
 						</div>
 					{/if}
 				</div>
@@ -448,6 +474,7 @@
 						type="button"
 						class="appearance-action text-label text-fg-muted hover:text-fg"
 						data-testid="flow-add-cover"
+						aria-expanded={menu === 'cover'}
 						onclick={() => (menu = menu === 'cover' ? null : 'cover')}
 					>
 						{cover ? $t('flow.header.changeCover') : $t('flow.header.addCover')}
@@ -473,24 +500,30 @@
 									></button>
 								{/each}
 							</div>
-							<label class="mt-2 block text-meta text-fg-muted">
-								{$t('flow.header.uploadCover')}
-								<input
-									class="mt-1 block w-full text-label"
-									type="file"
-									accept="image/png,image/jpeg,image/webp,image/gif"
-									onchange={(event) => onUpload(event, 'cover')}
-								/>
-							</label>
-							{#if cover}
-								<button
-									type="button"
-									class="mt-2 text-meta text-fg-muted"
-									onclick={() => save(withAppearance({ cover: null }))}
+							<div
+								class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5"
+							>
+								<label
+									class="inline-flex cursor-pointer items-center justify-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 								>
-									{$t('flow.header.removeCover')}
-								</button>
-							{/if}
+									{$t('flow.header.uploadCover')}
+									<input
+										class="sr-only"
+										type="file"
+										accept="image/png,image/jpeg,image/webp,image/gif"
+										onchange={(event) => onUpload(event, 'cover')}
+									/>
+								</label>
+								{#if cover}
+									<button
+										type="button"
+										class="rounded-control px-2 py-1 text-meta text-fg-muted hover:bg-surface hover:text-fg"
+										onclick={() => save(withAppearance({ cover: null }))}
+									>
+										{$t('flow.header.removeCover')}
+									</button>
+								{/if}
+							</div>
 						</div>
 					{/if}
 				</div>

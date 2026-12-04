@@ -6,7 +6,6 @@
 		ArrowDown,
 		ArrowUp,
 		Copy,
-		GripVertical,
 		PanelLeftOpen,
 		Plus,
 		Save,
@@ -41,7 +40,7 @@
 	import type { CheckContext } from '#lib/forms/record-checks.js';
 	import { checkDefaultCel, type DefaultMode } from '#lib/forms/rule-drafts.js';
 	import { loadSecretSwitches } from '#lib/forms/secret.js';
-	import { slugifyKey, uniqueSlugKey } from '#lib/forms/ux-helpers.js';
+	import { uniqueSlugKey } from '#lib/forms/ux-helpers.js';
 
 	interface Props {
 		form: UniversalForm;
@@ -108,6 +107,16 @@
 
 	const selectedField = $derived(fieldDrafts[selectedIndex] ?? fieldDrafts[0] ?? null);
 	let manualKeyRows = $state<string[]>([]);
+	let validatingSchema = $state(false);
+
+	async function handleValidateSchema() {
+		validatingSchema = true;
+		try {
+			await onValidateSchema();
+		} finally {
+			validatingSchema = false;
+		}
+	}
 	const relationTargetForm = $derived(
 		selectedField?.relationFormKey
 			? (forms.find((item) => item.key === selectedField.relationFormKey) ?? null)
@@ -265,24 +274,26 @@
 		{ value: 'value', label: $t('lowcode.forms.designer.defaultFixed') },
 		{ value: 'cel', label: $t('lowcode.forms.designer.defaultCel') }
 	]);
-	const formulaOpOptions = [
-		'add',
-		'sum',
-		'subtract',
-		'multiply',
-		'divide',
-		'min',
-		'max',
-		'count',
-		'child_sum',
-		'child_count',
-		'child_min',
-		'child_max',
-		'rollup_sum',
-		'rollup_count',
-		'rollup_min',
-		'rollup_max'
-	].map((op) => ({ value: op, label: op }));
+	const formulaOpOptions = $derived(
+		[
+			'add',
+			'sum',
+			'subtract',
+			'multiply',
+			'divide',
+			'min',
+			'max',
+			'count',
+			'child_sum',
+			'child_count',
+			'child_min',
+			'child_max',
+			'rollup_sum',
+			'rollup_count',
+			'rollup_min',
+			'rollup_max'
+		].map((op) => ({ value: op, label: $t(`forms.ux.formulaOps.${op}`) }))
+	);
 
 	function updateSelected(patch: Partial<FieldDraft>) {
 		if (!selectedField) return;
@@ -293,15 +304,14 @@
 		if (!selectedField) return;
 		const rowId = fieldRowKey(selectedField, selectedIndex);
 		if (!selectedField.field_id && !manualKeyRows.includes(rowId)) {
-			const slug = slugifyKey(nextLabel);
-			if (slug) {
-				const siblingKeys = fieldDrafts
-					.filter((_, itemIndex) => itemIndex !== selectedIndex)
-					.map((item) => item.key);
-				const nextKey = uniqueSlugKey(nextLabel, siblingKeys, selectedField.type || 'field');
-				updateSelected({ label: nextLabel, key: nextKey });
-				return;
-			}
+			const siblingKeys = fieldDrafts
+				.filter((_, itemIndex) => itemIndex !== selectedIndex)
+				.map((item) => item.key);
+			const nextKey = nextLabel.trim()
+				? uniqueSlugKey(nextLabel, siblingKeys, selectedField.type || 'field')
+				: '';
+			updateSelected({ label: nextLabel, key: nextKey });
+			return;
 		}
 		updateSelected({ label: nextLabel });
 	}
@@ -484,11 +494,10 @@
 						>
 							<button
 								type="button"
-								class="grid min-w-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-3 rounded-control text-left"
+								class="flex min-w-0 items-center rounded-control text-left"
 								aria-current={index === selectedIndex ? 'true' : undefined}
 								onclick={() => onSelectField?.(index)}
 							>
-								<GripVertical class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 								<span class="min-w-0">
 									<span
 										class="flex min-w-0 flex-wrap items-center gap-1.5 text-support font-medium text-fg"
@@ -515,7 +524,9 @@
 										{/if}
 									</span>
 									<span class="mt-0.5 block truncate font-mono text-meta text-fg-muted">
-										{field.key || 'field_key'} · {$t(`forms.fieldTypes.${field.type}`)}
+										{field.key || $t('forms.ux.fieldKeyPlaceholder')} · {$t(
+											`forms.fieldTypes.${field.type}`
+										)}
 									</span>
 								</span>
 							</button>
@@ -569,7 +580,9 @@
 				</p>
 				{#if selectedField}
 					<p class="mt-0.5 truncate font-mono text-meta text-fg-muted">
-						{selectedField.key || 'field_key'} · {$t(`forms.fieldTypes.${selectedField.type}`)}
+						{selectedField.key || $t('forms.ux.fieldKeyPlaceholder')} · {$t(
+							`forms.fieldTypes.${selectedField.type}`
+						)}
 					</p>
 				{/if}
 			</div>
@@ -654,7 +667,9 @@
 						class="flex cursor-pointer items-center justify-between gap-2 text-meta font-medium text-fg-muted"
 					>
 						<span>{$t('forms.ux.advancedFieldSettings')}</span>
-						<span class="truncate font-mono text-caption">{selectedField.key || 'field_key'}</span>
+						<span class="truncate font-mono text-caption"
+							>{selectedField.key || $t('forms.ux.fieldKeyPlaceholder')}</span
+						>
 					</summary>
 					<div class="mt-2.5 space-y-1.5">
 						<TextField
@@ -782,14 +797,17 @@
 						label={$t('forms.computedResult')}
 						options={['int', 'decimal', 'string', 'bool', 'timestamp'].map((value) => ({
 							value,
-							label: value
+							label: $t(`forms.ux.computedResults.${value}`)
 						}))}
 						error={issueText('/computed/result')}
 						value={selectedField.computedResult ?? 'string'}
 						onchange={(next) => next !== null && updateSelected({ computedResult: next })}
 					/>
-					<Button size="sm" variant="secondary" onclick={onValidateSchema}
-						>{$t('forms.commerce.validate')}</Button
+					<Button
+						size="sm"
+						variant="secondary"
+						loading={validatingSchema}
+						onclick={handleValidateSchema}>{$t('forms.commerce.validate')}</Button
 					>
 				{/if}
 				{#if selectedField.type === 'relation' || selectedField.type === 'child_table'}
@@ -832,8 +850,8 @@
 							<Select
 								label={$t('forms.relationType')}
 								options={[
-									{ value: 'relation', label: 'relation' },
-									{ value: 'parent_child', label: 'parent_child' }
+									{ value: 'relation', label: $t('forms.ux.relationTypes.relation') },
+									{ value: 'parent_child', label: $t('forms.ux.relationTypes.parent_child') }
 								]}
 								value={selectedField.type === 'child_table'
 									? 'parent_child'
@@ -953,7 +971,7 @@
 							<summary class="cursor-pointer text-meta font-medium text-fg-muted">
 								{$t('forms.ux.advancedStorageSettings')}
 							</summary>
-							<div class="mt-2.5 grid gap-2 md:grid-cols-3">
+							<div class="mt-2.5 grid grid-cols-1 gap-2">
 								<Select
 									label={$t('forms.thumbnailFormat')}
 									options={[
@@ -976,7 +994,7 @@
 									onchange={(next) =>
 										next !== null && updateSelected({ attachmentPreviewFormat: next })}
 								/>
-								<div class="md:col-span-3">
+								<div>
 									<Textarea
 										label={$t('forms.variantPolicies')}
 										rows={3}
@@ -1129,7 +1147,7 @@
 												label={$t('lowcode.forms.designer.defaultCel')}
 												style="font-family: var(--font-mono)"
 												value={selectedField.defaultCel}
-												placeholder="now"
+												placeholder={$t('forms.ux.defaultCelPlaceholder')}
 												helper={defaultCelProblem
 													? undefined
 													: $t('lowcode.forms.designer.defaultCelHint')}
@@ -1144,7 +1162,7 @@
 										{/if}
 									</div>
 								{/if}
-								<div class="grid gap-3 md:grid-cols-2">
+								<div class="grid grid-cols-1 gap-3">
 									<Textarea
 										label={$t('forms.conditionalHiddenWhen')}
 										rows={4}

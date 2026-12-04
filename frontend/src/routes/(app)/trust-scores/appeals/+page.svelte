@@ -149,10 +149,10 @@
 		createErrors.clear();
 		const logId = Number(createForm.log_id);
 		if (!Number.isInteger(logId) || logId <= 0) {
-			createErrors.set('log_id', get(t)('appeals.invalidCreateForm'));
+			createErrors.set('log_id', get(t)('governanceUi.appeals.invalidLogId'));
 		}
 		if (!createForm.reason.trim()) {
-			createErrors.set('reason', get(t)('appeals.invalidCreateForm'));
+			createErrors.set('reason', get(t)('governanceUi.appeals.reasonRequired'));
 		}
 		let evidence: unknown = undefined;
 		if (createForm.useAdvancedJson) {
@@ -326,7 +326,7 @@
 							<div class="flex flex-wrap gap-2">
 								{#if item.status === 'pending' && canReviewAppeal(item)}
 									<Button
-										variant="primary"
+										variant="secondary"
 										size="sm"
 										onclick={() => openReviewModal(item, 'accepted')}
 										loading={reviewingId === item.id}>{$t('appeals.accept')}</Button
@@ -364,6 +364,7 @@
 		<Input
 			type="number"
 			label={$t('appeals.logIdInput')}
+			placeholder={$t('governanceUi.appeals.logIdPlaceholder')}
 			bind:value={createForm.log_id}
 			error={createErrors.get('log_id')}
 			oninput={() => createErrors.clear('log_id')}
@@ -371,6 +372,7 @@
 		/>
 		<Textarea
 			label={$t('appeals.reasonInput')}
+			placeholder={$t('governanceUi.appeals.reasonPlaceholder')}
 			bind:value={createForm.reason}
 			error={createErrors.get('reason')}
 			oninput={() => createErrors.clear('reason')}

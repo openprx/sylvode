@@ -5,7 +5,7 @@
 	import Tag from '#lib/components/Tag.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
-	import { onMount, tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { directoryName, someoneText } from '#lib/people/display.js';
 	import { t } from 'svelte-i18n';
@@ -13,7 +13,6 @@
 	import { workflowStateLabel } from '#lib/utils/workflow-state.js';
 	import { page } from '$app/state';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
-	import { projectsApi } from '#lib/api/projects.js';
 	import { labelsApi, type Label } from '#lib/api/labels.js';
 	import { issuesApi, type Issue, type IssuePriority, type IssueStatus } from '#lib/api/issues.js';
 	import { workflowsApi, type WorkflowStateDef } from '#lib/api/workflows.js';
@@ -30,7 +29,6 @@
 	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
 	const projectId = $derived(requireRouteParam(page.params.projectId, 'projectId'));
 
-	let projectName = $state('');
 	let workflowStates = $state<WorkflowStateDef[]>([]);
 	const columns = $derived.by(() => workflowStates.map((state) => state.key as IssueStatus));
 
@@ -48,6 +46,7 @@
 	let memberEntityTypeMap = $state<Record<string, string>>({});
 	let loading = $state(true);
 	let updatingIssueId = $state<string | null>(null);
+	let boardLoadGen = 0;
 
 	let keyword = $state('');
 	let priorityFilter = $state<'all' | IssuePriority>('all');
@@ -71,19 +70,37 @@
 	let draggingIssueId = $state<string | null>(null);
 	let dropTargetStatus = $state<IssueStatus | null>(null);
 
-	onMount(async () => {
-		await Promise.all([loadProject(), loadWorkflow(), loadIssues(), loadSprints(), loadLabels()]);
+	$effect(() => {
+		const wsId = workspaceId;
+		const projId = projectId;
+		if (!wsId || !projId) return;
+		const gen = ++boardLoadGen;
+		untrack(() => {
+			issues = [];
+			totalIssues = 0;
+			sprints = [];
+			workspaceLabels = [];
+			workflowStates = [];
+			keyword = '';
+			priorityFilter = 'all';
+			assigneeFilter = 'all';
+			sprintFilter = urlSprintId || 'all';
+			labelFilter = 'all';
+			activeInlineColumn = null;
+			inlineTitle = '';
+			loading = true;
+			void Promise.all([
+				loadWorkflow(projId, gen),
+				loadIssues(wsId, projId, gen),
+				loadSprints(projId, gen),
+				loadLabels(wsId, gen)
+			]);
+		});
 	});
 
-	async function loadProject() {
-		const response = await projectsApi.get(projectId);
-		if (response.code === 0 && response.data?.name) {
-			projectName = response.data.name;
-		}
-	}
-
-	async function loadWorkflow() {
-		const response = await workflowsApi.getEffectiveByProject(projectId);
+	async function loadWorkflow(projId: string, gen: number) {
+		const response = await workflowsApi.getEffectiveByProject(projId);
+		if (gen !== boardLoadGen) return;
 		if (response.code === 0 && response.data?.states?.length) {
 			workflowStates = response.data.states;
 		} else {
@@ -124,9 +141,10 @@
 		}
 	}
 
-	async function loadIssues() {
+	async function loadIssues(wsId: string, projId: string, gen: number) {
 		loading = true;
-		const response = await issuesApi.list(projectId, { page: 1, per_page: BOARD_LIMIT });
+		const response = await issuesApi.list(projId, { page: 1, per_page: BOARD_LIMIT });
+		if (gen !== boardLoadGen) return;
 
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
@@ -138,8 +156,9 @@
 		loading = false;
 
 		membersApi
-			.list(workspaceId)
+			.list(wsId)
 			.then((res) => {
+				if (gen !== boardLoadGen) return;
 				if (res.code === 0 && res.data) {
 					const nameMap: Record<string, string> = {};
 					const entityMap: Record<string, string> = {};
@@ -155,8 +174,9 @@
 			.catch(() => {});
 	}
 
-	async function loadSprints() {
-		const response = await sprintsApi.list(projectId);
+	async function loadSprints(projId: string, gen: number) {
+		const response = await sprintsApi.list(projId);
+		if (gen !== boardLoadGen) return;
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 			return;
@@ -166,8 +186,9 @@
 		}
 	}
 
-	async function loadLabels() {
-		const response = await labelsApi.list(workspaceId);
+	async function loadLabels(wsId: string, gen: number) {
+		const response = await labelsApi.list(wsId);
+		if (gen !== boardLoadGen) return;
 		if (response.code === 0 && response.data) {
 			workspaceLabels = response.data.items ?? [];
 		}
@@ -395,31 +416,10 @@
 </script>
 
 <div class="mx-auto max-w-7xl space-y-5">
-	<PageHeader
-		flush
-		title={$t('board.title')}
-		context={{
-			segments: [
-				{ id: 'workspace', label: $t('nav.myWorkspace'), href: resolve('/(app)/workspace') },
-				{
-					id: 'projects',
-					label: $t('project.title'),
-					href: resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })
-				},
-				{
-					id: 'project',
-					label: projectName || $t('project.detail'),
-					href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
-						workspaceId,
-						projectId
-					})
-				}
-			],
-			current: $t('board.title')
-		}}
-	>
+	<PageHeader flush title={$t('board.title')}>
 		<Button variant="primary" onclick={() => (showCreateModal = true)}>
-			+ {$t('issue.create')}
+			<Plus class="h-4 w-4" aria-hidden={true} />
+			{$t('issue.create')}
 		</Button>
 	</PageHeader>
 
@@ -466,7 +466,7 @@
 				bind:value={priorityFilter}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
-				<option value="all">{$t('common.priority')}: {$t('issue.all')}</option>
+				<option value="all">{$t('uxWork.board.allPriorities')}</option>
 				<option value="low">{$t('issue.low')}</option>
 				<option value="medium">{$t('issue.medium')}</option>
 				<option value="high">{$t('issue.high')}</option>
@@ -479,7 +479,7 @@
 				bind:value={assigneeFilter}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			>
-				<option value="all">{$t('common.assignee')}: {$t('issue.all')}</option>
+				<option value="all">{$t('uxWork.board.allAssignees')}</option>
 				<option value="unassigned">{$t('uxWork.board.unassigned')}</option>
 				{#each assigneeOptions as assigneeId (assigneeId)}
 					<option value={assigneeId}>{getAssigneeLabel(assigneeId)}</option>
@@ -513,7 +513,9 @@
 	{#if loading}
 		<div class="flex items-start gap-4 overflow-x-auto pb-2">
 			{#each columns.length ? columns : ['backlog', 'todo', 'in_progress', 'done'] as col (col)}
-				<div class="w-72 shrink-0 rounded-card border border-line bg-surface p-3">
+				<div
+					class="min-w-[236px] max-w-[320px] flex-1 shrink-0 rounded-card border border-line bg-surface p-3"
+				>
 					<div class="mb-3"><Skeleton width="96px" height="20px" /></div>
 					<div class="space-y-3">
 						{#each Array(2)}
@@ -527,7 +529,7 @@
 		<div class="flex items-start gap-4 overflow-x-auto pb-2">
 			{#each columns as column (column)}
 				<div
-					class={`w-72 shrink-0 rounded-card border p-3 transition-colors ${
+					class={`min-w-[236px] max-w-[320px] flex-1 shrink-0 rounded-card border p-3 transition-colors ${
 						dropTargetStatus === column ? 'border-fg bg-surface' : 'border-line bg-surface'
 					}`}
 					role="region"
@@ -659,7 +661,7 @@
 						{/if}
 
 						{#if activeInlineColumn === column}
-							<div class="rounded-control border border-input bg-raised p-2">
+							<div class="space-y-2 rounded-control border border-input bg-raised p-2">
 								<input
 									bind:this={inlineInputEl}
 									type="text"
@@ -676,12 +678,26 @@
 											closeInlineAdd();
 										}
 									}}
-									onblur={() => {
-										if (!inlineTitle.trim() && creatingColumn !== column) {
-											closeInlineAdd();
-										}
-									}}
 								/>
+								<div class="flex items-center justify-end gap-1.5">
+									<Button
+										variant="text"
+										size="sm"
+										disabled={creatingColumn === column}
+										onclick={closeInlineAdd}
+									>
+										{$t('common.cancel')}
+									</Button>
+									<Button
+										variant="primary"
+										size="sm"
+										loading={creatingColumn === column}
+										disabled={!inlineTitle.trim()}
+										onclick={() => void handleInlineCreate(column)}
+									>
+										{$t('common.save')}
+									</Button>
+								</div>
 							</div>
 						{:else}
 							<button

@@ -1229,7 +1229,6 @@
 			onkeydown={onMenuKeyDown}
 			tabindex="-1"
 		>
-			<p class="px-3 py-1.5 text-caption text-fg-muted">{$t('flow.canvas.cutShareNotice')}</p>
 			{#each blockMenuSections as section, sIdx (section.key)}
 				<div class={sIdx > 0 ? 'mt-1 border-t border-line pt-1' : ''}>
 					<p class="px-3 py-1 text-caption font-semibold text-fg-muted" role="presentation">
@@ -1304,7 +1303,7 @@
 			{#each markIcons as [mark, Mark] (mark)}
 				<button
 					type="button"
-					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-label hover:bg-surface"
+					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-label text-fg-muted hover:bg-surface hover:text-fg aria-pressed:bg-selected aria-pressed:text-fg"
 					aria-label={$t(markLabelKeys[mark])}
 					aria-pressed={selection.marks.includes(mark)}
 					onmousedown={(event) => event.preventDefault()}
@@ -1315,7 +1314,8 @@
 			<button
 				type="button"
 				aria-label={$t('flow.shared.link')}
-				class="rounded px-2 py-1 text-label hover:bg-surface"
+				aria-pressed={Boolean(selection.linkHref) || linkOpen}
+				class="rounded px-2 py-1 text-label text-fg-muted hover:bg-surface hover:text-fg aria-pressed:bg-selected aria-pressed:text-fg"
 				onmousedown={(event) => event.preventDefault()}
 				onclick={() => {
 					linkOpen = !linkOpen;
@@ -1338,6 +1338,14 @@
 						bind:value={linkHref}
 						placeholder="https://"
 						class="w-44 rounded border px-2 py-1 text-label"
+						onkeydown={(event) => {
+							if (event.key === 'Escape') {
+								event.preventDefault();
+								event.stopPropagation();
+								linkOpen = false;
+								linkError = '';
+							}
+						}}
 					/>
 					<button type="submit" class="px-2 text-label">{$t('flow.shared.applyLink')}</button>
 					<button

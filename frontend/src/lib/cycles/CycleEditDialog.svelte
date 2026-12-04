@@ -106,9 +106,9 @@
 			{nameError}
 			onnameinput={() => (nameError = '')}
 		/>
-		<label class="grid gap-1"
+		<label class="grid gap-1 text-support font-medium text-fg"
 			>{$t('cycles.description')}<textarea
-				class="rounded-control border border-border bg-surface p-2"
+				class="rounded-control border border-input bg-field p-2 text-label font-normal text-fg"
 				disabled={busy}
 				bind:value={description}></textarea></label
 		>

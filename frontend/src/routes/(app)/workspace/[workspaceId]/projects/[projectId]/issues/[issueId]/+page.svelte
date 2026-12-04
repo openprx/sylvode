@@ -8,7 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount, tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
 	import { activityApi, type Activity } from '#lib/api/activity.js';
@@ -34,6 +34,7 @@
 		type UploadedAttachment
 	} from '#lib/utils/attachments.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import { uploadUrl, isImageUploadMime, isAllowedUploadMime } from '#lib/utils/upload.js';
 	import { apiClient } from '#lib/api/client.js';
@@ -108,19 +109,26 @@
 	const issueId = $derived(requireRouteParam(page.params.issueId, 'issueId'));
 
 	let workflowStates = $state<WorkflowStateDef[]>([]);
-	let statusOptions = $state<SelectOption[]>([
-		{ label: get(t)('issue.backlog'), value: 'backlog' },
-		{ label: get(t)('issue.todo'), value: 'todo' },
-		{ label: get(t)('issue.inProgress'), value: 'in_progress' },
-		{ label: get(t)('issue.done'), value: 'done' }
-	]);
+	const statusOptions = $derived<SelectOption[]>(
+		workflowStates.length > 0
+			? workflowStates.map((s) => ({
+					label: workflowStateLabel(s, $t),
+					value: s.key
+				}))
+			: [
+					{ label: $t('issue.backlog'), value: 'backlog' },
+					{ label: $t('issue.todo'), value: 'todo' },
+					{ label: $t('issue.inProgress'), value: 'in_progress' },
+					{ label: $t('issue.done'), value: 'done' }
+				]
+	);
 
-	const priorityOptions: SelectOption[] = [
-		{ label: get(t)('issue.low'), value: 'low' },
-		{ label: get(t)('issue.medium'), value: 'medium' },
-		{ label: get(t)('issue.high'), value: 'high' },
-		{ label: get(t)('issue.urgent'), value: 'urgent' }
-	];
+	const priorityOptions = $derived<SelectOption[]>([
+		{ label: $t('issue.low'), value: 'low' },
+		{ label: $t('issue.medium'), value: 'medium' },
+		{ label: $t('issue.high'), value: 'high' },
+		{ label: $t('issue.urgent'), value: 'urgent' }
+	]);
 
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
@@ -191,8 +199,27 @@
 	let quoteTarget = $state<QuoteCommentTarget | null>(null);
 	let quoteSubmitting = $state(false);
 
-	onMount(async () => {
-		await loadPageData();
+	let pageLoadGen = 0;
+
+	$effect(() => {
+		const wsId = workspaceId;
+		const projId = projectId;
+		const id = issueId;
+		if (!wsId || !projId || !id) return;
+		untrack(() => {
+			editingIssue = false;
+			descriptionTab = 'edit';
+			editingCommentId = null;
+			editingCommentContent = '';
+			newComment = '';
+			commentAttachments = [];
+			issueDescriptionAttachments = [];
+			pickedNew = [];
+			pickedEdit = [];
+			quoteTarget = null;
+			selectedLabelId = '';
+			void loadPageData();
+		});
 	});
 
 	const currentUserId = $derived($authStore.user?.id ?? '');
@@ -269,6 +296,10 @@
 	);
 
 	async function loadPageData() {
+		const gen = ++pageLoadGen;
+		const currentWorkspaceId = workspaceId;
+		const currentProjectId = projectId;
+		const currentIssueId = issueId;
 		loading = true;
 		loadError = null;
 		cycleReadError = '';
@@ -284,16 +315,18 @@
 			milestonesResponse,
 			projectResponse
 		] = await Promise.all([
-			issuesApi.get(issueId),
-			commentsApi.list(issueId, 1, COMMENTS_PAGE_SIZE),
-			activityApi.list(issueId, 1, ACTIVITY_PAGE_SIZE),
-			labelsApi.list(workspaceId),
-			labelsApi.listForIssue(issueId),
-			sprintsApi.list(projectId),
-			workflowsApi.getEffectiveByProject(projectId),
-			loadAllMilestones(milestonesApi.list, workspaceId),
-			projectsApi.get(projectId)
+			issuesApi.get(currentIssueId),
+			commentsApi.list(currentIssueId, 1, COMMENTS_PAGE_SIZE),
+			activityApi.list(currentIssueId, 1, ACTIVITY_PAGE_SIZE),
+			labelsApi.list(currentWorkspaceId),
+			labelsApi.listForIssue(currentIssueId),
+			sprintsApi.list(currentProjectId),
+			workflowsApi.getEffectiveByProject(currentProjectId),
+			loadAllMilestones(milestonesApi.list, currentWorkspaceId),
+			projectsApi.get(currentProjectId)
 		]);
+
+		if (gen !== pageLoadGen) return;
 
 		if (projectResponse.code === 0 && projectResponse.data?.name) {
 			projectName = projectResponse.data.name;
@@ -363,18 +396,15 @@
 
 		if (workflowResponse.code === 0 && workflowResponse.data?.states?.length) {
 			workflowStates = workflowResponse.data.states;
-			statusOptions = workflowResponse.data.states.map((s) => ({
-				label: workflowStateLabel(s, get(t)),
-				value: s.key
-			}));
 		}
 
 		loading = false;
 
 		// Load workspace members for assignee names
 		membersApi
-			.list(workspaceId)
+			.list(currentWorkspaceId)
 			.then((res) => {
+				if (gen !== pageLoadGen) return;
 				if (res.code === 0 && res.data) {
 					workspaceMembers = res.data.items ?? [];
 					const map: Record<string, string> = {};
@@ -419,12 +449,6 @@
 
 	function createdPhrase(iso: string): string {
 		return relativeTime(iso) || '—';
-	}
-
-	function updatedPhrase(iso: string, translate: Translate): string {
-		const relative = relativeTime(iso);
-		if (!relative) return '—';
-		return translate('forms.updatedAt', { values: { date: relative } });
 	}
 
 	function formatDate(dateText: string): string {
@@ -1382,15 +1406,30 @@
 
 <div class="mx-auto max-w-7xl pb-44 md:pb-0">
 	{#if loading}
-		<div class="rounded-card border border-line bg-raised p-10">
-			<div class="flex items-center justify-center gap-3 text-fg-muted">
-				<svg class="h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none">
-					<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"
-					></circle>
-					<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"
-					></path>
-				</svg>
-				<span>{$t('issue.loadingDetail')}</span>
+		<div class="space-y-4" role="status" aria-label={$t('issue.loadingDetail')}>
+			<div class="rounded-card border border-line bg-raised p-4">
+				<Skeleton width="45%" height="20px" />
+			</div>
+			<div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
+				<div class="space-y-4 lg:col-span-7">
+					<div class="space-y-3 rounded-card border border-line bg-raised p-5">
+						<Skeleton width="18%" height="14px" />
+						<Skeleton width="72%" height="28px" />
+						<Skeleton height="120px" />
+					</div>
+					<div class="space-y-3 rounded-card border border-line bg-raised p-5">
+						<Skeleton width="25%" height="20px" />
+						<Skeleton height="72px" />
+					</div>
+				</div>
+				<div class="space-y-4 lg:col-span-3">
+					<div class="space-y-3 rounded-card border border-line bg-raised p-5">
+						<Skeleton height="36px" />
+						<Skeleton height="36px" />
+						<Skeleton height="36px" />
+						<Skeleton height="36px" />
+					</div>
+				</div>
 			</div>
 		</div>
 	{:else if loadError}
@@ -1468,6 +1507,7 @@
 						variant="secondary"
 						size="sm"
 						onclick={handleCloseIssue}
+						loading={updatingField === 'status'}
 						disabled={issue.status === terminalStateKey}
 					>
 						{$t('uxWork.issues.markAsState', { values: { state: terminalStateLabel } })}
@@ -1486,9 +1526,9 @@
 								{#if issue.proposal_id}
 									<a
 										href={resolve('/(app)/proposals/[id]', { id: issue.proposal_id })}
-										class="inline-flex items-center rounded-full border bg-surface px-2 py-0.5 text-meta font-medium text-fg"
+										class="inline-flex items-center rounded-full border border-line bg-surface px-2.5 py-0.5 text-meta font-medium text-fg hover:bg-selected"
 									>
-										{$t('issue.sourceProposal')}: {issue.proposal_id}
+										{$t('uxWork.issues.viewSourceProposal')}
 									</a>
 								{/if}
 								{#if issue.governance_exempt}
@@ -1679,7 +1719,8 @@
 														variant="text"
 														size="sm"
 														onclick={() => handleDeleteComment(comment.id)}
-														disabled={commentBusyId === comment.id}
+														loading={commentBusyId === comment.id}
+														disabled={commentBusyId !== null && commentBusyId !== comment.id}
 													>
 														{$t('common.delete')}
 													</Button>
@@ -1722,7 +1763,7 @@
 														variant="primary"
 														size="sm"
 														onclick={handleUpdateComment}
-														disabled={commentBusyId === comment.id}
+														loading={commentBusyId === comment.id}
 													>
 														{$t('common.save')}
 													</Button>
@@ -1846,7 +1887,7 @@
 									{/each}
 								{/if}
 							</div>
-							<div class="flex gap-2">
+							<div class="flex items-center gap-2">
 								<div class="flex-1">
 									<Select
 										options={availableLabelOptions}
@@ -1856,15 +1897,22 @@
 									/>
 								</div>
 								<Button
-									variant="primary"
-									size="sm"
+									variant="secondary"
+									size="md"
 									onclick={handleAddLabel}
-									disabled={!selectedLabelId || labelSaving}
+									loading={labelSaving}
+									disabled={!selectedLabelId}
 								>
 									{$t('uxWork.issues.addLabel')}
 								</Button>
 							</div>
-							<div class="flex flex-wrap items-center gap-2">
+							<form
+								class="flex flex-wrap items-center gap-2"
+								onsubmit={(event) => {
+									event.preventDefault();
+									void handleCreateLabel();
+								}}
+							>
 								<div class="w-full min-w-0 sm:w-auto sm:flex-1">
 									<Input
 										bind:value={newLabelName}
@@ -1878,14 +1926,15 @@
 									<span class="color-swatch-face" style:background={shownLabelColor}></span>
 								</label>
 								<Button
-									size="sm"
-									variant="text"
-									onclick={handleCreateLabel}
+									type="submit"
+									size="md"
+									variant="secondary"
 									loading={creatingLabel}
+									disabled={!newLabelName.trim()}
 								>
 									{$t('issue.createLabel')}
 								</Button>
-							</div>
+							</form>
 						</div>
 						<dl
 							class="mt-4 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-line pt-4 text-support"
@@ -1898,7 +1947,7 @@
 							</dd>
 							<dt class="text-meta text-fg-muted">{$t('common.updatedAt')}</dt>
 							<dd title={absoluteTime(issue.updated_at) || undefined}>
-								{updatedPhrase(issue.updated_at, $t)}
+								{createdPhrase(issue.updated_at)}
 							</dd>
 						</dl>
 					</div>

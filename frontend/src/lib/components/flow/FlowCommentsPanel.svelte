@@ -5,6 +5,7 @@
 	const workbench = getContext<TaskWorkbench | undefined>(WORKBENCH_CONTEXT);
 	import { apiClient } from '#lib/api/client.js';
 	import { authStore } from '#lib/stores/auth.js';
+	import Button from '#lib/ui/button/Button.svelte';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import { get } from 'svelte/store';
 	import {
@@ -94,6 +95,14 @@
 
 	function repliesOf(id: string): FlowComment[] {
 		return items.filter((item) => item.parent_id === id);
+	}
+
+	function formatCommentTime(value: string): string {
+		try {
+			return new Date(value).toLocaleString();
+		} catch {
+			return value;
+		}
 	}
 
 	function mentionQuery(value: string): string | null {
@@ -321,6 +330,12 @@
 						>
 						<button type="button" onclick={() => (editingId = null)}>{$t('common.cancel')}</button>
 					{:else}
+						<div class="mb-1 flex items-center justify-between gap-2 text-meta text-fg-muted">
+							<span class="font-medium text-fg">{personLabel(comment.author, $t)}</span>
+							{#if comment.created_at}
+								<time datetime={comment.created_at}>{formatCommentTime(comment.created_at)}</time>
+							{/if}
+						</div>
 						<p class="whitespace-pre-wrap text-fg">{@render commentText(comment)}</p>
 						{#if comment.resolved_at}
 							<p class="text-meta text-fg-muted">
@@ -359,6 +374,14 @@
 						<ul class="mt-2 space-y-2 border-l border-line pl-3">
 							{#each repliesOf(comment.id) as reply (reply.id)}
 								<li>
+									<div
+										class="mb-0.5 flex items-center justify-between gap-2 text-meta text-fg-muted"
+									>
+										<span class="font-medium text-fg">{personLabel(reply.author, $t)}</span>
+										{#if reply.created_at}
+											<time datetime={reply.created_at}>{formatCommentTime(reply.created_at)}</time>
+										{/if}
+									</div>
 									<p class="whitespace-pre-wrap text-fg">{@render commentText(reply)}</p>
 									{#if reply.anchor_status === 'orphaned'}<p
 											class="text-meta text-fg-muted"
@@ -384,10 +407,13 @@
 		<p class="text-meta text-fg-muted">{$t('flow.comments.truncated')}</p>
 	{/if}
 	{#if replyTo}<p role="status" class="text-meta text-fg-muted">
-			{$t('flow.comments.replyingInThread')} · {#if items.find((item) => item.id === replyTo)?.anchor_status === 'orphaned'}{$t(
-					'flow.comments.anchorUnavailable'
-				)}{/if}<button type="button" class="ms-2 underline" onclick={() => (replyTo = null)}
-				>{$t('common.cancel')}</button
+			{$t(
+				'flow.comments.replyingInThread'
+			)}{#if items.find((item) => item.id === replyTo)?.anchor_status === 'orphaned'}
+				<span> · {$t('flow.comments.anchorUnavailable')}</span>{/if}<button
+				type="button"
+				class="ms-2 underline"
+				onclick={() => (replyTo = null)}>{$t('common.cancel')}</button
 			>
 		</p>{/if}
 
@@ -400,13 +426,23 @@
 		</p>
 	{/if}
 	{#if anchoredBlocks.length > 0}
-		<div class="flex flex-wrap gap-2 text-meta">
-			<button type="button" class="underline" onclick={() => (anchor = null)}
-				>{$t('flow.comments.page')}</button
+		<div class="flex flex-wrap gap-1.5 text-meta">
+			<button
+				type="button"
+				class="rounded-control border px-2 py-0.5 transition-colors {anchor === null
+					? 'border-fg bg-selected font-medium text-fg'
+					: 'border-line bg-surface text-fg-muted hover:text-fg'}"
+				onclick={() => (anchor = null)}>{$t('flow.comments.page')}</button
 			>
-			{#each anchoredBlocks as id (id)}
-				<button type="button" class="underline" onclick={() => (anchor = id)}>
-					{$t('flow.comments.onBlock')}
+			{#each anchoredBlocks as id, index (id)}
+				<button
+					type="button"
+					class="rounded-control border px-2 py-0.5 transition-colors {anchor === id
+						? 'border-fg bg-selected font-medium text-fg'
+						: 'border-line bg-surface text-fg-muted hover:text-fg'}"
+					onclick={() => (anchor = id)}
+				>
+					{$t('flow.comments.onBlock')}{anchoredBlocks.length > 1 ? ` #${index + 1}` : ''}
 				</button>
 			{/each}
 		</div>
@@ -453,14 +489,15 @@
 			{/each}
 		</ul>
 	{/if}
-	<button
-		type="button"
-		class="min-h-11 rounded-control bg-primary rf-filled px-3 text-on-primary disabled:bg-surface disabled:text-fg-muted"
-		disabled={busy || !canComment || body.trim() === ''}
+	<Button
+		variant="primary"
+		size="md"
+		loading={busy}
+		disabled={!canComment || body.trim() === ''}
 		onclick={submit}
 	>
 		{$t('flow.comments.submit')}
-	</button>
+	</Button>
 	{#if failureKey}
 		<p class="text-danger" role="alert">{$t(failureKey)}</p>
 	{/if}

@@ -17,9 +17,11 @@
 	import { toast } from '#lib/stores/toast.js';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import { previewText } from '#lib/utils/search.js';
 
 	let query = $state('');
+	let submittedQuery = $state('');
 	let searching = $state(false);
 	let results = $state<SearchResult[]>([]);
 
@@ -75,15 +77,18 @@
 	}
 
 	async function runSearch() {
-		if (!query.trim()) {
+		const trimmed = query.trim();
+		if (!trimmed) {
+			submittedQuery = '';
 			results = [];
 			goto(resolve('/(app)/search'), { replaceState: true });
 			return;
 		}
 
+		submittedQuery = trimmed;
 		searching = true;
-		goto(resolve(`/(app)/search?q=${encodeURIComponent(query.trim())}`), { replaceState: true });
-		const response = await searchApi.search(query.trim());
+		goto(resolve(`/(app)/search?q=${encodeURIComponent(trimmed)}`), { replaceState: true });
+		const response = await searchApi.search(trimmed);
 		if (response.code !== 0) {
 			toast.error(describeResult(response, get(t)('search.searchFailed')));
 			results = [];
@@ -166,10 +171,16 @@
 	</form>
 
 	{#if searching}
-		<div class="rounded-card border border-line bg-raised p-6 text-fg-muted">
-			{$t('search.searching')}
+		<div
+			class="rounded-card border border-line bg-raised p-4 space-y-3"
+			role="status"
+			aria-label={$t('search.searching')}
+		>
+			<Skeleton height="18px" width="28%" />
+			<Skeleton height="56px" />
+			<Skeleton height="56px" />
 		</div>
-	{:else if !query.trim()}
+	{:else if !submittedQuery}
 		<div class="rounded-card border border-line bg-raised p-10 text-center">
 			<p class="font-medium text-fg">{$t('search.emptyGuidanceTitle')}</p>
 			<p class="mt-1 text-support text-fg-muted">{$t('search.emptyGuidanceHint')}</p>

@@ -1,7 +1,6 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { t } from 'svelte-i18n';
 	import { Plus, RefreshCw } from '@lucide/svelte';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -18,26 +17,9 @@
 </script>
 
 {#if compactDataChrome}
-	<div class="flex flex-wrap items-center justify-between gap-2 text-support text-fg-muted">
-		<nav aria-label={$t('forms.title')}>
-			<a href={resolve('/(app)/workspace')} class="hover:text-fg">{$t('forms.workspace')}</a>
-			<span class="mx-1 text-fg-muted">/</span>
-			<a
-				href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId: s.workspaceId })}
-				class="hover:text-fg">{$t('forms.projects')}</a
-			>
-			<span class="mx-1 text-fg-muted">/</span>
-			<a
-				href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
-					workspaceId: s.workspaceId,
-					projectId: s.projectId
-				})}
-				class="hover:text-fg">{s.project?.name ?? $t('forms.projectFallback')}</a
-			>
-			<span class="mx-1 text-fg-muted">/</span>
-			<span class="font-medium text-fg">{$t('forms.title')}</span>
-		</nav>
-
+	<div
+		class="flex flex-wrap items-center justify-end gap-2 text-support text-fg-muted empty:hidden"
+	>
 		<ProjectPluginSettingsLink workspaceId={s.workspaceId} projectId={s.projectId} />
 	</div>
 {:else}
@@ -45,40 +27,22 @@
 		class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between"
 	>
 		<div>
-			<div class="text-support text-fg-muted">
-				<a href={resolve('/(app)/workspace')} class="hover:text-fg">{$t('forms.workspace')}</a>
-				<span class="mx-1 text-fg-muted">/</span>
-
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId: s.workspaceId })}
-					class="hover:text-fg">{$t('forms.projects')}</a
-				>
-
-				<span class="mx-1 text-fg-muted">/</span>
-
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
-						workspaceId: s.workspaceId,
-						projectId: s.projectId
-					})}
-					class="hover:text-fg">{s.project?.name ?? $t('forms.projectFallback')}</a
-				>
-			</div>
-
-			<h1 class="mt-2 text-page font-semibold text-fg">
+			<h1 class="text-page font-semibold text-fg">
 				{$t('forms.title')}
 			</h1>
 		</div>
 
-		<div class="flex flex-wrap gap-2">
+		<div class="flex flex-wrap items-center gap-2">
 			<ProjectPluginSettingsLink workspaceId={s.workspaceId} projectId={s.projectId} />
-			<Button variant="secondary" onclick={() => loadForms()}>
-				<RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
-				{$t('forms.refresh')}
-			</Button>
+			{#if s.selectedForm}
+				<Button variant="secondary" onclick={() => loadForms()}>
+					<RefreshCw class="h-4 w-4" aria-hidden="true" />
+					{$t('forms.refresh')}
+				</Button>
+			{/if}
 
 			<Button variant="primary" onclick={() => (s.showCreateForm = !s.showCreateForm)}>
-				<Plus class="mr-2 h-4 w-4" aria-hidden="true" />
+				<Plus class="h-4 w-4" aria-hidden="true" />
 				{$t('forms.newForm')}
 			</Button>
 		</div>

@@ -915,7 +915,7 @@
 	"governance": {
 		"title": "Governance Proposals",
 		"subtitle": "Proposal list, lifecycle transitions, and voting entry points",
-		"createAction": "+ New Proposal",
+		"createAction": "New Proposal",
 		"createTitle": "Create Proposal",
 		"editTitle": "Edit Draft Proposal",
 		"loading": "Loading proposals...",
@@ -1119,7 +1119,7 @@
 		"no": "No",
 		"rating": "Rating",
 		"ratingAll": "Any rating",
-		"goalAchievements": "Goal Achievements (JSON)",
+		"goalAchievements": "Goal Achievements",
 		"goalAchievementsInvalid": "Goal achievements must be valid JSON",
 		"achievements": "Achievements",
 		"lessons": "Lessons",
@@ -1191,8 +1191,8 @@
 		"startAt": "Start Time",
 		"endAt": "End Time",
 		"changes": "Changes",
-		"old": "old:",
-		"new": "new:"
+		"old": "Before:",
+		"new": "After:"
 	},
 	"governanceExt": {
 		"loadFailed": "Failed to load proposal chain",
@@ -1348,7 +1348,7 @@
 	"governanceCenter": {
 		"title": "Governance Center",
 		"subtitle": "Unified governance panel for proposal, decision, trust, and audit workflows",
-		"currentProject": "Audit report project",
+		"currentProject": "Current project",
 		"auditReportsProjectHint": "Select a project first to open audit reports",
 		"groups": {
 			"core": "Core Governance",
@@ -4517,7 +4517,7 @@
 			"selectedMembers": "Explicitly selected members",
 			"selection": "Shared content",
 			"shareBlock": "Share this block",
-			"sharedHere": "Shared in this location",
+			"sharedHere": "Linked document content",
 			"sourceActive": "Active",
 			"sourceBoundary": "Each share has one target and an explicit audience. Recipients get only the fixed blocks, not the source Page, navigation, private comments or history.",
 			"sourceChanged": "The source changed after review. Review it again before publishing.",

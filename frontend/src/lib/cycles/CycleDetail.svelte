@@ -109,14 +109,21 @@
 	data-testid="cycle-summary-strip"
 >
 	<div class="flex min-w-[12rem] flex-1 items-center gap-3">
-		<progress
-			class="summary-progress"
-			max="100"
-			value={summary.percent}
+		<div
+			class="h-1.5 w-full max-w-[14rem] overflow-hidden rounded-full bg-raised"
+			role="progressbar"
+			aria-valuenow={summary.percent}
+			aria-valuemin={0}
+			aria-valuemax={100}
 			aria-label={$t('cycles.progressLabel', {
 				values: { done: summary.done, total: summary.total }
 			})}
-		></progress>
+		>
+			<div
+				class="h-full rounded-full bg-primary transition-[width]"
+				style={`width: ${Math.min(100, Math.max(0, summary.percent))}%`}
+			></div>
+		</div>
 		<span class="shrink-0 font-medium text-fg tabular-nums">
 			{$t('uxWork.cycles.summaryProgress', {
 				values: { done: summary.done, total: summary.total, percent: summary.percent }
@@ -176,12 +183,6 @@
 {/if}
 
 <style>
-	.summary-progress {
-		width: 100%;
-		max-width: 14rem;
-		height: 6px;
-		accent-color: var(--rf-chart-1);
-	}
 	.tab {
 		padding: var(--rf-space-3) var(--rf-space-1);
 		border-bottom: 2px solid transparent;
