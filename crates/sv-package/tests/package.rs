@@ -671,3 +671,31 @@ fn external_locale_bundles_are_validated() {
         assert_eq!(code(pack(manifest(), &bc, &key())), ErrorCode::ManifestInvalid);
     }
 }
+
+#[test]
+fn existing_manifests_omit_empty_stage2_fields_on_round_trip() {
+    let bytes = pack(manifest(), &contents(), &key()).expect("pack");
+    let pkg = unpack(&bytes, &Limits::default()).expect("unpack");
+    assert!(pkg.manifest.egress.is_empty());
+    assert!(pkg.manifest.config_schema.is_none());
+    assert!(pkg.manifest.secrets.is_empty());
+    assert!(pkg.manifest.jobs.is_empty());
+    assert!(pkg.manifest.providers.is_empty());
+    assert!(pkg.manifest.payment_provider.is_none());
+
+    let serialized = serde_json::to_value(&pkg.manifest).expect("serialize");
+    let obj = serialized.as_object().expect("object");
+    for field in [
+        "egress",
+        "config_schema",
+        "secrets",
+        "jobs",
+        "providers",
+        "payment_provider",
+    ] {
+        assert!(
+            !obj.contains_key(field),
+            "empty stage 2 field `{field}` must be omitted from serialized manifest"
+        );
+    }
+}

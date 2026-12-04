@@ -288,6 +288,12 @@ pub fn import_template(input_json: &[u8], options: &ImportOptions) -> Result<Imp
         project: None,
         regions: regions.clone(),
         locales: all_locales.clone(),
+        egress: Vec::new(),
+        config_schema: None,
+        secrets: Vec::new(),
+        jobs: Vec::new(),
+        providers: Vec::new(),
+        payment_provider: None,
         files: file_digests,
     };
 
