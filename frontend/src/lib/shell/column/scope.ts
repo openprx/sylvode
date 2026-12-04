@@ -71,7 +71,7 @@ export function scopeChangeTarget(input: ScopeChangeInput): string | null {
 	}
 	switch (ctx.destination) {
 		case 'projects':
-			return personal ? '/workspace' : `/workspace/${ws}/projects`;
+			return personal ? '/workspace' : `/workspace/${ws}/spaces`;
 		case 'flow': {
 			const root = destinationRoot('flow', scope, flow);
 			return root.available ? root.href : null;

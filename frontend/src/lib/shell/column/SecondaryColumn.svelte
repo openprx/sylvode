@@ -126,7 +126,7 @@
 			{#if destination === 'home'}
 				<HomeColumn {shell} {url} unread={viewer.unread} flow={viewer.flow} onfollow={follow} />
 			{:else if destination === 'projects'}
-				<ProjectsColumn {shell} {scope} {url} {ctx} {viewer} {data} {onpin} onfollow={follow} />
+				<ProjectsColumn {shell} {scope} {url} {ctx} {data} {onpin} onfollow={follow} />
 			{:else if destination === 'flow'}
 				<FlowColumn {scope} {url} {viewer} {data} onfollow={follow} />
 			{:else}

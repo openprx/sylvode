@@ -15,12 +15,17 @@ await installSvelteSsr();
 const { ShellState } = await import('../src/lib/shell/shell-state.svelte');
 const { ColumnData } = await import('../src/lib/shell/column/column-data.svelte');
 const { default: NavList } = await import('../src/lib/shell/column/NavList.svelte');
+const { default: HomeColumn } = await import('../src/lib/shell/column/HomeColumn.svelte');
 const { default: ProjectsColumn } = await import('../src/lib/shell/column/ProjectsColumn.svelte');
 const { default: SecondaryColumn } = await import('../src/lib/shell/column/SecondaryColumn.svelte');
 const { default: FlowColumn } = await import('../src/lib/shell/column/FlowColumn.svelte');
 const { default: BackToListRow } = await import('../src/lib/shell/column/BackToListRow.svelte');
 type Apis = import('../src/lib/shell/column/column-data.svelte').ColumnApis;
 type Options = import('../src/lib/shell/column/types').ProjectOptionsSource;
+type SpacesStoreLike = import('../src/lib/spaces/store.svelte').SpacesStoreLike;
+type WorkspaceSpacesState = import('../src/lib/spaces/store.svelte').WorkspaceSpacesState;
+type SpaceResponse = import('../src/lib/api/spaces').SpaceResponse;
+type MountResponse = import('../src/lib/api/spaces').MountResponse;
 
 const suite = new Suite('shell-column-markup');
 const W = 'w1';
@@ -80,6 +85,108 @@ const viewer = (
 });
 const urlOf = (path: string) => new URL(path, 'http://x');
 
+const ROOT_SPACE_ID = '00000000-0000-4000-8000-000000000001';
+const SPACE_1 = 'p1';
+const SPACE_2 = 'p2';
+const SPACE_1_CHILD = 'p1-child';
+
+function makeSpace(
+	over: Partial<SpaceResponse> & Pick<SpaceResponse, 'id' | 'name' | 'slug'>
+): SpaceResponse {
+	return {
+		workspace_id: W,
+		parent_id: ROOT_SPACE_ID,
+		path: [ROOT_SPACE_ID, over.id],
+		depth: 1,
+		node_kind: 'space',
+		icon: 'folder',
+		inherit_acl: true,
+		is_system_root: false,
+		region_code: 'global',
+		default_locale: null,
+		position: 0,
+		properties: {},
+		created_at: '2026-12-01T00:00:00Z',
+		updated_at: '2026-12-01T00:00:00Z',
+		archived_at: null,
+		...over
+	};
+}
+
+function makeMount(
+	over: Partial<MountResponse> & Pick<MountResponse, 'id' | 'space_id' | 'module_kind'>
+): MountResponse {
+	return {
+		workspace_id: W,
+		target_id: null,
+		mount_mode: 'owned',
+		position: 0,
+		enabled: true,
+		regions: ['global'],
+		locales: [],
+		config: {},
+		created_at: '2026-12-01T00:00:00Z',
+		updated_at: '2026-12-01T00:00:00Z',
+		...over
+	};
+}
+
+const sampleSpaces: SpaceResponse[] = [
+	makeSpace({
+		id: ROOT_SPACE_ID,
+		name: 'Root',
+		slug: '_root',
+		parent_id: null,
+		path: [ROOT_SPACE_ID],
+		depth: 0,
+		node_kind: 'workspace_root',
+		is_system_root: true
+	}),
+	makeSpace({ id: SPACE_1, name: 'Core', slug: 'core', position: 0 }),
+	makeSpace({
+		id: SPACE_1_CHILD,
+		name: 'Sub-Store',
+		slug: 'sub-store',
+		parent_id: SPACE_1,
+		path: [ROOT_SPACE_ID, SPACE_1, SPACE_1_CHILD],
+		depth: 2,
+		node_kind: 'store',
+		icon: 'store',
+		position: 0
+	}),
+	makeSpace({ id: SPACE_2, name: 'Orders', slug: 'orders', position: 1 })
+];
+
+const sampleMounts: MountResponse[] = [
+	makeMount({ id: 'm-root-flow', space_id: ROOT_SPACE_ID, module_kind: 'flow', position: 0 }),
+	makeMount({ id: 'm-p1-issues', space_id: SPACE_1, module_kind: 'work_items', position: 0 }),
+	makeMount({
+		id: 'm-p1-board-disabled',
+		space_id: SPACE_1,
+		module_kind: 'board',
+		position: 1,
+		enabled: false
+	}),
+	makeMount({ id: 'm-p1-apps', space_id: SPACE_1, module_kind: 'installation', position: 2 }),
+	makeMount({ id: 'm-p1-site', space_id: SPACE_1, module_kind: 'site', position: 3 }),
+	makeMount({ id: 'm-p2-forms', space_id: SPACE_2, module_kind: 'forms', position: 0 })
+];
+
+function spacesStoreOf(over: Partial<WorkspaceSpacesState> = {}): SpacesStoreLike {
+	const value: WorkspaceSpacesState = {
+		status: over.status ?? 'ready',
+		spaces: over.spaces ?? sampleSpaces,
+		mounts: over.mounts ?? sampleMounts,
+		error: over.error ?? null
+	};
+	return {
+		state: () => value,
+		load: async () => value,
+		refresh: async () => value,
+		invalidate: () => {}
+	};
+}
+
 const projects = [
 	{ id: 'p1', name: 'Core', workspace_id: W, type_key: 'software' },
 	{ id: 'p2', name: 'Orders', workspace_id: W, type_key: 'custom_form' },
@@ -90,8 +197,7 @@ async function projectsHtml(
 	path: string,
 	opts: {
 		expanded?: string[];
-		admin?: boolean;
-		options?: Options;
+		spaces?: SpacesStoreLike;
 		scope?: string;
 		data?: InstanceType<typeof ColumnData>;
 	} = {}
@@ -102,9 +208,8 @@ async function projectsHtml(
 		scope: opts.scope ?? W,
 		url,
 		ctx: resolveRoute(url, null),
-		viewer: viewer({ workspaceAdmin: opts.admin ?? false }),
 		data: opts.data ?? new ColumnData(makeApis()),
-		optionsStore: opts.options ?? optionsOf({ items: projects })
+		spacesStore: opts.spaces ?? spacesStoreOf()
 	});
 }
 
@@ -169,103 +274,114 @@ await suite.checkAsync(
 );
 
 await suite.checkAsync(
-	'projects column: only the workspace projects, collapsed by default',
+	'spaces column: top assembler link, direct workbench mounts, and top-level spaces collapsed by default',
 	async () => {
 		const html = await projectsHtml(`${base('p1')}/issues`);
-		assertEqual(count(html, /data-tree-kind="project"/g), 2, 'two projects of this workspace');
-		assert(!html.includes('Elsewhere'), 'other workspace hidden');
+		assert(
+			html.includes('data-testid="nav-spaces-assembler"') &&
+				html.includes('href="/workspace/w1/spaces"'),
+			'top All spaces · Assembler row'
+		);
+		assert(
+			html.includes('data-nav-section="direct-workbench"') &&
+				html.includes('data-mount-kind="flow"'),
+			'direct workbench root mount rendered at top level'
+		);
+		assertEqual(
+			count(html, /data-tree-kind="project"/g),
+			2,
+			'two top-level spaces while collapsed'
+		);
 		assertEqual(
 			count(html, /aria-label="shell\.column\.projects\.current"/g),
 			0,
-			'no Project nav while collapsed'
+			'no active Space nav while collapsed'
 		);
 	}
 );
 
 await suite.checkAsync(
-	'projects column: the current project children sit in nav "Project"',
+	'spaces column: expanded space renders ONLY enabled mounts, nested child space, and manage link',
 	async () => {
 		const html = await projectsHtml(`${base('p1')}/issues`, {
-			expanded: ['p1', 'p2'],
-			admin: true
+			expanded: ['p1', 'p2']
 		});
 		assertEqual(
 			count(html, /<nav aria-label="shell\.column\.projects\.current"/g),
 			1,
-			'exactly one Project nav'
+			'exactly one current Space nav'
 		);
 		const nav = html.slice(
 			html.indexOf('<nav aria-label="shell.column.projects.current"'),
 			html.indexOf('</nav>', html.indexOf('<nav aria-label="shell.column.projects.current"'))
 		);
-		for (const kind of [
-			'overview',
-			'issues',
-			'board',
-			'cycles',
-			'forms',
-			'apps',
-			'sites',
-			'settings'
-		])
-			assert(nav.includes(`data-tree-kind="${kind}"`), `${kind} inside the Project nav`);
+		assert(nav.includes('data-mount-kind="work_items"'), 'enabled work_items mount shown');
+		assert(nav.includes('data-mount-kind="installation"'), 'enabled installation mount shown');
+		assert(nav.includes('data-mount-kind="site"'), 'enabled site mount shown');
+		assert(!nav.includes('data-mount-kind="board"'), 'disabled board mount hidden');
+		assert(!nav.includes('data-mount-kind="sprints"'), 'unmounted sprints hidden');
+		assert(nav.includes('data-space-id="p1-child"'), 'nested child space rendered');
 		assert(
-			nav.includes('data-project-id="p1"') && !nav.includes('data-project-id="p2"'),
-			'only the current project'
-		);
-		assertEqual(
-			count(html, /data-project-id="p2"/g) >= 2,
-			true,
-			'the other expanded project still lists its children outside the nav'
+			nav.includes('data-testid="space-manage-link-p1"') &&
+				nav.includes('href="/workspace/w1/spaces?space=p1"'),
+			'1-click trailing manage link'
 		);
 		assert(
 			/data-tree-kind="issues"[^>]*aria-current="page"|aria-current="page"[^>]*data-tree-kind="issues"/.test(
 				html
 			),
-			'Issues is the current item'
+			'Work Items mount is current'
 		);
 		assertEqual(count(html, /aria-current="page"/g), 1, 'one current item in the column');
 	}
 );
 
-await suite.checkAsync('projects column: a member sees Apps and no Settings row', async () => {
-	const html = await projectsHtml(`${base('p1')}`, { expanded: ['p1'], admin: false });
-	assert(!html.includes('data-tree-kind="settings"'), 'no Settings');
-	assert(html.includes('data-tree-kind="apps"'), 'Apps is visible for project members');
-});
-
 await suite.checkAsync(
-	'projects column: a form of the open project is listed and current',
+	'spaces column: a form of an open space with forms mount is listed and expandable',
 	async () => {
 		const data = new ColumnData(makeApis());
 		await data.loadForms('p2');
 		const url = `${base('p2')}/forms?form=f1`;
 		const html = await projectsHtml(url, { expanded: ['p2'], data });
-		// The Forms group opens by itself when a form is on screen (an effect), so SSR shows it closed;
-		// the group row must still exist and the project row must be the current item.
-		assert(html.includes('data-tree-kind="forms"'), 'Forms group row');
+		assert(html.includes('data-tree-kind="forms"'), 'Forms mount row');
 		assertEqual(count(html, /aria-current="page"/g), 1, 'one current item');
 	}
 );
 
-await suite.checkAsync('projects column: loading, failed and empty states', async () => {
-	const loading = await projectsHtml(`/workspace/${W}/projects`, {
-		options: optionsOf({ loading: true, loaded: false })
+await suite.checkAsync('spaces column: loading, failed, forbidden and empty states', async () => {
+	const loading = await projectsHtml(`/workspace/${W}/spaces`, {
+		spaces: spacesStoreOf({ status: 'loading', spaces: [], mounts: [] })
 	});
 	assert(
 		loading.includes('data-column-skeleton') && loading.includes('data-kind="loading"'),
 		'skeleton with a status'
 	);
-	const failed = await projectsHtml(`/workspace/${W}/projects`, {
-		options: optionsOf({ loaded: false, error: 'x' })
+	const failed = await projectsHtml(`/workspace/${W}/spaces`, {
+		spaces: spacesStoreOf({ status: 'error', spaces: [], mounts: [], error: 'x' })
 	});
 	assert(failed.includes('data-kind="loadFailed"'), 'load failed block');
 	assert(failed.includes('<button'), 'retry button');
-	const empty = await projectsHtml(`/workspace/${W}/projects`, {
-		options: optionsOf({ items: [] })
+	const empty = await projectsHtml(`/workspace/${W}/spaces`, {
+		spaces: spacesStoreOf({ status: 'ready', spaces: [], mounts: [] })
 	});
-	assert(empty.includes('data-kind="empty"'), 'empty block');
+	assert(
+		empty.includes('data-kind="empty"') && empty.includes('data-testid="spaces-column-empty"'),
+		'empty state with CTA to spaces'
+	);
 });
+
+await suite.checkAsync(
+	'home column: contains workspace overview with zero duplicate spaces entry',
+	async () => {
+		const html = await renderToHtml(HomeColumn, {
+			shell: makeShell(W),
+			url: urlOf(`/workspace/${W}`),
+			unread: 0
+		});
+		assert(html.includes('data-home-row="workspace-overview"'), 'workspace overview kept');
+		assert(!html.includes('data-home-row="workspace-spaces"'), 'duplicate spaces row removed');
+	}
+);
 
 await suite.checkAsync(
 	'projects column: personal scope lists workspaces, with states',
@@ -274,7 +390,7 @@ await suite.checkAsync(
 		await data.loadWorkspaces();
 		const html = await projectsHtml('/workspace', { scope: 'personal', data });
 		assertEqual(count(html, /data-workspace-id="w1"/g), 1, 'one workspace row');
-		assert(html.includes('href="/workspace/w1/projects"'), 'row goes to the workspace projects');
+		assert(html.includes('href="/workspace/w1/spaces"'), 'row goes to the workspace spaces');
 		assert(html.includes('shell.column.projects.personalCaption'), 'caption');
 		const idle = await projectsHtml('/workspace', { scope: 'personal' });
 		assert(idle.includes('data-column-skeleton'), 'skeleton before the first load');

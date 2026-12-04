@@ -2,7 +2,7 @@
 	"shell": {
 		"destinations": {
 			"home": "Home",
-			"projects": "Projects",
+			"projects": "Spaces",
 			"flow": "Flow",
 			"governance": "Governance",
 			"settings": "Settings",

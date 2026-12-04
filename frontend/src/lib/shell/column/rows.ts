@@ -32,7 +32,21 @@ export type GlyphName =
 	| 'layout-template'
 	| 'globe'
 	| 'puzzle'
-	| 'layers';
+	| 'layers'
+	| 'shield-alert'
+	| 'sliders-horizontal'
+	| 'store'
+	| 'map-pin'
+	| 'wrench'
+	| 'package'
+	| 'shopping-bag'
+	| 'shopping-cart'
+	| 'factory'
+	| 'building-2'
+	| 'code'
+	| 'cpu'
+	| 'book-open'
+	| 'clipboard-check';
 
 export interface NavRow {
 	/** Unique in the whole column. */

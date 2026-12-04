@@ -9,7 +9,7 @@
 	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
 
 	onMount(() => {
-		const target = resolve('/(app)/workspace/[workspaceId]', { workspaceId });
+		const target = resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId });
 		const query = page.url.search;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- target resolved above
 		void goto(`${target}${query}`, { replaceState: true });

@@ -20,6 +20,18 @@
 		"addChildAria": "在“{name}”下新建子空间",
 		"expandAria": "展开子空间",
 		"collapseAria": "收起子空间",
+		"home": {
+			"kpiSpaces": "空间与模块",
+			"kpiSpacesSub": "{mounts} 个已启用模块",
+			"manageSpaces": "管理自由空间",
+			"searchPlaceholder": "搜索空间名称或已挂载模块…",
+			"sortTree": "按空间顺序",
+			"noMatchesTitle": "未找到匹配的空间",
+			"noMatchesDesc": "尝试调整筛选条件或清空搜索关键词。",
+			"configureSpace": "配置空间与模块",
+			"noMountsHint": "尚未挂载模块",
+			"childCount": "{count} 个子空间"
+		},
 		"actions": {
 			"editDiy": "编辑 / 移动 / 权限",
 			"addModule": "添加模块",

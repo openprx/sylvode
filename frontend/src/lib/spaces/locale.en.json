@@ -20,6 +20,18 @@
 		"addChildAria": "Add child space under {name}",
 		"expandAria": "Expand child spaces",
 		"collapseAria": "Collapse child spaces",
+		"home": {
+			"kpiSpaces": "Spaces & modules",
+			"kpiSpacesSub": "{mounts} active modules",
+			"manageSpaces": "Manage spaces",
+			"searchPlaceholder": "Search spaces or mounted modules…",
+			"sortTree": "Space order",
+			"noMatchesTitle": "No matching spaces",
+			"noMatchesDesc": "Try adjusting the filter or clearing your search query.",
+			"configureSpace": "Configure space & modules",
+			"noMountsHint": "No modules mounted yet",
+			"childCount": "{count} sub-spaces"
+		},
 		"actions": {
 			"editDiy": "Edit / Move / Access",
 			"addModule": "Add module",

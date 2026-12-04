@@ -70,7 +70,7 @@
 	"shell": {
 		"destinations": {
 			"home": "Beranda",
-			"projects": "Proyek",
+			"projects": "Ruang",
 			"flow": "Flow",
 			"governance": "Tata Kelola",
 			"settings": "Pengaturan",

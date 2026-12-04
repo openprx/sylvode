@@ -78,9 +78,10 @@ suite.check('settings mode selects Settings and no destination', () => {
 });
 
 suite.check('an item links to the remembered location, else the scope root', () => {
-	const none = model('/workspace/w1/projects');
-	assertEqual(none.destinations[1].href, '/workspace/w1/projects', 'root');
-	const remembered = model('/workspace/w1/projects', {
+	const none = model('/workspace/w1/spaces');
+	assertEqual(none.destinations[1].href, '/workspace/w1/spaces', 'root');
+	assertEqual(none.destinations[1].glyph, 'layers', 'unified spaces glyph');
+	const remembered = model('/workspace/w1/spaces', {
 		lastFor: (key) => (key === 'projects' ? '/workspace/w1/projects/p9/issues' : undefined)
 	});
 	assertEqual(remembered.destinations[1].href, '/workspace/w1/projects/p9/issues', 'last');

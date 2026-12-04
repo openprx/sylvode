@@ -70,7 +70,7 @@
 	"shell": {
 		"destinations": {
 			"home": "Inicio",
-			"projects": "Proyectos",
+			"projects": "Espacios",
 			"flow": "Flow",
 			"governance": "Gobernanza",
 			"settings": "Configuración",

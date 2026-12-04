@@ -20,7 +20,9 @@
 	} from '#lib/api/spaces.js';
 	import { SUPPORTED_LOCALES } from '#lib/i18n/locales.js';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { spacesStore } from './store.svelte.js';
 	import {
 		getValidParentCandidates,
 		moduleCatalog,
@@ -163,6 +165,8 @@
 				return;
 			}
 			toast.success($t('spaces.drawer.createdToast', { values: { name: res.data.space.name } }));
+			await spacesStore.refresh(workspaceId);
+			void projectOptionsStore.ensureLoaded(true);
 			await onsaved(res.data.space);
 			onclose();
 			return;
@@ -192,6 +196,8 @@
 			return;
 		}
 		toast.success($t('spaces.drawer.updatedToast'));
+		await spacesStore.refresh(workspaceId);
+		void projectOptionsStore.ensureLoaded(true);
 		await onsaved(res.data);
 		onclose();
 	}

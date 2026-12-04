@@ -29,7 +29,7 @@ export const DESTINATIONS: Record<Destination, DestinationMeta> = {
 	projects: {
 		id: 'projects',
 		labelKey: 'shell.destinations.projects',
-		glyph: 'folder-kanban',
+		glyph: 'layers',
 		fixed: true
 	},
 	flow: { id: 'flow', labelKey: 'shell.destinations.flow', glyph: 'workflow', fixed: true },
@@ -72,7 +72,7 @@ export function destinationRoot(
 		case 'home':
 			return { available: true, href: '/workspace' };
 		case 'projects':
-			return { available: true, href: personal ? '/workspace' : `/workspace/${ws}/projects` };
+			return { available: true, href: personal ? '/workspace' : `/workspace/${ws}/spaces` };
 		case 'flow':
 			if (personal)
 				return flow.personal

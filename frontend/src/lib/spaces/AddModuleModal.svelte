@@ -17,6 +17,7 @@
 	import { SUPPORTED_LOCALES } from '#lib/i18n/locales.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { spacesStore } from './store.svelte.js';
 	import { getModuleMeta, moduleCatalog, regionOptions } from './tree.js';
 	import { resolveSpaceIcon } from './icons.js';
 
@@ -152,7 +153,10 @@
 			if (res.code !== 0) {
 				errorMessage = describeResult(res);
 				submitting = false;
-				if (created > 0) await onmounted();
+				if (created > 0) {
+					await spacesStore.refresh(workspaceId);
+					await onmounted();
+				}
 				return;
 			}
 			created += 1;
@@ -160,6 +164,7 @@
 
 		submitting = false;
 		toast.success($t('spaces.addModule.addedQuickToast', { values: { count: created } }));
+		await spacesStore.refresh(workspaceId);
 		await onmounted();
 		onclose();
 	}
@@ -198,6 +203,7 @@
 		}
 
 		toast.success($t('spaces.addModule.addedLinkToast'));
+		await spacesStore.refresh(workspaceId);
 		await onmounted();
 		onclose();
 	}
