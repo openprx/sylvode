@@ -7,7 +7,8 @@
 //! and is exempt from the write-approval gate.
 
 use crate::catalogue::types::dsl::{
-    Admin, Destructive, Entry, Filtered, Find, Get, Own, Post, Project, Read, WorkspaceAdmin, Write, bot, console,
+    Admin, Destructive, Entry, Filtered, Find, Get, Own, Post, Project, Read, Workspace, WorkspaceAdmin, Write, bot,
+    console,
 };
 
 #[rustfmt::skip]
@@ -18,8 +19,8 @@ pub static ENTRIES: &[Entry] = &[
     bot("drafts.drafts.read/list", Get, "/api/v1/drafts", Filtered, Read),
     console("drafts.drafts.approve", Post, "/api/v1/drafts/{id}/approve", WorkspaceAdmin, Admin),
     console("drafts.drafts.approve/reject", Post, "/api/v1/drafts/{id}/reject", WorkspaceAdmin, Admin),
-    bot("drafts.assemblies.read/list", Get, "/api/v1/workspaces/{workspace_id}/assemblies", Filtered, Read).no_plugin(),
-    bot("drafts.assemblies.create", Post, "/api/v1/workspaces/{workspace_id}/assemblies/propose", Filtered, Write).no_plugin().exempt("an assembly proposal is already a pending draft awaiting admin commit"),
+    bot("drafts.assemblies.read/list", Get, "/api/v1/workspaces/{workspace_id}/assemblies", Workspace, Read).no_plugin(),
+    bot("drafts.assemblies.create", Post, "/api/v1/workspaces/{workspace_id}/assemblies/propose", Workspace, Write).no_plugin().exempt("an assembly proposal is already a pending draft awaiting admin commit"),
     bot("drafts.assemblies.commit", Post, "/api/v1/workspaces/{workspace_id}/assemblies/{draft_id}/commit", WorkspaceAdmin, Destructive).no_plugin(),
 ];
 
@@ -36,9 +37,10 @@ mod tests {
             bot_class_counts(ENTRIES),
             BTreeMap::from([
                 ("admin", 1),
-                ("filtered", 3),
+                ("filtered", 1),
                 ("own resource", 1),
-                ("project-resolved", 2)
+                ("project-resolved", 2),
+                ("refused", 2)
             ]),
             "the classes of the drafts routes changed"
         );

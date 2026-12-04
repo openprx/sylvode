@@ -1,12 +1,16 @@
 //! `POST /api/v1/oauth/actions/execute`: one-tap interactive card action execution for Ramflux
 //! (`sylvode.delegated_event.v2`).
 //!
-//! Authenticates an OAuth 2.1 delegated Bearer token (`sva_*`), verifies the short-lived
-//! HMAC-SHA256 `action_token`, enforces grant/user/workspace binding and active scope checks,
-//! deduplicates via `oauth_action_receipts` (`UNIQUE (grant_id, idempotency_key)`), and executes
-//! the state transition atomically inside a `locks::begin(..., WsMode::Fence)` transaction.
+//! Authenticates an OAuth 2.1 delegated Bearer token (`sva_*`), applies the shared per-grant rate
+//! limiter, verifies the short-lived HMAC-SHA256 `action_token` (including `target_kind`, grant,
+//! user, workspace, and allowed action binding), enforces single-use `jti` replay protection and
+//! `(grant_id, idempotency_key)` deduplication via `oauth_action_receipts`, re-validates the live
+//! OAuth grant/token/user/membership inside `locks::begin(..., WsMode::Fence)`, executes state
+//! transitions through the native pipelines, and writes an `oauth_operation_logs` audit row.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use axum::{
     Extension, Json, Router,
@@ -15,21 +19,38 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, post},
 };
+use futures_util::FutureExt;
 use platform::{app::AppState, config::OAuthConfig, timestamp::Timestamp};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, FromQueryResult, Statement};
+use sea_orm::{ConnectionTrait, DatabaseTransaction, DbBackend, FromQueryResult, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use super::action_token::{ActionKind, ActionTokenError, ActionTokenKey};
+use super::action_token::{ActionKind, ActionTokenClaims, ActionTokenError, ActionTokenKey};
+use super::delegated::{check_grant_rate_limit, log_action_operation, note_use};
 use super::error::{OAuthBearerError, OAuthError};
 use super::metadata::api_resource_metadata_url;
 use super::scopes::{ProjectScope, Scope, ScopeSet};
 use super::validate::{
     AudienceRule, ForwardCredential, ValidatedToken, query_carries_access_token, validate_access_token,
 };
+use crate::drafts::assembly::{AppAssemblyBlueprint, KIND_APP_ASSEMBLY, preflight_assembly};
 use crate::error::ApiError;
+use crate::extensions::rules::PreparedRules;
+use crate::forms::{
+    permissions,
+    relation_v2::{self, Reader, WriteMode},
+    rules::{
+        ensure_read_only_untouched,
+        external::{RuleCaller, Writer},
+    },
+    signature_objects,
+    validation::write_context,
+};
 use crate::locks::{self, WsMode};
+use crate::middleware::write_credential::WriteCredential;
+use crate::plugins::hooks::HookSlots;
+use crate::routes::form::{find_form, find_form_with_conn, find_record, find_record_with_lock, render_title};
 
 /// Path of the one-tap action execution endpoint.
 pub const EXECUTE_ACTION_PATH: &str = "/api/v1/oauth/actions/execute";
@@ -72,8 +93,27 @@ pub struct RefreshedCard {
 
 #[derive(Debug, FromQueryResult)]
 struct ReceiptRow {
+    action_kind: String,
+    target_id: Uuid,
     outcome_status: i32,
     response_payload: Value,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct UserAuthRow {
+    is_active: bool,
+    session_version: i64,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct RoleRow {
+    role: String,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct RecordFormRow {
+    form_id: Uuid,
+    project_id: Uuid,
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -91,6 +131,11 @@ struct UpdatedRecordRow {
 struct UpdatedTaskRow {
     status: String,
     updated_at: Timestamp,
+}
+
+enum ActionOutcome {
+    Executed(RefreshedCard),
+    Replayed(Response),
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, OAuthBearerError> {
@@ -154,7 +199,7 @@ async fn find_receipt(
 ) -> Result<Option<ReceiptRow>, ApiError> {
     let row = ReceiptRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT outcome_status, response_payload \
+        "SELECT action_kind, target_id, outcome_status, response_payload \
          FROM oauth_action_receipts \
          WHERE grant_id = $1 AND idempotency_key = $2",
         vec![grant_id.into(), idempotency_key.to_owned().into()],
@@ -164,12 +209,31 @@ async fn find_receipt(
     Ok(row)
 }
 
-fn receipt_response(row: ReceiptRow) -> Response {
+async fn jti_already_consumed(db: &impl ConnectionTrait, jti: Uuid) -> Result<bool, ApiError> {
+    let exists = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 FROM oauth_action_receipts WHERE action_jti = $1",
+            vec![jti.into()],
+        ))
+        .await?
+        .is_some();
+    Ok(exists)
+}
+
+fn check_existing_receipt(row: ReceiptRow, action_kind: ActionKind, target_id: Uuid) -> Result<Response, ApiError> {
+    if row.action_kind != action_kind.as_str() || row.target_id != target_id {
+        return Err(ApiError::conflict_coded(
+            "idempotency_key_mismatch",
+            "idempotency key was already used for a different action or target",
+            None,
+        ));
+    }
     let status = u16::try_from(row.outcome_status)
         .ok()
         .and_then(|code| StatusCode::from_u16(code).ok())
         .unwrap_or(StatusCode::OK);
-    (status, Json(row.response_payload)).into_response()
+    Ok((status, Json(row.response_payload)).into_response())
 }
 
 fn optional_comment(payload: Option<&Value>) -> Result<Option<String>, ApiError> {
@@ -190,41 +254,204 @@ fn optional_comment(payload: Option<&Value>) -> Result<Option<String>, ApiError>
     Ok(Some(comment.to_owned()))
 }
 
+fn extract_transition_key(payload: Option<&Value>) -> Result<&str, ApiError> {
+    payload
+        .and_then(|v| v.get("transition_key").or_else(|| v.get("transition")))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ApiError::bad_request_coded(
+                "transition_key_required",
+                "payload must include a non-empty transition_key",
+            )
+        })
+}
+
 fn project_reachable(projects: &ProjectScope, project_id: Option<Uuid>) -> bool {
     project_id.map_or(matches!(projects, ProjectScope::All), |id| projects.contains(id))
 }
 
-async fn execute_draft_action(
+/// Re-validates the live user account, session version, workspace membership, active OAuth client,
+/// grant, token, scopes, project scope, and workspace delegation toggle inside the `WsMode::Fence`
+/// transaction so revocations or demotions concurrent with request entry always fail closed.
+async fn recheck_oauth_principal_in_tx(
     tx: &DatabaseTransaction,
     validated: &ValidatedToken,
-    target_id: Uuid,
-    approve: bool,
-    payload: Option<&Value>,
-) -> Result<RefreshedCard, ApiError> {
-    let is_admin = tx
+) -> Result<String, ApiError> {
+    let invalid = || ApiError::Unauthorized("invalid access token".to_owned());
+
+    let user = UserAuthRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT is_active, session_version FROM users WHERE id = $1 FOR SHARE",
+        vec![validated.user_id.into()],
+    ))
+    .one(tx)
+    .await?
+    .ok_or_else(invalid)?;
+    if !user.is_active || user.session_version != validated.user_session_version {
+        return Err(invalid());
+    }
+
+    let member = RoleRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+        vec![validated.workspace_id.into(), validated.user_id.into()],
+    ))
+    .one(tx)
+    .await?
+    .ok_or_else(invalid)?;
+
+    super::token::load_active_client_shared(tx, &validated.client_id)
+        .await?
+        .ok_or_else(invalid)?;
+
+    tx.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))",
+        vec![super::grants::consent_key(validated.user_id, &validated.client_id).into()],
+    ))
+    .await?;
+
+    let projects = match &validated.projects {
+        ProjectScope::All => None,
+        ProjectScope::Selected(ids) => Some(ids.to_vec()),
+    };
+    let live = tx
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 FROM workspace_members \
-             WHERE workspace_id = $1 AND user_id = $2 AND role IN ('owner', 'admin')",
-            vec![validated.workspace_id.into(), validated.user_id.into()],
+            "SELECT 1 FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
+             LEFT JOIN workspace_delegation_settings s ON s.workspace_id = g.workspace_id
+             WHERE t.id = $1 AND g.workspace_id = $2 AND g.user_id = $3 AND g.user_session_version = $4
+               AND t.kind = 'access' AND t.client_id = g.client_id AND t.resource = $7
+               AND t.scopes @> $8 AND t.scopes <@ $8 AND g.scopes @> $8
+               AND ((g.project_mode = 'all' AND $9::uuid[] IS NULL) OR (g.project_mode = 'selected' AND $9 IS NOT NULL
+                 AND ARRAY(SELECT project_id FROM oauth_grant_projects WHERE grant_id = g.id ORDER BY project_id) = $9))
+               AND g.id = $5 AND g.client_id = $6 AND t.revoked_at IS NULL AND t.expires_at > clock_timestamp()
+               AND g.status = 'active' AND g.expires_at > clock_timestamp() AND coalesce(s.allow_connected_apps, true)",
+            vec![
+                validated.token_id.into(),
+                validated.workspace_id.into(),
+                validated.user_id.into(),
+                validated.user_session_version.into(),
+                validated.grant_id.into(),
+                validated.client_id.as_ref().into(),
+                validated.resource.as_str().into(),
+                validated.scopes.to_names().into(),
+                projects.into(),
+            ],
         ))
         .await?
         .is_some();
-    if !is_admin {
+    if !live {
+        return Err(invalid());
+    }
+
+    Ok(member.role)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_draft_action(
+    tx: &DatabaseTransaction,
+    validated: &ValidatedToken,
+    role: &str,
+    idempotency_key: &str,
+    claims: &ActionTokenClaims,
+    action_kind: ActionKind,
+    approve: bool,
+    payload: Option<&Value>,
+) -> Result<ActionOutcome, ApiError> {
+    if !matches!(role, "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }
 
+    let target_id = claims.target_id;
     let draft = locks::lock_draft_in_workspace(tx, validated.workspace_id, target_id)
         .await?
         .ok_or_else(|| ApiError::not_found("draft not found"))?;
+
+    // Post-lock idempotency recheck to handle concurrent identical deliveries cleanly as 200 OK.
+    if let Some(existing) = find_receipt(tx, validated.grant_id, idempotency_key).await? {
+        return Ok(ActionOutcome::Replayed(check_existing_receipt(
+            existing,
+            action_kind,
+            target_id,
+        )?));
+    }
+
     if !project_reachable(&validated.projects, draft.project_id) {
         return Err(ApiError::forbidden("draft is outside this connection's project scope"));
+    }
+    if draft.is_expired {
+        return Err(ApiError::conflict_coded(
+            "draft_expired",
+            "the approval window of this draft has expired",
+            None,
+        ));
     }
     if draft.status != "pending" {
         return Err(ApiError::conflict_coded(
             "draft_not_pending",
             "the draft is no longer pending",
             Some(json!({ "status": draft.status })),
+        ));
+    }
+
+    let presented_digest = payload
+        .and_then(|v| v.get("review_digest").or_else(|| v.get("digest")))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(claims.review_digest.as_deref());
+
+    if approve {
+        // Non-assembly drafts (`form_schema`, `layout`, `site_page`, `package_upload`, `bot_write`)
+        // must run their kind-specific apply/replay pipeline in the console rather than flipping
+        // `status = 'approved'` without applying their effect.
+        if draft.kind != KIND_APP_ASSEMBLY {
+            return Err(ApiError::conflict_coded(
+                "draft_kind_requires_console_approval",
+                "this draft kind must be approved in the console to apply its changes",
+                Some(json!({ "kind": draft.kind })),
+            ));
+        }
+        if draft.validation.get("valid").and_then(Value::as_bool) == Some(false) {
+            return Err(ApiError::bad_request_coded(
+                "draft_invalid",
+                "the draft does not validate",
+            ));
+        }
+        let blueprint: AppAssemblyBlueprint = serde_json::from_value(draft.spec.clone()).map_err(|err| {
+            ApiError::bad_request_coded("assembly_blueprint_corrupt", format!("invalid stored blueprint: {err}"))
+        })?;
+        let preflight = preflight_assembly(&blueprint)?;
+        if preflight.digest != draft.review_digest {
+            return Err(ApiError::conflict_coded(
+                "draft_stale",
+                "the draft changed since it was reviewed; review the new state",
+                Some(json!({ "review_digest": preflight.digest })),
+            ));
+        }
+        let Some(digest) = presented_digest else {
+            return Err(ApiError::bad_request_coded(
+                "review_digest_required",
+                "review_digest is required to approve a draft",
+            ));
+        };
+        if digest != draft.review_digest {
+            return Err(ApiError::conflict_coded(
+                "draft_stale",
+                "the provided review_digest does not match this draft",
+                Some(json!({ "review_digest": draft.review_digest })),
+            ));
+        }
+    } else if let Some(digest) = presented_digest
+        && digest != draft.review_digest
+    {
+        return Err(ApiError::conflict_coded(
+            "draft_stale",
+            "the provided review_digest does not match this draft",
+            Some(json!({ "review_digest": draft.review_digest })),
         ));
     }
 
@@ -245,6 +472,7 @@ async fn execute_draft_action(
                  review_comment = COALESCE($2, review_comment), \
                  result = COALESCE(result, $3) \
              WHERE id = $4 AND workspace_id = $5 AND status = 'pending' \
+               AND (expires_at IS NULL OR expires_at > clock_timestamp()) \
              RETURNING reviewed_at AS updated_at",
             vec![
                 validated.user_id.into(),
@@ -257,7 +485,7 @@ async fn execute_draft_action(
         .one(tx)
         .await?
     } else {
-        UpdatedAtRow::find_by_statement(Statement::from_sql_and_values(
+        let row = UpdatedAtRow::find_by_statement(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "UPDATE artefact_drafts \
              SET status = 'rejected', \
@@ -265,6 +493,7 @@ async fn execute_draft_action(
                  reviewed_at = now(), \
                  review_comment = COALESCE($2, review_comment) \
              WHERE id = $3 AND workspace_id = $4 AND status = 'pending' \
+               AND (expires_at IS NULL OR expires_at > clock_timestamp()) \
              RETURNING reviewed_at AS updated_at",
             vec![
                 validated.user_id.into(),
@@ -274,7 +503,16 @@ async fn execute_draft_action(
             ],
         ))
         .one(tx)
-        .await?
+        .await?;
+        if row.is_some() && draft.kind == "package_upload" {
+            tx.execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "DELETE FROM package_upload_blobs WHERE draft_id = $1",
+                vec![target_id.into()],
+            ))
+            .await?;
+        }
+        row
     }
     .ok_or_else(|| ApiError::conflict_coded("draft_not_pending", "the draft is no longer pending", None))?;
 
@@ -286,144 +524,203 @@ async fn execute_draft_action(
         .unwrap_or(&draft.kind)
         .to_owned();
 
-    Ok(RefreshedCard {
+    Ok(ActionOutcome::Executed(RefreshedCard {
         status: next_status.to_owned(),
         title,
         updated_at: updated.updated_at.to_rfc3339(),
-    })
+    }))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_transition_record(
+    state: &AppState,
     tx: &DatabaseTransaction,
     validated: &ValidatedToken,
+    role: &str,
+    idempotency_key: &str,
     target_id: Uuid,
     payload: Option<&Value>,
-) -> Result<RefreshedCard, ApiError> {
-    let record = locks::lock_form_record_in_workspace(tx, validated.workspace_id, target_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("form record not found"))?;
-    if !validated.projects.contains(record.project_id) {
+) -> Result<ActionOutcome, ApiError> {
+    if !matches!(role, "owner" | "admin" | "member") {
+        return Err(ApiError::forbidden(
+            "workspace member access required to transition records",
+        ));
+    }
+    // Delegated OAuth connections never exercise workspace admin/owner privileges on form writes
+    // (matching `middleware/bot_auth.rs` and `signature_objects::writer_role`).
+    let delegated_role = "member";
+    let transition_key = extract_transition_key(payload)?;
+
+    let located = RecordFormRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT form_id, project_id FROM form_records WHERE id = $1 AND workspace_id = $2",
+        vec![target_id.into(), validated.workspace_id.into()],
+    ))
+    .one(tx)
+    .await?
+    .ok_or_else(|| ApiError::not_found("form record not found"))?;
+    if !validated.projects.contains(located.project_id) {
         return Err(ApiError::forbidden(
             "form record is outside this connection's project scope",
         ));
     }
 
-    let mut next_values = match record.values {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-
-    let transition_key = payload
-        .and_then(|v| v.get("transition_key").or_else(|| v.get("transition")))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let explicit_status = payload
-        .and_then(|v| v.get("status"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    let schema_has_transitions = record
-        .schema
-        .get("fields")
-        .and_then(Value::as_array)
-        .is_some_and(|fields| fields.iter().any(|f| f.get("transitions").is_some()));
-
-    let mut new_status = String::new();
-    if let Some(key) = transition_key {
-        if schema_has_transitions {
-            let patch = crate::forms::relation_v2::transitions::patch(&record.schema, key)?;
-            if let Some(patch_obj) = patch.as_object() {
-                for (k, v) in patch_obj {
-                    if let Some(s) = v.as_str() {
-                        s.clone_into(&mut new_status);
-                    }
-                    next_values.insert(k.clone(), v.clone());
-                }
-            }
-        } else {
-            next_values.insert("status".to_owned(), json!(key));
-            new_status = key.to_owned();
-        }
-    } else if let Some(status) = explicit_status {
-        next_values.insert("status".to_owned(), json!(status));
-        new_status = status.to_owned();
-    } else if let Some(values_obj) = payload.and_then(|v| v.get("values")).and_then(Value::as_object) {
-        for (k, v) in values_obj {
-            if !crate::drafts::sensitive_key(k) {
-                next_values.insert(k.clone(), v.clone());
-            }
-        }
-        new_status = next_values
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("updated")
-            .to_owned();
-    } else {
-        return Err(ApiError::bad_request_coded(
-            "transition_payload_required",
-            "payload must include transition_key, status, or values",
+    locks::lock_relation_forms(tx, &[located.form_id]).await?;
+    let form = find_form_with_conn(tx, located.form_id).await?;
+    if form.workspace_id != validated.workspace_id || !validated.projects.contains(form.project_id) {
+        return Err(ApiError::forbidden(
+            "form record is outside this connection's project scope",
         ));
     }
-
-    if new_status.is_empty() {
-        new_status = next_values
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("transitioned")
-            .to_owned();
+    if form.archived_at.is_some() {
+        return Err(ApiError::conflict_coded("form_archived", "the form is archived", None));
     }
+    PreparedRules::revalidate(tx).await?;
+
+    let patch = relation_v2::transitions::patch(&form.schema, transition_key)?;
+    let reader = Reader::console(delegated_role, validated.user_id, false)?;
+    let plan = relation_v2::plan_write(
+        tx,
+        &form,
+        &reader,
+        relation_v2::Source::Edit(target_id, &patch),
+        relation_v2::Family::Prepared(&[]),
+        Some(&patch),
+    )
+    .await?;
+    locks::lock_record_rows(tx, &plan.records).await?;
+
+    let record = find_record_with_lock(tx, target_id, "").await?;
+    let form_matches = record.form_id == form.id;
+    let workspace_matches = record.workspace_id == validated.workspace_id;
+    if !form_matches || !workspace_matches || record.archived_at.is_some() {
+        return Err(ApiError::not_found("form record not found"));
+    }
+
+    // Post-lock idempotency recheck after acquiring the form record row lock.
+    if let Some(existing) = find_receipt(tx, validated.grant_id, idempotency_key).await? {
+        return Ok(ActionOutcome::Replayed(check_existing_receipt(
+            existing,
+            ActionKind::TransitionRecord,
+            target_id,
+        )?));
+    }
+
+    signature_objects::authorize_write(
+        tx,
+        &form,
+        validated.user_id,
+        delegated_role,
+        false,
+        "record.update",
+        relation_v2::owner::user(&form.schema, &record.values),
+    )
+    .await?;
+    permissions::ensure_field_write_policy_allows_with_conn(tx, form.id, delegated_role, &patch).await?;
+    let denied_read_fields = permissions::denied_read_field_keys_with_conn(tx, form.id, delegated_role).await?;
+    ensure_read_only_untouched(&form.schema, &patch, Some(&record.values), &denied_read_fields)?;
+
+    let ctx = write_context(
+        &form,
+        Some(target_id),
+        RuleCaller {
+            actor_id: Some(validated.user_id),
+            role: delegated_role.to_owned(),
+            is_bot: false,
+        },
+        Writer::Update,
+        denied_read_fields,
+    );
+
+    let (out, changes) = relation_v2::write(
+        tx,
+        &reader,
+        &form,
+        &ctx,
+        WriteMode::Transition(&record.values, transition_key),
+        &patch,
+        patch.clone(),
+        &BTreeSet::new(),
+    )
+    .boxed()
+    .await?;
+
+    let next_title = if form.title_template.trim().is_empty() {
+        record.title.clone()
+    } else {
+        render_title(&form.title_template, target_id, &out.values)
+    };
+
+    relation_v2::persist_values(
+        tx,
+        &form,
+        target_id,
+        &out.values,
+        &next_title,
+        changes.transition_keys.as_ref(),
+    )
+    .await?;
 
     let updated = UpdatedRecordRow::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "UPDATE form_records \
-         SET values = $1, updated_at = now() \
-         WHERE id = $2 AND workspace_id = $3 \
+        "UPDATE form_records SET updated_at = now() \
+         WHERE id = $1 AND workspace_id = $2 \
          RETURNING title, updated_at",
-        vec![
-            Value::Object(next_values).into(),
-            target_id.into(),
-            validated.workspace_id.into(),
-        ],
+        vec![target_id.into(), validated.workspace_id.into()],
     ))
     .one(tx)
     .await?
     .ok_or_else(|| ApiError::not_found("form record not found"))?;
 
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "INSERT INTO form_events (id, workspace_id, project_id, form_id, record_id, event_type, actor_id, source, payload) \
-         VALUES ($1, $2, $3, $4, $5, 'form.record.transitioned', $6, $7, $8)",
-        vec![
-            Uuid::new_v4().into(),
-            record.workspace_id.into(),
-            record.project_id.into(),
-            record.form_id.into(),
-            target_id.into(),
-            Some(validated.user_id).into(),
-            json!({"type": "oauth_action", "grant_id": validated.grant_id}).into(),
-            json!({"record_id": target_id, "transition_key": transition_key, "status": new_status}).into(),
-        ],
-    ))
-    .await?;
+    changes
+        .apply(tx, plan, &form, target_id, Some(validated.user_id))
+        .await?
+        .finish(tx, state)
+        .await?;
 
-    Ok(RefreshedCard {
+    let new_status = patch
+        .as_object()
+        .and_then(|obj| obj.keys().next())
+        .and_then(|field_key| out.values.get(field_key))
+        .and_then(Value::as_str)
+        .or_else(|| out.values.get("status").and_then(Value::as_str))
+        .unwrap_or("transitioned")
+        .to_owned();
+
+    Ok(ActionOutcome::Executed(RefreshedCard {
         status: new_status,
         title: updated.title,
         updated_at: updated.updated_at.to_rfc3339(),
-    })
+    }))
 }
 
 async fn execute_submit_task_input(
     tx: &DatabaseTransaction,
     validated: &ValidatedToken,
+    role: &str,
+    idempotency_key: &str,
     target_id: Uuid,
     payload: Option<&Value>,
-) -> Result<RefreshedCard, ApiError> {
+) -> Result<ActionOutcome, ApiError> {
+    if !matches!(role, "owner" | "admin" | "member") {
+        return Err(ApiError::forbidden(
+            "workspace member access required to submit task input",
+        ));
+    }
+
     let task = locks::lock_ai_task_in_workspace(tx, validated.workspace_id, target_id)
         .await?
         .ok_or_else(|| ApiError::not_found("ai task not found"))?;
+
+    // Post-lock idempotency recheck after acquiring the AI task row lock.
+    if let Some(existing) = find_receipt(tx, validated.grant_id, idempotency_key).await? {
+        return Ok(ActionOutcome::Replayed(check_existing_receipt(
+            existing,
+            ActionKind::SubmitTaskInput,
+            target_id,
+        )?));
+    }
+
     if !validated.projects.contains(task.project_id) {
         return Err(ApiError::forbidden("task is outside this connection's project scope"));
     }
@@ -450,11 +747,11 @@ async fn execute_submit_task_input(
     .await?
     .ok_or_else(|| ApiError::not_found("ai task not found"))?;
 
-    Ok(RefreshedCard {
+    Ok(ActionOutcome::Executed(RefreshedCard {
         status: updated.status,
         title: task.task_type,
         updated_at: updated.updated_at.to_rfc3339(),
-    })
+    }))
 }
 
 async fn execute_endpoint(
@@ -477,6 +774,7 @@ async fn handle_execute(
     headers: &HeaderMap,
     req: ExecuteActionRequest,
 ) -> Result<Response, Response> {
+    let started = Instant::now();
     let with_metadata = |error: OAuthBearerError| match &ctx.resource_metadata {
         Some(url) => error.with_resource_metadata(url.as_str()).into_response(),
         None => error.into_response(),
@@ -494,33 +792,83 @@ async fn handle_execute(
         .await
         .map_err(|failure| failure.to_error(ctx.resource_metadata.as_deref()).into_response())?;
 
+    if let Err(limited) = check_grant_rate_limit(validated.grant_id) {
+        return Err(with_metadata(OAuthBearerError::from(limited)));
+    }
+    note_use(&state.db, validated.token_id, validated.grant_id);
+
+    let request_id = Uuid::new_v4();
+    let response = execute_authenticated(state, ctx, &validated, &idempotency_key, req).await;
+    let status = response.status();
+    let (business_code, error_message) = if status.is_success() {
+        (0_i32, None)
+    } else {
+        (i32::from(status.as_u16()), Some("oauth action rejected"))
+    };
+
+    if let Err(err) = log_action_operation(
+        &state.db,
+        validated.grant_id,
+        &validated.client_id,
+        validated.user_id,
+        validated.workspace_id,
+        EXECUTE_ACTION_PATH,
+        request_id,
+        business_code,
+        error_message,
+        started,
+    )
+    .await
+    {
+        tracing::error!(request_id = %request_id, %err, "failed to record oauth action operation log");
+        return Err(OAuthBearerError::server_error().into_response());
+    }
+
+    Ok(response)
+}
+
+async fn execute_authenticated(
+    state: &AppState,
+    ctx: &ActionsContext,
+    validated: &ValidatedToken,
+    idempotency_key: &str,
+    req: ExecuteActionRequest,
+) -> Response {
+    let with_metadata = |error: OAuthBearerError| match &ctx.resource_metadata {
+        Some(url) => error.with_resource_metadata(url.as_str()).into_response(),
+        None => error.into_response(),
+    };
+
     let Some(action_kind) = ActionKind::parse(&req.action) else {
-        return Err(with_metadata(OAuthBearerError::invalid_request(
+        return with_metadata(OAuthBearerError::invalid_request(
             "action must be one of: approve_draft, reject_draft, transition_record, submit_task_input",
-        )));
+        ));
     };
 
     let Some(action_key) = ctx.action_key(state.cfg.jwt_secret.expose()) else {
-        return Err(OAuthBearerError::server_error().into_response());
+        return OAuthBearerError::server_error().into_response();
     };
     let now_unix = Timestamp::now().unix_timestamp();
-    let claims = action_key.verify(&req.action_token, now_unix).map_err(|err| {
-        let msg = match err {
-            ActionTokenError::Expired => "the action token has expired",
-            ActionTokenError::Malformed | ActionTokenError::InvalidSignature | ActionTokenError::EncodingFailed => {
-                "the action token is invalid"
-            }
-        };
-        with_metadata(OAuthBearerError::forbidden(msg))
-    })?;
+    let claims = match action_key.verify(&req.action_token, now_unix) {
+        Ok(claims) => claims,
+        Err(err) => {
+            let msg = match err {
+                ActionTokenError::Expired => "the action token has expired",
+                ActionTokenError::Malformed | ActionTokenError::InvalidSignature | ActionTokenError::EncodingFailed => {
+                    "the action token is invalid"
+                }
+            };
+            return with_metadata(OAuthBearerError::forbidden(msg));
+        }
+    };
 
     if claims.grant_id != validated.grant_id
         || claims.user_id != validated.user_id
         || claims.workspace_id != validated.workspace_id
     {
-        return Err(with_metadata(OAuthBearerError::forbidden(
+        return with_metadata(OAuthBearerError::forbidden(
             "the action token is not bound to this connection",
-        )));
+        ));
     }
 
     if !claims
@@ -528,55 +876,176 @@ async fn handle_execute(
         .iter()
         .any(|allowed| allowed == action_kind.as_str())
     {
-        return Err(with_metadata(OAuthBearerError::forbidden(
+        return with_metadata(OAuthBearerError::forbidden(
             "the requested action is not allowed by this action token",
-        )));
+        ));
+    }
+
+    if claims.target_kind != action_kind.expected_target_kind() {
+        return with_metadata(OAuthBearerError::forbidden(
+            "the action token target kind does not match the requested action",
+        ));
     }
 
     let required_scopes = action_kind.required_scopes();
     if !required_scopes.iter().any(|scope| validated.scopes.allows(*scope)) {
-        return Err(with_metadata(OAuthBearerError::insufficient_scope(
+        return with_metadata(OAuthBearerError::insufficient_scope(
             "the connection does not include the required scope for this action",
             Some(scope_challenge(required_scopes)),
-        )));
+        ));
     }
 
-    let response = run_transactional_action(
-        &state.db,
-        &validated,
-        &idempotency_key,
-        action_kind,
-        claims.target_id,
-        req.payload.as_ref(),
-    )
-    .await
-    .map_err(IntoResponse::into_response)?;
+    let credential = WriteCredential::Delegated {
+        grant: validated.grant_id,
+        token: validated.token_id,
+    };
 
-    Ok(response)
+    let result = if action_kind == ActionKind::TransitionRecord {
+        Box::pin(run_transition_with_hooks(
+            state,
+            validated,
+            idempotency_key,
+            &claims,
+            req.payload.as_ref(),
+            credential,
+        ))
+        .await
+    } else {
+        Box::pin(credential.scope(Box::pin(run_transactional_action(
+            state,
+            validated,
+            idempotency_key,
+            action_kind,
+            &claims,
+            req.payload.as_ref(),
+        ))))
+        .await
+    };
+
+    match result {
+        Ok(response) => response,
+        Err(err) => err.into_response(),
+    }
+}
+
+#[allow(
+    clippy::significant_drop_tightening,
+    reason = "HookSlots::reserve must be held across PreparedRules::prepare and the scoped transaction (AUD-L1.1-F1)"
+)]
+async fn run_transition_with_hooks(
+    state: &AppState,
+    validated: &ValidatedToken,
+    idempotency_key: &str,
+    claims: &ActionTokenClaims,
+    payload: Option<&Value>,
+    credential: WriteCredential,
+) -> Result<Response, ApiError> {
+    // Reserve plugin hook slots and prepared form rules BEFORE opening the database transaction
+    // so lock ordering matches the native form transition path.
+    if let Ok(record) = find_record(state, claims.target_id).await
+        && record.workspace_id == validated.workspace_id
+        && let Ok(form) = find_form(state, record.form_id).await
+        && form.workspace_id == validated.workspace_id
+    {
+        let slots = HookSlots::reserve(state, form.workspace_id, form.project_id).await?;
+        let rules = PreparedRules::prepare(state, form.workspace_id, form.project_id, &form.schema).await?;
+        return Box::pin(
+            rules.scope(slots.scope(credential.scope(Box::pin(run_transactional_action(
+                state,
+                validated,
+                idempotency_key,
+                ActionKind::TransitionRecord,
+                claims,
+                payload,
+            ))))),
+        )
+        .await;
+    }
+
+    Box::pin(credential.scope(Box::pin(run_transactional_action(
+        state,
+        validated,
+        idempotency_key,
+        ActionKind::TransitionRecord,
+        claims,
+        payload,
+    ))))
+    .await
 }
 
 async fn run_transactional_action(
-    db: &DatabaseConnection,
+    state: &AppState,
     validated: &ValidatedToken,
     idempotency_key: &str,
     action_kind: ActionKind,
-    target_id: Uuid,
+    claims: &ActionTokenClaims,
     payload: Option<&Value>,
 ) -> Result<Response, ApiError> {
-    let locks = locks::begin(db, validated.workspace_id, WsMode::Fence).await?;
+    let target_id = claims.target_id;
+    let locks = locks::begin(&state.db, validated.workspace_id, WsMode::Fence).await?;
     let tx = locks.tx();
 
-    // Fast path: idempotent replay returns the exact stored response without re-executing.
+    // Re-validate live OAuth grant, token, client, user session version, and membership inside the
+    // fenced transaction to close revocation TOCTOU windows.
+    let role = recheck_oauth_principal_in_tx(tx, validated).await?;
+
+    // Fast path: idempotent replay returns the exact stored response without re-executing, or 409
+    // if the caller reused an Idempotency-Key for a different action_kind or target_id.
     if let Some(existing) = find_receipt(tx, validated.grant_id, idempotency_key).await? {
         locks.commit().await?;
-        return Ok(receipt_response(existing));
+        return check_existing_receipt(existing, action_kind, target_id);
     }
 
-    let refreshed_card = match action_kind {
-        ActionKind::ApproveDraft => execute_draft_action(tx, validated, target_id, true, payload).await?,
-        ActionKind::RejectDraft => execute_draft_action(tx, validated, target_id, false, payload).await?,
-        ActionKind::TransitionRecord => execute_transition_record(tx, validated, target_id, payload).await?,
-        ActionKind::SubmitTaskInput => execute_submit_task_input(tx, validated, target_id, payload).await?,
+    // Single-use action token replay guard: reject a fresh Idempotency-Key carrying an already-used jti.
+    if jti_already_consumed(tx, claims.jti).await? {
+        return Err(ApiError::conflict_coded(
+            "action_token_replayed",
+            "this action token has already been used",
+            None,
+        ));
+    }
+
+    let outcome = match action_kind {
+        ActionKind::ApproveDraft => {
+            execute_draft_action(
+                tx,
+                validated,
+                &role,
+                idempotency_key,
+                claims,
+                action_kind,
+                true,
+                payload,
+            )
+            .await?
+        }
+        ActionKind::RejectDraft => {
+            execute_draft_action(
+                tx,
+                validated,
+                &role,
+                idempotency_key,
+                claims,
+                action_kind,
+                false,
+                payload,
+            )
+            .await?
+        }
+        ActionKind::TransitionRecord => {
+            execute_transition_record(state, tx, validated, &role, idempotency_key, target_id, payload).await?
+        }
+        ActionKind::SubmitTaskInput => {
+            execute_submit_task_input(tx, validated, &role, idempotency_key, target_id, payload).await?
+        }
+    };
+
+    let refreshed_card = match outcome {
+        ActionOutcome::Replayed(response) => {
+            locks.commit().await?;
+            return Ok(response);
+        }
+        ActionOutcome::Executed(card) => card,
     };
 
     let response_payload = json!({
@@ -590,15 +1059,16 @@ async fn run_transactional_action(
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "INSERT INTO oauth_action_receipts \
-             (id, workspace_id, grant_id, user_id, idempotency_key, action_kind, target_id, outcome_status, response_payload) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 200, $8) \
-             ON CONFLICT (grant_id, idempotency_key) DO NOTHING",
+             (id, workspace_id, grant_id, user_id, idempotency_key, action_jti, action_kind, target_id, outcome_status, response_payload) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 200, $9) \
+             ON CONFLICT DO NOTHING",
             vec![
                 Uuid::new_v4().into(),
                 validated.workspace_id.into(),
                 validated.grant_id.into(),
                 validated.user_id.into(),
                 idempotency_key.to_owned().into(),
+                claims.jti.into(),
                 action_kind.as_str().to_owned().into(),
                 target_id.into(),
                 response_payload.clone().into(),
@@ -607,11 +1077,18 @@ async fn run_transactional_action(
         .await?;
 
     if inserted.rows_affected() == 0 {
-        // Concurrent request with identical (grant_id, idempotency_key) won: roll back our
-        // duplicate state transition and replay the winning receipt.
+        // Concurrent request with identical (grant_id, idempotency_key) or action_jti won:
+        // roll back our duplicate state transition and either replay or reject as replayed.
         drop(locks);
-        if let Some(existing) = find_receipt(db, validated.grant_id, idempotency_key).await? {
-            return Ok(receipt_response(existing));
+        if let Some(existing) = find_receipt(&state.db, validated.grant_id, idempotency_key).await? {
+            return check_existing_receipt(existing, action_kind, target_id);
+        }
+        if jti_already_consumed(&state.db, claims.jti).await? {
+            return Err(ApiError::conflict_coded(
+                "action_token_replayed",
+                "this action token has already been used",
+                None,
+            ));
         }
         return Err(ApiError::conflict_coded(
             "idempotency_conflict",

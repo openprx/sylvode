@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::error::ApiError;
 use crate::extensions::secrets::validate_secret_key;
 
-use super::normalize_provider_key;
+use super::{ensure_provider_enabled, normalize_provider_key};
 
 /// Stored row of `payment_gateway_configs`.
 #[derive(Debug, Clone, Serialize, Deserialize, FromQueryResult)]
@@ -148,6 +148,7 @@ pub async fn upsert_gateway_config(
     req: UpsertPaymentGatewayRequest,
 ) -> Result<PaymentGatewayConfigRow, ApiError> {
     let provider_key = normalize_provider_key(&req.provider_key)?;
+    ensure_provider_enabled(&provider_key)?;
     let display_name = req.display_name.trim().to_owned();
     if display_name.is_empty() || display_name.len() > 120 {
         return Err(ApiError::BadRequest(
@@ -193,6 +194,7 @@ pub async fn upsert_gateway_config(
            webhook_secret_key = EXCLUDED.webhook_secret_key,
            config = EXCLUDED.config,
            updated_at = now()
+         WHERE payment_gateway_configs.workspace_id = EXCLUDED.workspace_id
          RETURNING id, workspace_id, project_id, installation_id, provider_key, display_name,
                    supported_currencies, supported_regions, enabled, webhook_secret_key, config,
                    created_at, updated_at",

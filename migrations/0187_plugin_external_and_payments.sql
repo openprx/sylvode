@@ -134,9 +134,18 @@ CREATE TABLE IF NOT EXISTS payment_gateway_configs (
 CREATE INDEX IF NOT EXISTS idx_payment_gateway_configs_workspace_provider
   ON payment_gateway_configs (workspace_id, provider_key);
 
+-- Bind each form payment intent to its originating payment provider so a webhook from another
+-- provider (e.g. sandbox/mock) can never settle a live stripe/adyen intent.
+ALTER TABLE form_payment_intents
+  ADD COLUMN IF NOT EXISTS provider_key VARCHAR(32) NOT NULL DEFAULT 'mock';
+ALTER TABLE form_payment_intents DROP CONSTRAINT IF EXISTS form_payment_intents_provider_key_check;
+ALTER TABLE form_payment_intents ADD CONSTRAINT form_payment_intents_provider_key_check
+  CHECK (provider_key IN ('stripe','adyen','wechat','alipay','mock'));
+
 CREATE TABLE IF NOT EXISTS payment_webhook_receipts (
   id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id          UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  project_id            UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   provider_key          VARCHAR(32) NOT NULL,
   provider_event_id     VARCHAR(192) NOT NULL,
   intent_id             UUID NULL,
@@ -146,7 +155,7 @@ CREATE TABLE IF NOT EXISTS payment_webhook_receipts (
                           CHECK (status IN ('settled','rejected_mismatch','rejected_state','failed')),
   raw_summary           JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(raw_summary) = 'object'),
   received_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (workspace_id, provider_key, provider_event_id)
+  UNIQUE (workspace_id, project_id, provider_key, provider_event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_receipts_intent
   ON payment_webhook_receipts (intent_id)

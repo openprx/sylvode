@@ -14,6 +14,7 @@ use ring::hkdf;
 use ring::hmac;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::scopes::Scope;
 
@@ -64,6 +65,15 @@ impl ActionKind {
             Self::SubmitTaskInput => &[Scope::ApprovalsWrite, Scope::WorkItemsWrite],
         }
     }
+
+    /// Expected `target_kind` claim bound in the signed action token for this action.
+    pub const fn expected_target_kind(self) -> &'static str {
+        match self {
+            Self::ApproveDraft | Self::RejectDraft => "draft",
+            Self::TransitionRecord => "form_record",
+            Self::SubmitTaskInput => "ai_task",
+        }
+    }
 }
 
 /// Claims embedded in an `sva1` action token.
@@ -77,6 +87,8 @@ pub struct ActionTokenClaims {
     pub allowed_actions: Vec<String>,
     pub exp: i64,
     pub jti: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_digest: Option<String>,
 }
 
 /// Failure reasons when minting or verifying an action token.
@@ -113,10 +125,10 @@ impl ActionTokenKey {
         let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT);
         let prk = salt.extract(secret.as_bytes());
         let okm = prk.expand(&[HKDF_INFO], HmacKeyLen).ok()?;
-        let mut raw = [0_u8; 32];
-        okm.fill(&mut raw).ok()?;
+        let mut raw = Zeroizing::new([0_u8; 32]);
+        okm.fill(raw.as_mut_slice()).ok()?;
         Some(Self {
-            hmac_key: hmac::Key::new(hmac::HMAC_SHA256, &raw),
+            hmac_key: hmac::Key::new(hmac::HMAC_SHA256, raw.as_slice()),
         })
     }
 
@@ -185,6 +197,7 @@ mod tests {
             allowed_actions: vec!["approve_draft".to_owned(), "reject_draft".to_owned()],
             exp,
             jti: Uuid::new_v4(),
+            review_digest: None,
         }
     }
 

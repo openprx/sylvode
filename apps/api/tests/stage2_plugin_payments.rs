@@ -13,7 +13,7 @@
     clippy::struct_field_names
 )]
 
-use api::error::ApiError;
+use api::error::{ApiError, ApiErrorKind};
 use api::extensions::{
     http_client,
     jobs::{self, EnqueueOutcome, EnqueuePluginJob, MAX_CONCURRENT_JOBS_PER_WORKSPACE},
@@ -161,6 +161,7 @@ async fn seed_form_and_payment_intent(
     workspace_id: Uuid,
     project_id: Uuid,
     amount: serde_json::Value,
+    provider_key: &str,
     provider_ref: &str,
     expires_offset_sql: &str,
 ) -> Uuid {
@@ -194,13 +195,14 @@ async fn seed_form_and_payment_intent(
     db.execute(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
-            "INSERT INTO form_payment_intents (id, record_id, field_id, amount, provider_ref, status, expires_at)
-             VALUES ($1, $2, 'f_pay', $3, $4, 'pending', now() + interval '{expires_offset_sql}')"
+            "INSERT INTO form_payment_intents (id, record_id, field_id, amount, provider_key, provider_ref, status, expires_at)
+             VALUES ($1, $2, 'f_pay', $3, $4, $5, 'pending', now() + interval '{expires_offset_sql}')"
         ),
         vec![
             intent_id.into(),
             record_id.into(),
             amount.into(),
+            provider_key.to_owned().into(),
             provider_ref.to_owned().into(),
         ],
     ))
@@ -545,6 +547,7 @@ async fn atomic_payment_settlement_enforces_exact_amount_expiry_and_idempotency(
         seeded.workspace_id,
         seeded.project_id,
         json!({ "decimal": "19.99", "currency": "USD" }),
+        "stripe",
         "pi_stage2_exact_001",
         "1 hour",
     )
@@ -699,6 +702,7 @@ async fn atomic_payment_settlement_enforces_exact_amount_expiry_and_idempotency(
         seeded.workspace_id,
         seeded.project_id,
         json!({ "amount_minor": 2500, "currency": "USD" }),
+        "stripe",
         "pi_stage2_expired_001",
         "-5 minutes",
     )
@@ -733,6 +737,431 @@ async fn atomic_payment_settlement_enforces_exact_amount_expiry_and_idempotency(
     .expect("query expired receipt")
     .expect("expired receipt logged");
     assert_eq!(exp_receipt.status, "rejected_state");
+
+    scratch.close().await;
+}
+
+#[tokio::test]
+async fn stage2_security_hardening_regressions() {
+    let Some(scratch) = Scratch::connect("sec_reg").await else {
+        return;
+    };
+    let seeded = seed_workspace_project_installation(&scratch.db).await;
+    let ring = PluginSecretKeyRing::from_hex_key("k1", TEST_RING_KEY_HEX).expect("ring");
+
+    // Seed a second project + installation in the SAME workspace (Project B) to test cross-project isolation.
+    let project_b = Uuid::new_v4();
+    let inst_b = Uuid::new_v4();
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO projects (id, workspace_id, key, name, description)
+             VALUES ($1, $2, $3, 'Project B Live', '')",
+            vec![
+                project_b.into(),
+                seeded.workspace_id.into(),
+                format!("PB{}", &project_b.simple().to_string()[..6])
+                    .to_ascii_uppercase()
+                    .into(),
+            ],
+        ))
+        .await
+        .expect("seed project b");
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO installations
+             (id, workspace_id, scope_kind, project_id, package_key, status, created_by_kind, created_by)
+             VALUES ($1, $2, 'project', $3, 'sv/pay-live', 'pending', 'user', $4)",
+            vec![
+                inst_b.into(),
+                seeded.workspace_id.into(),
+                project_b.into(),
+                seeded.user_id.into(),
+            ],
+        ))
+        .await
+        .expect("seed inst b");
+
+    let whsec_a = "whsec_project_a_sandbox_secret";
+    let whsec_b = "whsec_project_b_live_secret";
+    let adyen_b_hex = "00112233445566778899aabbccddeeff";
+    secrets::upsert_secret(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        seeded.installation_id,
+        "stripe_a_sec",
+        &PluginSecretValue::new(whsec_a.to_owned()),
+        Some(seeded.user_id),
+    )
+    .await
+    .expect("secret a");
+    secrets::upsert_secret(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        inst_b,
+        "stripe_b_sec",
+        &PluginSecretValue::new(whsec_b.to_owned()),
+        Some(seeded.user_id),
+    )
+    .await
+    .expect("secret b");
+    secrets::upsert_secret(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        inst_b,
+        "adyen_b_sec",
+        &PluginSecretValue::new(adyen_b_hex.to_owned()),
+        Some(seeded.user_id),
+    )
+    .await
+    .expect("adyen secret b");
+
+    upsert_gateway_config(
+        &scratch.db,
+        seeded.workspace_id,
+        seeded.project_id,
+        UpsertPaymentGatewayRequest {
+            provider_key: "stripe".to_string(),
+            display_name: "Project A Stripe".to_string(),
+            installation_id: Some(seeded.installation_id),
+            supported_currencies: vec!["USD".to_string()],
+            supported_regions: vec!["global".to_string()],
+            enabled: true,
+            webhook_secret_key: Some("stripe_a_sec".to_string()),
+            config: json!({}),
+        },
+    )
+    .await
+    .expect("cfg a");
+    upsert_gateway_config(
+        &scratch.db,
+        seeded.workspace_id,
+        project_b,
+        UpsertPaymentGatewayRequest {
+            provider_key: "stripe".to_string(),
+            display_name: "Project B Stripe".to_string(),
+            installation_id: Some(inst_b),
+            supported_currencies: vec!["USD".to_string()],
+            supported_regions: vec!["global".to_string()],
+            enabled: true,
+            webhook_secret_key: Some("stripe_b_sec".to_string()),
+            config: json!({}),
+        },
+    )
+    .await
+    .expect("cfg b stripe");
+    upsert_gateway_config(
+        &scratch.db,
+        seeded.workspace_id,
+        project_b,
+        UpsertPaymentGatewayRequest {
+            provider_key: "adyen".to_string(),
+            display_name: "Project B Adyen".to_string(),
+            installation_id: Some(inst_b),
+            supported_currencies: vec!["USD".to_string()],
+            supported_regions: vec!["global".to_string()],
+            enabled: true,
+            webhook_secret_key: Some("adyen_b_sec".to_string()),
+            config: json!({}),
+        },
+    )
+    .await
+    .expect("cfg b adyen");
+
+    // 1. Finding #2: `mock` provider config & webhook rejected when mock_payments is disabled.
+    let mock_cfg_err = upsert_gateway_config(
+        &scratch.db,
+        seeded.workspace_id,
+        seeded.project_id,
+        UpsertPaymentGatewayRequest {
+            provider_key: "mock".to_string(),
+            display_name: "Mock".to_string(),
+            installation_id: Some(seeded.installation_id),
+            supported_currencies: vec!["USD".to_string()],
+            supported_regions: vec!["global".to_string()],
+            enabled: true,
+            webhook_secret_key: Some("stripe_a_sec".to_string()),
+            config: json!({}),
+        },
+    )
+    .await
+    .expect_err("mock config must be refused");
+    assert!(matches!(
+        mock_cfg_err,
+        ApiError::Coded {
+            status: 422,
+            code: "payment_provider_disabled",
+            ..
+        }
+    ));
+
+    let now = 1_750_000_000_i64;
+    let mock_wh_err = process_inbound_webhook(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        "mock",
+        &HeaderMap::new(),
+        b"{}",
+        now,
+    )
+    .await
+    .expect_err("mock webhook must be refused");
+    assert!(matches!(mock_wh_err, ApiError::Unauthorized(_)));
+
+    // 2. Finding #8c: unconfigured workspace returns uniform 401 (no 404 oracle).
+    let oracle_err = process_inbound_webhook(
+        &scratch.db,
+        &ring,
+        Uuid::new_v4(),
+        "stripe",
+        &HeaderMap::new(),
+        b"{}",
+        now,
+    )
+    .await
+    .expect_err("unconfigured workspace must return 401");
+    assert!(matches!(oracle_err, ApiError::Unauthorized(_)));
+
+    // 3. Finding #2: Project A webhook secret CANNOT settle Project B's Stripe intent.
+    let intent_b = seed_form_and_payment_intent(
+        &scratch.db,
+        seeded.workspace_id,
+        project_b,
+        json!({ "amount_minor": 5000, "currency": "USD" }),
+        "stripe",
+        "pi_proj_b_001",
+        "1 hour",
+    )
+    .await;
+    let cross_proj_body = json!({
+        "id": "evt_cross_proj_attack",
+        "type": "payment_intent.succeeded",
+        "data": {
+            "object": {
+                "id": "pi_proj_b_001",
+                "amount_received": 5000,
+                "currency": "usd",
+                "metadata": { "intent_id": intent_b.to_string() }
+            }
+        }
+    })
+    .to_string();
+    let sig_a = sign_stripe_header(whsec_a, now, cross_proj_body.as_bytes()).expect("sign a");
+    let mut hdr_a = HeaderMap::new();
+    hdr_a.insert("stripe-signature", HeaderValue::from_str(&sig_a).expect("hdr"));
+    let cross_err = process_inbound_webhook(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        "stripe",
+        &hdr_a,
+        cross_proj_body.as_bytes(),
+        now,
+    )
+    .await
+    .expect_err("Project A secret must NOT settle Project B intent");
+    assert!(
+        matches!(
+            cross_err,
+            ApiError::NotFound(_)
+                | ApiError::Typed {
+                    kind: ApiErrorKind::NotFound,
+                    ..
+                }
+        ),
+        "got {cross_err:?}"
+    );
+
+    // 4. Finding #2: Project B Adyen webhook CANNOT settle Project B's Stripe intent (cross-provider).
+    let sign_adyen = |body: &str| {
+        use hmac::{Hmac, Mac};
+        use sha2::Sha256;
+        let mut mac = Hmac::<Sha256>::new_from_slice(&hex::decode(adyen_b_hex).expect("hex")).expect("mac");
+        mac.update(body.as_bytes());
+        let sig = STANDARD.encode(mac.finalize().into_bytes());
+        let mut h = HeaderMap::new();
+        h.insert("x-adyen-hmac-signature", HeaderValue::from_str(&sig).expect("hdr"));
+        h
+    };
+    let cross_prov_body = json!({
+        "notificationItems": [{
+            "NotificationRequestItem": {
+                "pspReference": "ADYEN_CROSS_PROV_1",
+                "merchantReference": intent_b.to_string(),
+                "amount": { "currency": "USD", "value": 5000 },
+                "eventCode": "AUTHORISATION",
+                "success": "true"
+            }
+        }]
+    })
+    .to_string();
+    let cross_prov_err = process_inbound_webhook(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        "adyen",
+        &sign_adyen(&cross_prov_body),
+        cross_prov_body.as_bytes(),
+        now,
+    )
+    .await
+    .expect_err("adyen webhook must NOT settle stripe intent");
+    assert!(matches!(
+        cross_prov_err,
+        ApiError::Coded {
+            status: 409,
+            code: "payment_provider_mismatch",
+            ..
+        }
+    ));
+
+    // 5. Finding #3: Adyen CANCELLATION with success="true" marks an Adyen intent failed, NEVER succeeded.
+    let adyen_intent = seed_form_and_payment_intent(
+        &scratch.db,
+        seeded.workspace_id,
+        project_b,
+        json!({ "amount_minor": 3000, "currency": "USD" }),
+        "adyen",
+        "adyen_ref_001",
+        "1 hour",
+    )
+    .await;
+    let cancel_body = json!({
+        "notificationItems": [{
+            "NotificationRequestItem": {
+                "pspReference": "ADYEN_CANCEL_1",
+                "merchantReference": adyen_intent.to_string(),
+                "amount": { "currency": "USD", "value": 3000 },
+                "eventCode": "CANCELLATION",
+                "success": "true"
+            }
+        }]
+    })
+    .to_string();
+    let cancel_res = process_inbound_webhook(
+        &scratch.db,
+        &ring,
+        seeded.workspace_id,
+        "adyen",
+        &sign_adyen(&cancel_body),
+        cancel_body.as_bytes(),
+        now,
+    )
+    .await
+    .expect("adyen cancellation processed as failed");
+    assert_eq!(cancel_res.status, "failed");
+
+    #[derive(FromQueryResult)]
+    struct IntentRow {
+        status: String,
+        has_paid_at: bool,
+    }
+    let adyen_state = IntentRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT status, (paid_at IS NOT NULL) AS has_paid_at FROM form_payment_intents WHERE id = $1",
+        vec![adyen_intent.into()],
+    ))
+    .one(&scratch.db)
+    .await
+    .expect("query")
+    .expect("exists");
+    assert_eq!(adyen_state.status, "failed");
+    assert!(!adyen_state.has_paid_at);
+
+    // 6. Finding #9a: Concurrent duplicate identical webhooks ALL succeed idempotently (zero 409).
+    let sig_b = sign_stripe_header(whsec_b, now, cross_proj_body.as_bytes()).expect("sign b");
+    let mut hdr_b = HeaderMap::new();
+    hdr_b.insert("stripe-signature", HeaderValue::from_str(&sig_b).expect("hdr"));
+    let futs = (0..6).map(|_| {
+        process_inbound_webhook(
+            &scratch.db,
+            &ring,
+            seeded.workspace_id,
+            "stripe",
+            &hdr_b,
+            cross_proj_body.as_bytes(),
+            now,
+        )
+    });
+    let results = futures_util::future::join_all(futs).await;
+    let mut fresh_count = 0usize;
+    let mut idem_count = 0usize;
+    for res in results {
+        let settled = res.expect("concurrent duplicate webhook must return 200 OK, not 409");
+        assert_eq!(settled.status, "settled");
+        if settled.idempotent {
+            idem_count += 1;
+        } else {
+            fresh_count += 1;
+        }
+    }
+    assert_eq!(fresh_count, 1);
+    assert_eq!(idem_count, 5);
+
+    // 7. Finding #5: Concurrent plugin job claimers never double-claim or overshoot MAX_CONCURRENT_JOBS_PER_WORKSPACE.
+    for i in 0..12 {
+        jobs::enqueue_job(
+            &scratch.db,
+            EnqueuePluginJob {
+                workspace_id: seeded.workspace_id,
+                installation_id: inst_b,
+                job_key: "race_test".to_string(),
+                event_type: "order.created".to_string(),
+                idempotency_key: format!("race-{i}"),
+                payload: json!({"i": i}),
+                max_attempts: Some(3),
+            },
+        )
+        .await
+        .expect("enqueue race job");
+    }
+    let claim_futs = (0..4).map(|_| jobs::claim_due_jobs(&scratch.db, 10));
+    let claim_results = futures_util::future::join_all(claim_futs).await;
+    let mut seen_ids = std::collections::HashSet::new();
+    for batch in claim_results {
+        for job in batch.expect("claim ok") {
+            assert!(seen_ids.insert(job.id), "job {} was double-claimed!", job.id);
+            assert_eq!(job.attempts, 1, "job {} attempts incremented more than once!", job.id);
+        }
+    }
+    assert_eq!(
+        i64::try_from(seen_ids.len()).expect("len"),
+        MAX_CONCURRENT_JOBS_PER_WORKSPACE,
+        "concurrent claimers overshot workspace concurrency cap"
+    );
+
+    // 8. Finding #13: `providers::put_cached` rejects cross-workspace installation_id.
+    let qhash = providers::compute_query_hash("rates", &json!({"c": "USD"})).expect("hash");
+    let cache_err = providers::put_cached(
+        &scratch.db,
+        Uuid::new_v4(),
+        inst_b,
+        "rates",
+        &qhash,
+        json!({"rate": 1.0}),
+        60,
+        &[],
+    )
+    .await
+    .expect_err("cross-workspace put_cached must fail");
+    assert!(
+        matches!(
+            cache_err,
+            ApiError::NotFound(_)
+                | ApiError::Typed {
+                    kind: ApiErrorKind::NotFound,
+                    ..
+                }
+        ),
+        "got {cache_err:?}"
+    );
 
     scratch.close().await;
 }

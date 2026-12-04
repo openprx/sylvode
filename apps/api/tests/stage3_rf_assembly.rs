@@ -20,7 +20,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use api::drafts::assembly::{ASSEMBLY_SCHEMA_V1, commit_assembly, list_assemblies, propose_assembly};
+use api::drafts::assembly::{
+    ASSEMBLY_SCHEMA_V1, AppAssemblyBlueprint, commit_assembly, list_assemblies, preflight_assembly, propose_assembly,
+};
 use api::middleware::bot_auth::bot_or_user_auth_middleware;
 use api::oauth::{
     action_token::{ACTION_TOKEN_TTL_SECS, ActionTokenClaims, ActionTokenKey},
@@ -346,8 +348,21 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
     let (_read_only_grant, read_only_token) =
         seed_oauth_token(&scratch.db, &tenant, &["approvals:read", "forms:read"]).await;
 
-    // Seed a pending draft and a form record.
+    // Seed a valid pending app_assembly draft and a state-machine form record.
     let draft_id = Uuid::new_v4();
+    let draft_bp_json = json!({
+        "schema": ASSEMBLY_SCHEMA_V1,
+        "title": "Shop Launch",
+        "summary": "Launch store",
+        "spaces": [{
+            "slug": "shop-launch",
+            "name": "Shop Launch",
+            "node_kind": "store",
+            "modules": ["forms"]
+        }]
+    });
+    let draft_bp: AppAssemblyBlueprint = serde_json::from_value(draft_bp_json.clone()).expect("bp");
+    let draft_digest = preflight_assembly(&draft_bp).expect("preflight").digest;
     scratch
         .db
         .execute(Statement::from_sql_and_values(
@@ -356,21 +371,53 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
              (id, workspace_id, project_id, kind, target, spec, author_kind, author_id, \
               validation, review_digest, status) \
              VALUES ($1, $2, NULL, 'app_assembly', '{\"title\":\"Shop Launch\"}'::jsonb, \
-                     '{\"title\":\"Shop Launch\"}'::jsonb, 'user', $3, '{}'::jsonb, 'digest-1', 'pending')",
-            vec![draft_id.into(), tenant.workspace_id.into(), tenant.user_id.into()],
+                     $3, 'user', $4, '{\"valid\":true}'::jsonb, $5, 'pending')",
+            vec![
+                draft_id.into(),
+                tenant.workspace_id.into(),
+                draft_bp_json.into(),
+                tenant.user_id.into(),
+                draft_digest.clone().into(),
+            ],
         ))
         .await
         .expect("seed pending draft");
 
     let form_id = Uuid::new_v4();
     let record_id = Uuid::new_v4();
+    let orders_schema = json!({
+        "version": "sv.form.schema.v2",
+        "fields": [
+            {
+                "field_id": "f_status",
+                "key": "status",
+                "label": "Status",
+                "type": "single_select",
+                "options": ["new", "fulfilled", "cancelled"],
+                "initial": "new",
+                "transitions": [
+                    {
+                        "key": "fulfill",
+                        "from": ["new"],
+                        "to": "fulfilled",
+                        "actors": ["owner", "admin", "member"]
+                    }
+                ]
+            }
+        ]
+    });
     scratch
         .db
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "INSERT INTO project_forms (id, workspace_id, project_id, key, name, schema) \
-             VALUES ($1, $2, $3, 'orders', 'Orders', '{\"version\":\"sv.form.schema.v2\",\"fields\":[]}'::jsonb)",
-            vec![form_id.into(), tenant.workspace_id.into(), tenant.project_id.into()],
+             VALUES ($1, $2, $3, 'orders', 'Orders', $4)",
+            vec![
+                form_id.into(),
+                tenant.workspace_id.into(),
+                tenant.project_id.into(),
+                orders_schema.into(),
+            ],
         ))
         .await
         .expect("seed form");
@@ -410,6 +457,7 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
             "draft_id": draft_id,
             "title": "Shop Launch",
             "status": "pending",
+            "review_digest": draft_digest,
             "actor": {"id": tenant.user_id, "name": "Stage3 Admin"},
             "secrets": {"stripe": "sk_live_SUPER_SECRET_123"},
             "secret_values": {"pin": "987654"}
@@ -469,6 +517,7 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
             allowed_actions: vec!["approve_draft".to_owned()],
             exp: now - 10,
             jti: Uuid::new_v4(),
+            review_digest: Some(draft_digest.clone()),
         })
         .expect("mint expired");
     let (status, _) = send_json(
@@ -532,8 +581,8 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
         1
     );
 
-    // 8. A NEW Idempotency-Key on the already-approved draft fails with 409 (proving state really transitioned).
-    let (status, already_resp) = send_json(
+    // 8a. Replaying the SAME action_token jti with a NEW Idempotency-Key fails with 409 action_token_replayed.
+    let (status, replayed_jti_resp) = send_json(
         &router,
         Method::POST,
         "/api/v1/oauth/actions/execute",
@@ -543,12 +592,57 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
     )
     .await;
     assert!(
+        status == StatusCode::CONFLICT || replayed_jti_resp["code"] == json!(409),
+        "expected 409 conflict: status={status} body={replayed_jti_resp}"
+    );
+    assert_eq!(replayed_jti_resp["error_code"], json!("action_token_replayed"));
+
+    // 8b. A FRESH action_token with a NEW Idempotency-Key on the already-approved draft fails with 409 draft_not_pending.
+    let fresh_draft_token = action_key
+        .mint(&ActionTokenClaims {
+            grant_id,
+            user_id: tenant.user_id,
+            workspace_id: tenant.workspace_id,
+            target_kind: "draft".to_owned(),
+            target_id: draft_id,
+            allowed_actions: vec!["approve_draft".to_owned(), "reject_draft".to_owned()],
+            exp: now + ACTION_TOKEN_TTL_SECS,
+            jti: Uuid::new_v4(),
+            review_digest: Some(draft_digest.clone()),
+        })
+        .expect("mint fresh draft token");
+    let (status, already_resp) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &access_token,
+        Some("idem-approve-3"),
+        Some(json!({"action_token": fresh_draft_token, "action": "approve_draft"})),
+    )
+    .await;
+    assert!(
         status == StatusCode::CONFLICT || already_resp["code"] == json!(409),
         "expected 409 conflict: status={status} body={already_resp}"
     );
     assert_eq!(already_resp["error_code"], json!("draft_not_pending"));
 
-    // 9. Execute transition_record on a form record -> updates values + inserts form_events row.
+    // 8c. Reusing an existing Idempotency-Key for a DIFFERENT action_kind fails with 409 idempotency_key_mismatch.
+    let (status, mismatch_resp) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &access_token,
+        Some("idem-approve-1"),
+        Some(json!({"action_token": fresh_draft_token, "action": "reject_draft"})),
+    )
+    .await;
+    assert!(
+        status == StatusCode::CONFLICT || mismatch_resp["code"] == json!(409),
+        "expected 409 conflict: status={status} body={mismatch_resp}"
+    );
+    assert_eq!(mismatch_resp["error_code"], json!("idempotency_key_mismatch"));
+
+    // 9. Execute transition_record on a form record via native state machine -> updates values + inserts form_events row.
     let rec_token = action_key
         .mint(&ActionTokenClaims {
             grant_id,
@@ -559,6 +653,7 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
             allowed_actions: vec!["transition_record".to_owned()],
             exp: now + ACTION_TOKEN_TTL_SECS,
             jti: Uuid::new_v4(),
+            review_digest: None,
         })
         .expect("mint record token");
     let (status, tr_resp) = send_json(
@@ -570,7 +665,7 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
         Some(json!({
             "action_token": rec_token,
             "action": "transition_record",
-            "payload": {"status": "fulfilled"}
+            "payload": {"transition_key": "fulfill"}
         })),
     )
     .await;
@@ -584,6 +679,16 @@ async fn delegated_event_v2_and_oauth_action_execute_closed_loop() {
         )
         .await,
         1
+    );
+    assert!(
+        count(
+            &scratch.db,
+            "SELECT COUNT(*)::bigint AS total FROM oauth_operation_logs WHERE grant_id = $1",
+            vec![grant_id.into()]
+        )
+        .await
+            >= 4,
+        "oauth_operation_logs must audit authenticated action requests"
     );
 
     scratch.close().await;
@@ -852,6 +957,516 @@ async fn app_assembly_propose_atomic_commit_and_clean_rollback() {
         "expected 409 conflict: status={status} body={recommit_resp}"
     );
     assert_eq!(recommit_resp["error_code"], json!("assembly_already_committed"));
+
+    scratch.close().await;
+}
+
+#[tokio::test]
+async fn stage3_security_hardening_regressions() {
+    let Some(scratch) = Scratch::connect("s3_sec_reg").await else {
+        return;
+    };
+    let tenant = seed_tenant(&scratch.db).await;
+    let router = build_stage3_router(app_state(scratch.db.clone()));
+    let action_key = ActionTokenKey::derive(TEST_JWT_SECRET).expect("action key");
+    let now = Timestamp::now().unix_timestamp();
+
+    // Seed a viewer user and a regular member user in the same workspace.
+    let viewer_id = Uuid::new_v4();
+    let viewer_email = format!("viewer-{}@example.test", viewer_id.simple());
+    let member_id = Uuid::new_v4();
+    let member_email = format!("member-{}@example.test", member_id.simple());
+    for (uid, email, role) in [
+        (viewer_id, &viewer_email, "viewer"),
+        (member_id, &member_email, "member"),
+    ] {
+        scratch
+            .db
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO users (id, email, password_hash, name, role, is_active, session_version, entity_type) \
+                 VALUES ($1, $2, '!', $3, 'user', true, 0, 'human')",
+                vec![uid.into(), email.clone().into(), role.to_owned().into()],
+            ))
+            .await
+            .expect("seed extra user");
+        scratch
+            .db
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+                vec![tenant.workspace_id.into(), uid.into(), role.to_owned().into()],
+            ))
+            .await
+            .expect("seed extra membership");
+    }
+
+    let (owner_grant, owner_tok) = seed_oauth_token(
+        &scratch.db,
+        &tenant,
+        &[
+            "approvals:read",
+            "approvals:write",
+            "forms:events",
+            "forms:write",
+            "work_items:write",
+        ],
+    )
+    .await;
+    let viewer_tenant = SeededTenant {
+        user_id: viewer_id,
+        user_email: viewer_email.clone(),
+        workspace_id: tenant.workspace_id,
+        project_id: tenant.project_id,
+    };
+    let (viewer_grant, viewer_tok) = seed_oauth_token(
+        &scratch.db,
+        &viewer_tenant,
+        &["forms:write", "approvals:write", "work_items:write"],
+    )
+    .await;
+    let member_tenant = SeededTenant {
+        user_id: member_id,
+        user_email: member_email.clone(),
+        workspace_id: tenant.workspace_id,
+        project_id: tenant.project_id,
+    };
+    let (member_grant, member_tok) = seed_oauth_token(&scratch.db, &member_tenant, &["forms:write"]).await;
+
+    // --- Finding #1: OAuth transition_record state-machine, role, guard, and raw-values bypasses ---
+    let form_id = Uuid::new_v4();
+    let record_id = Uuid::new_v4();
+    let guarded_schema = json!({
+        "version": "sv.form.schema.v2",
+        "fields": [
+            {
+                "field_id": "f_status",
+                "key": "status",
+                "label": "Status",
+                "type": "single_select",
+                "options": ["new", "approved", "paid", "shipped"],
+                "initial": "new",
+                "transitions": [
+                    {
+                        "key": "admin_approve",
+                        "from": ["new"],
+                        "to": "approved",
+                        "actors": ["admin"]
+                    },
+                    {
+                        "key": "member_approve",
+                        "from": ["new"],
+                        "to": "approved",
+                        "actors": ["member"]
+                    },
+                    {
+                        "key": "system_pay",
+                        "from": ["new", "approved"],
+                        "to": "paid",
+                        "actors": ["system"]
+                    },
+                    {
+                        "key": "ship",
+                        "from": ["approved"],
+                        "to": "shipped",
+                        "actors": ["owner", "admin", "member"],
+                        "requires": ["tracking_no"],
+                        "guard": "record.qty > 0"
+                    }
+                ]
+            },
+            {"field_id": "f_quantity", "key": "qty", "label": "Qty", "type": "integer"},
+            {"field_id": "f_tracking_no", "key": "tracking_no", "label": "Tracking", "type": "text"}
+        ]
+    });
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO project_forms (id, workspace_id, project_id, key, name, schema) \
+             VALUES ($1, $2, $3, 'guarded_orders', 'Guarded Orders', $4)",
+            vec![
+                form_id.into(),
+                tenant.workspace_id.into(),
+                tenant.project_id.into(),
+                guarded_schema.into(),
+            ],
+        ))
+        .await
+        .expect("seed guarded form");
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO form_records (id, workspace_id, project_id, form_id, title, values) \
+             VALUES ($1, $2, $3, $4, 'Guarded #1', '{\"status\":\"new\",\"qty\":0}'::jsonb)",
+            vec![
+                record_id.into(),
+                tenant.workspace_id.into(),
+                tenant.project_id.into(),
+                form_id.into(),
+            ],
+        ))
+        .await
+        .expect("seed guarded record");
+
+    let mint_rec_tok = |grant: Uuid, uid: Uuid| {
+        action_key
+            .mint(&ActionTokenClaims {
+                grant_id: grant,
+                user_id: uid,
+                workspace_id: tenant.workspace_id,
+                target_kind: "form_record".to_owned(),
+                target_id: record_id,
+                allowed_actions: vec!["transition_record".to_owned()],
+                exp: now + ACTION_TOKEN_TTL_SECS,
+                jti: Uuid::new_v4(),
+                review_digest: None,
+            })
+            .expect("mint")
+    };
+
+    // 1a. Raw {"status":"paid"} or {"values":{"status":"paid"}} bypass MUST fail with 400 transition_key_required.
+    for bypass_payload in [json!({"status": "paid"}), json!({"values": {"status": "paid"}})] {
+        let tok = mint_rec_tok(owner_grant, tenant.user_id);
+        let (st, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/oauth/actions/execute",
+            &owner_tok,
+            Some(&format!("idem-bypass-{}", Uuid::new_v4().simple())),
+            Some(json!({"action_token": tok, "action": "transition_record", "payload": bypass_payload})),
+        )
+        .await;
+        assert!(
+            st == StatusCode::BAD_REQUEST || body["code"] == json!(400),
+            "body={body}"
+        );
+        assert_eq!(body["error_code"], json!("transition_key_required"));
+    }
+
+    // 1b. Viewer with `forms:write` CANNOT transition records (403).
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &viewer_tok,
+        Some("idem-viewer-tr"),
+        Some(json!({"action_token": mint_rec_tok(viewer_grant, viewer_id), "action": "transition_record", "payload": {"transition_key": "admin_approve"}})),
+    )
+    .await;
+    assert!(st == StatusCode::FORBIDDEN || body["code"] == json!(403), "body={body}");
+
+    // 1c. `actors: ["system"]` transition rejected even for workspace owner (422 transition_not_allowed).
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-sys-tr"),
+        Some(json!({"action_token": mint_rec_tok(owner_grant, tenant.user_id), "action": "transition_record", "payload": {"transition_key": "system_pay"}})),
+    )
+    .await;
+    assert!(
+        st == StatusCode::UNPROCESSABLE_ENTITY || body["code"] == json!(422),
+        "body={body}"
+    );
+    assert_eq!(body["error_code"], json!("transition_not_allowed"));
+
+    // 1d. `actors: ["admin"]` transition rejected for BOTH workspace member AND delegated owner (role cap).
+    for (tok, grant, uid, idem) in [
+        (&member_tok, member_grant, member_id, "idem-member-admin-tr"),
+        (&owner_tok, owner_grant, tenant.user_id, "idem-owner-admin-tr"),
+    ] {
+        let (st, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/v1/oauth/actions/execute",
+            tok,
+            Some(idem),
+            Some(json!({"action_token": mint_rec_tok(grant, uid), "action": "transition_record", "payload": {"transition_key": "admin_approve"}})),
+        )
+        .await;
+        assert!(
+            st == StatusCode::UNPROCESSABLE_ENTITY || body["code"] == json!(422),
+            "body={body}"
+        );
+        assert_eq!(body["error_code"], json!("transition_not_allowed"));
+    }
+
+    // 1e. Wrong `from` state (`ship` requires `approved`, currently `new`) rejected (422).
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-wrong-from"),
+        Some(json!({"action_token": mint_rec_tok(owner_grant, tenant.user_id), "action": "transition_record", "payload": {"transition_key": "ship"}})),
+    )
+    .await;
+    assert!(
+        st == StatusCode::UNPROCESSABLE_ENTITY || body["code"] == json!(422),
+        "body={body}"
+    );
+
+    // Delegated member/owner advances `new` -> `approved` via member_approve validly, then `ship` STILL fails
+    // because `requires: tracking_no` & `guard: qty > 0`.
+    let (st, ok_body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-owner-approve"),
+        Some(json!({"action_token": mint_rec_tok(owner_grant, tenant.user_id), "action": "transition_record", "payload": {"transition_key": "member_approve"}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "owner approve failed: {ok_body}");
+    assert_eq!(ok_body["refreshed_card"]["status"], json!("approved"));
+
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-guard-fail"),
+        Some(json!({"action_token": mint_rec_tok(owner_grant, tenant.user_id), "action": "transition_record", "payload": {"transition_key": "ship"}})),
+    )
+    .await;
+    assert!(
+        st == StatusCode::UNPROCESSABLE_ENTITY || body["code"] == json!(422),
+        "body={body}"
+    );
+    assert_eq!(body["error_code"], json!("transition_not_allowed"));
+
+    // --- Finding #7 & #14a: Expired bot_write draft, non-assembly draft, target_kind mismatch, viewer submit_task_input ---
+    let expired_draft = Uuid::new_v4();
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO artefact_drafts \
+             (id, workspace_id, project_id, kind, target, spec, author_kind, author_id, \
+              validation, review_digest, status, expires_at) \
+             VALUES ($1, $2, $3, 'bot_write', '{}'::jsonb, '{}'::jsonb, 'user', $4, \
+                     '{\"valid\":true}'::jsonb, 'd_exp', 'pending', now() - interval '5 minutes')",
+            vec![
+                expired_draft.into(),
+                tenant.workspace_id.into(),
+                tenant.project_id.into(),
+                tenant.user_id.into(),
+            ],
+        ))
+        .await
+        .expect("seed expired draft");
+    let exp_tok = action_key
+        .mint(&ActionTokenClaims {
+            grant_id: owner_grant,
+            user_id: tenant.user_id,
+            workspace_id: tenant.workspace_id,
+            target_kind: "draft".to_owned(),
+            target_id: expired_draft,
+            allowed_actions: vec!["approve_draft".to_owned()],
+            exp: now + ACTION_TOKEN_TTL_SECS,
+            jti: Uuid::new_v4(),
+            review_digest: Some("d_exp".to_owned()),
+        })
+        .expect("mint");
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-exp-draft"),
+        Some(json!({"action_token": exp_tok, "action": "approve_draft"})),
+    )
+    .await;
+    assert!(st == StatusCode::CONFLICT || body["code"] == json!(409), "body={body}");
+    assert_eq!(body["error_code"], json!("draft_expired"));
+
+    // Non-assembly draft (`form_schema`) must NOT be marked approved without console apply::save.
+    let form_draft = Uuid::new_v4();
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO artefact_drafts \
+             (id, workspace_id, project_id, kind, target, spec, author_kind, author_id, \
+              validation, review_digest, status) \
+             VALUES ($1, $2, $3, 'form_schema', '{}'::jsonb, '{}'::jsonb, 'user', $4, \
+                     '{\"valid\":true}'::jsonb, 'd_fs', 'pending')",
+            vec![
+                form_draft.into(),
+                tenant.workspace_id.into(),
+                tenant.project_id.into(),
+                tenant.user_id.into(),
+            ],
+        ))
+        .await
+        .expect("seed form draft");
+    let fs_tok = action_key
+        .mint(&ActionTokenClaims {
+            grant_id: owner_grant,
+            user_id: tenant.user_id,
+            workspace_id: tenant.workspace_id,
+            target_kind: "draft".to_owned(),
+            target_id: form_draft,
+            allowed_actions: vec!["approve_draft".to_owned()],
+            exp: now + ACTION_TOKEN_TTL_SECS,
+            jti: Uuid::new_v4(),
+            review_digest: Some("d_fs".to_owned()),
+        })
+        .expect("mint");
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-non-asm"),
+        Some(json!({"action_token": fs_tok, "action": "approve_draft"})),
+    )
+    .await;
+    assert!(st == StatusCode::CONFLICT || body["code"] == json!(409), "body={body}");
+    assert_eq!(body["error_code"], json!("draft_kind_requires_console_approval"));
+
+    // Finding #14a: mismatched `target_kind` in action token rejected with 403.
+    let bad_kind_tok = action_key
+        .mint(&ActionTokenClaims {
+            grant_id: owner_grant,
+            user_id: tenant.user_id,
+            workspace_id: tenant.workspace_id,
+            target_kind: "ai_task".to_owned(),
+            target_id: form_draft,
+            allowed_actions: vec!["approve_draft".to_owned()],
+            exp: now + ACTION_TOKEN_TTL_SECS,
+            jti: Uuid::new_v4(),
+            review_digest: None,
+        })
+        .expect("mint");
+    let (st, _) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &owner_tok,
+        Some("idem-bad-kind"),
+        Some(json!({"action_token": bad_kind_tok, "action": "approve_draft"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Finding #7: Viewer CANNOT execute submit_task_input (403).
+    let task_tok = action_key
+        .mint(&ActionTokenClaims {
+            grant_id: viewer_grant,
+            user_id: viewer_id,
+            workspace_id: tenant.workspace_id,
+            target_kind: "ai_task".to_owned(),
+            target_id: Uuid::new_v4(),
+            allowed_actions: vec!["submit_task_input".to_owned()],
+            exp: now + ACTION_TOKEN_TTL_SECS,
+            jti: Uuid::new_v4(),
+            review_digest: None,
+        })
+        .expect("mint");
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/v1/oauth/actions/execute",
+        &viewer_tok,
+        Some("idem-viewer-task"),
+        Some(json!({"action_token": task_tok, "action": "submit_task_input", "payload": {"answer": "x"}})),
+    )
+    .await;
+    assert!(st == StatusCode::FORBIDDEN || body["code"] == json!(403), "body={body}");
+
+    // --- Finding #11: App Assembly viewer rejection, required digest, and stored-blueprint tamper detection ---
+    let viewer_jwt = JwtManager::new(TEST_JWT_SECRET, 3600, 7200)
+        .issue_access_token(&viewer_id.to_string(), &viewer_email)
+        .expect("viewer jwt");
+    let owner_jwt = JwtManager::new(TEST_JWT_SECRET, 3600, 7200)
+        .issue_access_token(&tenant.user_id.to_string(), &tenant.user_email)
+        .expect("owner jwt");
+
+    let bp = json!({
+        "schema": ASSEMBLY_SCHEMA_V1,
+        "title": "Hardened Shop",
+        "summary": "Test",
+        "spaces": [{"slug": "hardened-shop", "name": "Hardened Shop", "node_kind": "store", "modules": ["forms"]}]
+    });
+    // Viewer CANNOT propose assembly (403).
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        &format!("/api/v1/workspaces/{}/assemblies/propose", tenant.workspace_id),
+        &viewer_jwt,
+        None,
+        Some(json!({"blueprint": bp})),
+    )
+    .await;
+    assert!(st == StatusCode::FORBIDDEN || body["code"] == json!(403), "body={body}");
+
+    // Owner proposes validly.
+    let (st, prop) = send_json(
+        &router,
+        Method::POST,
+        &format!("/api/v1/workspaces/{}/assemblies/propose", tenant.workspace_id),
+        &owner_jwt,
+        None,
+        Some(json!({"blueprint": bp})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "propose failed: {prop}");
+    let asm_draft_id = prop["data"]["draft_id"].as_str().expect("draft_id");
+    let asm_digest = prop["data"]["preflight"]["digest"].as_str().expect("digest");
+
+    // Commit WITHOUT digest MUST be rejected (400 assembly_digest_required).
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        &format!(
+            "/api/v1/workspaces/{}/assemblies/{asm_draft_id}/commit",
+            tenant.workspace_id
+        ),
+        &owner_jwt,
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert!(
+        st == StatusCode::BAD_REQUEST || body["code"] == json!(400),
+        "body={body}"
+    );
+    assert_eq!(body["error_code"], json!("assembly_digest_required"));
+
+    // Tamper with stored spec in DB -> commit MUST detect digest drift (409 assembly_digest_mismatch)!
+    let tampered_bp = json!({
+        "schema": ASSEMBLY_SCHEMA_V1,
+        "title": "Tampered Shop",
+        "summary": "Test",
+        "spaces": [{"slug": "tampered-shop", "name": "Tampered Shop", "node_kind": "store", "modules": ["forms", "site"]}]
+    });
+    scratch
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE artefact_drafts SET spec = $1 WHERE id = $2",
+            vec![tampered_bp.into(), Uuid::parse_str(asm_draft_id).unwrap().into()],
+        ))
+        .await
+        .expect("tamper spec");
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        &format!(
+            "/api/v1/workspaces/{}/assemblies/{asm_draft_id}/commit",
+            tenant.workspace_id
+        ),
+        &owner_jwt,
+        None,
+        Some(json!({"digest": asm_digest})),
+    )
+    .await;
+    assert!(st == StatusCode::CONFLICT || body["code"] == json!(409), "body={body}");
+    assert_eq!(body["error_code"], json!("assembly_digest_mismatch"));
 
     scratch.close().await;
 }

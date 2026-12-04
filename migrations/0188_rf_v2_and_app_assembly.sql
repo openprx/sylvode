@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS oauth_action_receipts (
   grant_id UUID NOT NULL,
   user_id UUID NOT NULL,
   idempotency_key VARCHAR(128) NOT NULL,
+  action_jti UUID NULL,
   action_kind VARCHAR(32) NOT NULL
     CHECK (action_kind IN ('approve_draft', 'reject_draft', 'transition_record', 'submit_task_input')),
   target_id UUID NOT NULL,
@@ -19,6 +20,13 @@ CREATE TABLE IF NOT EXISTS oauth_action_receipts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (grant_id, idempotency_key)
 );
+
+ALTER TABLE oauth_action_receipts
+  ADD COLUMN IF NOT EXISTS action_jti UUID NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_action_receipts_jti
+  ON oauth_action_receipts (action_jti)
+  WHERE action_jti IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_oauth_action_receipts_ws_created
   ON oauth_action_receipts (workspace_id, created_at DESC);

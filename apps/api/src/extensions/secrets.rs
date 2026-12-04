@@ -301,28 +301,81 @@ pub fn validate_secret_key(key: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Deterministically redacts every occurrence of any active secret value (raw and standard/URL-safe
-/// base64 encodings, padded and unpadded) from `text`, replacing them with `"[REDACTED_SECRET]"`.
-#[must_use]
-pub fn scrub_secrets(text: &str, secrets: &[&str]) -> String {
-    if text.is_empty() || secrets.is_empty() {
-        return text.to_owned();
+fn percent_encode(bytes: &[u8], uppercase: bool, space_as_plus: bool) -> String {
+    let mut out = String::with_capacity(bytes.len().saturating_mul(3));
+    for &b in bytes {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else if space_as_plus && b == b' ' {
+            out.push('+');
+        } else {
+            use std::fmt::Write as _;
+            let _ = if uppercase {
+                write!(out, "%{b:02X}")
+            } else {
+                write!(out, "%{b:02x}")
+            };
+        }
     }
-    let mut needles: Vec<String> = Vec::with_capacity(secrets.len().saturating_mul(5));
+    out
+}
+
+fn push_base64_variants(needles: &mut Vec<String>, bytes: &[u8]) {
+    needles.push(STANDARD.encode(bytes));
+    needles.push(STANDARD_NO_PAD.encode(bytes));
+    needles.push(URL_SAFE.encode(bytes));
+    needles.push(URL_SAFE_NO_PAD.encode(bytes));
+}
+
+fn build_secret_needles(secrets: &[&str]) -> Vec<String> {
+    let mut needles: Vec<String> = Vec::with_capacity(secrets.len().saturating_mul(20));
     for secret in secrets {
         if secret.is_empty() {
             continue;
         }
         needles.push((*secret).to_owned());
         let bytes = secret.as_bytes();
-        needles.push(STANDARD.encode(bytes));
-        needles.push(STANDARD_NO_PAD.encode(bytes));
-        needles.push(URL_SAFE.encode(bytes));
-        needles.push(URL_SAFE_NO_PAD.encode(bytes));
+        push_base64_variants(&mut needles, bytes);
+
+        // HTTP Basic auth forms (`<secret>:` and `:<secret>`), whose base64 framing shifts
+        // alignment / final characters for 2/3 of secret lengths.
+        let basic_user = Zeroizing::new(format!("{secret}:"));
+        push_base64_variants(&mut needles, basic_user.as_bytes());
+        let basic_pass = Zeroizing::new(format!(":{secret}"));
+        push_base64_variants(&mut needles, basic_pass.as_bytes());
+
+        // URL percent-encoded variants (RFC 3986 + form-urlencoded, upper and lower hex).
+        needles.push(percent_encode(bytes, true, false));
+        needles.push(percent_encode(bytes, false, false));
+        needles.push(percent_encode(bytes, true, true));
+        needles.push(percent_encode(bytes, false, true));
+
+        // JSON-escaped string form as it appears verbatim in raw JSON response bodies.
+        if let Ok(json_quoted) = serde_json::to_string(secret)
+            && let Some(escaped) = json_quoted.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            && !escaped.is_empty()
+        {
+            needles.push(escaped.to_owned());
+        }
+
+        // Hex-encoded variants (lowercase and uppercase).
+        needles.push(hex::encode(bytes));
+        needles.push(hex::encode_upper(bytes));
     }
     needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     needles.dedup();
+    needles
+}
 
+/// Deterministically redacts active secret values from `text`, replacing them with `"[REDACTED_SECRET]"`.
+///
+/// Covers raw, standard/URL-safe base64, HTTP Basic-auth base64, URL-encoded, JSON-escaped, and hex forms.
+#[must_use]
+pub fn scrub_secrets(text: &str, secrets: &[&str]) -> String {
+    if text.is_empty() || secrets.is_empty() {
+        return text.to_owned();
+    }
+    let needles = build_secret_needles(secrets);
     let mut out = text.to_owned();
     for needle in &needles {
         if !needle.is_empty() && out.contains(needle.as_str()) {
@@ -332,7 +385,43 @@ pub fn scrub_secrets(text: &str, secrets: &[&str]) -> String {
     out
 }
 
-/// Recursively scrubs secret values from all string nodes inside a JSON value.
+/// Deterministically redacts every occurrence of any active secret value (and all encoded variants)
+/// directly at the byte level so non-UTF-8 binary payloads can never bypass scrubbing.
+#[must_use]
+pub fn scrub_secret_bytes(input: &[u8], secrets: &[&str]) -> Vec<u8> {
+    if input.is_empty() || secrets.is_empty() {
+        return input.to_vec();
+    }
+    let needles = build_secret_needles(secrets);
+    let replacement = REDACTED_SECRET.as_bytes();
+    let mut out = input.to_vec();
+    for needle_str in &needles {
+        let needle = needle_str.as_bytes();
+        if needle.is_empty() || needle.len() > out.len() {
+            continue;
+        }
+        if out.windows(needle.len()).any(|w| w == needle) {
+            let mut next = Vec::with_capacity(out.len());
+            let mut cursor = 0usize;
+            while let Some(rest) = out.get(cursor..) {
+                if let Some(rel) = rest.windows(needle.len()).position(|w| w == needle) {
+                    if let Some(prefix) = rest.get(..rel) {
+                        next.extend_from_slice(prefix);
+                    }
+                    next.extend_from_slice(replacement);
+                    cursor = cursor.saturating_add(rel).saturating_add(needle.len());
+                } else {
+                    next.extend_from_slice(rest);
+                    break;
+                }
+            }
+            out = next;
+        }
+    }
+    out
+}
+
+/// Recursively scrubs secret values from all string nodes and object keys inside a JSON value.
 pub fn scrub_json_value(value: &mut Value, secrets: &[&str]) {
     if secrets.is_empty() {
         return;
@@ -348,8 +437,11 @@ pub fn scrub_json_value(value: &mut Value, secrets: &[&str]) {
             }
         }
         Value::Object(map) => {
-            for entry in map.values_mut() {
-                scrub_json_value(entry, secrets);
+            let old = std::mem::take(map);
+            for (k, mut v) in old {
+                let scrubbed_key = scrub_secrets(&k, secrets);
+                scrub_json_value(&mut v, secrets);
+                map.insert(scrubbed_key, v);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
@@ -463,6 +555,7 @@ pub async fn upsert_secret(
            ciphertext = EXCLUDED.ciphertext,
            updated_by = EXCLUDED.updated_by,
            updated_at = now()
+         WHERE installation_secrets.workspace_id = EXCLUDED.workspace_id
          RETURNING secret_key, key_id, updated_by, created_at, updated_at",
         vec![
             workspace_id.into(),
@@ -632,7 +725,7 @@ mod tests {
 
     use super::{
         PluginSecretBinding, PluginSecretError, PluginSecretKeyRing, PluginSecretValue, REDACTED_SECRET,
-        scrub_json_value, scrub_secrets, validate_secret_key,
+        scrub_json_value, scrub_secret_bytes, scrub_secrets, validate_secret_key,
     };
 
     const TEST_KEY_HEX: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -733,6 +826,57 @@ mod tests {
                 "nested": [REDACTED_SECRET, 42, true]
             })
         );
+    }
+
+    #[test]
+    fn leak_scrubber_blocks_non_utf8_encoding_basic_auth_and_json_key_bypasses() {
+        let secret = "sk_live_key\"with\\slash/plus+eq=";
+        let basic_user = STANDARD.encode(format!("{secret}:").as_bytes());
+        let basic_pass = STANDARD.encode(format!(":{secret}").as_bytes());
+        let hex_lower = hex::encode(secret.as_bytes());
+        let hex_upper = hex::encode_upper(secret.as_bytes());
+        let json_escaped = serde_json::to_string(secret).expect("json");
+        let json_inner = json_escaped.trim_matches('"');
+        let url_upper = "sk_live_key%22with%5Cslash%2Fplus%2Beq%3D";
+        let url_lower = "sk_live_key%22with%5cslash%2fplus%2beq%3d";
+
+        // 1-byte non-UTF-8 prefix (0xFF) must NOT bypass byte-level body scrubbing.
+        let mut raw_body = vec![0xFF_u8, b' '];
+        raw_body.extend_from_slice(
+            format!(
+                "raw={secret} bu={basic_user} bp={basic_pass} hl={hex_lower} hu={hex_upper} je={json_inner} uu={url_upper} ul={url_lower}"
+            )
+            .as_bytes(),
+        );
+        let scrubbed_bytes = scrub_secret_bytes(&raw_body, &[secret]);
+        assert_eq!(scrubbed_bytes.first(), Some(&0xFF));
+        let lossy = String::from_utf8_lossy(&scrubbed_bytes);
+        for leaked in [
+            secret,
+            &basic_user,
+            &basic_pass,
+            &hex_lower,
+            &hex_upper,
+            json_inner,
+            url_upper,
+            url_lower,
+        ] {
+            assert!(!lossy.contains(leaked), "leaked variant `{leaked}` in `{lossy}`");
+        }
+
+        // JSON object keys carrying secrets must also be scrubbed.
+        let mut key_payload = json!({
+            secret: "v1",
+            format!("prefix_{basic_user}"): {
+                hex_lower.clone(): "v2"
+            }
+        });
+        scrub_json_value(&mut key_payload, &[secret]);
+        let serialized = key_payload.to_string();
+        assert!(!serialized.contains(secret));
+        assert!(!serialized.contains(&basic_user));
+        assert!(!serialized.contains(&hex_lower));
+        assert!(serialized.contains(REDACTED_SECRET));
     }
 
     #[test]

@@ -21,8 +21,11 @@ use crate::extensions::secrets::{PluginSecretKeyRing, load_decrypted_secret};
 use crate::locks::{self, WsMode};
 
 use super::config::load_enabled_configs_for_webhook;
-use super::verify::{VerifyError, verify_webhook};
-use super::{PaymentWebhookOutcome, VerifiedPaymentEvent, normalize_provider_key};
+use super::verify::verify_webhook;
+use super::{
+    PaymentWebhookOutcome, VerifiedPaymentEvent, currency_minor_exponent, ensure_provider_enabled,
+    normalize_provider_key,
+};
 
 /// Result returned by [`settle_verified_webhook`] and the public webhook endpoint.
 #[derive(Debug, Clone, Serialize)]
@@ -45,15 +48,6 @@ struct ExistingReceiptRow {
 #[derive(FromQueryResult)]
 struct InsertedReceiptId {
     id: Uuid,
-}
-
-fn currency_minor_exponent(currency: &str) -> u32 {
-    match currency {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV"
-        | "XAF" | "XOF" | "XPF" => 0,
-        "BHD" | "JOD" | "KWD" | "OMR" | "TND" => 3,
-        _ => 2,
-    }
 }
 
 /// Extracts authoritative `(amount_minor, currency)` from a `form_payment_intents.amount` JSONB value.
@@ -119,9 +113,11 @@ pub fn extract_expected_minor_and_currency(amount: &Value) -> Result<(i64, Strin
     Ok((minor, currency))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_receipt_idempotent(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
+    project_id: Uuid,
     event: &VerifiedPaymentEvent,
     intent_id: Option<Uuid>,
     status: &str,
@@ -130,12 +126,13 @@ async fn insert_receipt_idempotent(
     let row = InsertedReceiptId::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "INSERT INTO payment_webhook_receipts
-         (workspace_id, provider_key, provider_event_id, intent_id, verified_amount_minor, currency, status, raw_summary)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (workspace_id, provider_key, provider_event_id) DO NOTHING
+         (workspace_id, project_id, provider_key, provider_event_id, intent_id, verified_amount_minor, currency, status, raw_summary)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (workspace_id, project_id, provider_key, provider_event_id) DO NOTHING
          RETURNING id",
         vec![
             workspace_id.into(),
+            project_id.into(),
             event.provider_key.clone().into(),
             event.provider_event_id.clone().into(),
             intent_id.into(),
@@ -153,6 +150,7 @@ async fn insert_receipt_idempotent(
 async fn load_existing_receipt(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
+    project_id: Uuid,
     provider_key: &str,
     provider_event_id: &str,
 ) -> Result<Option<ExistingReceiptRow>, ApiError> {
@@ -160,9 +158,10 @@ async fn load_existing_receipt(
         DbBackend::Postgres,
         "SELECT id, intent_id, status
          FROM payment_webhook_receipts
-         WHERE workspace_id = $1 AND provider_key = $2 AND provider_event_id = $3",
+         WHERE workspace_id = $1 AND project_id = $2 AND provider_key = $3 AND provider_event_id = $4",
         vec![
             workspace_id.into(),
+            project_id.into(),
             provider_key.to_owned().into(),
             provider_event_id.to_owned().into(),
         ],
@@ -172,51 +171,73 @@ async fn load_existing_receipt(
     Ok(row)
 }
 
-/// Core atomic settlement engine. Executes inside a `locks::begin` transaction locking the
-/// `form_payment_intents` row `FOR UPDATE`.
+fn replay_existing_receipt(
+    existing: ExistingReceiptRow,
+    event: &VerifiedPaymentEvent,
+) -> Result<SettlementResult, ApiError> {
+    match existing.status.as_str() {
+        "settled" | "failed" => Ok(SettlementResult {
+            status: existing.status,
+            idempotent: true,
+            receipt_id: existing.id,
+            intent_id: existing.intent_id,
+            provider_key: event.provider_key.clone(),
+            provider_event_id: event.provider_event_id.clone(),
+        }),
+        "rejected_mismatch" => Err(ApiError::conflict_coded(
+            "payment_amount_mismatch",
+            "verified webhook amount or currency does not match payment intent",
+            Some(json!({ "receipt_id": existing.id })),
+        )),
+        _ => Err(ApiError::conflict_coded(
+            "payment_intent_not_pending",
+            "payment intent is no longer pending or has expired",
+            Some(json!({ "receipt_id": existing.id })),
+        )),
+    }
+}
+
+/// Core atomic settlement engine inside a `locks::begin` transaction.
+///
+/// Locks `form_payment_intents` `FOR UPDATE`, strictly bound to `(workspace_id, project_id)` and
+/// matching `intent.provider_key == event.provider_key`.
 pub async fn settle_verified_webhook(
     db: &DatabaseConnection,
     workspace_id: Uuid,
+    project_id: Uuid,
     event: &VerifiedPaymentEvent,
 ) -> Result<SettlementResult, ApiError> {
     let guard = locks::begin(db, workspace_id, WsMode::Guard).await?;
     let tx = guard.tx();
 
     // Idempotency fast-path: if this exact provider event was already recorded, replay its decision.
-    if let Some(existing) =
-        load_existing_receipt(tx, workspace_id, &event.provider_key, &event.provider_event_id).await?
+    if let Some(existing) = load_existing_receipt(
+        tx,
+        workspace_id,
+        project_id,
+        &event.provider_key,
+        &event.provider_event_id,
+    )
+    .await?
     {
         guard.commit().await?;
-        return match existing.status.as_str() {
-            "settled" | "failed" => Ok(SettlementResult {
-                status: existing.status,
-                idempotent: true,
-                receipt_id: existing.id,
-                intent_id: existing.intent_id,
-                provider_key: event.provider_key.clone(),
-                provider_event_id: event.provider_event_id.clone(),
-            }),
-            "rejected_mismatch" => Err(ApiError::conflict_coded(
-                "payment_amount_mismatch",
-                "verified webhook amount or currency does not match payment intent",
-                Some(json!({ "receipt_id": existing.id })),
-            )),
-            _ => Err(ApiError::conflict_coded(
-                "payment_intent_not_pending",
-                "payment intent is no longer pending or has expired",
-                Some(json!({ "receipt_id": existing.id })),
-            )),
-        };
+        return replay_existing_receipt(existing, event);
     }
 
-    // Lock the payment intent row `FOR UPDATE` inside this workspace.
-    let Some(intent) =
-        locks::lock_payment_intent_for_settlement(tx, workspace_id, event.intent_id, event.provider_ref.as_deref())
-            .await?
+    // Lock the payment intent row `FOR UPDATE` strictly scoped to `(workspace_id, project_id)`.
+    let Some(intent) = locks::lock_payment_intent_for_settlement(
+        tx,
+        workspace_id,
+        project_id,
+        event.intent_id,
+        event.provider_ref.as_deref(),
+    )
+    .await?
     else {
         let _ = insert_receipt_idempotent(
             tx,
             workspace_id,
+            project_id,
             event,
             event.intent_id,
             "rejected_state",
@@ -227,11 +248,52 @@ pub async fn settle_verified_webhook(
         return Err(ApiError::not_found("payment intent not found"));
     };
 
+    // Post-lock idempotency recheck: if a concurrent identical webhook committed while we waited
+    // on `FOR UPDATE OF i`, replay its winning receipt as idempotent 200 OK instead of 409.
+    if let Some(existing) = load_existing_receipt(
+        tx,
+        workspace_id,
+        project_id,
+        &event.provider_key,
+        &event.provider_event_id,
+    )
+    .await?
+    {
+        guard.commit().await?;
+        return replay_existing_receipt(existing, event);
+    }
+
+    // Cross-provider defense: intent must have been created for the exact verifying provider.
+    if intent.provider_key != event.provider_key {
+        let receipt_id = insert_receipt_idempotent(
+            tx,
+            workspace_id,
+            project_id,
+            event,
+            Some(intent.id),
+            "rejected_state",
+            json!({
+                "reason": "provider_mismatch",
+                "expected_provider": intent.provider_key,
+                "webhook_provider": event.provider_key,
+                "summary": event.raw_summary,
+            }),
+        )
+        .await?;
+        guard.commit().await?;
+        return Err(ApiError::conflict_coded(
+            "payment_provider_mismatch",
+            "verified webhook provider does not match payment intent provider",
+            Some(json!({ "intent_id": intent.id, "receipt_id": receipt_id })),
+        ));
+    }
+
     // Invariant 1: intent must currently be `pending` (prevents double-settlement).
     if intent.status != "pending" {
         let receipt_id = insert_receipt_idempotent(
             tx,
             workspace_id,
+            project_id,
             event,
             Some(intent.id),
             "rejected_state",
@@ -255,6 +317,7 @@ pub async fn settle_verified_webhook(
         let receipt_id = insert_receipt_idempotent(
             tx,
             workspace_id,
+            project_id,
             event,
             Some(intent.id),
             "rejected_state",
@@ -279,6 +342,7 @@ pub async fn settle_verified_webhook(
         let receipt_id = insert_receipt_idempotent(
             tx,
             workspace_id,
+            project_id,
             event,
             Some(intent.id),
             "rejected_mismatch",
@@ -316,6 +380,7 @@ pub async fn settle_verified_webhook(
     let inserted_receipt = insert_receipt_idempotent(
         tx,
         workspace_id,
+        project_id,
         event,
         Some(intent.id),
         receipt_status,
@@ -328,19 +393,18 @@ pub async fn settle_verified_webhook(
     .await?;
 
     let Some(receipt_id) = inserted_receipt else {
-        // Concurrent duplicate webhook inserted the receipt between our initial check and insert.
-        let existing = load_existing_receipt(tx, workspace_id, &event.provider_key, &event.provider_event_id)
-            .await?
-            .ok_or(ApiError::Internal)?;
+        // Concurrent duplicate webhook inserted the receipt between our check and insert.
+        let existing = load_existing_receipt(
+            tx,
+            workspace_id,
+            project_id,
+            &event.provider_key,
+            &event.provider_event_id,
+        )
+        .await?
+        .ok_or(ApiError::Internal)?;
         guard.commit().await?;
-        return Ok(SettlementResult {
-            status: existing.status,
-            idempotent: true,
-            receipt_id: existing.id,
-            intent_id: existing.intent_id,
-            provider_key: event.provider_key.clone(),
-            provider_event_id: event.provider_event_id.clone(),
-        });
+        return replay_existing_receipt(existing, event);
     };
 
     let updated = tx
@@ -350,9 +414,14 @@ pub async fn settle_verified_webhook(
              SET status = $2,
                  paid_at = CASE WHEN $2 = 'succeeded' THEN clock_timestamp() ELSE paid_at END
              WHERE id = $1
+               AND provider_key = $3
                AND status = 'pending'
                AND expires_at > clock_timestamp()",
-            vec![intent.id.into(), next_intent_status.into()],
+            vec![
+                intent.id.into(),
+                next_intent_status.into(),
+                event.provider_key.clone().into(),
+            ],
         ))
         .await?;
 
@@ -376,9 +445,15 @@ pub async fn settle_verified_webhook(
     })
 }
 
-/// Full inbound webhook entrypoint: resolves configured gateway webhook secrets for
-/// `(workspace_id, provider_key)`, cryptographically verifies the signature, and runs
-/// [`settle_verified_webhook`].
+fn webhook_unauthorized() -> ApiError {
+    ApiError::Unauthorized("webhook verification failed".to_string())
+}
+
+/// Full inbound webhook entrypoint verifying signatures and delegating to [`settle_verified_webhook`].
+///
+/// Resolves enabled gateway webhook secrets for `(workspace_id, provider_key)`, binds the verified
+/// config's `project_id`, and returns a uniform `401 Unauthorized` on verification or configuration
+/// failure so unauthenticated callers cannot probe configured workspaces or providers.
 pub async fn process_inbound_webhook(
     db: &DatabaseConnection,
     ring: &PluginSecretKeyRing,
@@ -388,16 +463,18 @@ pub async fn process_inbound_webhook(
     raw_body: &[u8],
     now_unix: i64,
 ) -> Result<SettlementResult, ApiError> {
-    let provider_key = normalize_provider_key(raw_provider_key)?;
+    let Ok(provider_key) = normalize_provider_key(raw_provider_key) else {
+        return Err(webhook_unauthorized());
+    };
+    if ensure_provider_enabled(&provider_key).is_err() {
+        return Err(webhook_unauthorized());
+    }
     let configs = load_enabled_configs_for_webhook(db, workspace_id, &provider_key).await?;
     if configs.is_empty() {
-        return Err(ApiError::not_found(
-            "no enabled payment gateway configured for provider",
-        ));
+        return Err(webhook_unauthorized());
     }
 
-    let mut verified_event: Option<VerifiedPaymentEvent> = None;
-    let mut last_verify_err: Option<VerifyError> = None;
+    let mut verified: Option<(Uuid, VerifiedPaymentEvent)> = None;
 
     for cfg in &configs {
         let (Some(inst_id), Some(secret_key)) = (cfg.installation_id, cfg.webhook_secret_key.as_deref()) else {
@@ -408,24 +485,26 @@ pub async fn process_inbound_webhook(
         };
         match verify_webhook(&provider_key, headers, raw_body, secret_val.expose(), now_unix) {
             Ok(event) => {
-                verified_event = Some(event);
+                verified = Some((cfg.project_id, event));
                 break;
             }
             Err(err) => {
-                last_verify_err = Some(err);
+                tracing::debug!(
+                    workspace_id = %workspace_id,
+                    project_id = %cfg.project_id,
+                    provider = %provider_key,
+                    %err,
+                    "payment webhook candidate verification failed"
+                );
             }
         }
     }
 
-    let Some(event) = verified_event else {
-        return Err(match last_verify_err {
-            Some(VerifyError::MalformedPayload(msg)) => ApiError::BadRequest(msg),
-            Some(err) => ApiError::Unauthorized(err.to_string()),
-            None => ApiError::Unauthorized("payment gateway webhook secret is not configured".to_string()),
-        });
+    let Some((verified_project_id, event)) = verified else {
+        return Err(webhook_unauthorized());
     };
 
-    settle_verified_webhook(db, workspace_id, &event).await
+    settle_verified_webhook(db, workspace_id, verified_project_id, &event).await
 }
 
 #[cfg(test)]

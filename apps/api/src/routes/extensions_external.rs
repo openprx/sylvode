@@ -1,6 +1,8 @@
 //! HTTP handlers for Stage 2 plugin external connectivity (settings, encrypted secrets, egress
 //! grants, background jobs & replay) and real payment gateway configurations + signed webhooks.
 
+use std::fmt;
+
 use axum::{
     Extension, Json,
     body::Bytes,
@@ -214,11 +216,27 @@ pub async fn put_installation_settings(
 // Encrypted installation secrets (GET returns metadata ONLY — never plaintext!)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpsertSecretRequest {
     pub secret_key: String,
     pub value: String,
+}
+
+impl fmt::Debug for UpsertSecretRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UpsertSecretRequest")
+            .field("secret_key", &self.secret_key)
+            .field("value", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for UpsertSecretRequest {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.value.zeroize();
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -249,7 +267,7 @@ pub async fn put_installation_secret(
     Extension(claims): Extension<JwtClaims>,
     bot: Option<Extension<BotAuthContext>>,
     Path((workspace_id, installation_id)): Path<(Uuid, Uuid)>,
-    Json(req): Json<UpsertSecretRequest>,
+    Json(mut req): Json<UpsertSecretRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let bot = bot.map(|Extension(ctx)| ctx);
     if let Some(bot_ctx) = bot.as_ref() {
@@ -257,7 +275,7 @@ pub async fn put_installation_secret(
     }
     let ring = secrets::require_runtime_ring()?;
     let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid access token".into()))?;
-    let secret_value = PluginSecretValue::new(req.value);
+    let secret_value = PluginSecretValue::new(std::mem::take(&mut req.value));
 
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
     let (locks, role) = locks

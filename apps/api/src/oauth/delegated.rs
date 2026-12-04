@@ -739,6 +739,11 @@ static GRANT_LIMITER: LazyLock<GrantRateLimiter> = LazyLock::new(GrantRateLimite
 /// tool call do not spend the grant's request budget.
 pub(super) static CONTEXT_LIMITER: LazyLock<GrantRateLimiter> = LazyLock::new(GrantRateLimiter::delegated_default);
 
+/// Checks the shared per-grant delegated rate limiter for OAuth action execution.
+pub(super) fn check_grant_rate_limit(grant_id: Uuid) -> Result<(), super::rate::RateLimited> {
+    GRANT_LIMITER.check(grant_id, Instant::now())
+}
+
 /// Remembers when a token's use was last written back.
 pub struct UseThrottle {
     last: Mutex<HashMap<Uuid, Instant>>,
@@ -846,6 +851,34 @@ async fn write_operation_log(
     ))
     .await
     .map(|_| ())
+}
+
+/// Records one authenticated OAuth one-tap action execution in `oauth_operation_logs`.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn log_action_operation(
+    db: &DatabaseConnection,
+    grant_id: Uuid,
+    client_id: &Arc<str>,
+    user_id: Uuid,
+    workspace_id: Uuid,
+    path: &str,
+    request_id: Uuid,
+    business_code: i32,
+    error_message: Option<&'static str>,
+    started: Instant,
+) -> Result<(), DbErr> {
+    let row = LogRow {
+        grant_id,
+        client_id: Arc::clone(client_id),
+        user_id,
+        workspace_id,
+        surface: EventSurface::Rest,
+        tool_name: None,
+        method: "POST".to_owned(),
+        path: path.to_owned(),
+        request_id,
+    };
+    write_operation_log(db, &row, business_code, error_message, elapsed_ms(started)).await
 }
 
 fn elapsed_ms(started: Instant) -> i64 {
