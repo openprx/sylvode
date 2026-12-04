@@ -1,4 +1,5 @@
 import { projectHome } from '../../project/nav';
+import { SUPPORTED_LOCALES, type SupportedLocale } from '../../i18n/locales';
 import type { SearchResult } from '../../api/search';
 import type { FlowSearchHit } from '../../api/flow';
 import {
@@ -348,12 +349,10 @@ export interface ActionsInput {
 	scope: ScopeKey;
 	workspaces: ReadonlyArray<{ id: string; name: string }>;
 	theme: 'light' | 'dark' | 'system';
-	locale: 'zh' | 'en';
+	locale: SupportedLocale;
 	/** The page "Pin current page to rail" would pin: its label, or null when there is none. */
 	pinnable: string | null;
 }
-
-const LOCALE_NAMES: Record<'zh' | 'en', string> = { zh: '中文', en: 'English' };
 
 /** Actions. None writes or deletes anything itself; the host decides what each one does. */
 export function actionEntries(input: ActionsInput): PaletteEntry[] {
@@ -394,16 +393,16 @@ export function actionEntries(input: ActionsInput): PaletteEntry[] {
 			action: { id: 'theme', arg: value }
 		});
 	}
-	for (const value of ['zh', 'en'] as const) {
-		if (value === input.locale) continue;
+	for (const entry of SUPPORTED_LOCALES) {
+		if (entry.code === input.locale) continue;
 		out.push({
-			id: `action:language:${value}`,
+			id: `action:language:${entry.code}`,
 			group: 'actions',
 			kind: 'action',
-			title: t('shell.palette.language', { values: { name: LOCALE_NAMES[value] } }),
+			title: t('shell.palette.language', { values: { name: entry.nativeName } }),
 			verb: apply,
 			glyph: 'settings',
-			action: { id: 'language', arg: value }
+			action: { id: 'language', arg: entry.code }
 		});
 	}
 	if (input.pinnable)

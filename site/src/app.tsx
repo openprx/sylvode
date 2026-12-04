@@ -6,6 +6,7 @@ import { ConfirmHost } from "./components/confirm";
 import { Button, Icon, Modal, ThemeToggle, Toaster } from "./components/ui";
 import { assignRoute, isHashRouting, routerBase, stripBase, withBase } from "./lib/base";
 import { bindingLabel, detectLocale, pickText, translate } from "./lib/i18n";
+import { applyDocumentLocale, detectSiteLocale } from "./lib/locale";
 import { resolveSlug, SiteProvider, useSite } from "./lib/site/store";
 import type { ManifestPage } from "./lib/site/types";
 
@@ -250,6 +251,7 @@ function Confirm(): JSX.Element {
 }
 
 function Shell(props: { children?: JSX.Element }): JSX.Element {
+  applyDocumentLocale(detectSiteLocale());
   const slug = resolveSlug();
   return (
     <div class="min-h-screen flex flex-col">

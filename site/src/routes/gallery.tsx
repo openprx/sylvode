@@ -72,7 +72,7 @@ function Specimens(): JSX.Element {
             <TR>
               <TH>Page</TH>
               <TH>State</TH>
-              <TH class="text-right">Views</TH>
+              <TH class="text-end">Views</TH>
             </TR>
           </THead>
           <TBody>
@@ -81,14 +81,14 @@ function Specimens(): JSX.Element {
               <TD>
                 <Badge tone="success">Published</Badge>
               </TD>
-              <TD class="text-right">1,204</TD>
+              <TD class="text-end">1,204</TD>
             </TR>
             <TR>
               <TD>Pricing</TD>
               <TD>
                 <Badge tone="warning">In review</Badge>
               </TD>
-              <TD class="text-right">87</TD>
+              <TD class="text-end">87</TD>
             </TR>
           </TBody>
         </Table>

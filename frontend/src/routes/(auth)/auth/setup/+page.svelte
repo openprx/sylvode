@@ -2,12 +2,12 @@
 
 <script lang="ts">
 	import { describeResult } from '#lib/i18n/describe.js';
-	import { setLocale } from '#lib/i18n/index.js';
+	import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { get } from 'svelte/store';
-	import { locale, t } from 'svelte-i18n';
+	import { t } from 'svelte-i18n';
 	import Eye from '@lucide/svelte/icons/eye';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import { authApi } from '#lib/api/auth.js';
@@ -24,8 +24,6 @@
 	let showPassword = $state(false);
 	let showConfirm = $state(false);
 	let form = $state({ name: '', email: '', password: '', confirm: '' });
-
-	const currentLocale = $derived($locale === 'en' ? 'en' : 'zh');
 
 	onMount(async () => {
 		const response = await authApi.setupStatus();
@@ -66,33 +64,8 @@
 </svelte:head>
 
 <div class="relative min-h-screen flex items-center justify-center bg-canvas px-4">
-	<div
-		class="fixed right-4 top-4 inline-flex items-center rounded-full border border-line bg-raised p-0.5 text-meta"
-		role="group"
-		aria-label={$t('uxGuardrails.auth.switchLanguage')}
-	>
-		<button
-			type="button"
-			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
-			'zh'
-				? 'border border-fg bg-selected text-fg'
-				: 'border border-transparent text-fg-muted hover:text-fg'}"
-			aria-pressed={currentLocale === 'zh'}
-			onclick={() => setLocale('zh')}
-		>
-			中文
-		</button>
-		<button
-			type="button"
-			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
-			'en'
-				? 'border border-fg bg-selected text-fg'
-				: 'border border-transparent text-fg-muted hover:text-fg'}"
-			aria-pressed={currentLocale === 'en'}
-			onclick={() => setLocale('en')}
-		>
-			English
-		</button>
+	<div class="fixed end-4 top-4 z-40">
+		<LocaleSwitcher variant="compact" />
 	</div>
 
 	<div class="max-w-md w-full space-y-8">

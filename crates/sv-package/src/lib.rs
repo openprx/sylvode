@@ -18,8 +18,10 @@ pub use container::{
 };
 pub use error::{ErrorCode, PackageError, Result};
 pub use manifest::{
-    ActionEntry, Bind, Compat, Kind, LayoutEntry, Manifest, PageEntry, ProjectBlock, ProjectLabel, ProjectState,
-    Publisher, Request, RuleEntry, SCHEMA_ID, SiteBindingEntry,
+    ActionEntry, Bind, CANONICAL_REGIONS, Compat, Kind, LayoutEntry, MAX_DISPLAY_LOCALES, MAX_LOCALE_BUNDLE_BYTES,
+    MAX_LOCALE_BUNDLE_FILES, MAX_LOCALE_JSON_DEPTH, MAX_MANIFEST_LOCALES, MAX_MANIFEST_REGIONS, Manifest, PageEntry,
+    ProjectBlock, ProjectLabel, ProjectState, Publisher, Request, RuleEntry, SCHEMA_ID, SiteBindingEntry,
+    is_canonical_region, is_locale_bundle_path, is_valid_bcp47_tag,
 };
 pub use sign::{
     SIGNING_DOMAIN, canonical_bytes, generate_pkcs8, hex, key_id, keypair_from_pkcs8, package_digest, public_key,

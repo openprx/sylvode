@@ -805,7 +805,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                       {(action) => (
                                         <button
                                           type="button"
-                                          class="cursor-pointer border-0 bg-transparent p-0 text-left font-inherit text-inherit after:absolute after:inset-0"
+                                          class="cursor-pointer border-0 bg-transparent p-0 text-start font-inherit text-inherit after:absolute after:inset-0"
                                           onClick={() => void runtime.run(action(), { row })}
                                         >
                                           {title()}
@@ -819,7 +819,7 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                         {(column) => (
                                           <div class="flex items-baseline justify-between gap-3">
                                             <dt class="text-secondary">{columnLabel(column)}</dt>
-                                            <dd class="m-0 min-w-0 break-words text-right tabular [&_a]:relative">
+                                            <dd class="m-0 min-w-0 break-words text-end tabular [&_a]:relative">
                                               {columnValue(row, column)}
                                             </dd>
                                           </div>

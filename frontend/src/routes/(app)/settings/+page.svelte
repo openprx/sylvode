@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
-	import { setLocale } from '#lib/i18n/index.js';
+	import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { authApi, type User } from '#lib/api/auth.js';
@@ -16,7 +16,7 @@
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import ConnectedAppsPersonal from '#lib/oauth/ConnectedAppsPersonal.svelte';
 	import NotificationPreferences from '#lib/notifications/NotificationPreferences.svelte';
-	import { locale, t } from 'svelte-i18n';
+	import { t } from 'svelte-i18n';
 
 	let loading = $state(true);
 	let loadError = $state('');
@@ -175,15 +175,7 @@
 				<label class="mb-1 block text-support font-medium text-fg" for="language"
 					>{$t('settings.language')}</label
 				>
-				<select
-					id="language"
-					class="block w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-					onchange={(e) => setLocale((e.target as HTMLSelectElement).value)}
-					value={$locale}
-				>
-					<option value="zh">{$t('settings.zh')}</option>
-					<option value="en">{$t('settings.en')}</option>
-				</select>
+				<LocaleSwitcher id="language" variant="field" ariaLabel={$t('settings.language')} />
 			</div>
 		</div>
 	</Card>

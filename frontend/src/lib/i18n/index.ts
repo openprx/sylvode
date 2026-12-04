@@ -1,6 +1,29 @@
 import { browser } from '$app/env';
 import { init, locale, register } from 'svelte-i18n';
 import { mergeMessages, type Messages } from '../ui/foundations/messages';
+import {
+	DEFAULT_LOCALE,
+	SUPPORTED_LOCALES,
+	getFallbackChain,
+	getLocaleMeta,
+	isRtlLocale,
+	isSupportedLocale,
+	normalizeLocale,
+	type LocaleMeta,
+	type SupportedLocale
+} from './locales';
+
+export {
+	DEFAULT_LOCALE,
+	SUPPORTED_LOCALES,
+	getFallbackChain,
+	getLocaleMeta,
+	isRtlLocale,
+	isSupportedLocale,
+	normalizeLocale,
+	type LocaleMeta,
+	type SupportedLocale
+};
 
 // Each `lib/ui` component and each feature folder under `lib/` (`shell`, `surface`, `project`, `oauth`,
 // `milestones`, `notifications`, `governance`, `admin`, `setup`, `flow`, `webhooks`, `people`, `nav`, `forms`, `market`) keeps its own
@@ -43,30 +66,48 @@ register('en', async () =>
 	)
 );
 
-const supportedLocales = new Set(['zh', 'en']);
+type LazyPackLocale = Exclude<SupportedLocale, 'zh' | 'en'>;
 
-function normalizeLocale(lang: string | null): 'zh' | 'en' {
-	return lang === 'en' ? 'en' : 'zh';
+const LAZY_PACK_LOADERS: Record<LazyPackLocale, () => Promise<Messages>> = {
+	'zh-TW': async () => (await import('./packs/zh-TW.json')).default as Messages,
+	ja: async () => (await import('./packs/ja.json')).default as Messages,
+	ko: async () => (await import('./packs/ko.json')).default as Messages,
+	es: async () => (await import('./packs/es.json')).default as Messages,
+	fr: async () => (await import('./packs/fr.json')).default as Messages,
+	de: async () => (await import('./packs/de.json')).default as Messages,
+	'pt-BR': async () => (await import('./packs/pt-BR.json')).default as Messages,
+	ru: async () => (await import('./packs/ru.json')).default as Messages,
+	ar: async () => (await import('./packs/ar.json')).default as Messages,
+	hi: async () => (await import('./packs/hi.json')).default as Messages,
+	id: async () => (await import('./packs/id.json')).default as Messages,
+	vi: async () => (await import('./packs/vi.json')).default as Messages,
+	th: async () => (await import('./packs/th.json')).default as Messages
+};
+
+for (const [code, loader] of Object.entries(LAZY_PACK_LOADERS)) {
+	register(code, loader);
 }
 
 function syncDocumentLang(lang: string): void {
 	if (browser) {
-		document.documentElement.lang = normalizeLocale(lang);
+		const next = normalizeLocale(lang, DEFAULT_LOCALE);
+		document.documentElement.lang = next;
+		document.documentElement.dir = isRtlLocale(next) ? 'rtl' : 'ltr';
 	}
 }
 
-const savedLocale =
-	browser && supportedLocales.has(localStorage.getItem('locale') ?? '')
-		? normalizeLocale(localStorage.getItem('locale'))
-		: 'zh';
+const storedLocale = browser ? localStorage.getItem('locale') : null;
+const savedLocale: SupportedLocale = storedLocale
+	? normalizeLocale(storedLocale, DEFAULT_LOCALE)
+	: DEFAULT_LOCALE;
 
 init({
-	fallbackLocale: 'zh',
+	fallbackLocale: 'en',
 	initialLocale: savedLocale
 });
 
 export function setLocale(lang: string): void {
-	const next = normalizeLocale(lang);
+	const next = normalizeLocale(lang, DEFAULT_LOCALE);
 	locale.set(next);
 	syncDocumentLang(next);
 	if (browser) {

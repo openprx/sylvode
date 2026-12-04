@@ -2,7 +2,7 @@
 
 <script lang="ts">
 	import { describeResult } from '#lib/i18n/describe.js';
-	import { setLocale } from '#lib/i18n/index.js';
+	import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -13,7 +13,7 @@
 	import { safeReturnTo } from '#lib/oauth/return-to.js';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { locale, t } from 'svelte-i18n';
+	import { t } from 'svelte-i18n';
 	import Eye from '@lucide/svelte/icons/eye';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import BrandMark from '#lib/shell/brand/BrandMark.svelte';
@@ -24,8 +24,6 @@
 	let loading = $state(false);
 	let formError = $state('');
 	let needsSetup = $state(false);
-
-	const currentLocale = $derived($locale === 'en' ? 'en' : 'zh');
 
 	// The link to the first-run page shows only while the instance has no account; a failed check
 	// shows nothing.
@@ -79,33 +77,8 @@
 </svelte:head>
 
 <div class="relative min-h-screen flex items-center justify-center bg-canvas px-4">
-	<div
-		class="fixed right-4 top-4 inline-flex items-center rounded-full border border-line bg-raised p-0.5 text-meta"
-		role="group"
-		aria-label={$t('uxGuardrails.auth.switchLanguage')}
-	>
-		<button
-			type="button"
-			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
-			'zh'
-				? 'border border-fg bg-selected text-fg'
-				: 'border border-transparent text-fg-muted hover:text-fg'}"
-			aria-pressed={currentLocale === 'zh'}
-			onclick={() => setLocale('zh')}
-		>
-			中文
-		</button>
-		<button
-			type="button"
-			class="rounded-full px-3 py-1 font-medium motion-safe:transition-colors {currentLocale ===
-			'en'
-				? 'border border-fg bg-selected text-fg'
-				: 'border border-transparent text-fg-muted hover:text-fg'}"
-			aria-pressed={currentLocale === 'en'}
-			onclick={() => setLocale('en')}
-		>
-			English
-		</button>
+	<div class="fixed end-4 top-4 z-40">
+		<LocaleSwitcher variant="compact" />
 	</div>
 
 	<div class="max-w-md w-full space-y-8">

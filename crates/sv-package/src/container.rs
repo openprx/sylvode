@@ -14,7 +14,9 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use crate::error::{ErrorCode, PackageError, Result};
-use crate::manifest::Manifest;
+use crate::manifest::{
+    MAX_LOCALE_BUNDLE_BYTES, MAX_LOCALE_BUNDLE_FILES, MAX_LOCALE_JSON_DEPTH, Manifest, is_locale_bundle_path,
+};
 use crate::sign;
 
 /// Name of the manifest entry.
@@ -287,10 +289,16 @@ pub fn unpack(bytes: &[u8], limits: &Limits) -> Result<UnverifiedPackage> {
 
     let mut files = BTreeMap::new();
     for e in entries.iter().filter(|e| listed.contains(e.name.as_str())) {
+        let is_locale = is_locale_bundle_path(&e.name);
+        let entry_limit = if is_locale {
+            limits.max_entry_bytes.min(MAX_LOCALE_BUNDLE_BYTES)
+        } else {
+            limits.max_entry_bytes
+        };
         let (data, compressed) = {
             let f = archive.by_index(e.index).map_err(|er| zip_err(&er))?;
             let compressed = f.compressed_size();
-            (read_limited(f, limits.max_entry_bytes, &e.name)?, compressed)
+            (read_limited(f, entry_limit, &e.name)?, compressed)
         };
         let size = data.len() as u64;
         total += size;
@@ -309,6 +317,9 @@ pub fn unpack(bytes: &[u8], limits: &Limits) -> Result<UnverifiedPackage> {
                 ErrorCode::DigestMismatch,
                 format!("`{}` does not match its digest", e.name),
             ));
+        }
+        if is_locale {
+            validate_locale_bundle_json(&e.name, &data)?;
         }
         files.insert(e.name.clone(), data);
     }
@@ -333,17 +344,71 @@ fn decode_signature(text: &[u8]) -> Result<Vec<u8>> {
     if raw.len() == 64 { Ok(raw) } else { Err(bad()) }
 }
 
+fn validate_locale_object(name: &str, map: &serde_json::Map<String, Value>, depth: usize) -> Result<()> {
+    if depth > MAX_LOCALE_JSON_DEPTH {
+        return Err(err(
+            ErrorCode::ManifestInvalid,
+            format!("`{name}` exceeds max JSON depth {MAX_LOCALE_JSON_DEPTH}"),
+        ));
+    }
+    for (k, v) in map {
+        match v {
+            Value::String(_) => {}
+            Value::Object(child) => validate_locale_object(name, child, depth + 1)?,
+            _ => {
+                return Err(err(
+                    ErrorCode::ManifestInvalid,
+                    format!("`{name}` must contain only nested JSON objects and string values (invalid key `{k}`)"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_locale_bundle_json(name: &str, bytes: &[u8]) -> Result<()> {
+    let parsed = crate::strict::parse_manifest(bytes).map_err(|e| {
+        err(
+            ErrorCode::ManifestInvalid,
+            format!("`{name}` invalid locale JSON: {}", e.message),
+        )
+    })?;
+    let Some(obj) = parsed.as_object() else {
+        return Err(err(
+            ErrorCode::ManifestInvalid,
+            format!("`{name}` locale bundle root must be a JSON object"),
+        ));
+    };
+    validate_locale_object(name, obj, 1)
+}
+
 /// First pass over the central directory: names, types and declared sizes, no decompression.
 fn scan_entries(archive: &mut ZipArchive<Cursor<&[u8]>>, limits: &Limits) -> Result<Vec<EntryInfo>> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     let mut declared: u64 = 0;
+    let mut locale_files: usize = 0;
     for index in 0..archive.len() {
         let f = archive.by_index_raw(index).map_err(|e| zip_err(&e))?;
         let name = std::str::from_utf8(f.name_raw())
             .map_err(|_| err(ErrorCode::PathInvalid, "entry name is not UTF-8"))?
             .to_owned();
         validate_entry_path(&name)?;
+        if name.starts_with("locales/") {
+            if !is_locale_bundle_path(&name) {
+                return Err(err(
+                    ErrorCode::PathInvalid,
+                    format!("`{name}` is not a valid locales/<bcp47>.json path"),
+                ));
+            }
+            locale_files += 1;
+            if locale_files > MAX_LOCALE_BUNDLE_FILES {
+                return Err(err(
+                    ErrorCode::TooManyEntries,
+                    format!("more than {MAX_LOCALE_BUNDLE_FILES} locale bundle files"),
+                ));
+            }
+        }
         if !seen.insert(name.to_ascii_lowercase()) {
             return Err(err(
                 ErrorCode::PathInvalid,
@@ -369,7 +434,12 @@ fn scan_entries(archive: &mut ZipArchive<Cursor<&[u8]>>, limits: &Limits) -> Res
             ));
         }
         let size = f.size();
-        if size > limits.max_entry_bytes {
+        let max_size = if is_locale_bundle_path(&name) {
+            limits.max_entry_bytes.min(MAX_LOCALE_BUNDLE_BYTES)
+        } else {
+            limits.max_entry_bytes
+        };
+        if size > max_size {
             return Err(err(ErrorCode::TooLarge, format!("`{name}` exceeds the entry limit")));
         }
         declared = declared.saturating_add(size);

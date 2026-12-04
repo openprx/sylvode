@@ -194,3 +194,41 @@ fn invalid_when_and_cel_text_are_refused_with_node_paths() {
         json!("cel_syntax")
     );
 }
+
+#[test]
+fn i18n_title_accepts_bcp47_up_to_32_and_rejects_overflow_or_bad_tags() {
+    let mut v = example();
+    let mut title = serde_json::Map::new();
+    for tag in [
+        "en", "zh", "zh-CN", "zh-TW", "zh-Hans", "zh-Hant", "es-419", "ja", "ko", "es", "fr", "de", "pt-BR", "ru",
+        "ar", "hi", "id", "vi", "th",
+    ] {
+        title.insert(tag.to_owned(), json!(format!("Title {tag}")));
+    }
+    v["title"] = Value::Object(title);
+    validate(&v, &Options::default()).expect("19 BCP-47 locales valid");
+
+    let mut bad = example();
+    bad["title"] = json!({"en": "Ok", "zh_CN": "Bad"});
+    assert!(
+        codes(&bad)
+            .iter()
+            .any(|(p, c)| p == "/title/zh_CN" && *c == ErrorCode::ShapeInvalid)
+    );
+
+    let mut too_many = example();
+    let mut over = serde_json::Map::new();
+    over.insert("en".into(), json!("Ok"));
+    for i in 0..32_u32 {
+        let a = char::from(b'a' + u8::try_from(i / 26).unwrap());
+        let b = char::from(b'a' + u8::try_from(i % 26).unwrap());
+        let tag = format!("{a}{b}-US");
+        over.insert(tag, json!("T"));
+    }
+    too_many["title"] = Value::Object(over);
+    assert!(
+        codes(&too_many)
+            .iter()
+            .any(|(p, c)| p == "/title" && *c == ErrorCode::LimitExceeded)
+    );
+}
