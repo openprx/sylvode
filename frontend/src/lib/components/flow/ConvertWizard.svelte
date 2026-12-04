@@ -580,12 +580,6 @@
 								</p>
 								<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-2">
 									<div>
-										<dt class={dtClass}>{$t('flow.bridge.convert.preview.schemaVersion')}</dt>
-										<dd class={ddClass} data-testid="flow-convert-schema-version">
-											{snap.preview.target_schema_version}
-										</dd>
-									</div>
-									<div>
 										<dt class={dtClass}>{$t('flow.bridge.convert.preview.estimatedObjects')}</dt>
 										<dd class={ddClass} data-testid="flow-convert-estimated">
 											{snap.preview.estimated_objects}
@@ -604,13 +598,26 @@
 											{/if}
 										</dd>
 									</div>
-									<div>
-										<dt class={dtClass}>{$t('flow.bridge.convert.preview.sourceFrontier')}</dt>
-										<dd class="break-all font-mono text-meta {ddClass}">
-											{snap.preview.source_frontier}
-										</dd>
-									</div>
 								</dl>
+								<details class="rounded-control border border-line bg-surface p-3">
+									<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+										{$t('uxWork.flow.technicalDetails')}
+									</summary>
+									<dl class="mt-2 grid grid-cols-1 gap-3 text-support md:grid-cols-2">
+										<div>
+											<dt class={dtClass}>{$t('flow.bridge.convert.preview.schemaVersion')}</dt>
+											<dd class={ddClass} data-testid="flow-convert-schema-version">
+												{snap.preview.target_schema_version}
+											</dd>
+										</div>
+										<div>
+											<dt class={dtClass}>{$t('flow.bridge.convert.preview.sourceFrontier')}</dt>
+											<dd class="break-all font-mono text-meta {ddClass}">
+												{snap.preview.source_frontier}
+											</dd>
+										</div>
+									</dl>
+								</details>
 
 								<div>
 									<h4 class="text-support font-semibold text-fg">
@@ -688,22 +695,29 @@
 									</dd>
 								</div>
 								<div>
-									<dt class={dtClass}>{$t('flow.bridge.convert.preview.schemaVersion')}</dt>
-									<dd class={ddClass} data-testid="flow-convert-commit-schema-version">
-										{snap.preview.target_schema_version}
-									</dd>
-								</div>
-								<div>
 									<dt class={dtClass}>{$t('flow.bridge.convert.preview.estimatedObjects')}</dt>
 									<dd class={ddClass}>{snap.preview.estimated_objects}</dd>
 								</div>
-								<div class="md:col-span-2">
-									<dt class={dtClass}>{$t('flow.bridge.convert.preview.sourceFrontier')}</dt>
-									<dd class="break-all font-mono text-meta {ddClass}">
-										{snap.preview.source_frontier}
-									</dd>
-								</div>
 							</dl>
+							<details class="rounded-control border border-line bg-surface p-3">
+								<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+									{$t('uxWork.flow.technicalDetails')}
+								</summary>
+								<dl class="mt-2 grid grid-cols-1 gap-3 text-support md:grid-cols-2">
+									<div>
+										<dt class={dtClass}>{$t('flow.bridge.convert.preview.schemaVersion')}</dt>
+										<dd class={ddClass} data-testid="flow-convert-commit-schema-version">
+											{snap.preview.target_schema_version}
+										</dd>
+									</div>
+									<div>
+										<dt class={dtClass}>{$t('flow.bridge.convert.preview.sourceFrontier')}</dt>
+										<dd class="break-all font-mono text-meta {ddClass}">
+											{snap.preview.source_frontier}
+										</dd>
+									</div>
+								</dl>
+							</details>
 
 							{#if snap.expired}
 								<div

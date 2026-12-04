@@ -11,6 +11,7 @@
 	import PortableGraphPackage from './PortableGraphPackage.svelte';
 	import { conversionAvailability } from '#lib/flow/convert-availability.js';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import type {
 		FlowExportJob,
 		FlowHistoryEntry,
@@ -76,6 +77,15 @@
 	}: Props = $props();
 
 	const currentActions = $derived(permittedActions ?? object.permitted_actions);
+	const routeWorkspaceId = $derived((page.params as { workspaceId?: string }).workspaceId ?? null);
+	const convertHref = $derived(
+		routeWorkspaceId
+			? resolve('/(app)/workspace/[workspaceId]/flow/[objectId]/convert', {
+					workspaceId: routeWorkspaceId,
+					objectId: object.id
+				})
+			: resolve('/(app)/flow/[objectId]/convert', { objectId: object.id })
+	);
 	const portablePackageAvailable = $derived(
 		object.object_type === 'page' &&
 			object.lifecycle_status === 'active' &&
@@ -473,8 +483,9 @@
 
 		{#if object.object_type === 'page'}
 			{#if conversionAvailability( { ...object, permitted_actions: currentActions ? [...currentActions] : undefined } ).mode !== 'unavailable'}
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- convertHref calls resolve(...) -->
 				<a
-					href={resolve('/(app)/flow/[objectId]/convert', { objectId: object.id })}
+					href={convertHref}
 					class="flex min-h-11 items-center justify-center rounded-control border border-fg bg-raised px-3 text-support font-medium text-fg hover:bg-surface"
 					data-testid="flow-panel-convert"
 				>
@@ -657,14 +668,19 @@
 				scopeId={object.scope_id}
 				objectId={object.id}
 				workspaceId={object.workspace_id ?? null}
-			/>
-			{#if !object.workspace_id && currentActions?.includes('manage')}
-				{#if object.object_type !== 'record' || object.record_context_supported === true}<FlowMountPanel
-						objectId={object.id}
-					/>{:else}<p class="text-support text-fg-muted">
-						{$t('flow.personal.recordContextUnavailable')}
-					</p>{/if}
-			{/if}
+			>
+				{#snippet advancedExtra()}
+					{#if !object.workspace_id && currentActions?.includes('manage')}
+						{#if object.object_type !== 'record' || object.record_context_supported === true}
+							<FlowMountPanel objectId={object.id} />
+						{:else}
+							<p class="text-support text-fg-muted">
+								{$t('flow.personal.recordContextUnavailable')}
+							</p>
+						{/if}
+					{/if}
+				{/snippet}
+			</FlowSharePanel>
 		{/if}
 	</div>
 

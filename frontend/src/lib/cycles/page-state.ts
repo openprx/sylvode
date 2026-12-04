@@ -14,7 +14,7 @@ export interface CycleItem {
 	state: string;
 	priority: string;
 	assignee_id: string | null;
-	labels: { id: string; name: string }[];
+	labels: { id: string; name: string; color?: string }[];
 	sprints: Membership[];
 }
 
