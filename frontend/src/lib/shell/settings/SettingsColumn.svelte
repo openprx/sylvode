@@ -2,6 +2,11 @@
 	import { onMount } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+	import Compass from '@lucide/svelte/icons/compass';
+	import Inbox from '@lucide/svelte/icons/inbox';
+	import Puzzle from '@lucide/svelte/icons/puzzle';
+	import Terminal from '@lucide/svelte/icons/terminal';
+	import Webhook from '@lucide/svelte/icons/webhook';
 	import X from '@lucide/svelte/icons/x';
 	import { goto } from '$app/navigation';
 	import '#lib/ui/foundations/visually-hidden.css';
@@ -91,7 +96,11 @@
 					</button>
 				{:else}
 					<ul class="list">
-						{#each group.sections as section (section.id)}
+						{#each group.sections as section, index (section.id)}
+							{@const prevSubgroup = index > 0 ? group.sections[index - 1]?.subgroupKey : undefined}
+							{#if section.subgroupKey && section.subgroupKey !== prevSubgroup}
+								<li class="subgroup" aria-hidden="true">{$t(section.subgroupKey)}</li>
+							{/if}
 							<li>
 								<!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are built by the shell -->
 								<a
@@ -102,6 +111,17 @@
 									aria-current={section.selected ? 'page' : undefined}
 									onclick={follow}
 								>
+									{#if section.icon === 'terminal'}
+										<Terminal size={15} aria-hidden="true" />
+									{:else if section.icon === 'inbox'}
+										<Inbox size={15} aria-hidden="true" />
+									{:else if section.icon === 'webhook'}
+										<Webhook size={15} aria-hidden="true" />
+									{:else if section.icon === 'compass'}
+										<Compass size={15} aria-hidden="true" />
+									{:else if section.icon === 'puzzle'}
+										<Puzzle size={15} aria-hidden="true" />
+									{/if}
 									<span class="label">{$t(section.labelKey)}</span>
 									{#if section.external}
 										<ArrowUpRight size={14} aria-hidden="true" />
@@ -181,6 +201,17 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-1);
+	}
+	.subgroup {
+		padding: var(--rf-space-4) var(--rf-space-5) var(--rf-space-1);
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-caption);
+		line-height: var(--rf-leading-caption);
+		font-weight: var(--rf-weight-medium);
+		letter-spacing: 0.02em;
+	}
+	.subgroup:first-child {
+		padding-top: var(--rf-space-1);
 	}
 	.item {
 		position: relative;

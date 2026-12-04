@@ -28,8 +28,9 @@
 	interface Props {
 		workspaceId: string;
 		projectId: string;
+		embedded?: boolean;
 	}
-	let { workspaceId, projectId }: Props = $props();
+	let { workspaceId, projectId, embedded = false }: Props = $props();
 
 	let loadState = $state<LoadState>('loading');
 	let inboundEnabled = $state(true);
@@ -185,6 +186,7 @@
 	thingKey="inbound.rules.thing"
 	state={loadState}
 	{inboundEnabled}
+	{embedded}
 	testId="alert-rules-section"
 	onretry={() => {
 		loadState = 'loading';

@@ -4605,7 +4605,11 @@
 		"reopen": "Reopen"
 	},
 	"plugins": {
-		"projectSettings": "Project settings · Plugins",
+		"projectSettings": "Plugins & Extensions",
+		"projectSettingsLead": "Install and manage plugin packages, permission grants, and interface placements for this project.",
+		"uploadHint": "Choose a .json plugin package to preview its permissions and placements before installing.",
+		"configure": "Configure",
+		"collapse": "Collapse",
 		"backToForms": "Back to Forms",
 		"manageDenied": "Only workspace owners and administrators can manage project plugins.",
 		"featureDisabled": "Project plugin packages are switched off on this server.",

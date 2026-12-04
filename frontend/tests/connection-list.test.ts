@@ -402,7 +402,11 @@ suite.check('a channel refusal of the server is a channel field error', () => {
 
 // --- what renders --------------------------------------------------------------------------------------------
 
-const viewProps = (connection: Connection, status: ReturnType<typeof parseStatus>) => ({
+const viewProps = (
+	connection: Connection,
+	status: ReturnType<typeof parseStatus>,
+	extra: Record<string, unknown> = {}
+) => ({
 	workspaceId: 'w1',
 	projectName: 'Core',
 	connection,
@@ -412,25 +416,36 @@ const viewProps = (connection: Connection, status: ReturnType<typeof parseStatus
 	onrefresh: () => {},
 	onchanged: () => {},
 	onremoved: () => {},
-	onconflict: () => {}
+	onconflict: () => {},
+	...extra
 });
 
 await suite.checkAsync(
-	'a codex tmux card names its session and its own behaviour text',
+	'a codex tmux card names its session and its own behaviour text when expanded',
 	async () => {
 		const codexTmux = conn(connectionJson('b2', 'Codex bot', 'tmux', 'codex'));
-		const html = await renderToHtml(ConnectedView, viewProps(codexTmux, parseStatus(statusJson())));
-		assert(/tmux-session-name[^>]*>QLA-codex</.test(html), 'session name');
-		assert(html.includes('tmux attach -t QLA-codex'), 'attach command');
-		assert(html.includes('execution.connection.tmux.behaviour.codex'), 'codex behaviour text');
-		assert(!html.includes('execution.connection.tmux.behaviour.claude'), 'not claude text');
+		const compact = await renderToHtml(
+			ConnectedView,
+			viewProps(codexTmux, parseStatus(statusJson()))
+		);
+		assert(/tmux-session-name[^>]*>QLA-codex</.test(compact), 'session name in summary');
+		assert(compact.includes('tmux attach -t QLA-codex'), 'attach command in summary');
+		const expanded = await renderToHtml(
+			ConnectedView,
+			viewProps(codexTmux, parseStatus(statusJson()), { defaultExpanded: true })
+		);
+		assert(expanded.includes('execution.connection.tmux.behaviour.codex'), 'codex behaviour text');
+		assert(!expanded.includes('execution.connection.tmux.behaviour.claude'), 'not claude text');
 	}
 );
 
 await suite.checkAsync(
-	'a tmux card: session name, attach command, the permission warning, actions',
+	'a tmux card: summary shows session, attach and warning; expanded tabs show settings and actions',
 	async () => {
-		const html = await renderToHtml(ConnectedView, viewProps(tmuxCard, parseStatus(statusJson())));
+		const html = await renderToHtml(
+			ConnectedView,
+			viewProps(tmuxCard, parseStatus(statusJson()), { defaultExpanded: true })
+		);
 		assert(html.includes('Build bot'), 'bot name');
 		assert(/tmux-session-name[^>]*>QLA-claude</.test(html), 'session name');
 		assert(html.includes('tmux attach -t QLA-claude'), 'attach command');
@@ -439,12 +454,19 @@ await suite.checkAsync(
 		assert(html.includes('execution.connection.tmux.behaviour.claude'), 'static text of U2');
 		assert(html.includes('data-testid="bypass-warning"'), 'the warning with no report on it');
 		assert(html.includes('/srv/dev/work'), 'working directory');
-		for (const action of ['disable', 'rotate', 'remove'])
-			assert(html.includes(`execution.connection.actions.${action}`), action);
 		assert(html.includes('execution.connection.state.enabled'), 'enabled state');
 		// The CLI row has no "Change" while the connection is tmux: one for the runner address and
 		// one for the directory remain.
 		assertEqual(html.split('execution.connection.change').length - 1, 2, 'no change for the CLI');
+		const creds = await renderToHtml(
+			ConnectedView,
+			viewProps(tmuxCard, parseStatus(statusJson()), {
+				defaultExpanded: true,
+				initialTab: 'credentials'
+			})
+		);
+		for (const action of ['disable', 'rotate', 'remove'])
+			assert(creds.includes(`execution.connection.actions.${action}`), action);
 	}
 );
 
@@ -452,7 +474,10 @@ await suite.checkAsync(
 	'a headless card has no session lines and drops the warning when checks are on',
 	async () => {
 		const normal = parseStatus(statusJson({ tmux: null, bypass: false }));
-		const html = await renderToHtml(ConnectedView, viewProps(headlessCard, normal));
+		const html = await renderToHtml(
+			ConnectedView,
+			viewProps(headlessCard, normal, { defaultExpanded: true })
+		);
 		assertEqual(html.includes('data-testid="tmux-session"'), false, 'no session block');
 		assertEqual(html.includes('tmux attach'), false, 'no attach command');
 		assertEqual(html.includes('data-testid="bypass-warning"'), false, 'no warning: checks are on');

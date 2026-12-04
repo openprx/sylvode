@@ -143,17 +143,19 @@
 
 	const selectableMembers = $derived(members.filter((member) => member.user_id !== currentUserId));
 
+	const MAX_MENTION_SUGGESTIONS = 8;
+
 	const filteredMembers = $derived.by(() => {
 		if (!showMentionDropdown) return [];
 		const q = mentionFilter.trim().toLowerCase();
-		if (!q) return selectableMembers.slice(0, 8);
+		if (!q) return selectableMembers.slice(0, MAX_MENTION_SUGGESTIONS);
 		return selectableMembers
 			.filter((member) => {
 				const name = (member.name ?? '').toLowerCase();
 				const email = (member.email ?? '').toLowerCase();
 				return name.includes(q) || email.includes(q);
 			})
-			.slice(0, 8);
+			.slice(0, MAX_MENTION_SUGGESTIONS);
 	});
 
 	const canMentionAuthor = $derived(

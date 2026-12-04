@@ -32,8 +32,9 @@
 	interface Props {
 		workspaceId: string;
 		projectId: string;
+		embedded?: boolean;
 	}
-	let { workspaceId, projectId }: Props = $props();
+	let { workspaceId, projectId, embedded = false }: Props = $props();
 
 	let loadState = $state<LoadState>('loading');
 	let inboundEnabled = $state(true);
@@ -153,6 +154,7 @@
 	thingKey="inbound.sources.thing"
 	state={loadState}
 	{inboundEnabled}
+	{embedded}
 	testId="inbound-sources-section"
 	onretry={() => {
 		loadState = 'loading';

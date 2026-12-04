@@ -167,10 +167,21 @@ suite.check('project settings: the project group only, for owners and admins', (
 	assertEqual(model[0].caption, 'Core', 'project name as caption');
 	assertEqual(
 		model[0].sections[0].href,
-		`/workspace/${W}/projects/p1/settings/plugins`,
-		'plugins section'
+		`/workspace/${W}/projects/p1/settings/execution`,
+		'execution is first section'
 	);
-	assertEqual(model[0].sections[0].selected, true, 'plugins selected');
+	const plugins = model[0].sections.find((s) => s.id === 'plugins');
+	assertEqual(plugins?.href, `/workspace/${W}/projects/p1/settings/plugins`, 'plugins section');
+	assertEqual(plugins?.selected, true, 'plugins selected');
+
+	const rulesPath = `/workspace/${W}/projects/p1/settings/alert-rules`;
+	const rulesModel = settingsNavModel(
+		buildSettingsViewer(input({ ctx: ctx(rulesPath), workspaceRole: 'admin' })),
+		ctx(rulesPath)
+	);
+	const alerts = rulesModel[0].sections.find((s) => s.id === 'inbound-sources');
+	assertEqual(alerts?.selected, true, 'alert-rules highlights the unified alerts section');
+
 	const member = input({ ctx: ctx(path), workspaceRole: 'member' });
 	assertEqual(
 		settingsNavModel(buildSettingsViewer(member), member.ctx).length,

@@ -52,6 +52,7 @@ export const PROJECT_NAV_KEYS = {
 	settings: 'shell.projectNav.settings',
 	pluginsSection: 'shell.sections.projectPlugins',
 	executionSection: 'execution.connection.title',
+	alertsHubSection: 'shell.sections.projectAlertsHub',
 	inboundSourcesSection: 'inbound.sources.title',
 	alertRulesSection: 'inbound.rules.title',
 	navigationSection: 'shell.sections.navigation',
@@ -96,11 +97,18 @@ export function projectHome(
 	return project.type_key === CUSTOM_FORM_TYPE ? `${base}/forms` : base;
 }
 
+export type ProjectSettingsGroup = 'automation' | 'alerts' | 'structure';
+export type ProjectSettingsIcon = 'terminal' | 'inbox' | 'webhook' | 'compass' | 'puzzle';
+
 export interface SettingsSectionEntry {
 	id: string;
 	label: string;
 	labelKey: string;
 	href: string;
+	group: ProjectSettingsGroup;
+	icon: ProjectSettingsIcon;
+	/** Additional route section ids that highlight this entry (e.g. alert-rules inside alerts hub). */
+	alsoMatches?: readonly string[];
 }
 
 /**
@@ -113,45 +121,50 @@ export function settingsSections(
 	options: { base?: string; translate?: NavTranslate } = {}
 ): SettingsSectionEntry[] {
 	if (!isAdmin) return [];
-	void typeKey; // every type has Plugins, Execution, Inbound sources and Alert rules; External API, Public forms and Templates join per type later
+	void typeKey;
 	const base = options.base ?? '';
 	const t = options.translate ?? identity;
 	return [
 		{
-			id: 'plugins',
-			label: t(PROJECT_NAV_KEYS.pluginsSection),
-			labelKey: PROJECT_NAV_KEYS.pluginsSection,
-			href: `${base}/settings/plugins`
-		},
-		{
 			id: 'execution',
 			label: t(PROJECT_NAV_KEYS.executionSection),
 			labelKey: PROJECT_NAV_KEYS.executionSection,
-			href: `${base}/settings/execution`
-		},
-		{
-			id: 'inbound-sources',
-			label: t(PROJECT_NAV_KEYS.inboundSourcesSection),
-			labelKey: PROJECT_NAV_KEYS.inboundSourcesSection,
-			href: `${base}/settings/inbound-sources`
-		},
-		{
-			id: 'alert-rules',
-			label: t(PROJECT_NAV_KEYS.alertRulesSection),
-			labelKey: PROJECT_NAV_KEYS.alertRulesSection,
-			href: `${base}/settings/alert-rules`
-		},
-		{
-			id: 'navigation',
-			label: t(PROJECT_NAV_KEYS.navigationSection),
-			labelKey: PROJECT_NAV_KEYS.navigationSection,
-			href: `${base}/settings/navigation`
+			href: `${base}/settings/execution`,
+			group: 'automation',
+			icon: 'terminal'
 		},
 		{
 			id: 'drafts',
 			label: t(PROJECT_NAV_KEYS.draftsSection),
 			labelKey: PROJECT_NAV_KEYS.draftsSection,
-			href: `${base}/settings/drafts`
+			href: `${base}/settings/drafts`,
+			group: 'automation',
+			icon: 'inbox'
+		},
+		{
+			id: 'inbound-sources',
+			label: t(PROJECT_NAV_KEYS.alertsHubSection),
+			labelKey: PROJECT_NAV_KEYS.alertsHubSection,
+			href: `${base}/settings/inbound-sources`,
+			group: 'alerts',
+			icon: 'webhook',
+			alsoMatches: ['alert-rules']
+		},
+		{
+			id: 'navigation',
+			label: t(PROJECT_NAV_KEYS.navigationSection),
+			labelKey: PROJECT_NAV_KEYS.navigationSection,
+			href: `${base}/settings/navigation`,
+			group: 'structure',
+			icon: 'compass'
+		},
+		{
+			id: 'plugins',
+			label: t(PROJECT_NAV_KEYS.pluginsSection),
+			labelKey: PROJECT_NAV_KEYS.pluginsSection,
+			href: `${base}/settings/plugins`,
+			group: 'structure',
+			icon: 'puzzle'
 		}
 	];
 }

@@ -1,7 +1,7 @@
 {
 	"drafts": {
-		"title": "Drafts",
-		"lead": "Layouts and form schemas that agents propose. Nothing here is live until a workspace owner or administrator approves it.",
+		"title": "Review Queue",
+		"lead": "Review form schemas, layouts, and write drafts proposed by agents or plugins. Nothing takes effect until an owner or admin approves it.",
 		"filter": "Show drafts by state",
 		"thing": "drafts",
 		"invalid": "Invalid",

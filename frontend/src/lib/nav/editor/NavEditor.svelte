@@ -9,6 +9,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import ProjectSettingsShell from '#lib/project/settings/ProjectSettingsShell.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import IconButton from '#lib/ui/icon-button/IconButton.svelte';
@@ -275,14 +276,7 @@
 	}
 </script>
 
-<div class="editor" data-testid="nav-editor" data-nav-scope={scope}>
-	<header class="head">
-		<h1>
-			{scope === 'workspace' ? $t('nav.editor.workspaceTitle') : $t('nav.editor.projectTitle')}
-		</h1>
-		<p class="lead">{$t('nav.editor.lead')}</p>
-	</header>
-
+{#snippet editorBody()}
 	{#if load.status === 'loading'}
 		<StateBlock kind="loading" thing={$t('nav.editor.thing')} />
 	{:else if load.status === 'forbidden'}
@@ -304,23 +298,32 @@
 			<SecurityWarning tone="danger" title={$t('nav.editor.saveFailed')}>{problem}</SecurityWarning>
 		{/if}
 
-		<div class="bar">
-			<Button
-				variant="primary"
-				loading={saving}
-				loadingLabel={$t('nav.editor.saving')}
-				disabled={!dirty}
-				disabledReason={$t('nav.editor.nothingToSave')}
-				onclick={() => void save()}>{$t('nav.editor.save')}</Button
-			>
-			<Button variant="text" disabled={!dirty} onclick={() => (draft = saved)}>
-				{$t('nav.editor.discard')}
-			</Button>
-			<Button variant="danger-quiet" disabled={isDefault} onclick={() => void reset()}>
-				{$t('nav.editor.reset')}
-			</Button>
-			{#if dirty}<span class="unsaved" data-nav-unsaved>{$t('nav.editor.unsaved')}</span>{/if}
-		</div>
+		{#if scope !== 'project'}
+			<div class="bar">
+				<Button
+					variant="primary"
+					loading={saving}
+					loadingLabel={$t('nav.editor.saving')}
+					disabled={!dirty}
+					disabledReason={$t('nav.editor.nothingToSave')}
+					onclick={() => void save()}>{$t('nav.editor.save')}</Button
+				>
+				<Button variant="text" disabled={!dirty} onclick={() => (draft = saved)}>
+					{$t('nav.editor.discard')}
+				</Button>
+				<Button variant="danger-quiet" disabled={isDefault} onclick={() => void reset()}>
+					{$t('nav.editor.reset')}
+				</Button>
+				{#if dirty}<span class="unsaved" data-nav-unsaved>{$t('nav.editor.unsaved')}</span>{/if}
+			</div>
+		{:else if dirty}
+			<div class="unsaved-banner" data-nav-unsaved>
+				<span class="unsaved">{$t('nav.editor.unsaved')}</span>
+				<Button variant="text" size="sm" onclick={() => (draft = saved)}>
+					{$t('nav.editor.discard')}
+				</Button>
+			</div>
+		{/if}
 
 		{#each draft.sections as section, s (section.id)}
 			<section
@@ -485,15 +488,51 @@
 		{/if}
 	{/if}
 	<div class="sr-only" role="status" aria-live="polite" data-nav-live>{announcement}</div>
-</div>
+{/snippet}
+
+{#if scope === 'project'}
+	<div data-nav-scope={scope}>
+		<ProjectSettingsShell
+			title={$t('nav.editor.projectTitle')}
+			description={$t('nav.editor.lead')}
+			testId="nav-editor"
+		>
+			{#snippet actions()}
+				{#if load.status === 'ready' && draft}
+					<Button variant="danger-quiet" disabled={isDefault} onclick={() => void reset()}>
+						{$t('nav.editor.reset')}
+					</Button>
+					<Button
+						variant="primary"
+						loading={saving}
+						loadingLabel={$t('nav.editor.saving')}
+						disabled={!dirty}
+						disabledReason={$t('nav.editor.nothingToSave')}
+						onclick={() => void save()}
+					>
+						{$t('nav.editor.save')}
+					</Button>
+				{/if}
+			{/snippet}
+			{@render editorBody()}
+		</ProjectSettingsShell>
+	</div>
+{:else}
+	<div class="editor" data-testid="nav-editor" data-nav-scope={scope}>
+		<header class="head">
+			<h1>{$t('nav.editor.workspaceTitle')}</h1>
+			<p class="lead">{$t('nav.editor.lead')}</p>
+		</header>
+		{@render editorBody()}
+	</div>
+{/if}
 
 <style>
 	.editor {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-8);
-		padding: var(--rf-space-9);
-		max-width: 56rem;
+		gap: var(--rf-space-6);
+		max-width: 920px;
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
 	}
@@ -514,23 +553,34 @@
 		align-items: center;
 		gap: var(--rf-space-4);
 	}
+	.unsaved-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--rf-space-3);
+		padding: var(--rf-space-3) var(--rf-space-4);
+		border-radius: var(--rf-radius-sm);
+		background: var(--rf-warning-bg);
+	}
 	.unsaved {
-		color: var(--rf-secondary);
+		color: var(--rf-warning);
 		font-size: var(--rf-size-meta);
+		font-weight: var(--rf-weight-medium);
 	}
 	.section {
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-4);
-		padding: var(--rf-space-6);
-		border: var(--rf-border-width) solid var(--rf-border);
-		border-radius: var(--rf-radius-md);
+		padding: var(--rf-space-5);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-card);
+		background: var(--rf-surface-white);
 	}
 	.section-head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: end;
-		gap: var(--rf-space-6);
+		gap: var(--rf-space-5);
 	}
 	.entries {
 		list-style: none;
@@ -549,9 +599,9 @@
 		align-items: center;
 		gap: var(--rf-space-4);
 		padding: var(--rf-space-3) var(--rf-space-4);
-		border: var(--rf-border-width) solid var(--rf-border);
+		border: var(--rf-border-width) solid var(--rf-line);
 		border-radius: var(--rf-radius-sm);
-		background: var(--rf-surface);
+		background: var(--rf-bg);
 	}
 	.entry.dragging {
 		opacity: 0.5;

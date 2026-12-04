@@ -1,5 +1,16 @@
 {
 	"inbound": {
+		"hub": {
+			"title": "告警接入",
+			"description": "接入外部监控或安全系统事件，并通过规则自动创建事项或指派机器人响应。",
+			"tabsLabel": "告警接入分组",
+			"step1Title": "创建入站来源",
+			"step1Body": "生成专属 Webhook 地址、令牌与签名密钥",
+			"step2Title": "配置告警规则",
+			"step2Body": "按事件类型与严重级别筛选并指派处理动作",
+			"step3Title": "自动建单与响应",
+			"step3Body": "自动创建告警事项、通知成员或派发机器人"
+		},
 		"forbidden": "只有工作区所有者和管理员可以管理本项目的告警来源和规则。",
 		"disabledOnServer": "本服务器已关闭入站事件（[inbound] enabled = false）。可以先配置来源，但在管理员开启之前所有事件都会被拒绝。",
 		"sources": {

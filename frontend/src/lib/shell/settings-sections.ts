@@ -1,4 +1,8 @@
-import { settingsSections } from '../project/nav';
+import {
+	settingsSections,
+	type ProjectSettingsGroup,
+	type ProjectSettingsIcon
+} from '../project/nav';
 import type { RouteContext, SettingsGroup } from './route-map';
 
 export interface SettingsViewer {
@@ -21,6 +25,12 @@ export interface SettingsSectionModel {
 	href: string;
 	/** Leaves settings mode (an outbound link). */
 	external?: boolean;
+	/** Optional visual icon for project settings rows. */
+	icon?: ProjectSettingsIcon;
+	/** Optional subgroup caption within project settings. */
+	subgroupKey?: string;
+	/** Additional route section ids that map to this nav item. */
+	alsoMatches?: readonly string[];
 }
 
 export interface SettingsGroupModel {
@@ -41,6 +51,12 @@ const GROUP_KEYS: Record<SettingsGroup, string> = {
 	project: 'shell.sections.groups.project'
 };
 
+const PROJECT_SUBGROUP_KEYS: Record<ProjectSettingsGroup, string> = {
+	automation: 'shell.sections.groups.projectAutomation',
+	alerts: 'shell.sections.groups.projectAlerts',
+	structure: 'shell.sections.groups.projectStructure'
+};
+
 /** The groups and sections the viewer may see, in display order. */
 export function settingsGroups(viewer: SettingsViewer): SettingsGroupModel[] {
 	if (viewer.project) {
@@ -55,7 +71,10 @@ export function settingsGroups(viewer: SettingsViewer): SettingsGroupModel[] {
 				sections: settingsSections(p.typeKey, true, { base }).map((s) => ({
 					id: s.id,
 					labelKey: s.labelKey,
-					href: s.href
+					href: s.href,
+					icon: s.icon,
+					subgroupKey: PROJECT_SUBGROUP_KEYS[s.group],
+					alsoMatches: s.alsoMatches
 				}))
 			}
 		];
@@ -138,6 +157,8 @@ export function sectionFor(
 	if (!ctx.settings) return null;
 	const { group: groupId, section: sectionId } = ctx.settings;
 	const group = groups.find((g) => g.id === groupId);
-	const section = group?.sections.find((s) => s.id === sectionId);
+	const section = group?.sections.find(
+		(s) => s.id === sectionId || Boolean(s.alsoMatches?.includes(sectionId))
+	);
 	return group && section ? { group, section } : null;
 }

@@ -70,8 +70,11 @@ const RULES: readonly TitleRule[] = [
 		/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/plugins\/creator$/,
 		'plugins.creator.title'
 	),
-	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings(\/plugins)?$/, 'plugins.projectSettings'),
-	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/execution$/, 'execution.connection.title'),
+	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/plugins$/, 'plugins.projectSettings'),
+	rule(
+		/^\/workspace\/[^/]+\/projects\/[^/]+\/settings(\/execution)?$/,
+		'execution.connection.title'
+	),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/inbound-sources$/, 'inbound.sources.title'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/alert-rules$/, 'inbound.rules.title'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/navigation$/, 'shell.sections.navigation'),

@@ -223,6 +223,29 @@
 			"warning": {
 				"bypassTitle": "权限检查已关闭",
 				"bypassBody": "此机器人的任务在关闭所有权限检查的情况下运行。任务要求 CLI 执行的任何操作都以 runner 机器用户的身份运行。"
+			},
+			"connectCardTitle": "连接新机器人",
+			"connectSteps": {
+				"step1": "1. 选择机器人与 CLI",
+				"step2": "2. 填写 Runner 地址与工作目录",
+				"step3": "3. 复制配置写入 Runner 并重启"
+			},
+			"card": {
+				"configure": "配置",
+				"collapse": "收起",
+				"copiedAttach": "已复制接入命令",
+				"copyAttach": "复制接入命令",
+				"tabsLabel": "机器人配置分组",
+				"tabs": {
+					"connection": "基础连接与状态",
+					"governance": "任务与治理",
+					"credentials": "凭据与操作"
+				},
+				"dangerTitle": "凭据与生命周期操作",
+				"dangerHint": "轮换凭据会使旧配置立即失效，需将新生成的 TOML 写入 Runner 并重启。",
+				"sessionLabel": "会话",
+				"dirLabel": "目录",
+				"deliveryLabel": "投递"
 			}
 		}
 	}

@@ -223,6 +223,29 @@
 			"warning": {
 				"bypassTitle": "Permission checks are off",
 				"bypassBody": "Tasks for this bot run with all permission checks off. Anything a task asks the CLI to do runs as the runner machine's user."
+			},
+			"connectCardTitle": "Connect a bot",
+			"connectSteps": {
+				"step1": "1. Choose bot & CLI",
+				"step2": "2. Set runner address & directory",
+				"step3": "3. Paste config into runner & restart"
+			},
+			"card": {
+				"configure": "Configure",
+				"collapse": "Collapse",
+				"copiedAttach": "Copied attach command",
+				"copyAttach": "Copy attach command",
+				"tabsLabel": "Bot configuration sections",
+				"tabs": {
+					"connection": "Connection & Status",
+					"governance": "Tasks & Governance",
+					"credentials": "Credentials & Actions"
+				},
+				"dangerTitle": "Credentials & Lifecycle",
+				"dangerHint": "Rotating credentials invalidates the current secret immediately; update your runner config and restart.",
+				"sessionLabel": "Session",
+				"dirLabel": "Directory",
+				"deliveryLabel": "Delivery"
 			}
 		}
 	}

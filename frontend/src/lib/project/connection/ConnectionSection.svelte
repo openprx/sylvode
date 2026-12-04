@@ -8,7 +8,7 @@
 	import { projectsApi } from '#lib/api/projects.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
-	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
+	import ProjectSettingsShell from '../settings/ProjectSettingsShell.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import {
@@ -155,18 +155,18 @@
 	});
 </script>
 
-<div class="section" data-testid="execution-section">
-	<PageHeader
-		title={$t('execution.connection.title')}
-		description={$t('execution.connection.description')}
-		flush
-	>
+<ProjectSettingsShell
+	title={$t('execution.connection.title')}
+	description={$t('execution.connection.description')}
+	testId="execution-section"
+>
+	{#snippet actions()}
 		{#if load === 'ready' && block.phase !== 'shown' && !formOpen}
 			<Button variant="primary" onclick={() => (formOpen = true)} data-testid="connect-bot">
 				{$t('execution.connection.connect')}
 			</Button>
 		{/if}
-	</PageHeader>
+	{/snippet}
 
 	{#if load === 'loading'}
 		<StateBlock kind="loading" thing={$t('execution.connection.loadingThing')} />
@@ -194,13 +194,23 @@
 			</TipBar>
 		{/if}
 		{#if formOpen}
-			<ConnectForm
-				{workspaceId}
-				{projectId}
-				oncancel={() => (formOpen = false)}
-				onconnected={connected}
-				onreload={() => void reload()}
-			/>
+			<section class="connect-panel">
+				<header class="connect-panel-head">
+					<h2 class="connect-panel-title">{$t('execution.connection.connectCardTitle')}</h2>
+					<ol class="connect-steps">
+						<li>{$t('execution.connection.connectSteps.step1')}</li>
+						<li>{$t('execution.connection.connectSteps.step2')}</li>
+						<li>{$t('execution.connection.connectSteps.step3')}</li>
+					</ol>
+				</header>
+				<ConnectForm
+					{workspaceId}
+					{projectId}
+					oncancel={() => (formOpen = false)}
+					onconnected={connected}
+					onreload={() => void reload()}
+				/>
+			</section>
 		{:else if items.length === 0}
 			<StateBlock
 				kind="empty"
@@ -212,28 +222,64 @@
 				}}
 			/>
 		{/if}
-		{#each items as item (item.connection.bot.id)}
-			<ConnectedView
-				{workspaceId}
-				{projectName}
-				connection={item.connection}
-				status={item.status}
-				{now}
-				{refreshing}
-				onrefresh={() => void reload()}
-				onchanged={take}
-				onremoved={removed}
-				onconflict={() => (conflict = true)}
-			/>
-		{/each}
+		{#if items.length > 0}
+			<div class="cards">
+				{#each items as item (item.connection.bot.id)}
+					<ConnectedView
+						{workspaceId}
+						{projectName}
+						connection={item.connection}
+						status={item.status}
+						{now}
+						{refreshing}
+						onrefresh={() => void reload()}
+						onchanged={take}
+						onremoved={removed}
+						onconflict={() => (conflict = true)}
+					/>
+				{/each}
+			</div>
+		{/if}
 	{/if}
-</div>
+</ProjectSettingsShell>
 
 <style>
-	.section {
+	.connect-panel {
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-5);
-		max-width: 800px;
+		padding: var(--rf-space-5);
+		border: var(--rf-border-width) solid var(--rf-line-strong);
+		border-radius: var(--rf-radius-card);
+		background: var(--rf-surface-white);
+	}
+	.connect-panel-head {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-3);
+		padding-bottom: var(--rf-space-4);
+		border-bottom: var(--rf-border-width) solid var(--rf-line);
+	}
+	.connect-panel-title {
+		margin: 0;
+		font-size: var(--rf-size-subheading);
+		line-height: var(--rf-leading-subheading);
+		font-weight: var(--rf-weight-semibold);
+		color: var(--rf-text);
+	}
+	.connect-steps {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--rf-space-2) var(--rf-space-5);
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		font-size: var(--rf-size-meta);
+		color: var(--rf-secondary);
+	}
+	.cards {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-4);
 	}
 </style>

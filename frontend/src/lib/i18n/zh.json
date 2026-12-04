@@ -4605,7 +4605,11 @@
 		"reopen": "重新打开"
 	},
 	"plugins": {
-		"projectSettings": "项目设置 · 插件",
+		"projectSettings": "插件与扩展",
+		"projectSettingsLead": "安装并管理本项目的插件包、权限授权与界面扩展位置。",
+		"uploadHint": "点击选择 .json 插件包文件，上传后可预览权限与扩展位置再确认安装。",
+		"configure": "配置与权限",
+		"collapse": "收起",
 		"backToForms": "返回表单",
 		"manageDenied": "只有工作区所有者和管理员可以管理项目插件。",
 		"featureDisabled": "此服务器未启用项目插件包。",
