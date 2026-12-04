@@ -115,6 +115,7 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 		return inDestination('projects');
 	if ((segs[0] && GOVERNANCE_ROOTS.has(segs[0])) || (segs[0] === 'users' && segs[2] === 'trust'))
 		return inDestination('governance');
-	if (inWorkspace && wsSection === 'market') return inDestination('home');
+	if (inWorkspace && (wsSection === 'market' || wsSection === 'spaces'))
+		return inDestination('home');
 	return inDestination('home');
 }

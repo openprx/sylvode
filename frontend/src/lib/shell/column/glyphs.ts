@@ -13,6 +13,7 @@ import House from '@lucide/svelte/icons/house';
 import Globe from '@lucide/svelte/icons/globe';
 import Kanban from '@lucide/svelte/icons/kanban';
 import Landmark from '@lucide/svelte/icons/landmark';
+import Layers from '@lucide/svelte/icons/layers';
 import LayoutTemplate from '@lucide/svelte/icons/layout-template';
 import LayoutList from '@lucide/svelte/icons/layout-list';
 import Link from '@lucide/svelte/icons/link';
@@ -55,5 +56,6 @@ export const GLYPHS: Record<GlyphName, GlyphComponent> = {
 	star: Star,
 	'layout-template': LayoutTemplate,
 	globe: Globe,
-	puzzle: Puzzle
+	puzzle: Puzzle,
+	layers: Layers
 };

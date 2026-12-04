@@ -60,6 +60,7 @@ const RULES: readonly TitleRule[] = [
 	rule(/^\/workspace\/[^/]+\/connections$/, 'pageTitle.workspaceConnections'),
 	rule(/^\/workspace\/[^/]+\/workflows$/, 'pageTitle.workspaceWorkflows'),
 	rule(/^\/workspace\/[^/]+\/market$/, 'market.marketTitle'),
+	rule(/^\/workspace\/[^/]+\/spaces$/, 'spaces.pageTitle'),
 	rule(/^\/workspace\/[^/]+\/milestones$/, 'milestones.pageTitle.list'),
 	rule(/^\/workspace\/[^/]+\/milestones\/[^/]+$/, 'milestones.pageTitle.detail'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/issues\/[^/]+$/, 'pageTitle.issueDetail'),

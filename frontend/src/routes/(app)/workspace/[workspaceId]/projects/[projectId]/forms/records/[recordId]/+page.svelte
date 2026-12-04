@@ -6,6 +6,7 @@
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import RecordCommerceActions from '#lib/components/forms/RecordCommerceActions.svelte';
 	import RecordDetailEditDrawer from '#lib/components/forms/RecordDetailEditDrawer.svelte';
+	import UniversalLinksPanel from '#lib/spaces/UniversalLinksPanel.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
@@ -1574,6 +1575,17 @@
 								</p>
 							</div>
 						</details>
+					{/if}
+					{#if record}
+						<UniversalLinksPanel
+							{workspaceId}
+							entityKind="form_record"
+							entityId={record.id}
+							spaceId={projectId}
+							compact
+							collapsible
+							defaultOpen={false}
+						/>
 					{/if}
 				</aside>
 			</div>

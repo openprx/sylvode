@@ -31,7 +31,8 @@ export type GlyphName =
 	| 'star'
 	| 'layout-template'
 	| 'globe'
-	| 'puzzle';
+	| 'puzzle'
+	| 'layers';
 
 export interface NavRow {
 	/** Unique in the whole column. */

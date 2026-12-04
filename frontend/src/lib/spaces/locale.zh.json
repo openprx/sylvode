@@ -1,0 +1,271 @@
+{
+	"spaces": {
+		"pageTitle": "Sylvode - 自由空间",
+		"title": "自由空间",
+		"navLabel": "自由空间",
+		"subtitle": "按门店、区域、产线或项目自由嵌套空间，像搭积木一样按需挂载功能模块。",
+		"quickEntry": "自由空间",
+		"presetQuickAction": "场景拼装",
+		"newSpace": "新建空间",
+		"newChildSpace": "新建子空间",
+		"applyPreset": "一键行业模板",
+		"allRegions": "全部区域",
+		"directWorkbench": "直达工作台",
+		"directWorkbenchHint": "无需创建项目，直接挂载在工作区根节点的常用能力。",
+		"treeTitle": "空间结构",
+		"treeEmptyTitle": "还没有搭建空间",
+		"treeEmptyBody": "可以直接套用行业模板一键生成，也可以从空白空间开始自由拼装。",
+		"selectSpaceHint": "从左侧选择一个空间，查看并拼装已挂载的功能模块。",
+		"mountCount": "{count} 个模块",
+		"addChildAria": "在“{name}”下新建子空间",
+		"expandAria": "展开子空间",
+		"collapseAria": "收起子空间",
+		"actions": {
+			"editDiy": "编辑 / 移动 / 权限",
+			"addModule": "添加模块",
+			"enter": "进入",
+			"detach": "拆离",
+			"detachLinked": "拆离（不影响源数据）",
+			"deleteSpace": "删除空间",
+			"pause": "暂停模块",
+			"enable": "启用模块"
+		},
+		"badges": {
+			"owned": "自有",
+			"linked": "共享引用",
+			"inherited": "继承",
+			"enabled": "运行中",
+			"paused": "已暂停",
+			"aclInherited": "继承权限",
+			"aclIsolated": "独立权限",
+			"allLocales": "全部语言"
+		},
+		"mounts": {
+			"title": "已挂载模块",
+			"subtitle": "随时启用、暂停或拆离模块；拆离仅移除入口，不会删除源数据。",
+			"emptyTitle": "暂未挂载模块",
+			"emptyBody": "点击右上角“添加模块”，像搭积木一样为当前空间勾选所需能力。",
+			"sourceSpace": "来源空间：{name}",
+			"toggledOn": "已启用模块",
+			"toggledOff": "已暂停模块",
+			"detached": "模块已拆离（源数据已保留）",
+			"detachConfirmTitle": "拆离“{module}”？",
+			"detachConfirmBody": "仅从当前空间移除该模块入口，不会删除底层表单、工单或页面数据。你可以随时重新挂载。",
+			"detachConfirmAction": "确认拆离",
+			"conflictTitle": "仍有其他空间引用此模块",
+			"conflictBody": "请先在以下空间中拆离对应的共享引用，再拆离当前自有模块："
+		},
+		"deleteDialog": {
+			"title": "删除空间“{name}”？",
+			"body": "将同时删除该空间及其所有子空间的节点与挂载配置。若有其他空间通过共享引用依赖其自有资源，系统会自动拦截保护。",
+			"confirm": "删除空间",
+			"busy": "正在删除…",
+			"deleted": "空间已删除",
+			"conflictTitle": "删除已拦截：存在外部共享引用",
+			"conflictBody": "以下空间正引用本空间或其子空间的自有资源，请先在对应空间拆离引用后再删除："
+		},
+		"nodeKinds": {
+			"workspace_root": "工作区根",
+			"space": "通用空间",
+			"store": "门店",
+			"region": "区域",
+			"asset": "设备 / 资产",
+			"app_space": "应用空间"
+		},
+		"regions": {
+			"global": "全球通用",
+			"cn": "中国大陆",
+			"eu": "欧洲",
+			"na": "北美",
+			"sea": "东南亚",
+			"mena": "中东与北非",
+			"latam": "拉美",
+			"jp": "日本",
+			"kr": "韩国",
+			"in": "印度",
+			"anz": "澳新",
+			"uk": "英国",
+			"af": "非洲"
+		},
+		"modules": {
+			"work_items": {
+				"title": "工单与任务",
+				"desc": "跟踪事项、问题处理与团队协作。"
+			},
+			"board": {
+				"title": "看板",
+				"desc": "按状态列可视化推进业务与研发流程。"
+			},
+			"sprints": {
+				"title": "迭代 / 排期",
+				"desc": "按周期组织排班、产线排期或版本迭代。"
+			},
+			"forms": {
+				"title": "通用表单",
+				"desc": "搭建商品、订单、巡检、客户等结构化业务台账。"
+			},
+			"form": {
+				"title": "指定表单",
+				"desc": "直达某一张特定表单视图或共享台账。"
+			},
+			"flow": {
+				"title": "Flow 文档",
+				"desc": "实时协作编写 SOP 规范、手册与方案。"
+			},
+			"site": {
+				"title": "前台站点",
+				"desc": "对外发布点单页、商品站或客户门户。"
+			},
+			"installation": {
+				"title": "插件与应用",
+				"desc": "挂载并运行已安装的扩展插件能力。"
+			},
+			"governance": {
+				"title": "协作治理",
+				"desc": "将关键变更接入提案、评审与信任治理。"
+			},
+			"layout": {
+				"title": "自定义页面",
+				"desc": "以声明式布局拼装专属业务视图与看板。"
+			},
+			"alerts": {
+				"title": "告警接入",
+				"desc": "统一接收安全告警、设备异常与外部事件。"
+			},
+			"ai_runner": {
+				"title": "AI 执行器",
+				"desc": "配置与调度自动化智能体执行任务。"
+			}
+		},
+		"presets": {
+			"modalTitle": "一键行业模板拼装",
+			"modalSubtitle": "选择贴合你业务的起手模板，系统会自动建好空间层级与常用模块，后续随时可增删改。",
+			"regionLabel": "默认业务区域",
+			"localeLabel": "默认语言",
+			"localeAuto": "跟随区域自动选择",
+			"spacesCount": "创建 {count} 个空间",
+			"applyAction": "立即生成空间",
+			"applying": "正在生成…",
+			"appliedToast": "已生成 {spaces} 个空间与 {mounts} 个模块",
+			"retail_store": {
+				"title": "连锁门店",
+				"badge": "多店 / 总部协同",
+				"desc": "包含门店前台、商品库存、订单履约与区域巡检，适合餐饮零售与连锁品牌。"
+			},
+			"solo_shop": {
+				"title": "个人微店 · 0 项目",
+				"badge": "极简上手",
+				"desc": "单空间轻量化起步，内置站点、订单表单、任务与文档，一个人也能立刻开张。"
+			},
+			"factory_ops": {
+				"title": "工厂 / 设备维保",
+				"badge": "资产 / 巡检 / 质检",
+				"desc": "覆盖设备台账、故障告警、排产计划与质量治理，适合制造与运维团队。"
+			},
+			"software_ai": {
+				"title": "软件与 AI 研发",
+				"badge": "研发 / 规范 / 智能体",
+				"desc": "整合研发看板、迭代排期、架构文档、安全告警与 AI 执行器。"
+			},
+			"blank_diy": {
+				"title": "空白自由拼装",
+				"badge": "完全自定义",
+				"desc": "创建一个干净的空白空间，由你自由勾选和组合任意模块。"
+			}
+		},
+		"drawer": {
+			"createTitle": "新建空间",
+			"editTitle": "编辑空间配置",
+			"nameLabel": "空间名称",
+			"namePlaceholder": "例如：华东旗舰店、设备维保组、订单中心",
+			"nameRequired": "请填写空间名称",
+			"iconLabel": "图标",
+			"nodeKindLabel": "空间类型",
+			"parentLabel": "上级空间",
+			"parentRootOption": "工作区顶层（无上级）",
+			"regionLabel": "所属区域",
+			"localeLabel": "默认语言",
+			"localeInherit": "不限制（跟随用户语言）",
+			"inheritAclLabel": "继承上级 / 工作区权限",
+			"inheritAclHintOn": "开启后，空间成员自动继承工作区与上级空间的访问权限，省去重复授权。",
+			"inheritAclHintOff": "关闭后，此空间采用独立权限边界，适合财务、分店或敏感区域隔离。",
+			"initialModulesLabel": "初始挂载模块（可选）",
+			"saveAction": "保存修改",
+			"createAction": "创建空间",
+			"saving": "正在保存…",
+			"createdToast": "已创建空间“{name}”",
+			"updatedToast": "空间配置已更新"
+		},
+		"addModule": {
+			"title": "为“{space}”添加模块",
+			"tabQuick": "标准模块勾选",
+			"tabLink": "引用其他空间模块",
+			"quickHint": "勾选需要的模块并一次挂载；已挂载的模块会自动标记。",
+			"alreadyMounted": "已挂载",
+			"regionsLabel": "生效区域",
+			"localesLabel": "限定语言（留空表示全部语言）",
+			"linkHint": "以共享引用（linked）方式复用总部或其他空间的模块，修改源头即可同步，拆离不影响源数据。",
+			"sourceSpaceLabel": "选择来源空间",
+			"sourceSpacePlaceholder": "请选择要引用的来源空间",
+			"sourceMountLabel": "选择要引用的模块",
+			"sourceMountPlaceholder": "请选择来源空间中的模块",
+			"noOtherSpaces": "当前工作区还没有其他空间可供引用。",
+			"noSourceMounts": "所选空间暂未挂载模块。",
+			"configLabel": "自定义过滤 / 配置（JSON 对象，可选）",
+			"configPlaceholder": "{\"scope\": \"store_only\"}",
+			"configInvalid": "配置必须是合法的 JSON 对象（例如 {}）。",
+			"submitQuick": "挂载所选模块（{count}）",
+			"submitLink": "添加共享引用",
+			"submitting": "正在挂载…",
+			"addedQuickToast": "已挂载 {count} 个模块",
+			"addedLinkToast": "已添加共享模块引用"
+		},
+		"links": {
+			"title": "跨对象关联",
+			"subtitle": "连接任意空间、工单、表单记录、Flow 规范、提案或外部链接。",
+			"addButton": "添加关联",
+			"empty": "暂未建立跨对象关联。",
+			"outgoing": "主动关联",
+			"incoming": "被以下对象关联",
+			"relationLabel": "关系类型",
+			"targetKindLabel": "目标类型",
+			"targetSpaceLabel": "选择目标空间",
+			"targetSpacePlaceholder": "请选择目标空间",
+			"targetIdLabel": "目标标识",
+			"targetUrlLabel": "外部链接地址",
+			"targetProposalLabel": "提案编号",
+			"targetIdPlaceholderUuid": "选择或输入目标对象标识",
+			"targetUrlPlaceholder": "https://example.com/...",
+			"targetProposalPlaceholder": "例如：PROP-42",
+			"targetLabelInput": "显示名称（可选，便于团队识别）",
+			"targetLabelPlaceholder": "例如：门店巡检 SOP、总部菜单模板",
+			"createAction": "确认关联",
+			"creating": "正在关联…",
+			"createdToast": "关联已建立",
+			"deletedToast": "关联已移除",
+			"unlinkAria": "移除关联",
+			"targetRequired": "请选择或填写关联目标",
+			"relations": {
+				"sop_doc": "SOP 规范",
+				"escalates_to": "升级工单",
+				"relates_to": "关联目标",
+				"governed_by": "治理约束",
+				"featured_on": "首页推荐",
+				"references": "业务引用"
+			},
+			"entityKinds": {
+				"space": "空间",
+				"work_item": "工单 / 任务",
+				"form": "表单",
+				"form_record": "表单记录",
+				"flow_page": "Flow 文档",
+				"site": "前台站点",
+				"proposal": "治理提案",
+				"alert": "安全告警",
+				"installation": "扩展插件",
+				"external": "外部链接"
+			},
+			"fallbackTarget": "已关联的{kind}"
+		}
+	}
+}
