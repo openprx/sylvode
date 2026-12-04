@@ -444,7 +444,8 @@ pub fn validate_relation_type(raw: &str) -> Result<String, ApiError> {
     Ok(trimmed)
 }
 
-/// Validates a link entity identifier (`1..=255` chars; UUID syntax when required by `kind`).
+/// Validates a link entity identifier (`1..=255` chars; UUID syntax when required by `kind`,
+/// and strict `http`/`https`/`mailto` URL validation for `external` links).
 pub fn validate_link_entity_id(kind: LinkEntityKind, raw: &str, field_name: &str) -> Result<String, ApiError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 255 || trimmed.chars().any(char::is_control) {
@@ -452,6 +453,39 @@ pub fn validate_link_entity_id(kind: LinkEntityKind, raw: &str, field_name: &str
             "link_entity_id_invalid",
             format!("{field_name} must be 1..=255 visible characters"),
         ));
+    }
+    if kind == LinkEntityKind::External {
+        let parsed = url::Url::parse(trimmed).map_err(|_| {
+            ApiError::bad_request_coded(
+                "link_external_url_invalid",
+                format!("{field_name} must be an absolute http, https, or mailto URL"),
+            )
+        })?;
+        match parsed.scheme() {
+            "http" | "https" => {
+                if parsed.host_str().is_none_or(str::is_empty) {
+                    return Err(ApiError::bad_request_coded(
+                        "link_external_url_invalid",
+                        format!("{field_name} must include a non-empty host"),
+                    ));
+                }
+            }
+            "mailto" => {
+                if parsed.path().trim().is_empty() {
+                    return Err(ApiError::bad_request_coded(
+                        "link_external_url_invalid",
+                        format!("{field_name} must be a valid mailto URL"),
+                    ));
+                }
+            }
+            _ => {
+                return Err(ApiError::bad_request_coded(
+                    "link_external_url_invalid",
+                    format!("{field_name} must use the http, https, or mailto scheme"),
+                ));
+            }
+        }
+        return Ok(trimmed.to_string());
     }
     if kind.expects_uuid_id() {
         let parsed = Uuid::parse_str(trimmed).map_err(|_| {
@@ -768,9 +802,37 @@ mod tests {
             "https://example.com/order/1"
         );
         assert_eq!(
+            validate_link_entity_id(LinkEntityKind::External, "http://example.com/path", "target_id").unwrap(),
+            "http://example.com/path"
+        );
+        assert_eq!(
+            validate_link_entity_id(LinkEntityKind::External, "mailto:ops@example.com", "target_id").unwrap(),
+            "mailto:ops@example.com"
+        );
+        assert_eq!(
             validate_link_entity_id(LinkEntityKind::Proposal, "PROP-42", "target_id").unwrap(),
             "PROP-42"
         );
+
+        // M4: Unsafe schemes, relative paths, and protocol-relative URLs must be rejected.
+        for unsafe_url in [
+            "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "blob:https://example.com/1234",
+            "file:///etc/passwd",
+            "vbscript:msgbox(1)",
+            "/relative/path",
+            "relative/path",
+            "//evil.example.com/phish",
+            "mailto:",
+            "https://",
+        ] {
+            assert!(
+                validate_link_entity_id(LinkEntityKind::External, unsafe_url, "target_id").is_err(),
+                "expected `{unsafe_url}` to be rejected"
+            );
+        }
     }
 
     #[test]

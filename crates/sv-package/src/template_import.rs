@@ -351,19 +351,51 @@ pub fn import_template_to_dir(input_path: &Path, out_dir: &Path, options: &Impor
 // Validation & normalization helpers
 // -----------------------------------------------------------------------------
 
-fn resolve_and_validate_license(root: &Value, cli_spdx: Option<&str>) -> Result<&'static str> {
-    let meta_license = root
-        .get("license")
-        .or_else(|| root.get("spdx"))
-        .or_else(|| root.pointer("/metadata/license"))
-        .or_else(|| root.pointer("/metadata/spdx"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+const LICENSE_POINTERS: &[&str] = &[
+    "/license",
+    "/spdx",
+    "/metadata/license",
+    "/metadata/spdx",
+    "/settings/license",
+    "/settings/spdx",
+];
 
+fn resolve_and_validate_license(root: &Value, cli_spdx: Option<&str>) -> Result<&'static str> {
+    let mut declared_meta: Option<(&str, &'static str)> = None;
+
+    for &ptr in LICENSE_POINTERS {
+        let Some(val) = root.pointer(ptr) else {
+            continue;
+        };
+        match val {
+            Value::Null => {}
+            Value::String(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let valid = validate_spdx_license(trimmed)?;
+                if let Some((prev_ptr, prev_license)) = declared_meta {
+                    if prev_license != valid {
+                        return Err(bad(format!(
+                            "conflicting SPDX licenses in input metadata: `{prev_license}` at `{prev_ptr}` disagrees with `{valid}` at `{ptr}`"
+                        )));
+                    }
+                } else {
+                    declared_meta = Some((ptr, valid));
+                }
+            }
+            _ => {
+                return Err(bad(format!(
+                    "SPDX license metadata at `{ptr}` must be a string (non-string values are refused)"
+                )));
+            }
+        }
+    }
+
+    let meta_license = declared_meta.map(|(_, lic)| lic);
     match (cli_spdx.map(str::trim).filter(|s| !s.is_empty()), meta_license) {
-        (Some(cli), Some(meta)) => {
-            let valid_meta = validate_spdx_license(meta)?;
+        (Some(cli), Some(valid_meta)) => {
             let valid_cli = validate_spdx_license(cli)?;
             if valid_meta != valid_cli {
                 return Err(bad(format!(
@@ -373,7 +405,7 @@ fn resolve_and_validate_license(root: &Value, cli_spdx: Option<&str>) -> Result<
             Ok(valid_cli)
         }
         (Some(cli), None) => validate_spdx_license(cli),
-        (None, Some(meta)) => validate_spdx_license(meta),
+        (None, Some(valid_meta)) => Ok(valid_meta),
         (None, None) => validate_spdx_license(""),
     }
 }
@@ -463,7 +495,7 @@ fn sanitize_summary(raw: &str) -> String {
 }
 
 /// Normalizes an arbitrary name into a valid Sylvode `snake_case` identifier (`^[a-z][a-z0-9_]{0,63}$`).
-fn normalize_identifier(raw: &str, fallback: &str, used: &mut BTreeSet<String>) -> String {
+fn normalize_identifier(raw: &str, fallback: &str, used: &mut BTreeSet<String>) -> Result<String> {
     let mut base = String::with_capacity(raw.len().min(56));
     let mut prev_underscore = false;
     for ch in raw.trim().chars() {
@@ -506,7 +538,7 @@ fn normalize_identifier(raw: &str, fallback: &str, used: &mut BTreeSet<String>) 
     }
 
     if used.insert(candidate.clone()) {
-        return candidate;
+        return Ok(candidate);
     }
     for n in 2_u32..=9999 {
         let suffix = format!("_{n}");
@@ -517,10 +549,10 @@ fn normalize_identifier(raw: &str, fallback: &str, used: &mut BTreeSet<String>) 
         }
         let next = format!("{prefix}{suffix}");
         if used.insert(next.clone()) {
-            return next;
+            return Ok(next);
         }
     }
-    candidate
+    Err(bad(format!("exhausted unique identifier suffixes for `{candidate}`")))
 }
 
 /// Builds a valid deterministic `field_id` (length `8..=80`, `[a-z0-9_]`).
@@ -686,7 +718,7 @@ fn convert_baserow(root: &Value, license: &str) -> Result<ConvertedTemplate> {
             .map(sanitize_text)
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("Table {}", idx + 1));
-        let key = normalize_identifier(&name, "table", &mut used_form_keys);
+        let key = normalize_identifier(&name, "table", &mut used_form_keys)?;
         if let Some(id_val) = table.get("id") {
             let id_str = match id_val {
                 Value::String(s) => s.clone(),
@@ -729,7 +761,7 @@ fn convert_baserow(root: &Value, license: &str) -> Result<ConvertedTemplate> {
                 .map(sanitize_text)
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| format!("Field {}", idx + 1));
-            let key = normalize_identifier(&label, "field", &mut used_field_keys);
+            let key = normalize_identifier(&label, "field", &mut used_field_keys)?;
             let field_id = make_field_id(form_key, &key);
             let baserow_type = raw_field
                 .get("type")
@@ -761,7 +793,7 @@ fn convert_baserow(root: &Value, license: &str) -> Result<ConvertedTemplate> {
                 &name_to_form_key,
                 &mut option_labels,
                 &key,
-            );
+            )?;
             field_obj.insert("type".to_owned(), Value::String(sv_type.to_owned()));
 
             if title_field.is_none() && (required || matches!(sv_type, "text" | "email")) {
@@ -839,8 +871,8 @@ fn map_baserow_field(
     name_to_form_key: &BTreeMap<String, String>,
     option_labels: &mut BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
     field_key: &str,
-) -> &'static str {
-    match baserow_type {
+) -> Result<&'static str> {
+    let sv_type = match baserow_type {
         "long_text" => "textarea",
         "number" => {
             let decimals = raw_field
@@ -874,7 +906,7 @@ fn map_baserow_field(
                     if raw_val.is_empty() {
                         continue;
                     }
-                    let opt_key = normalize_identifier(&raw_val, "opt", &mut used_opts);
+                    let opt_key = normalize_identifier(&raw_val, "opt", &mut used_opts)?;
                     opts.push(opt_key.clone());
                     let mut m = BTreeMap::new();
                     m.insert("en".to_owned(), raw_val);
@@ -910,28 +942,28 @@ fn map_baserow_field(
         "phone_number" => "phone",
         "file" => "attachment",
         "link_row" => {
-            let target_key = raw_field
-                .get("link_row_table_id")
-                .and_then(|v| match v {
-                    Value::String(s) => id_to_form_key.get(s).cloned(),
-                    Value::Number(n) => id_to_form_key.get(&n.to_string()).cloned(),
-                    _ => None,
-                })
-                .or_else(|| {
-                    raw_field
-                        .get("link_row_table")
-                        .or_else(|| raw_field.get("target_table"))
-                        .and_then(Value::as_str)
-                        .and_then(|name| {
-                            name_to_form_key
-                                .get(&name.trim().to_ascii_lowercase())
-                                .cloned()
-                                .or_else(|| {
-                                    let mut tmp = BTreeSet::new();
-                                    Some(normalize_identifier(name, "table", &mut tmp))
-                                })
-                        })
-                });
+            let target_key = match raw_field.get("link_row_table_id").and_then(|v| match v {
+                Value::String(s) => id_to_form_key.get(s).cloned(),
+                Value::Number(n) => id_to_form_key.get(&n.to_string()).cloned(),
+                _ => None,
+            }) {
+                Some(key) => Some(key),
+                None => match raw_field
+                    .get("link_row_table")
+                    .or_else(|| raw_field.get("target_table"))
+                    .and_then(Value::as_str)
+                {
+                    Some(name) => {
+                        if let Some(existing) = name_to_form_key.get(&name.trim().to_ascii_lowercase()) {
+                            Some(existing.clone())
+                        } else {
+                            let mut tmp = BTreeSet::new();
+                            Some(normalize_identifier(name, "table", &mut tmp)?)
+                        }
+                    }
+                    None => None,
+                },
+            };
             let mut relation = Map::new();
             if let Some(target) = target_key {
                 relation.insert("target_form_key".to_owned(), Value::String(target));
@@ -958,7 +990,8 @@ fn map_baserow_field(
         "autonumber" => "autonumber",
         "lookup" => "lookup",
         _ => "text",
-    }
+    };
+    Ok(sv_type)
 }
 
 // -----------------------------------------------------------------------------
@@ -1057,10 +1090,13 @@ struct XlsChoice {
     labels: BTreeMap<String, String>,
 }
 
-fn parse_xlsform_choices(root: &Value, extracted_locales: &mut BTreeSet<String>) -> BTreeMap<String, Vec<XlsChoice>> {
+fn parse_xlsform_choices(
+    root: &Value,
+    extracted_locales: &mut BTreeSet<String>,
+) -> Result<BTreeMap<String, Vec<XlsChoice>>> {
     let mut lists: BTreeMap<String, Vec<XlsChoice>> = BTreeMap::new();
     let Some(rows) = root.get("choices").and_then(Value::as_array) else {
-        return lists;
+        return Ok(lists);
     };
     let mut used_per_list: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for row in rows {
@@ -1085,7 +1121,7 @@ fn parse_xlsform_choices(root: &Value, extracted_locales: &mut BTreeSet<String>)
             continue;
         }
         let used = used_per_list.entry(list_name.to_owned()).or_default();
-        let key = normalize_identifier(raw_name, "opt", used);
+        let key = normalize_identifier(raw_name, "opt", used)?;
         let labels = extract_xlsform_labels(obj, raw_name);
         for lang in labels.keys() {
             extracted_locales.insert(lang.clone());
@@ -1095,7 +1131,7 @@ fn parse_xlsform_choices(root: &Value, extracted_locales: &mut BTreeSet<String>)
             .or_default()
             .push(XlsChoice { key, labels });
     }
-    lists
+    Ok(lists)
 }
 
 struct XlsFormBuilder {
@@ -1203,7 +1239,7 @@ fn convert_xlsform(root: &Value, license: &str) -> Result<ConvertedTemplate> {
 
     let mut extracted_locales = BTreeSet::new();
     extracted_locales.insert("en".to_owned());
-    let choices = parse_xlsform_choices(root, &mut extracted_locales);
+    let choices = parse_xlsform_choices(root, &mut extracted_locales)?;
 
     let settings = root.get("settings").and_then(Value::as_object);
     let raw_title = root
@@ -1222,7 +1258,7 @@ fn convert_xlsform(root: &Value, license: &str) -> Result<ConvertedTemplate> {
         .unwrap_or(&raw_title);
 
     let mut used_form_keys = BTreeSet::new();
-    let main_form_key = normalize_identifier(raw_form_id, "survey", &mut used_form_keys);
+    let main_form_key = normalize_identifier(raw_form_id, "survey", &mut used_form_keys)?;
     let mut main_name_i18n = BTreeMap::new();
     main_name_i18n.insert("en".to_owned(), raw_title.clone());
     if let Some(title_map) = root.get("title_i18n").and_then(Value::as_object) {
@@ -1269,7 +1305,7 @@ fn convert_xlsform(root: &Value, license: &str) -> Result<ConvertedTemplate> {
             for lang in labels.keys() {
                 extracted_locales.insert(lang.clone());
             }
-            let sec_key = normalize_identifier(&raw_name, "section", &mut section_keys_used);
+            let sec_key = normalize_identifier(&raw_name, "section", &mut section_keys_used)?;
             let sec_title = labels.get("en").cloned().unwrap_or_else(|| raw_name.clone());
             if let Some(active) = builder_stack.last_mut() {
                 active.sections.push((sec_key, sec_title, Vec::new()));
@@ -1288,10 +1324,10 @@ fn convert_xlsform(root: &Value, license: &str) -> Result<ConvertedTemplate> {
             for lang in labels.keys() {
                 extracted_locales.insert(lang.clone());
             }
-            let repeat_form_key = normalize_identifier(&raw_name, "repeat", &mut used_form_keys);
+            let repeat_form_key = normalize_identifier(&raw_name, "repeat", &mut used_form_keys)?;
             let repeat_title = labels.get("en").cloned().unwrap_or_else(|| raw_name.clone());
             if let Some(parent) = builder_stack.last_mut() {
-                let child_field_key = normalize_identifier(&raw_name, "items", &mut parent.used_field_keys);
+                let child_field_key = normalize_identifier(&raw_name, "items", &mut parent.used_field_keys)?;
                 let field_id = make_field_id(&parent.form_key, &child_field_key);
                 let mut field_obj = Map::new();
                 field_obj.insert("field_id".to_owned(), Value::String(field_id));
@@ -1342,7 +1378,7 @@ fn convert_xlsform(root: &Value, license: &str) -> Result<ConvertedTemplate> {
         let Some(active) = builder_stack.last_mut() else {
             continue;
         };
-        let field_key = normalize_identifier(&raw_name, "field", &mut active.used_field_keys);
+        let field_key = normalize_identifier(&raw_name, "field", &mut active.used_field_keys)?;
         let field_id = make_field_id(&active.form_key, &field_key);
 
         let mut field_obj = Map::new();

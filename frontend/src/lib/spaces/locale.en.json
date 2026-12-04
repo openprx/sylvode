@@ -188,7 +188,7 @@
 			"localeInherit": "Any (follow viewer locale)",
 			"inheritAclLabel": "Inherit parent & workspace permissions",
 			"inheritAclHintOn": "Members automatically inherit access from the workspace and parent spaces.",
-			"inheritAclHintOff": "Uses an isolated permission boundary for stores, finance, or regional teams.",
+			"inheritAclHintOff": "Isolated (admins & explicit grants only): hidden from regular workspace members without an explicit grant.",
 			"initialModulesLabel": "Initial modules (optional)",
 			"saveAction": "Save changes",
 			"createAction": "Create space",

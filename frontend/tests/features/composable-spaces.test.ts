@@ -333,4 +333,24 @@ test('extractReferencingSpaces and resolveLinkEndpointHref handle conflicts and 
 	);
 	assert.equal(resolveLinkEndpointHref(WS, 'proposal', 'PROP-42', null), '/proposals/PROP-42');
 	assert.equal(resolveLinkEndpointHref(WS, 'external', 'https://example.com', null), null);
+
+	// L2: Path traversal and non-UUID linkedSourceId guards
+	assert.equal(resolveLinkEndpointHref(WS, 'proposal', '.', null), null);
+	assert.equal(resolveLinkEndpointHref(WS, 'proposal', '..', null), null);
+	assert.equal(resolveLinkEndpointHref(WS, 'proposal', '../admin', null), null);
+	assert.equal(resolveLinkEndpointHref(WS, 'proposal', 'foo/bar', null), null);
+	assert.equal(
+		resolveMountHref(
+			WS,
+			{ id: SH_STORE_ID, is_system_root: false },
+			{
+				module_kind: 'forms',
+				target_id: null,
+				mount_mode: 'linked',
+				config: { source_space_id: '../../settings/members' }
+			}
+		),
+		`/workspace/${WS}/projects/${SH_STORE_ID}/forms`,
+		'non-UUID linked source_space_id must be ignored'
+	);
 });

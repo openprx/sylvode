@@ -11,11 +11,16 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
+    events::{BusinessEventInput, insert_business_event},
     locks::{self, WriterScope, WsMode},
     middleware::{
         bot_auth::{BotAuthContext, BotPermission, ensure_bot_permission, require_workspace_access_from_auth},
-        scoped_bot::{Level as BotLevel, ProjectFilter, Secondary, caller_projects, ensure_bot_level},
+        scoped_bot::{
+            Level as BotLevel, ProjectFilter, REFUSAL as SCOPED_BOT_REFUSAL, Secondary, caller_projects,
+            ensure_bot_level,
+        },
     },
+    webhook_trigger::{TriggerContext, WebhookEvent, trigger_webhooks},
 };
 
 use super::{
@@ -175,6 +180,27 @@ struct SpaceIdRow {
     space_id: Uuid,
 }
 
+#[derive(Debug, FromQueryResult)]
+struct OptionalProjectIdRow {
+    project_id: Option<Uuid>,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct LayoutScopeRow {
+    scope_kind: String,
+    scope_id: Uuid,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct BackingProjectRow {
+    id: Uuid,
+    key: String,
+    name: String,
+    description: String,
+    type_key: Option<String>,
+    type_settings: JsonValue,
+}
+
 fn stmt(sql: impl Into<String>, values: Vec<sea_orm::Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Postgres, sql, values)
 }
@@ -189,18 +215,212 @@ fn is_unique_violation(err: &sea_orm::DbErr) -> bool {
     database.code().as_deref() == Some("23505")
 }
 
-/// Enforces secondary scoped-bot / per-project approval authorization on a non-root space.
-async fn ensure_space_bot_level(
+fn is_workspace_admin(role: &str) -> bool {
+    matches!(role, "owner" | "admin")
+}
+
+/// Returns `true` when `space` or any ancestor in `space.path` has `inherit_acl = false`.
+async fn space_is_acl_restricted(
     db: &impl ConnectionTrait,
-    bot_id: Option<Uuid>,
+    workspace_id: Uuid,
+    space: &SpaceRow,
+) -> Result<bool, ApiError> {
+    if !space.inherit_acl {
+        return Ok(true);
+    }
+    let restricted = db
+        .query_one(stmt(
+            "SELECT 1 FROM sv_spaces \
+             WHERE workspace_id = $1 AND id = ANY($2) AND inherit_acl = false \
+             LIMIT 1",
+            vec![workspace_id.into(), space.path.clone().into()],
+        ))
+        .await?
+        .is_some();
+    Ok(restricted)
+}
+
+/// Returns `true` when any space in `path` is currently archived.
+async fn has_archived_ancestor(db: &impl ConnectionTrait, workspace_id: Uuid, path: &[Uuid]) -> Result<bool, ApiError> {
+    if path.is_empty() {
+        return Ok(false);
+    }
+    let archived = db
+        .query_one(stmt(
+            "SELECT 1 FROM sv_spaces \
+             WHERE workspace_id = $1 AND id = ANY($2) AND archived_at IS NOT NULL \
+             LIMIT 1",
+            vec![workspace_id.into(), path.to_vec().into()],
+        ))
+        .await?
+        .is_some();
+    Ok(archived)
+}
+
+/// Returns `true` when a bot holds an explicit per-project grant (enabled runner connection or
+/// `bot_project_grants` row reaching `needed`) on `space_id`.
+async fn bot_has_explicit_space_grant(
+    db: &impl ConnectionTrait,
+    bot_id: Uuid,
     space_id: Uuid,
-    is_system_root: bool,
+    needed: BotLevel,
+) -> Result<bool, ApiError> {
+    let has_runner = db
+        .query_one(stmt(
+            "SELECT 1 FROM bot_runners br \
+             JOIN project_bot_connections pbc ON pbc.bot_id = br.bot_id \
+             WHERE br.bot_id = $1 AND pbc.project_id = $2 AND pbc.enabled = true",
+            vec![bot_id.into(), space_id.into()],
+        ))
+        .await?
+        .is_some();
+    if has_runner {
+        return Ok(crate::services::ai_task_service::runner_bot_block(db, space_id, bot_id)
+            .await?
+            .is_none());
+    }
+
+    #[derive(FromQueryResult)]
+    struct GrantLevelRow {
+        level: String,
+    }
+    let grant = GrantLevelRow::find_by_statement(stmt(
+        "SELECT level FROM bot_project_grants WHERE bot_id = $1 AND project_id = $2",
+        vec![bot_id.into(), space_id.into()],
+    ))
+    .one(db)
+    .await?;
+    Ok(grant.is_some_and(|row| BotLevel::parse(&row.level) >= needed))
+}
+
+/// Lists space/project IDs where `bot_id` holds an explicit grant (enabled runner connection or
+/// explicit `bot_project_grants` row, excluding `default_project_level` fallbacks).
+async fn explicit_bot_granted_space_ids(
+    db: &impl ConnectionTrait,
+    bot_id: Uuid,
+    workspace_id: Uuid,
+) -> Result<Vec<Uuid>, ApiError> {
+    let rows = IdRow::find_by_statement(stmt(
+        "SELECT DISTINCT id FROM (\
+            SELECT pbc.project_id AS id \
+            FROM project_bot_connections pbc \
+            JOIN bot_runners br ON br.bot_id = pbc.bot_id \
+            WHERE pbc.bot_id = $1 AND br.workspace_id = $2 AND pbc.enabled = true \
+            UNION \
+            SELECT g.project_id AS id \
+            FROM bot_project_grants g \
+            JOIN projects p ON p.id = g.project_id \
+            WHERE g.bot_id = $1 AND p.workspace_id = $2 AND g.level IN ('read', 'comment', 'write')\
+         ) explicit_grants",
+        vec![bot_id.into(), workspace_id.into()],
+    ))
+    .all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| r.id).collect())
+}
+
+/// Requires workspace owner/admin role and (for bot callers) workspace-wide admin permission +
+/// admin seat to mutate the workspace system root space or its direct mounts.
+async fn ensure_system_root_admin(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    role: &str,
+    bot: Option<&BotAuthContext>,
+) -> Result<(), ApiError> {
+    if !is_workspace_admin(role) {
+        return Err(ApiError::forbidden(
+            "workspace admin required to modify the system root space",
+        ));
+    }
+    if let Some(bot_ctx) = bot {
+        ensure_bot_permission(bot_ctx, BotPermission::Admin)?;
+        if matches!(caller_projects(db, Some(bot_ctx.bot_id)).await?, ProjectFilter::Only(_)) {
+            return Err(ApiError::forbidden(SCOPED_BOT_REFUSAL));
+        }
+        let has_admin_seat = db
+            .query_one(stmt(
+                "SELECT 1 FROM workspace_members \
+                 WHERE workspace_id = $1 AND user_id = $2 AND role IN ('owner', 'admin')",
+                vec![workspace_id.into(), bot_ctx.bot_id.into()],
+            ))
+            .await?
+            .is_some();
+        if !has_admin_seat {
+            return Err(ApiError::forbidden(
+                "workspace admin seat required to modify the system root space",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Enforces scoped-bot project authorization, system-root admin isolation (M3), and
+/// `inherit_acl = false` fail-closed isolation (M2) on `space`.
+async fn ensure_space_access(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    role: &str,
+    bot: Option<&BotAuthContext>,
+    space: &SpaceRow,
     needed: BotLevel,
 ) -> Result<(), ApiError> {
-    if is_system_root {
+    let bot_id = bot.map(|ctx| ctx.bot_id);
+    if space.is_system_root {
+        if needed > BotLevel::Read {
+            ensure_system_root_admin(db, workspace_id, role, bot).await?;
+        } else if let Some(bid) = bot_id
+            && matches!(caller_projects(db, Some(bid)).await?, ProjectFilter::Only(_))
+        {
+            return Err(ApiError::forbidden(SCOPED_BOT_REFUSAL));
+        }
         return Ok(());
     }
-    ensure_bot_level(db, bot_id, Secondary::Project(space_id), needed).await
+
+    ensure_bot_level(db, bot_id, Secondary::Project(space.id), needed).await?;
+
+    if space_is_acl_restricted(db, workspace_id, space).await? {
+        let allowed = if is_workspace_admin(role) {
+            true
+        } else if let Some(bid) = bot_id {
+            bot_has_explicit_space_grant(db, bid, space.id, needed).await?
+        } else {
+            false
+        };
+        if !allowed {
+            return Err(ApiError::forbidden("access denied: space has isolated ACL"));
+        }
+    }
+    Ok(())
+}
+
+/// Builds a synthetic read-only `workspace_root` row for `GET /spaces` when a workspace has not
+/// yet materialized its root row via a mutating request (avoids write-in-GET).
+fn synthetic_workspace_root(workspace_id: Uuid) -> SpaceRow {
+    let id = Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!("sylvode:workspace_root:{workspace_id}").as_bytes(),
+    );
+    let now = Timestamp::now();
+    SpaceRow {
+        id,
+        workspace_id,
+        parent_id: None,
+        path: vec![id],
+        depth: 0,
+        node_kind: "workspace_root".to_string(),
+        slug: "_root".to_string(),
+        name: "Workspace Root".to_string(),
+        icon: "workspace".to_string(),
+        inherit_acl: true,
+        is_system_root: true,
+        region_code: "global".to_string(),
+        default_locale: None,
+        position: 0,
+        properties: json!({}),
+        created_at: now,
+        updated_at: now,
+        archived_at: None,
+    }
 }
 
 async fn load_space(db: &impl ConnectionTrait, workspace_id: Uuid, space_id: Uuid) -> Result<SpaceRow, ApiError> {
@@ -375,7 +595,7 @@ pub async fn list_spaces(
     if let Some(bot_ctx) = bot {
         ensure_bot_permission(bot_ctx, BotPermission::Read)?;
     }
-    let _ = require_workspace_access_from_auth(state, claims, bot, workspace_id)
+    let (_actor_id, role, _is_bot) = require_workspace_access_from_auth(state, claims, bot, workspace_id)
         .await
         .map_err(|_| ApiError::not_found("workspace not found"))?;
 
@@ -395,7 +615,16 @@ pub async fn list_spaces(
         .transpose()?;
     let include_archived = query.include_archived.unwrap_or(false);
 
-    let _ = ensure_workspace_root(&state.db, workspace_id).await?;
+    let bot_id = bot.map(|ctx| ctx.bot_id);
+    let project_filter = caller_projects(&state.db, bot_id).await?;
+    let is_scoped_caller = matches!(project_filter, ProjectFilter::Only(_));
+    let is_admin = is_workspace_admin(&role);
+
+    let explicit_grants = if !is_admin && let Some(bid) = bot_id {
+        explicit_bot_granted_space_ids(&state.db, bid, workspace_id).await?
+    } else {
+        Vec::new()
+    };
 
     let mut space_where = vec!["workspace_id = $1".to_string()];
     let mut space_vals: Vec<sea_orm::Value> = vec![workspace_id.into()];
@@ -415,6 +644,30 @@ pub async fn list_spaces(
             "(is_system_root = true OR default_locale IS NULL OR default_locale = ${idx})"
         ));
         space_vals.push(loc.clone().into());
+        idx += 1;
+    }
+    if !is_admin {
+        if explicit_grants.is_empty() {
+            space_where.push(
+                "NOT EXISTS (\
+                    SELECT 1 FROM sv_spaces anc \
+                    WHERE anc.workspace_id = $1 \
+                      AND anc.id = ANY(sv_spaces.path) \
+                      AND anc.inherit_acl = false\
+                 )"
+                .to_string(),
+            );
+        } else {
+            space_where.push(format!(
+                "(id = ANY(${idx}) OR NOT EXISTS (\
+                    SELECT 1 FROM sv_spaces anc \
+                    WHERE anc.workspace_id = $1 \
+                      AND anc.id = ANY(sv_spaces.path) \
+                      AND anc.inherit_acl = false\
+                 ))"
+            ));
+            space_vals.push(explicit_grants.into());
+        }
     }
 
     let mut spaces = SpaceRow::find_by_statement(stmt(
@@ -428,18 +681,33 @@ pub async fn list_spaces(
     .all(&state.db)
     .await?;
 
-    let bot_id = bot.map(|ctx| ctx.bot_id);
-    if let ProjectFilter::Only(allowed) = caller_projects(&state.db, bot_id).await? {
-        let allowed_set: HashSet<Uuid> = allowed.into_iter().collect();
-        spaces.retain(|space| space.is_system_root || allowed_set.contains(&space.id));
+    // L3: Never perform writes during GET /spaces; synthesize a read-only root if not yet created.
+    if !spaces.iter().any(|s| s.is_system_root) {
+        spaces.insert(0, synthetic_workspace_root(workspace_id));
     }
 
-    let visible_space_ids: Vec<Uuid> = spaces.iter().map(|s| s.id).collect();
-    let mounts = if visible_space_ids.is_empty() {
+    if let ProjectFilter::Only(allowed) = project_filter {
+        let allowed_set: HashSet<Uuid> = allowed.into_iter().collect();
+        spaces.retain(|space| space.is_system_root || allowed_set.contains(&space.id));
+        // M3: Redact root properties for project-scoped/runner bots.
+        for space in &mut spaces {
+            if space.is_system_root {
+                space.properties = json!({});
+            }
+        }
+    }
+
+    // M3: Omit root-level mounts for scoped callers.
+    let visible_mount_space_ids: Vec<Uuid> = spaces
+        .iter()
+        .filter(|s| !(is_scoped_caller && s.is_system_root))
+        .map(|s| s.id)
+        .collect();
+    let mounts = if visible_mount_space_ids.is_empty() {
         Vec::new()
     } else {
         let mut mount_where = vec!["workspace_id = $1".to_string(), "space_id = ANY($2)".to_string()];
-        let mut mount_vals: Vec<sea_orm::Value> = vec![workspace_id.into(), visible_space_ids.into()];
+        let mut mount_vals: Vec<sea_orm::Value> = vec![workspace_id.into(), visible_mount_space_ids.into()];
         let mut midx = 3usize;
         if let Some(ref region_code) = region {
             mount_where.push(format!("('global' = ANY(regions) OR ${midx} = ANY(regions))"));
@@ -477,7 +745,7 @@ pub async fn create_space(
     req: CreateSpaceRequest,
 ) -> Result<CreateSpaceResponse, ApiError> {
     if let Some(bot_ctx) = bot {
-        ensure_bot_permission(bot_ctx, BotPermission::Write)?;
+        ensure_bot_permission(bot_ctx, BotPermission::Admin)?;
     }
 
     let name = validate_name(&req.name)?;
@@ -523,10 +791,12 @@ pub async fn create_space(
     }
 
     let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
-    let bot_id = bot.map(|ctx| ctx.bot_id);
 
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::WorkspaceAdminSeat).await?;
+    if !is_workspace_admin(&role) {
+        return Err(ApiError::forbidden("workspace admin required"));
+    }
 
     let root = ensure_workspace_root(locks.tx(), workspace_id).await?;
     let parent_id = req.parent_id.unwrap_or(root.id);
@@ -534,9 +804,9 @@ pub async fn create_space(
     let tx = locks.tx();
 
     let parent = load_space(tx, workspace_id, parent_id).await?;
-    ensure_space_bot_level(tx, bot_id, parent.id, parent.is_system_root, BotLevel::Write).await?;
+    ensure_space_access(tx, workspace_id, &role, bot, &parent, BotLevel::Write).await?;
 
-    if parent.archived_at.is_some() {
+    if parent.archived_at.is_some() || has_archived_ancestor(tx, workspace_id, &parent.path).await? {
         return Err(ApiError::bad_request_coded(
             "space_parent_archived",
             "cannot create a child space under an archived space",
@@ -684,19 +954,26 @@ pub async fn update_space(
         .map(|val| validate_json_object(val, "properties"))
         .transpose()?;
 
-    let bot_id = bot.map(|ctx| ctx.bot_id);
     let mut lock_ids = vec![space_id];
     if let Some(new_parent_id) = req.parent_id {
         lock_ids.push(new_parent_id);
     }
 
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
-    let locks = locks.spaces(&lock_ids).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+    // L5: Lock the backing project row at P before sv_spaces when renaming.
+    let backing_lock_id = name.as_ref().map(|_| space_id);
+    let locks = locks.spaces_with_backing_project(&lock_ids, backing_lock_id).await?;
     let tx = locks.tx();
 
     let current = load_space(tx, workspace_id, space_id).await?;
-    ensure_space_bot_level(tx, bot_id, current.id, current.is_system_root, BotLevel::Write).await?;
+    ensure_space_access(tx, workspace_id, &role, bot, &current, BotLevel::Write).await?;
+
+    if req.inherit_acl.is_some_and(|next| next != current.inherit_acl) && !is_workspace_admin(&role) {
+        return Err(ApiError::forbidden(
+            "workspace admin required to change space ACL inheritance",
+        ));
+    }
 
     if current.is_system_root
         && (req.parent_id.is_some()
@@ -710,12 +987,43 @@ pub async fn update_space(
         ));
     }
 
+    // L5: Guard archiving/unarchiving against active children and archived ancestors.
+    match req.archived_at {
+        Some(Some(_)) => {
+            let has_active_children = tx
+                .query_one(stmt(
+                    "SELECT 1 FROM sv_spaces \
+                     WHERE workspace_id = $1 AND $2 = ANY(path) AND id <> $2 AND archived_at IS NULL \
+                     LIMIT 1",
+                    vec![workspace_id.into(), space_id.into()],
+                ))
+                .await?
+                .is_some();
+            if has_active_children {
+                return Err(ApiError::bad_request_coded(
+                    "space_has_active_children",
+                    "cannot archive a space that still has active child spaces",
+                ));
+            }
+        }
+        Some(None) => {
+            let ancestors: Vec<Uuid> = current.path.iter().copied().filter(|id| *id != space_id).collect();
+            if has_archived_ancestor(tx, workspace_id, &ancestors).await? {
+                return Err(ApiError::bad_request_coded(
+                    "space_parent_archived",
+                    "cannot unarchive a space while an ancestor space is archived",
+                ));
+            }
+        }
+        None => {}
+    }
+
     if let Some(new_parent_id) = req.parent_id
         && current.parent_id != Some(new_parent_id)
     {
         let new_parent = load_space(tx, workspace_id, new_parent_id).await?;
-        ensure_space_bot_level(tx, bot_id, new_parent.id, new_parent.is_system_root, BotLevel::Write).await?;
-        if new_parent.archived_at.is_some() {
+        ensure_space_access(tx, workspace_id, &role, bot, &new_parent, BotLevel::Write).await?;
+        if new_parent.archived_at.is_some() || has_archived_ancestor(tx, workspace_id, &new_parent.path).await? {
             return Err(ApiError::bad_request_coded(
                 "space_parent_archived",
                 "cannot move a space under an archived parent",
@@ -872,27 +1180,36 @@ pub async fn delete_space(
     if let Some(bot_ctx) = bot {
         ensure_bot_permission(bot_ctx, BotPermission::Admin)?;
     }
+    let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
     let bot_id = bot.map(|ctx| ctx.bot_id);
 
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
-    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
-    if !matches!(role.as_str(), "owner" | "admin") {
-        return Err(ApiError::forbidden(
-            "only workspace owners and admins can delete spaces",
-        ));
+    let (locks, role) = locks.writer(claims, bot, WriterScope::WorkspaceAdminSeat).await?;
+    if !is_workspace_admin(&role) {
+        return Err(ApiError::forbidden("workspace admin required"));
     }
 
-    let locks = locks.spaces(&[space_id]).await?;
-    let tx = locks.tx();
-
-    let space = load_space(tx, workspace_id, space_id).await?;
-    ensure_space_bot_level(tx, bot_id, space.id, space.is_system_root, BotLevel::Write).await?;
-
+    let space = load_space(locks.tx(), workspace_id, space_id).await?;
     if space.is_system_root {
         return Err(ApiError::bad_request_coded(
             "system_root_protected",
             "cannot delete the workspace system root space",
         ));
+    }
+
+    let subtree_ids: Vec<Uuid> = IdRow::find_by_statement(stmt(
+        "SELECT id FROM sv_spaces WHERE workspace_id = $1 AND $2 = ANY(path) ORDER BY id",
+        vec![workspace_id.into(), space_id.into()],
+    ))
+    .all(locks.tx())
+    .await?
+    .into_iter()
+    .map(|row| row.id)
+    .collect();
+
+    // H4: Enforce bot authorization across every space in the deleted subtree.
+    for sid in &subtree_ids {
+        ensure_bot_level(locks.tx(), bot_id, Secondary::Project(*sid), BotLevel::Write).await?;
     }
 
     // Refuse deletion if any resource owned by this space (or its subtree) is referenced by a
@@ -915,7 +1232,7 @@ pub async fn delete_space(
          ORDER BY ref_space.name ASC, ref_space.id ASC",
         vec![workspace_id.into(), space_id.into()],
     ))
-    .all(tx)
+    .all(locks.tx())
     .await?;
 
     if !referencing.is_empty() {
@@ -930,15 +1247,25 @@ pub async fn delete_space(
         ));
     }
 
-    let subtree_ids: Vec<Uuid> = IdRow::find_by_statement(stmt(
-        "SELECT id FROM sv_spaces WHERE workspace_id = $1 AND $2 = ANY(path)",
-        vec![workspace_id.into(), space_id.into()],
-    ))
-    .all(tx)
-    .await?
-    .into_iter()
-    .map(|row| row.id)
-    .collect();
+    // H4: Resolve all backing projects in ascending ID order and acquire full teardown locks
+    // (Flow epoch + bot_runners at S, backing projects at P, sv_spaces subtree at P).
+    let backing_projects: Vec<BackingProjectRow> = if subtree_ids.is_empty() {
+        Vec::new()
+    } else {
+        BackingProjectRow::find_by_statement(stmt(
+            "SELECT id, key, name, description, type_key, type_settings \
+             FROM projects \
+             WHERE workspace_id = $1 AND id = ANY($2) AND is_backing_space = true \
+             ORDER BY id",
+            vec![workspace_id.into(), subtree_ids.clone().into()],
+        ))
+        .all(locks.tx())
+        .await?
+    };
+    let backing_ids: Vec<Uuid> = backing_projects.iter().map(|p| p.id).collect();
+
+    let teardown = locks.spaces_teardown(&subtree_ids, &backing_ids).await?;
+    let tx = teardown.tx();
 
     tx.execute(stmt(
         "DELETE FROM sv_spaces WHERE workspace_id = $1 AND id = $2",
@@ -946,15 +1273,87 @@ pub async fn delete_space(
     ))
     .await?;
 
-    if !subtree_ids.is_empty() {
-        tx.execute(stmt(
-            "DELETE FROM projects WHERE workspace_id = $1 AND id = ANY($2) AND is_backing_space = true",
-            vec![workspace_id.into(), subtree_ids.clone().into()],
-        ))
+    let mut settled_epoch: Option<(Uuid, i64)> = None;
+    for proj in &backing_projects {
+        let fence = teardown.fence()?;
+        crate::flow::scope_mounts::fence_destination_delete(&fence, Some(proj.id)).await?;
+        insert_business_event(
+            tx,
+            BusinessEventInput {
+                workspace_id,
+                project_id: None,
+                event_type: "project.deleted".to_string(),
+                aggregate_type: "project".to_string(),
+                aggregate_id: proj.id.to_string(),
+                actor_id: Some(actor_id),
+                source: json!({ "type": "user", "actor_id": actor_id }),
+                payload: json!({
+                    "project_id": proj.id,
+                    "workspace_id": workspace_id,
+                    "key": proj.key,
+                    "name": proj.name,
+                    "description": proj.description,
+                    "type_key": proj.type_key,
+                    "type_settings": proj.type_settings,
+                    "status": "deleted"
+                }),
+                metadata: json!({
+                    "project_id": proj.id,
+                    "project_key": proj.key
+                }),
+                correlation_id: None,
+                causation_id: None,
+                idempotency_key: None,
+            },
+        )
         .await?;
+
+        let layout_scopes = crate::services::teardown::project_layout_scopes(tx, proj.id).await?;
+        if let Some((ws, epoch)) = crate::services::teardown::delete_project_content_locked(&fence, proj.id).await? {
+            settled_epoch = Some((ws, settled_epoch.map_or(epoch, |(_, prev)| prev.max(epoch))));
+        }
+        tx.execute(stmt(
+            "DELETE FROM projects WHERE workspace_id = $1 AND id = $2 AND is_backing_space = true",
+            vec![workspace_id.into(), proj.id.into()],
+        ))
+        .await
+        .map_err(|err| crate::services::teardown::refuse_blocked(ApiError::Database(err), "project"))?;
+        if let Some(scopes) = &layout_scopes {
+            crate::services::teardown::delete_layouts_of_scopes(tx, scopes).await?;
+        }
     }
 
-    locks.commit().await?;
+    teardown.commit().await?;
+
+    if let Some((ws, epoch)) = settled_epoch {
+        crate::services::bot_connections::settle_epoch(state, ws, Some(epoch)).await;
+    }
+
+    for proj in &backing_projects {
+        trigger_webhooks(
+            state.clone(),
+            TriggerContext {
+                event: WebhookEvent::ProjectDeleted,
+                workspace_id,
+                project_id: proj.id,
+                actor_id,
+                issue_id: None,
+                comment_id: None,
+                label_id: None,
+                sprint_id: None,
+                changes: None,
+                mentions: Vec::new(),
+                extra_data: Some(json!({
+                    "project": {
+                        "id": proj.id,
+                        "workspace_id": workspace_id,
+                        "status": "deleted"
+                    }
+                })),
+            },
+        );
+    }
+
     Ok(json!({
         "deleted": true,
         "id": space_id,
@@ -962,45 +1361,143 @@ pub async fn delete_space(
     }))
 }
 
-async fn resolve_mount_source_space_id(
+/// Authoritatively resolves the owning `space_id` for a targeted mount inside `workspace_id`.
+///
+/// Always queries the authoritative entity table (never trusts caller-supplied `source_space_id`)
+/// and returns `404` if the entity does not exist in `workspace_id`.
+async fn resolve_authoritative_mount_target_space(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
     module_kind: ModuleKind,
     target_id: Uuid,
-) -> Result<Option<Uuid>, ApiError> {
-    if let Some(row) = SpaceIdRow::find_by_statement(stmt(
-        "SELECT space_id FROM sv_mounts \
-         WHERE workspace_id = $1 AND module_kind = $2 AND target_id = $3 AND mount_mode = 'owned' \
-         LIMIT 1",
-        vec![workspace_id.into(), module_kind.as_str().into(), target_id.into()],
-    ))
-    .one(db)
-    .await?
-    {
-        return Ok(Some(row.space_id));
-    }
-
-    let fallback_sql = match module_kind {
-        ModuleKind::Form => {
-            Some("SELECT project_id AS space_id FROM project_forms WHERE workspace_id = $1 AND id = $2")
-        }
-        ModuleKind::Site => Some("SELECT project_id AS space_id FROM sites WHERE workspace_id = $1 AND id = $2"),
-        ModuleKind::Installation => Some(
-            "SELECT project_id AS space_id FROM installations WHERE workspace_id = $1 AND id = $2 AND project_id IS NOT NULL",
-        ),
-        ModuleKind::Layout => Some(
-            "SELECT scope_id AS space_id FROM layouts WHERE workspace_id = $1 AND id = $2 AND scope_kind = 'project'",
-        ),
-        _ => None,
-    };
-
-    let Some(sql) = fallback_sql else {
-        return Ok(None);
-    };
-    let row = SpaceIdRow::find_by_statement(stmt(sql, vec![workspace_id.into(), target_id.into()]))
+) -> Result<Uuid, ApiError> {
+    match module_kind {
+        ModuleKind::Form => SpaceIdRow::find_by_statement(stmt(
+            "SELECT project_id AS space_id FROM project_forms WHERE workspace_id = $1 AND id = $2",
+            vec![workspace_id.into(), target_id.into()],
+        ))
         .one(db)
-        .await?;
-    Ok(row.map(|r| r.space_id))
+        .await?
+        .map(|r| r.space_id)
+        .ok_or_else(|| ApiError::not_found("mount target not found")),
+        ModuleKind::Site => SpaceIdRow::find_by_statement(stmt(
+            "SELECT project_id AS space_id FROM sites WHERE workspace_id = $1 AND id = $2",
+            vec![workspace_id.into(), target_id.into()],
+        ))
+        .one(db)
+        .await?
+        .map(|r| r.space_id)
+        .ok_or_else(|| ApiError::not_found("mount target not found")),
+        ModuleKind::Installation => {
+            let row = OptionalProjectIdRow::find_by_statement(stmt(
+                "SELECT project_id FROM installations WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), target_id.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("mount target not found"))?;
+            match row.project_id {
+                Some(pid) => Ok(pid),
+                None => Ok(ensure_workspace_root(db, workspace_id).await?.id),
+            }
+        }
+        ModuleKind::Layout => {
+            let row = LayoutScopeRow::find_by_statement(stmt(
+                "SELECT scope_kind, scope_id FROM layouts WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), target_id.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("mount target not found"))?;
+            match row.scope_kind.as_str() {
+                "project" => Ok(row.scope_id),
+                "form" => SpaceIdRow::find_by_statement(stmt(
+                    "SELECT project_id AS space_id FROM project_forms WHERE workspace_id = $1 AND id = $2",
+                    vec![workspace_id.into(), row.scope_id.into()],
+                ))
+                .one(db)
+                .await?
+                .map(|r| r.space_id)
+                .ok_or_else(|| ApiError::not_found("mount target not found")),
+                "site" => SpaceIdRow::find_by_statement(stmt(
+                    "SELECT project_id AS space_id FROM sites WHERE workspace_id = $1 AND id = $2",
+                    vec![workspace_id.into(), row.scope_id.into()],
+                ))
+                .one(db)
+                .await?
+                .map(|r| r.space_id)
+                .ok_or_else(|| ApiError::not_found("mount target not found")),
+                "workspace" => Ok(ensure_workspace_root(db, workspace_id).await?.id),
+                _ => Err(ApiError::not_found("mount target not found")),
+            }
+        }
+        ModuleKind::Flow => {
+            let row = OptionalProjectIdRow::find_by_statement(stmt(
+                "SELECT project_id FROM flow_objects WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), target_id.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("mount target not found"))?;
+            match row.project_id {
+                Some(pid) => Ok(pid),
+                None => Ok(ensure_workspace_root(db, workspace_id).await?.id),
+            }
+        }
+        ModuleKind::Alerts => {
+            if let Some(row) = SpaceIdRow::find_by_statement(stmt(
+                "SELECT a.project_id AS space_id FROM inbound_alerts a \
+                 JOIN projects p ON p.id = a.project_id \
+                 WHERE p.workspace_id = $1 AND a.id = $2",
+                vec![workspace_id.into(), target_id.into()],
+            ))
+            .one(db)
+            .await?
+            {
+                return Ok(row.space_id);
+            }
+            SpaceIdRow::find_by_statement(stmt(
+                "SELECT s.project_id AS space_id FROM inbound_sources s \
+                 JOIN projects p ON p.id = s.project_id \
+                 WHERE p.workspace_id = $1 AND s.id = $2",
+                vec![workspace_id.into(), target_id.into()],
+            ))
+            .one(db)
+            .await?
+            .map(|r| r.space_id)
+            .ok_or_else(|| ApiError::not_found("mount target not found"))
+        }
+        ModuleKind::WorkItems
+        | ModuleKind::Board
+        | ModuleKind::Sprints
+        | ModuleKind::Forms
+        | ModuleKind::Governance
+        | ModuleKind::AiRunner => Err(ApiError::bad_request_coded(
+            "mount_target_unsupported",
+            format!("target_id is not supported for module_kind `{}`", module_kind.as_str()),
+        )),
+    }
+}
+
+fn validate_config_source_space_id(config: &JsonValue, expected_source_space_id: Uuid) -> Result<(), ApiError> {
+    if let Some(raw) = config.get("source_space_id").and_then(JsonValue::as_str) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            let parsed = Uuid::parse_str(trimmed).map_err(|_| {
+                ApiError::bad_request_coded(
+                    "mount_source_space_mismatch",
+                    "config.source_space_id must be a valid UUID matching the source space",
+                )
+            })?;
+            if parsed != expected_source_space_id {
+                return Err(ApiError::bad_request_coded(
+                    "mount_source_space_mismatch",
+                    "config.source_space_id does not match the authoritative source space",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `POST /api/v1/workspaces/{workspace_id}/spaces/{space_id}/mounts`
@@ -1032,16 +1529,83 @@ pub async fn create_mount(
         None => Vec::new(),
     };
     let config = validate_json_object(req.config.unwrap_or_else(|| json!({})), "config")?;
-    let bot_id = bot.map(|ctx| ctx.bot_id);
 
-    let resolved_source_space_id = if mount_mode == MountMode::Linked {
-        if let Some(explicit) = req.source_space_id {
-            Some(explicit)
-        } else if let Some(target_id) = req.target_id {
-            resolve_mount_source_space_id(&state.db, workspace_id, module_kind, target_id).await?
-        } else {
-            None
+    // M1 & H3: Acquire workspace fence + writer auth BEFORE touching any tenant table so
+    // non-members always get uniform 404 and concurrent create_mount / delete_mount serialize.
+    let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+
+    // H1: Authoritatively resolve target_id and source_space_id strictly inside the fenced tx.
+    let resolved_source_space_id = if let Some(target_id) = req.target_id {
+        let auth_space_id =
+            resolve_authoritative_mount_target_space(locks.tx(), workspace_id, module_kind, target_id).await?;
+        if let Some(provided) = req.source_space_id
+            && provided != auth_space_id
+        {
+            return Err(ApiError::bad_request_coded(
+                "mount_source_space_mismatch",
+                "source_space_id does not match the target's owning space",
+            ));
         }
+        match mount_mode {
+            MountMode::Owned => {
+                if auth_space_id != space_id {
+                    return Err(ApiError::bad_request_coded(
+                        "mount_target_space_mismatch",
+                        "owned mount target belongs to a different space",
+                    ));
+                }
+                None
+            }
+            MountMode::Linked => {
+                // H3: Under WsMode::Fence, verify the source space still holds an active `owned` mount.
+                let has_owned = locks
+                    .tx()
+                    .query_one(stmt(
+                        "SELECT 1 FROM sv_mounts \
+                         WHERE workspace_id = $1 AND space_id = $2 AND module_kind = $3 \
+                           AND target_id = $4 AND mount_mode = 'owned' \
+                         LIMIT 1",
+                        vec![
+                            workspace_id.into(),
+                            auth_space_id.into(),
+                            module_kind.as_str().into(),
+                            target_id.into(),
+                        ],
+                    ))
+                    .await?
+                    .is_some();
+                if !has_owned {
+                    return Err(ApiError::not_found("source owned mount not found"));
+                }
+                validate_config_source_space_id(&config, auth_space_id)?;
+                Some(auth_space_id)
+            }
+            MountMode::Inherited => Some(auth_space_id),
+        }
+    } else if mount_mode == MountMode::Linked {
+        let src_id = req.source_space_id.ok_or_else(|| {
+            ApiError::bad_request_coded(
+                "mount_source_required",
+                "linked mounts require a source_space_id or target_id",
+            )
+        })?;
+        let has_owned = locks
+            .tx()
+            .query_one(stmt(
+                "SELECT 1 FROM sv_mounts \
+                 WHERE workspace_id = $1 AND space_id = $2 AND module_kind = $3 \
+                   AND target_id IS NULL AND mount_mode = 'owned' \
+                 LIMIT 1",
+                vec![workspace_id.into(), src_id.into(), module_kind.as_str().into()],
+            ))
+            .await?
+            .is_some();
+        if !has_owned {
+            return Err(ApiError::not_found("source owned mount not found"));
+        }
+        validate_config_source_space_id(&config, src_id)?;
+        Some(src_id)
     } else {
         None
     };
@@ -1051,23 +1615,15 @@ pub async fn create_mount(
         lock_ids.push(src_id);
     }
 
-    let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
     let locks = locks.spaces(&lock_ids).await?;
     let tx = locks.tx();
 
     let dest_space = load_space(tx, workspace_id, space_id).await?;
-    ensure_space_bot_level(tx, bot_id, dest_space.id, dest_space.is_system_root, BotLevel::Write).await?;
+    ensure_space_access(tx, workspace_id, &role, bot, &dest_space, BotLevel::Write).await?;
 
-    if mount_mode == MountMode::Linked {
-        if let Some(src_id) = resolved_source_space_id {
-            let src_space = load_space(tx, workspace_id, src_id).await?;
-            ensure_space_bot_level(tx, bot_id, src_space.id, src_space.is_system_root, BotLevel::Read).await?;
-        } else if bot_id.is_some() && req.target_id.is_some() {
-            return Err(ApiError::forbidden(
-                "cannot link a target whose source space cannot be verified",
-            ));
-        }
+    if let Some(src_id) = resolved_source_space_id {
+        let src_space = load_space(tx, workspace_id, src_id).await?;
+        ensure_space_access(tx, workspace_id, &role, bot, &src_space, BotLevel::Read).await?;
     }
 
     let mount = insert_mount_row(
@@ -1108,15 +1664,14 @@ pub async fn update_mount(
     let regions = req.regions.as_deref().map(validate_regions).transpose()?;
     let locales = req.locales.as_deref().map(validate_locales).transpose()?;
     let config = req.config.map(|val| validate_json_object(val, "config")).transpose()?;
-    let bot_id = bot.map(|ctx| ctx.bot_id);
 
     let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
     let locks = locks.spaces(&[space_id]).await?;
     let tx = locks.tx();
 
     let space = load_space(tx, workspace_id, space_id).await?;
-    ensure_space_bot_level(tx, bot_id, space.id, space.is_system_root, BotLevel::Write).await?;
+    ensure_space_access(tx, workspace_id, &role, bot, &space, BotLevel::Write).await?;
 
     let mut sets: Vec<String> = Vec::new();
     let mut vals: Vec<sea_orm::Value> = Vec::new();
@@ -1197,15 +1752,15 @@ pub async fn delete_mount(
     if let Some(bot_ctx) = bot {
         ensure_bot_permission(bot_ctx, BotPermission::Write)?;
     }
-    let bot_id = bot.map(|ctx| ctx.bot_id);
 
-    let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+    // H3: Use WsMode::Fence so delete_mount serializes with concurrent create_mount calls.
+    let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
     let locks = locks.spaces(&[space_id]).await?;
     let tx = locks.tx();
 
     let space = load_space(tx, workspace_id, space_id).await?;
-    ensure_space_bot_level(tx, bot_id, space.id, space.is_system_root, BotLevel::Write).await?;
+    ensure_space_access(tx, workspace_id, &role, bot, &space, BotLevel::Write).await?;
 
     let mount = MountRow::find_by_statement(stmt(
         format!("SELECT {MOUNT_COLUMNS} FROM sv_mounts WHERE workspace_id = $1 AND space_id = $2 AND id = $3"),
@@ -1373,7 +1928,7 @@ pub async fn apply_preset(
     req: ApplyPresetRequest,
 ) -> Result<ApplyPresetResponse, ApiError> {
     if let Some(bot_ctx) = bot {
-        ensure_bot_permission(bot_ctx, BotPermission::Write)?;
+        ensure_bot_permission(bot_ctx, BotPermission::Admin)?;
     }
 
     let preset = PresetKind::parse(&req.preset)?;
@@ -1388,7 +1943,10 @@ pub async fn apply_preset(
     let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
 
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::WorkspaceAdminSeat).await?;
+    if !is_workspace_admin(&role) {
+        return Err(ApiError::forbidden("workspace admin required"));
+    }
     let root = ensure_workspace_root(locks.tx(), workspace_id).await?;
     let locks = locks.spaces(&[root.id]).await?;
     let tx = locks.tx();
@@ -1435,7 +1993,7 @@ pub async fn list_links(
     if let Some(bot_ctx) = bot {
         ensure_bot_permission(bot_ctx, BotPermission::Read)?;
     }
-    let _ = require_workspace_access_from_auth(state, claims, bot, workspace_id)
+    let (_actor_id, role, _is_bot) = require_workspace_access_from_auth(state, claims, bot, workspace_id)
         .await
         .map_err(|_| ApiError::not_found("workspace not found"))?;
 
@@ -1469,9 +2027,65 @@ pub async fn list_links(
         .transpose()?;
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
 
+    let bot_id = bot.map(|ctx| ctx.bot_id);
+    let project_filter = caller_projects(&state.db, bot_id).await?;
+    let is_admin = is_workspace_admin(&role);
+
     let mut clauses = vec!["workspace_id = $1".to_string()];
     let mut vals: Vec<sea_orm::Value> = vec![workspace_id.into()];
     let mut p = 2usize;
+
+    // L4: Push scoped-bot space filter into SQL BEFORE LIMIT.
+    if let ProjectFilter::Only(allowed) = project_filter {
+        if allowed.is_empty() {
+            return Ok(LinksListResponse { links: Vec::new() });
+        }
+        clauses.push(format!(
+            "(source_space_id IS NULL OR source_space_id = ANY(${p})) \
+             AND (target_space_id IS NULL OR target_space_id = ANY(${p})) \
+             AND (source_space_id = ANY(${p}) OR target_space_id = ANY(${p}))"
+        ));
+        vals.push(allowed.into());
+        p += 1;
+    }
+
+    // M2: Hide links referencing isolated (`inherit_acl = false`) spaces from non-admins
+    // unless the caller is a bot with an explicit per-project grant on that space.
+    if !is_admin {
+        let explicit_grants = if let Some(bid) = bot_id {
+            explicit_bot_granted_space_ids(&state.db, bid, workspace_id).await?
+        } else {
+            Vec::new()
+        };
+        if explicit_grants.is_empty() {
+            clauses.push(
+                "(source_space_id IS NULL OR NOT EXISTS (\
+                    SELECT 1 FROM sv_spaces sp \
+                    JOIN sv_spaces anc ON anc.workspace_id = sp.workspace_id AND anc.id = ANY(sp.path) \
+                    WHERE sp.workspace_id = $1 AND sp.id = sv_links.source_space_id AND anc.inherit_acl = false\
+                 )) AND (target_space_id IS NULL OR NOT EXISTS (\
+                    SELECT 1 FROM sv_spaces sp \
+                    JOIN sv_spaces anc ON anc.workspace_id = sp.workspace_id AND anc.id = ANY(sp.path) \
+                    WHERE sp.workspace_id = $1 AND sp.id = sv_links.target_space_id AND anc.inherit_acl = false\
+                 ))"
+                .to_string(),
+            );
+        } else {
+            clauses.push(format!(
+                "(source_space_id IS NULL OR source_space_id = ANY(${p}) OR NOT EXISTS (\
+                    SELECT 1 FROM sv_spaces sp \
+                    JOIN sv_spaces anc ON anc.workspace_id = sp.workspace_id AND anc.id = ANY(sp.path) \
+                    WHERE sp.workspace_id = $1 AND sp.id = sv_links.source_space_id AND anc.inherit_acl = false\
+                 )) AND (target_space_id IS NULL OR target_space_id = ANY(${p}) OR NOT EXISTS (\
+                    SELECT 1 FROM sv_spaces sp \
+                    JOIN sv_spaces anc ON anc.workspace_id = sp.workspace_id AND anc.id = ANY(sp.path) \
+                    WHERE sp.workspace_id = $1 AND sp.id = sv_links.target_space_id AND anc.inherit_acl = false\
+                 ))"
+            ));
+            vals.push(explicit_grants.into());
+            p += 1;
+        }
+    }
 
     if let Some(kind) = source_kind {
         clauses.push(format!("source_kind = ${p}"));
@@ -1526,7 +2140,7 @@ pub async fn list_links(
     }
 
     vals.push(limit.into());
-    let mut links = LinkRow::find_by_statement(stmt(
+    let links = LinkRow::find_by_statement(stmt(
         format!(
             "SELECT {LINK_COLUMNS} FROM sv_links WHERE {} \
              ORDER BY created_at DESC, id DESC LIMIT ${p}",
@@ -1537,83 +2151,156 @@ pub async fn list_links(
     .all(&state.db)
     .await?;
 
-    let bot_id = bot.map(|ctx| ctx.bot_id);
-    if let ProjectFilter::Only(allowed) = caller_projects(&state.db, bot_id).await? {
-        let allowed_set: HashSet<Uuid> = allowed.into_iter().collect();
-        links.retain(|link| {
-            let src_ok = link.source_space_id.is_none_or(|id| allowed_set.contains(&id));
-            let dst_ok = link.target_space_id.is_none_or(|id| allowed_set.contains(&id));
-            let touches_allowed = link.source_space_id.is_some_and(|id| allowed_set.contains(&id))
-                || link.target_space_id.is_some_and(|id| allowed_set.contains(&id));
-            src_ok && dst_ok && touches_allowed
-        });
-    }
-
     Ok(LinksListResponse {
         links: links.into_iter().map(LinkResponse::from).collect(),
     })
 }
 
-async fn resolve_link_endpoint_space_id(
+/// Authoritatively verifies that a non-`External` link endpoint exists inside `workspace_id` and
+/// resolves its real owning `space_id`, rejecting caller-supplied `provided_space_id` mismatches.
+async fn resolve_authoritative_link_endpoint(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
     kind: LinkEntityKind,
     entity_id: &str,
     provided_space_id: Option<Uuid>,
 ) -> Result<Option<Uuid>, ApiError> {
-    if kind == LinkEntityKind::Space {
-        let parsed = Uuid::parse_str(entity_id).map_err(|_| {
-            ApiError::bad_request_coded("link_entity_id_invalid", "space entity id must be a valid UUID")
-        })?;
-        if let Some(provided) = provided_space_id
-            && provided != parsed
-        {
+    if kind == LinkEntityKind::External {
+        if provided_space_id.is_some() {
             return Err(ApiError::bad_request_coded(
                 "link_space_mismatch",
-                "space_id must match the linked space entity id",
+                "external link endpoints cannot specify a space_id",
             ));
         }
-        return Ok(Some(parsed));
+        return Ok(None);
     }
 
-    if let Some(provided) = provided_space_id {
-        return Ok(Some(provided));
-    }
-
-    if matches!(kind, LinkEntityKind::External | LinkEntityKind::Proposal) {
+    if kind == LinkEntityKind::Proposal {
+        let exists = db
+            .query_one(stmt(
+                "SELECT 1 FROM proposals WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), entity_id.to_string().into()],
+            ))
+            .await?
+            .is_some();
+        if !exists {
+            return Err(ApiError::not_found("proposal not found"));
+        }
+        if provided_space_id.is_some() {
+            return Err(ApiError::bad_request_coded(
+                "link_space_mismatch",
+                "proposal link endpoints do not belong to a specific space",
+            ));
+        }
         return Ok(None);
     }
 
     let parsed = Uuid::parse_str(entity_id)
         .map_err(|_| ApiError::bad_request_coded("link_entity_id_invalid", "entity id must be a valid UUID"))?;
-    let sql = match kind {
-        LinkEntityKind::WorkItem => {
-            "SELECT w.project_id AS space_id FROM work_items w JOIN projects p ON p.id = w.project_id \
-             WHERE p.workspace_id = $1 AND w.id = $2"
+
+    let authoritative_space_id: Option<Uuid> = match kind {
+        LinkEntityKind::Space => {
+            let exists = db
+                .query_one(stmt(
+                    "SELECT 1 FROM sv_spaces WHERE workspace_id = $1 AND id = $2",
+                    vec![workspace_id.into(), parsed.into()],
+                ))
+                .await?
+                .is_some();
+            if !exists {
+                return Err(ApiError::not_found("space not found"));
+            }
+            Some(parsed)
         }
-        LinkEntityKind::Form => "SELECT project_id AS space_id FROM project_forms WHERE workspace_id = $1 AND id = $2",
+        LinkEntityKind::WorkItem => {
+            let row = SpaceIdRow::find_by_statement(stmt(
+                "SELECT w.project_id AS space_id FROM work_items w \
+                 JOIN projects p ON p.id = w.project_id \
+                 WHERE p.workspace_id = $1 AND w.id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("work item not found"))?;
+            Some(row.space_id)
+        }
+        LinkEntityKind::Form => {
+            let row = SpaceIdRow::find_by_statement(stmt(
+                "SELECT project_id AS space_id FROM project_forms WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("form not found"))?;
+            Some(row.space_id)
+        }
         LinkEntityKind::FormRecord => {
-            "SELECT f.project_id AS space_id FROM form_records r JOIN project_forms f ON f.id = r.form_id \
-             WHERE f.workspace_id = $1 AND r.id = $2"
+            let row = SpaceIdRow::find_by_statement(stmt(
+                "SELECT f.project_id AS space_id FROM form_records r \
+                 JOIN project_forms f ON f.id = r.form_id \
+                 WHERE f.workspace_id = $1 AND r.id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("form record not found"))?;
+            Some(row.space_id)
         }
         LinkEntityKind::FlowPage => {
-            "SELECT project_id AS space_id FROM flow_objects WHERE workspace_id = $1 AND id = $2 AND project_id IS NOT NULL"
+            let row = OptionalProjectIdRow::find_by_statement(stmt(
+                "SELECT project_id FROM flow_objects WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("flow page not found"))?;
+            row.project_id
         }
-        LinkEntityKind::Site => "SELECT project_id AS space_id FROM sites WHERE workspace_id = $1 AND id = $2",
+        LinkEntityKind::Site => {
+            let row = SpaceIdRow::find_by_statement(stmt(
+                "SELECT project_id AS space_id FROM sites WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("site not found"))?;
+            Some(row.space_id)
+        }
         LinkEntityKind::Alert => {
-            "SELECT a.project_id AS space_id FROM inbound_alerts a JOIN projects p ON p.id = a.project_id \
-             WHERE p.workspace_id = $1 AND a.id = $2"
+            let row = SpaceIdRow::find_by_statement(stmt(
+                "SELECT a.project_id AS space_id FROM inbound_alerts a \
+                 JOIN projects p ON p.id = a.project_id \
+                 WHERE p.workspace_id = $1 AND a.id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("alert not found"))?;
+            Some(row.space_id)
         }
         LinkEntityKind::Installation => {
-            "SELECT project_id AS space_id FROM installations WHERE workspace_id = $1 AND id = $2 AND project_id IS NOT NULL"
+            let row = OptionalProjectIdRow::find_by_statement(stmt(
+                "SELECT project_id FROM installations WHERE workspace_id = $1 AND id = $2",
+                vec![workspace_id.into(), parsed.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("installation not found"))?;
+            row.project_id
         }
-        LinkEntityKind::Space | LinkEntityKind::External | LinkEntityKind::Proposal => return Ok(None),
+        LinkEntityKind::External | LinkEntityKind::Proposal => None,
     };
 
-    let row = SpaceIdRow::find_by_statement(stmt(sql, vec![workspace_id.into(), parsed.into()]))
-        .one(db)
-        .await?;
-    Ok(row.map(|r| r.space_id))
+    if let Some(provided) = provided_space_id
+        && authoritative_space_id != Some(provided)
+    {
+        return Err(ApiError::bad_request_coded(
+            "link_space_mismatch",
+            "space_id does not match the linked entity's owning space",
+        ));
+    }
+
+    Ok(authoritative_space_id)
 }
 
 /// `POST /api/v1/workspaces/{workspace_id}/links`
@@ -1644,10 +2331,17 @@ pub async fn create_link(
     let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid user id".to_string()))?;
     let bot_id = bot.map(|ctx| ctx.bot_id);
 
+    // M1: Acquire workspace lock + writer auth BEFORE touching any tenant table.
+    let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+
+    // H1: Authoritatively verify & resolve both endpoints strictly inside the transaction.
     let source_space_id =
-        resolve_link_endpoint_space_id(&state.db, workspace_id, source_kind, &source_id, req.source_space_id).await?;
+        resolve_authoritative_link_endpoint(locks.tx(), workspace_id, source_kind, &source_id, req.source_space_id)
+            .await?;
     let target_space_id =
-        resolve_link_endpoint_space_id(&state.db, workspace_id, target_kind, &target_id, req.target_space_id).await?;
+        resolve_authoritative_link_endpoint(locks.tx(), workspace_id, target_kind, &target_id, req.target_space_id)
+            .await?;
 
     let mut lock_ids = Vec::new();
     if let Some(sid) = source_space_id {
@@ -1657,18 +2351,23 @@ pub async fn create_link(
         lock_ids.push(tid);
     }
 
-    let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
     let locks = locks.spaces(&lock_ids).await?;
     let tx = locks.tx();
 
     if let Some(sid) = source_space_id {
         let src_space = load_space(tx, workspace_id, sid).await?;
-        ensure_space_bot_level(tx, bot_id, src_space.id, src_space.is_system_root, BotLevel::Write).await?;
+        ensure_space_access(tx, workspace_id, &role, bot, &src_space, BotLevel::Write).await?;
     }
     if let Some(tid) = target_space_id {
         let dst_space = load_space(tx, workspace_id, tid).await?;
-        ensure_space_bot_level(tx, bot_id, dst_space.id, dst_space.is_system_root, BotLevel::Write).await?;
+        ensure_space_access(tx, workspace_id, &role, bot, &dst_space, BotLevel::Write).await?;
+    }
+    if source_space_id.is_none()
+        && target_space_id.is_none()
+        && bot_id.is_some()
+        && matches!(caller_projects(tx, bot_id).await?, ProjectFilter::Only(_))
+    {
+        return Err(ApiError::forbidden(SCOPED_BOT_REFUSAL));
     }
 
     let link_id = Uuid::new_v4();
@@ -1727,11 +2426,16 @@ pub async fn delete_link(
     }
     let bot_id = bot.map(|ctx| ctx.bot_id);
 
+    // M1: Acquire workspace lock + writer auth BEFORE querying sv_links so non-members
+    // always receive a uniform 404 "workspace not found".
+    let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
+    let (locks, role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
+
     let existing = LinkRow::find_by_statement(stmt(
         format!("SELECT {LINK_COLUMNS} FROM sv_links WHERE workspace_id = $1 AND id = $2"),
         vec![workspace_id.into(), link_id.into()],
     ))
-    .one(&state.db)
+    .one(locks.tx())
     .await?
     .ok_or_else(|| ApiError::not_found("link not found"))?;
 
@@ -1743,8 +2447,6 @@ pub async fn delete_link(
         lock_ids.push(tid);
     }
 
-    let locks = locks::begin(&state.db, workspace_id, WsMode::Guard).await?;
-    let (locks, _role) = locks.writer(claims, bot, WriterScope::Workspace).await?;
     let locks = locks.spaces(&lock_ids).await?;
     let tx = locks.tx();
 
@@ -1758,11 +2460,18 @@ pub async fn delete_link(
 
     if let Some(sid) = link.source_space_id {
         let src_space = load_space(tx, workspace_id, sid).await?;
-        ensure_space_bot_level(tx, bot_id, src_space.id, src_space.is_system_root, BotLevel::Write).await?;
+        ensure_space_access(tx, workspace_id, &role, bot, &src_space, BotLevel::Write).await?;
     }
     if let Some(tid) = link.target_space_id {
         let dst_space = load_space(tx, workspace_id, tid).await?;
-        ensure_space_bot_level(tx, bot_id, dst_space.id, dst_space.is_system_root, BotLevel::Write).await?;
+        ensure_space_access(tx, workspace_id, &role, bot, &dst_space, BotLevel::Write).await?;
+    }
+    if link.source_space_id.is_none()
+        && link.target_space_id.is_none()
+        && bot_id.is_some()
+        && matches!(caller_projects(tx, bot_id).await?, ProjectFilter::Only(_))
+    {
+        return Err(ApiError::forbidden(SCOPED_BOT_REFUSAL));
     }
 
     tx.execute(stmt(
