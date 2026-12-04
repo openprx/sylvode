@@ -52,6 +52,10 @@
 	import { dueDateToTimestamp, timestampToDueDate } from '#lib/utils/due-date.js';
 	import Textarea from '#lib/components/Textarea.svelte';
 	import BotIcon from '#lib/components/BotIcon.svelte';
+	import QuoteCommentPopover, {
+		type QuoteCommentTarget
+	} from '#lib/components/comments/QuoteCommentPopover.svelte';
+	import { extractSelectionInElement } from '#lib/components/comments/quote-comment.js';
 	import AgentTasksPanel from '#lib/project/agent-tasks/AgentTasksPanel.svelte';
 	import ActivityPanel from '#lib/project/issue-detail/ActivityPanel.svelte';
 	import { itemFieldActivityText } from '#lib/project/issue-detail/activity-text.js';
@@ -177,6 +181,8 @@
 	// People picked from the `@` picker; typed `@Name` needs no pick (the server resolves it).
 	let pickedNew = $state<PickedMention[]>([]);
 	let pickedEdit = $state<PickedMention[]>([]);
+	let quoteTarget = $state<QuoteCommentTarget | null>(null);
+	let quoteSubmitting = $state(false);
 
 	onMount(async () => {
 		await loadPageData();
@@ -807,7 +813,7 @@
 		editMentionAnchorIndex = null;
 	}
 
-	async function pasteUpload(file: File, target: 'description' | 'comment'): Promise<void> {
+	async function uploadClipboardFile(file: File): Promise<string | null> {
 		const formData = new FormData();
 		formData.append('file', file);
 		try {
@@ -820,7 +826,7 @@
 			const url = result?.data?.url ?? result?.url;
 			if (!url) {
 				toast.error(get(t)('toast.uploadFail'));
-				return;
+				return null;
 			}
 			const mime = file.type;
 			let md: string;
@@ -831,16 +837,23 @@
 			} else {
 				md = `[${file.name}](${url})`;
 			}
-			if (target === 'description') {
-				const suffix = issueForm.description.endsWith('\n') || !issueForm.description ? '' : '\n';
-				issueForm.description = `${issueForm.description}${suffix}${md}\n`;
-			} else {
-				const suffix = newComment.endsWith('\n') || !newComment ? '' : '\n';
-				newComment = `${newComment}${suffix}${md}\n`;
-			}
 			toast.success(get(t)('toast.uploadSuccess'));
+			return md;
 		} catch {
 			toast.error(get(t)('toast.uploadNetworkFail'));
+			return null;
+		}
+	}
+
+	async function pasteUpload(file: File, target: 'description' | 'comment'): Promise<void> {
+		const md = await uploadClipboardFile(file);
+		if (!md) return;
+		if (target === 'description') {
+			const suffix = issueForm.description.endsWith('\n') || !issueForm.description ? '' : '\n';
+			issueForm.description = `${issueForm.description}${suffix}${md}\n`;
+		} else {
+			const suffix = newComment.endsWith('\n') || !newComment ? '' : '\n';
+			newComment = `${newComment}${suffix}${md}\n`;
 		}
 	}
 
@@ -936,6 +949,94 @@
 			mentionAnchorIndex = null;
 			toast.success(get(t)('issue.commentAdded'));
 		}
+	}
+
+	function handleQuoteContextMenu(
+		event: MouseEvent,
+		sourceKind: 'comment' | 'description',
+		comment?: Comment
+	) {
+		// Hold Shift + right-click to keep the native browser context menu.
+		if (event.shiftKey) {
+			return;
+		}
+		const container = event.currentTarget as HTMLElement | null;
+		const quote = extractSelectionInElement(container, window.getSelection());
+		if (!quote) {
+			return;
+		}
+		event.preventDefault();
+
+		const translate = get(t);
+		let authorMember: WorkspaceMember | null = null;
+		let authorLabel: string | null = null;
+
+		if (sourceKind === 'comment' && comment) {
+			authorMember = workspaceMembers.find((m) => m.user_id === comment.user_id) ?? null;
+			authorLabel = authorMember
+				? nameOrSomeone(authorMember.name, translate)
+				: personLabel(comment.author, translate);
+		} else if (sourceKind === 'description' && issue?.created_by) {
+			authorMember = workspaceMembers.find((m) => m.user_id === issue?.created_by) ?? null;
+			authorLabel = authorMember
+				? nameOrSomeone(authorMember.name, translate)
+				: creatorName(translate);
+		}
+
+		quoteTarget = {
+			quote,
+			authorLabel,
+			authorMember,
+			sourceKind,
+			anchorX: event.clientX,
+			anchorY: event.clientY
+		};
+	}
+
+	async function handleSubmitQuotedComment(payload: {
+		content: string;
+		mentions: string[];
+	}): Promise<boolean> {
+		if (quoteSubmitting) {
+			return false;
+		}
+		quoteSubmitting = true;
+		const response = await commentsApi.create(issueId, {
+			content: payload.content,
+			mentions: payload.mentions.length > 0 ? payload.mentions : undefined
+		});
+		quoteSubmitting = false;
+
+		if (response.code !== 0) {
+			toast.error(describeResult(response));
+			return false;
+		}
+
+		if (response.data) {
+			comments = appendPage([response.data], comments);
+			commentsTotal += 1;
+			agentTasksRefresh += 1;
+			void reloadActivities();
+			toast.success(get(t)('issue.commentAdded'));
+			return true;
+		}
+		return false;
+	}
+
+	async function handleTransferQuotedComment(payload: {
+		content: string;
+		picked: PickedMention[];
+	}) {
+		const prefix = newComment.trim() ? `${newComment.trimEnd()}\n\n` : '';
+		newComment = `${prefix}${payload.content}`;
+		for (const item of payload.picked) {
+			pickedNew = withPicked(pickedNew, item);
+		}
+		await tick();
+		commentTextareaEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		commentTextareaEl?.focus();
+		const end = newComment.length;
+		commentTextareaEl?.setSelectionRange(end, end);
 	}
 
 	function startEditComment(comment: Comment) {
@@ -1350,7 +1451,11 @@
 							</h1>
 							<div class="rounded-control border border-line bg-surface p-4">
 								{#if issue.description?.trim()}
-									<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
+									<!-- svelte-ignore a11y_no_static_element_interactions -->
+									<div
+										class="prose prose-sm max-w-none markdown-body text-support text-fg"
+										oncontextmenu={(event) => handleQuoteContextMenu(event, 'description')}
+									>
 										<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
 										{@html renderMarkdown(issue.description)}
 									</div>
@@ -1455,7 +1560,11 @@
 												</div>
 											</div>
 										{:else}
-											<div class="prose prose-sm max-w-none markdown-body text-support text-fg">
+											<!-- svelte-ignore a11y_no_static_element_interactions -->
+											<div
+												class="prose prose-sm max-w-none markdown-body text-support text-fg"
+												oncontextmenu={(event) => handleQuoteContextMenu(event, 'comment', comment)}
+											>
 												<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes its input before it builds markup (tests/markdown-sanitize.test.ts) -->
 												{@html renderCommentContent(comment)}
 											</div>
@@ -1664,6 +1773,7 @@
 					<Textarea
 						label={$t('issue.addComment')}
 						bind:value={newComment}
+						bind:element={commentTextareaEl}
 						rows={3}
 						maxlength={5000}
 						placeholder={$t('issue.commentPlaceholder')}
@@ -1696,6 +1806,17 @@
 			</div>
 		</div>
 	{/if}
+
+	<QuoteCommentPopover
+		target={quoteTarget}
+		members={workspaceMembers}
+		{currentUserId}
+		submitting={quoteSubmitting}
+		onclose={() => (quoteTarget = null)}
+		onsubmit={handleSubmitQuotedComment}
+		ontransfer={handleTransferQuotedComment}
+		onpasteimage={uploadClipboardFile}
+	/>
 </div>
 
 <style>
@@ -1745,6 +1866,27 @@
 
 	:global(.markdown-body p) {
 		margin: 0.5rem 0;
+	}
+
+	:global(.markdown-body blockquote) {
+		margin: 0.5rem 0;
+		padding: 0.5rem 0.75rem;
+		border-left: 3px solid var(--rf-primary);
+		border-radius: var(--rf-radius-control);
+		background: var(--rf-surface);
+		color: var(--rf-secondary);
+	}
+
+	:global(.markdown-body blockquote p) {
+		margin: 0.25rem 0;
+	}
+
+	:global(.markdown-body blockquote p:first-child) {
+		margin-top: 0;
+	}
+
+	:global(.markdown-body blockquote p:last-child) {
+		margin-bottom: 0;
 	}
 
 	:global(.markdown-body img) {
