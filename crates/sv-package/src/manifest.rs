@@ -10,6 +10,84 @@ use crate::error::{ErrorCode, PackageError, Result};
 /// The `schema` member every manifest must carry.
 pub const SCHEMA_ID: &str = "sv.package.v1";
 
+/// Maximum number of locale entries allowed in a display or i18n map.
+pub const MAX_DISPLAY_LOCALES: usize = 32;
+/// Maximum number of region entries allowed in a manifest.
+pub const MAX_MANIFEST_REGIONS: usize = 16;
+/// Maximum number of declared locale entries allowed in a manifest.
+pub const MAX_MANIFEST_LOCALES: usize = 32;
+/// Maximum number of external `locales/<bcp47>.json` bundle files in a package.
+pub const MAX_LOCALE_BUNDLE_FILES: usize = 32;
+/// Maximum uncompressed size of one external locale bundle file (256 KiB).
+pub const MAX_LOCALE_BUNDLE_BYTES: u64 = 256 * 1024;
+/// Maximum JSON object nesting depth for an external locale bundle file.
+pub const MAX_LOCALE_JSON_DEPTH: usize = 8;
+
+/// Canonical region codes accepted in `manifest.regions`.
+pub const CANONICAL_REGIONS: &[&str] = &[
+    "global", "cn", "eu", "na", "sea", "mena", "latam", "jp", "kr", "in", "anz", "uk", "af",
+];
+
+fn is_lang2(s: &str) -> bool {
+    matches!(s.as_bytes(), [a, b] if a.is_ascii_lowercase() && b.is_ascii_lowercase())
+}
+
+fn is_script4(subtag: &str) -> bool {
+    matches!(
+        subtag.as_bytes(),
+        [first, second, third, fourth]
+            if first.is_ascii_uppercase()
+                && second.is_ascii_lowercase()
+                && third.is_ascii_lowercase()
+                && fourth.is_ascii_lowercase()
+    )
+}
+
+fn is_region_subtag(s: &str) -> bool {
+    matches!(s.as_bytes(), [a, b] if a.is_ascii_uppercase() && b.is_ascii_uppercase())
+        || matches!(
+            s.as_bytes(),
+            [a, b, c] if a.is_ascii_digit() && b.is_ascii_digit() && c.is_ascii_digit()
+        )
+}
+
+/// Validates standard BCP-47 language tags: `xx`, `xx-XX`, `xx-Xxxx`, `xx-NNN`,
+/// or `xx-Xxxx-(XX|NNN)` (e.g. `en`, `zh-TW`, `zh-Hans`, `es-419`).
+#[must_use]
+pub fn is_valid_bcp47_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let Some(lang) = parts.next() else {
+        return false;
+    };
+    if !is_lang2(lang) {
+        return false;
+    }
+    match (parts.next(), parts.next(), parts.next()) {
+        (None, None, None) => true,
+        (Some(second), None, None) => is_region_subtag(second) || is_script4(second),
+        (Some(script), Some(region), None) => is_script4(script) && is_region_subtag(region),
+        _ => false,
+    }
+}
+
+/// Returns true if `region` is one of [`CANONICAL_REGIONS`].
+#[must_use]
+pub fn is_canonical_region(region: &str) -> bool {
+    CANONICAL_REGIONS.contains(&region)
+}
+
+/// Returns true if `path` is a valid external locale bundle path `locales/<bcp47>.json`.
+#[must_use]
+pub fn is_locale_bundle_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("locales/") else {
+        return false;
+    };
+    let Some(tag) = rest.strip_suffix(".json") else {
+        return false;
+    };
+    !tag.contains('/') && is_valid_bcp47_tag(tag)
+}
+
 /// Package kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -248,6 +326,12 @@ pub struct Manifest {
     /// Project settings for create-from-template (kinds `form-template` and `app` only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectBlock>,
+    /// Target regions (canonical region codes, max 16, no duplicates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<String>,
+    /// Supported BCP-47 locales (max 32, no duplicates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locales: Vec<String>,
     /// Content path to `sha256:<64 hex>`.
     pub files: BTreeMap<String, String>,
 }
@@ -376,13 +460,16 @@ fn route_ok(s: &str) -> bool {
         && s.split('/').all(|seg| seg != "." && seg != "..")
 }
 
-/// An i18n map: `en` present and non-empty, language keys of two to eight letters, bounded text.
+/// An i18n map: `en` present and non-empty, at most [`MAX_DISPLAY_LOCALES`] BCP-47 keys, bounded text.
 fn check_i18n(what: &str, map: &BTreeMap<String, String>) -> Result<()> {
+    if map.len() > MAX_DISPLAY_LOCALES {
+        return Err(bad(format!("{what} lists more than {MAX_DISPLAY_LOCALES} locales")));
+    }
     if map.get("en").is_none_or(|s| s.trim().is_empty()) {
         return Err(bad(format!("{what} needs a non-empty `en`")));
     }
     for (lang, text) in map {
-        if !(2..=8).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-') {
+        if !is_valid_bcp47_tag(lang) {
             return Err(bad(format!("{what}: bad language key `{lang}`")));
         }
         if text.len() > MAX_TEXT || text.chars().any(char::is_control) {
@@ -431,19 +518,12 @@ fn is_format_char(c: char) -> bool {
     )
 }
 
-/// An i18n map of a project block: at most 8 keys of the form `xx` or `xx-XX`, `en` present, every
-/// value a display text of at most `max_chars`.
+/// An i18n map of a project block: at most [`MAX_DISPLAY_LOCALES`] BCP-47 keys, `en` present,
+/// every value a display text of at most `max_chars`.
 fn check_display_map(what: &str, map: &BTreeMap<String, String>, max_chars: usize) -> Result<()> {
-    let lang_ok = |lang: &str| match lang.as_bytes() {
-        [a, b] => a.is_ascii_lowercase() && b.is_ascii_lowercase(),
-        [a, b, b'-', c, d] => {
-            a.is_ascii_lowercase() && b.is_ascii_lowercase() && c.is_ascii_uppercase() && d.is_ascii_uppercase()
-        }
-        _ => false,
-    };
-    if map.len() > 8 || !map.contains_key("en") || !map.keys().all(|lang| lang_ok(lang)) {
+    if map.len() > MAX_DISPLAY_LOCALES || !map.contains_key("en") || !map.keys().all(|lang| is_valid_bcp47_tag(lang)) {
         return Err(bad(format!(
-            "{what}: needs `en` and at most 8 language keys like en or zh-CN"
+            "{what}: needs `en` and at most {MAX_DISPLAY_LOCALES} BCP-47 language keys like en, zh-CN, zh-Hans or es-419"
         )));
     }
     if !map.values().all(|text| display_text_ok(text, max_chars)) {
@@ -590,16 +670,33 @@ impl Manifest {
         if self.license.trim().is_empty() || self.license.len() > 128 {
             return Err(bad("license is required"));
         }
+        let mut locale_files = 0usize;
         for (path, digest) in &self.files {
             crate::container::validate_entry_path(path)
                 .map_err(|e| bad(format!("files key `{path}`: {}", e.message)))?;
-            if !path.starts_with("contents/") {
-                return Err(bad(format!("files key `{path}` must be under contents/")));
+            if path.starts_with("contents/") {
+                // Standard content file.
+            } else if is_locale_bundle_path(path) {
+                locale_files += 1;
+                if locale_files > MAX_LOCALE_BUNDLE_FILES {
+                    return Err(bad(format!(
+                        "files lists more than {MAX_LOCALE_BUNDLE_FILES} locale bundles"
+                    )));
+                }
+            } else if path.starts_with("locales/") {
+                return Err(bad(format!(
+                    "files key `{path}` must be locales/<bcp47>.json with a valid BCP-47 tag"
+                )));
+            } else {
+                return Err(bad(format!(
+                    "files key `{path}` must be under contents/ or locales/<bcp47>.json"
+                )));
             }
             if !is_digest(digest) {
                 return Err(bad(format!("files digest of `{path}` must be sha256:<64 hex>")));
             }
         }
+        self.check_regions_and_locales()?;
         too_many("binds", self.binds.len())?;
         too_many("requests", self.requests.len())?;
         too_many("actions", self.actions.len())?;
@@ -623,6 +720,34 @@ impl Manifest {
         for r in &self.requests {
             if !seen.insert((&r.id, &r.form)) {
                 return Err(bad(format!("request `{}` is listed twice", r.id)));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_regions_and_locales(&self) -> Result<()> {
+        if self.regions.len() > MAX_MANIFEST_REGIONS {
+            return Err(bad(format!("regions lists more than {MAX_MANIFEST_REGIONS} entries")));
+        }
+        let mut seen_regions = std::collections::BTreeSet::new();
+        for region in &self.regions {
+            if !is_canonical_region(region) {
+                return Err(bad(format!("region `{region}` is not a canonical region code")));
+            }
+            if !seen_regions.insert(region.as_str()) {
+                return Err(bad(format!("region `{region}` is listed twice")));
+            }
+        }
+        if self.locales.len() > MAX_MANIFEST_LOCALES {
+            return Err(bad(format!("locales lists more than {MAX_MANIFEST_LOCALES} entries")));
+        }
+        let mut seen_locales = std::collections::BTreeSet::new();
+        for locale in &self.locales {
+            if !is_valid_bcp47_tag(locale) {
+                return Err(bad(format!("locale `{locale}` is not a valid BCP-47 tag")));
+            }
+            if !seen_locales.insert(locale.as_str()) {
+                return Err(bad(format!("locale `{locale}` is listed twice")));
             }
         }
         Ok(())

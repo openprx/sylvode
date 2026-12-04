@@ -16,7 +16,7 @@
 	import RegionBoundary from '#lib/ui/state-block/RegionBoundary.svelte';
 	import '#lib/ui/foundations/visually-hidden.css';
 	import { resolvedTheme, setTheme, theme } from '#lib/theme.js';
-	import { setLocale } from '#lib/i18n/index.js';
+	import { isSupportedLocale, setLocale } from '#lib/i18n/index.js';
 	import { taskResource, type TaskWorkbench } from '#lib/workbench/tabs.js';
 	import { normalizeAppLocale, type AccountControls } from './account/account-model';
 	import { defaultColumnApis } from './column/column-apis';
@@ -288,7 +288,7 @@
 					setTheme(action.arg);
 				return;
 			case 'language':
-				if (action.arg === 'zh' || action.arg === 'en') setLocale(action.arg);
+				if (action.arg && isSupportedLocale(action.arg)) setLocale(action.arg);
 				return;
 			case 'pin-current':
 				if (currentPage) shortcuts.add(currentPage);

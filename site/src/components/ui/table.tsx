@@ -16,7 +16,7 @@ export function Table(props: {
     <div class="w-full overflow-x-auto rounded-xl border border-line bg-surface-white shadow-card">
       <table
         class={cn(
-          "group/table w-full border-collapse text-left",
+          "group/table w-full border-collapse text-start",
           compact() ? "text-small" : "text-body",
           props.class,
         )}

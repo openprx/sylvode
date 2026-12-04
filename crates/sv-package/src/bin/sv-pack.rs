@@ -99,6 +99,10 @@ fn pack(dir: &str, key_path: &str, out: &str) -> Result<(), String> {
     if contents_dir.is_dir() {
         collect(root, &contents_dir, &mut contents)?;
     }
+    let locales_dir = root.join("locales");
+    if locales_dir.is_dir() {
+        collect(root, &locales_dir, &mut contents)?;
+    }
     let pair =
         sv_package::keypair_from_pkcs8(&fs::read(key_path).map_err(io("read key"))?).map_err(|e| e.to_string())?;
     let bytes = sv_package::pack(manifest, &contents, &pair).map_err(|e| e.to_string())?;

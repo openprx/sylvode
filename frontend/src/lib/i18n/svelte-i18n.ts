@@ -1,12 +1,14 @@
 import { derived, get, writable, type Readable } from 'svelte/store';
+import { getFallbackChain, isRtlLocale, normalizeLocale } from './locales';
 
 type Dictionary = Record<string, unknown>;
 type Loader = () => Promise<unknown>;
 
 const loaders = new Map<string, Loader>();
+const inFlight = new Map<string, Promise<void>>();
 const dictionaries = writable<Record<string, Dictionary>>({});
 const currentLocale = writable('zh');
-let fallbackLocale = 'zh';
+let fallbackLocale = 'en';
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null;
@@ -125,10 +127,37 @@ export function interpolate(template: string, values?: Record<string, unknown>):
 	});
 }
 
-async function loadLocale(lang: string): Promise<void> {
+function resolveFallbackChain(lang: string): string[] {
+	const out: string[] = [];
+	const push = (code: string) => {
+		if (code && !out.includes(code)) out.push(code);
+	};
+	push(lang);
+	for (const code of getFallbackChain(lang)) {
+		push(code);
+	}
+	push(fallbackLocale);
+	push('en');
+	return out;
+}
+
+function syncDocumentDirection(lang: string): void {
+	if (typeof document === 'undefined' || !document.documentElement) {
+		return;
+	}
+	document.documentElement.lang = lang;
+	document.documentElement.dir = isRtlLocale(lang) ? 'rtl' : 'ltr';
+}
+
+async function loadSingleLocale(lang: string): Promise<void> {
 	const existing = get(dictionaries)[lang];
 	if (existing) {
 		return;
+	}
+
+	const pending = inFlight.get(lang);
+	if (pending) {
+		return pending;
 	}
 
 	const loader = loaders.get(lang);
@@ -136,32 +165,54 @@ async function loadLocale(lang: string): Promise<void> {
 		return;
 	}
 
-	const module = await loader();
-	const dict =
-		isObject(module) && 'default' in module && isObject(module.default)
-			? (module.default as Dictionary)
-			: ((module as Dictionary) ?? {});
+	const promise = (async () => {
+		try {
+			const module = await loader();
+			const dict =
+				isObject(module) && 'default' in module && isObject(module.default)
+					? (module.default as Dictionary)
+					: ((module as Dictionary) ?? {});
 
-	dictionaries.update((prev) => ({ ...prev, [lang]: dict }));
+			dictionaries.update((prev) => ({ ...prev, [lang]: dict }));
+		} finally {
+			inFlight.delete(lang);
+		}
+	})();
+
+	inFlight.set(lang, promise);
+	return promise;
+}
+
+async function loadLocale(lang: string): Promise<void> {
+	const chain = resolveFallbackChain(lang);
+	await Promise.all(chain.map((code) => loadSingleLocale(code)));
 }
 
 export function register(lang: string, loader: Loader): void {
 	loaders.set(lang, loader);
 }
 
+export function getRegisteredLocales(): string[] {
+	return [...loaders.keys()];
+}
+
+export async function waitLocale(lang?: string): Promise<void> {
+	await loadLocale(lang ?? get(currentLocale));
+}
+
 export function getLocaleFromNavigator(): string {
 	if (typeof navigator === 'undefined' || typeof navigator.language !== 'string') {
 		return fallbackLocale;
 	}
-	return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'zh';
+	return normalizeLocale(navigator.language, normalizeLocale(fallbackLocale));
 }
 
 export function init(options: { fallbackLocale?: string; initialLocale?: string }): void {
-	fallbackLocale = options.fallbackLocale ?? 'zh';
+	fallbackLocale = options.fallbackLocale ?? 'en';
 	const initialLocale = options.initialLocale ?? fallbackLocale;
-	void loadLocale(fallbackLocale);
 	void loadLocale(initialLocale);
 	currentLocale.set(initialLocale);
+	syncDocumentDirection(initialLocale);
 }
 
 export const locale = {
@@ -169,16 +220,25 @@ export const locale = {
 	set(lang: string) {
 		void loadLocale(lang);
 		currentLocale.set(lang);
+		syncDocumentDirection(lang);
 	},
 	update: currentLocale.update
 };
 
 export const t: Readable<(key: string, options?: { values?: Record<string, unknown> }) => string> =
 	derived([currentLocale, dictionaries], ([$locale, $dicts]) => {
+		const chain = resolveFallbackChain($locale);
 		return (key: string, options?: { values?: Record<string, unknown> }) => {
-			const primary = $dicts[$locale] ?? {};
-			const fallback = $dicts[fallbackLocale] ?? {};
-			const raw = getValue(primary, key) ?? getValue(fallback, key) ?? key;
-			return interpolate(String(raw), options?.values);
+			let raw: unknown;
+			for (const code of chain) {
+				const dict = $dicts[code];
+				if (!dict) continue;
+				const value = getValue(dict, key);
+				if (value !== undefined) {
+					raw = value;
+					break;
+				}
+			}
+			return interpolate(String(raw ?? key), options?.values);
 		};
 	});

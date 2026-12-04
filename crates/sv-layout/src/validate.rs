@@ -23,6 +23,8 @@ pub const MAX_DATA_SOURCES: usize = 16;
 pub const MAX_ACTIONS: usize = 16;
 /// Maximum `page_size` of a query source.
 pub const MAX_PAGE_SIZE: u32 = 200;
+/// Maximum number of locale entries allowed in an i18n text map.
+pub const MAX_DISPLAY_LOCALES: usize = 32;
 const MAX_MARKDOWN_BYTES: usize = 32 * 1024;
 const MAX_EXPR_CHARS: usize = 1024;
 
@@ -307,10 +309,16 @@ impl Cx {
                     }
                     return;
                 }
+                if m.len() > MAX_DISPLAY_LOCALES {
+                    self.push(path, ErrorCode::LimitExceeded, "i18n map lists more than 32 locales");
+                }
                 if !m.get("en").is_some_and(Value::is_string) {
                     self.push(path, ErrorCode::ShapeInvalid, "i18n map needs a string `en`");
                 }
                 for (k, t) in m {
+                    if !is_valid_bcp47_tag(k) {
+                        self.push(&join(path, k), ErrorCode::ShapeInvalid, "invalid BCP-47 language key");
+                    }
                     match t.as_str() {
                         Some(s) => self.ref_syntax(s, &join(path, k)),
                         None => self.push(&join(path, k), ErrorCode::ShapeInvalid, "text must be a string"),
@@ -1011,6 +1019,41 @@ fn grid_columns_of(props: Option<&Value>) -> u64 {
         .and_then(Value::as_u64)
         .filter(|c| (1..=4).contains(c))
         .unwrap_or(2)
+}
+
+/// Validates standard BCP-47 tags: `xx`, `xx-XX`, `xx-Xxxx`, `xx-NNN`, or `xx-Xxxx-(XX|NNN)`.
+fn is_valid_bcp47_tag(tag: &str) -> bool {
+    let is_lang2 = |s: &str| matches!(s.as_bytes(), [a, b] if a.is_ascii_lowercase() && b.is_ascii_lowercase());
+    let is_script4 = |subtag: &str| {
+        matches!(
+            subtag.as_bytes(),
+            [first, second, third, fourth]
+                if first.is_ascii_uppercase()
+                    && second.is_ascii_lowercase()
+                    && third.is_ascii_lowercase()
+                    && fourth.is_ascii_lowercase()
+        )
+    };
+    let is_region = |s: &str| {
+        matches!(s.as_bytes(), [a, b] if a.is_ascii_uppercase() && b.is_ascii_uppercase())
+            || matches!(
+                s.as_bytes(),
+                [a, b, c] if a.is_ascii_digit() && b.is_ascii_digit() && c.is_ascii_digit()
+            )
+    };
+    let mut parts = tag.split('-');
+    let Some(lang) = parts.next() else {
+        return false;
+    };
+    if !is_lang2(lang) {
+        return false;
+    }
+    match (parts.next(), parts.next(), parts.next()) {
+        (None, None, None) => true,
+        (Some(second), None, None) => is_region(second) || is_script4(second),
+        (Some(script), Some(region), None) => is_script4(script) && is_region(region),
+        _ => false,
+    }
 }
 
 /// `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,4}$`

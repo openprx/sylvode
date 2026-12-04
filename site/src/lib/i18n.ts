@@ -1,43 +1,22 @@
+import {
+  applyDocumentLocale,
+  detectSiteLocale,
+  getSiteLocaleFallbackChain,
+  type SiteLocale,
+} from "./locale";
 import type { I18nText, ManifestBinding } from "./site/types";
 
-export type Locale = "en" | "zh";
+export type Locale = SiteLocale;
 
-/** Updates `<html lang="...">` in the browser to match the active locale. */
+/** Updates `<html lang="..." dir="ltr|rtl">` in the browser to match the active locale. */
 export function syncDocumentLang(locale: Locale): void {
-  try {
-    if (typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.lang = locale;
-    }
-  } catch {
-    // non-browser environment
-  }
+  applyDocumentLocale(locale);
 }
 
-/** `?lang=zh|en` wins, then the browser language; the site content itself carries i18n maps. */
+/** `?lang=<bcp47>` wins, then path prefix, then browser language; site content carries i18n maps. */
 export function detectLocale(): Locale {
-  let detected: Locale = "en";
-  try {
-    const param = new URLSearchParams(window.location.search).get("lang");
-    if (param === "zh" || param === "en") {
-      detected = param;
-      syncDocumentLang(detected);
-      return detected;
-    }
-  } catch {
-    // no window.location (never in the browser)
-  }
-  try {
-    for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
-      const language = tag?.toLowerCase().split("-")[0];
-      if (language === "zh" || language === "en") {
-        detected = language;
-        break;
-      }
-    }
-  } catch {
-    // no navigator
-  }
-  syncDocumentLang(detected);
+  const detected = detectSiteLocale();
+  applyDocumentLocale(detected);
   return detected;
 }
 
@@ -412,12 +391,23 @@ const MESSAGES = {
 
 export type MessageKey = keyof (typeof MESSAGES)["en"];
 
+type MessageTable = Partial<Record<Locale, Record<string, string>>>;
+
+function lookupLocalized(table: MessageTable, locale: Locale, key: string): string | undefined {
+  for (const code of getSiteLocaleFallbackChain(locale)) {
+    const found = table[code]?.[key];
+    if (found !== undefined) return found;
+  }
+  return table.en?.[key];
+}
+
 export function translate(
   locale: Locale,
   key: MessageKey,
   values: Record<string, string | number> = {},
 ): string {
-  const template: string = MESSAGES[locale][key] ?? MESSAGES.en[key];
+  const template: string =
+    lookupLocalized(MESSAGES as MessageTable, locale, key) ?? MESSAGES.en[key];
   return template.replace(/\{(\w+)\}/g, (_all, name: string) => String(values[name] ?? ""));
 }
 
@@ -425,7 +415,11 @@ export function translate(
 export function pickText(value: string | I18nText | null | undefined, locale: string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
-  return value[locale] || value.en || Object.values(value).find(Boolean) || "";
+  if (value[locale]) return value[locale];
+  for (const code of getSiteLocaleFallbackChain(locale)) {
+    if (value[code]) return value[code];
+  }
+  return value.en || Object.values(value).find(Boolean) || "";
 }
 
 /** Converts a snake_case or kebab-case identifier to readable Title Case. */
@@ -436,7 +430,7 @@ export function humanizeKey(key: string): string {
     .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 }
 
-const KNOWN_BINDINGS: Record<Locale, Record<string, string>> = {
+const KNOWN_BINDINGS: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     products: "Products",
     product: "Product",
@@ -492,10 +486,10 @@ export function bindingLabel(
   const fromManifest = pickText(binding?.title, locale);
   if (fromManifest) return fromManifest;
   const key = binding?.key ?? fallbackKey;
-  return KNOWN_BINDINGS[locale][key] ?? KNOWN_BINDINGS.en[key] ?? humanizeKey(key);
+  return lookupLocalized(KNOWN_BINDINGS, locale, key) ?? humanizeKey(key);
 }
 
-const KNOWN_TRANSITIONS: Record<Locale, Record<string, string>> = {
+const KNOWN_TRANSITIONS: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     ship: "Ship",
     cancel: "Cancel",
@@ -534,10 +528,10 @@ const KNOWN_TRANSITIONS: Record<Locale, Record<string, string>> = {
 
 /** Localized label for a workflow transition key (never raw snake_case). */
 export function transitionLabel(key: string, locale: Locale): string {
-  return KNOWN_TRANSITIONS[locale][key] ?? KNOWN_TRANSITIONS.en[key] ?? humanizeKey(key);
+  return lookupLocalized(KNOWN_TRANSITIONS, locale, key) ?? humanizeKey(key);
 }
 
-const PAYMENT_STATUSES: Record<Locale, Record<string, string>> = {
+const PAYMENT_STATUSES: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     none: "Unpaid",
     pending: "Pending payment",
@@ -558,7 +552,7 @@ const PAYMENT_STATUSES: Record<Locale, Record<string, string>> = {
 
 /** Localized label for a payment status value. */
 export function paymentStatusLabel(status: string, locale: Locale): string {
-  return PAYMENT_STATUSES[locale][status] ?? PAYMENT_STATUSES.en[status] ?? humanizeKey(status);
+  return lookupLocalized(PAYMENT_STATUSES, locale, status) ?? humanizeKey(status);
 }
 
 export type SemanticTone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -597,7 +591,7 @@ const STATUS_TONES: Record<string, SemanticTone> = {
   none: "neutral",
 };
 
-const STATUS_LABELS: Record<Locale, Record<string, string>> = {
+const STATUS_LABELS: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     pending: "Pending",
     unpaid: "Unpaid",
@@ -681,5 +675,5 @@ export function statusLabel(value: string, locale: Locale): string {
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
-  return STATUS_LABELS[locale][normalized] ?? STATUS_LABELS.en[normalized] ?? humanizeKey(value);
+  return lookupLocalized(STATUS_LABELS, locale, normalized) ?? humanizeKey(value);
 }

@@ -133,7 +133,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                       <dt class="shrink-0 text-secondary">
                         <FieldLabel>{field.label}</FieldLabel>
                       </dt>
-                      <dd class="m-0 min-w-0 break-words text-right text-text [&_a]:relative">
+                      <dd class="m-0 min-w-0 break-words text-end text-text [&_a]:relative">
                         <FieldValue
                           type={field.type}
                           fieldKey={field.key}
@@ -211,7 +211,7 @@ export function RecordTable(props: RecordTableProps): JSX.Element {
                     )}
                   </For>
                   <Show when={props.onRowClick}>
-                    <TD class="text-right">
+                    <TD class="text-end">
                       {/* The only tab stop of the row; its click bubbles to the row handler. */}
                       <button
                         type="button"
