@@ -25,4 +25,5 @@ pub mod routes;
 pub mod security;
 pub mod services;
 pub mod site;
+pub mod spaces;
 pub mod webhook_trigger;

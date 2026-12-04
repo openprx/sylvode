@@ -16,6 +16,7 @@ mod packages;
 mod planning;
 mod projects;
 mod site;
+mod spaces;
 mod system;
 mod uploads;
 
@@ -40,6 +41,7 @@ pub static TABLES: &[&[Entry]] = &[
     planning::ENTRIES,
     projects::ENTRIES,
     site::ENTRIES,
+    spaces::ENTRIES,
     system::ENTRIES,
     uploads::ENTRIES,
 ];

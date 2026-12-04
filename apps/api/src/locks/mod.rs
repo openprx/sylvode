@@ -438,6 +438,28 @@ impl<L: Before<P>> Locks<L> {
         }
         Ok(self.next())
     }
+
+    /// Lock `sv_spaces` rows in ascending UUID order (`ORDER BY id FOR UPDATE`) so cross-space
+    /// moves, mounts, and links acquire locks deterministically without deadlocking.
+    pub async fn spaces(self, ids: &[Uuid]) -> Result<Locks<P>, ApiError> {
+        if !ids.is_empty() {
+            let mut ids = ids.to_vec();
+            ids.sort_unstable();
+            ids.dedup();
+            let count = ids.len();
+            let rows = self
+                .tx
+                .query_all(sql(
+                    "SELECT id FROM sv_spaces WHERE workspace_id=$1 AND id=ANY($2) ORDER BY id FOR UPDATE",
+                    vec![self.workspace.into(), ids.into()],
+                ))
+                .await?;
+            if rows.len() != count {
+                return Err(ApiError::not_found("space not found"));
+            }
+        }
+        Ok(self.next())
+    }
 }
 
 impl<L: Before<S>> Locks<L> {
