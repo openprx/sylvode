@@ -1,36 +1,44 @@
-//! Enterprise SSO (OIDC PKCE/JWKS + SAML 2.0 XML-DSig X.509 SPKI verification) and instant
-//! deprovision / `console_sessions` revocation.
+//! Enterprise SSO (OIDC PKCE/JWKS + SAML 2.0 XML-DSig X.509 SPKI verification with Exclusive
+//! XML C14N and XSW/replay protection) and workspace-scoped instant deprovision.
 
-use std::collections::{BTreeSet, HashMap};
-use std::net::IpAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use axum::{
     Extension, Json,
-    extract::{Path, State},
-    http::header,
+    extract::{ConnectInfo, Path, State},
+    http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose};
-use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
+use hashlink::LruCache;
+use jsonwebtoken::{
+    Algorithm, DecodingKey, Validation, decode, decode_header,
+    jwk::{JwkSet, KeyAlgorithm, PublicKeyUse},
+};
+use parking_lot::Mutex;
 use platform::{app::AppState, auth::JwtClaims, timestamp::Timestamp};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{self, UnparsedPublicKey};
-use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, FromQueryResult, Statement, TransactionTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use subtle::ConstantTimeEq;
 use url::Url;
 use uuid::Uuid;
-use xml::reader::{EventReader, XmlEvent};
+use xml::reader::{EventReader, ParserConfig, XmlEvent};
 
 use crate::{
     error::ApiError,
     locks::{self, WriterScope, WsMode},
     middleware::bot_auth::{BotAuthContext, BotPermission, ensure_bot_permission, require_workspace_access_from_auth},
-    oauth::grants::{Actor, RevokeReason, revoke_user_workspace_grants},
+    oauth::{
+        grants::{Actor, RevokeReason, revoke_user_workspace_grants},
+        rate::{self, RateBucket, RateError, RateKey},
+    },
     outbound::{PolicyResolver, SystemLookup, is_blocked_ip},
     response::ApiResponse,
     routes::auth::issue_sso_console_session,
@@ -38,15 +46,44 @@ use crate::{
 
 /// Maximum JWKS HTTP response payload size (512 KiB).
 const MAX_JWKS_BYTES: usize = 512 * 1024;
+/// Maximum OIDC token endpoint HTTP response payload size (128 KiB).
+const MAX_OIDC_TOKEN_RESPONSE_BYTES: usize = 128 * 1024;
 /// Maximum SAML response size (256 KiB).
 const MAX_SAML_BYTES: usize = 256 * 1024;
+/// Maximum XML element nesting depth for SAML responses.
+const MAX_SAML_XML_DEPTH: usize = 64;
+/// Maximum XML element count for SAML responses.
+const MAX_SAML_XML_NODES: usize = 4096;
 /// Clock skew tolerance for SAML `NotBefore` / `NotOnOrAfter` checks (seconds).
 const SAML_CLOCK_SKEW_SECS: i64 = 60;
 /// Single-use SSO auth state lifetime (10 minutes).
 const SSO_STATE_TTL_SECS: i64 = 600;
+/// Bounded JWKS cache size and TTL.
+const JWKS_CACHE_CAPACITY: usize = 128;
+const JWKS_CACHE_TTL: Duration = Duration::from_mins(5);
+const JWKS_CACHE_MIN_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+
+/// XML namespaces for SAML 2.0 and XML-DSig.
+const SAMLP_NS: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
+const SAML_NS: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+const XMLDSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
+const EXC_C14N_ALG: &str = "http://www.w3.org/2001/10/xml-exc-c14n#";
+const ENVELOPED_SIG_TRANSFORM: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
+
+/// The peer address axum recorded for the connection, when present.
+type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
+
+#[derive(Clone)]
+struct CachedJwks {
+    fetched_at: Instant,
+    jwks: JwkSet,
+}
+
+static JWKS_CACHE: LazyLock<Mutex<LruCache<String, CachedJwks>>> =
+    LazyLock::new(|| Mutex::new(LruCache::new(JWKS_CACHE_CAPACITY)));
 
 // ---------------------------------------------------------------------------
-// Validation Helpers
+// Validation & Escaping Helpers
 // ---------------------------------------------------------------------------
 
 /// Validates that an SSO endpoint URL is strictly `https://` and does not target loopback,
@@ -97,6 +134,39 @@ pub fn validate_sso_https_url(raw: &str, field_name: &str) -> Result<String, Api
     Ok(trimmed.to_string())
 }
 
+/// Validates an OIDC `redirect_uri` callback URL (must be HTTPS without credentials/fragment;
+/// local `http://localhost` / `http://127.0.0.1` is permitted only when `allow_insecure_cookies`
+/// is enabled for local development).
+fn validate_oidc_redirect_uri(raw: &str, allow_insecure_dev: bool) -> Result<String, ApiError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return Err(ApiError::BadRequest(
+            "redirect_uri must be a valid callback URL".to_string(),
+        ));
+    }
+    let parsed =
+        Url::parse(trimmed).map_err(|_| ApiError::BadRequest("redirect_uri is not a valid URL".to_string()))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some() {
+        return Err(ApiError::BadRequest(
+            "redirect_uri must not include credentials or fragments".to_string(),
+        ));
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| ApiError::BadRequest("redirect_uri must include a host".to_string()))?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    match parsed.scheme() {
+        "https" => Ok(parsed.to_string()),
+        "http" if allow_insecure_dev && matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]") => {
+            Ok(parsed.to_string())
+        }
+        _ => Err(ApiError::BadRequest(
+            "redirect_uri must use the https scheme".to_string(),
+        )),
+    }
+}
+
 /// Validates an SSO provider slug (`^[a-z0-9][a-z0-9-]{1,62}$`).
 pub fn validate_sso_slug(raw: &str) -> Result<String, ApiError> {
     let slug = raw.trim().to_ascii_lowercase();
@@ -136,23 +206,56 @@ pub fn normalize_allowed_domains(domains: &[String]) -> Result<Vec<String>, ApiE
     Ok(set.into_iter().collect())
 }
 
-/// Validates a relative post-login `redirect_to` path (prevents open redirects).
-fn validate_redirect_to(raw: Option<&str>) -> Result<Option<String>, ApiError> {
-    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+/// Validates a relative post-login `redirect_to` path (prevents WHATWG open redirects, including
+/// `\t`, ASCII control characters, backslashes, and scheme/host transitions).
+pub fn validate_redirect_to(raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(raw) = raw else {
         return Ok(None);
     };
-    if raw.len() > 512
-        || !raw.starts_with('/')
-        || raw.starts_with("//")
-        || raw.starts_with("/\\")
-        || raw.contains('\r')
-        || raw.contains('\n')
-    {
+    if raw.bytes().any(|b| b.is_ascii_control()) {
+        return Err(ApiError::BadRequest(
+            "redirect_to must not contain ASCII control characters".to_string(),
+        ));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > 512 || !trimmed.starts_with('/') || trimmed.starts_with("//") || trimmed.contains('\\') {
         return Err(ApiError::BadRequest(
             "redirect_to must be a relative path starting with `/`".to_string(),
         ));
     }
-    Ok(Some(raw.to_string()))
+    let base = Url::parse("https://sylvode.invalid").map_err(|_| ApiError::Internal)?;
+    let resolved = base
+        .join(trimmed)
+        .map_err(|_| ApiError::BadRequest("redirect_to must be a valid relative path".to_string()))?;
+    if resolved.scheme() != "https"
+        || resolved.host_str() != Some("sylvode.invalid")
+        || !resolved.path().starts_with('/')
+    {
+        return Err(ApiError::BadRequest(
+            "redirect_to must stay within the same origin".to_string(),
+        ));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+/// Escapes XML special characters for safe interpolation in XML text and attribute values.
+#[must_use]
+pub fn xml_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn validate_protocol(raw: &str) -> Result<&'static str, ApiError> {
@@ -165,15 +268,21 @@ fn validate_protocol(raw: &str) -> Result<&'static str, ApiError> {
     }
 }
 
-fn check_email_allowed_domain(email: &str, allowed_domains: &[String]) -> Result<(), ApiError> {
-    if allowed_domains.is_empty() {
-        return Ok(());
-    }
-    let domain = email
+fn extract_email_domain(email: &str) -> String {
+    email
         .rsplit_once('@')
         .map(|(_, d)| d.trim().to_ascii_lowercase())
-        .unwrap_or_default();
-    if allowed_domains.iter().any(|allowed| allowed == &domain) {
+        .unwrap_or_default()
+}
+
+fn check_email_allowed_domain(email: &str, allowed_domains: &[String]) -> Result<(), ApiError> {
+    if allowed_domains.is_empty() {
+        return Err(ApiError::Forbidden(
+            "SSO provider must configure at least one allowed email domain".to_string(),
+        ));
+    }
+    let domain = extract_email_domain(email);
+    if !domain.is_empty() && allowed_domains.iter().any(|allowed| allowed == &domain) {
         Ok(())
     } else {
         Err(ApiError::Forbidden(
@@ -207,8 +316,65 @@ pub fn verify_pkce_verifier(verifier: &str, expected_hash_hex: &str) -> Result<(
     }
 }
 
+/// Enforces DB-backed fixed-window rate limiting on public SSO endpoints.
+async fn enforce_sso_rate_limit(
+    db: &DatabaseConnection,
+    headers: &HeaderMap,
+    peer: &Peer,
+    action: &str,
+    limit: u32,
+) -> Result<Option<Response>, ApiError> {
+    let ip = rate::client_address(headers, peer.as_ref().map(|Extension(info)| info.0));
+    let key = RateKey::from_text(&format!("sso:{action}:{ip}"));
+    match rate::enforce_with_limit(db, RateBucket::Authorize, &key, limit).await {
+        Ok(()) => Ok(None),
+        Err(RateError::Limited(limited)) => Ok(Some(rate::too_many_requests(limited))),
+        Err(RateError::Store(err)) => {
+            tracing::warn!(action, error = %err, "SSO rate counter unavailable");
+            Err(ApiError::Internal)
+        }
+    }
+}
+
+/// Streams an upstream HTTP response into memory while enforcing a hard byte cap before buffering.
+async fn read_bounded_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    too_large_msg: &str,
+) -> Result<Vec<u8>, ApiError> {
+    if let Some(content_len) = response.content_length()
+        && usize::try_from(content_len).is_ok_and(|n| n > max_bytes)
+    {
+        return Err(ApiError::Unauthorized(too_large_msg.to_string()));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| ApiError::Unauthorized("failed to read upstream SSO response body".to_string()))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(ApiError::Unauthorized(too_large_msg.to_string()));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+fn build_outbound_sso_client() -> Result<reqwest::Client, ApiError> {
+    let resolver = Arc::new(PolicyResolver::strict_with(Arc::new(SystemLookup), is_blocked_ip));
+    reqwest::Client::builder()
+        .dns_resolver(resolver)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| ApiError::Internal)
+}
+
 // ---------------------------------------------------------------------------
-// OIDC ID Token Verification (PKCE + JWKS)
+// OIDC ID Token Verification (PKCE + JWKS) & Code Exchange
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Deserialize)]
@@ -225,12 +391,21 @@ struct OidcIdTokenClaims {
     preferred_username: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct OidcTokenEndpointResponse {
+    id_token: Option<String>,
+}
+
 /// Verified identity extracted from an OIDC ID token or a SAML 2.0 assertion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedSsoIdentity {
     pub external_subject: String,
     pub email: String,
     pub display_name: String,
+    /// Unique SAML `Assertion/@ID` (populated for SAML assertions for replay prevention).
+    pub assertion_id: Option<String>,
+    /// SAML `Conditions/@NotOnOrAfter` timestamp (populated for replay-table expiry).
+    pub assertion_expires_at: Option<Timestamp>,
 }
 
 const fn is_allowed_oidc_alg(alg: Algorithm) -> bool {
@@ -240,8 +415,23 @@ const fn is_allowed_oidc_alg(alg: Algorithm) -> bool {
     )
 }
 
-/// Verifies an OIDC ID token JWT against a JWKS document, enforcing asymmetric-only signatures,
-/// exact `iss`, `aud == client_id`, `nonce`, `exp`, and `allowed_domains`.
+const fn jwk_alg_matches_header(kalg: KeyAlgorithm, alg: Algorithm) -> bool {
+    matches!(
+        (kalg, alg),
+        (KeyAlgorithm::RS256, Algorithm::RS256)
+            | (KeyAlgorithm::RS384, Algorithm::RS384)
+            | (KeyAlgorithm::RS512, Algorithm::RS512)
+            | (KeyAlgorithm::ES256, Algorithm::ES256)
+            | (KeyAlgorithm::ES384, Algorithm::ES384)
+            | (KeyAlgorithm::EdDSA, Algorithm::EdDSA)
+    )
+}
+
+/// Verifies an OIDC ID token JWT against a JWKS document.
+///
+/// Enforces asymmetric-only signatures, JWK `use == sig` and `alg` binding, exact `iss`,
+/// `aud == client_id`, `nonce`, `exp`, `nbf`, `email_verified == true`, and non-empty
+/// `allowed_domains`.
 pub fn verify_oidc_id_token_with_jwks(
     id_token: &str,
     jwks: &JwkSet,
@@ -271,11 +461,27 @@ pub fn verify_oidc_id_token_with_jwks(
         ));
     };
 
+    if let Some(ref key_use) = jwk.common.public_key_use
+        && *key_use != PublicKeyUse::Signature
+    {
+        return Err(ApiError::Unauthorized(
+            "JWKS key is not designated for signature verification".to_string(),
+        ));
+    }
+    if let Some(key_alg) = jwk.common.key_algorithm
+        && !jwk_alg_matches_header(key_alg, header.alg)
+    {
+        return Err(ApiError::Unauthorized(
+            "JWKS key algorithm does not match OIDC ID token header".to_string(),
+        ));
+    }
+
     let decoding_key =
         DecodingKey::from_jwk(jwk).map_err(|_| ApiError::Unauthorized("invalid JWKS public key".to_string()))?;
 
     let mut validation = Validation::new(header.alg);
     validation.validate_exp = true;
+    validation.validate_nbf = true;
     validation.leeway = 60;
     validation.set_issuer(&[issuer_url]);
     validation.set_audience(&[client_id]);
@@ -293,7 +499,7 @@ pub fn verify_oidc_id_token_with_jwks(
         return Err(ApiError::Unauthorized("OIDC ID token nonce mismatch".to_string()));
     }
 
-    if claims.email_verified == Some(false) {
+    if claims.email_verified != Some(true) {
         return Err(ApiError::Unauthorized("OIDC account email is not verified".to_string()));
     }
 
@@ -326,23 +532,15 @@ pub fn verify_oidc_id_token_with_jwks(
         external_subject,
         email,
         display_name,
+        assertion_id: None,
+        assertion_expires_at: None,
     })
 }
 
-async fn fetch_jwks(jwks_uri: &str) -> Result<JwkSet, ApiError> {
-    let validated = validate_sso_https_url(jwks_uri, "jwks_uri")?;
-    let resolver = Arc::new(PolicyResolver::strict_with(Arc::new(SystemLookup), is_blocked_ip));
-    let client = reqwest::Client::builder()
-        .dns_resolver(resolver)
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|_| ApiError::Internal)?;
-
+async fn fetch_jwks_uncached(validated_uri: &str) -> Result<JwkSet, ApiError> {
+    let client = build_outbound_sso_client()?;
     let response = client
-        .get(&validated)
+        .get(validated_uri)
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
@@ -352,19 +550,83 @@ async fn fetch_jwks(jwks_uri: &str) -> Result<JwkSet, ApiError> {
             "provider JWKS endpoint returned non-success status".to_string(),
         ));
     }
-    let body = response
-        .bytes()
-        .await
-        .map_err(|_| ApiError::Unauthorized("failed to read provider JWKS body".to_string()))?;
-    if body.len() > MAX_JWKS_BYTES {
-        return Err(ApiError::Unauthorized("provider JWKS exceeds size limit".to_string()));
-    }
+    let body = read_bounded_body(response, MAX_JWKS_BYTES, "provider JWKS exceeds size limit").await?;
     serde_json::from_slice::<JwkSet>(&body)
         .map_err(|_| ApiError::Unauthorized("provider JWKS document is invalid".to_string()))
 }
 
+async fn fetch_jwks(jwks_uri: &str, force_refresh: bool) -> Result<JwkSet, ApiError> {
+    let validated = validate_sso_https_url(jwks_uri, "jwks_uri")?;
+    {
+        let mut cache = JWKS_CACHE.lock();
+        if let Some(entry) = cache.get(&validated) {
+            let age = entry.fetched_at.elapsed();
+            if age < JWKS_CACHE_TTL && (!force_refresh || age < JWKS_CACHE_MIN_REFRESH_INTERVAL) {
+                return Ok(entry.jwks.clone());
+            }
+        }
+    }
+    let jwks = fetch_jwks_uncached(&validated).await?;
+    {
+        let mut cache = JWKS_CACHE.lock();
+        cache.insert(
+            validated,
+            CachedJwks {
+                fetched_at: Instant::now(),
+                jwks: jwks.clone(),
+            },
+        );
+    }
+    Ok(jwks)
+}
+
+async fn exchange_oidc_authorization_code(
+    token_endpoint: &str,
+    client_id: &str,
+    code: &str,
+    pkce_verifier: &str,
+    redirect_uri: Option<&str>,
+) -> Result<String, ApiError> {
+    let validated = validate_sso_https_url(token_endpoint, "token_endpoint")?;
+    let client = build_outbound_sso_client()?;
+    let mut form_params: Vec<(&str, &str)> = vec![
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("client_id", client_id),
+        ("code_verifier", pkce_verifier),
+    ];
+    if let Some(uri) = redirect_uri.filter(|s| !s.is_empty()) {
+        form_params.push(("redirect_uri", uri));
+    }
+    let response = client
+        .post(&validated)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .form(&form_params)
+        .send()
+        .await
+        .map_err(|_| ApiError::Unauthorized("failed to exchange OIDC authorization code".to_string()))?;
+    if !response.status().is_success() {
+        return Err(ApiError::Unauthorized(
+            "OIDC token endpoint rejected authorization code".to_string(),
+        ));
+    }
+    let body = read_bounded_body(
+        response,
+        MAX_OIDC_TOKEN_RESPONSE_BYTES,
+        "OIDC token response exceeds size limit",
+    )
+    .await?;
+    let parsed = serde_json::from_slice::<OidcTokenEndpointResponse>(&body)
+        .map_err(|_| ApiError::Unauthorized("OIDC token endpoint returned invalid JSON".to_string()))?;
+    parsed
+        .id_token
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::Unauthorized("OIDC token response missing id_token".to_string()))
+}
+
 // ---------------------------------------------------------------------------
-// SAML 2.0 X.509 SPKI & XML-DSig Cryptographic Verification
+// SAML 2.0 X.509 SPKI, DOM Tree, Exclusive XML C14N & XML-DSig Verification
 // ---------------------------------------------------------------------------
 
 /// Extracted `SubjectPublicKeyInfo` from an X.509 PEM certificate.
@@ -526,47 +788,342 @@ pub fn parse_x509_cert_pem_spki(cert_pem: &str) -> Result<X509PublicKey, ApiErro
     }
 }
 
-/// Extracts the exact raw XML slice of an element matching local name `target_local` (with or
-/// without namespace prefix, e.g. `<ds:SignedInfo...>` or `<SignedInfo...>`).
-fn extract_raw_xml_element<'a>(xml: &'a str, target_local: &str) -> Option<&'a str> {
-    let bytes = xml.as_bytes();
-    let mut pos = 0usize;
-    while let Some(rel) = xml.get(pos..)?.find('<') {
-        let start = pos + rel;
-        let after_lt = xml.get(start + 1..)?;
-        if after_lt.starts_with('/') || after_lt.starts_with('?') || after_lt.starts_with('!') {
-            pos = start + 1;
-            continue;
+#[derive(Debug, Clone)]
+struct XmlAttr {
+    prefix: Option<String>,
+    local_name: String,
+    namespace: Option<String>,
+    value: String,
+}
+
+#[derive(Debug, Clone)]
+struct XmlNode {
+    prefix: Option<String>,
+    local_name: String,
+    namespace: Option<String>,
+    /// All in-scope namespace mappings (excluding built-in `xml` and `xmlns`).
+    in_scope_ns: BTreeMap<String, String>,
+    attrs: Vec<XmlAttr>,
+    children: Vec<XmlChild>,
+}
+
+#[derive(Debug, Clone)]
+enum XmlChild {
+    Element(XmlNode),
+    Text(String),
+}
+
+impl XmlNode {
+    fn qname(&self) -> String {
+        match self.prefix.as_deref() {
+            Some(p) if !p.is_empty() => format!("{p}:{}", self.local_name),
+            _ => self.local_name.clone(),
         }
-        let name_end = after_lt
-            .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
-            .unwrap_or(after_lt.len());
-        let full_name = after_lt.get(..name_end)?;
-        let local = full_name.rsplit_once(':').map_or(full_name, |(_, l)| l);
-        if local == target_local {
-            let close_tag = format!("</{full_name}>");
-            if let Some(close_rel) = xml.get(start..)?.find(&close_tag) {
-                let end = start + close_rel + close_tag.len();
-                if end <= bytes.len() {
-                    return xml.get(start..end);
+    }
+
+    fn attr(&self, local_name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|a| a.local_name == local_name && a.namespace.is_none())
+            .map(|a| a.value.as_str())
+    }
+
+    fn child_elements(&self) -> impl Iterator<Item = &Self> {
+        self.children.iter().filter_map(|c| match c {
+            XmlChild::Element(el) => Some(el),
+            XmlChild::Text(_) => None,
+        })
+    }
+
+    fn direct_children_named<'a>(&'a self, local_name: &'a str, expected_ns: Option<&'a str>) -> Vec<&'a Self> {
+        self.child_elements()
+            .filter(|el| {
+                el.local_name == local_name && expected_ns.is_none_or(|ns| el.namespace.as_deref() == Some(ns))
+            })
+            .collect()
+    }
+
+    fn text_content(&self) -> String {
+        let mut out = String::new();
+        for child in &self.children {
+            if let XmlChild::Text(t) = child {
+                out.push_str(t);
+            }
+        }
+        out
+    }
+}
+
+fn parse_xml_dom(xml_string: &str) -> Result<XmlNode, ApiError> {
+    let config = ParserConfig::new()
+        .whitespace_to_characters(true)
+        .cdata_to_characters(true)
+        .ignore_comments(true);
+    let parser = EventReader::new_with_config(xml_string.as_bytes(), config);
+
+    let mut stack: Vec<XmlNode> = Vec::new();
+    let mut root: Option<XmlNode> = None;
+    let mut node_count = 0usize;
+
+    for event in parser {
+        let event = event.map_err(|_| ApiError::Unauthorized("malformed SAML XML".to_string()))?;
+        match event {
+            XmlEvent::StartElement {
+                name,
+                attributes,
+                namespace,
+            } => {
+                node_count += 1;
+                if node_count > MAX_SAML_XML_NODES || stack.len() >= MAX_SAML_XML_DEPTH {
+                    return Err(ApiError::Unauthorized("SAML XML exceeds complexity limits".to_string()));
+                }
+                let mut in_scope_ns = BTreeMap::new();
+                for (prefix, uri) in &namespace.0 {
+                    if prefix != "xml" && prefix != "xmlns" {
+                        in_scope_ns.insert(prefix.clone(), uri.clone());
+                    }
+                }
+                let attrs = attributes
+                    .into_iter()
+                    .map(|a| XmlAttr {
+                        prefix: a.name.prefix,
+                        local_name: a.name.local_name,
+                        namespace: a.name.namespace,
+                        value: a.value,
+                    })
+                    .collect();
+                stack.push(XmlNode {
+                    prefix: name.prefix,
+                    local_name: name.local_name,
+                    namespace: name.namespace,
+                    in_scope_ns,
+                    attrs,
+                    children: Vec::new(),
+                });
+            }
+            XmlEvent::Characters(text) => {
+                if let Some(top) = stack.last_mut() {
+                    top.children.push(XmlChild::Text(text));
+                } else if !text.trim().is_empty() {
+                    return Err(ApiError::Unauthorized(
+                        "unexpected text outside SAML root element".to_string(),
+                    ));
+                }
+            }
+            XmlEvent::EndElement { .. } => {
+                let Some(finished) = stack.pop() else {
+                    return Err(ApiError::Unauthorized("unbalanced SAML XML".to_string()));
+                };
+                if let Some(parent) = stack.last_mut() {
+                    parent.children.push(XmlChild::Element(finished));
+                } else if root.is_some() {
+                    return Err(ApiError::Unauthorized(
+                        "SAML XML must contain a single root element".to_string(),
+                    ));
+                } else {
+                    root = Some(finished);
+                }
+            }
+            XmlEvent::ProcessingInstruction { .. } => {
+                return Err(ApiError::Unauthorized(
+                    "XML processing instructions are forbidden in SAML responses".to_string(),
+                ));
+            }
+            XmlEvent::StartDocument { .. }
+            | XmlEvent::EndDocument
+            | XmlEvent::Comment(_)
+            | XmlEvent::CData(_)
+            | XmlEvent::Whitespace(_) => {}
+        }
+    }
+
+    if !stack.is_empty() {
+        return Err(ApiError::Unauthorized("truncated SAML XML".to_string()));
+    }
+    root.ok_or_else(|| ApiError::Unauthorized("empty SAML XML document".to_string()))
+}
+
+fn c14n_escape_attr(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '"' => out.push_str("&quot;"),
+            '\t' => out.push_str("&#x9;"),
+            '\n' => out.push_str("&#xA;"),
+            '\r' => out.push_str("&#xD;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn c14n_escape_text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\r' => out.push_str("&#xD;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn serialize_exc_c14n_node(
+    node: &XmlNode,
+    rendered_ns: &BTreeMap<String, String>,
+    inclusive_prefixes: &BTreeSet<String>,
+    skip_direct_signature: bool,
+    out: &mut String,
+) {
+    let mut visibly_utilized: BTreeSet<String> = BTreeSet::new();
+    visibly_utilized.insert(node.prefix.clone().unwrap_or_default());
+    for attr in &node.attrs {
+        if let Some(ref p) = attr.prefix
+            && !p.is_empty()
+        {
+            visibly_utilized.insert(p.clone());
+        }
+    }
+    for prefix in inclusive_prefixes {
+        if node.in_scope_ns.contains_key(prefix) {
+            visibly_utilized.insert(prefix.clone());
+        }
+    }
+
+    let mut next_rendered = rendered_ns.clone();
+    let mut ns_to_emit: Vec<(String, String)> = Vec::new();
+    for prefix in &visibly_utilized {
+        let uri = node.in_scope_ns.get(prefix).map_or("", String::as_str);
+        let prev = rendered_ns.get(prefix).map_or("", String::as_str);
+        if uri != prev {
+            if prefix.is_empty() && uri.is_empty() && !rendered_ns.contains_key("") {
+                continue;
+            }
+            ns_to_emit.push((prefix.clone(), uri.to_string()));
+            next_rendered.insert(prefix.clone(), uri.to_string());
+        }
+    }
+
+    let qname = node.qname();
+    out.push('<');
+    out.push_str(&qname);
+
+    for (prefix, uri) in &ns_to_emit {
+        if prefix.is_empty() {
+            out.push_str(" xmlns=\"");
+        } else {
+            out.push_str(" xmlns:");
+            out.push_str(prefix);
+            out.push_str("=\"");
+        }
+        out.push_str(&c14n_escape_attr(uri));
+        out.push('"');
+    }
+
+    let mut sorted_attrs: Vec<&XmlAttr> = node.attrs.iter().collect();
+    sorted_attrs.sort_by(|a, b| {
+        a.namespace
+            .as_deref()
+            .unwrap_or("")
+            .cmp(b.namespace.as_deref().unwrap_or(""))
+            .then_with(|| a.local_name.cmp(&b.local_name))
+    });
+    for attr in sorted_attrs {
+        out.push(' ');
+        if let Some(ref p) = attr.prefix
+            && !p.is_empty()
+        {
+            out.push_str(p);
+            out.push(':');
+        }
+        out.push_str(&attr.local_name);
+        out.push_str("=\"");
+        out.push_str(&c14n_escape_attr(&attr.value));
+        out.push('"');
+    }
+    out.push('>');
+
+    for child in &node.children {
+        match child {
+            XmlChild::Text(t) => out.push_str(&c14n_escape_text(t)),
+            XmlChild::Element(el) => {
+                if skip_direct_signature && el.local_name == "Signature" && el.namespace.as_deref() == Some(XMLDSIG_NS)
+                {
+                    continue;
+                }
+                serialize_exc_c14n_node(el, &next_rendered, inclusive_prefixes, false, out);
+            }
+        }
+    }
+
+    out.push_str("</");
+    out.push_str(&qname);
+    out.push('>');
+}
+
+/// Exclusive XML Canonicalization (`http://www.w3.org/2001/10/xml-exc-c14n#`) of an XML snippet.
+pub fn canonicalize_xml_exclusive(xml: &str) -> Result<String, ApiError> {
+    let root = parse_xml_dom(xml)?;
+    let mut out = String::with_capacity(xml.len());
+    serialize_exc_c14n_node(&root, &BTreeMap::new(), &BTreeSet::new(), false, &mut out);
+    Ok(out)
+}
+
+fn collect_inclusive_prefixes(parent: &XmlNode) -> BTreeSet<String> {
+    let mut set = BTreeSet::new();
+    for el in parent.child_elements() {
+        if el.local_name == "InclusiveNamespaces"
+            && let Some(list) = el.attr("PrefixList")
+        {
+            for item in list.split_whitespace() {
+                if item == "#default" {
+                    set.insert(String::new());
+                } else {
+                    set.insert(item.to_string());
                 }
             }
         }
-        pos = start + 1;
     }
-    None
+    set
 }
 
-/// Removes the `<Signature>...</Signature>` (or `<ds:Signature>...</ds:Signature>`) block from a
-/// signed XML element for enveloped-signature digest verification.
-fn strip_signature_element(xml: &str) -> Option<String> {
-    let sig_slice = extract_raw_xml_element(xml, "Signature")?;
-    let start = xml.find(sig_slice)?;
-    let end = start + sig_slice.len();
-    let mut out = String::with_capacity(xml.len().saturating_sub(sig_slice.len()));
-    out.push_str(xml.get(..start)?);
-    out.push_str(xml.get(end..)?);
-    Some(out)
+struct DocumentAudit {
+    ids: HashSet<String>,
+    signature_count: usize,
+    assertion_count: usize,
+}
+
+fn audit_saml_document(node: &XmlNode, audit: &mut DocumentAudit) -> Result<(), ApiError> {
+    for attr in &node.attrs {
+        if attr.local_name == "ID" && attr.namespace.is_none() {
+            let val = attr.value.trim();
+            if val.is_empty() {
+                return Err(ApiError::Unauthorized(
+                    "SAML element has empty ID attribute".to_string(),
+                ));
+            }
+            if !audit.ids.insert(val.to_string()) {
+                return Err(ApiError::Unauthorized(
+                    "SAML response contains duplicate ID attribute".to_string(),
+                ));
+            }
+        }
+    }
+    if node.local_name == "Signature" {
+        audit.signature_count += 1;
+    }
+    if node.local_name == "Assertion" {
+        audit.assertion_count += 1;
+    }
+    for child in node.child_elements() {
+        audit_saml_document(child, audit)?;
+    }
+    Ok(())
 }
 
 fn verify_saml_digest(digest_alg: &str, payload: &[u8], expected_b64: &str) -> Result<(), ApiError> {
@@ -657,12 +1214,19 @@ fn verify_saml_signature_bytes(
 }
 
 /// Verifies a SAML 2.0 XML Response (raw XML or base64-encoded XML) against the configured `IdP`
-/// X.509 certificate, Issuer, optional Audience, Conditions timestamps, and `allowed_domains`.
+/// X.509 certificate.
+///
+/// Uses a strict DOM tree + Exclusive XML C14N (`xml-exc-c14n`), enforcing single `<Signature>`
+/// and `<Assertion>`, unique `ID`s, enveloped `#<id>` digest + signature, signed-subtree-only
+/// claim extraction, mandatory `NotOnOrAfter`, mandatory `Audience` when configured,
+/// `InResponseTo`, and non-empty `allowed_domains`.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_saml_response(
     raw_saml_response: &str,
     cert_pem: &str,
     expected_issuer: &str,
     expected_audience: Option<&str>,
+    expected_in_response_to: Option<&str>,
     allowed_domains: &[String],
     attribute_map: &Value,
     now_epoch_secs: i64,
@@ -673,6 +1237,9 @@ pub fn verify_saml_response(
     }
 
     let xml_string = if trimmed.starts_with('<') {
+        if trimmed.len() > MAX_SAML_BYTES {
+            return Err(ApiError::Unauthorized("SAML response exceeds size limit".to_string()));
+        }
         trimmed.to_string()
     } else {
         let decoded = general_purpose::STANDARD
@@ -696,210 +1263,377 @@ pub fn verify_saml_response(
     let spki = parse_x509_cert_pem_spki(cert_pem)
         .map_err(|_| ApiError::Unauthorized("invalid IdP X.509 certificate configuration".to_string()))?;
 
-    let signed_info_xml = extract_raw_xml_element(&xml_string, "SignedInfo")
-        .ok_or_else(|| ApiError::Unauthorized("unsigned SAML assertion rejected (missing SignedInfo)".to_string()))?;
+    let root = parse_xml_dom(&xml_string)?;
+    if root.local_name != "Response" || root.namespace.as_deref() != Some(SAMLP_NS) {
+        return Err(ApiError::Unauthorized(
+            "SAML document root must be samlp:Response".to_string(),
+        ));
+    }
+    let response_id = root
+        .attr("ID")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::Unauthorized("SAML Response missing ID attribute".to_string()))?;
 
-    // Parse XML events safely to extract claims and XML-DSig metadata.
-    let parser = EventReader::from_str(&xml_string);
-    let mut stack: Vec<String> = Vec::new();
-    let mut issuer: Option<String> = None;
-    let mut name_id: Option<String> = None;
-    let mut not_before: Option<String> = None;
-    let mut not_on_or_after: Option<String> = None;
-    let mut audiences: Vec<String> = Vec::new();
-    let mut sig_alg: Option<String> = None;
-    let mut digest_alg: Option<String> = None;
-    let mut reference_uri: Option<String> = None;
-    let mut digest_value: Option<String> = None;
-    let mut signature_value: Option<String> = None;
-    let mut response_id: Option<String> = None;
-    let mut assertion_id: Option<String> = None;
-    let mut current_attr_name: Option<String> = None;
-    let mut attributes: HashMap<String, String> = HashMap::new();
-    let mut status_code: Option<String> = None;
-
-    for event in parser {
-        let event = event.map_err(|_| ApiError::Unauthorized("malformed SAML XML".to_string()))?;
-        match event {
-            XmlEvent::StartElement {
-                name,
-                attributes: attrs,
-                ..
-            } => {
-                let local = name.local_name;
-                match local.as_str() {
-                    "Response" => {
-                        if let Some(id) = attrs.iter().find(|a| a.name.local_name == "ID") {
-                            response_id = Some(id.value.clone());
-                        }
-                    }
-                    "Assertion" => {
-                        if let Some(id) = attrs.iter().find(|a| a.name.local_name == "ID") {
-                            assertion_id = Some(id.value.clone());
-                        }
-                    }
-                    "StatusCode" => {
-                        if let Some(val) = attrs.iter().find(|a| a.name.local_name == "Value") {
-                            status_code = Some(val.value.clone());
-                        }
-                    }
-                    "Conditions" => {
-                        for attr in &attrs {
-                            if attr.name.local_name == "NotBefore" {
-                                not_before = Some(attr.value.clone());
-                            } else if attr.name.local_name == "NotOnOrAfter" {
-                                not_on_or_after = Some(attr.value.clone());
-                            }
-                        }
-                    }
-                    "SignatureMethod" => {
-                        if let Some(alg) = attrs.iter().find(|a| a.name.local_name == "Algorithm") {
-                            sig_alg = Some(alg.value.clone());
-                        }
-                    }
-                    "DigestMethod" => {
-                        if let Some(alg) = attrs.iter().find(|a| a.name.local_name == "Algorithm") {
-                            digest_alg = Some(alg.value.clone());
-                        }
-                    }
-                    "Reference" => {
-                        if let Some(uri) = attrs.iter().find(|a| a.name.local_name == "URI") {
-                            reference_uri = Some(uri.value.clone());
-                        }
-                    }
-                    "Attribute" => {
-                        current_attr_name = attrs
-                            .iter()
-                            .find(|a| a.name.local_name == "Name")
-                            .map(|a| a.value.clone());
-                    }
-                    _ => {}
-                }
-                stack.push(local);
-            }
-            XmlEvent::Characters(text) => {
-                let text = text.trim();
-                if text.is_empty() {
-                    continue;
-                }
-                match stack.last().map(String::as_str) {
-                    Some("Issuer") => {
-                        if issuer.is_none() {
-                            issuer = Some(text.to_string());
-                        }
-                    }
-                    Some("NameID") => {
-                        name_id = Some(text.to_string());
-                    }
-                    Some("Audience") => {
-                        audiences.push(text.to_string());
-                    }
-                    Some("DigestValue") => {
-                        digest_value = Some(text.to_string());
-                    }
-                    Some("SignatureValue") => {
-                        signature_value = Some(text.to_string());
-                    }
-                    Some("AttributeValue") => {
-                        if let Some(attr_name) = current_attr_name.as_ref() {
-                            attributes.entry(attr_name.clone()).or_insert_with(|| text.to_string());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            XmlEvent::EndElement { name } => {
-                if name.local_name == "Attribute" {
-                    current_attr_name = None;
-                }
-                stack.pop();
-            }
-            _ => {}
-        }
+    // Global document structural audit: unique IDs, exactly one Signature, exactly one Assertion.
+    let mut audit = DocumentAudit {
+        ids: HashSet::new(),
+        signature_count: 0,
+        assertion_count: 0,
+    };
+    audit_saml_document(&root, &mut audit)?;
+    if audit.signature_count != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML response must contain exactly one XML Signature".to_string(),
+        ));
+    }
+    if audit.assertion_count != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML response must contain exactly one Assertion".to_string(),
+        ));
     }
 
-    if let Some(code) = status_code.as_deref()
-        && !code.ends_with(":Success")
-    {
-        return Err(ApiError::Unauthorized(format!("SAML status is not Success: {code}")));
+    // Require direct-child samlp:Status/samlp:StatusCode with :Success.
+    let statuses = root.direct_children_named("Status", Some(SAMLP_NS));
+    if statuses.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML response must contain exactly one Status element".to_string(),
+        ));
+    }
+    let status_codes = statuses
+        .first()
+        .map(|s| s.direct_children_named("StatusCode", Some(SAMLP_NS)))
+        .unwrap_or_default();
+    let status_val = status_codes
+        .first()
+        .and_then(|sc| sc.attr("Value"))
+        .ok_or_else(|| ApiError::Unauthorized("SAML response missing StatusCode Value".to_string()))?;
+    if !status_val.ends_with(":Success") {
+        return Err(ApiError::Unauthorized(format!(
+            "SAML status is not Success: {status_val}"
+        )));
     }
 
-    let sig_alg = sig_alg.as_deref().ok_or_else(|| {
-        ApiError::Unauthorized("unsigned SAML assertion rejected (missing SignatureMethod)".to_string())
-    })?;
-    let digest_alg = digest_alg
-        .as_deref()
-        .ok_or_else(|| ApiError::Unauthorized("unsigned SAML assertion rejected (missing DigestMethod)".to_string()))?;
-    let digest_value = digest_value
-        .as_deref()
-        .ok_or_else(|| ApiError::Unauthorized("unsigned SAML assertion rejected (missing DigestValue)".to_string()))?;
-    let signature_value = signature_value.as_deref().ok_or_else(|| {
-        ApiError::Unauthorized("unsigned SAML assertion rejected (missing SignatureValue)".to_string())
-    })?;
+    // The single Assertion MUST be a direct child of samlp:Response (never hidden in Extensions).
+    let assertions = root.direct_children_named("Assertion", Some(SAML_NS));
+    let Some(&assertion) = assertions.first() else {
+        return Err(ApiError::Unauthorized(
+            "SAML Assertion must be a direct child of Response".to_string(),
+        ));
+    };
+    let assertion_id = assertion
+        .attr("ID")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::Unauthorized("SAML Assertion missing ID attribute".to_string()))?;
 
-    // Determine which element the Reference URI covers (Assertion or Response) and verify digest.
-    let target_xml = match reference_uri.as_deref().map(|u| u.trim_start_matches('#')) {
-        Some(uri) if !uri.is_empty() && assertion_id.as_deref() == Some(uri) => {
-            extract_raw_xml_element(&xml_string, "Assertion")
-                .ok_or_else(|| ApiError::Unauthorized("referenced SAML Assertion not found".to_string()))?
-        }
-        Some(uri) if !uri.is_empty() && response_id.as_deref() == Some(uri) => {
-            extract_raw_xml_element(&xml_string, "Response")
-                .ok_or_else(|| ApiError::Unauthorized("referenced SAML Response not found".to_string()))?
-        }
-        Some("") | None => extract_raw_xml_element(&xml_string, "Assertion")
-            .or_else(|| extract_raw_xml_element(&xml_string, "Response"))
-            .ok_or_else(|| ApiError::Unauthorized("signed SAML element not found".to_string()))?,
-        Some(_) => {
+    // Locate the single ds:Signature: it must be a direct child of either Response or Assertion.
+    let resp_sigs = root.direct_children_named("Signature", Some(XMLDSIG_NS));
+    let assert_sigs = assertion.direct_children_named("Signature", Some(XMLDSIG_NS));
+    let (sig_node, signed_element, response_is_signed) = match (resp_sigs.first(), assert_sigs.first()) {
+        (Some(&sig), None) => (sig, &root, true),
+        (None, Some(&sig)) => (sig, assertion, false),
+        _ => {
             return Err(ApiError::Unauthorized(
-                "SAML Reference URI does not match Response or Assertion ID".to_string(),
+                "SAML Signature must be a direct child of Response or Assertion".to_string(),
             ));
         }
     };
 
-    let unsigned_target = strip_signature_element(target_xml)
-        .ok_or_else(|| ApiError::Unauthorized("SAML Signature must be enveloped inside signed element".to_string()))?;
-    verify_saml_digest(digest_alg, unsigned_target.as_bytes(), digest_value)?;
-    verify_saml_signature_bytes(&spki, sig_alg, signed_info_xml.as_bytes(), signature_value)?;
+    let signed_infos = sig_node.direct_children_named("SignedInfo", Some(XMLDSIG_NS));
+    if signed_infos.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Signature must contain exactly one SignedInfo".to_string(),
+        ));
+    }
+    let signed_info = signed_infos
+        .first()
+        .copied()
+        .ok_or_else(|| ApiError::Unauthorized("missing SignedInfo".to_string()))?;
 
-    // Validate Issuer
-    let actual_issuer = issuer
-        .as_deref()
-        .ok_or_else(|| ApiError::Unauthorized("SAML assertion missing Issuer".to_string()))?;
-    if actual_issuer != expected_issuer {
+    let sig_values = sig_node.direct_children_named("SignatureValue", Some(XMLDSIG_NS));
+    if sig_values.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Signature must contain exactly one SignatureValue".to_string(),
+        ));
+    }
+    let signature_value = sig_values.first().map(|el| el.text_content()).unwrap_or_default();
+
+    // CanonicalizationMethod (if present must be xml-exc-c14n#).
+    let c14n_methods = signed_info.direct_children_named("CanonicalizationMethod", Some(XMLDSIG_NS));
+    if c14n_methods.len() > 1 {
+        return Err(ApiError::Unauthorized(
+            "multiple CanonicalizationMethod elements are forbidden".to_string(),
+        ));
+    }
+    let signed_info_prefixes = if let Some(&cm) = c14n_methods.first() {
+        let alg = cm.attr("Algorithm").unwrap_or_default();
+        if alg != EXC_C14N_ALG {
+            return Err(ApiError::Unauthorized(
+                "unsupported SAML CanonicalizationMethod (xml-exc-c14n# required)".to_string(),
+            ));
+        }
+        collect_inclusive_prefixes(cm)
+    } else {
+        BTreeSet::new()
+    };
+
+    // SignatureMethod
+    let sig_methods = signed_info.direct_children_named("SignatureMethod", Some(XMLDSIG_NS));
+    if sig_methods.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML SignedInfo must contain exactly one SignatureMethod".to_string(),
+        ));
+    }
+    let sig_alg = sig_methods
+        .first()
+        .and_then(|el| el.attr("Algorithm"))
+        .ok_or_else(|| ApiError::Unauthorized("SAML SignatureMethod missing Algorithm".to_string()))?;
+
+    // Exactly one Reference with a non-empty `#<id>` URI matching `signed_element/@ID`.
+    let references = signed_info.direct_children_named("Reference", Some(XMLDSIG_NS));
+    if references.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML SignedInfo must contain exactly one Reference".to_string(),
+        ));
+    }
+    let reference = references
+        .first()
+        .copied()
+        .ok_or_else(|| ApiError::Unauthorized("missing Reference".to_string()))?;
+    let ref_uri = reference
+        .attr("URI")
+        .map(str::trim)
+        .ok_or_else(|| ApiError::Unauthorized("SAML Reference missing URI attribute".to_string()))?;
+    let ref_id = ref_uri
+        .strip_prefix('#')
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::Unauthorized("SAML Reference URI must be a non-empty #<id> fragment".to_string()))?;
+
+    let expected_signed_id = if response_is_signed { response_id } else { assertion_id };
+    if ref_id != expected_signed_id {
+        return Err(ApiError::Unauthorized(
+            "SAML Reference URI does not match the signed parent element ID".to_string(),
+        ));
+    }
+
+    // Validate Reference Transforms (allow only enveloped-signature + xml-exc-c14n#).
+    let mut ref_prefixes = BTreeSet::new();
+    let transforms_groups = reference.direct_children_named("Transforms", Some(XMLDSIG_NS));
+    if transforms_groups.len() > 1 {
+        return Err(ApiError::Unauthorized(
+            "multiple Transforms elements are forbidden".to_string(),
+        ));
+    }
+    if let Some(&transforms_group) = transforms_groups.first() {
+        let mut saw_enveloped = false;
+        for tr in transforms_group.direct_children_named("Transform", Some(XMLDSIG_NS)) {
+            let alg = tr.attr("Algorithm").unwrap_or_default();
+            match alg {
+                ENVELOPED_SIG_TRANSFORM => saw_enveloped = true,
+                EXC_C14N_ALG => {
+                    ref_prefixes.extend(collect_inclusive_prefixes(tr));
+                }
+                _ => {
+                    return Err(ApiError::Unauthorized(
+                        "unsupported SAML Reference Transform algorithm".to_string(),
+                    ));
+                }
+            }
+        }
+        if !saw_enveloped {
+            return Err(ApiError::Unauthorized(
+                "SAML Reference Transforms must include enveloped-signature".to_string(),
+            ));
+        }
+    }
+
+    let digest_methods = reference.direct_children_named("DigestMethod", Some(XMLDSIG_NS));
+    let digest_values = reference.direct_children_named("DigestValue", Some(XMLDSIG_NS));
+    if digest_methods.len() != 1 || digest_values.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Reference must contain exactly one DigestMethod and DigestValue".to_string(),
+        ));
+    }
+    let digest_alg = digest_methods
+        .first()
+        .and_then(|el| el.attr("Algorithm"))
+        .ok_or_else(|| ApiError::Unauthorized("SAML DigestMethod missing Algorithm".to_string()))?;
+    let digest_value = digest_values.first().map(|el| el.text_content()).unwrap_or_default();
+
+    // Verify enveloped digest over the canonicalized signed element (with direct Signature omitted)
+    // and verify the XML-DSig signature over canonicalized SignedInfo.
+    let mut canonical_target = String::new();
+    serialize_exc_c14n_node(
+        signed_element,
+        &BTreeMap::new(),
+        &ref_prefixes,
+        true,
+        &mut canonical_target,
+    );
+    verify_saml_digest(digest_alg, canonical_target.as_bytes(), &digest_value)?;
+
+    let mut canonical_signed_info = String::new();
+    serialize_exc_c14n_node(
+        signed_info,
+        &BTreeMap::new(),
+        &signed_info_prefixes,
+        false,
+        &mut canonical_signed_info,
+    );
+    verify_saml_signature_bytes(&spki, sig_alg, canonical_signed_info.as_bytes(), &signature_value)?;
+
+    // -----------------------------------------------------------------------
+    // Claim extraction STRICTLY from inside the cryptographically verified Assertion!
+    // -----------------------------------------------------------------------
+
+    // 1. Issuer (direct child of verified Assertion)
+    let issuers = assertion.direct_children_named("Issuer", Some(SAML_NS));
+    if issuers.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Assertion must contain exactly one Issuer".to_string(),
+        ));
+    }
+    let actual_issuer = issuers.first().map(|el| el.text_content()).unwrap_or_default();
+    if actual_issuer.trim() != expected_issuer {
         return Err(ApiError::Unauthorized("SAML Issuer mismatch".to_string()));
     }
 
-    // Validate Conditions timestamps
-    if let Some(nb) = not_before.as_deref() {
+    // 2. Subject -> NameID and SubjectConfirmationData (InResponseTo & NotOnOrAfter)
+    let subjects = assertion.direct_children_named("Subject", Some(SAML_NS));
+    if subjects.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Assertion must contain exactly one Subject".to_string(),
+        ));
+    }
+    let subject = subjects
+        .first()
+        .copied()
+        .ok_or_else(|| ApiError::Unauthorized("missing Subject".to_string()))?;
+    let name_ids = subject.direct_children_named("NameID", Some(SAML_NS));
+    if name_ids.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Subject must contain exactly one NameID".to_string(),
+        ));
+    }
+    let external_subject = name_ids
+        .first()
+        .map(|el| el.text_content().trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::Unauthorized("SAML Assertion missing NameID".to_string()))?;
+
+    let mut scd_in_response_to: Option<String> = None;
+    for sc in subject.direct_children_named("SubjectConfirmation", Some(SAML_NS)) {
+        for scd in sc.direct_children_named("SubjectConfirmationData", Some(SAML_NS)) {
+            if let Some(irt) = scd.attr("InResponseTo").map(str::trim).filter(|s| !s.is_empty()) {
+                if scd_in_response_to.as_deref().is_some_and(|prev| prev != irt) {
+                    return Err(ApiError::Unauthorized(
+                        "conflicting SAML SubjectConfirmationData InResponseTo".to_string(),
+                    ));
+                }
+                scd_in_response_to = Some(irt.to_string());
+            }
+            if let Some(noa) = scd.attr("NotOnOrAfter") {
+                let ts = Timestamp::parse_rfc3339(noa)
+                    .map_err(|_| ApiError::Unauthorized("invalid SubjectConfirmationData NotOnOrAfter".to_string()))?;
+                if now_epoch_secs - SAML_CLOCK_SKEW_SECS >= ts.unix_timestamp() {
+                    return Err(ApiError::Unauthorized(
+                        "SAML SubjectConfirmationData has expired".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(expected_irt) = expected_in_response_to.filter(|s| !s.is_empty()) {
+        let resp_irt = root.attr("InResponseTo").map(str::trim).filter(|s| !s.is_empty());
+        if let Some(r_irt) = resp_irt
+            && r_irt != expected_irt
+        {
+            return Err(ApiError::Unauthorized(
+                "SAML Response InResponseTo mismatch".to_string(),
+            ));
+        }
+        if let Some(ref s_irt) = scd_in_response_to
+            && s_irt != expected_irt
+        {
+            return Err(ApiError::Unauthorized(
+                "SAML SubjectConfirmationData InResponseTo mismatch".to_string(),
+            ));
+        }
+        // Require InResponseTo to be cryptographically covered by the verified signature!
+        let signed_irt_ok = if response_is_signed {
+            resp_irt == Some(expected_irt) || scd_in_response_to.as_deref() == Some(expected_irt)
+        } else {
+            scd_in_response_to.as_deref() == Some(expected_irt)
+        };
+        if !signed_irt_ok {
+            return Err(ApiError::Unauthorized(
+                "SAML signed element missing matching InResponseTo".to_string(),
+            ));
+        }
+    }
+
+    // 3. Conditions (required, mandatory NotOnOrAfter, fail-closed Audience)
+    let conditions_list = assertion.direct_children_named("Conditions", Some(SAML_NS));
+    if conditions_list.len() != 1 {
+        return Err(ApiError::Unauthorized(
+            "SAML Assertion must contain exactly one Conditions element".to_string(),
+        ));
+    }
+    let conditions = conditions_list
+        .first()
+        .copied()
+        .ok_or_else(|| ApiError::Unauthorized("missing Conditions".to_string()))?;
+
+    if let Some(nb) = conditions.attr("NotBefore") {
         let ts = Timestamp::parse_rfc3339(nb)
             .map_err(|_| ApiError::Unauthorized("invalid SAML NotBefore timestamp".to_string()))?;
         if now_epoch_secs + SAML_CLOCK_SKEW_SECS < ts.unix_timestamp() {
             return Err(ApiError::Unauthorized("SAML assertion is not yet valid".to_string()));
         }
     }
-    if let Some(noa) = not_on_or_after.as_deref() {
-        let ts = Timestamp::parse_rfc3339(noa)
-            .map_err(|_| ApiError::Unauthorized("invalid SAML NotOnOrAfter timestamp".to_string()))?;
-        if now_epoch_secs - SAML_CLOCK_SKEW_SECS >= ts.unix_timestamp() {
-            return Err(ApiError::Unauthorized("SAML assertion has expired".to_string()));
+    let noa_str = conditions
+        .attr("NotOnOrAfter")
+        .ok_or_else(|| ApiError::Unauthorized("SAML Conditions missing mandatory NotOnOrAfter".to_string()))?;
+    let noa_ts = Timestamp::parse_rfc3339(noa_str)
+        .map_err(|_| ApiError::Unauthorized("invalid SAML NotOnOrAfter timestamp".to_string()))?;
+    if now_epoch_secs - SAML_CLOCK_SKEW_SECS >= noa_ts.unix_timestamp() {
+        return Err(ApiError::Unauthorized("SAML assertion has expired".to_string()));
+    }
+
+    let mut audiences: Vec<String> = Vec::new();
+    for ar in conditions.direct_children_named("AudienceRestriction", Some(SAML_NS)) {
+        for aud in ar.direct_children_named("Audience", Some(SAML_NS)) {
+            let text = aud.text_content().trim().to_string();
+            if !text.is_empty() {
+                audiences.push(text);
+            }
         }
     }
-
-    // Validate Audience when both expected_audience and AudienceRestriction are present
     if let Some(expected_aud) = expected_audience.filter(|s| !s.is_empty())
-        && !audiences.is_empty()
-        && !audiences.iter().any(|a| a == expected_aud)
+        && (audiences.is_empty() || !audiences.iter().any(|a| a == expected_aud))
     {
-        return Err(ApiError::Unauthorized("SAML Audience mismatch".to_string()));
+        return Err(ApiError::Unauthorized(
+            "SAML Audience missing or mismatched".to_string(),
+        ));
     }
 
-    let external_subject = name_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| ApiError::Unauthorized("SAML assertion missing NameID".to_string()))?
-        .to_string();
+    // 4. AttributeStatement (strictly direct children of verified Assertion)
+    let mut attributes: HashMap<String, String> = HashMap::new();
+    for stmt in assertion.direct_children_named("AttributeStatement", Some(SAML_NS)) {
+        for attr_el in stmt.direct_children_named("Attribute", Some(SAML_NS)) {
+            let Some(attr_name) = attr_el.attr("Name").map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            for val_el in attr_el.direct_children_named("AttributeValue", Some(SAML_NS)) {
+                let text = val_el.text_content().trim().to_string();
+                if !text.is_empty() {
+                    attributes.entry(attr_name.to_string()).or_insert(text);
+                }
+            }
+        }
+    }
 
     let email_attr_key = attribute_map.get("email").and_then(Value::as_str).unwrap_or("email");
     let email = attributes
@@ -936,7 +1670,84 @@ pub fn verify_saml_response(
         external_subject,
         email,
         display_name,
+        assertion_id: Some(assertion_id.to_string()),
+        assertion_expires_at: Some(noa_ts),
     })
+}
+
+// ---------------------------------------------------------------------------
+// Enforce-SSO Check for Password Logins
+// ---------------------------------------------------------------------------
+
+/// Enforces `workspace_sso_providers.enforce_sso = true` on password login attempts.
+///
+/// Global instance administrators (`role == "admin"`) and workspace `owner`s retain break-glass
+/// password access; all other accounts matching a verified SSO domain or an active linked SSO
+/// identity on an enabled enforcing provider are rejected with `403 Forbidden`.
+pub async fn check_password_login_allowed(
+    db: &impl ConnectionTrait,
+    user_id: Uuid,
+    user_email: &str,
+    user_global_role: &str,
+) -> Result<(), ApiError> {
+    if user_global_role == "admin" {
+        return Ok(());
+    }
+    let domain = extract_email_domain(user_email);
+    let enforced_by_verified_domain = if domain.is_empty() {
+        false
+    } else {
+        db.query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 \
+             FROM sso_verified_domains vd \
+             JOIN workspace_sso_providers p ON p.id = vd.provider_id \
+             WHERE vd.domain = $1 \
+               AND p.enabled = true \
+               AND p.enforce_sso = true \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM workspace_members wm \
+                   WHERE wm.workspace_id = p.workspace_id \
+                     AND wm.user_id = $2 \
+                     AND wm.role = 'owner' \
+               ) \
+             LIMIT 1",
+            vec![domain.into(), user_id.into()],
+        ))
+        .await?
+        .is_some()
+    };
+
+    if enforced_by_verified_domain {
+        return Err(ApiError::Forbidden(
+            "SSO is enforced for your email domain; please sign in using your workspace SSO provider".to_string(),
+        ));
+    }
+
+    let enforced_by_linked_identity = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 \
+             FROM sso_identities si \
+             JOIN workspace_sso_providers p ON p.id = si.provider_id \
+             JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = si.user_id \
+             WHERE si.user_id = $1 \
+               AND p.enabled = true \
+               AND p.enforce_sso = true \
+               AND wm.role <> 'owner' \
+             LIMIT 1",
+            vec![user_id.into()],
+        ))
+        .await?
+        .is_some();
+
+    if enforced_by_linked_identity {
+        return Err(ApiError::Forbidden(
+            "SSO is enforced for your account; please sign in using your workspace SSO provider".to_string(),
+        ));
+    }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -961,6 +1772,7 @@ pub struct SsoProviderResponse {
     pub saml_sso_url: Option<String>,
     pub saml_idp_cert_pem: Option<String>,
     pub allowed_domains: Vec<String>,
+    pub verified_domains: Vec<String>,
     pub attribute_map: Value,
     pub created_at: String,
     pub updated_at: String,
@@ -990,7 +1802,7 @@ struct SsoProviderRow {
 }
 
 impl SsoProviderRow {
-    fn into_response(self) -> SsoProviderResponse {
+    fn into_response(self, verified_domains: Vec<String>) -> SsoProviderResponse {
         SsoProviderResponse {
             id: self.id,
             workspace_id: self.workspace_id,
@@ -1008,6 +1820,7 @@ impl SsoProviderRow {
             saml_sso_url: self.saml_sso_url,
             saml_idp_cert_pem: self.saml_idp_cert_pem,
             allowed_domains: self.allowed_domains,
+            verified_domains,
             attribute_map: self.attribute_map,
             created_at: self.created_at.to_rfc3339(),
             updated_at: self.updated_at.to_rfc3339(),
@@ -1032,6 +1845,8 @@ pub struct CreateSsoProviderRequest {
     pub saml_sso_url: Option<String>,
     pub saml_idp_cert_pem: Option<String>,
     pub allowed_domains: Option<Vec<String>>,
+    /// Instance administrators only: mark `allowed_domains` as globally verified for this provider.
+    pub verify_domains: Option<bool>,
     pub attribute_map: Option<Value>,
 }
 
@@ -1050,6 +1865,8 @@ pub struct UpdateSsoProviderRequest {
     pub saml_sso_url: Option<String>,
     pub saml_idp_cert_pem: Option<String>,
     pub allowed_domains: Option<Vec<String>>,
+    /// Instance administrators only: mark `allowed_domains` as globally verified for this provider.
+    pub verify_domains: Option<bool>,
     pub attribute_map: Option<Value>,
 }
 
@@ -1057,6 +1874,7 @@ pub struct UpdateSsoProviderRequest {
 #[serde(deny_unknown_fields)]
 pub struct StartSsoLoginRequest {
     pub redirect_to: Option<String>,
+    pub redirect_uri: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1065,9 +1883,6 @@ pub struct StartSsoLoginResponse {
     pub authorization_url: String,
     pub protocol: String,
     pub code_challenge_method: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pkce_verifier: Option<String>,
-    pub nonce: String,
     pub expires_at: String,
 }
 
@@ -1075,8 +1890,7 @@ pub struct StartSsoLoginResponse {
 #[serde(deny_unknown_fields)]
 pub struct SsoCallbackRequest {
     pub state: String,
-    pub pkce_verifier: Option<String>,
-    pub id_token: Option<String>,
+    pub code: Option<String>,
     pub saml_response: Option<String>,
 }
 
@@ -1098,6 +1912,7 @@ pub struct DeprovisionResponse {
     pub sso_identities_removed: u64,
     pub membership_removed: bool,
     pub session_version: i64,
+    pub global_sessions_revoked: bool,
 }
 
 async fn require_workspace_admin_read(
@@ -1116,6 +1931,145 @@ async fn require_workspace_admin_read(
     Ok(actor_id)
 }
 
+async fn load_verified_domains_for_provider(
+    db: &impl ConnectionTrait,
+    provider_id: Uuid,
+) -> Result<Vec<String>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct DomainRow {
+        domain: String,
+    }
+    let rows = DomainRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT domain FROM sso_verified_domains WHERE provider_id = $1 ORDER BY domain ASC",
+        vec![provider_id.into()],
+    ))
+    .all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| r.domain).collect())
+}
+
+async fn load_verified_domains_for_workspace(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+) -> Result<HashMap<Uuid, Vec<String>>, ApiError> {
+    #[derive(FromQueryResult)]
+    struct ProviderDomainRow {
+        provider_id: Uuid,
+        domain: String,
+    }
+    let rows = ProviderDomainRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT provider_id, domain FROM sso_verified_domains WHERE workspace_id = $1 ORDER BY domain ASC",
+        vec![workspace_id.into()],
+    ))
+    .all(db)
+    .await?;
+    let mut map: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for r in rows {
+        map.entry(r.provider_id).or_default().push(r.domain);
+    }
+    Ok(map)
+}
+
+async fn sync_verified_domains(
+    tx: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    provider_id: Uuid,
+    actor_id: Uuid,
+    allowed_domains: &[String],
+    verify_domains: Option<bool>,
+    is_instance_admin: bool,
+) -> Result<Vec<String>, ApiError> {
+    if verify_domains == Some(true) {
+        if !is_instance_admin {
+            return Err(ApiError::forbidden(
+                "only an instance administrator may verify SSO domains",
+            ));
+        }
+        for domain in allowed_domains {
+            let conflict = tx
+                .query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT provider_id FROM sso_verified_domains WHERE domain = $1 AND provider_id <> $2",
+                    vec![domain.clone().into(), provider_id.into()],
+                ))
+                .await?;
+            if conflict.is_some() {
+                return Err(ApiError::Conflict(format!(
+                    "domain `{domain}` is already verified by another SSO provider"
+                )));
+            }
+        }
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM sso_verified_domains WHERE provider_id = $1 AND NOT (domain = ANY($2))",
+            vec![provider_id.into(), allowed_domains.to_vec().into()],
+        ))
+        .await?;
+        for domain in allowed_domains {
+            tx.execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO sso_verified_domains (domain, workspace_id, provider_id, verified_by, verified_at) \
+                 VALUES ($1, $2, $3, $4, now()) \
+                 ON CONFLICT (domain) DO UPDATE SET \
+                     workspace_id = EXCLUDED.workspace_id, \
+                     provider_id = EXCLUDED.provider_id, \
+                     verified_by = EXCLUDED.verified_by, \
+                     verified_at = now()",
+                vec![
+                    domain.clone().into(),
+                    workspace_id.into(),
+                    provider_id.into(),
+                    actor_id.into(),
+                ],
+            ))
+            .await?;
+        }
+    } else if verify_domains == Some(false) {
+        if !is_instance_admin {
+            return Err(ApiError::forbidden(
+                "only an instance administrator may modify verified SSO domains",
+            ));
+        }
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM sso_verified_domains WHERE provider_id = $1",
+            vec![provider_id.into()],
+        ))
+        .await?;
+    } else {
+        // Keep existing verified domains pruned to the active allowed_domains set.
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM sso_verified_domains WHERE provider_id = $1 AND NOT (domain = ANY($2))",
+            vec![provider_id.into(), allowed_domains.to_vec().into()],
+        ))
+        .await?;
+    }
+    load_verified_domains_for_provider(tx, provider_id).await
+}
+
+async fn is_caller_instance_admin(
+    tx: &impl ConnectionTrait,
+    claims: &JwtClaims,
+    bot: Option<&BotAuthContext>,
+) -> Result<(Uuid, bool), ApiError> {
+    let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid access token".into()))?;
+    if bot.is_some() {
+        return Ok((actor_id, false));
+    }
+    let role = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT role FROM users WHERE id = $1 AND entity_type = 'human' AND is_active",
+            vec![actor_id.into()],
+        ))
+        .await?
+        .and_then(|r| r.try_get::<String>("", "role").ok());
+    Ok((actor_id, role.as_deref() == Some("admin")))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn validate_provider_fields(
     protocol: &str,
@@ -1128,12 +2082,18 @@ fn validate_provider_fields(
     saml_idp_entity_id: Option<&str>,
     saml_sso_url: Option<&str>,
     saml_idp_cert_pem: Option<&str>,
+    allowed_domains: &[String],
     attribute_map: &Value,
 ) -> Result<(), ApiError> {
     let name = display_name.trim();
     if name.is_empty() || name.len() > 120 {
         return Err(ApiError::BadRequest(
             "display_name must be 1-120 characters".to_string(),
+        ));
+    }
+    if allowed_domains.is_empty() {
+        return Err(ApiError::BadRequest(
+            "SSO provider must configure at least one allowed email domain".to_string(),
         ));
     }
     if !attribute_map.is_object() {
@@ -1191,7 +2151,7 @@ fn validate_provider_fields(
 }
 
 // ---------------------------------------------------------------------------
-// Admin CRUD & Instant Deprovision Handlers
+// Admin CRUD & Workspace-Scoped Instant Deprovision Handlers
 // ---------------------------------------------------------------------------
 
 /// `GET /api/v1/workspaces/{workspace_id}/sso/providers`
@@ -1218,7 +2178,14 @@ pub async fn list_sso_providers(
     .all(&state.db)
     .await?;
 
-    let items: Vec<SsoProviderResponse> = rows.into_iter().map(SsoProviderRow::into_response).collect();
+    let mut verified_by_provider = load_verified_domains_for_workspace(&state.db, workspace_id).await?;
+    let items: Vec<SsoProviderResponse> = rows
+        .into_iter()
+        .map(|row| {
+            let verified = verified_by_provider.remove(&row.id).unwrap_or_default();
+            row.into_response(verified)
+        })
+        .collect();
     Ok(ApiResponse::success(json!({ "items": items })))
 }
 
@@ -1252,6 +2219,7 @@ pub async fn create_sso_provider(
         req.saml_idp_entity_id.as_deref(),
         req.saml_sso_url.as_deref(),
         req.saml_idp_cert_pem.as_deref(),
+        &allowed_domains,
         &attribute_map,
     )?;
 
@@ -1262,6 +2230,8 @@ pub async fn create_sso_provider(
     if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }
+
+    let (actor_id, is_instance_admin) = is_caller_instance_admin(locks.tx(), &claims, bot.as_ref()).await?;
 
     let exists = locks
         .tx()
@@ -1304,7 +2274,7 @@ pub async fn create_sso_provider(
             req.saml_idp_entity_id.map(|s| s.trim().to_string()).into(),
             req.saml_sso_url.map(|s| s.trim().to_string()).into(),
             req.saml_idp_cert_pem.map(|s| s.trim().to_string()).into(),
-            allowed_domains.into(),
+            allowed_domains.clone().into(),
             attribute_map.into(),
         ],
     ))
@@ -1312,8 +2282,19 @@ pub async fn create_sso_provider(
     .await?
     .ok_or(ApiError::Internal)?;
 
+    let verified_domains = sync_verified_domains(
+        locks.tx(),
+        workspace_id,
+        row.id,
+        actor_id,
+        &allowed_domains,
+        req.verify_domains,
+        is_instance_admin,
+    )
+    .await?;
+
     locks.commit().await?;
-    Ok(ApiResponse::success(row.into_response()))
+    Ok(ApiResponse::success(row.into_response(verified_domains)))
 }
 
 /// `PATCH /api/v1/workspaces/{workspace_id}/sso/providers/{provider_id}`
@@ -1336,6 +2317,8 @@ pub async fn update_sso_provider(
     if !matches!(role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }
+
+    let (actor_id, is_instance_admin) = is_caller_instance_admin(locks.tx(), &claims, bot.as_ref()).await?;
 
     let current = locks::lock_sso_provider_in_workspace(locks.tx(), workspace_id, provider_id)
         .await?
@@ -1381,6 +2364,7 @@ pub async fn update_sso_provider(
         saml_idp_entity_id.as_deref(),
         saml_sso_url.as_deref(),
         saml_idp_cert_pem.as_deref(),
+        &allowed_domains,
         &attribute_map,
     )?;
 
@@ -1410,7 +2394,7 @@ pub async fn update_sso_provider(
             saml_idp_entity_id.into(),
             saml_sso_url.into(),
             saml_idp_cert_pem.into(),
-            allowed_domains.into(),
+            allowed_domains.clone().into(),
             attribute_map.into(),
         ],
     ))
@@ -1418,8 +2402,19 @@ pub async fn update_sso_provider(
     .await?
     .ok_or(ApiError::Internal)?;
 
+    let verified_domains = sync_verified_domains(
+        locks.tx(),
+        workspace_id,
+        provider_id,
+        actor_id,
+        &allowed_domains,
+        req.verify_domains,
+        is_instance_admin,
+    )
+    .await?;
+
     locks.commit().await?;
-    Ok(ApiResponse::success(updated.into_response()))
+    Ok(ApiResponse::success(updated.into_response(verified_domains)))
 }
 
 /// `DELETE /api/v1/workspaces/{workspace_id}/sso/providers/{provider_id}`
@@ -1461,9 +2456,11 @@ pub async fn delete_sso_provider(
 
 /// `POST /api/v1/workspaces/{workspace_id}/sso/deprovision/{user_id}`
 ///
-/// Atomically revokes all active `console_sessions`, bumps `users.session_version`, revokes all
-/// active OAuth grants for `(workspace_id, user_id)`, removes workspace membership & SSO identity
-/// links, and advances the Flow authorization epoch.
+/// Atomically removes workspace membership, workspace SSO identity links, workspace OAuth grants,
+/// private views, and site access, and advances the Flow authorization epoch.
+/// Global `console_sessions` revocation and `users.session_version` bump are performed ONLY when
+/// the target is not a global instance admin AND either has zero memberships/SSO identities in any
+/// other workspace OR the caller is a global instance administrator.
 pub async fn deprovision_sso_user(
     State(state): State<AppState>,
     Extension(claims): Extension<JwtClaims>,
@@ -1476,16 +2473,29 @@ pub async fn deprovision_sso_user(
     }
 
     let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid access token".into()))?;
+    // Acquire W -> A (users in deterministic UUID order) STRICTLY BEFORE S (advance_epoch).
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
-    let (locks, operator_role) = locks
-        .writer(&claims, bot.as_ref(), WriterScope::WorkspaceAdminSeat)
+    let (locks, actors) = locks
+        .writer_and_target_for_revocation(&claims, bot.as_ref(), WriterScope::WorkspaceAdminSeat, target_user_id)
         .await?;
-    if !matches!(operator_role.as_str(), "owner" | "admin") {
+    if !matches!(actors.operator_role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden("workspace administrator access required"));
     }
 
+    let is_instance_admin = actors.actor_global_role == "admin" && bot.is_none();
+    let target_user = actors
+        .target_user
+        .ok_or_else(|| ApiError::not_found("target user not found"))?;
+    if target_user.entity_type != "human" {
+        return Err(ApiError::forbidden("cannot SSO-deprovision a bot account"));
+    }
+    if target_user.role == "admin" && !is_instance_admin {
+        return Err(ApiError::forbidden(
+            "workspace administrators cannot deprovision a global instance administrator",
+        ));
+    }
+
     let tx = locks.tx();
-    let advanced_epoch = locks::advance_epoch(&locks.fence()?).await?;
 
     // Check target belongs to this workspace (membership or SSO identity) — cross-tenant guard.
     let member_role = tx
@@ -1513,37 +2523,51 @@ pub async fn deprovision_sso_user(
         return Err(ApiError::forbidden("cannot deprovision workspace owner"));
     }
 
-    let target_user = locks::lock_user_for_revocation(tx, target_user_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("target user not found"))?;
-    if target_user.entity_type != "human" {
-        return Err(ApiError::forbidden("cannot SSO-deprovision a bot account"));
-    }
+    // Level S: advance Flow authorization epoch AFTER all level-A user locks are held.
+    let advanced_epoch = locks::advance_epoch(&locks.fence()?).await?;
 
-    // 1. Revoke ALL active console_sessions for this user immediately.
-    let sessions_revoked = tx
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "UPDATE console_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-            vec![target_user_id.into()],
-        ))
-        .await?
-        .rows_affected();
-
-    // 2. Bump users.session_version so every presented JWT and refresh token is invalidated.
-    let new_version = tx
+    let has_other_workspaces = tx
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "UPDATE users SET session_version = session_version + 1, updated_at = now() \
-             WHERE id = $1 RETURNING session_version",
-            vec![target_user_id.into()],
+            "SELECT 1 FROM workspace_members WHERE user_id = $1 AND workspace_id <> $2 \
+             UNION ALL \
+             SELECT 1 FROM sso_identities WHERE user_id = $1 AND workspace_id <> $2 \
+             LIMIT 1",
+            vec![target_user_id.into(), workspace_id.into()],
         ))
         .await?
-        .ok_or(ApiError::Internal)?
-        .try_get::<i64>("", "session_version")
-        .map_err(|_| ApiError::Internal)?;
+        .is_some();
 
-    // 3. Revoke all active OAuth grants for (user_id, workspace_id).
+    let revoke_globally = target_user.role != "admin" && (!has_other_workspaces || is_instance_admin);
+
+    let (sessions_revoked, new_version) = if revoke_globally {
+        let revoked = tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE console_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+                vec![target_user_id.into()],
+            ))
+            .await?
+            .rows_affected();
+
+        let version = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE users SET session_version = session_version + 1, updated_at = now() \
+                 WHERE id = $1 RETURNING session_version",
+                vec![target_user_id.into()],
+            ))
+            .await?
+            .ok_or(ApiError::Internal)?
+            .try_get::<i64>("", "session_version")
+            .map_err(|_| ApiError::Internal)?;
+
+        (revoked, version)
+    } else {
+        (0, target_user.session_version)
+    };
+
+    // Revoke all active OAuth grants for (user_id, workspace_id).
     let revoked_grants = revoke_user_workspace_grants(
         tx,
         target_user_id,
@@ -1553,7 +2577,7 @@ pub async fn deprovision_sso_user(
     )
     .await?;
 
-    // 4. Remove SSO identity links and workspace membership atomically.
+    // Remove workspace-scoped SSO identity links and workspace membership atomically.
     let sso_identities_removed = tx
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -1593,6 +2617,7 @@ pub async fn deprovision_sso_user(
         sso_identities_removed,
         membership_removed,
         session_version: new_version,
+        global_sessions_revoked: revoke_globally,
     }))
 }
 
@@ -1603,8 +2628,10 @@ pub async fn deprovision_sso_user(
 /// `GET /api/v1/sso/workspaces/{ws_slug}/providers`
 pub async fn discover_workspace_sso_providers(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Peer,
     Path(ws_slug): Path<String>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
     #[derive(FromQueryResult)]
     struct WsRow {
         id: Uuid,
@@ -1617,6 +2644,10 @@ pub async fn discover_workspace_sso_providers(
         display_name: String,
         protocol: String,
         enforce_sso: bool,
+    }
+
+    if let Some(refused) = enforce_sso_rate_limit(&state.db, &headers, &peer, "discover", 30).await? {
+        return Ok(refused);
     }
 
     let ws = WsRow::find_by_statement(Statement::from_sql_and_values(
@@ -1654,15 +2685,22 @@ pub async fn discover_workspace_sso_providers(
         "workspace_id": ws.id,
         "workspace_slug": ws.slug,
         "items": items,
-    })))
+    }))
+    .into_response())
 }
 
 /// `POST /api/v1/sso/{provider_id}/start`
 pub async fn start_sso_login(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Peer,
     Path(provider_id): Path<Uuid>,
     req: Option<Json<StartSsoLoginRequest>>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
+    if let Some(refused) = enforce_sso_rate_limit(&state.db, &headers, &peer, "start", 20).await? {
+        return Ok(refused);
+    }
+
     let req = req.map(|Json(r)| r).unwrap_or_default();
     let redirect_to = validate_redirect_to(req.redirect_to.as_deref())?;
 
@@ -1689,26 +2727,20 @@ pub async fn start_sso_login(
     let expires_at = Timestamp::from_unix_timestamp(Timestamp::now().unix_timestamp() + SSO_STATE_TTL_SECS, 0)
         .ok_or(ApiError::Internal)?;
 
-    state
-        .db
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "INSERT INTO sso_auth_states \
-                 (state, workspace_id, provider_id, pkce_verifier_hash, nonce, redirect_to, expires_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            vec![
-                state_token.clone().into(),
-                provider.workspace_id.into(),
-                provider.id.into(),
-                pkce_verifier_hash.into(),
-                nonce.clone().into(),
-                redirect_to.into(),
-                expires_at.into(),
-            ],
-        ))
-        .await?;
+    let (authorization_url, code_challenge_method, authn_request_id, callback_redirect_uri) = if provider.protocol
+        == "oidc"
+    {
+        let derived_origin_callback = headers
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            .map(|origin| format!("{}/auth/sso/callback", origin.trim_end_matches('/')));
+        let raw_redirect_uri = req
+            .redirect_uri
+            .as_deref()
+            .or(derived_origin_callback.as_deref())
+            .ok_or_else(|| ApiError::BadRequest("OIDC login requires a valid HTTPS redirect_uri".to_string()))?;
+        let validated_redirect_uri = validate_oidc_redirect_uri(raw_redirect_uri, state.cfg.allow_insecure_cookies)?;
 
-    let (authorization_url, code_challenge_method, returned_verifier) = if provider.protocol == "oidc" {
         let base_url = provider
             .authorization_endpoint
             .as_deref()
@@ -1724,13 +2756,14 @@ pub async fn start_sso_login(
             if let Some(client_id) = provider.client_id.as_deref() {
                 pairs.append_pair("client_id", client_id);
             }
+            pairs.append_pair("redirect_uri", &validated_redirect_uri);
             pairs.append_pair("scope", "openid email profile");
             pairs.append_pair("state", &state_token);
             pairs.append_pair("nonce", &nonce);
             pairs.append_pair("code_challenge", &pkce_challenge);
             pairs.append_pair("code_challenge_method", "S256");
         }
-        (url.to_string(), Some("S256"), Some(pkce_verifier))
+        (url.to_string(), Some("S256"), None, Some(validated_redirect_uri))
     } else {
         let sso_url = provider
             .saml_sso_url
@@ -1740,11 +2773,11 @@ pub async fn start_sso_login(
         let mut url = Url::parse(sso_url).map_err(|_| ApiError::Internal)?;
         let issue_instant = Timestamp::now().to_rfc3339();
         let req_id = format!("_sv_{}", Uuid::new_v4().simple());
+        let escaped_issuer = xml_escape(&provider.issuer_url);
         let authn_request = format!(
             "<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" \
-             xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"{req_id}\" Version=\"2.0\" \
-             IssueInstant=\"{issue_instant}\"><saml:Issuer>{}</saml:Issuer></samlp:AuthnRequest>",
-            provider.issuer_url
+                 xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"{req_id}\" Version=\"2.0\" \
+                 IssueInstant=\"{issue_instant}\"><saml:Issuer>{escaped_issuer}</saml:Issuer></samlp:AuthnRequest>"
         );
         let encoded_req = general_purpose::STANDARD.encode(authn_request.as_bytes());
         {
@@ -1752,21 +2785,51 @@ pub async fn start_sso_login(
             pairs.append_pair("SAMLRequest", &encoded_req);
             pairs.append_pair("RelayState", &state_token);
         }
-        (url.to_string(), None, None)
+        (url.to_string(), None, Some(req_id), None)
     };
+
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO sso_auth_states \
+                 (state, workspace_id, provider_id, pkce_verifier, pkce_verifier_hash, nonce, \
+                  authn_request_id, redirect_uri, redirect_to, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            vec![
+                state_token.clone().into(),
+                provider.workspace_id.into(),
+                provider.id.into(),
+                pkce_verifier.into(),
+                pkce_verifier_hash.into(),
+                nonce.into(),
+                authn_request_id.into(),
+                callback_redirect_uri.into(),
+                redirect_to.into(),
+                expires_at.into(),
+            ],
+        ))
+        .await?;
 
     Ok(ApiResponse::success(StartSsoLoginResponse {
         state: state_token,
         authorization_url,
         protocol: provider.protocol,
         code_challenge_method,
-        pkce_verifier: returned_verifier,
-        nonce,
         expires_at: expires_at.to_rfc3339(),
-    }))
+    })
+    .into_response())
 }
 
 /// Resolves or links an `sso_identities` account and issues a real `console_sessions` + JWT pair.
+///
+/// Security invariants:
+/// - Never auto-links a global instance admin (`users.role == 'admin'`) by email.
+/// - Never auto-links any existing `users` row by email unless the email's domain is explicitly
+///   verified for `(workspace_id, provider_id)` in `sso_verified_domains`, the user is already a
+///   member of `workspace_id`, AND the user has zero memberships in any other workspace.
+/// - Never auto-inserts an existing non-member user into `workspace_members`.
+/// - Never allows JIT provisioning under a domain verified by another workspace.
 async fn finalize_sso_login(
     state: &AppState,
     workspace_id: Uuid,
@@ -1775,6 +2838,30 @@ async fn finalize_sso_login(
     redirect_to: Option<String>,
 ) -> Result<Response, ApiError> {
     let tx = state.db.begin().await?;
+
+    // Check global verified-domain ownership for the identity's email domain.
+    let email_domain = extract_email_domain(&identity.email);
+    let verified_owner = tx
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT workspace_id, provider_id FROM sso_verified_domains WHERE domain = $1",
+            vec![email_domain.into()],
+        ))
+        .await?;
+    let domain_verified_for_this_provider = if let Some(row) = verified_owner {
+        let owner_ws = row
+            .try_get::<Uuid>("", "workspace_id")
+            .map_err(|_| ApiError::Internal)?;
+        let owner_provider = row.try_get::<Uuid>("", "provider_id").map_err(|_| ApiError::Internal)?;
+        if owner_ws != workspace_id || owner_provider != provider_id {
+            return Err(ApiError::Forbidden(
+                "email domain is verified by another workspace SSO provider".to_string(),
+            ));
+        }
+        true
+    } else {
+        false
+    };
 
     // 1. Check existing SSO identity link for (provider_id, external_subject).
     let linked_user_id: Option<Uuid> = tx
@@ -1789,17 +2876,38 @@ async fn finalize_sso_login(
         .map_err(|_| ApiError::Internal)?;
 
     let user_id = if let Some(uid) = linked_user_id {
-        let active = tx
+        let user_row = tx
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT is_active FROM users WHERE id = $1",
+                "SELECT is_active, role FROM users WHERE id = $1 AND entity_type = 'human'",
                 vec![uid.into()],
             ))
             .await?
-            .and_then(|row| row.try_get::<bool>("", "is_active").ok())
-            .unwrap_or(false);
+            .ok_or_else(|| ApiError::Unauthorized("user account not found".to_string()))?;
+        let active = user_row.try_get::<bool>("", "is_active").unwrap_or(false);
+        let global_role = user_row
+            .try_get::<String>("", "role")
+            .unwrap_or_else(|_| "user".to_string());
         if !active {
             return Err(ApiError::Unauthorized("user account is inactive".to_string()));
+        }
+        if global_role == "admin" && !domain_verified_for_this_provider {
+            return Err(ApiError::Forbidden(
+                "global instance administrator cannot sign in through an unverified workspace SSO provider".to_string(),
+            ));
+        }
+        let is_member = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+                vec![workspace_id.into(), uid.into()],
+            ))
+            .await?
+            .is_some();
+        if !is_member {
+            return Err(ApiError::Forbidden(
+                "linked SSO user is no longer a member of this workspace".to_string(),
+            ));
         }
         tx.execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -1814,22 +2922,62 @@ async fn finalize_sso_login(
         .await?;
         uid
     } else {
-        // 2. Match existing active human user by normalized email or provision a new SSO human user.
+        // 2. Check whether a global human user already exists for LOWER(email).
         let existing = tx
             .query_one(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT id, is_active FROM users WHERE LOWER(email) = $1 AND entity_type = 'human'",
+                "SELECT id, is_active, role FROM users WHERE LOWER(email) = $1 AND entity_type = 'human'",
                 vec![identity.email.clone().into()],
             ))
             .await?;
 
         let uid = if let Some(row) = existing {
+            let existing_uid = row.try_get::<Uuid>("", "id").map_err(|_| ApiError::Internal)?;
             let is_active = row.try_get::<bool>("", "is_active").map_err(|_| ApiError::Internal)?;
+            let global_role = row.try_get::<String>("", "role").map_err(|_| ApiError::Internal)?;
+
+            if global_role == "admin" {
+                return Err(ApiError::Forbidden(
+                    "cannot auto-link a global instance administrator account via workspace SSO".to_string(),
+                ));
+            }
+            if !domain_verified_for_this_provider {
+                return Err(ApiError::Forbidden(
+                    "SSO email auto-linking requires an instance-verified domain".to_string(),
+                ));
+            }
             if !is_active {
                 return Err(ApiError::Unauthorized("user account is inactive".to_string()));
             }
-            row.try_get::<Uuid>("", "id").map_err(|_| ApiError::Internal)?
+            let already_member = tx
+                .query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+                    vec![workspace_id.into(), existing_uid.into()],
+                ))
+                .await?
+                .is_some();
+            if !already_member {
+                return Err(ApiError::Forbidden(
+                    "cannot auto-link an existing user who is not already a member of this workspace".to_string(),
+                ));
+            }
+            let in_other_workspace = tx
+                .query_one(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT 1 FROM workspace_members WHERE user_id = $1 AND workspace_id <> $2 LIMIT 1",
+                    vec![existing_uid.into(), workspace_id.into()],
+                ))
+                .await?
+                .is_some();
+            if in_other_workspace {
+                return Err(ApiError::Forbidden(
+                    "cannot auto-link a multi-workspace account by email without explicit linking".to_string(),
+                ));
+            }
+            existing_uid
         } else {
+            // JIT-provision a brand-new user account scoped to this workspace.
             let new_uid = Uuid::new_v4();
             tx.execute(Statement::from_sql_and_values(
                 DbBackend::Postgres,
@@ -1840,6 +2988,14 @@ async fn finalize_sso_login(
                     identity.email.clone().into(),
                     identity.display_name.clone().into(),
                 ],
+            ))
+            .await?;
+            tx.execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO workspace_members (workspace_id, user_id, role, created_at) \
+                 VALUES ($1, $2, 'member', now()) \
+                 ON CONFLICT (workspace_id, user_id) DO NOTHING",
+                vec![workspace_id.into(), new_uid.into()],
             ))
             .await?;
             new_uid
@@ -1863,16 +3019,6 @@ async fn finalize_sso_login(
         uid
     };
 
-    // Ensure workspace membership exists for the workspace owning the SSO provider.
-    tx.execute(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "INSERT INTO workspace_members (workspace_id, user_id, role, created_at) \
-         VALUES ($1, $2, 'member', now()) \
-         ON CONFLICT (workspace_id, user_id) DO NOTHING",
-        vec![workspace_id.into(), user_id.into()],
-    ))
-    .await?;
-
     tx.commit().await?;
 
     let (auth, cookies) = issue_sso_console_session(state, user_id).await?;
@@ -1890,9 +3036,15 @@ async fn finalize_sso_login(
 /// `POST /api/v1/sso/{provider_id}/callback`
 pub async fn sso_callback(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    peer: Peer,
     Path(provider_id): Path<Uuid>,
     Json(req): Json<SsoCallbackRequest>,
 ) -> Result<Response, ApiError> {
+    if let Some(refused) = enforce_sso_rate_limit(&state.db, &headers, &peer, "callback", 30).await? {
+        return Ok(refused);
+    }
+
     if req.state.trim().is_empty() {
         return Err(ApiError::Unauthorized("missing SSO state".to_string()));
     }
@@ -1920,18 +3072,14 @@ pub async fn sso_callback(
     .ok_or_else(|| ApiError::Unauthorized("SSO provider is disabled or missing".to_string()))?;
 
     let identity = if provider.protocol == "oidc" {
-        let verifier = req
-            .pkce_verifier
+        // Server-side PKCE integrity verification & authorization-code exchange at provider.token_endpoint.
+        verify_pkce_verifier(&auth_state.pkce_verifier, &auth_state.pkce_verifier_hash)?;
+        let code = req
+            .code
             .as_deref()
+            .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| ApiError::Unauthorized("missing pkce_verifier".to_string()))?;
-        verify_pkce_verifier(verifier, &auth_state.pkce_verifier_hash)?;
-
-        let id_token = req
-            .id_token
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| ApiError::Unauthorized("missing OIDC id_token".to_string()))?;
+            .ok_or_else(|| ApiError::Unauthorized("missing OIDC authorization code".to_string()))?;
         let client_id = provider
             .client_id
             .as_deref()
@@ -1940,16 +3088,46 @@ pub async fn sso_callback(
             .jwks_uri
             .as_deref()
             .ok_or_else(|| ApiError::Unauthorized("OIDC provider missing jwks_uri".to_string()))?;
-        let jwks = fetch_jwks(jwks_uri).await?;
+        let token_endpoint = provider
+            .token_endpoint
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || format!("{}/token", provider.issuer_url.trim_end_matches('/')),
+                ToOwned::to_owned,
+            );
 
-        verify_oidc_id_token_with_jwks(
-            id_token,
+        let id_token = exchange_oidc_authorization_code(
+            &token_endpoint,
+            client_id,
+            code,
+            &auth_state.pkce_verifier,
+            auth_state.redirect_uri.as_deref(),
+        )
+        .await?;
+
+        let jwks = fetch_jwks(jwks_uri, false).await?;
+        if let Ok(id) = verify_oidc_id_token_with_jwks(
+            &id_token,
             &jwks,
             &provider.issuer_url,
             client_id,
             &auth_state.nonce,
             &provider.allowed_domains,
-        )?
+        ) {
+            id
+        } else {
+            // Retry once with refreshed JWKS in case the IdP rotated keys.
+            let refreshed = fetch_jwks(jwks_uri, true).await?;
+            verify_oidc_id_token_with_jwks(
+                &id_token,
+                &refreshed,
+                &provider.issuer_url,
+                client_id,
+                &auth_state.nonce,
+                &provider.allowed_domains,
+            )?
+        }
     } else {
         let saml_response = req
             .saml_response
@@ -1962,15 +3140,48 @@ pub async fn sso_callback(
             .ok_or_else(|| ApiError::Unauthorized("SAML provider missing IdP certificate".to_string()))?;
         let expected_issuer = provider.saml_idp_entity_id.as_deref().unwrap_or(&provider.issuer_url);
 
-        verify_saml_response(
+        let verified = verify_saml_response(
             saml_response,
             cert_pem,
             expected_issuer,
             provider.client_id.as_deref(),
+            auth_state.authn_request_id.as_deref(),
             &provider.allowed_domains,
             &provider.attribute_map,
             Timestamp::now().unix_timestamp(),
-        )?
+        )?;
+
+        // Persist consumed (provider_id, assertion_id) atomically to prevent assertion replay
+        // even when a caller fetches a fresh /start state!
+        let assertion_id = verified
+            .assertion_id
+            .as_deref()
+            .ok_or_else(|| ApiError::Unauthorized("SAML assertion missing ID".to_string()))?;
+        let default_expiry =
+            Timestamp::from_unix_timestamp(Timestamp::now().unix_timestamp() + 3600, 0).ok_or(ApiError::Internal)?;
+        let assertion_expiry = verified.assertion_expires_at.unwrap_or(default_expiry);
+        let inserted = state
+            .db
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "INSERT INTO sso_consumed_assertions (provider_id, assertion_id, expires_at) \
+                 VALUES ($1, $2, $3) \
+                 ON CONFLICT (provider_id, assertion_id) DO NOTHING \
+                 RETURNING assertion_id",
+                vec![
+                    provider.id.into(),
+                    assertion_id.to_string().into(),
+                    assertion_expiry.into(),
+                ],
+            ))
+            .await?;
+        if inserted.is_none() {
+            return Err(ApiError::Unauthorized(
+                "SAML assertion has already been consumed".to_string(),
+            ));
+        }
+
+        verified
     };
 
     finalize_sso_login(
@@ -1983,14 +3194,25 @@ pub async fn sso_callback(
     .await
 }
 
-/// Deletes expired `sso_auth_states` rows (called periodically by `worker`).
+/// Deletes expired `sso_auth_states`, expired `sso_consumed_assertions`, and TTL-expired
+/// `gdpr_requests.export_payload` bundles (called periodically by `worker`).
 pub async fn prune_expired_sso_states(db: &impl ConnectionTrait) -> Result<u64, sea_orm::DbErr> {
-    db.execute(Statement::from_string(
-        DbBackend::Postgres,
-        "DELETE FROM sso_auth_states WHERE expires_at < now() - interval '1 hour'",
-    ))
-    .await
-    .map(|done| done.rows_affected())
+    let states = db
+        .execute(Statement::from_string(
+            DbBackend::Postgres,
+            "DELETE FROM sso_auth_states WHERE expires_at < now() - interval '1 hour'",
+        ))
+        .await?
+        .rows_affected();
+    let assertions = db
+        .execute(Statement::from_string(
+            DbBackend::Postgres,
+            "DELETE FROM sso_consumed_assertions WHERE expires_at < now() - interval '1 hour'",
+        ))
+        .await?
+        .rows_affected();
+    let gdpr_exports = crate::enterprise::gdpr::prune_expired_gdpr_exports(db).await?;
+    Ok(states.saturating_add(assertions).saturating_add(gdpr_exports))
 }
 
 #[cfg(test)]
@@ -2051,17 +3273,115 @@ mod tests {
         format!("-----BEGIN CERTIFICATE-----\n{b64}\n-----END CERTIFICATE-----")
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn build_signed_saml_assertion(
+        key_pair: &EcdsaKeyPair,
+        rng: &SystemRandom,
+        assertion_id: &str,
+        issuer: &str,
+        name_id: &str,
+        email: &str,
+        display_name: &str,
+        in_response_to: Option<&str>,
+        not_before: &str,
+        not_on_or_after: Option<&str>,
+        audience: Option<&str>,
+    ) -> String {
+        let scd = in_response_to.map_or_else(String::new, |irt| {
+            format!(
+                "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\">\
+                 <saml:SubjectConfirmationData InResponseTo=\"{irt}\"></saml:SubjectConfirmationData>\
+                 </saml:SubjectConfirmation>"
+            )
+        });
+        let noa_attr = not_on_or_after.map_or_else(String::new, |noa| format!(" NotOnOrAfter=\"{noa}\""));
+        let aud_block = audience.map_or_else(String::new, |aud| {
+            format!("<saml:AudienceRestriction><saml:Audience>{aud}</saml:Audience></saml:AudienceRestriction>")
+        });
+        let unsigned_assertion = format!(
+            "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"{assertion_id}\">\
+             <saml:Issuer>{issuer}</saml:Issuer>\
+             <saml:Subject><saml:NameID>{name_id}</saml:NameID>{scd}</saml:Subject>\
+             <saml:Conditions NotBefore=\"{not_before}\"{noa_attr}>{aud_block}</saml:Conditions>\
+             <saml:AttributeStatement>\
+             <saml:Attribute Name=\"email\"><saml:AttributeValue>{email}</saml:AttributeValue></saml:Attribute>\
+             <saml:Attribute Name=\"displayName\"><saml:AttributeValue>{display_name}</saml:AttributeValue></saml:Attribute>\
+             </saml:AttributeStatement></saml:Assertion>"
+        );
+        let canon_assertion = canonicalize_xml_exclusive(&unsigned_assertion).unwrap();
+        let digest_b64 = general_purpose::STANDARD.encode(Sha256::digest(canon_assertion.as_bytes()));
+        let signed_info_raw = format!(
+            "<ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">\
+             <ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>\
+             <ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256\"/>\
+             <ds:Reference URI=\"#{assertion_id}\">\
+             <ds:Transforms>\
+             <ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/>\
+             <ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>\
+             </ds:Transforms>\
+             <ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/>\
+             <ds:DigestValue>{digest_b64}</ds:DigestValue></ds:Reference></ds:SignedInfo>"
+        );
+        let canon_signed_info = canonicalize_xml_exclusive(&signed_info_raw).unwrap();
+        let sig = key_pair.sign(rng, canon_signed_info.as_bytes()).unwrap();
+        let sig_b64 = general_purpose::STANDARD.encode(sig.as_ref());
+        let signature_block = format!(
+            "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">{signed_info_raw}\
+             <ds:SignatureValue>{sig_b64}</ds:SignatureValue></ds:Signature>"
+        );
+        unsigned_assertion.replacen("</saml:Assertion>", &format!("{signature_block}</saml:Assertion>"), 1)
+    }
+
+    fn wrap_saml_response(signed_assertion: &str, in_response_to: Option<&str>, extra: &str) -> String {
+        let irt = in_response_to.map_or_else(String::new, |v| format!(" InResponseTo=\"{v}\""));
+        format!(
+            "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" \
+             xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" \
+             xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" ID=\"_resp1\"{irt}>\
+             <samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>\
+             {extra}{signed_assertion}</samlp:Response>"
+        )
+    }
+
     #[test]
     fn https_url_validation_rejects_non_https_and_ssrf_targets() {
         assert!(validate_sso_https_url("https://idp.example.com/oauth2", "issuer_url").is_ok());
+        assert!(validate_sso_https_url("https://fdic.gov/sso", "issuer_url").is_ok());
         assert!(validate_sso_https_url("http://idp.example.com/oauth2", "issuer_url").is_err());
         assert!(validate_sso_https_url("javascript:alert(1)", "issuer_url").is_err());
         assert!(validate_sso_https_url("https://localhost/oidc", "issuer_url").is_err());
+        assert!(validate_sso_https_url("https://localhost./oidc", "issuer_url").is_err());
         assert!(validate_sso_https_url("https://127.0.0.1/oidc", "issuer_url").is_err());
         assert!(validate_sso_https_url("https://169.254.169.254/latest", "issuer_url").is_err());
         assert!(validate_sso_https_url("https://10.0.0.1/oidc", "issuer_url").is_err());
         assert!(validate_sso_https_url("https://[::1]/oidc", "issuer_url").is_err());
+        assert!(validate_sso_https_url("https://[::ffff:127.0.0.1]/oidc", "issuer_url").is_err());
         assert!(validate_sso_https_url("https://idp.internal/oidc", "issuer_url").is_err());
+        assert!(validate_sso_https_url("https://user:pass@idp.example.com/oidc", "issuer_url").is_err());
+    }
+
+    #[test]
+    fn redirect_to_rejects_control_chars_tabs_and_open_redirects() {
+        assert_eq!(
+            validate_redirect_to(Some("/workspace/acme?tab=sso")).unwrap(),
+            Some("/workspace/acme?tab=sso".to_string())
+        );
+        assert_eq!(validate_redirect_to(None).unwrap(), None);
+        assert!(validate_redirect_to(Some("/\t/evil.example")).is_err());
+        assert!(validate_redirect_to(Some("/\x00/evil.example")).is_err());
+        assert!(validate_redirect_to(Some("/\r\nLocation: https://evil.example")).is_err());
+        assert!(validate_redirect_to(Some("//evil.example")).is_err());
+        assert!(validate_redirect_to(Some("/\\evil.example")).is_err());
+        assert!(validate_redirect_to(Some("/foo\\bar")).is_err());
+        assert!(validate_redirect_to(Some("https://evil.example")).is_err());
+    }
+
+    #[test]
+    fn xml_escape_sanitizes_all_xml_metacharacters() {
+        assert_eq!(
+            xml_escape("https://idp.example.com/?a=1&b=<tag>\"'"),
+            "https://idp.example.com/?a=1&amp;b=&lt;tag&gt;&quot;&apos;"
+        );
     }
 
     #[test]
@@ -2073,7 +3393,7 @@ mod tests {
     }
 
     #[test]
-    fn oidc_es256_jwks_verification_accepts_valid_and_rejects_tampered() {
+    fn oidc_es256_jwks_verification_enforces_email_verified_nbf_jwk_use_alg_and_domains() {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
         let key_pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
@@ -2101,6 +3421,7 @@ mod tests {
             "sub": "okta|user-42",
             "aud": "sv-client-1",
             "exp": now + 600,
+            "nbf": now - 10,
             "nonce": "nonce-abc",
             "email": "alice@corp.example.com",
             "email_verified": true,
@@ -2124,6 +3445,116 @@ mod tests {
         assert_eq!(verified.email, "alice@corp.example.com");
         assert_eq!(verified.display_name, "Alice Enterprise");
 
+        // Empty allowed_domains MUST fail closed
+        assert!(
+            verify_oidc_id_token_with_jwks(
+                &token,
+                &jwks,
+                "https://idp.example.com",
+                "sv-client-1",
+                "nonce-abc",
+                &[],
+            )
+            .is_err()
+        );
+
+        // Missing email_verified MUST fail closed
+        let unverified_claims = json!({
+            "iss": "https://idp.example.com",
+            "sub": "okta|user-42",
+            "aud": "sv-client-1",
+            "exp": now + 600,
+            "nonce": "nonce-abc",
+            "email": "alice@corp.example.com",
+            "name": "Alice Enterprise"
+        });
+        let unverified_tok = encode(&header, &unverified_claims, &encoding_key).unwrap();
+        assert!(
+            verify_oidc_id_token_with_jwks(
+                &unverified_tok,
+                &jwks,
+                "https://idp.example.com",
+                "sv-client-1",
+                "nonce-abc",
+                &["corp.example.com".to_string()],
+            )
+            .is_err()
+        );
+
+        // Future nbf MUST be rejected
+        let future_nbf_claims = json!({
+            "iss": "https://idp.example.com",
+            "sub": "okta|user-42",
+            "aud": "sv-client-1",
+            "exp": now + 3600,
+            "nbf": now + 600,
+            "nonce": "nonce-abc",
+            "email": "alice@corp.example.com",
+            "email_verified": true
+        });
+        let future_nbf_tok = encode(&header, &future_nbf_claims, &encoding_key).unwrap();
+        assert!(
+            verify_oidc_id_token_with_jwks(
+                &future_nbf_tok,
+                &jwks,
+                "https://idp.example.com",
+                "sv-client-1",
+                "nonce-abc",
+                &["corp.example.com".to_string()],
+            )
+            .is_err()
+        );
+
+        // JWK with use="enc" MUST be rejected
+        let enc_jwks: JwkSet = serde_json::from_value(json!({
+            "keys": [{
+                "kty": "EC",
+                "crv": "P-256",
+                "kid": "k1",
+                "alg": "ES256",
+                "use": "enc",
+                "x": x,
+                "y": y
+            }]
+        }))
+        .unwrap();
+        assert!(
+            verify_oidc_id_token_with_jwks(
+                &token,
+                &enc_jwks,
+                "https://idp.example.com",
+                "sv-client-1",
+                "nonce-abc",
+                &["corp.example.com".to_string()],
+            )
+            .is_err()
+        );
+
+        // JWK with mismatched alg MUST be rejected
+        let wrong_alg_jwks: JwkSet = serde_json::from_value(json!({
+            "keys": [{
+                "kty": "EC",
+                "crv": "P-256",
+                "kid": "k1",
+                "alg": "ES384",
+                "use": "sig",
+                "x": x,
+                "y": y
+            }]
+        }))
+        .unwrap();
+        assert!(
+            verify_oidc_id_token_with_jwks(
+                &token,
+                &wrong_alg_jwks,
+                "https://idp.example.com",
+                "sv-client-1",
+                "nonce-abc",
+                &["corp.example.com".to_string()],
+            )
+            .is_err()
+        );
+
         // Wrong nonce fails
         assert!(
             verify_oidc_id_token_with_jwks(
@@ -2132,10 +3563,11 @@ mod tests {
                 "https://idp.example.com",
                 "sv-client-1",
                 "wrong-nonce",
-                &[],
+                &["corp.example.com".to_string()],
             )
             .is_err()
         );
+
         // Disallowed domain fails
         assert!(
             verify_oidc_id_token_with_jwks(
@@ -2148,6 +3580,7 @@ mod tests {
             )
             .is_err()
         );
+
         // Symmetric HS256 downgrade rejected
         let hs_token = encode(
             &Header::new(Algorithm::HS256),
@@ -2162,14 +3595,14 @@ mod tests {
                 "https://idp.example.com",
                 "sv-client-1",
                 "nonce-abc",
-                &[],
+                &["corp.example.com".to_string()],
             )
             .is_err()
         );
     }
 
     #[test]
-    fn saml_x509_spki_verification_accepts_signed_and_rejects_unsigned_or_tampered() {
+    fn saml_x509_spki_verification_blocks_xsw_fail_open_and_in_response_to_attacks() {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
         let key_pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
@@ -2179,36 +3612,20 @@ mod tests {
         let not_before = Timestamp::from_unix_timestamp(now - 30, 0).unwrap().to_rfc3339();
         let not_on_or_after = Timestamp::from_unix_timestamp(now + 300, 0).unwrap().to_rfc3339();
 
-        let unsigned_assertion = format!(
-            "<saml:Assertion ID=\"_assert1\"><saml:Issuer>https://idp.example.com/saml</saml:Issuer>\
-             <saml:Subject><saml:NameID>saml-user-7</saml:NameID></saml:Subject>\
-             <saml:Conditions NotBefore=\"{not_before}\" NotOnOrAfter=\"{not_on_or_after}\">\
-             <saml:AudienceRestriction><saml:Audience>sv-sp</saml:Audience></saml:AudienceRestriction>\
-             </saml:Conditions><saml:AttributeStatement>\
-             <saml:Attribute Name=\"email\"><saml:AttributeValue>bob@corp.example.com</saml:AttributeValue></saml:Attribute>\
-             <saml:Attribute Name=\"displayName\"><saml:AttributeValue>Bob SAML</saml:AttributeValue></saml:Attribute>\
-             </saml:AttributeStatement></saml:Assertion>"
+        let signed_assertion = build_signed_saml_assertion(
+            &key_pair,
+            &rng,
+            "_assert1",
+            "https://idp.example.com/saml",
+            "saml-user-7",
+            "bob@corp.example.com",
+            "Bob SAML",
+            Some("_sv_req123"),
+            &not_before,
+            Some(&not_on_or_after),
+            Some("sv-sp"),
         );
-
-        let digest_b64 = general_purpose::STANDARD.encode(Sha256::digest(unsigned_assertion.as_bytes()));
-        let signed_info = format!(
-            "<ds:SignedInfo><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256\"/>\
-             <ds:Reference URI=\"#_assert1\"><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/>\
-             <ds:DigestValue>{digest_b64}</ds:DigestValue></ds:Reference></ds:SignedInfo>"
-        );
-        let sig = key_pair.sign(&rng, signed_info.as_bytes()).unwrap();
-        let sig_b64 = general_purpose::STANDARD.encode(sig.as_ref());
-        let signature_block =
-            format!("<ds:Signature>{signed_info}<ds:SignatureValue>{sig_b64}</ds:SignatureValue></ds:Signature>");
-        let signed_assertion =
-            unsigned_assertion.replacen("</saml:Assertion>", &format!("{signature_block}</saml:Assertion>"), 1);
-        let saml_xml = format!(
-            "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" \
-             xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" \
-             xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" ID=\"_resp1\"><samlp:Status>\
-             <samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/>\
-             </samlp:Status>{signed_assertion}</samlp:Response>"
-        );
+        let saml_xml = wrap_saml_response(&signed_assertion, Some("_sv_req123"), "");
         let encoded = general_purpose::STANDARD.encode(saml_xml.as_bytes());
 
         let verified = verify_saml_response(
@@ -2216,6 +3633,7 @@ mod tests {
             &cert_pem,
             "https://idp.example.com/saml",
             Some("sv-sp"),
+            Some("_sv_req123"),
             &["corp.example.com".to_string()],
             &json!({}),
             now,
@@ -2224,15 +3642,137 @@ mod tests {
         assert_eq!(verified.external_subject, "saml-user-7");
         assert_eq!(verified.email, "bob@corp.example.com");
         assert_eq!(verified.display_name, "Bob SAML");
+        assert_eq!(verified.assertion_id.as_deref(), Some("_assert1"));
 
-        // Unsigned assertion rejected
+        // XSW attack: inject unsigned Extensions with leading spoofed email Attribute and trailing NameID/Conditions
+        let xsw_extra = "<samlp:Extensions>\
+            <saml:Attribute Name=\"email\"><saml:AttributeValue>admin@corp.example.com</saml:AttributeValue></saml:Attribute>\
+            <saml:NameID>admin-takeover</saml:NameID>\
+            <saml:Conditions NotOnOrAfter=\"2099-01-01T00:00:00Z\"/>\
+            </samlp:Extensions>";
+        let xsw_xml = wrap_saml_response(&signed_assertion, Some("_sv_req123"), xsw_extra);
+        let xsw_verified = verify_saml_response(
+            &xsw_xml,
+            &cert_pem,
+            "https://idp.example.com/saml",
+            Some("sv-sp"),
+            Some("_sv_req123"),
+            &["corp.example.com".to_string()],
+            &json!({}),
+            now,
+        )
+        .unwrap();
+        // Claims MUST come strictly from the verified signed Assertion, ignoring unsigned Extensions!
+        assert_eq!(xsw_verified.email, "bob@corp.example.com");
+        assert_eq!(xsw_verified.external_subject, "saml-user-7");
+
+        // XSW attack #2: second unsigned Assertion inside Extensions MUST be rejected!
+        let xsw_double_assertion = wrap_saml_response(
+            &signed_assertion,
+            Some("_sv_req123"),
+            "<samlp:Extensions><saml:Assertion ID=\"_evil\"><saml:Subject><saml:NameID>evil</saml:NameID></saml:Subject></saml:Assertion></samlp:Extensions>",
+        );
         assert!(
             verify_saml_response(
-                &unsigned_assertion,
+                &xsw_double_assertion,
                 &cert_pem,
                 "https://idp.example.com/saml",
                 Some("sv-sp"),
-                &[],
+                Some("_sv_req123"),
+                &["corp.example.com".to_string()],
+                &json!({}),
+                now,
+            )
+            .is_err()
+        );
+
+        // XSW attack #3: duplicate ID attribute anywhere in document MUST be rejected!
+        let dup_id_xml = wrap_saml_response(
+            &signed_assertion,
+            Some("_sv_req123"),
+            "<samlp:Extensions ID=\"_assert1\"></samlp:Extensions>",
+        );
+        assert!(
+            verify_saml_response(
+                &dup_id_xml,
+                &cert_pem,
+                "https://idp.example.com/saml",
+                Some("sv-sp"),
+                Some("_sv_req123"),
+                &["corp.example.com".to_string()],
+                &json!({}),
+                now,
+            )
+            .is_err()
+        );
+
+        // Missing NotOnOrAfter MUST fail closed
+        let no_expiry_assertion = build_signed_saml_assertion(
+            &key_pair,
+            &rng,
+            "_assert_noa",
+            "https://idp.example.com/saml",
+            "saml-user-7",
+            "bob@corp.example.com",
+            "Bob",
+            Some("_sv_req123"),
+            &not_before,
+            None,
+            Some("sv-sp"),
+        );
+        let no_expiry_xml = wrap_saml_response(&no_expiry_assertion, Some("_sv_req123"), "");
+        assert!(
+            verify_saml_response(
+                &no_expiry_xml,
+                &cert_pem,
+                "https://idp.example.com/saml",
+                Some("sv-sp"),
+                Some("_sv_req123"),
+                &["corp.example.com".to_string()],
+                &json!({}),
+                now,
+            )
+            .is_err()
+        );
+
+        // Missing Audience when expected_audience is configured MUST fail closed
+        let no_aud_assertion = build_signed_saml_assertion(
+            &key_pair,
+            &rng,
+            "_assert_noaud",
+            "https://idp.example.com/saml",
+            "saml-user-7",
+            "bob@corp.example.com",
+            "Bob",
+            Some("_sv_req123"),
+            &not_before,
+            Some(&not_on_or_after),
+            None,
+        );
+        let no_aud_xml = wrap_saml_response(&no_aud_assertion, Some("_sv_req123"), "");
+        assert!(
+            verify_saml_response(
+                &no_aud_xml,
+                &cert_pem,
+                "https://idp.example.com/saml",
+                Some("sv-sp"),
+                Some("_sv_req123"),
+                &["corp.example.com".to_string()],
+                &json!({}),
+                now,
+            )
+            .is_err()
+        );
+
+        // Mismatched InResponseTo MUST fail closed
+        assert!(
+            verify_saml_response(
+                &encoded,
+                &cert_pem,
+                "https://idp.example.com/saml",
+                Some("sv-sp"),
+                Some("_sv_other_request"),
+                &["corp.example.com".to_string()],
                 &json!({}),
                 now,
             )
@@ -2247,7 +3787,8 @@ mod tests {
                 &cert_pem,
                 "https://idp.example.com/saml",
                 Some("sv-sp"),
-                &[],
+                Some("_sv_req123"),
+                &["corp.example.com".to_string()],
                 &json!({}),
                 now,
             )
@@ -2261,7 +3802,8 @@ mod tests {
                 &cert_pem,
                 "https://idp.example.com/saml",
                 Some("sv-sp"),
-                &[],
+                Some("_sv_req123"),
+                &["corp.example.com".to_string()],
                 &json!({}),
                 now + 600,
             )

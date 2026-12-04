@@ -19,6 +19,8 @@ import {
 	validateHttpsSsoUrl,
 	validateSsoSlug
 } from '../../src/lib/enterprise/global';
+import { kvRowsToObject } from '../../src/lib/market/settings-kv';
+import { installRuneModules } from '../shell-rune-loader';
 import {
 	formatSiteDecimalAmount,
 	formatSiteMoney,
@@ -137,10 +139,19 @@ test('IANA timezone catalog covers global regions and validates canonical zones'
 // 3. Enterprise SSO URL, Slug & Domain Validation Helpers
 // ---------------------------------------------------------------------------
 
-test('validateHttpsSsoUrl accepts public HTTPS URLs and rejects unsafe schemes or private hosts', () => {
+test('validateHttpsSsoUrl accepts public HTTPS URLs (incl. fc*/fd* domains) and rejects bypasses', () => {
 	assert.deepEqual(validateHttpsSsoUrl('https://idp.acme.com/oauth2/authorize'), {
 		ok: true,
 		url: 'https://idp.acme.com/oauth2/authorize'
+	});
+	// Regression: public domains starting with fc/fd must NOT be falsely rejected as IPv6 ULA
+	assert.deepEqual(validateHttpsSsoUrl('https://fdic.gov/sso'), {
+		ok: true,
+		url: 'https://fdic.gov/sso'
+	});
+	assert.deepEqual(validateHttpsSsoUrl('https://fc-idp.example.com/oauth2'), {
+		ok: true,
+		url: 'https://fc-idp.example.com/oauth2'
 	});
 	assert.deepEqual(validateHttpsSsoUrl(''), { ok: false, reason: 'empty' });
 	assert.deepEqual(validateHttpsSsoUrl('not-a-url'), { ok: false, reason: 'invalid_url' });
@@ -154,14 +165,26 @@ test('validateHttpsSsoUrl accepts public HTTPS URLs and rejects unsafe schemes o
 	});
 	for (const blocked of [
 		'https://localhost/sso',
+		'https://localhost./sso',
+		'https://sub.localhost./sso',
 		'https://127.0.0.1/sso',
 		'https://[::1]/sso',
+		'https://[::ffff:127.0.0.1]/sso',
+		'https://[0:0:0:0:0:ffff:127.0.0.1]/sso',
+		'https://[::ffff:169.254.169.254]/latest',
+		'https://[fc00::1]/sso',
+		'https://[fd12:3456::1]/sso',
+		'https://[fe80::1]/sso',
+		'https://user:pass@idp.acme.com/sso',
+		'https://user@idp.acme.com/sso',
 		'https://169.254.169.254/latest/meta-data',
 		'https://10.0.0.5/sso',
 		'https://192.168.1.10/sso',
 		'https://172.16.0.1/sso',
 		'https://idp.internal/sso',
-		'https://idp.local/sso'
+		'https://idp.internal./sso',
+		'https://idp.local/sso',
+		'https://intranet/sso'
 	]) {
 		assert.deepEqual(
 			validateHttpsSsoUrl(blocked),
@@ -169,6 +192,51 @@ test('validateHttpsSsoUrl accepts public HTTPS URLs and rejects unsafe schemes o
 			`expected ${blocked} to be rejected`
 		);
 	}
+});
+
+// ---------------------------------------------------------------------------
+// 5. Prototype Collision & Pollution Hardening (SpacesStore & Settings KV)
+// ---------------------------------------------------------------------------
+
+test('kvRowsToObject ignores __proto__, constructor, and prototype keys without mutating prototype', () => {
+	const obj = kvRowsToObject([
+		{ id: 1, key: '__proto__', value: '{"polluted":true}' },
+		{ id: 2, key: 'constructor', value: '{"x":1}' },
+		{ id: 3, key: 'prototype', value: 'bad' },
+		{ id: 4, key: 'timeout_ms', value: '5000' },
+		{ id: 5, key: 'enabled', value: 'true' }
+	]);
+	assert.equal(Object.getPrototypeOf(obj), Object.prototype);
+	assert.equal(Object.hasOwn(obj, '__proto__'), false);
+	assert.equal(Object.hasOwn(obj, 'constructor'), false);
+	assert.equal(Object.hasOwn(obj, 'prototype'), false);
+	assert.equal((obj as Record<string, unknown>).polluted, undefined);
+	assert.equal(({} as Record<string, unknown>).polluted, undefined);
+	assert.deepEqual(obj, { timeout_ms: 5000, enabled: true });
+});
+
+test('SpacesStore uses Map storage so prototype keys like toString resolve to IDLE_SPACES_STATE', async () => {
+	await installRuneModules();
+	const { SpacesStore, IDLE_SPACES_STATE } = await import('../../src/lib/spaces/store.svelte');
+	const store = new SpacesStore(async () => ({
+		code: 0,
+		message: 'ok',
+		data: { spaces: [], mounts: [] }
+	}));
+
+	for (const key of ['toString', 'constructor', '__proto__', 'valueOf', 'hasOwnProperty']) {
+		assert.equal(
+			store.state(key),
+			IDLE_SPACES_STATE,
+			`state(${key}) must return IDLE_SPACES_STATE`
+		);
+	}
+
+	const loaded = await store.load('toString');
+	assert.equal(loaded.status, 'ready');
+	assert.equal(store.state('toString').status, 'ready');
+	store.invalidate('toString');
+	assert.equal(store.state('toString'), IDLE_SPACES_STATE);
 });
 
 test('validateSsoSlug and parseAllowedDomains normalize enterprise SSO metadata', () => {

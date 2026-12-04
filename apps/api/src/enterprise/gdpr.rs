@@ -23,7 +23,7 @@ use crate::{
     },
     locks::{self, WriterScope, WsMode},
     middleware::bot_auth::{BotAuthContext, BotPermission, ensure_bot_permission, require_workspace_access_from_auth},
-    oauth::grants::{Actor, RevokeReason, revoke_all_user_grants},
+    oauth::grants::{Actor, RevokeReason, revoke_all_user_grants, revoke_user_workspace_grants},
     response::ApiResponse,
 };
 
@@ -325,7 +325,7 @@ pub async fn request_gdpr_export(
     .all(&state.db)
     .await?;
 
-    // 5. Notifications for subject user (workspace-related or general)
+    // 5. Notifications strictly scoped to this workspace
     #[derive(FromQueryResult)]
     struct NotificationRow {
         id: Uuid,
@@ -340,8 +340,7 @@ pub async fn request_gdpr_export(
         DbBackend::Postgres,
         "SELECT n.id, COALESCE(n.type, n.kind) AS kind, n.title, n.content, n.is_read, n.created_at, n.read_at \
          FROM notifications n \
-         LEFT JOIN projects p ON p.id = n.related_project_id \
-         WHERE n.user_id = $1 AND (n.related_project_id IS NULL OR p.workspace_id = $2) \
+         WHERE n.user_id = $1 AND n.workspace_id = $2 \
          ORDER BY n.created_at DESC",
         vec![subject_user_id.into(), workspace_id.into()],
     ))
@@ -559,21 +558,37 @@ pub async fn request_gdpr_erasure(
         ensure_bot_permission(bot_ctx, BotPermission::Admin)?;
     }
 
+    // Acquire W -> A (users in ascending UUID order, directly FOR UPDATE on self-erasure)
+    // strictly BEFORE S (`advance_epoch`).
     let locks = locks::begin(&state.db, workspace_id, WsMode::Fence).await?;
     let scope = if is_self_erasure {
         WriterScope::Workspace
     } else {
         WriterScope::WorkspaceAdminSeat
     };
-    let (locks, operator_role) = locks.writer(&claims, bot.as_ref(), scope).await?;
-    if !is_self_erasure && !matches!(operator_role.as_str(), "owner" | "admin") {
+    let (locks, actors) = locks
+        .writer_and_target_for_revocation(&claims, bot.as_ref(), scope, subject_user_id)
+        .await?;
+    if !is_self_erasure && !matches!(actors.operator_role.as_str(), "owner" | "admin") {
         return Err(ApiError::forbidden(
             "workspace administrator access required to erase another member",
         ));
     }
 
+    let is_instance_admin = actors.actor_global_role == "admin" && bot.is_none();
+    let target_user = actors
+        .target_user
+        .ok_or_else(|| ApiError::not_found("target user not found"))?;
+    if target_user.entity_type != "human" {
+        return Err(ApiError::forbidden("cannot GDPR-erase a bot account"));
+    }
+    if !is_self_erasure && target_user.role == "admin" && !is_instance_admin {
+        return Err(ApiError::forbidden(
+            "workspace administrators cannot GDPR-erase a global instance administrator",
+        ));
+    }
+
     let tx = locks.tx();
-    let advanced_epoch = locks::advance_epoch(&locks.fence()?).await?;
 
     // Cross-tenant & owner safety check.
     let target_member_role = tx
@@ -601,60 +616,72 @@ pub async fn request_gdpr_erasure(
         return Err(ApiError::forbidden("cannot erase workspace owner"));
     }
 
-    let target_user = locks::lock_user_for_revocation(tx, subject_user_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("target user not found"))?;
-    if target_user.entity_type != "human" {
-        return Err(ApiError::forbidden("cannot GDPR-erase a bot account"));
+    if is_self_erasure {
+        let sole_owner_elsewhere = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT 1 \
+                 FROM workspace_members wm \
+                 WHERE wm.user_id = $1 \
+                   AND wm.workspace_id <> $2 \
+                   AND wm.role = 'owner' \
+                   AND NOT EXISTS ( \
+                       SELECT 1 FROM workspace_members wm2 \
+                       WHERE wm2.workspace_id = wm.workspace_id \
+                         AND wm2.user_id <> $1 \
+                         AND wm2.role = 'owner' \
+                   ) \
+                 LIMIT 1",
+                vec![subject_user_id.into(), workspace_id.into()],
+            ))
+            .await?
+            .is_some();
+        if sole_owner_elsewhere {
+            return Err(ApiError::Conflict(
+                "cannot self-erase while sole owner of another workspace; transfer ownership first".to_string(),
+            ));
+        }
     }
 
-    // 1. Revoke ALL active console_sessions for subject_user_id.
-    let sessions_revoked = tx
-        .execute(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "UPDATE console_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-            vec![subject_user_id.into()],
-        ))
-        .await?
-        .rows_affected();
+    // Level S: advance Flow authorization epoch AFTER all level-A user locks are acquired.
+    let advanced_epoch = locks::advance_epoch(&locks.fence()?).await?;
 
-    // 2. Anonymize user PII, deactivate account, clear password_hash, bump session_version.
-    let anonymized_email = format!("erased-{subject_user_id}@erased.invalid");
-    let new_session_version = tx
+    let has_other_workspaces = tx
         .query_one(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "UPDATE users \
-             SET name = 'Erased User', \
-                 email = $2, \
-                 avatar_url = NULL, \
-                 password_hash = '', \
-                 is_active = false, \
-                 session_version = session_version + 1, \
-                 updated_at = now() \
-             WHERE id = $1 \
-             RETURNING session_version",
-            vec![subject_user_id.into(), anonymized_email.into()],
+            "SELECT 1 FROM workspace_members WHERE user_id = $1 AND workspace_id <> $2 \
+             UNION ALL \
+             SELECT 1 FROM sso_identities WHERE user_id = $1 AND workspace_id <> $2 \
+             LIMIT 1",
+            vec![subject_user_id.into(), workspace_id.into()],
         ))
         .await?
-        .ok_or(ApiError::Internal)?
-        .try_get::<i64>("", "session_version")
-        .map_err(|_| ApiError::Internal)?;
+        .is_some();
 
-    // 3. Revoke all active OAuth grants for this user.
-    let revoked_grants = revoke_all_user_grants(
+    // Global account anonymization & global session revocation are ONLY allowed for verified
+    // self-erasure, global instance admin callers, or single-workspace non-admin accounts.
+    let erase_globally = if is_self_erasure {
+        true
+    } else {
+        target_user.role != "admin" && (!has_other_workspaces || is_instance_admin)
+    };
+
+    // 1. Workspace-scoped OAuth grants, SSO identities, membership, private views, site access.
+    let mut revoked_grants_count = revoke_user_workspace_grants(
         tx,
         subject_user_id,
+        workspace_id,
         RevokeReason::AccountDisabled,
         Actor::User(actor_id),
     )
-    .await?;
+    .await?
+    .len();
 
-    // 4. Delete SSO identities & workspace membership + private views + site roles/sessions.
-    let sso_identities_removed = tx
+    let mut sso_identities_removed = tx
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM sso_identities WHERE user_id = $1",
-            vec![subject_user_id.into()],
+            "DELETE FROM sso_identities WHERE workspace_id = $1 AND user_id = $2",
+            vec![workspace_id.into(), subject_user_id.into()],
         ))
         .await?
         .rows_affected();
@@ -672,7 +699,7 @@ pub async fn request_gdpr_erasure(
     crate::routes::form::archive_departed_member_private_views(tx, workspace_id, subject_user_id).await?;
     crate::site::remove_member_site_access(tx, workspace_id, subject_user_id).await?;
 
-    // 5. Delete user-owned form_record_secrets in this workspace and append `'cleared'` audit entries!
+    // 2. Delete user-owned form_record_secrets in this workspace and append `'cleared'` audit entries!
     #[derive(FromQueryResult)]
     struct OwnedSecretRow {
         record_id: Uuid,
@@ -730,7 +757,8 @@ pub async fn request_gdpr_erasure(
         secret_audit::write(tx, &audit_record).await?;
     }
 
-    // 6. Redact authored PII provenance metadata on form_records and delete personal notifications.
+    // 3. Redact authored PII provenance metadata on form_records, delete workspace notifications,
+    //    and scrub prior GDPR export_payload bundles containing plaintext PII.
     let records_redacted = tx
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -741,25 +769,118 @@ pub async fn request_gdpr_erasure(
         .await?
         .rows_affected();
 
-    let notifications_deleted = tx
+    let mut notifications_deleted = tx
         .execute(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "DELETE FROM notifications WHERE user_id = $1",
-            vec![subject_user_id.into()],
+            "DELETE FROM notifications WHERE user_id = $1 AND workspace_id = $2",
+            vec![subject_user_id.into(), workspace_id.into()],
         ))
         .await?
         .rows_affected();
 
-    // 7. Write immutable GDPR erasure receipt.
+    let mut export_payloads_cleared = tx
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE gdpr_requests SET export_payload = NULL \
+             WHERE workspace_id = $1 AND subject_user_id = $2 AND export_payload IS NOT NULL",
+            vec![workspace_id.into(), subject_user_id.into()],
+        ))
+        .await?
+        .rows_affected();
+
+    // 4. Global account erasure ONLY when authorized (self-erasure, instance admin, or single-workspace user).
+    let (sessions_revoked, new_session_version) = if erase_globally {
+        let revoked = tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE console_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+                vec![subject_user_id.into()],
+            ))
+            .await?
+            .rows_affected();
+
+        let anonymized_email = format!("erased-{subject_user_id}@erased.invalid");
+        let version = tx
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE users \
+                 SET name = 'Erased User', \
+                     email = $2, \
+                     avatar_url = NULL, \
+                     password_hash = '', \
+                     is_active = false, \
+                     session_version = session_version + 1, \
+                     updated_at = now() \
+                 WHERE id = $1 \
+                 RETURNING session_version",
+                vec![subject_user_id.into(), anonymized_email.into()],
+            ))
+            .await?
+            .ok_or(ApiError::Internal)?
+            .try_get::<i64>("", "session_version")
+            .map_err(|_| ApiError::Internal)?;
+
+        let remaining_grants = revoke_all_user_grants(
+            tx,
+            subject_user_id,
+            RevokeReason::AccountDisabled,
+            Actor::User(actor_id),
+        )
+        .await?;
+        revoked_grants_count += remaining_grants.len();
+
+        sso_identities_removed += tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "DELETE FROM sso_identities WHERE user_id = $1",
+                vec![subject_user_id.into()],
+            ))
+            .await?
+            .rows_affected();
+
+        tx.execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM workspace_members WHERE user_id = $1",
+            vec![subject_user_id.into()],
+        ))
+        .await?;
+
+        notifications_deleted += tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "DELETE FROM notifications WHERE user_id = $1",
+                vec![subject_user_id.into()],
+            ))
+            .await?
+            .rows_affected();
+
+        export_payloads_cleared += tx
+            .execute(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE gdpr_requests SET export_payload = NULL \
+                 WHERE subject_user_id = $1 AND export_payload IS NOT NULL",
+                vec![subject_user_id.into()],
+            ))
+            .await?
+            .rows_affected();
+
+        (revoked, version)
+    } else {
+        (0, target_user.session_version)
+    };
+
+    // 5. Write immutable GDPR erasure receipt.
     let summary = json!({
+        "erasure_scope": if erase_globally { "global" } else { "workspace" },
         "sessions_revoked": sessions_revoked,
-        "oauth_grants_revoked": revoked_grants.len(),
+        "oauth_grants_revoked": revoked_grants_count,
         "sso_identities_removed": sso_identities_removed,
         "secrets_cleared": secrets_cleared,
         "records_metadata_redacted": records_redacted,
         "notifications_deleted": notifications_deleted,
+        "export_payloads_cleared": export_payloads_cleared,
         "membership_removed": membership_removed,
-        "user_anonymized": true,
+        "user_anonymized": erase_globally,
         "session_version": new_session_version,
     });
 
@@ -791,6 +912,21 @@ pub async fn request_gdpr_erasure(
     }
 
     Ok(ApiResponse::success(receipt.into_response()))
+}
+
+/// Clears `gdpr_requests.export_payload` on completed exports older than 7 days so plaintext PII
+/// bundles are not retained indefinitely (called periodically by `worker`).
+pub async fn prune_expired_gdpr_exports(db: &impl ConnectionTrait) -> Result<u64, sea_orm::DbErr> {
+    db.execute(Statement::from_string(
+        DbBackend::Postgres,
+        "UPDATE gdpr_requests \
+         SET export_payload = NULL \
+         WHERE request_kind = 'export' \
+           AND export_payload IS NOT NULL \
+           AND completed_at < now() - interval '7 days'",
+    ))
+    .await
+    .map(|done| done.rows_affected())
 }
 
 #[cfg(test)]

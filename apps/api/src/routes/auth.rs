@@ -797,6 +797,11 @@ pub(crate) async fn check_login_credentials(
     if !is_active {
         return Err(ApiError::Unauthorized("invalid email or password".to_string()));
     }
+    let user_id_str = row.try_get::<String>("", "id").map_err(|_| ApiError::Internal)?;
+    let user_id = uuid::Uuid::parse_str(&user_id_str).map_err(|_| ApiError::Internal)?;
+    let user_email = row.try_get::<String>("", "email").map_err(|_| ApiError::Internal)?;
+    let user_role = row.try_get::<String>("", "role").map_err(|_| ApiError::Internal)?;
+    crate::enterprise::sso::check_password_login_allowed(&state.db, user_id, &user_email, &user_role).await?;
     Ok(row)
 }
 
