@@ -5,7 +5,7 @@
 
 use api::{
     extensions::install::{handlers, invoke},
-    middleware,
+    middleware, routes,
 };
 use axum::{
     Router,
@@ -17,6 +17,8 @@ use platform::app::AppState;
 
 /// Bodies of the installation routes are small JSON documents.
 const BODY_LIMIT: usize = 256 * 1024;
+/// Payment webhook bodies are bounded to 512 KiB.
+const PAYMENT_WEBHOOK_BODY_LIMIT: usize = 512 * 1024;
 
 pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
     Router::new()
@@ -120,6 +122,65 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                     auth_state.clone(),
                     middleware::auth::jwt_auth_middleware,
                 )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/settings",
+            get(routes::extensions_external::get_installation_settings)
+                .put(routes::extensions_external::put_installation_settings)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets",
+            get(routes::extensions_external::list_installation_secrets)
+                .put(routes::extensions_external::put_installation_secret)
+                .delete(routes::extensions_external::delete_installation_secret)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress",
+            get(routes::extensions_external::list_installation_egress)
+                .post(routes::extensions_external::create_installation_egress)
+                .delete(routes::extensions_external::delete_installation_egress)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/jobs",
+            get(routes::extensions_external::list_installation_jobs).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/jobs/{job_id}/replay",
+            post(routes::extensions_external::replay_installation_job).route_layer(
+                axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                ),
+            ),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects/{project_id}/payment-gateways",
+            get(routes::extensions_external::list_payment_gateways)
+                .put(routes::extensions_external::put_payment_gateway)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                )),
+        )
+        .route(
+            "/api/v1/payments/webhooks/{workspace_id}/{provider_key}",
+            post(routes::extensions_external::receive_payment_webhook)
+                .layer(DefaultBodyLimit::max(PAYMENT_WEBHOOK_BODY_LIMIT)),
         )
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }

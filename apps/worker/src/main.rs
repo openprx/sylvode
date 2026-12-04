@@ -155,6 +155,16 @@ async fn main() -> anyhow::Result<()> {
             tracing::warn!(error = %err, "form job polling failed");
         }
 
+        // Stage 2 plugin background jobs (`FOR UPDATE SKIP LOCKED`, max 8 concurrent per workspace).
+        match api::extensions::jobs::process_due_plugin_jobs(&db, concurrency.saturating_mul(4)).await {
+            Ok(processed) if processed > 0 => tracing::debug!(processed, "plugin background job tick"),
+            Ok(_) => {}
+            Err(err) => tracing::warn!(error = %err, "plugin background job polling failed"),
+        }
+        if let Err(err) = api::extensions::providers::prune_expired_cache(&db).await {
+            tracing::warn!(error = %err, "plugin provider cache pruning failed");
+        }
+
         // Proposal settlement lives here rather than on the API read path, where an unauthorized
         // `GET` used to open a write transaction. The tick is idempotent and guarded by a
         // per-proposal advisory lock, so several worker replicas may run it concurrently.
