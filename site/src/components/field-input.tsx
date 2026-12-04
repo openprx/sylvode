@@ -120,7 +120,7 @@ export function FieldInput(props: FieldInputProps): JSX.Element {
                 <legend class="px-1 text-small font-medium text-text">
                   {props.field.label}
                   <Show when={required()}>
-                    <span class="ml-0.5 text-danger">*</span>
+                    <span class="ms-0.5 text-danger">*</span>
                   </Show>
                 </legend>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

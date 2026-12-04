@@ -171,7 +171,7 @@ function StackChildren(props: { nodes: NodeSpec[] | undefined }): JSX.Element {
           aria-label={site.t("nav.browse")}
           class="flex flex-wrap items-center gap-2 pb-1 text-small"
         >
-          <span class="mr-1 text-meta font-medium tracking-wide text-secondary">
+          <span class="me-1 text-meta font-medium tracking-wide text-secondary">
             {site.t("nav.browse")}
           </span>
           <For each={[...links()]}>
@@ -670,11 +670,11 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                 </For>
                               </div>
                             </Show>
-                            <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+                            <div class="flex flex-wrap items-center gap-2 sm:ms-auto">
                               <div class="relative flex-1 sm:w-56 sm:flex-none">
                                 <span
                                   aria-hidden="true"
-                                  class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-secondary"
+                                  class="pointer-events-none absolute inset-y-0 start-3 flex items-center text-secondary"
                                 >
                                   <Icon icon={Search} size={15} />
                                 </span>
@@ -684,14 +684,14 @@ function NodeView(props: { node: NodeSpec }): JSX.Element {
                                   onInput={(e) => setSearch(e.currentTarget.value)}
                                   placeholder={site.t("grid.search")}
                                   aria-label={site.t("grid.search")}
-                                  class="h-9 w-full rounded-full border border-input-border bg-input pl-9 pr-8 text-small text-text placeholder:text-secondary/80 focus:border-primary focus:outline-none"
+                                  class="h-9 w-full rounded-full border border-input-border bg-input ps-9 pe-8 text-small text-text placeholder:text-secondary/80 focus:border-primary focus:outline-none"
                                 />
                                 <Show when={search()}>
                                   <button
                                     type="button"
                                     aria-label={site.t("grid.reset")}
                                     onClick={() => setSearch("")}
-                                    class="absolute inset-y-0 right-2.5 flex cursor-pointer items-center border-0 bg-transparent p-0 text-secondary hover:text-text"
+                                    class="absolute inset-y-0 end-2.5 flex cursor-pointer items-center border-0 bg-transparent p-0 text-secondary hover:text-text"
                                   >
                                     <Icon icon={X} size={14} />
                                   </button>

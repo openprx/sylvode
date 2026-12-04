@@ -17,6 +17,9 @@
 	import Textarea from '#lib/components/Textarea.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import ConnectedAppsWorkspace from '#lib/oauth/ConnectedAppsWorkspace.svelte';
+	import GlobalSettingsPanel from '#lib/enterprise/GlobalSettingsPanel.svelte';
+	import SsoSettingsPanel from '#lib/enterprise/SsoSettingsPanel.svelte';
+	import GdprCompliancePanel from '#lib/enterprise/GdprCompliancePanel.svelte';
 
 	const workspaceId = requireRouteParam(page.params.workspaceId, 'workspaceId');
 
@@ -153,6 +156,12 @@
 		{#if oauthEnabled}
 			<ConnectedAppsWorkspace {workspaceId} workspaceName={workspace?.name ?? ''} />
 		{/if}
+
+		<GlobalSettingsPanel {workspaceId} />
+
+		<SsoSettingsPanel {workspaceId} />
+
+		<GdprCompliancePanel {workspaceId} />
 
 		<Card>
 			<h2 class="text-subhead font-semibold text-danger">{$t('workspace.dangerZone')}</h2>
