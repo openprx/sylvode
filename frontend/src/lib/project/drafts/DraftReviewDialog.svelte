@@ -4,6 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { locale, t } from 'svelte-i18n';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { nameOrSomeone } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
@@ -207,11 +208,11 @@
 						? $t('drafts.review.byPlugin', {
 								values: {
 									plugin: draft.source.package_key,
-									name: draft.author.name ?? draft.author.id
+									name: nameOrSomeone(draft.author.name, $t)
 								}
 							})
 						: $t('drafts.review.by', {
-								values: { name: draft.author.name ?? draft.author.id }
+								values: { name: nameOrSomeone(draft.author.name, $t) }
 							})}</span
 				>
 			</p>
@@ -520,6 +521,11 @@
 					maxlength={2000}
 					rows={3}
 				/>
+				{#if comment.trim() === ''}
+					<p class="sub">{$t('drafts.review.reasonNeeded')}</p>
+				{/if}
+			{:else if pending && isAdmin && (!canApprove(draft, true) || baseBlocked)}
+				<p class="sub">{baseBlocked ? blockedReason : $t('drafts.review.cannotApprove')}</p>
 			{/if}
 		</div>
 	{/if}
@@ -539,7 +545,6 @@
 					loading={busy}
 					loadingLabel={$t('drafts.review.working')}
 					disabled={comment.trim() === ''}
-					disabledReason={$t('drafts.review.reasonNeeded')}
 					onclick={() => void reject()}>{$t('drafts.review.confirmReject')}</Button
 				>
 			{:else}
@@ -551,7 +556,6 @@
 					loading={busy}
 					loadingLabel={$t('drafts.review.working')}
 					disabled={!canApprove(draft, true) || baseBlocked}
-					disabledReason={baseBlocked ? blockedReason : $t('drafts.review.cannotApprove')}
 					onclick={() => void approve()}>{$t('drafts.review.approve')}</Button
 				>
 			{/if}

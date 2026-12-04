@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { workspacesApi, type Workspace } from '#lib/api/workspaces.js';
+	import { isNotEnabled, oauthApi } from '#lib/api/oauth.js';
 	import { toast } from '#lib/stores/toast.js';
 	import DestructiveDialog from '#lib/ui/dialog/DestructiveDialog.svelte';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
@@ -25,6 +26,7 @@
 	let deleteDialogOpen = $state(false);
 	let deleteConfirmInput = $state('');
 	let workspace = $state<Workspace | null>(null);
+	let oauthEnabled = $state(false);
 	let form = $state({ name: '', slug: '', description: '' });
 
 	const deleteNameMatched = $derived(
@@ -37,7 +39,17 @@
 
 	async function loadWorkspace() {
 		loading = true;
-		const response = await workspacesApi.get(workspaceId);
+		const [response, oauthProbe] = await Promise.all([
+			workspacesApi.get(workspaceId),
+			oauthApi.getWorkspaceSetting(workspaceId).catch(() => null)
+		]);
+		oauthEnabled = Boolean(
+			oauthProbe &&
+			(oauthProbe.ok ||
+				(!isNotEnabled(oauthProbe.failure) &&
+					oauthProbe.failure.status !== 403 &&
+					oauthProbe.failure.status !== 404))
+		);
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 		} else if (response.data) {
@@ -119,12 +131,17 @@
 			<div class="mt-4 grid grid-cols-1 gap-4">
 				<Input label={$t('workspace.name')} bind:value={form.name} required />
 				<Input
-					label={$t('workspace.slug')}
+					label={$t('uxP4.workspaceSettings.slugLabel')}
 					bind:value={form.slug}
 					readonly
 					helperText={$t('workspace.slugReadonlyHint')}
 				/>
-				<Textarea label={$t('workspace.description')} bind:value={form.description} rows={4} />
+				<Textarea
+					label={$t('workspace.description')}
+					placeholder={$t('uxP4.workspaceSettings.descriptionPlaceholder')}
+					bind:value={form.description}
+					rows={4}
+				/>
 			</div>
 			<div class="mt-4 flex justify-end">
 				<Button variant="primary" loading={saving} onclick={saveWorkspace}
@@ -133,7 +150,9 @@
 			</div>
 		</Card>
 
-		<ConnectedAppsWorkspace {workspaceId} workspaceName={workspace?.name ?? ''} />
+		{#if oauthEnabled}
+			<ConnectedAppsWorkspace {workspaceId} workspaceName={workspace?.name ?? ''} />
+		{/if}
 
 		<Card>
 			<h2 class="text-subhead font-semibold text-danger">{$t('workspace.dangerZone')}</h2>

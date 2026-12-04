@@ -23,7 +23,7 @@
 		"projectApps": {
 			"title": "应用与扩展",
 			"description": "查看当前项目已启用的插件包、前后台站点应用与表单扩展。",
-			"installMore": "+ 安装更多插件",
+			"installMore": "安装更多插件",
 			"thing": "项目应用与扩展",
 			"loadFailed": "无法加载当前项目的已安装应用与插件。",
 			"openSite": "打开站点",
@@ -38,7 +38,7 @@
 		"projectSettings": {
 			"title": "插件与扩展",
 			"description": "管理应用于本项目的插件包（包含本项目专属安装与工作区全局继承的插件）。",
-			"installFromMarket": "+ 去插件市场安装",
+			"installFromMarket": "去插件市场安装",
 			"manageInMarket": "去插件市场管理 / 升级 / 卸载",
 			"thing": "项目插件",
 			"loadFailed": "无法加载当前项目的插件列表。",
@@ -48,7 +48,8 @@
 			"disable": "停用",
 			"enable": "启用",
 			"openSite": "打开站点",
-			"reviewInMarket": "前往审阅",
+			"reviewInMarket": "前往审批",
+			"resolveInMarket": "前往插件市场处理",
 			"workspaceScopeHint": "此插件安装于工作区范围，停用或启用将影响整个工作区。",
 			"disableWorkspaceNote": "注意：此插件为全工作区安装，停用后将影响工作区内的所有项目。",
 			"legacyTitle": "旧版项目扩展 (v3)",

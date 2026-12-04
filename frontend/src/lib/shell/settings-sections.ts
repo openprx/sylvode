@@ -113,14 +113,7 @@ export function settingsGroups(viewer: SettingsViewer): SettingsGroupModel[] {
 		});
 	groups.push({ id: 'account', labelKey: GROUP_KEYS.account, sections: account });
 
-	if (!viewer.workspace) {
-		groups.push({
-			id: 'workspace',
-			labelKey: GROUP_KEYS.workspace,
-			chooseWorkspace: true,
-			sections: []
-		});
-	} else if (viewer.workspaceAdmin) {
+	if (viewer.workspace && viewer.workspaceAdmin) {
 		const base = `/workspace/${encodeURIComponent(viewer.workspace.id)}`;
 		groups.push({
 			id: 'workspace',

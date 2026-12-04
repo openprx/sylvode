@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { locale, t } from 'svelte-i18n';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { nameOrSomeone } from '#lib/people/display.js';
 	import { PLUGIN_ADMIN_CONTEXT } from '#lib/plugins/context.js';
 	import ProjectSettingsShell from '#lib/project/settings/ProjectSettingsShell.svelte';
 	import Segmented from '#lib/ui/segmented/Segmented.svelte';
@@ -26,8 +27,15 @@
 		projectId,
 		siteId,
 		workspaceId,
-		kind
-	}: { projectId?: string; siteId?: string; workspaceId?: string; kind?: DraftKind } = $props();
+		kind,
+		hideWhenEmpty = false
+	}: {
+		projectId?: string;
+		siteId?: string;
+		workspaceId?: string;
+		kind?: DraftKind;
+		hideWhenEmpty?: boolean;
+	} = $props();
 
 	const isProjectSettings = $derived(Boolean(projectId) && !siteId && !workspaceId);
 	const words: Words = (key, values) => $t(key, { values });
@@ -39,6 +47,7 @@
 	let status = $state<DraftStatus>('pending');
 	let phase = $state<'loading' | 'ready' | 'failed'>('loading');
 	let items = $state.raw<DraftSummary[]>([]);
+	let hasAnyDrafts = $state<boolean | null>(null);
 	let problem = $state('');
 	// A notification or the MCP review link names the draft to open: `?draft=<id>`.
 	let openId = $state<string | null>(null);
@@ -49,12 +58,32 @@
 
 	async function load(): Promise<void> {
 		phase = 'loading';
-		const result = workspaceId
-			? await draftsApi.listWorkspace(workspaceId, { status, kind })
-			: await draftsApi.list(
-					projectId ?? '',
-					siteId ? { status, kind: 'site_page', perPage: 200 } : { status }
-				);
+		const [result, anyResult] = await Promise.all([
+			workspaceId
+				? draftsApi.listWorkspace(workspaceId, { status, kind })
+				: draftsApi.list(
+						projectId ?? '',
+						siteId ? { status, kind: 'site_page', perPage: 200 } : { status }
+					),
+			hideWhenEmpty
+				? workspaceId
+					? draftsApi.listWorkspace(workspaceId, { kind, perPage: 1 })
+					: draftsApi.list(
+							projectId ?? '',
+							siteId ? { kind: 'site_page', perPage: 200 } : { kind, perPage: 1 }
+						)
+				: Promise.resolve(null)
+		]);
+		if (hideWhenEmpty) {
+			if (anyResult && anyResult.code === 0 && anyResult.data) {
+				const anyItems = siteId
+					? anyResult.data.items.filter((draft) => draft.target.site_id === siteId)
+					: anyResult.data.items;
+				hasAnyDrafts = anyItems.length > 0 || (anyResult.data.total ?? 0) > 0;
+			} else {
+				hasAnyDrafts = false;
+			}
+		}
 		if (result.code === 0 && result.data) {
 			items = siteId
 				? result.data.items.filter((draft) => draft.target.site_id === siteId)
@@ -80,7 +109,7 @@
 	}
 
 	function author(draft: DraftSummary): string {
-		const name = draft.author.name ?? draft.author.id;
+		const name = nameOrSomeone(draft.author.name, $t);
 		return draft.source
 			? $t('drafts.review.byPlugin', { values: { plugin: draft.source.package_key, name } })
 			: name;
@@ -160,34 +189,36 @@
 	{/if}
 {/snippet}
 
-{#if isProjectSettings}
-	<ProjectSettingsShell
-		title={$t('drafts.title')}
-		description={$t('drafts.lead')}
-		testId="drafts-section"
-	>
-		{@render body()}
-	</ProjectSettingsShell>
-{:else}
-	<div class="drafts" data-testid="drafts-section">
-		{#if workspaceId && kind === 'package_upload'}
-			<header class="head">
-				<h2>{$t('drafts.uploads.title')}</h2>
-				<p class="lead">{$t('drafts.uploads.lead')}</p>
-			</header>
-		{:else if workspaceId && kind === 'bot_write'}
-			<header class="head">
-				<h1>{$t('drafts.held.title')}</h1>
-				<p class="lead">{$t('drafts.held.lead')}</p>
-			</header>
-		{:else if !siteId}
-			<header class="head">
-				<h1>{$t('drafts.title')}</h1>
-				<p class="lead">{$t('drafts.lead')}</p>
-			</header>
-		{/if}
-		{@render body()}
-	</div>
+{#if !hideWhenEmpty || hasAnyDrafts === true}
+	{#if isProjectSettings}
+		<ProjectSettingsShell
+			title={$t('drafts.title')}
+			description={$t('drafts.lead')}
+			testId="drafts-section"
+		>
+			{@render body()}
+		</ProjectSettingsShell>
+	{:else}
+		<div class="drafts" data-testid="drafts-section">
+			{#if workspaceId && kind === 'package_upload'}
+				<header class="head">
+					<h2>{$t('drafts.uploads.title')}</h2>
+					<p class="lead">{$t('drafts.uploads.lead')}</p>
+				</header>
+			{:else if workspaceId && kind === 'bot_write'}
+				<header class="head">
+					<h1>{$t('drafts.held.title')}</h1>
+					<p class="lead">{$t('drafts.held.lead')}</p>
+				</header>
+			{:else if !siteId}
+				<header class="head">
+					<h1>{$t('drafts.title')}</h1>
+					<p class="lead">{$t('drafts.lead')}</p>
+				</header>
+			{/if}
+			{@render body()}
+		</div>
+	{/if}
 {/if}
 
 {#if openId}

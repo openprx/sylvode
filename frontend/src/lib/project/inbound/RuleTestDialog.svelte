@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { inboundApi, type RuleBody } from '#lib/api/inbound.js';
 	import { relativeTime } from '#lib/project/agent-tasks/time.js';
@@ -74,9 +75,10 @@
 	let sample = $state('');
 	let sampleEventId = $state('');
 	let sampleOccurredAt = $state('');
+	const defaultSampleTitle = () => get(t)('uxP4.inbound.sampleDefaultTitle');
 	let sampleFormKind = $state(SAMPLE_DEFAULT_KIND);
 	let sampleFormSeverity = $state<Severity>('high');
-	let sampleFormTitle = $state('Sample event');
+	let sampleFormTitle = $state('');
 	let rawJsonMode = $state(false);
 	let sampleClientError = $state<SampleError | null>(null);
 	let run = $state<TestState>(IDLE);
@@ -94,7 +96,7 @@
 				occurred_at: sampleOccurredAt || new Date().toISOString(),
 				kind: sampleFormKind.trim() || SAMPLE_DEFAULT_KIND,
 				severity: sampleFormSeverity,
-				title: sampleFormTitle.trim() || 'Sample event'
+				title: sampleFormTitle.trim() || defaultSampleTitle()
 			},
 			null,
 			2
@@ -141,7 +143,7 @@
 		sampleOccurredAt = '';
 		sampleFormKind = SAMPLE_DEFAULT_KIND;
 		sampleFormSeverity = 'high';
-		sampleFormTitle = 'Sample event';
+		sampleFormTitle = defaultSampleTitle();
 		rawJsonMode = false;
 		sampleClientError = null;
 		run = IDLE;
@@ -171,7 +173,7 @@
 		sampleOccurredAt = now.toISOString();
 		sampleFormKind = sampleKind && sampleKind.trim() !== '' ? sampleKind : SAMPLE_DEFAULT_KIND;
 		sampleFormSeverity = 'high';
-		sampleFormTitle = 'Sample event';
+		sampleFormTitle = defaultSampleTitle();
 		sample = sampleText(sampleEventId, now, sampleFormKind);
 		const mine = loadSeq;
 		const answer = await inboundApi.listSources(projectId);
@@ -377,6 +379,7 @@
 							<div class="sample-row">
 								<TextField
 									label={$t('uxP4.inbound.sampleKind')}
+									placeholder={SAMPLE_DEFAULT_KIND}
 									value={sampleFormKind}
 									disabled={running}
 									oninput={(e) => {
@@ -399,6 +402,7 @@
 							</div>
 							<TextField
 								label={$t('uxP4.inbound.sampleTitle')}
+								placeholder={$t('uxP4.inbound.sampleDefaultTitle')}
 								value={sampleFormTitle}
 								disabled={running}
 								oninput={(e) => {

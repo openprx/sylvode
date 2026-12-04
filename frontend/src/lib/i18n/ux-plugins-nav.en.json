@@ -23,7 +23,7 @@
 		"projectApps": {
 			"title": "Apps & Extensions",
 			"description": "View packages, front-site apps, and form extensions installed for this project.",
-			"installMore": "+ Install more plugins",
+			"installMore": "Install more plugins",
 			"thing": "project apps and extensions",
 			"loadFailed": "Could not load installed apps and plugins for this project.",
 			"openSite": "Open site",
@@ -38,7 +38,7 @@
 		"projectSettings": {
 			"title": "Plugins & Extensions",
 			"description": "Manage packages active in this project, including project-scoped installations and workspace-wide inherited packages.",
-			"installFromMarket": "+ Install from Market",
+			"installFromMarket": "Install from Market",
 			"manageInMarket": "Manage / Upgrade / Uninstall in Market",
 			"thing": "project plugins",
 			"loadFailed": "Could not load plugins for this project.",
@@ -49,6 +49,7 @@
 			"enable": "Enable",
 			"openSite": "Open site",
 			"reviewInMarket": "Review in Market",
+			"resolveInMarket": "Resolve in Market",
 			"workspaceScopeHint": "Installed at workspace scope; enabling or disabling applies across the whole workspace.",
 			"disableWorkspaceNote": "Note: this package is installed at workspace scope and disabling it affects every project in the workspace.",
 			"legacyTitle": "Legacy Project Extensions (v3)",

@@ -5,6 +5,7 @@
 			"searchButton": "打开命令面板"
 		},
 		"settings": {
+			"backToHome": "返回主页",
 			"backToWorkspace": "返回工作区",
 			"backToProject": "返回项目",
 			"switchWorkspace": "切换工作区",
@@ -16,6 +17,22 @@
 				"automation": "自动化与集成",
 				"structure": "结构与文档"
 			}
+		},
+		"overview": {
+			"welcomeUser": "欢迎回来，{name}",
+			"workspaceMembers": "{humans} 人 · {bots} 机器人",
+			"kpiTeamBotsSub": "{humans} 人 · {bots} 机器人",
+			"kpiFormsRecordsSub": "{forms} 表 · 7日 +{recent}"
+		},
+		"workspaceSettings": {
+			"slugLabel": "工作区标识",
+			"descriptionPlaceholder": "介绍此工作区的业务目标或团队分工…"
+		},
+		"members": {
+			"botAccount": "机器人账号"
+		},
+		"webhooks": {
+			"secretPlaceholder": "留空则自动生成或沿用现有密钥"
 		},
 		"palette": {
 			"globalSearch": "全局搜索"
@@ -50,6 +67,15 @@
 			"workflowSourceProject": "项目指定",
 			"workflowSourceWorkspace": "工作区默认",
 			"workflowSourceSystem": "系统默认",
+			"systemDefaultName": "系统默认工作流",
+			"colorNames": {
+				"blue": "蓝色",
+				"green": "绿色",
+				"amber": "琥珀色",
+				"red": "红色",
+				"purple": "紫色",
+				"cyan": "青色"
+			},
 			"saveWorkflow": "应用工作流",
 			"workflowSaved": "项目工作流已更新",
 			"labelsTitle": "项目标签",
@@ -76,7 +102,7 @@
 		},
 		"approvals": {
 			"title": "工作区审批中心",
-			"description": "集中审阅机器人写操作、表单与布局变更、站点页面及插件上传等所有待审批请求。",
+			"description": "集中审批机器人写操作、表单与布局变更、站点页面及插件上传等所有待审批请求。",
 			"categoryLabel": "按审批类型筛选",
 			"categories": {
 				"all": "全部",
@@ -85,6 +111,10 @@
 				"site_page": "站点页面",
 				"package_upload": "插件上传"
 			},
+			"emptyTitle": "暂无待审批项",
+			"emptyBody": "当前没有需要处理的审批请求。",
+			"emptyStatusTitle": "暂无审批记录",
+			"emptyStatusBody": "当前状态下暂无审批记录。",
 			"emptyFiltered": "当前筛选条件下暂无审批记录。"
 		},
 		"connections": {
@@ -143,6 +173,8 @@
 			"iconLabel": "图标",
 			"iconNone": "默认",
 			"labelPrimary": "显示名称",
+			"labelPlaceholder": "留空则使用目标默认名称",
+			"flowSearchPlaceholder": "输入关键词搜索 Flow 页面…",
 			"addOtherLocale": "添加其他语言翻译",
 			"otherLocaleEn": "英文名称 (English)",
 			"otherLocaleZh": "中文名称 (中文)",
@@ -167,7 +199,11 @@
 			"sampleKind": "事件类型 (kind)",
 			"sampleSeverity": "告警级别",
 			"sampleTitle": "事件标题",
-			"sampleFormHint": "表单内容会实时生成标准告警 JSON 信封，无需手写格式。"
+			"sampleDefaultTitle": "示例告警事件",
+			"sampleFormHint": "表单内容会实时生成标准告警 JSON 信封，无需手写格式。",
+			"ruleNamePlaceholder": "例如：生产环境高危告警",
+			"instructionsPlaceholder": "描述机器人收到告警后应如何排查、响应和回复…",
+			"sourceNamePlaceholder": "例如：生产集群 PRX-WAF"
 		},
 		"inbox": {
 			"filters": {
@@ -209,6 +245,17 @@
 			},
 			"domainPassed": "通过 {approved} / {total}",
 			"domainPassRate": "通过率 {rate}%",
+			"domains": {
+				"architecture": "架构设计",
+				"security": "安全合规",
+				"product": "产品体验",
+				"engineering": "工程研发",
+				"operations": "运维保障",
+				"governance": "治理流程",
+				"performance": "性能优化",
+				"data": "数据治理",
+				"general": "通用领域"
+			},
 			"insightsEmpty": "本次审计周期未生成关键洞察。",
 			"technicalDetails": "技术详情（原始 JSON）"
 		}

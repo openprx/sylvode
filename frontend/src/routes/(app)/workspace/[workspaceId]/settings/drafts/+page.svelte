@@ -167,8 +167,14 @@
 	{:else if visibleItems.length === 0}
 		<StateBlock
 			kind="empty"
-			thing={$t('drafts.thing')}
-			message={category === 'all' ? undefined : $t('uxP4.approvals.emptyFiltered')}
+			title={status === 'pending'
+				? $t('uxP4.approvals.emptyTitle')
+				: $t('uxP4.approvals.emptyStatusTitle')}
+			message={category === 'all'
+				? status === 'pending'
+					? $t('uxP4.approvals.emptyBody')
+					: $t('uxP4.approvals.emptyStatusBody')
+				: $t('uxP4.approvals.emptyFiltered')}
 		/>
 	{:else}
 		<div class="table-card">

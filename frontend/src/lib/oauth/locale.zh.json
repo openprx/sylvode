@@ -157,10 +157,10 @@
 			"personal": {
 				"description": "你已连接到账号的应用。断开后其访问权限立即失效。",
 				"empty": "你的账号未连接任何应用",
-				"dialogTitle": "断开{label}？",
+				"dialogTitle": "断开 {label}？",
 				"dialogBody": "{client} 将立即失去对 {workspace} 工作区的访问，并停止接收通知。你的 Sylvode 数据不会改变。你可以从 {client} 重新连接。",
 				"confirm": "断开 {client}",
-				"done": "已断开{label}"
+				"done": "已断开 {label}"
 			},
 			"workspace": {
 				"description": "成员连接到此工作区的应用。",

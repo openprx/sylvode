@@ -244,7 +244,7 @@
 					<Button
 						variant="secondary"
 						disabled={sources.length === 0}
-						disabledReason={$t('inbound.test.noSource')}
+						title={sources.length === 0 ? $t('inbound.test.noSource') : undefined}
 						onclick={() => (testOpen = true)}
 					>
 						{$t('inbound.rules.test')}

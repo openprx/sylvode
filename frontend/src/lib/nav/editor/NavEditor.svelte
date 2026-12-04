@@ -335,7 +335,6 @@
 					loading={saving}
 					loadingLabel={$t('nav.editor.saving')}
 					disabled={!dirty}
-					disabledReason={$t('nav.editor.nothingToSave')}
 					onclick={() => void save()}>{$t('nav.editor.save')}</Button
 				>
 				<Button variant="text" disabled={!dirty} onclick={() => (draft = saved)}>
@@ -403,19 +402,17 @@
 							disabled={s === draft.sections.length - 1}
 							onclick={() => draft && change(stepSection(draft, section.id, 1))}
 						/>
-						<Button
-							variant="danger-quiet"
-							size="sm"
-							aria-label={$t('nav.editor.sectionRemove')}
+						<IconButton
+							icon={Trash2}
+							label={section.entries.length > 0
+								? `${$t('nav.editor.sectionRemove')} — ${$t('uxP4.navEditor.removeSectionNotEmpty')}`
+								: $t('nav.editor.sectionRemove')}
 							title={section.entries.length > 0
 								? $t('uxP4.navEditor.removeSectionNotEmpty')
 								: $t('nav.editor.sectionRemove')}
 							disabled={section.entries.length > 0}
-							disabledReason={$t('uxP4.navEditor.removeSectionNotEmpty')}
 							onclick={() => draft && change(removeSection(draft, section.id))}
-						>
-							<Trash2 size={15} aria-hidden="true" />
-						</Button>
+						/>
 					</div>
 				</div>
 				<ul
@@ -554,7 +551,6 @@
 						loading={saving}
 						loadingLabel={$t('nav.editor.saving')}
 						disabled={!dirty}
-						disabledReason={$t('nav.editor.nothingToSave')}
 						onclick={() => void save()}
 					>
 						{$t('nav.editor.save')}

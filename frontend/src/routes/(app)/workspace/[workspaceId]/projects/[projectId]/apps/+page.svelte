@@ -24,6 +24,7 @@
 		type PackageSummary
 	} from '#lib/market/api.js';
 	import { pickText } from '#lib/market/logic.js';
+	import { friendlyPackageTitle } from '#lib/market/scenario-meta.js';
 	import { PLUGIN_ADMIN_CONTEXT } from '#lib/plugins/context.js';
 	import { layoutSlot } from '#lib/plugins/contributions.js';
 	import { sitesApi } from '#lib/project/sites/api.js';
@@ -38,6 +39,7 @@
 		id: string;
 		packageKey: string;
 		title: string;
+		summary: string;
 		version: string;
 		kind: string | null;
 		scopeKind: 'project' | 'workspace';
@@ -73,15 +75,6 @@
 	);
 
 	const isAdmin = $derived(hasInstallationAccess || (canManage?.() ?? false));
-
-	function humanizePackageKey(key: string): string {
-		const slug = key.includes('/') ? key.slice(key.indexOf('/') + 1) : key;
-		return slug
-			.split(/[-_]+/)
-			.filter(Boolean)
-			.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-			.join(' ');
-	}
 
 	function matchPackage(
 		inst: Installation,
@@ -188,11 +181,13 @@
 				})
 				.map((inst) => {
 					const pkg = matchPackage(inst, packages);
-					const summaryTitle = pickText(pkg?.summary, lang).trim();
+					const title = friendlyPackageTitle(pkg ?? { package_key: inst.package_key }, lang);
+					const summary = pickText(pkg?.summary, lang).trim();
 					return {
 						id: inst.id,
 						packageKey: inst.package_key,
-						title: summaryTitle || humanizePackageKey(inst.package_key),
+						title,
+						summary: summary && summary !== title ? summary : '',
 						version: versionOf(inst, pkg),
 						kind: pkg?.kind ?? null,
 						scopeKind: inst.scope.kind,
@@ -209,11 +204,16 @@
 			if (!site.installation || seenIds.includes(site.installation.id)) continue;
 			seenIds.push(site.installation.id);
 			const pkg = packages.find((entry) => entry.package_key === site.installation?.package_key);
-			const summaryTitle = pickText(pkg?.summary, lang).trim();
+			const title = friendlyPackageTitle(
+				pkg ?? { package_key: site.installation.package_key },
+				lang
+			);
+			const summary = pickText(pkg?.summary, lang).trim();
 			memberCards.push({
 				id: site.installation.id,
 				packageKey: site.installation.package_key,
-				title: summaryTitle || humanizePackageKey(site.installation.package_key),
+				title,
+				summary: summary && summary !== title ? summary : '',
 				version: pkg?.version ?? '',
 				kind: pkg?.kind ?? null,
 				scopeKind: 'project',
@@ -233,13 +233,15 @@
 		title={$t('uxPluginsNav.projectApps.title')}
 		description={$t('uxPluginsNav.projectApps.description')}
 		flush
-		primary={{
-			id: 'install-more-plugins',
-			label: $t('uxPluginsNav.projectApps.installMore'),
-			kind: 'primary',
-			icon: Plus,
-			run: () => void goto(marketHref)
-		}}
+		primary={isAdmin && (cards.length > 0 || hasLegacyViews)
+			? {
+					id: 'install-more-plugins',
+					label: $t('uxPluginsNav.projectApps.installMore'),
+					kind: 'primary',
+					icon: Plus,
+					run: () => void goto(marketHref)
+				}
+			: undefined}
 	/>
 
 	{#if loading}
@@ -284,6 +286,10 @@
 							</div>
 						</div>
 
+						{#if card.summary}
+							<p class="card-summary">{card.summary}</p>
+						{/if}
+
 						<div class="card-chips">
 							<StatusChip tone={statusTone(card.status)}>
 								{$t(`uxPluginsNav.status.${card.status}`)}
@@ -301,7 +307,7 @@
 						<div class="card-actions">
 							{#if card.siteId}
 								<a
-									class="action-link primary"
+									class="action-link"
 									href={resolve(
 										'/(app)/workspace/[workspaceId]/projects/[projectId]/sites/[siteId]',
 										{ workspaceId, projectId, siteId: card.siteId }
@@ -343,7 +349,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-7);
-		padding: var(--rf-space-9);
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
 		min-width: 0;
@@ -432,6 +437,17 @@
 		padding: var(--rf-space-1) var(--rf-space-3);
 		border-radius: var(--rf-radius-xs);
 	}
+	.card-summary {
+		margin: 0;
+		font-size: var(--rf-size-secondary);
+		line-height: var(--rf-leading-secondary);
+		color: var(--rf-secondary);
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+	}
 	.card-chips {
 		display: flex;
 		flex-wrap: wrap;
@@ -464,14 +480,6 @@
 	}
 	.action-link:hover {
 		background: var(--rf-hover);
-	}
-	.action-link.primary {
-		border-color: transparent;
-		background: var(--rf-primary);
-		color: var(--rf-on-primary);
-	}
-	.action-link.primary:hover {
-		background: color-mix(in oklab, var(--rf-primary), var(--rf-bg) 12%);
 	}
 	.legacy-section {
 		display: flex;

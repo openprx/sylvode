@@ -35,14 +35,14 @@
 		"colScope": "范围",
 		"colStatus": "状态",
 		"colVersion": "版本",
-		"review": "审阅",
+		"review": "审批",
 		"disable": "停用",
 		"enable": "启用",
 		"revoke": "撤销",
 		"log": "调用记录",
 		"scopeWorkspaceShort": "工作区",
 		"scopeProjectShort": "项目",
-		"reviewTitle": "审阅 {name}",
+		"reviewTitle": "审批 {name}",
 		"version": "版本 {version}",
 		"customCode": "该插件包会在服务器上运行代码。",
 		"changedGrants": "以下批准已失效，因为该权限的能力范围发生了变化，请重新批准：",
@@ -54,7 +54,7 @@
 		"creates": "批准后会创建",
 		"createsForms": "表单：{list}",
 		"createsLayouts": "布局：{list}",
-		"createsPlacements": "放置位置：{list}",
+		"createsPlacements": "扩展位置：{list}",
 		"createsPages": "页面：{list}",
 		"createsNothing": "无。",
 		"problems": "该插件包不适用于此处",
@@ -67,7 +67,7 @@
 		"disableTitle": "停用 {name}？",
 		"disableBody": "它的操作会立即停止，之后可以重新启用。",
 		"revokeTitle": "撤销 {name}？",
-		"revokeBody": "此操作无法撤销。它的操作会立即停止，它添加的布局和放置位置会被删除，它创建的表单会保留。",
+		"revokeBody": "此操作无法撤销。它的操作会立即停止，它添加的布局和扩展位置会被删除，它创建的表单会保留。",
 		"formsUsingRules": "安装项未启用期间，对以下表单的写入会被拒绝：",
 		"enabled": "已启用。",
 		"disabled": "已停用。",
@@ -154,11 +154,14 @@
 		},
 		"kindLabel": "类型",
 		"searchLabel": "搜索包",
+		"searchPlaceholder": "搜索插件名称、简介或标识…",
 		"searchEmpty": "没有匹配的包。",
 		"installedBadge": "已安装",
 		"details": "详情",
 		"install": "安装",
-		"colGeneration": "代数",
+		"manageShort": "管理",
+		"installToOtherProject": "装到其他项目",
+		"colGeneration": "版本代次",
 		"adminOnly": "只有工作区所有者和管理员可以查看安装项并安装包。",
 		"memberNote": "安装需要工作区所有者或管理员。",
 		"tier": {
@@ -212,6 +215,7 @@
 		"catTitle": "插件接口目录",
 		"catLead": "插件可通过宿主调用的操作，按领域分组。插件申请一个能力 ID，每个 ID 开放其下列出的操作。",
 		"catSearch": "搜索 ID、操作和路径",
+		"catSearchPlaceholder": "搜索能力 ID、操作或路径…",
 		"catArea": "领域",
 		"catAreaAll": "全部领域",
 		"catLoading": "正在加载目录。",
@@ -219,6 +223,25 @@
 		"catEmpty": "没有匹配项。",
 		"catCounts": "{ids} 个能力 ID 共 {ops} 个操作",
 		"catScope": "范围：{scope}",
+		"catScopeValue": {
+			"workspace": "工作区",
+			"project": "项目",
+			"account": "个人账号",
+			"system": "系统",
+			"public": "公开"
+		},
+		"catStability": {
+			"stable": "稳定",
+			"beta": "测试版",
+			"experimental": "实验性",
+			"deprecated": "已弃用",
+			"alpha": "内测版"
+		},
+		"outcome": {
+			"ok": "成功",
+			"denied": "已拒绝",
+			"error": "失败"
+		},
 		"areas": {
 			"account": {
 				"name": "账号",
@@ -234,7 +257,7 @@
 			},
 			"drafts": {
 				"name": "草稿",
-				"desc": "等待人工审阅和接受的草稿。"
+				"desc": "等待人工审批和接受的草稿。"
 			},
 			"extensions": {
 				"name": "扩展",
@@ -258,7 +281,7 @@
 			},
 			"layouts": {
 				"name": "布局",
-				"desc": "页面布局、组件及其放置位置。"
+				"desc": "页面布局、组件及其扩展位置。"
 			},
 			"legacy_plugins": {
 				"name": "旧版插件",
@@ -309,7 +332,7 @@
 				"desc": "工作区本身、成员和设置。"
 			}
 		},
-		"tabPublic": "公共",
+		"tabPublic": "公共插件库",
 		"index": {
 			"imageFailed": "图片无法显示",
 			"loadFailed": "无法加载公共插件。",
@@ -396,10 +419,15 @@
 				"yanked": "已下架：不能再导入，已导入的副本继续可用",
 				"revoked": "因安全原因撤销：已导入的副本会被停用"
 			},
+			"versionStatusShort": {
+				"listed": "已上架",
+				"yanked": "已下架",
+				"revoked": "已撤销"
+			},
 			"showContents": "内容",
 			"contentsOf": "{version} 包含的内容",
 			"projectBlock": "一个项目区块",
-			"contentsNote": "内容取自索引，仅供初步了解。导入后的正式审查会读取包本身。",
+			"contentsNote": "内容取自索引，仅供初步了解。导入后的正式审批会读取包本身。",
 			"publisherKeys": "发布者密钥",
 			"keyRevoked": "已撤销",
 			"keyPinned": "在此已受信任",
@@ -421,7 +449,7 @@
 			"untrustedBody": "此工作区尚未信任 {publisher} 的任何密钥。所有者需要先确认下方的指纹（仅一次），才能导入用它签名的包。",
 			"trustTick": "我在此工作区信任 {publisher} 的这把密钥",
 			"ownerOnlyNote": "请让工作区所有者导入此版本。只有所有者可以信任新的发布者密钥。",
-			"afterImport": "导入只会下载并检查包。在你审查并批准之前，不会安装或运行任何内容。",
+			"afterImport": "导入只会下载并检查包。在你审批并批准之前，不会安装或运行任何内容。",
 			"cancel": "取消",
 			"importing": "正在导入...",
 			"importConfirm": "导入",
@@ -431,7 +459,7 @@
 			"reasonOwnerOnly": "只有工作区所有者可以信任新密钥。",
 			"reasonTick": "请先确认你信任该密钥。",
 			"importFailed": "无法导入该包。",
-			"importedToast": "已导入 {name}。审查后即可安装。",
+			"importedToast": "已导入 {name}。审批后即可安装。",
 			"error": {
 				"publisher_untrusted": {
 					"default": "此发布者的密钥在此工作区尚未受信任。请勾选确认框。"
@@ -616,7 +644,7 @@
 			"highRiskCheckbox": "我已了解风险，确认授予上述高风险权限",
 			"highRiskNeedConfirm": "请先勾选上方的高风险权限确认框",
 			"submitPendingOnly": "仅提交待审批",
-			"installAndEnable": "一键安装并启用",
+			"installAndEnable": "安装并启用",
 			"installing": "正在安装并启用...",
 			"requestApproval": "提交管理员审批",
 			"submitting": "正在提交...",
@@ -638,7 +666,7 @@
 			"noNewPermissions": "此版本未申请任何新增权限。",
 			"surfaceChanges": "升级后的界面扩展与站点页面",
 			"allPermissions": "升级后的完整权限清单",
-			"confirmHotSwap": "确认升级（零中断热更新）",
+			"confirmHotSwap": "确认升级",
 			"upgrading": "正在升级...",
 			"failed": "升级失败，请重试。",
 			"successToast": "已将 {name} 升级至 v{version}。"

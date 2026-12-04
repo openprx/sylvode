@@ -25,7 +25,7 @@
 	import { ColumnData } from '../column/column-data.svelte';
 	import { columnWidth, isNarrowWindow } from '../column/layout';
 	import ScopeMenu from '../column/ScopeMenu.svelte';
-	import { PERSONAL_SCOPE } from '../destinations';
+	import { PERSONAL_SCOPE, type ScopeKey } from '../destinations';
 	import type { RouteContext } from '../route-map';
 	import type { ShellState } from '../shell-state.svelte';
 	import type { SettingsViewer } from '../settings-sections';
@@ -57,15 +57,29 @@
 	let chooseOpen = $state(false);
 	let chooseAnchor = $state<HTMLElement | null>(null);
 
+	const WORKSPACE_SECTION_PATHS: Record<string, string> = {
+		general: '/settings',
+		members: '/members',
+		drafts: '/settings/drafts',
+		webhooks: '/webhooks',
+		connections: '/connections',
+		workflows: '/workflows',
+		flow: '/settings/flow',
+		navigation: '/settings/navigation',
+		installations: '/settings/installations'
+	};
+
 	const backHref = $derived.by(() => {
 		if (viewer.project) {
 			return `/workspace/${encodeURIComponent(viewer.project.workspaceId)}/projects/${encodeURIComponent(viewer.project.id)}`;
 		}
 		return closeTarget(shell.settingsReturn);
 	});
-	const backLabel = $derived(
-		viewer.project ? $t('uxP4.settings.backToProject') : $t('uxP4.settings.backToWorkspace')
-	);
+	const backLabel = $derived.by(() => {
+		if (viewer.project) return $t('uxP4.settings.backToProject');
+		if (shell.scope === PERSONAL_SCOPE || !viewer.workspace) return $t('uxP4.settings.backToHome');
+		return $t('uxP4.settings.backToWorkspace');
+	});
 	const currentScopeLabel = $derived.by(() => {
 		if (shell.scope === PERSONAL_SCOPE || !viewer.workspace) {
 			return $t('uxP4.settings.personalScope');
@@ -85,6 +99,23 @@
 	function toggleScopeMenu(anchor: HTMLElement | null) {
 		chooseAnchor = anchor;
 		chooseOpen = !chooseOpen;
+	}
+
+	function selectScope(next: ScopeKey) {
+		chooseOpen = false;
+		shell.setScope(next);
+		if (ctx.settings?.group === 'workspace' || ctx.settings?.group === 'project') {
+			if (next === PERSONAL_SCOPE) {
+				onnavigate('/settings');
+			} else {
+				const ws = encodeURIComponent(next);
+				const suffix =
+					ctx.settings.group === 'workspace'
+						? (WORKSPACE_SECTION_PATHS[ctx.settings.section] ?? '/settings')
+						: '/settings';
+				onnavigate(`/workspace/${ws}${suffix}`);
+			}
+		}
 	}
 </script>
 
@@ -220,10 +251,7 @@
 	scope={shell.scope}
 	workspaces={data.workspaces}
 	onclose={() => (chooseOpen = false)}
-	onselect={(next) => {
-		chooseOpen = false;
-		shell.setScope(next);
-	}}
+	onselect={selectScope}
 	onretry={() => void data.loadWorkspaces(true)}
 />
 

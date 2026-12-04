@@ -206,6 +206,9 @@
 		{/if}
 
 		<p class="note">{$t('market.index.afterImport')}</p>
+		{#if reason}
+			<p class="note" data-market-index-reason>{reason}</p>
+		{/if}
 	</div>
 
 	{#snippet footer()}
@@ -217,7 +220,6 @@
 			loading={busy}
 			loadingLabel={$t('market.index.importing')}
 			disabled={reason !== undefined}
-			disabledReason={reason}
 			onclick={() => void submit()}
 			data-market-index-confirm>{$t('market.index.importConfirm')}</Button
 		>

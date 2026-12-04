@@ -114,7 +114,7 @@
 		</div>
 		<button type="button" class="search" data-shell="search" onclick={() => onsearch?.()}>
 			<Search size={16} aria-hidden="true" />
-			<span class="placeholder-text">{$t('shell.column.search')}</span>
+			<span class="placeholder-text">{$t('uxP4.shell.search')}</span>
 			<kbd>{hint}</kbd>
 		</button>
 		<nav

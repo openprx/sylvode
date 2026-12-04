@@ -13,7 +13,6 @@
 	import { draftsApi } from '#lib/project/drafts/api.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
-	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
 	import type { SurfaceAction } from '#lib/ui/page-header/page-header.js';
 	import Tabs from '#lib/ui/tabs/Tabs.svelte';
@@ -208,16 +207,16 @@
 
 	const secondary = $derived.by<SurfaceAction[]>(() => {
 		if (!site) return [];
-		const actions: SurfaceAction[] = [
-			{
+		const actions: SurfaceAction[] = [];
+		if (site.url) {
+			actions.push({
 				id: 'open',
 				label:
 					site.status === 'draft' ? $t('uxP4.sites.previewDraft') : $t('uxP4.sites.previewOpen'),
 				kind: 'secondary',
-				run: openSite,
-				disabledReason: site.url ? undefined : $t('sites.list.notServed')
-			}
-		];
+				run: openSite
+			});
+		}
 		if (!isAdmin) return actions;
 		if (site.status === 'published')
 			actions.push({
@@ -233,13 +232,13 @@
 				kind: 'danger-quiet',
 				run: disable
 			});
-		actions.push({
-			id: 'delete',
-			label: $t('sites.actions.delete'),
-			kind: 'danger-quiet',
-			run: remove,
-			disabledReason: site.status === 'published' ? $t('sites.delete.unpublishFirst') : undefined
-		});
+		if (site.status !== 'published')
+			actions.push({
+				id: 'delete',
+				label: $t('sites.actions.delete'),
+				kind: 'danger-quiet',
+				run: remove
+			});
 		return actions;
 	});
 </script>
@@ -264,6 +263,7 @@
 		{@const current = site}
 		<PageHeader
 			title={name}
+			flush
 			context={{
 				segments: [{ id: 'project', label: projectName || '…', href: listHref }],
 				current: site.slug
@@ -274,20 +274,6 @@
 			<StatusChip tone={statusTone(site.status)} data-testid="site-status">
 				{$t(`sites.status.${site.status}`)}
 			</StatusChip>
-			{#if site.url}
-				<a
-					class="preview-link"
-					href={site.url}
-					target="_blank"
-					rel="noopener noreferrer"
-					data-testid="site-preview-link"
-				>
-					<span>
-						{site.status === 'draft' ? $t('uxP4.sites.previewDraft') : $t('uxP4.sites.previewOpen')}
-					</span>
-					<ExternalLink size={13} aria-hidden="true" />
-				</a>
-			{/if}
 		</PageHeader>
 
 		{#if site.status === 'draft'}
@@ -353,24 +339,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-6);
-		padding: var(--rf-space-9);
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
-	}
-	.preview-link {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--rf-space-1);
-		padding: var(--rf-space-1) var(--rf-space-3);
-		border: var(--rf-border-width) solid var(--rf-line);
-		border-radius: var(--rf-radius-full);
-		background: var(--rf-surface-white);
-		color: var(--rf-text);
-		font-size: var(--rf-size-meta);
-		font-weight: var(--rf-weight-medium);
-		text-decoration: none;
-	}
-	.preview-link:hover {
-		background: var(--rf-hover);
 	}
 </style>

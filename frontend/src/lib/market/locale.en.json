@@ -154,10 +154,13 @@
 		},
 		"kindLabel": "Kind",
 		"searchLabel": "Search packages",
+		"searchPlaceholder": "Search plugins by name, summary, or ID…",
 		"searchEmpty": "No packages match.",
 		"installedBadge": "Installed",
 		"details": "Details",
 		"install": "Install",
+		"manageShort": "Manage",
+		"installToOtherProject": "Install elsewhere",
 		"colGeneration": "Generation",
 		"adminOnly": "Only workspace owners and administrators see installations and can install packages.",
 		"memberNote": "Installing needs a workspace owner or administrator.",
@@ -212,6 +215,7 @@
 		"catTitle": "Plugin API catalogue",
 		"catLead": "The operations a plugin can call through the host, grouped by area. A plugin asks for a capability id; each id opens the operations listed under it.",
 		"catSearch": "Search ids, operations and paths",
+		"catSearchPlaceholder": "Search capability IDs, operations, or paths…",
 		"catArea": "Area",
 		"catAreaAll": "All areas",
 		"catLoading": "Loading the catalogue.",
@@ -219,6 +223,25 @@
 		"catEmpty": "Nothing matches.",
 		"catCounts": "{ops} operations in {ids} capability ids",
 		"catScope": "Scope: {scope}",
+		"catScopeValue": {
+			"workspace": "Workspace",
+			"project": "Project",
+			"account": "Account",
+			"system": "System",
+			"public": "Public"
+		},
+		"catStability": {
+			"stable": "Stable",
+			"beta": "Beta",
+			"experimental": "Experimental",
+			"deprecated": "Deprecated",
+			"alpha": "Alpha"
+		},
+		"outcome": {
+			"ok": "OK",
+			"denied": "Denied",
+			"error": "Error"
+		},
 		"areas": {
 			"account": {
 				"name": "Account",
@@ -395,6 +418,11 @@
 				"listed": "Listed",
 				"yanked": "Withdrawn: cannot be imported, imported copies keep working",
 				"revoked": "Revoked for security: imported copies are disabled"
+			},
+			"versionStatusShort": {
+				"listed": "Listed",
+				"yanked": "Withdrawn",
+				"revoked": "Revoked"
 			},
 			"showContents": "Contents",
 			"contentsOf": "What {version} contains",
@@ -638,7 +666,7 @@
 			"noNewPermissions": "No new permissions requested in this version.",
 			"surfaceChanges": "Layouts & site pages after upgrade",
 			"allPermissions": "Permissions for upgraded version",
-			"confirmHotSwap": "Confirm upgrade (zero-downtime)",
+			"confirmHotSwap": "Confirm upgrade",
 			"upgrading": "Upgrading...",
 			"failed": "Upgrade could not be completed.",
 			"successToast": "Upgraded {name} to v{version}."

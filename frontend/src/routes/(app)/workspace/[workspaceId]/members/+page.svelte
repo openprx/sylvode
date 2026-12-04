@@ -474,6 +474,7 @@
 					</thead>
 					<tbody class="divide-y divide-line bg-raised">
 						{#each members as member (member.user_id)}
+							{@const lock = memberLock(member.user_id)}
 							<tr>
 								<td class="px-4 py-3 text-support font-medium text-fg">
 									<div class="flex items-center gap-1.5">
@@ -483,7 +484,9 @@
 										<span>{directoryName(member, $t)}</span>
 									</div>
 								</td>
-								<td class="px-4 py-3 text-support text-fg-muted">{member.email || '-'}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">
+									{isBotMember(member) ? $t('uxP4.members.botAccount') : member.email || '-'}
+								</td>
 								<td class="px-4 py-3 text-support text-fg-muted">
 									{#if isBotMember(member)}
 										<span
@@ -512,10 +515,8 @@
 									<Button
 										variant="danger-quiet"
 										size="sm"
-										disabled={member.role === 'owner' || memberLock(member.user_id).disabled}
-										disabledReason={memberLock(member.user_id).reasonKey
-											? $t(memberLock(member.user_id).reasonKey ?? '')
-											: undefined}
+										disabled={member.role === 'owner' || lock.disabled}
+										title={lock.reasonKey ? $t(lock.reasonKey) : undefined}
 										loading={removingMemberId === member.user_id}
 										onclick={() => removeMember(member)}
 									>
@@ -589,6 +590,8 @@
 					</thead>
 					<tbody class="divide-y divide-line bg-raised">
 						{#each bots as bot (bot.id)}
+							{@const botLock = managedLock(parseManagedBy(bot.managed_by))}
+							{@const botLockTitle = botLock.reasonKey ? $t(botLock.reasonKey) : undefined}
 							<tr>
 								<td class="px-4 py-3 text-support font-medium text-fg">
 									<div>{bot.name}</div>
@@ -650,40 +653,37 @@
 								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(bot.last_used_at)}</td>
 								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(bot.created_at)}</td>
 								<td class="px-4 py-3 text-right">
-									<Button
-										variant="secondary"
-										size="sm"
-										disabled={managedLock(parseManagedBy(bot.managed_by)).disabled}
-										disabledReason={managedLock(parseManagedBy(bot.managed_by)).reasonKey
-											? $t(managedLock(parseManagedBy(bot.managed_by)).reasonKey ?? '')
-											: undefined}
-										data-testid="bot-access-open"
-										onclick={() => openAccess(bot)}
-									>
-										{$t('botAccess.button')}
-									</Button>
-									<Button
-										variant="secondary"
-										size="sm"
-										disabled={!bot.is_active}
-										data-testid="write-approval-open"
-										onclick={() => openApproval(bot)}
-									>
-										{$t('writeApproval.button')}
-									</Button>
-									<Button
-										variant="danger-quiet"
-										size="sm"
-										disabled={!bot.is_active ||
-											managedLock(parseManagedBy(bot.managed_by)).disabled}
-										disabledReason={managedLock(parseManagedBy(bot.managed_by)).reasonKey
-											? $t(managedLock(parseManagedBy(bot.managed_by)).reasonKey ?? '')
-											: undefined}
-										loading={revokingBotId === bot.id}
-										onclick={() => revokeToken(bot)}
-									>
-										{$t('members.revoke')}
-									</Button>
+									<div class="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+										<Button
+											variant="secondary"
+											size="sm"
+											disabled={botLock.disabled}
+											title={botLockTitle}
+											data-testid="bot-access-open"
+											onclick={() => openAccess(bot)}
+										>
+											{$t('botAccess.button')}
+										</Button>
+										<Button
+											variant="secondary"
+											size="sm"
+											disabled={!bot.is_active}
+											data-testid="write-approval-open"
+											onclick={() => openApproval(bot)}
+										>
+											{$t('writeApproval.button')}
+										</Button>
+										<Button
+											variant="danger-quiet"
+											size="sm"
+											disabled={!bot.is_active || botLock.disabled}
+											title={botLockTitle}
+											loading={revokingBotId === bot.id}
+											onclick={() => revokeToken(bot)}
+										>
+											{$t('members.revoke')}
+										</Button>
+									</div>
 								</td>
 							</tr>
 						{/each}
@@ -769,7 +769,7 @@
 	</div>
 </Modal>
 
-<Modal bind:open={showCreateTokenModal} title={$t('members.createToken')}>
+<Modal bind:open={showCreateTokenModal} title={$t('members.createToken')} maxWidthClass="max-w-2xl">
 	<form
 		novalidate
 		onsubmit={(event) => {

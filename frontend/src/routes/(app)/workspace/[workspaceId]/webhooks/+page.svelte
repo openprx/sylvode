@@ -34,6 +34,7 @@
 	} from '#lib/project/connection/managed.js';
 	import {
 		WEBHOOK_EVENT_GROUPS,
+		isWebhookEvent,
 		toggleWebhookEvent,
 		webhookEventGroupKey,
 		webhookEventLabelKey
@@ -258,6 +259,13 @@
 		}
 
 		deliveryDetailLoading = false;
+	}
+
+	function deliveryEventLabel(eventType: string): string {
+		if (!isWebhookEvent(eventType)) return eventType;
+		const key = webhookEventLabelKey(eventType);
+		const translated = $t(key);
+		return translated === key ? eventType : translated;
 	}
 
 	function formatDate(dateText: string): string {
@@ -496,14 +504,13 @@
 										>
 
 										{#if lock.disabled}
-											<Button
-												variant="text"
-												size="sm"
-												disabled
-												disabledReason={lock.reasonKey ? $t(lock.reasonKey) : undefined}
+											{@const lockTitle = lock.reasonKey ? $t(lock.reasonKey) : undefined}
+											<Button variant="text" size="sm" disabled title={lockTitle}
 												>{$t('common.edit')}</Button
 											>
-											<Button variant="text" size="sm" disabled>{$t('common.delete')}</Button>
+											<Button variant="text" size="sm" disabled title={lockTitle}
+												>{$t('common.delete')}</Button
+											>
 										{:else}
 											<button
 												class="text-label text-fg-muted hover:text-fg motion-safe:transition-colors"
@@ -566,8 +573,9 @@
 					id="webhook-secret"
 					type={showSecret ? 'text' : 'password'}
 					bind:value={form.secret}
+					placeholder={$t('uxP4.webhooks.secretPlaceholder')}
 					autocomplete="new-password"
-					class="w-full rounded-control border border-input bg-field py-2 pl-3 pr-10 font-mono text-label text-fg"
+					class="w-full rounded-control border border-input bg-field py-2 pl-3 pr-10 font-mono text-label text-fg placeholder:font-sans placeholder:text-fg-muted"
 				/>
 				<button
 					type="button"
@@ -706,7 +714,12 @@
 						{#each deliveries as delivery (delivery.id)}
 							<tr>
 								<td class="px-3 py-2 text-fg">{formatDate(delivery.created_at)}</td>
-								<td class="px-3 py-2 text-fg">{delivery.event_type}</td>
+								<td class="px-3 py-2 text-fg">
+									<div>{deliveryEventLabel(delivery.event_type)}</div>
+									{#if deliveryEventLabel(delivery.event_type) !== delivery.event_type}
+										<div class="font-mono text-meta text-fg-muted">{delivery.event_type}</div>
+									{/if}
+								</td>
 								<td class="px-3 py-2">
 									<span
 										class={`inline-flex rounded-full px-2 py-0.5 text-meta font-medium ${getDeliveryStatus(delivery).className}`}

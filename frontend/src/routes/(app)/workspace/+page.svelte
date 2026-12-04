@@ -465,7 +465,11 @@
 	<!-- Header -->
 	<PageHeader
 		flush
-		title={`${$t('workspace.welcome')}${$authStore.user ? `, ${$authStore.user.name || $authStore.user.email}` : ''}`}
+		title={$authStore.user
+			? $t('uxP4.overview.welcomeUser', {
+					values: { name: $authStore.user.name || $authStore.user.email }
+				})
+			: $t('workspace.welcome')}
 		description={$t('overview.personalHallSubtitle')}
 		primary={{
 			id: 'create-workspace',
@@ -594,7 +598,7 @@
 											</span>
 											<span class="inline-flex items-center gap-1">
 												<Users class="h-3.5 w-3.5" aria-hidden={true} />
-												{$t('overview.workspaceMembers', {
+												{$t('uxP4.overview.workspaceMembers', {
 													values: { humans: ws.member_count, bots: ws.bot_count }
 												})}
 											</span>

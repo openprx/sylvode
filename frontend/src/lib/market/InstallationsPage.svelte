@@ -179,11 +179,19 @@
 	const pendingOf = (installation: Installation) =>
 		installation.generations.find((generation) => generation.status === 'pending');
 
-	function originOf(installation: Installation) {
+	function packageOf(installation: Installation): PackageSummary | undefined {
 		const generation =
 			installation.generations.find((item) => item.generation === installation.active_generation) ??
-			pendingOf(installation);
-		return packages.find((pkg) => pkg.digest === generation?.package.digest)?.origin ?? null;
+			pendingOf(installation) ??
+			installation.generations[0];
+		return (
+			(generation ? packages.find((pkg) => pkg.digest === generation.package.digest) : undefined) ??
+			packages.find((pkg) => pkg.package_key === installation.package_key)
+		);
+	}
+
+	function originOf(installation: Installation) {
+		return packageOf(installation)?.origin ?? null;
 	}
 
 	async function loadUpdates() {
@@ -335,7 +343,10 @@
 	async function stop(installation: Installation, kind: 'disable' | 'revoke') {
 		const detailed = await marketDetailApi.get(installation.id);
 		const forms = detailed.data?.forms_using_rules ?? [];
-		const displayName = friendlyPackageTitle({ package_key: installation.package_key }, lang);
+		const displayName = friendlyPackageTitle(
+			packageOf(installation) ?? { package_key: installation.package_key },
+			lang
+		);
 		const values = { values: { name: displayName } };
 		const list = forms.length
 			? `\n\n${get(t)('market.formsUsingRules')}\n${forms.map((form) => `- ${form.name}`).join('\n')}`
@@ -406,7 +417,7 @@
 	}
 </script>
 
-<div class="space-y-6" class:p-6={!embedded}>
+<div class="space-y-6">
 	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div>
 			{#if !embedded}
@@ -480,7 +491,10 @@
 						<tr data-market-installation-row={installation.package_key}>
 							<td class="px-4 py-3 text-support text-fg">
 								<div class="font-medium text-fg">
-									{friendlyPackageTitle({ package_key: installation.package_key }, lang)}
+									{friendlyPackageTitle(
+										packageOf(installation) ?? { package_key: installation.package_key },
+										lang
+									)}
 								</div>
 								<div class="mono text-meta text-fg-muted">{installation.package_key}</div>
 								{#if origin}
@@ -494,9 +508,6 @@
 							<td class="px-4 py-3 text-support text-fg-muted">
 								<div class="flex flex-wrap items-center gap-1.5">
 									<span>v{active?.package.version ?? pending?.package.version ?? '-'}</span>
-									{#if installation.active_generation}
-										<span class="text-meta text-fg-muted">G{installation.active_generation}</span>
-									{/if}
 									{#if pending && active}
 										<span class="text-warning">→ v{pending.package.version}</span>
 									{/if}
@@ -633,7 +644,7 @@
 	{/if}
 
 	{#if admin && !loading && !loadError && !embedded}
-		<DraftsSection {workspaceId} kind="package_upload" />
+		<DraftsSection {workspaceId} kind="package_upload" hideWhenEmpty />
 	{/if}
 </div>
 
@@ -655,6 +666,7 @@
 		{workspaceId}
 		role={effectiveRole}
 		installation={upgradingInstallation}
+		pkg={packageOf(upgradingInstallation) ?? null}
 		candidate={upgradingCandidate}
 		onupgraded={() => {
 			void load();
@@ -670,6 +682,7 @@
 		bind:open={drawerOpen}
 		{workspaceId}
 		installation={drawerInstallation}
+		pkg={packageOf(drawerInstallation) ?? null}
 		projectName={drawerProj ? `${drawerProj.name} (${drawerProj.key})` : null}
 		upgradeCandidate={drawerUpgrade}
 		initialTab={drawerInitialTab}
@@ -685,7 +698,9 @@
 	bind:open={reviewOpen}
 	title={$t('market.reviewTitle', {
 		values: {
-			name: reviewing ? friendlyPackageTitle({ package_key: reviewing.package_key }, lang) : ''
+			name: reviewing
+				? friendlyPackageTitle(packageOf(reviewing) ?? { package_key: reviewing.package_key }, lang)
+				: ''
 		}
 	})}
 	maxWidthClass="max-w-2xl"
@@ -718,6 +733,13 @@
 			</div>
 		{/if}
 		{@render previewBody(review, true, reviewDetail)}
+		{#if review.valid && reviewDetailState !== 'ready'}
+			<p class="mt-3 text-meta text-fg-muted">
+				{reviewDetailState === 'loading'
+					? $t('market.approveDetailsLoading')
+					: $t('market.approveDetailsUnavailable')}
+			</p>
+		{/if}
 	{:else}
 		<p class="text-support text-fg-muted">{$t('market.loading')}</p>
 	{/if}
@@ -727,16 +749,7 @@
 			<Button variant="secondary" disabled={busy} onclick={reject}>{$t('market.reject')}</Button>
 		{/if}
 		{#if review?.valid}
-			<Button
-				variant="primary"
-				disabled={busy || reviewDetailState !== 'ready'}
-				disabledReason={reviewDetailState === 'loading'
-					? $t('market.approveDetailsLoading')
-					: reviewDetailState === 'failed'
-						? $t('market.approveDetailsUnavailable')
-						: undefined}
-				onclick={approve}
-			>
+			<Button variant="primary" disabled={busy || reviewDetailState !== 'ready'} onclick={approve}>
 				{$t('market.approve')}
 			</Button>
 		{/if}

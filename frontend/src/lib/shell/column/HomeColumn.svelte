@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import { locale, t } from 'svelte-i18n';
 	import CustomiseSheet from '#lib/nav/CustomiseSheet.svelte';
@@ -59,7 +60,7 @@
 				id: `ws-overview:${workspaceId}`,
 				label: tr('shell.column.home.workspaceOverview'),
 				href: `/workspace/${ws}`,
-				glyph: 'briefcase',
+				glyph: 'house',
 				level: 0,
 				parentId: null,
 				attrs: { 'data-home-row': 'workspace-overview' }
@@ -115,7 +116,8 @@
 					aria-expanded={open}
 					onclick={() => toggleGroup(group.id)}
 				>
-					{group.caption}
+					<ChevronRight size={12} class={open ? 'chevron open' : 'chevron'} aria-hidden="true" />
+					<span>{group.caption}</span>
 				</button>
 			{/if}
 			{#if open || !group.caption}
@@ -160,11 +162,22 @@
 		font-weight: var(--rf-weight-medium);
 	}
 	.caption-button {
+		display: flex;
+		align-items: center;
+		gap: var(--rf-space-2);
+		width: 100%;
 		border: 0;
 		background: none;
 		text-align: start;
 		cursor: pointer;
 		font-family: inherit;
+	}
+	.caption-button :global(.chevron) {
+		flex: none;
+		transition: transform var(--rf-duration-fast) var(--rf-ease-standard);
+	}
+	.caption-button :global(.chevron.open) {
+		transform: rotate(90deg);
 	}
 	.caption-button:focus-visible {
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);

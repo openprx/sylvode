@@ -11,6 +11,7 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Checkbox from '#lib/ui/checkbox/Checkbox.svelte';
+	import SecurityWarning from '#lib/ui/security-warning/SecurityWarning.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import {
@@ -20,7 +21,8 @@
 		marketApi,
 		type BindChoice,
 		type InstallPreview,
-		type Installation
+		type Installation,
+		type PackageSummary
 	} from './api';
 	import { describeArea, describeCapability } from './capability-labels';
 	import { indexApi, type IndexPluginDetail, type IndexVersion } from './index-api';
@@ -33,6 +35,7 @@
 		workspaceId,
 		role,
 		installation,
+		pkg = null,
 		candidate,
 		onupgraded
 	}: {
@@ -40,11 +43,16 @@
 		workspaceId: string;
 		role: Role;
 		installation: Installation;
+		pkg?: PackageSummary | null;
 		candidate: UpgradeCandidate;
 		onupgraded?: (updated: Installation) => void;
 	} = $props();
 
 	const lang = $derived($locale ?? 'zh');
+	const sep = $derived(lang.startsWith('zh') ? '、' : ', ');
+	const displayName = $derived(
+		friendlyPackageTitle(pkg ?? { package_key: installation.package_key }, lang)
+	);
 
 	const activeGen = $derived(
 		installation.generations.find((g) => g.generation === installation.active_generation) ?? null
@@ -280,7 +288,7 @@
 		toast.success(
 			get(t)('market.upgrade.successToast', {
 				values: {
-					name: friendlyPackageTitle({ package_key: installation.package_key }, lang),
+					name: displayName,
 					version: candidate.version
 				}
 			})
@@ -293,7 +301,7 @@
 <Modal
 	bind:open
 	title={$t('market.upgrade.title', {
-		values: { name: friendlyPackageTitle({ package_key: installation.package_key }, lang) }
+		values: { name: displayName }
 	})}
 	maxWidthClass="max-w-2xl"
 	onclose={() => (open = false)}
@@ -301,7 +309,7 @@
 	<div class="space-y-4" data-market-upgrade-modal>
 		<div class="flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface p-3">
 			<span class="text-support font-medium text-fg">
-				{friendlyPackageTitle({ package_key: installation.package_key }, lang)}
+				{displayName}
 			</span>
 			<StatusChip>v{currentVersion}</StatusChip>
 			<ArrowRight size={14} class="text-fg-muted" aria-hidden="true" />
@@ -331,16 +339,40 @@
 		{:else if phase === 'import_confirm' && indexDetail && indexVersion && plan}
 			<div class="space-y-3 rounded-card border border-warning bg-surface p-4">
 				<div class="text-label font-semibold text-fg">{$t('market.upgrade.trustKeyHeading')}</div>
-				{#if plan.key}
+				{#if plan.keyChange && plan.key}
+					{@const newFp = fingerprint(plan.key.key_id)}
+					<SecurityWarning tone="danger" title={$t('market.index.keyChangeTitle')}>
+						<p>
+							{$t('market.index.keyChangeBody', {
+								values: { publisher: indexDetail.publisher.id }
+							})}
+						</p>
+						<p class="mt-2 text-meta">
+							{$t('market.index.keyOld')}
+							{#each plan.pinnedKeyIds as oldId (oldId)}
+								{@const oldFp = fingerprint(oldId)}
+								<span class="mono ml-1">{oldFp.algorithm} {oldFp.groups}</span>
+							{/each}
+						</p>
+						<p class="mt-1 text-meta">
+							{$t('market.index.keyNew')}
+							<span class="mono ml-1">{newFp.algorithm} {newFp.groups}</span>
+						</p>
+					</SecurityWarning>
+				{:else if plan.key}
 					{@const fp = fingerprint(plan.key.key_id)}
 					<div class="mono text-meta text-fg-muted">
 						{fp.algorithm ? `${fp.algorithm}: ` : ''}{fp.groups}
 					</div>
 				{/if}
 				{#if plan.canImport && plan.needsTrust && plan.key}
-					<p class="text-support text-fg-muted">
-						{$t('market.index.untrustedBody', { values: { publisher: indexDetail.publisher.id } })}
-					</p>
+					{#if !plan.keyChange}
+						<p class="text-support text-fg-muted">
+							{$t('market.index.untrustedBody', {
+								values: { publisher: indexDetail.publisher.id }
+							})}
+						</p>
+					{/if}
 					<Checkbox
 						checked={trustChecked}
 						label={$t('market.index.trustTick', {
@@ -403,14 +435,14 @@
 								values: {
 									list: preview.creates.placements
 										.map((p) => describeSlot(p.slot_id, lang).label)
-										.join('、')
+										.join(sep)
 								}
 							})}
 						</div>
 					{/if}
 					{#if preview.creates.pages.length > 0}
 						<div class="text-meta text-fg-muted">
-							{$t('market.createsPages', { values: { list: preview.creates.pages.join('、') } })}
+							{$t('market.createsPages', { values: { list: preview.creates.pages.join(sep) } })}
 						</div>
 					{/if}
 				</div>
@@ -471,6 +503,9 @@
 						onchange={(event) => (destructiveAck = event.currentTarget.checked)}
 					/>
 				</div>
+				{#if !destructiveAck}
+					<p class="text-meta text-fg-muted">{$t('market.wizard.highRiskNeedConfirm')}</p>
+				{/if}
 			{/if}
 		{/if}
 	</div>
@@ -497,9 +532,6 @@
 				disabled={phase === 'applying' ||
 					!preview?.valid ||
 					(hasDestructiveChecked && !destructiveAck)}
-				disabledReason={hasDestructiveChecked && !destructiveAck
-					? $t('market.wizard.highRiskNeedConfirm')
-					: undefined}
 				onclick={() => void confirmUpgrade()}
 				data-market-upgrade-confirm
 			>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { t } from 'svelte-i18n';
+	import { locale, t } from 'svelte-i18n';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -28,7 +28,10 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Input from '#lib/components/Input.svelte';
+	import { pickText } from '#lib/market/logic.js';
+	import { friendlyPackageTitle } from '#lib/market/scenario-meta.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import DestructiveDialog from '#lib/ui/dialog/DestructiveDialog.svelte';
 	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import FlowSharedBlockList from '#lib/components/flow/FlowSharedBlockList.svelte';
 	import KpiCard from '#lib/components/overview/KpiCard.svelte';
@@ -87,7 +90,11 @@
 	// Delete project modal
 	let showDeleteModal = $state(false);
 	let deletingProject = $state<WorkspaceProjectCard | null>(null);
+	let deleteConfirmInput = $state('');
 	let deleting = $state(false);
+	const deleteNameMatches = $derived(
+		deletingProject !== null && deleteConfirmInput.trim() === deletingProject.name
+	);
 
 	const isAdmin = $derived(isWorkspaceAdminRole(overview?.role ?? null));
 
@@ -320,11 +327,12 @@
 		event.stopPropagation();
 		openMenuProjectId = null;
 		deletingProject = project;
+		deleteConfirmInput = '';
 		showDeleteModal = true;
 	}
 
 	async function handleDelete() {
-		if (!deletingProject) return;
+		if (!deletingProject || !deleteNameMatches) return;
 		deleting = true;
 		const res = await projectsApi.delete(deletingProject.id);
 		if (res.code !== 0) {
@@ -332,6 +340,7 @@
 		} else {
 			toast.success(get(t)('project.deleteSuccess'));
 			showDeleteModal = false;
+			deleteConfirmInput = '';
 			void projectOptionsStore.ensureLoaded(true);
 			await load();
 		}
@@ -498,7 +507,7 @@
 			<KpiCard
 				label={$t('overview.kpiFormsRecords')}
 				value={kpi.records_total}
-				sub={$t('overview.kpiFormsRecordsSub', {
+				sub={$t('uxP4.overview.kpiFormsRecordsSub', {
 					values: { forms: kpi.forms_total, recent: kpi.records_last_7d }
 				})}
 				icon={TableProperties}
@@ -508,7 +517,7 @@
 				value={kpi.human_members + kpi.bot_members}
 				sub={kpi.running_ai_tasks > 0
 					? $t('overview.kpiRunningTasks', { values: { count: kpi.running_ai_tasks } })
-					: $t('overview.kpiTeamBotsSub', {
+					: $t('uxP4.overview.kpiTeamBotsSub', {
 							values: { humans: kpi.human_members, bots: kpi.bot_members }
 						})}
 				icon={Users}
@@ -574,7 +583,7 @@
 					<select
 						aria-label={$t('overview.sortRecent')}
 						bind:value={sortBy}
-						class="rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg"
+						class="rounded-control border border-input bg-field py-1.5 pl-2.5 pr-7 text-meta text-fg"
 					>
 						<option value="recent">{$t('overview.sortRecent')}</option>
 						<option value="name">{$t('overview.sortName')}</option>
@@ -641,32 +650,32 @@
 										</p>
 									</div>
 
-									<div class="relative shrink-0">
-										<button
-											type="button"
-											class="rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
-											aria-label={$t('overview.moreActions')}
-											onclick={(e) => {
-												e.stopPropagation();
-												openMenuProjectId = openMenuProjectId === project.id ? null : project.id;
-											}}
-										>
-											<Ellipsis class="h-4 w-4" aria-hidden={true} />
-										</button>
-										{#if openMenuProjectId === project.id}
-											<div
-												class="absolute right-0 top-full z-20 mt-1 w-36 rounded-card border border-line bg-raised py-1 shadow-md"
-												role="menu"
+									{#if isAdmin}
+										<div class="relative shrink-0">
+											<button
+												type="button"
+												class="rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
+												aria-label={$t('overview.moreActions')}
+												onclick={(e) => {
+													e.stopPropagation();
+													openMenuProjectId = openMenuProjectId === project.id ? null : project.id;
+												}}
 											>
-												<button
-													type="button"
-													role="menuitem"
-													class="block w-full px-3 py-1.5 text-left text-meta text-fg hover:bg-surface"
-													onclick={(e) => openEditModal(project, e)}
+												<Ellipsis class="h-4 w-4" aria-hidden={true} />
+											</button>
+											{#if openMenuProjectId === project.id}
+												<div
+													class="absolute right-0 top-full z-20 mt-1 w-36 rounded-card border border-line bg-raised py-1 shadow-md"
+													role="menu"
 												>
-													{$t('common.edit')}
-												</button>
-												{#if isAdmin}
+													<button
+														type="button"
+														role="menuitem"
+														class="block w-full px-3 py-1.5 text-left text-meta text-fg hover:bg-surface"
+														onclick={(e) => openEditModal(project, e)}
+													>
+														{$t('common.edit')}
+													</button>
 													<button
 														type="button"
 														role="menuitem"
@@ -684,18 +693,18 @@
 													>
 														{$t('shell.projectNav.settings')}
 													</button>
-												{/if}
-												<button
-													type="button"
-													role="menuitem"
-													class="block w-full px-3 py-1.5 text-left text-meta text-danger hover:bg-danger-soft"
-													onclick={(e) => openDeleteModal(project, e)}
-												>
-													{$t('common.delete')}
-												</button>
-											</div>
-										{/if}
-									</div>
+													<button
+														type="button"
+														role="menuitem"
+														class="block w-full px-3 py-1.5 text-left text-meta text-danger hover:bg-danger-soft"
+														onclick={(e) => openDeleteModal(project, e)}
+													>
+														{$t('common.delete')}
+													</button>
+												</div>
+											{/if}
+										</div>
+									{/if}
 								</div>
 
 								{#if isForm}
@@ -1041,9 +1050,11 @@
 						>
 							<option value="">{$t('project.noTemplate')}</option>
 							{#each templatePackages as item (item.id)}
+								{@const tplLang = $locale ?? 'zh'}
+								{@const tplTitle = friendlyPackageTitle(item, tplLang)}
+								{@const tplSummary = pickText(item.summary, tplLang).trim()}
 								<option value={item.package_key}>
-									{item.package_key}
-									{item.summary?.en ? `- ${item.summary.en}` : ''}
+									{tplTitle}{tplSummary && tplSummary !== tplTitle ? ` — ${tplSummary}` : ''}
 								</option>
 							{/each}
 						</select>
@@ -1138,25 +1149,38 @@
 	{/snippet}
 </Modal>
 
-<!-- Delete Project Modal -->
-<Modal bind:open={showDeleteModal} title={$t('project.deleteProject')}>
-	<div class="space-y-4">
-		<p class="text-fg">
-			{$t('project.deleteConfirm', {
-				values: { name: deletingProject?.name, key: deletingProject?.key }
-			})}
-		</p>
-		<div class="rounded-control border bg-danger-soft p-4">
-			<p class="text-support text-danger">{$t('project.deleteWarning')}</p>
+<!-- Delete Project Dialog -->
+{#if deletingProject}
+	<DestructiveDialog
+		open={showDeleteModal}
+		title={$t('uxP4.projectSettings.deleteDialogTitle', {
+			values: { name: deletingProject.name }
+		})}
+		confirmLabel={$t('uxP4.projectSettings.deleteAction')}
+		busyLabel={$t('uxP4.projectSettings.deleting')}
+		busy={deleting}
+		confirmDisabled={!deleteNameMatches}
+		onconfirm={() => void handleDelete()}
+		onclose={() => {
+			if (!deleting) {
+				showDeleteModal = false;
+				deleteConfirmInput = '';
+			}
+		}}
+		testId="workspace-project-delete-dialog"
+	>
+		<div class="space-y-4">
+			<p class="text-support text-fg-muted">
+				{$t('uxP4.projectSettings.deleteDialogBody', {
+					values: { name: deletingProject.name }
+				})}
+			</p>
+			<Input
+				label={$t('uxP4.projectSettings.deleteConfirmLabel')}
+				placeholder={deletingProject.name}
+				bind:value={deleteConfirmInput}
+				autocomplete="off"
+			/>
 		</div>
-	</div>
-
-	{#snippet footer()}
-		<Button variant="secondary" onclick={() => (showDeleteModal = false)}>
-			{$t('common.cancel')}
-		</Button>
-		<Button variant="danger-quiet" loading={deleting} onclick={handleDelete}>
-			{$t('workspace.confirmDelete')}
-		</Button>
-	{/snippet}
-</Modal>
+	</DestructiveDialog>
+{/if}

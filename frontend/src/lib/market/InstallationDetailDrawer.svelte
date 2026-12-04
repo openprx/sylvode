@@ -11,7 +11,13 @@
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import Tabs from '#lib/ui/tabs/Tabs.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
-	import { marketApi, type CallRow, type Installation, type InvocationRow } from './api';
+	import {
+		marketApi,
+		type CallRow,
+		type Installation,
+		type InvocationRow,
+		type PackageSummary
+	} from './api';
 	import { describeCapability } from './capability-labels';
 	import { shortDate } from './index-logic';
 	import { riskTone } from './logic';
@@ -21,6 +27,7 @@
 		open = $bindable(false),
 		workspaceId,
 		installation,
+		pkg = null,
 		projectName = null,
 		upgradeCandidate = null,
 		initialTab = 'overview',
@@ -33,6 +40,7 @@
 		open?: boolean;
 		workspaceId: string;
 		installation: Installation;
+		pkg?: PackageSummary | null;
 		projectName?: string | null;
 		upgradeCandidate?: UpgradeCandidate | null;
 		initialTab?: 'overview' | 'grants' | 'history' | 'logs';
@@ -55,7 +63,16 @@
 		installation.generations.find((g) => g.generation === installation.active_generation) ?? null
 	);
 	const pendingGen = $derived(installation.generations.find((g) => g.status === 'pending') ?? null);
-	const title = $derived(friendlyPackageTitle({ package_key: installation.package_key }, lang));
+	const title = $derived(
+		friendlyPackageTitle(pkg ?? { package_key: installation.package_key }, lang)
+	);
+
+	function outcomeLabel(outcome: string, errorCode: string | null | undefined): string {
+		if (errorCode) return errorCode;
+		const key = `market.outcome.${outcome}`;
+		const translated = $t(key);
+		return translated === key ? outcome : translated;
+	}
 
 	const siteHref = $derived(
 		installation.status === 'active' && installation.site_id && installation.scope.project_id
@@ -346,7 +363,9 @@
 												<tr>
 													<td class="px-3 py-2 text-fg-muted">{shortDate(row.created_at, lang)}</td>
 													<td class="px-3 py-2 text-fg">{row.entry}</td>
-													<td class="px-3 py-2 text-fg">{row.error_code ?? row.outcome}</td>
+													<td class="px-3 py-2 text-fg"
+														>{outcomeLabel(row.outcome, row.error_code)}</td
+													>
 													<td class="px-3 py-2 text-fg-muted">{row.duration_ms} ms</td>
 												</tr>
 											{/each}
@@ -388,7 +407,9 @@
 															<span class="mono">{call.method}</span>
 														</div>
 													</td>
-													<td class="px-3 py-2 text-fg">{call.error_code ?? call.outcome}</td>
+													<td class="px-3 py-2 text-fg"
+														>{outcomeLabel(call.outcome, call.error_code)}</td
+													>
 													<td class="px-3 py-2 text-fg-muted">{call.duration_ms} ms</td>
 												</tr>
 											{/each}

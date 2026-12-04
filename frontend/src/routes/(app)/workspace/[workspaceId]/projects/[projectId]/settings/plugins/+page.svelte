@@ -42,6 +42,7 @@
 		type PackageSummary
 	} from '#lib/market/api.js';
 	import { pickText } from '#lib/market/logic.js';
+	import { friendlyPackageTitle } from '#lib/market/scenario-meta.js';
 	import EventRules from '#lib/notifications/plugin-events/EventRules.svelte';
 	import {
 		grantOptionsV3,
@@ -105,13 +106,13 @@
 	let fileRead = 0;
 	let scope = 0;
 
-	function humanizePackageKey(key: string): string {
-		const slug = key.includes('/') ? key.slice(key.indexOf('/') + 1) : key;
-		return slug
-			.split(/[-_]+/)
-			.filter(Boolean)
-			.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-			.join(' ');
+	function needsMarketRecovery(inst: Installation): boolean {
+		return (
+			inst.status === 'disabled' &&
+			(inst.disabled_reason === 'key_revoked' ||
+				inst.disabled_reason === 'index_revoked' ||
+				inst.disabled_reason === 'approver_lost')
+		);
 	}
 
 	function matchPackage(inst: Installation): PackageSummary | undefined {
@@ -274,9 +275,13 @@
 			inst.scope.kind === 'workspace'
 				? `\n\n${get(t)('uxPluginsNav.projectSettings.disableWorkspaceNote')}`
 				: '';
+		const displayName = friendlyPackageTitle(
+			matchPackage(inst) ?? { package_key: inst.package_key },
+			get(locale) ?? 'zh'
+		);
 		const confirmed = await confirmAction({
 			tone: 'destructive',
-			title: get(t)('market.disableTitle', { values: { name: inst.package_key } }),
+			title: get(t)('market.disableTitle', { values: { name: displayName } }),
 			body: get(t)('market.disableBody') + workspaceNote + formsList,
 			confirmLabel: get(t)('uxPluginsNav.projectSettings.disable')
 		});
@@ -493,10 +498,12 @@
 	testId="project-plugins-section"
 >
 	{#snippet actions()}
-		<Button variant="primary" onclick={() => void goto(marketHref)}>
-			<Plus size={14} strokeWidth={2} aria-hidden="true" />
-			<span>{$t('uxPluginsNav.projectSettings.installFromMarket')}</span>
-		</Button>
+		{#if adminAllowed && projectInstallations.length > 0}
+			<Button variant="primary" onclick={() => void goto(marketHref)}>
+				<Plus size={14} strokeWidth={2} aria-hidden="true" />
+				<span>{$t('uxPluginsNav.projectSettings.installFromMarket')}</span>
+			</Button>
+		{/if}
 	{/snippet}
 
 	{#if svpkgError}
@@ -543,11 +550,12 @@
 				<ul class="cards" data-testid="project-svpkg-list">
 					{#each projectInstallations as inst (inst.id)}
 						{@const pkg = matchPackage(inst)}
-						{@const title =
-							pickText(pkg?.summary, $locale ?? 'zh').trim() ||
-							humanizePackageKey(inst.package_key)}
+						{@const lang = $locale ?? 'zh'}
+						{@const title = friendlyPackageTitle(pkg ?? { package_key: inst.package_key }, lang)}
+						{@const summaryText = pickText(pkg?.summary, lang).trim()}
 						{@const version = versionOf(inst, pkg)}
 						{@const isProjectScope = inst.scope.kind === 'project'}
+						{@const marketRecovery = needsMarketRecovery(inst)}
 						{@const busyThis = toggleBusyId === inst.id}
 						<li class="card" data-svpkg-installation={inst.package_key}>
 							<div class="card-head">
@@ -570,6 +578,9 @@
 													: $t('uxPluginsNav.scope.workspaceInherited')}
 											</StatusChip>
 										</div>
+										{#if summaryText && summaryText !== title}
+											<p class="meta">{summaryText}</p>
+										{/if}
 										<p class="meta">
 											<code class="mono-key">{inst.package_key}</code>
 											{#if inst.disabled_reason}
@@ -598,7 +609,7 @@
 										>
 											{$t('uxPluginsNav.projectSettings.disable')}
 										</Button>
-									{:else if inst.status === 'disabled'}
+									{:else if inst.status === 'disabled' && !marketRecovery}
 										<Button
 											variant="secondary"
 											size="sm"
@@ -626,7 +637,9 @@
 										<span>
 											{inst.status === 'pending'
 												? $t('uxPluginsNav.projectSettings.reviewInMarket')
-												: $t('uxPluginsNav.projectSettings.manageInMarket')}
+												: marketRecovery
+													? $t('uxPluginsNav.projectSettings.resolveInMarket')
+													: $t('uxPluginsNav.projectSettings.manageInMarket')}
 										</span>
 										<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
 									</a>

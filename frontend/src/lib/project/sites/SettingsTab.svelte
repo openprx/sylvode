@@ -80,12 +80,18 @@
 
 	async function saveTitle(): Promise<void> {
 		titleError = formError = '';
-		if (!validText(titleEn) || (titleZh.trim() !== '' && !validText(titleZh))) {
+		const enTrimmed = titleEn.trim();
+		const zhTrimmed = titleZh.trim();
+		const hasAny = enTrimmed.length > 0 || zhTrimmed.length > 0;
+		const enOk = enTrimmed === '' || validText(titleEn);
+		const zhOk = zhTrimmed === '' || validText(titleZh);
+		if (!hasAny || !enOk || !zhOk) {
 			titleError = $t('sites.errors.title_invalid');
 			return;
 		}
 		busy = 'title';
-		const result = await sitesApi.update(site.id, { title: titleValue(titleEn, titleZh) });
+		const titlePayload = enTrimmed ? titleValue(enTrimmed, zhTrimmed) : zhTrimmed;
+		const result = await sitesApi.update(site.id, { title: titlePayload });
 		busy = null;
 		if (result.code === 0 && result.data) done(result.data, $t('sites.settings.saved'));
 		else if (result.error_code === 'title_invalid') titleError = errorText(result, $t);
@@ -163,7 +169,6 @@
 					variant="secondary"
 					loading={busy === 'title'}
 					disabled={!titleDirty}
-					disabledReason={$t('sites.settings.noChanges')}
 					onclick={() => void saveTitle()}
 					data-testid="save-title"
 				>
@@ -196,7 +201,6 @@
 					variant="secondary"
 					loading={busy === 'slug'}
 					disabled={!slugDirty}
-					disabledReason={$t('sites.settings.noChanges')}
 					onclick={() => void saveSlug()}
 					data-testid="save-slug"
 				>
@@ -250,7 +254,6 @@
 						variant="secondary"
 						loading={busy === 'deploy'}
 						disabled={!deployDirty}
-						disabledReason={$t('sites.settings.noChanges')}
 						onclick={() => void saveDeploy()}
 						data-testid="save-deploy"
 					>

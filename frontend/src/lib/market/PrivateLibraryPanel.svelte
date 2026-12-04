@@ -4,8 +4,6 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
-	import Upload from '@lucide/svelte/icons/upload';
-	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Package from '@lucide/svelte/icons/package';
 	import { describeResult } from '#lib/i18n/describe.js';
@@ -22,7 +20,7 @@
 		type Installation,
 		type PackageSummary
 	} from './api';
-	import { shortHash, type Role } from './index-logic';
+	import type { Role } from './index-logic';
 	import { pickText } from './logic';
 	import { friendlyPackageTitle, liveInstallationsUsingDigest } from './scenario-meta';
 
@@ -30,18 +28,16 @@
 		workspaceId,
 		role,
 		refreshKey = 0,
-		onupload,
-		onmanagekeys,
 		oninstall,
+		onmanage,
 		ondetail,
 		ondeleted
 	}: {
 		workspaceId: string;
 		role: Role;
 		refreshKey?: number;
-		onupload: () => void;
-		onmanagekeys: () => void;
 		oninstall: (digest: string) => void;
+		onmanage?: () => void;
 		ondetail: (pkg: PackageSummary) => void;
 		ondeleted?: () => void;
 	} = $props();
@@ -128,10 +124,8 @@
 </script>
 
 <div class="space-y-6" data-market-private-library>
-	<div
-		class="flex flex-wrap items-start justify-between gap-4 rounded-card border border-line bg-raised p-4"
-	>
-		<div class="min-w-64 flex-1 space-y-2">
+	<div class="rounded-card border border-line bg-raised p-4">
+		<div class="min-w-64 space-y-2">
 			<div class="text-label font-semibold text-fg">{$t('market.privateLib.quotaTitle')}</div>
 			<ProgressBar
 				value={workspacePackages.length}
@@ -142,22 +136,6 @@
 				message={$t('market.privateLib.quotaLead')}
 			/>
 		</div>
-		{#if isAdmin}
-			<div class="flex flex-wrap items-center gap-2">
-				<Button variant="secondary" size="sm" onclick={onmanagekeys} data-market-private-keys-btn>
-					<span class="btn-inline">
-						<KeyRound size={14} aria-hidden="true" />
-						{$t('market.keys.manageButton')}
-					</span>
-				</Button>
-				<Button variant="primary" size="sm" onclick={onupload} data-market-private-upload-btn>
-					<span class="btn-inline">
-						<Upload size={14} aria-hidden="true" />
-						{$t('market.upload.ctaButton')}
-					</span>
-				</Button>
-			</div>
-		{/if}
 	</div>
 
 	{#if loading}
@@ -178,16 +156,6 @@
 			<p class="mx-auto mt-1 max-w-md text-support text-fg-muted">
 				{$t('market.privateLib.emptyBody')}
 			</p>
-			{#if isAdmin}
-				<div class="mt-4 flex justify-center gap-2">
-					<Button variant="primary" size="sm" onclick={onupload}>
-						{$t('market.upload.ctaButton')}
-					</Button>
-					<Button variant="secondary" size="sm" onclick={onmanagekeys}>
-						{$t('market.keys.manageButton')}
-					</Button>
-				</div>
-			{/if}
 		</div>
 	{:else}
 		<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -230,31 +198,42 @@
 						{/if}
 					</div>
 
-					<div class="mono text-caption text-fg-muted">
-						{$t('market.privateLib.digestLabel', { values: { hash: shortHash(pkg.digest) } })}
-					</div>
-
-					<div
-						class="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3"
-					>
-						<div class="flex items-center gap-1.5">
+					<div class="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3">
+						<div class="flex flex-wrap items-center gap-1.5">
 							<Button variant="text" size="sm" onclick={() => ondetail(pkg)}>
 								{$t('market.details')}
 							</Button>
 							{#if isAdmin}
-								<Button variant="primary" size="sm" onclick={() => oninstall(pkg.digest)}>
-									{$t('market.install')}
-								</Button>
+								{#if inUse && onmanage}
+									<Button variant="secondary" size="sm" onclick={onmanage}>
+										{$t('market.manageShort')}
+									</Button>
+									<Button variant="text" size="sm" onclick={() => oninstall(pkg.digest)}>
+										{$t('market.installToOtherProject')}
+									</Button>
+								{:else if inUse}
+									<Button variant="secondary" size="sm" onclick={() => oninstall(pkg.digest)}>
+										{$t('market.installToOtherProject')}
+									</Button>
+								{:else}
+									<Button variant="secondary" size="sm" onclick={() => oninstall(pkg.digest)}>
+										{$t('market.install')}
+									</Button>
+								{/if}
 							{/if}
 						</div>
 						{#if isAdmin}
+							{@const deleteHint = inUse
+								? $t('market.privateLib.inUseDeleteHint', { values: { count: using.length } })
+								: undefined}
 							<Button
 								variant="text"
 								size="sm"
 								disabled={inUse || deletingDigest === pkg.digest}
-								disabledReason={inUse
-									? $t('market.privateLib.inUseDeleteHint', { values: { count: using.length } })
-									: undefined}
+								title={deleteHint}
+								aria-label={deleteHint
+									? `${$t('market.privateLib.deleteButton')} — ${deleteHint}`
+									: $t('market.privateLib.deleteButton')}
 								onclick={() => void removePackage(pkg)}
 								data-market-delete-package={pkg.digest}
 							>
@@ -271,7 +250,7 @@
 	{/if}
 
 	{#if isAdmin && !loading && !loadError}
-		<DraftsSection {workspaceId} kind="package_upload" />
+		<DraftsSection {workspaceId} kind="package_upload" hideWhenEmpty />
 	{/if}
 </div>
 

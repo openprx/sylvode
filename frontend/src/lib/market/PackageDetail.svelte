@@ -7,11 +7,11 @@
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import type { PackageDetail, Risk } from './api';
 	import { describeCapability } from './capability-labels';
+	import { shortHash } from './index-logic';
 	import { pickText, riskTone } from './logic';
 	import {
 		describeSiteBinding,
 		describeSlot,
-		friendlyPackageTitle,
 		scenarioBadges,
 		scenarioSourceFromDetail
 	} from './scenario-meta';
@@ -34,7 +34,7 @@
 		return text === key ? value : text;
 	}
 
-	const title = $derived(friendlyPackageTitle(detail, lang));
+	const sep = $derived(lang.startsWith('zh') ? '、' : ', ');
 	const badges = $derived(scenarioBadges(scenarioSourceFromDetail(detail), lang));
 	const forms = $derived(detail.analysis.forms.map((form) => form.bind));
 	const pages = $derived(detail.analysis.pages);
@@ -69,11 +69,11 @@
 </script>
 
 <div class="space-y-5" data-market-detail={detail.package_key}>
-	<div class="space-y-1">
-		<div class="text-subhead font-semibold text-fg">{title}</div>
-		<div class="mono text-meta text-fg-muted">
-			{detail.package_key} · {$t('market.version', { values: { version: detail.version } })}
-		</div>
+	<div class="mono text-meta text-fg-muted">
+		{detail.package_key} · {$t('market.version', { values: { version: detail.version } })} ·
+		<span title={detail.digest}>
+			{$t('market.privateLib.digestLabel', { values: { hash: shortHash(detail.digest) } })}
+		</span>
 	</div>
 
 	{#if summary}
@@ -121,7 +121,7 @@
 				{#if forms.length}
 					<li>
 						<span class="font-medium text-fg">{$t('market.detail.formsLabel')}</span>
-						{forms.join('、')}
+						{forms.join(sep)}
 					</li>
 				{/if}
 
@@ -139,7 +139,7 @@
 				{:else if detail.analysis.layouts.length}
 					<li>
 						{$t('market.contentsLayouts', {
-							values: { list: detail.analysis.layouts.map((l) => l.key).join('、') }
+							values: { list: detail.analysis.layouts.map((l) => l.key).join(sep) }
 						})}
 					</li>
 				{/if}
@@ -147,14 +147,14 @@
 				{#if actions.length}
 					<li>
 						<span class="font-medium text-fg">{$t('market.detail.actionsLabel')}</span>
-						{actions.join('、')}
+						{actions.join(sep)}
 					</li>
 				{/if}
 
 				{#if rules.length}
 					<li>
 						<span class="font-medium text-fg">{$t('market.detail.rulesLabel')}</span>
-						{rules.join('、')}
+						{rules.join(sep)}
 					</li>
 				{/if}
 			</ul>

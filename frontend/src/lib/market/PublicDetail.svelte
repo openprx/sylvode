@@ -288,7 +288,7 @@
 											>
 										{:else}
 											<StatusChip tone={entry.status === 'revoked' ? 'danger' : 'warning'}
-												>{lookup('market.index.versionStatus', entry.status)}</StatusChip
+												>{lookup('market.index.versionStatusShort', entry.status)}</StatusChip
 											>
 										{/if}
 										{#if entry.imported_digest}

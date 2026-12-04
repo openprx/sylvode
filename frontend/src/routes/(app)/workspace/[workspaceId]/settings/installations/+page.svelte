@@ -38,6 +38,7 @@
 	.installations-shell {
 		display: flex;
 		flex-direction: column;
+		gap: var(--rf-space-6);
 		min-width: 0;
 	}
 	.market-bridge {
@@ -46,7 +47,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--rf-space-4);
-		margin: var(--rf-space-6) var(--rf-space-6) 0;
+		margin: 0;
 		padding: var(--rf-space-4) var(--rf-space-5);
 		border: var(--rf-border-width) solid var(--rf-line);
 		border-radius: var(--rf-radius-card);

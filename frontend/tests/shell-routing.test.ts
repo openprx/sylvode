@@ -103,7 +103,11 @@ suite.check('unknown paths fall back to Home', () => {
 suite.check('destination roots by scope', () => {
 	const off = { personal: false, workspaces: {} };
 	const on = { personal: true, workspaces: { [W]: true } };
-	assertDeepEqual([...DEFAULT_DESTINATIONS], ['home', 'projects', 'flow'], 'defaults');
+	assertDeepEqual(
+		[...DEFAULT_DESTINATIONS],
+		['home', 'projects', 'flow', 'governance'],
+		'defaults'
+	);
 	assertDeepEqual(
 		destinationRoot('home', 'personal', off),
 		{ available: true, href: '/workspace' },
@@ -182,8 +186,11 @@ suite.check('settings groups follow the viewer', () => {
 		'member sees no workspace group'
 	);
 	const personal = settingsGroups({ ...viewer, workspace: null });
-	assertEqual(personal[1].chooseWorkspace, true, 'personal scope asks for a workspace');
-	assertEqual(personal[1].sections.length, 0, 'no sections');
+	assertDeepEqual(
+		personal.map((g) => g.id),
+		['account'],
+		'personal scope omits duplicate workspace chooser row'
+	);
 	const account = settingsGroups({ ...viewer, personalFlow: false })[0];
 	assert(
 		!account.sections.some((s) => s.id === 'flow-packages'),

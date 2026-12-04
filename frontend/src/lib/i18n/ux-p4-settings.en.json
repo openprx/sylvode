@@ -5,6 +5,7 @@
 			"searchButton": "Open command palette"
 		},
 		"settings": {
+			"backToHome": "Back to home",
 			"backToWorkspace": "Back to workspace",
 			"backToProject": "Back to project",
 			"switchWorkspace": "Switch workspace",
@@ -16,6 +17,22 @@
 				"automation": "Automation & Integrations",
 				"structure": "Structure & Docs"
 			}
+		},
+		"overview": {
+			"welcomeUser": "Welcome back, {name}",
+			"workspaceMembers": "{humans} members · {bots} bots",
+			"kpiTeamBotsSub": "{humans} people · {bots} bots",
+			"kpiFormsRecordsSub": "{forms} forms · 7d +{recent}"
+		},
+		"workspaceSettings": {
+			"slugLabel": "Workspace handle",
+			"descriptionPlaceholder": "Describe this workspace's purpose or team scope…"
+		},
+		"members": {
+			"botAccount": "Bot account"
+		},
+		"webhooks": {
+			"secretPlaceholder": "Leave blank to generate or keep existing secret"
 		},
 		"palette": {
 			"globalSearch": "Global Search"
@@ -50,6 +67,15 @@
 			"workflowSourceProject": "Project override",
 			"workflowSourceWorkspace": "Workspace default",
 			"workflowSourceSystem": "System default",
+			"systemDefaultName": "System default workflow",
+			"colorNames": {
+				"blue": "Blue",
+				"green": "Green",
+				"amber": "Amber",
+				"red": "Red",
+				"purple": "Purple",
+				"cyan": "Cyan"
+			},
 			"saveWorkflow": "Apply workflow",
 			"workflowSaved": "Project workflow updated",
 			"labelsTitle": "Project Labels",
@@ -85,6 +111,10 @@
 				"site_page": "Site pages",
 				"package_upload": "Package uploads"
 			},
+			"emptyTitle": "No pending approvals",
+			"emptyBody": "There are no approval requests waiting for action.",
+			"emptyStatusTitle": "No approval records",
+			"emptyStatusBody": "No approval records found in this status.",
 			"emptyFiltered": "No approvals match the current filter."
 		},
 		"connections": {
@@ -143,6 +173,8 @@
 			"iconLabel": "Icon",
 			"iconNone": "Default",
 			"labelPrimary": "Display label",
+			"labelPlaceholder": "Leave blank to use target default name",
+			"flowSearchPlaceholder": "Search Flow pages by title…",
 			"addOtherLocale": "Add translation in another language",
 			"otherLocaleEn": "English label",
 			"otherLocaleZh": "Chinese label (中文)",
@@ -167,7 +199,11 @@
 			"sampleKind": "Event kind",
 			"sampleSeverity": "Severity",
 			"sampleTitle": "Event title",
-			"sampleFormHint": "Fields below build a valid inbound event JSON envelope live."
+			"sampleDefaultTitle": "Sample event",
+			"sampleFormHint": "Fields below build a valid inbound event JSON envelope live.",
+			"ruleNamePlaceholder": "e.g. Production high-severity alerts",
+			"instructionsPlaceholder": "Describe how the bot should triage, investigate, and respond…",
+			"sourceNamePlaceholder": "e.g. Production PRX-WAF"
 		},
 		"inbox": {
 			"filters": {
@@ -209,6 +245,17 @@
 			},
 			"domainPassed": "{approved} / {total} approved",
 			"domainPassRate": "{rate}% pass rate",
+			"domains": {
+				"architecture": "Architecture",
+				"security": "Security",
+				"product": "Product",
+				"engineering": "Engineering",
+				"operations": "Operations",
+				"governance": "Governance",
+				"performance": "Performance",
+				"data": "Data",
+				"general": "General"
+			},
 			"insightsEmpty": "No key insights were recorded for this period.",
 			"technicalDetails": "Technical details (raw JSON)"
 		}

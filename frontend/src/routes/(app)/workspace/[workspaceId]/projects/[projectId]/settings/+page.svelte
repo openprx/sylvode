@@ -37,13 +37,13 @@
 	const INHERIT_WORKFLOW = '__inherit__';
 	const makeHex = (digits: string): string => `${String.fromCharCode(35)}${digits}`;
 	const LABEL_PRESETS = [
-		makeHex('2563eb'),
-		makeHex('16a34a'),
-		makeHex('d97706'),
-		makeHex('dc2626'),
-		makeHex('7c3aed'),
-		makeHex('0891b2')
-	];
+		{ hex: makeHex('2563eb'), key: 'blue' },
+		{ hex: makeHex('16a34a'), key: 'green' },
+		{ hex: makeHex('d97706'), key: 'amber' },
+		{ hex: makeHex('dc2626'), key: 'red' },
+		{ hex: makeHex('7c3aed'), key: 'purple' },
+		{ hex: makeHex('0891b2'), key: 'cyan' }
+	] as const;
 
 	let phase = $state<'loading' | 'ready' | 'notFound' | 'failed'>('loading');
 	let loadProblem = $state('');
@@ -62,7 +62,7 @@
 
 	let labels = $state<Label[]>([]);
 	let newLabelName = $state('');
-	let newLabelColor = $state(LABEL_PRESETS[0]);
+	let newLabelColor = $state<string>(LABEL_PRESETS[0].hex);
 	let creatingLabel = $state(false);
 	let deletingLabelId = $state<string | null>(null);
 
@@ -75,9 +75,19 @@
 			(name.trim() !== project.name || description.trim() !== (project.description ?? '').trim())
 	);
 	const workflowDirty = $derived(selectedWorkflowId !== savedWorkflowId);
+	function localizeWorkflowName(wfName: string, isSystemDefault: boolean): string {
+		if (isSystemDefault && wfName.trim().toLowerCase() === 'default workflow') {
+			return $t('uxP4.projectSettings.systemDefaultName');
+		}
+		return wfName;
+	}
+
 	const workflowOptions = $derived([
 		{ value: INHERIT_WORKFLOW, label: $t('uxP4.projectSettings.workflowInherit') },
-		...workspaceWorkflows.map((wf) => ({ value: wf.id, label: wf.name }))
+		...workspaceWorkflows.map((wf) => ({
+			value: wf.id,
+			label: localizeWorkflowName(wf.name, wf.is_system_default)
+		}))
 	]);
 	const deleteNameMatches = $derived(
 		project !== null && deleteConfirmInput.trim() === project.name
@@ -317,7 +327,6 @@
 					loading={savingBasic}
 					loadingLabel={$t('uxP4.projectSettings.saving')}
 					disabled={!basicDirty}
-					disabledReason={$t('uxP4.projectSettings.noChanges')}
 					onclick={() => void saveBasic()}
 				>
 					{$t('uxP4.projectSettings.saveBasic')}
@@ -337,7 +346,10 @@
 					<StatusChip tone="neutral">
 						{$t('uxP4.projectSettings.workflowCurrentSource', {
 							values: {
-								name: effectiveWorkflow.name,
+								name: localizeWorkflowName(
+									effectiveWorkflow.name,
+									effectiveWorkflow.source === 'system'
+								),
 								source: workflowSourceLabel(effectiveWorkflow.source)
 							}
 						})}
@@ -360,7 +372,6 @@
 					variant="secondary"
 					loading={savingWorkflow}
 					disabled={!workflowDirty}
-					disabledReason={$t('uxP4.projectSettings.noChanges')}
 					onclick={() => void saveWorkflow()}
 				>
 					{$t('uxP4.projectSettings.saveWorkflow')}
@@ -395,15 +406,19 @@
 						role="radiogroup"
 						aria-label={$t('uxP4.projectSettings.labelColorLabel')}
 					>
-						{#each LABEL_PRESETS as preset (preset)}
+						{#each LABEL_PRESETS as preset (preset.hex)}
+							{@const selected = newLabelColor.toLowerCase() === preset.hex.toLowerCase()}
+							{@const colorLabel = $t(`uxP4.projectSettings.colorNames.${preset.key}`)}
 							<button
 								type="button"
+								role="radio"
 								class="preset-dot"
-								class:active={newLabelColor.toLowerCase() === preset.toLowerCase()}
-								aria-label={preset}
-								aria-pressed={newLabelColor.toLowerCase() === preset.toLowerCase()}
-								style:background={swatchColor(preset) ?? preset}
-								onclick={() => (newLabelColor = preset)}
+								class:active={selected}
+								title={colorLabel}
+								aria-label={colorLabel}
+								aria-checked={selected}
+								style:background={swatchColor(preset.hex) ?? preset.hex}
+								onclick={() => (newLabelColor = preset.hex)}
 							></button>
 						{/each}
 					</div>

@@ -156,6 +156,29 @@ suite.check('derives friendly package titles and scenario badges', () => {
 		'curated built-in zh title'
 	);
 	assertEqual(
+		friendlyPackageTitle({ package_key: 'sv/commerce' }, 'zh'),
+		'电商商城',
+		'curated commerce zh title'
+	);
+	assertEqual(
+		friendlyPackageTitle({ package_key: 'sv/code-delivery' }, 'zh'),
+		'研发代码交付',
+		'curated code-delivery zh title'
+	);
+	assertEqual(
+		friendlyPackageTitle({ package_key: 'sv/service-desk' }, 'zh'),
+		'IT 服务台',
+		'curated service-desk zh title'
+	);
+	assertEqual(
+		friendlyPackageTitle(
+			{ package_key: 'acme/order-alert', summary: { zh: '订单提醒', en: 'Order alerts' } },
+			'zh'
+		),
+		'订单提醒',
+		'short zh summary used as crisp title when no explicit title'
+	);
+	assertEqual(
 		friendlyPackageTitle({ package_key: 'acme/order-tracker' }, 'en'),
 		'Order Tracker',
 		'slug fallback title'

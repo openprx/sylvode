@@ -57,6 +57,7 @@
 	} = $props();
 
 	const lang = $derived($locale ?? 'zh');
+	const sep = $derived(lang.startsWith('zh') ? '、' : ', ');
 
 	let availablePackages = $state.raw<PackageSummary[]>([]);
 	let projects = $state.raw<Project[]>([]);
@@ -703,7 +704,7 @@
 											<li class="rounded-card border border-line bg-surface p-3">
 												<div class="font-medium text-fg">
 													{$t('market.createsForms', {
-														values: { list: preview.creates.forms.join('、') }
+														values: { list: preview.creates.forms.join(sep) }
 													})}
 												</div>
 											</li>
@@ -727,7 +728,7 @@
 											<li class="rounded-card border border-line bg-surface p-3">
 												<div class="font-medium text-fg">
 													{$t('market.createsLayouts', {
-														values: { list: preview.creates.layouts.join('、') }
+														values: { list: preview.creates.layouts.join(sep) }
 													})}
 												</div>
 											</li>
@@ -736,7 +737,7 @@
 											<li class="rounded-card border border-line bg-surface p-3">
 												<div class="font-medium text-fg">
 													{$t('market.createsPages', {
-														values: { list: preview.creates.pages.join('、') }
+														values: { list: preview.creates.pages.join(sep) }
 													})}
 												</div>
 												<div class="mt-1 text-meta">{$t('market.sitePagesNote')}</div>
@@ -765,7 +766,7 @@
 											<li class="rounded-card border border-line bg-surface p-3">
 												<span class="font-medium text-fg">
 													{$t('market.contentsRules', {
-														values: { list: preview.rules.map((r) => r.name).join('、') }
+														values: { list: preview.rules.map((r) => r.name).join(sep) }
 													})}
 												</span>
 											</li>
@@ -777,7 +778,7 @@
 														values: {
 															list: preview.actions
 																.map((a) => pickText(a.label, lang) || a.name)
-																.join('、')
+																.join(sep)
 														}
 													})}
 												</span>
@@ -895,6 +896,9 @@
 										}}
 									/>
 								</div>
+								{#if !destructiveAck}
+									<p class="text-meta text-fg-muted">{$t('market.wizard.highRiskNeedConfirm')}</p>
+								{/if}
 							{/if}
 						</div>
 					{/if}
@@ -925,9 +929,6 @@
 						!preview?.valid ||
 						submitting ||
 						(hasDestructiveChecked && !destructiveAck)}
-					disabledReason={hasDestructiveChecked && !destructiveAck
-						? $t('market.wizard.highRiskNeedConfirm')
-						: undefined}
 					onclick={() => void executeInstall(true)}
 					data-market-wizard-install-enable
 				>

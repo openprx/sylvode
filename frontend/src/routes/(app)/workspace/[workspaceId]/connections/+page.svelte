@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { botsApi, type Bot } from '#lib/api/bots.js';
+	import { isBotTransportSurface, surfaceLabelKey } from '#lib/bots/transport-surfaces.js';
 	import {
 		operationLogsApi,
 		type BotOperationLog,
@@ -42,10 +43,20 @@
 	let pageIndex = $state(0);
 	let nextCursor = $state<string | null>(null);
 
+	const ALL_OUTCOMES = '__all__';
 	const botOptions = $derived([
 		{ value: ALL_BOTS, label: $t('uxP4.connections.allBots') },
 		...bots.map((bot) => ({ value: bot.id, label: bot.name }))
 	]);
+	const outcomeOptions = $derived([
+		{ value: ALL_OUTCOMES, label: $t('connections.allResults') },
+		{ value: 'ok', label: $t('connections.resultOk') },
+		{ value: 'error', label: $t('connections.resultError') }
+	]);
+
+	function surfaceLabel(surface: string): string {
+		return isBotTransportSurface(surface) ? $t(surfaceLabelKey(surface)) : surface;
+	}
 
 	onMount(() => {
 		void Promise.all([loadBots(), loadLogs()]);
@@ -163,8 +174,9 @@
 				id: 'refresh',
 				label: $t('connections.refresh'),
 				kind: 'secondary',
-				run: () => loadLogs(),
-				disabledReason: loading ? $t('common.loading') : undefined
+				run: () => {
+					if (!loading) void loadLogs();
+				}
 			}
 		]}
 	/>
@@ -184,7 +196,7 @@
 				/>
 			</div>
 			<div>
-				<label for="operation-tool-filter" class="mb-1 block text-support font-medium text-fg"
+				<label for="operation-tool-filter" class="mb-1 block text-meta font-medium text-fg-muted"
 					>{$t('connections.tool')}</label
 				>
 				<input
@@ -193,7 +205,7 @@
 					list="operation-tool-presets"
 					bind:value={toolNameFilter}
 					placeholder={$t('uxP4.connections.toolPlaceholder')}
-					class="h-10 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
+					class="h-8 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
 				/>
 				<datalist id="operation-tool-presets">
 					{#each TOOL_PRESETS as preset (preset)}
@@ -202,18 +214,14 @@
 				</datalist>
 			</div>
 			<div>
-				<label for="operation-outcome-filter" class="mb-1 block text-support font-medium text-fg"
-					>{$t('connections.result')}</label
-				>
-				<select
-					id="operation-outcome-filter"
-					bind:value={outcomeFilter}
-					class="h-10 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
-				>
-					<option value="">{$t('connections.allResults')}</option>
-					<option value="ok">{$t('connections.resultOk')}</option>
-					<option value="error">{$t('connections.resultError')}</option>
-				</select>
+				<Select
+					label={$t('connections.result')}
+					value={outcomeFilter || ALL_OUTCOMES}
+					options={outcomeOptions}
+					onchange={(v) => {
+						outcomeFilter = v === 'ok' || v === 'error' ? v : '';
+					}}
+				/>
 			</div>
 			<div class="flex gap-2">
 				<Button variant="primary" onclick={applyFilters} disabled={loading}
@@ -269,8 +277,8 @@
 								</td>
 
 								<td class="px-4 py-3">
-									<span class="rounded-control bg-surface px-2 py-1 font-mono text-meta text-fg"
-										>{log.surface}</span
+									<span class="rounded-control bg-surface px-2 py-1 text-meta text-fg"
+										>{surfaceLabel(log.surface)}</span
 									>
 								</td>
 

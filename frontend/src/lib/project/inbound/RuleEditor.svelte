@@ -310,6 +310,7 @@
 
 		<TextField
 			label={$t('inbound.rules.name')}
+			placeholder={$t('uxP4.inbound.ruleNamePlaceholder')}
 			bind:value={draft.name}
 			required
 			error={show(errors.name, 'name', 'name')}
@@ -331,6 +332,7 @@
 		<div class="mono">
 			<Textarea
 				label={$t('inbound.rules.kinds')}
+				placeholder="waf.block&#10;monitor.*"
 				bind:value={draft.kindsText}
 				rows={3}
 				helper={$t('inbound.rules.kindsHelp')}
@@ -394,6 +396,7 @@
 				</div>
 				<Textarea
 					label={$t('inbound.rules.instructions')}
+					placeholder={$t('uxP4.inbound.instructionsPlaceholder')}
 					bind:value={draft.instructions}
 					rows={8}
 					helper={$t('inbound.rules.instructionsHelp')}
@@ -513,6 +516,10 @@
 
 	<Switch bind:checked={draft.enabled} label={$t('inbound.rules.enabledSwitch')} />
 
+	{#if !valid}
+		<p class="form-hint">{$t('inbound.rules.invalid')}</p>
+	{/if}
+
 	<div class="actions">
 		<Button
 			variant="primary"
@@ -520,16 +527,10 @@
 			loading={submitting}
 			loadingLabel={$t('inbound.rules.saving')}
 			disabled={!valid}
-			disabledReason={$t('inbound.rules.invalid')}
 		>
 			{$t('inbound.rules.saveRule')}
 		</Button>
-		<Button
-			variant="secondary"
-			disabled={submitting || !valid}
-			disabledReason={$t('inbound.rules.invalid')}
-			onclick={openTest}
-		>
+		<Button variant="secondary" disabled={submitting || !valid} onclick={openTest}>
 			{$t('inbound.rules.testDraft')}
 		</Button>
 		<Button variant="secondary" disabled={submitting} onclick={() => void cancel()}>
@@ -644,8 +645,15 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--rf-space-3);
 	}
+	.form-hint {
+		margin: 0;
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+		line-height: var(--rf-leading-meta);
+	}
 	.actions {
 		display: flex;
+		align-items: center;
 		gap: var(--rf-space-4);
 	}
 </style>

@@ -72,15 +72,9 @@ suite.check('groups by viewer: member, workspace admin, instance admin, personal
 	);
 	assertDeepEqual(
 		groupIds({ scope: 'personal', workspaceRole: 'owner' }),
-		['account', 'workspace'],
-		'personal scope: workspace group is the prompt'
+		['account'],
+		'personal scope omits duplicate workspace chooser group'
 	);
-	const personal = settingsNavModel(
-		buildSettingsViewer(input({ scope: 'personal' })),
-		ctx('/settings')
-	).find((g) => g.id === 'workspace');
-	assertEqual(personal?.chooseWorkspace, true, 'choose a workspace prompt');
-	assertEqual(personal?.sections.length, 0, 'no sections in personal scope');
 });
 
 suite.check('account sections: profile, and Flow packages only when personal Flow exists', () => {
@@ -247,7 +241,7 @@ await suite.checkAsync(
 );
 
 await suite.checkAsync(
-	'markup: a member sees Account only; personal scope shows the workspace prompt',
+	'markup: a member sees Account only; personal scope shows switcher without duplicate chooser row',
 	async () => {
 		const member = await render({ workspaceRole: 'member' });
 		assertEqual(count(member, /<h2 /g), 1, 'one heading');
@@ -255,7 +249,8 @@ await suite.checkAsync(
 		assert(member.includes('data-settings-non-admin'), 'non-admin workspace note shown');
 		assert(member.includes('data-shell="settings-workspace-switcher"'), 'workspace switcher shown');
 		const personal = await render({ scope: 'personal' });
-		assert(personal.includes('data-settings-choose'), 'choose a workspace');
+		assert(personal.includes('data-shell="settings-workspace-switcher"'), 'top switcher shown');
+		assert(!personal.includes('data-settings-choose'), 'no duplicate chooser row');
 		assert(!personal.includes('data-settings-section="members"'), 'no workspace sections');
 	}
 );

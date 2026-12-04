@@ -6,11 +6,12 @@ export type { Destination };
 export type ScopeKey = string;
 export const PERSONAL_SCOPE = 'personal';
 
-/** The three default destinations: fixed, not removable. Governance is an addable shortcut. */
+/** The four default destinations: fixed, not removable. */
 export const DEFAULT_DESTINATIONS = [
 	'home',
 	'projects',
-	'flow'
+	'flow',
+	'governance'
 ] as const satisfies readonly Destination[];
 
 export interface DestinationMeta {
@@ -36,7 +37,7 @@ export const DESTINATIONS: Record<Destination, DestinationMeta> = {
 		id: 'governance',
 		labelKey: 'shell.destinations.governance',
 		glyph: 'landmark',
-		fixed: false
+		fixed: true
 	}
 };
 

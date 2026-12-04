@@ -82,6 +82,12 @@ export function describeSlot(slotId: string, locale: string | null | undefined):
 
 /** Curated localized display names for well-known built-in `sv/*` packages. */
 const BUILTIN_TITLES: Record<string, Bilingual> = {
+	'sv/commerce': { zh: '电商商城', en: 'Commerce' },
+	'sv/code-delivery': { zh: '研发代码交付', en: 'Code Delivery' },
+	'sv/customer-delivery': { zh: '客户交付跟踪', en: 'Customer Delivery' },
+	'sv/equipment-maintenance': { zh: '设备维保管理', en: 'Equipment Maintenance' },
+	'sv/service-request': { zh: '服务请求工单', en: 'Service Request' },
+	'sv/service-desk': { zh: 'IT 服务台', en: 'Service Desk' },
 	'sv/quality-corrective-action': { zh: '质量整改与 CAPA', en: 'Quality Corrective Action (CAPA)' },
 	'sv/contract-review': { zh: '合同评审流程', en: 'Contract Review' },
 	'sv/customer-feedback': { zh: '客户反馈收集', en: 'Customer Feedback' },
@@ -111,6 +117,12 @@ export function friendlyPackageTitle(
 
 	const curated = BUILTIN_TITLES[pkg.package_key];
 	if (curated) return curated[lang];
+
+	// For private packages without an explicit title, prefer a crisp short localized summary in Chinese.
+	if (lang === 'zh' && pkg.summary) {
+		const rawZh = (pkg.summary.zh ?? pkg.summary['zh-CN'] ?? pkg.summary['zh-Hans'] ?? '').trim();
+		if (rawZh && rawZh.length <= 18) return rawZh;
+	}
 
 	// Convert `<publisher>/<slug>` into Title Case words, stripping publisher namespace.
 	const slug = pkg.package_key.includes('/')

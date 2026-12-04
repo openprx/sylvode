@@ -149,6 +149,7 @@
 <div class="sites" data-testid="sites-list">
 	<PageHeader
 		title={$t('sites.title')}
+		flush
 		context={projectName ? { segments: [], current: projectName } : undefined}
 		primary={isAdmin
 			? {
@@ -204,7 +205,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-6);
-		padding: var(--rf-space-9);
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
 	}

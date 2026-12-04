@@ -129,6 +129,16 @@
 		pct: number;
 	}
 
+	function localizeDomain(raw: string): string {
+		const normalized = raw
+			.trim()
+			.toLowerCase()
+			.replace(/[\s-]+/g, '_');
+		const key = `uxP4.auditReport.domains.${normalized}`;
+		const translated = $t(key);
+		return translated === key ? raw : translated;
+	}
+
 	const domainRows = $derived.by((): DomainRow[] => {
 		const raw = report?.domain_stats;
 		if (!raw) return [];
@@ -212,7 +222,9 @@
 				</h1>
 				{#if report}
 					<p class="mt-1 text-support text-fg-muted">
-						{$t('uxP4.auditReport.periodLabel')}: {formatDateShort(report.period_start)} –
+						{$t('uxP4.auditReport.periodLabel')}{$locale === 'en' ? ': ' : '：'}{formatDateShort(
+							report.period_start
+						)} –
 						{formatDateShort(report.period_end)}
 					</p>
 				{/if}
@@ -272,7 +284,9 @@
 			<div class="rounded-card border border-line bg-raised p-4">
 				<p class="text-meta text-fg-muted">{$t('uxP4.auditReport.avgRating')}</p>
 				<p class="mt-1 text-page font-semibold tabular-nums text-fg">
-					{report.avg_review_rating !== undefined ? report.avg_review_rating.toFixed(1) : '-'}
+					{typeof report.avg_review_rating === 'number' && Number.isFinite(report.avg_review_rating)
+						? report.avg_review_rating.toFixed(1)
+						: '-'}
 				</p>
 			</div>
 		</div>
@@ -339,7 +353,7 @@
 						{#each domainRows as row (row.name)}
 							<div class="space-y-1">
 								<div class="flex items-center justify-between gap-2 text-support">
-									<span class="font-medium text-fg">{row.name}</span>
+									<span class="font-medium text-fg">{localizeDomain(row.name)}</span>
 									<span class="text-meta tabular-nums text-fg-muted">
 										{#if row.approved !== null}
 											{$t('uxP4.auditReport.domainPassed', {

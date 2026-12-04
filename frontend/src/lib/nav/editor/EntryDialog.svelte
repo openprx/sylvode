@@ -76,6 +76,39 @@
 		puzzle: Puzzle
 	};
 
+	const ICON_LABELS: Record<(typeof ICONS)[number], { zh: string; en: string }> = {
+		house: { zh: '主页', en: 'Home' },
+		bell: { zh: '通知', en: 'Bell' },
+		'list-checks': { zh: '任务清单', en: 'Checklist' },
+		clock: { zh: '时间', en: 'Clock' },
+		folder: { zh: '文件夹', en: 'Folder' },
+		'folder-kanban': { zh: '项目看板', en: 'Project board' },
+		'layout-list': { zh: '列表视图', en: 'List view' },
+		kanban: { zh: '看板', en: 'Kanban' },
+		repeat: { zh: '迭代循环', en: 'Cycle' },
+		'table-2': { zh: '数据表', en: 'Table' },
+		'file-text': { zh: '文档', en: 'Document' },
+		'app-window': { zh: '应用窗口', en: 'App window' },
+		settings: { zh: '设置', en: 'Settings' },
+		workflow: { zh: '工作流', en: 'Workflow' },
+		bot: { zh: '机器人', en: 'Bot' },
+		sparkles: { zh: '智能', en: 'Sparkles' },
+		landmark: { zh: '治理', en: 'Governance' },
+		flag: { zh: '里程碑', en: 'Milestone' },
+		users: { zh: '团队成员', en: 'Members' },
+		briefcase: { zh: '业务', en: 'Briefcase' },
+		link: { zh: '链接', en: 'Link' },
+		'external-link': { zh: '外部链接', en: 'External link' },
+		star: { zh: '收藏', en: 'Star' },
+		'layout-template': { zh: '页面模板', en: 'Layout template' },
+		globe: { zh: '站点', en: 'Site' },
+		puzzle: { zh: '插件', en: 'Plugin' }
+	};
+
+	function iconLabel(name: (typeof ICONS)[number]): string {
+		return ICON_LABELS[name]?.[activeLocale] ?? name;
+	}
+
 	/**
 	 * Adds or edits one entry. The target is chosen with a picker per kind; what the pickers list
 	 * is only a convenience, the server checks every target again on save.
@@ -397,7 +430,11 @@
 				onchange={(v) => (formId = v)}
 			/>
 		{:else if kind === 'flow_page'}
-			<TextField label={$t('nav.editor.flowSearch')} bind:value={flowQuery} />
+			<TextField
+				label={$t('nav.editor.flowSearch')}
+				placeholder={$t('uxP4.navEditor.flowSearchPlaceholder')}
+				bind:value={flowQuery}
+			/>
 			<Select
 				label={$t('nav.editor.flowPage')}
 				value={flowId}
@@ -429,6 +466,7 @@
 			<TextField
 				label={$t('nav.editor.url')}
 				type="url"
+				placeholder="https://example.com"
 				bind:value={url}
 				error={urlError}
 				helper={$t('nav.editor.urlHelper')}
@@ -440,6 +478,7 @@
 			{#if activeLocale === 'zh'}
 				<TextField
 					label={$t('uxP4.navEditor.labelPrimary')}
+					placeholder={$t('uxP4.navEditor.labelPlaceholder')}
 					bind:value={labelZh}
 					maxlength={64}
 					helper={$t('nav.editor.labelHelper')}
@@ -447,6 +486,7 @@
 			{:else}
 				<TextField
 					label={$t('uxP4.navEditor.labelPrimary')}
+					placeholder={$t('uxP4.navEditor.labelPlaceholder')}
 					bind:value={labelEn}
 					maxlength={64}
 					helper={$t('nav.editor.labelHelper')}
@@ -459,12 +499,14 @@
 					{#if activeLocale === 'zh'}
 						<TextField
 							label={$t('uxP4.navEditor.otherLocaleEn')}
+							placeholder={$t('uxP4.navEditor.labelPlaceholder')}
 							bind:value={labelEn}
 							maxlength={64}
 						/>
 					{:else}
 						<TextField
 							label={$t('uxP4.navEditor.otherLocaleZh')}
+							placeholder={$t('uxP4.navEditor.labelPlaceholder')}
 							bind:value={labelZh}
 							maxlength={64}
 						/>
@@ -484,22 +526,25 @@
 			>
 				<button
 					type="button"
+					role="radio"
 					class="icon-cell icon-none"
 					class:selected={icon === null}
-					aria-pressed={icon === null}
+					aria-checked={icon === null}
 					onclick={() => (icon = null)}
 				>
 					{$t('uxP4.navEditor.iconNone')}
 				</button>
 				{#each ICONS as name (name)}
 					{@const Glyph = ICON_COMPONENTS[name]}
+					{@const label = iconLabel(name)}
 					<button
 						type="button"
+						role="radio"
 						class="icon-cell"
 						class:selected={icon === name}
-						title={name}
-						aria-label={name}
-						aria-pressed={icon === name}
+						title={label}
+						aria-label={label}
+						aria-checked={icon === name}
 						data-icon-option={name}
 						onclick={() => (icon = name)}
 					>
@@ -515,15 +560,13 @@
 			<Switch bind:checked={locked} label={$t('nav.editor.locked')} />
 		</div>
 		<p class="note">{$t('nav.editor.lockedNote')}</p>
+		{#if !canSave}
+			<p class="note" data-nav-entry-hint>{$t('nav.editor.chooseTarget')}</p>
+		{/if}
 	</div>
 	{#snippet actions()}
 		<Button variant="text" onclick={onclose}>{$t('nav.editor.cancel')}</Button>
-		<Button
-			variant="primary"
-			disabled={!canSave}
-			disabledReason={$t('nav.editor.chooseTarget')}
-			onclick={save}>{$t('nav.editor.apply')}</Button
-		>
+		<Button variant="primary" disabled={!canSave} onclick={save}>{$t('nav.editor.apply')}</Button>
 	{/snippet}
 </Dialog>
 
