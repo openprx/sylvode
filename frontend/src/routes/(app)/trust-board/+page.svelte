@@ -4,17 +4,34 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { authStore } from '#lib/stores/auth.js';
+	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import { trustApi, type TrustScoreRank } from '#lib/api/trust.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
+	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
+	import { directoryName } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
 	import Button from '#lib/ui/button/Button.svelte';
 
 	let loading = $state(false);
 	let items = $state<TrustScoreRank[]>([]);
+	let membersById = $state<Record<string, WorkspaceMember>>({});
 	let selectedDomain = $state('global');
 	let projectId = $state('');
 	let page = $state(1);
 	let totalPages = $state(1);
 	let total = $state(0);
+
+	const projects = $derived($projectOptionsStore.items);
+	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
+	const projectNameById = $derived(
+		Object.fromEntries(projects.map((project) => [project.id, project.name])) as Record<
+			string,
+			string
+		>
+	);
+	const meId = $derived($authStore.user?.id || '');
+	const meName = $derived($authStore.user?.name || '');
 
 	const domains = $derived.by(() => {
 		const set = new Set(items.map((item) => item.domain));
@@ -26,15 +43,34 @@
 	});
 
 	const filteredItems = $derived.by(() => {
-		const list = items
+		return items
 			.filter((item) => item.domain === selectedDomain)
 			.sort((a, b) => b.score - a.score || b.vote_weight - a.vote_weight);
-		return list;
 	});
 
 	onMount(() => {
-		void load();
+		void init();
 	});
+
+	async function init() {
+		const loadedProjects = await projectOptionsStore.ensureLoaded();
+		void loadMembers(loadedProjects.map((project) => project.workspace_id));
+		await load();
+	}
+
+	async function loadMembers(workspaceIds: string[]) {
+		const uniqueIds = Array.from(new Set(workspaceIds.filter(Boolean)));
+		if (uniqueIds.length === 0) return;
+		const results = await Promise.all(uniqueIds.map((wsId) => membersApi.list(wsId)));
+		const next: Record<string, WorkspaceMember> = {};
+		for (const res of results) {
+			if (res.code !== 0 || !res.data) continue;
+			for (const member of res.data.items ?? []) {
+				if (member.user_id) next[member.user_id] = member;
+			}
+		}
+		membersById = next;
+	}
 
 	async function load() {
 		loading = true;
@@ -79,24 +115,14 @@
 	}
 
 	function scoreTone(rank: number): string {
-		if (rank === 1) return 'bg-surface border-line';
-		if (rank === 2) return 'bg-surface border-line';
-		if (rank === 3) return 'bg-surface border-line';
+		if (rank <= 3) return 'bg-surface border-line';
 		return 'bg-raised border-line';
 	}
 
 	function levelTone(level: string): string {
 		switch (level) {
-			case 'observer':
-				return 'bg-surface text-fg';
-			case 'advisor':
-				return 'bg-surface text-fg';
-			case 'voter':
-				return 'bg-surface text-fg';
 			case 'vetoer':
 				return 'bg-warning-soft text-warning';
-			case 'autonomous':
-				return 'bg-surface text-fg';
 			default:
 				return 'bg-surface text-fg';
 		}
@@ -126,9 +152,20 @@
 		return get(t)(`trustCommon.level.${level}`) || level;
 	}
 
-	function shortId(value: string): string {
-		if (value.length <= 12) return value;
-		return `${value.slice(0, 8)}...`;
+	function domainLabel(domain: string): string {
+		if (domain === 'global') return get(t)('governanceUi.trust.globalDomain');
+		return domain;
+	}
+
+	function memberName(userId: string): string {
+		if (userId && userId === meId && meName) return meName;
+		const member = userId ? membersById[userId] : undefined;
+		if (member) return directoryName(member, get(t));
+		return get(t)('governanceUi.trust.memberFallback');
+	}
+
+	function projectName(id: string): string {
+		return projectNameById[id] || get(t)('governanceUi.trust.projectFallback');
 	}
 </script>
 
@@ -145,14 +182,25 @@
 				</h1>
 				<p class="text-support text-fg-muted">{$t('trustBoard.subtitle')}</p>
 			</div>
-			<div class="flex gap-2">
-				<input
-					type="text"
+			<div class="w-full max-w-xs">
+				<label for="trust-board-project" class="mb-1 block text-meta text-fg-muted"
+					>{$t('impactReview.project')}</label
+				>
+				<select
+					id="trust-board-project"
 					bind:value={projectId}
-					placeholder={$t('trustBoard.projectIdPlaceholder')}
-					class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-				/>
-				<Button variant="primary" onclick={search} {loading}>{$t('common.search')}</Button>
+					onchange={search}
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				>
+					<option value="">{$t('governanceUi.trust.allProjects')}</option>
+					{#each groupedProjects as group, index (index)}
+						<optgroup label={group.workspaceName}>
+							{#each group.items as project (project.id)}
+								<option value={project.id}>{project.name}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</select>
 			</div>
 		</div>
 
@@ -167,7 +215,7 @@
 							: 'bg-surface text-fg hover:bg-surface'
 					}`}
 				>
-					{domain}
+					{domainLabel(domain)}
 				</button>
 			{/each}
 		</div>
@@ -191,9 +239,8 @@
 									<a
 										href={resolve('/(app)/users/[id]/trust', { id: item.user_id })}
 										class="truncate font-medium text-fg underline"
-										title={item.user_id}
 									>
-										{shortId(item.user_id)}
+										{memberName(item.user_id)}
 									</a>
 									<span class="rounded bg-surface px-2 py-0.5 text-meta text-fg-muted"
 										>{item.user_type === 'ai'
@@ -205,7 +252,7 @@
 									{/if}
 								</div>
 								<div class="mt-1 text-meta text-fg-muted">
-									{$t('trustBoard.projectLabel')}: {item.project_id}
+									{$t('trustBoard.projectLabel')}: {projectName(item.project_id)}
 								</div>
 							</div>
 

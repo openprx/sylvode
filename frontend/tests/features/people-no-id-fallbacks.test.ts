@@ -36,7 +36,6 @@ const NOT_PEOPLE: Record<string, string> = {
 	'lib/flow/object-export.ts': 'job id in a file name',
 	'routes/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]/+page.svelte':
 		'list limit of the mention picker',
-	'routes/(app)/trust-board/+page.svelte': 'hash shortening',
 	'routes/(app)/workspace/[workspaceId]/webhooks/+page.svelte': 'delivery id',
 	'routes/(app)/proposals/[id]/+page.svelte': 'list limit of the mention picker'
 };

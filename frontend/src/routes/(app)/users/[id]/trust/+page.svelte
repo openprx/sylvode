@@ -1,21 +1,44 @@
 <script lang="ts">
 	import { describeResult } from '#lib/i18n/describe.js';
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { authStore } from '#lib/stores/auth.js';
+	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import { trustApi, type Appeal, type UserTrustScore } from '#lib/api/trust.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
+	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
+	import { directoryName } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
-	import Button from '#lib/ui/button/Button.svelte';
 
 	const userId = $derived(page.params.id || '');
+	const projects = $derived($projectOptionsStore.items);
+	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
+	const projectNameById = $derived(
+		Object.fromEntries(projects.map((project) => [project.id, project.name])) as Record<
+			string,
+			string
+		>
+	);
+	const meId = $derived($authStore.user?.id || '');
+	const meName = $derived($authStore.user?.name || '');
 
 	let loading = $state(false);
 	let loadingAppeals = $state(false);
 	let projectId = $state('');
 	let scores = $state<UserTrustScore[]>([]);
 	let appeals = $state<Appeal[]>([]);
+	let membersById = $state<Record<string, WorkspaceMember>>({});
 	let userType = $state<'human' | 'ai'>('human');
+
+	const profileName = $derived.by(() => {
+		if (userId && userId === meId && meName) return meName;
+		const member = userId ? membersById[userId] : undefined;
+		if (member) return directoryName(member, get(t));
+		return get(t)('governanceUi.trust.memberFallback');
+	});
 
 	const globalScore = $derived(scores.find((item) => item.domain === 'global'));
 	const domainScores = $derived(
@@ -40,8 +63,28 @@
 	);
 
 	onMount(() => {
-		void loadAll();
+		void init();
 	});
+
+	async function init() {
+		const loadedProjects = await projectOptionsStore.ensureLoaded();
+		void loadMembers(loadedProjects.map((project) => project.workspace_id));
+		await loadAll();
+	}
+
+	async function loadMembers(workspaceIds: string[]) {
+		const uniqueIds = Array.from(new Set(workspaceIds.filter(Boolean)));
+		if (uniqueIds.length === 0) return;
+		const results = await Promise.all(uniqueIds.map((wsId) => membersApi.list(wsId)));
+		const next: Record<string, WorkspaceMember> = {};
+		for (const res of results) {
+			if (res.code !== 0 || !res.data) continue;
+			for (const member of res.data.items ?? []) {
+				if (member.user_id) next[member.user_id] = member;
+			}
+		}
+		membersById = next;
+	}
 
 	async function loadAll() {
 		await Promise.all([loadTrust(), loadAppeals()]);
@@ -74,16 +117,8 @@
 
 	function levelTone(level: string): string {
 		switch (level) {
-			case 'observer':
-				return 'bg-surface text-fg';
-			case 'advisor':
-				return 'bg-surface text-fg';
-			case 'voter':
-				return 'bg-surface text-fg';
 			case 'vetoer':
 				return 'bg-warning-soft text-warning';
-			case 'autonomous':
-				return 'bg-surface text-fg';
 			default:
 				return 'bg-surface text-fg';
 		}
@@ -112,36 +147,62 @@
 		return get(t)(`trustCommon.level.${level}`) || level;
 	}
 
+	function domainLabel(domain: string): string {
+		if (domain === 'global') return get(t)('governanceUi.trust.globalDomain');
+		return domain;
+	}
+
+	function projectName(id: string): string {
+		return projectNameById[id] || get(t)('governanceUi.trust.projectFallback');
+	}
+
 	function appealStatusLabel(status: Appeal['status']): string {
 		return get(t)(`appeals.status.${status}`) || status;
 	}
 </script>
 
 <svelte:head>
-	<title>{$t('pageTitle.userTrust', { values: { id: userId } })}</title>
+	<title>{$t('governanceUi.trust.profileTitle', { values: { name: profileName } })}</title>
 </svelte:head>
 
 <div class="mx-auto max-w-6xl space-y-4">
 	<div class="rounded-card border border-line bg-raised p-4">
+		<div class="mb-3">
+			<a
+				href={resolve('/(app)/trust-board')}
+				class="inline-flex items-center text-meta text-fg-muted hover:text-fg hover:underline"
+			>
+				{$t('governanceUi.trust.backToBoard')}
+			</a>
+		</div>
 		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
 			<div>
 				<h1 class="text-page font-semibold text-fg">
-					{$t('trustProfile.title')}
+					{$t('governanceUi.trust.profileTitle', { values: { name: profileName } })}
 				</h1>
 				<p class="text-support text-fg-muted">
-					{$t('trustProfile.subtitle', { values: { id: userId } })}
+					{$t('governanceUi.trust.profileSubtitle')}
 				</p>
 			</div>
-			<div class="flex gap-2">
-				<input
-					type="text"
-					bind:value={projectId}
-					placeholder={$t('trustProfile.projectIdPlaceholder')}
-					class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-				/>
-				<Button variant="primary" onclick={loadAll} loading={loading || loadingAppeals}
-					>{$t('common.search')}</Button
+			<div class="w-full max-w-xs">
+				<label for="user-trust-project" class="mb-1 block text-meta text-fg-muted"
+					>{$t('impactReview.project')}</label
 				>
+				<select
+					id="user-trust-project"
+					bind:value={projectId}
+					onchange={loadAll}
+					class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				>
+					<option value="">{$t('governanceUi.trust.allProjects')}</option>
+					{#each groupedProjects as group, index (index)}
+						<optgroup label={group.workspaceName}>
+							{#each group.items as project (project.id)}
+								<option value={project.id}>{project.name}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</select>
 			</div>
 		</div>
 
@@ -185,7 +246,7 @@
 							{#each domainScores as item (item.project_id + item.domain)}
 								<div>
 									<div class="mb-1 flex items-center justify-between text-meta text-fg-muted">
-										<span>{item.domain}</span>
+										<span>{domainLabel(item.domain)} · {projectName(item.project_id)}</span>
 										<span>{item.score}</span>
 									</div>
 									<div class="h-2 rounded bg-surface">
@@ -210,7 +271,9 @@
 						{#each timeline as item (item.project_id + item.domain + item.updated_at)}
 							<div class="rounded border border-line px-3 py-2 text-support">
 								<div class="flex items-center justify-between gap-2">
-									<div class="font-medium text-fg">{item.domain}</div>
+									<div class="font-medium text-fg">
+										{domainLabel(item.domain)} · {projectName(item.project_id)}
+									</div>
 									<div class="text-meta text-fg-muted">
 										{new Date(item.updated_at).toLocaleString()}
 									</div>
@@ -231,7 +294,7 @@
 
 				<div class="rounded-card border border-line p-4">
 					<h2 class="text-support font-semibold text-fg">
-						{$t('trustProfile.changeLogTitle')}
+						{$t('governanceUi.trust.relatedAppealsTitle')}
 					</h2>
 					{#if loadingAppeals}
 						<div class="mt-3 text-support text-fg-muted">{$t('common.loading')}</div>

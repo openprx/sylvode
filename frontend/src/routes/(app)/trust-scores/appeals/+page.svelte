@@ -4,9 +4,12 @@
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { authStore } from '#lib/stores/auth.js';
+	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { vetoApi } from '#lib/api/veto.js';
 	import { isAdminUser } from '#lib/utils/auth.js';
 	import { trustApi, type Appeal, type AppealStatus } from '#lib/api/trust.js';
+	import { directoryName } from '#lib/people/display.js';
 	import { FieldErrors, focusFirstInvalid } from '#lib/ui/form/field-errors.svelte.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
@@ -16,8 +19,11 @@
 	import Textarea from '#lib/components/Textarea.svelte';
 
 	let myVetoScopeKeys = $state<Set<string>>(new Set());
+	let membersById = $state<Record<string, WorkspaceMember>>({});
 
 	const isProjectAdmin = $derived(isAdminUser($authStore.user));
+	const meId = $derived($authStore.user?.id || '');
+	const meName = $derived($authStore.user?.name || '');
 
 	let loading = $state(false);
 	let saving = $state(false);
@@ -32,6 +38,9 @@
 	let createForm = $state({
 		log_id: '',
 		reason: '',
+		evidenceSummary: '',
+		evidenceLink: '',
+		useAdvancedJson: false,
 		evidence: ''
 	});
 
@@ -41,8 +50,35 @@
 	});
 
 	onMount(() => {
-		void load();
+		void init();
 	});
+
+	async function init() {
+		const projects = await projectOptionsStore.ensureLoaded();
+		void loadMembers(projects.map((p) => p.workspace_id));
+		await load();
+	}
+
+	async function loadMembers(workspaceIds: string[]) {
+		const uniqueIds = Array.from(new Set(workspaceIds.filter(Boolean)));
+		if (uniqueIds.length === 0) return;
+		const results = await Promise.all(uniqueIds.map((wsId) => membersApi.list(wsId)));
+		const next: Record<string, WorkspaceMember> = {};
+		for (const res of results) {
+			if (res.code !== 0 || !res.data) continue;
+			for (const member of res.data.items ?? []) {
+				if (member.user_id) next[member.user_id] = member;
+			}
+		}
+		membersById = next;
+	}
+
+	function appellantName(appellantId: string): string {
+		if (appellantId && appellantId === meId && meName) return meName;
+		const member = appellantId ? membersById[appellantId] : undefined;
+		if (member) return directoryName(member, get(t));
+		return get(t)('governanceUi.appeals.appellantFallback');
+	}
 
 	async function load() {
 		loading = true;
@@ -59,8 +95,8 @@
 	}
 
 	async function loadMyVetoScopes() {
-		const meId = $authStore.user?.id;
-		if (!meId) {
+		const currentUserId = $authStore.user?.id;
+		if (!currentUserId) {
 			myVetoScopeKeys = new Set();
 			return;
 		}
@@ -74,7 +110,7 @@
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local scratch collection, not reactive state
 		const next = new Set<string>();
 		for (const row of res.data.items || []) {
-			if (row.user_id === meId && row.project_id && row.domain) {
+			if (row.user_id === currentUserId && row.project_id && row.domain) {
 				next.add(`${row.project_id}:${row.domain}`);
 			}
 		}
@@ -119,11 +155,22 @@
 			createErrors.set('reason', get(t)('appeals.invalidCreateForm'));
 		}
 		let evidence: unknown = undefined;
-		if (createForm.evidence.trim()) {
-			try {
-				evidence = JSON.parse(createForm.evidence);
-			} catch {
-				createErrors.set('evidence', get(t)('appeals.invalidEvidence'));
+		if (createForm.useAdvancedJson) {
+			if (createForm.evidence.trim()) {
+				try {
+					evidence = JSON.parse(createForm.evidence);
+				} catch {
+					createErrors.set('evidence', get(t)('appeals.invalidEvidence'));
+				}
+			}
+		} else {
+			const summary = createForm.evidenceSummary.trim();
+			const link = createForm.evidenceLink.trim();
+			if (summary || link) {
+				evidence = {
+					...(summary ? { summary } : {}),
+					...(link ? { reference_url: link } : {})
+				};
 			}
 		}
 		if (createErrors.any) {
@@ -145,7 +192,14 @@
 		}
 		toast.success(get(t)('appeals.createSuccess'));
 		showCreate = false;
-		createForm = { log_id: '', reason: '', evidence: '' };
+		createForm = {
+			log_id: '',
+			reason: '',
+			evidenceSummary: '',
+			evidenceLink: '',
+			useAdvancedJson: false,
+			evidence: ''
+		};
 		await load();
 	}
 
@@ -257,7 +311,7 @@
 								<p class="mt-1 text-meta text-fg-muted">
 									{$t('appeals.meta', {
 										values: {
-											appellant: item.appellant_id,
+											appellant: appellantName(item.appellant_id),
 											created: new Date(item.created_at).toLocaleString()
 										}
 									})}
@@ -323,14 +377,33 @@
 			rows={4}
 			required
 		/>
-		<Textarea
-			label={$t('appeals.evidenceInput')}
-			bind:value={createForm.evidence}
-			error={createErrors.get('evidence')}
-			oninput={() => createErrors.clear('evidence')}
-			rows={3}
-			hint={$t('appeals.evidenceHint')}
-		/>
+		{#if !createForm.useAdvancedJson}
+			<Textarea
+				label={$t('governanceUi.appeals.evidenceSummaryLabel')}
+				placeholder={$t('governanceUi.appeals.evidenceSummaryPlaceholder')}
+				bind:value={createForm.evidenceSummary}
+				rows={3}
+			/>
+			<Input
+				type="url"
+				label={$t('governanceUi.appeals.evidenceLinkLabel')}
+				placeholder={$t('governanceUi.appeals.evidenceLinkPlaceholder')}
+				bind:value={createForm.evidenceLink}
+			/>
+		{:else}
+			<Textarea
+				label={$t('appeals.evidenceInput')}
+				bind:value={createForm.evidence}
+				error={createErrors.get('evidence')}
+				oninput={() => createErrors.clear('evidence')}
+				rows={3}
+				hint={$t('appeals.evidenceHint')}
+			/>
+		{/if}
+		<label class="inline-flex items-center gap-2 text-meta text-fg-muted">
+			<input type="checkbox" bind:checked={createForm.useAdvancedJson} />
+			{$t('governanceUi.appeals.advancedJsonToggle')}
+		</label>
 		<div class="flex justify-end gap-2">
 			<Button variant="secondary" onclick={() => (showCreate = false)}>{$t('common.cancel')}</Button
 			>
@@ -357,7 +430,7 @@
 			}}
 			class="space-y-4"
 		>
-			<div class="rounded-control border border-line bg-surface p-3 space-y-1">
+			<div class="space-y-1 rounded-control border border-line bg-surface p-3">
 				<p class="text-support font-medium text-fg">
 					{$t('appeals.logId', { values: { id: reviewTarget.log_id } })}
 				</p>

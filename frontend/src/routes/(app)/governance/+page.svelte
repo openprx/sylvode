@@ -1,8 +1,11 @@
 <script lang="ts">
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { authStore } from '#lib/stores/auth.js';
+	import { isAdminUser } from '#lib/utils/auth.js';
 	import { proposalsApi } from '#lib/api/proposals.js';
 	import { governanceExtApi } from '#lib/api/governance-ext.js';
 	import { governanceApi } from '#lib/api/governance.js';
@@ -51,6 +54,8 @@
 		passRate: number;
 		code: number;
 	}
+
+	const isAdmin = $derived(isAdminUser($authStore.user));
 
 	let loading = $state(true);
 	let activeProposals = $state(0);
@@ -156,29 +161,36 @@
 		}
 	]);
 
-	const systemModules = $derived.by((): GovernanceModuleCard[] => [
-		{
-			id: 'trustAppeals',
-			titleKey: 'governanceCenter.modules.trustAppeals.title',
-			descriptionKey: 'governanceCenter.modules.trustAppeals.description',
-			href: '/trust-scores/appeals',
-			group: 'system'
-		},
-		{
-			id: 'config',
-			titleKey: 'governanceCenter.modules.config.title',
-			descriptionKey: 'governanceCenter.modules.config.description',
-			href: '/governance/config',
-			group: 'system'
-		},
-		{
-			id: 'auditLogs',
-			titleKey: 'governanceCenter.modules.auditLogs.title',
-			descriptionKey: 'governanceCenter.modules.auditLogs.description',
-			href: '/governance/audit-logs',
-			group: 'system'
+	const systemModules = $derived.by((): GovernanceModuleCard[] => {
+		const cards: GovernanceModuleCard[] = [
+			{
+				id: 'trustAppeals',
+				titleKey: 'governanceCenter.modules.trustAppeals.title',
+				descriptionKey: 'governanceCenter.modules.trustAppeals.description',
+				href: '/trust-scores/appeals',
+				group: 'system'
+			}
+		];
+		if (isAdmin) {
+			cards.push(
+				{
+					id: 'config',
+					titleKey: 'governanceCenter.modules.config.title',
+					descriptionKey: 'governanceCenter.modules.config.description',
+					href: '/governance/config',
+					group: 'system'
+				},
+				{
+					id: 'auditLogs',
+					titleKey: 'governanceCenter.modules.auditLogs.title',
+					descriptionKey: 'governanceCenter.modules.auditLogs.description',
+					href: '/governance/audit-logs',
+					group: 'system'
+				}
+			);
 		}
-	]);
+		return cards;
+	});
 
 	onMount(() => {
 		void init();
@@ -190,63 +202,19 @@
 		if (!selectedProjectId && projects.length > 0) {
 			selectedProjectId = projects[0].id;
 		}
-		const decisionTask = aggregateMonthlyDecisions(projects.map((project) => project.id));
-		await Promise.all([loadOverview(decisionTask), loadModuleStats(decisionTask)]);
+		await loadDashboard(projects.map((project) => project.id));
 		loading = false;
 	}
 
 	async function handleProjectChange() {
-		const decisionTask = aggregateMonthlyDecisions(projectOptions.map((project) => project.id));
-		await Promise.all([loadOverview(decisionTask), loadModuleStats(decisionTask)]);
-	}
-
-	async function loadOverview(decisionsTask?: Promise<DecisionAggregate>) {
-		const decisionTask =
-			decisionsTask ?? aggregateMonthlyDecisions(projectOptions.map((project) => project.id));
-
-		const [openRes, votingRes, decisionsRes, trustRes] = await Promise.all([
-			proposalsApi.list({ status: 'open', page: 1, per_page: 1 }),
-			proposalsApi.list({ status: 'voting', page: 1, per_page: 1 }),
-			decisionTask,
-			trustApi.listTrustScores({ domain: 'all', page: 1, per_page: 200 })
-		]);
-
-		if (openRes.code === 0 && openRes.data && votingRes.code === 0 && votingRes.data) {
-			activeProposals = (openRes.data.total ?? 0) + (votingRes.data.total ?? 0);
-			pendingVotes = votingRes.data.total ?? 0;
-		} else {
-			activeProposals = 0;
-			pendingVotes = 0;
-		}
-
-		if (decisionsRes.code === 0) {
-			monthlyDecisions = decisionsRes.total;
-		} else {
-			monthlyDecisions = 0;
-		}
-
-		if (trustRes.code === 0 && trustRes.data) {
-			const scores = trustRes.data.items.map((item) => item.score);
-			averageTrustScore =
-				scores.length > 0 ? scores.reduce((sum, value) => sum + value, 0) / scores.length : 0;
-		} else {
-			averageTrustScore = 0;
-		}
-
-		if (
-			openRes.code !== 0 ||
-			votingRes.code !== 0 ||
-			decisionsRes.code !== 0 ||
-			trustRes.code !== 0
-		) {
-			toast.error(get(t)('governanceCenter.overview.loadFailed'));
-		}
-	}
-
-	async function loadModuleStats(decisionsTask?: Promise<DecisionAggregate>) {
 		moduleStatsLoading = true;
-		const decisionTask =
-			decisionsTask ?? aggregateMonthlyDecisions(projectOptions.map((project) => project.id));
+		await loadProjectScopedStats();
+		moduleStatsLoading = false;
+	}
+
+	async function loadDashboard(projectIds: string[]) {
+		moduleStatsLoading = true;
+		const translate = get(t);
 
 		const [
 			openRes,
@@ -262,7 +230,7 @@
 			proposalsApi.list({ status: 'open', page: 1, per_page: 1 }),
 			proposalsApi.list({ status: 'voting', page: 1, per_page: 1 }),
 			proposalsApi.list({ page: 1, per_page: 1 }),
-			decisionTask,
+			aggregateMonthlyDecisions(projectIds),
 			trustApi.listTrustScores({ domain: 'all', page: 1, per_page: 200 }),
 			impactReviewsApi.list({ status: 'pending', page: 1, per_page: 1 }),
 			impactReviewsApi.list({ status: 'completed', page: 1, per_page: 1 }),
@@ -274,36 +242,38 @@
 			...moduleStats
 		};
 
-		if (
-			openRes.code === 0 &&
-			openRes.data &&
-			votingRes.code === 0 &&
-			votingRes.data &&
-			allProposalsRes.code === 0 &&
-			allProposalsRes.data
-		) {
-			const active = (openRes.data.total ?? 0) + (votingRes.data.total ?? 0);
-			nextStats.proposals = $t('governanceCenter.stats.proposals', {
-				values: { active, total: allProposalsRes.data.total ?? 0 }
-			});
+		if (openRes.code === 0 && openRes.data && votingRes.code === 0 && votingRes.data) {
+			activeProposals = (openRes.data.total ?? 0) + (votingRes.data.total ?? 0);
+			pendingVotes = votingRes.data.total ?? 0;
+			if (allProposalsRes.code === 0 && allProposalsRes.data) {
+				nextStats.proposals = translate('governanceCenter.stats.proposals', {
+					values: { active: activeProposals, total: allProposalsRes.data.total ?? 0 }
+				});
+			}
+		} else {
+			activeProposals = 0;
+			pendingVotes = 0;
 		}
 
 		if (decisionsRes.code === 0) {
-			nextStats.decisions = $t('governanceCenter.stats.decisions', {
+			monthlyDecisions = decisionsRes.total;
+			nextStats.decisions = translate('governanceCenter.stats.decisions', {
 				values: { total: decisionsRes.total, rate: formatPercent(decisionsRes.passRate) }
 			});
+		} else {
+			monthlyDecisions = 0;
 		}
 
 		if (trustRes.code === 0 && trustRes.data) {
 			const members = trustRes.data.total ?? trustRes.data.items.length;
-			const scoreList = trustRes.data.items.map((item) => item.score);
-			const avg =
-				scoreList.length > 0
-					? scoreList.reduce((sum, score) => sum + score, 0) / scoreList.length
-					: 0;
-			nextStats.trustBoard = $t('governanceCenter.stats.trustBoard', {
-				values: { members, average: avg.toFixed(1) }
+			const scores = trustRes.data.items.map((item) => item.score);
+			averageTrustScore =
+				scores.length > 0 ? scores.reduce((sum, value) => sum + value, 0) / scores.length : 0;
+			nextStats.trustBoard = translate('governanceCenter.stats.trustBoard', {
+				values: { members, average: averageTrustScore.toFixed(1) }
 			});
+		} else {
+			averageTrustScore = 0;
 		}
 
 		if (
@@ -312,55 +282,12 @@
 			impactDoneRes.code === 0 &&
 			impactDoneRes.data
 		) {
-			nextStats.impactReviews = $t('governanceCenter.stats.impactReviews', {
+			nextStats.impactReviews = translate('governanceCenter.stats.impactReviews', {
 				values: {
 					pending: impactPendingRes.data.total ?? 0,
 					completed: impactDoneRes.data.total ?? 0
 				}
 			});
-		}
-
-		if (selectedProjectId) {
-			const [templateRes, auditReportsRes, configRes, auditLogsTodayRes] = await Promise.all([
-				proposalTemplatesApi.list({ project_id: selectedProjectId }),
-				governanceExtApi.listProjectAuditReports(selectedProjectId, { page: 1, per_page: 1 }),
-				governanceApi.getConfig(selectedProjectId),
-				governanceApi.listAuditLogs({
-					project_id: selectedProjectId,
-					start_at: getTodayStartIso(),
-					end_at: new Date().toISOString(),
-					page: 1,
-					per_page: 1
-				})
-			]);
-
-			if (templateRes.code === 0 && templateRes.data) {
-				nextStats.proposalTemplates = $t('governanceCenter.stats.proposalTemplates', {
-					values: { count: templateRes.data.total ?? 0 }
-				});
-			}
-
-			if (auditReportsRes.code === 0 && auditReportsRes.data) {
-				if (auditReportsRes.data.items.length > 0) {
-					nextStats.auditReports = $t('governanceCenter.stats.latestReport', {
-						values: { date: formatDateLabel(auditReportsRes.data.items[0].generated_at) }
-					});
-				} else {
-					nextStats.auditReports = $t('governanceCenter.stats.noReports');
-				}
-			}
-
-			if (configRes.code === 0 && configRes.data) {
-				nextStats.config = $t('governanceCenter.stats.configUpdated', {
-					values: { date: formatDateLabel(configRes.data.updated_at) }
-				});
-			}
-
-			if (auditLogsTodayRes.code === 0 && auditLogsTodayRes.data) {
-				nextStats.auditLogs = $t('governanceCenter.stats.auditLogs', {
-					values: { count: auditLogsTodayRes.data.total ?? 0 }
-				});
-			}
 		}
 
 		if (
@@ -371,13 +298,77 @@
 		) {
 			const pending = appealsPendingRes.data.total ?? 0;
 			const processed = Math.max(0, (appealsAllRes.data.total ?? 0) - pending);
-			nextStats.trustAppeals = $t('governanceCenter.stats.trustAppeals', {
+			nextStats.trustAppeals = translate('governanceCenter.stats.trustAppeals', {
 				values: { pending, processed }
 			});
 		}
 
+		if (
+			openRes.code !== 0 ||
+			votingRes.code !== 0 ||
+			decisionsRes.code !== 0 ||
+			trustRes.code !== 0
+		) {
+			toast.error(translate('governanceCenter.overview.loadFailed'));
+		}
+
 		moduleStats = nextStats;
+		await loadProjectScopedStats();
 		moduleStatsLoading = false;
+	}
+
+	async function loadProjectScopedStats() {
+		if (!selectedProjectId) return;
+		const translate = get(t);
+		const nextStats: Record<GovernanceModuleId, string> = { ...moduleStats };
+
+		const [templateRes, auditReportsRes] = await Promise.all([
+			proposalTemplatesApi.list({ project_id: selectedProjectId }),
+			governanceExtApi.listProjectAuditReports(selectedProjectId, { page: 1, per_page: 1 })
+		]);
+
+		if (templateRes.code === 0 && templateRes.data) {
+			nextStats.proposalTemplates = translate('governanceCenter.stats.proposalTemplates', {
+				values: { count: templateRes.data.total ?? 0 }
+			});
+		}
+
+		if (auditReportsRes.code === 0 && auditReportsRes.data) {
+			if (auditReportsRes.data.items.length > 0) {
+				nextStats.auditReports = translate('governanceCenter.stats.latestReport', {
+					values: { date: formatDateLabel(auditReportsRes.data.items[0].generated_at) }
+				});
+			} else {
+				nextStats.auditReports = translate('governanceCenter.stats.noReports');
+			}
+		}
+
+		if (isAdmin) {
+			const [configRes, auditLogsTodayRes] = await Promise.all([
+				governanceApi.getConfig(selectedProjectId),
+				governanceApi.listAuditLogs({
+					project_id: selectedProjectId,
+					start_at: getTodayStartIso(),
+					end_at: new Date().toISOString(),
+					page: 1,
+					per_page: 1
+				})
+			]);
+
+			if (configRes.code === 0 && configRes.data) {
+				nextStats.config = translate('governanceCenter.stats.configUpdated', {
+					values: { date: formatDateLabel(configRes.data.updated_at) }
+				});
+			}
+
+			if (auditLogsTodayRes.code === 0 && auditLogsTodayRes.data) {
+				nextStats.auditLogs = translate('governanceCenter.stats.auditLogs', {
+					values: { count: auditLogsTodayRes.data.total ?? 0 }
+				});
+			}
+		}
+
+		moduleStats = nextStats;
 	}
 
 	async function aggregateMonthlyDecisions(
@@ -466,36 +457,240 @@
 	<title>{$t('pageTitle.governanceCenter')}</title>
 </svelte:head>
 
+{#snippet moduleIcon(id: GovernanceModuleId)}
+	{#if id === 'proposals'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"
+			/>
+			<path stroke-linecap="round" stroke-linejoin="round" d="M14 3v5h5" />
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M9 13h6M9 17h6M15.5 11.5l2-2 1.5 1.5-2 2L15 13z"
+			/>
+		</svg>
+	{:else if id === 'decisions'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16" />
+			<path stroke-linecap="round" stroke-linejoin="round" d="M7 15V9m5 6V5m5 10v-3" />
+			<path stroke-linecap="round" stroke-linejoin="round" d="m6 8 4-3 4 2 4-3" />
+		</svg>
+	{:else if id === 'trustBoard'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M8 4h8v2a4 4 0 0 1-4 4 4 4 0 0 1-4-4z"
+			/>
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M6 6H4a3 3 0 0 0 3 3m11-3h2a3 3 0 0 1-3 3"
+			/>
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M10 14h4m-6 6h8a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2z"
+			/>
+		</svg>
+	{:else if id === 'impactReviews'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<circle cx="11" cy="11" r="6" />
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="m20 20-4.2-4.2M8.5 12.5l1.8 1.8 3.2-3.2"
+			/>
+			<path stroke-linecap="round" stroke-linejoin="round" d="M4 20h7M4 17h5" />
+		</svg>
+	{:else if id === 'proposalTemplates'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<rect x="4" y="5" width="10" height="12" rx="2" />
+			<rect x="10" y="8" width="10" height="12" rx="2" />
+			<path stroke-linecap="round" stroke-linejoin="round" d="M7 9h4m-4 3h4" />
+		</svg>
+	{:else if id === 'auditReports'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<rect x="6" y="4" width="12" height="16" rx="2" />
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M9 4h6v3H9zM9 11h6m-6 3h3m2 1.5 1.5 1.5 2.5-2.5"
+			/>
+		</svg>
+	{:else if id === 'trustAppeals'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 9h14" />
+			<path stroke-linecap="round" stroke-linejoin="round" d="m7 9-2 4h4zm12 0-2 4h4z" />
+			<path stroke-linecap="round" stroke-linejoin="round" d="M9 19h6" />
+		</svg>
+	{:else if id === 'config'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
+			/>
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1A1.7 1.7 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"
+			/>
+		</svg>
+	{:else if id === 'auditLogs'}
+		<svg
+			class="h-8 w-8"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.8"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<circle cx="8" cy="8" r="3" />
+			<path
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				d="M8 6.5V8h1.5M13 6h7M13 10h7M4 16h16M4 20h10"
+			/>
+		</svg>
+	{/if}
+{/snippet}
+
+{#snippet moduleGrid(modules: GovernanceModuleCard[])}
+	<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+		{#each modules as module (module.id)}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
+			<a
+				href={module.href}
+				class={`group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5 ${
+					module.disabled ? 'pointer-events-none opacity-60' : ''
+				}`}
+			>
+				<div class="flex items-start justify-between gap-3">
+					<div>
+						<span class={`inline-flex ${getIconColorClass(module.group)}`}>
+							{@render moduleIcon(module.id)}
+						</span>
+						<h3 class="mt-3 text-body font-semibold text-fg">
+							{$t(module.titleKey)}
+						</h3>
+						<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
+						{#if moduleStatsLoading}
+							<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
+						{:else}
+							<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
+						{/if}
+						{#if module.disabled}
+							<p class="mt-2 text-meta text-fg-muted">
+								{$t('governanceCenter.auditReportsProjectHint')}
+							</p>
+						{/if}
+					</div>
+					<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
+				</div>
+			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		{/each}
+	</div>
+{/snippet}
+
 <div class="mx-auto max-w-7xl space-y-6">
 	<section class="rounded-card border border-line bg-raised p-5">
-		<div class="flex items-start justify-between gap-4">
+		<div class="flex flex-wrap items-start justify-between gap-4">
 			<div>
 				<h1 class="text-page font-semibold text-fg">
 					{$t('governanceCenter.title')}
 				</h1>
 				<p class="mt-1 text-support text-fg-muted">{$t('governanceCenter.subtitle')}</p>
 			</div>
-			{#if projectOptions.length > 0}
-				<div class="w-full max-w-xs">
-					<label for="governance-center-project" class="mb-1 block text-meta text-fg-muted"
-						>{$t('governanceCenter.currentProject')}</label
-					>
-					<select
-						id="governance-center-project"
-						bind:value={selectedProjectId}
-						onchange={handleProjectChange}
-						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
-					>
-						{#each groupedProjectOptions as group, index (index)}
-							<optgroup label={group.workspaceName}>
-								{#each group.items as project (project.id)}
-									<option value={project.id}>{project.name}</option>
-								{/each}
-							</optgroup>
-						{/each}
-					</select>
-				</div>
-			{/if}
+			<div class="flex flex-wrap items-end gap-3">
+				{#if projectOptions.length > 0}
+					<div class="w-56">
+						<label for="governance-center-project" class="mb-1 block text-meta text-fg-muted"
+							>{$t('governanceCenter.currentProject')}</label
+						>
+						<select
+							id="governance-center-project"
+							bind:value={selectedProjectId}
+							onchange={handleProjectChange}
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+						>
+							{#each groupedProjectOptions as group, index (index)}
+								<optgroup label={group.workspaceName}>
+									{#each group.items as project (project.id)}
+										<option value={project.id}>{project.name}</option>
+									{/each}
+								</optgroup>
+							{/each}
+						</select>
+					</div>
+				{/if}
+				<a
+					href={resolve('/(app)/proposals/new')}
+					class="inline-flex shrink-0 items-center rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary"
+				>
+					{$t('governanceUi.overview.newProposal')}
+				</a>
+			</div>
 		</div>
 
 		<div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -517,594 +712,20 @@
 		<h2 class="text-support font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.core')}
 		</h2>
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-			{#each coreModules as module, index (index)}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
-				<a
-					href={module.href}
-					class="group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5"
-				>
-					<div class="flex items-start justify-between gap-3">
-						<div>
-							<span class={`inline-flex ${getIconColorClass(module.group)}`}>
-								{#if module.id === 'proposals'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M14 3v5h5" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M9 13h6M9 17h6M15.5 11.5l2-2 1.5 1.5-2 2L15 13z"
-										/>
-									</svg>
-								{:else if module.id === 'decisions'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M7 15V9m5 6V5m5 10v-3"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="m6 8 4-3 4 2 4-3" />
-									</svg>
-								{:else if module.id === 'trustBoard'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M8 4h8v2a4 4 0 0 1-4 4 4 4 0 0 1-4-4z"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M6 6H4a3 3 0 0 0 3 3m11-3h2a3 3 0 0 1-3 3"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M10 14h4m-6 6h8a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2z"
-										/>
-									</svg>
-								{:else if module.id === 'impactReviews'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<circle cx="11" cy="11" r="6" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m20 20-4.2-4.2M8.5 12.5l1.8 1.8 3.2-3.2"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M4 20h7M4 17h5" />
-									</svg>
-								{:else if module.id === 'proposalTemplates'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<rect x="4" y="5" width="10" height="12" rx="2" />
-										<rect x="10" y="8" width="10" height="12" rx="2" />
-										<path stroke-linecap="round" stroke-linejoin="round" d="M7 9h4m-4 3h4" />
-									</svg>
-								{:else if module.id === 'auditReports'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<rect x="6" y="4" width="12" height="16" rx="2" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M9 4h6v3H9zM9 11h6m-6 3h3m2 1.5 1.5 1.5 2.5-2.5"
-										/>
-									</svg>
-								{:else if module.id === 'trustAppeals'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 9h14" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m7 9-2 4h4zm12 0-2 4h4z"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M9 19h6" />
-									</svg>
-								{:else if module.id === 'config'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1A1.7 1.7 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"
-										/>
-									</svg>
-								{:else if module.id === 'auditLogs'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<circle cx="8" cy="8" r="3" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M8 6.5V8h1.5M13 6h7M13 10h7M4 16h16M4 20h10"
-										/>
-									</svg>
-								{/if}
-							</span>
-							<h3 class="mt-3 text-body font-semibold text-fg">
-								{$t(module.titleKey)}
-							</h3>
-							<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
-							{#if moduleStatsLoading}
-								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
-							{:else}
-								<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
-							{/if}
-						</div>
-						<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
-					</div>
-				</a>
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			{/each}
-		</div>
+		{@render moduleGrid(coreModules)}
 	</section>
 
 	<section class="space-y-3">
 		<h2 class="text-support font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.reviewAndTemplate')}
 		</h2>
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-			{#each reviewModules as module, index (index)}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
-				<a
-					href={module.href}
-					class={`group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5 ${
-						module.disabled ? 'pointer-events-none opacity-60' : ''
-					}`}
-				>
-					<div class="flex items-start justify-between gap-3">
-						<div>
-							<span class={`inline-flex ${getIconColorClass(module.group)}`}>
-								{#if module.id === 'proposals'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M14 3v5h5" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M9 13h6M9 17h6M15.5 11.5l2-2 1.5 1.5-2 2L15 13z"
-										/>
-									</svg>
-								{:else if module.id === 'decisions'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M7 15V9m5 6V5m5 10v-3"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="m6 8 4-3 4 2 4-3" />
-									</svg>
-								{:else if module.id === 'trustBoard'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M8 4h8v2a4 4 0 0 1-4 4 4 4 0 0 1-4-4z"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M6 6H4a3 3 0 0 0 3 3m11-3h2a3 3 0 0 1-3 3"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M10 14h4m-6 6h8a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2z"
-										/>
-									</svg>
-								{:else if module.id === 'impactReviews'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<circle cx="11" cy="11" r="6" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m20 20-4.2-4.2M8.5 12.5l1.8 1.8 3.2-3.2"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M4 20h7M4 17h5" />
-									</svg>
-								{:else if module.id === 'proposalTemplates'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<rect x="4" y="5" width="10" height="12" rx="2" />
-										<rect x="10" y="8" width="10" height="12" rx="2" />
-										<path stroke-linecap="round" stroke-linejoin="round" d="M7 9h4m-4 3h4" />
-									</svg>
-								{:else if module.id === 'auditReports'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<rect x="6" y="4" width="12" height="16" rx="2" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M9 4h6v3H9zM9 11h6m-6 3h3m2 1.5 1.5 1.5 2.5-2.5"
-										/>
-									</svg>
-								{:else if module.id === 'trustAppeals'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 9h14" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m7 9-2 4h4zm12 0-2 4h4z"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M9 19h6" />
-									</svg>
-								{:else if module.id === 'config'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1A1.7 1.7 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"
-										/>
-									</svg>
-								{:else if module.id === 'auditLogs'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<circle cx="8" cy="8" r="3" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M8 6.5V8h1.5M13 6h7M13 10h7M4 16h16M4 20h10"
-										/>
-									</svg>
-								{/if}
-							</span>
-							<h3 class="mt-3 text-body font-semibold text-fg">
-								{$t(module.titleKey)}
-							</h3>
-							<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
-							{#if moduleStatsLoading}
-								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
-							{:else}
-								<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
-							{/if}
-							{#if module.disabled}
-								<p class="mt-2 text-meta text-fg-muted">
-									{$t('governanceCenter.auditReportsProjectHint')}
-								</p>
-							{/if}
-						</div>
-						<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
-					</div>
-				</a>
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			{/each}
-		</div>
+		{@render moduleGrid(reviewModules)}
 	</section>
 
 	<section class="space-y-3">
 		<h2 class="text-support font-semibold text-fg-muted">
 			{$t('governanceCenter.groups.system')}
 		</h2>
-		<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-			{#each systemModules as module, index (index)}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- in-app paths held in a static module table -->
-				<a
-					href={module.href}
-					class="group rounded-card border border-line bg-raised p-5 transition hover:-translate-y-0.5"
-				>
-					<div class="flex items-start justify-between gap-3">
-						<div>
-							<span class={`inline-flex ${getIconColorClass(module.group)}`}>
-								{#if module.id === 'proposals'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M14 3v5h5" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M9 13h6M9 17h6M15.5 11.5l2-2 1.5 1.5-2 2L15 13z"
-										/>
-									</svg>
-								{:else if module.id === 'decisions'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M7 15V9m5 6V5m5 10v-3"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="m6 8 4-3 4 2 4-3" />
-									</svg>
-								{:else if module.id === 'trustBoard'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M8 4h8v2a4 4 0 0 1-4 4 4 4 0 0 1-4-4z"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M6 6H4a3 3 0 0 0 3 3m11-3h2a3 3 0 0 1-3 3"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M10 14h4m-6 6h8a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2z"
-										/>
-									</svg>
-								{:else if module.id === 'impactReviews'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<circle cx="11" cy="11" r="6" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m20 20-4.2-4.2M8.5 12.5l1.8 1.8 3.2-3.2"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M4 20h7M4 17h5" />
-									</svg>
-								{:else if module.id === 'proposalTemplates'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<rect x="4" y="5" width="10" height="12" rx="2" />
-										<rect x="10" y="8" width="10" height="12" rx="2" />
-										<path stroke-linecap="round" stroke-linejoin="round" d="M7 9h4m-4 3h4" />
-									</svg>
-								{:else if module.id === 'auditReports'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<rect x="6" y="4" width="12" height="16" rx="2" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M9 4h6v3H9zM9 11h6m-6 3h3m2 1.5 1.5 1.5 2.5-2.5"
-										/>
-									</svg>
-								{:else if module.id === 'trustAppeals'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 9h14" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m7 9-2 4h4zm12 0-2 4h4z"
-										/>
-										<path stroke-linecap="round" stroke-linejoin="round" d="M9 19h6" />
-									</svg>
-								{:else if module.id === 'config'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
-										/>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1A1.7 1.7 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"
-										/>
-									</svg>
-								{:else if module.id === 'auditLogs'}
-									<svg
-										class="h-8 w-8"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										viewBox="0 0 24 24"
-										aria-hidden="true"
-									>
-										<circle cx="8" cy="8" r="3" />
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M8 6.5V8h1.5M13 6h7M13 10h7M4 16h16M4 20h10"
-										/>
-									</svg>
-								{/if}
-							</span>
-							<h3 class="mt-3 text-body font-semibold text-fg">
-								{$t(module.titleKey)}
-							</h3>
-							<p class="mt-1 text-support text-fg-muted">{$t(module.descriptionKey)}</p>
-							{#if moduleStatsLoading}
-								<div class="mt-2"><Skeleton width="176px" height="16px" /></div>
-							{:else}
-								<p class="mt-2 text-meta text-fg-muted">{moduleStats[module.id]}</p>
-							{/if}
-						</div>
-						<span class="text-subhead text-fg-muted transition group-hover:text-fg">→</span>
-					</div>
-				</a>
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			{/each}
-		</div>
+		{@render moduleGrid(systemModules)}
 	</section>
 </div>

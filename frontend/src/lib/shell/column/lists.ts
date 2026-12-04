@@ -203,25 +203,25 @@ export function flowList(input: {
 // --- Governance ---
 
 export function governanceRows(input: { instanceAdmin: boolean; tr: Translate }): NavRow[] {
-	const items: Array<[string, string, string]> = [
-		['centre', 'shell.column.governance.centre', '/governance'],
-		['proposals', 'shell.column.governance.proposals', '/proposals'],
-		['templates', 'shell.column.governance.templates', '/proposal-templates'],
-		['impact', 'shell.column.governance.impact', '/impact-reviews'],
-		['decisions', 'shell.column.governance.decisions', '/decisions/analytics'],
-		['trust', 'shell.column.governance.trust', '/trust-board'],
-		['appeals', 'shell.column.governance.appeals', '/trust-scores/appeals']
+	const items: Array<[string, string, string, NavRow['glyph']]> = [
+		['centre', 'shell.column.governance.centre', '/governance', 'landmark'],
+		['proposals', 'shell.column.governance.proposals', '/proposals', 'file-text'],
+		['templates', 'shell.column.governance.templates', '/proposal-templates', 'layout-template'],
+		['impact', 'shell.column.governance.impact', '/impact-reviews', 'list-checks'],
+		['decisions', 'shell.column.governance.decisions', '/decisions/analytics', 'sparkles'],
+		['trust', 'shell.column.governance.trust', '/trust-board', 'star'],
+		['appeals', 'shell.column.governance.appeals', '/trust-scores/appeals', 'flag']
 	];
 	if (input.instanceAdmin)
 		items.push(
-			['config', 'shell.column.governance.config', '/governance/config'],
-			['audit', 'shell.column.governance.audit', '/governance/audit-logs']
+			['config', 'shell.column.governance.config', '/governance/config', 'settings'],
+			['audit', 'shell.column.governance.audit', '/governance/audit-logs', 'clock']
 		);
-	return items.map(([id, key, href]) => ({
+	return items.map(([id, key, href, glyph]) => ({
 		id: `governance:${id}`,
 		label: input.tr(key),
 		href,
-		glyph: 'landmark' as const,
+		glyph,
 		level: 0,
 		parentId: null,
 		attrs: { 'data-governance-row': id }
