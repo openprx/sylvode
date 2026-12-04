@@ -415,7 +415,7 @@
 			}
 		}
 
-		return `${$t('forms.ux.linkedRecord')} #${item.target_id.slice(0, 8)}`;
+		return $t('forms.ux.linkedRecord');
 	}
 
 	function formatDate(value: string): string {
