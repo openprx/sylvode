@@ -15,6 +15,7 @@ pub mod context;
 pub mod decision;
 pub mod decision_domain;
 pub mod email_admin;
+pub mod enterprise;
 pub mod export;
 pub mod extensions_external;
 pub mod flow;

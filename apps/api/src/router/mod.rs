@@ -13,6 +13,7 @@ mod alerts;
 mod auth_workspace;
 mod catalogue;
 mod drafts;
+mod enterprise;
 mod extensions;
 mod flow;
 mod forms;
@@ -38,6 +39,7 @@ pub const ROUTER_SOURCES: &[(&str, &str)] = &[
     ("auth_workspace.rs", include_str!("auth_workspace.rs")),
     ("catalogue.rs", include_str!("catalogue.rs")),
     ("drafts.rs", include_str!("drafts.rs")),
+    ("enterprise.rs", include_str!("enterprise.rs")),
     ("extensions.rs", include_str!("extensions.rs")),
     ("flow.rs", include_str!("flow.rs")),
     ("forms.rs", include_str!("forms.rs")),
@@ -93,6 +95,7 @@ pub fn build_router_with_inbound(
         .merge(integrations::routes(&auth_state))
         .merge(catalogue::routes(&auth_state))
         .merge(drafts::routes(&auth_state))
+        .merge(enterprise::routes(&auth_state))
         .merge(extensions::routes(&auth_state))
         .merge(layouts::routes(&auth_state))
         .merge(nav::routes(&auth_state))

@@ -164,6 +164,9 @@ async fn main() -> anyhow::Result<()> {
         if let Err(err) = api::extensions::providers::prune_expired_cache(&db).await {
             tracing::warn!(error = %err, "plugin provider cache pruning failed");
         }
+        if let Err(err) = api::enterprise::sso::prune_expired_sso_states(&db).await {
+            tracing::warn!(error = %err, "expired SSO auth state pruning failed");
+        }
 
         // Proposal settlement lives here rather than on the API read path, where an unauthorized
         // `GET` used to open a write transaction. The tick is idempotent and guarded by a
