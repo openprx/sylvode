@@ -17,6 +17,7 @@
 		transitionAvailability,
 		type CommerceCapabilities
 	} from '#lib/forms/commerce.js';
+	import { transitionDisplayLabel } from '#lib/forms/ux-helpers.js';
 	import { fieldHiddenByCondition, fieldReadOnlyByCondition } from '#lib/forms/field-conditions.js';
 	let {
 		record,
@@ -88,7 +89,8 @@
 					variant="secondary"
 					disabled={!!pending || !allowed || missing.length > 0}
 					loading={pending === key}
-					onclick={() => run(key, false)}>{key}</Button
+					data-transition-key={key}
+					onclick={() => run(key, false)}>{transitionDisplayLabel(row)}</Button
 				>
 				{#if !allowed}<span class="text-meta text-fg-muted"
 						>{$t('forms.commerce.actorRequired')}</span

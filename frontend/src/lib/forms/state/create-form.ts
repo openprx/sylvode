@@ -7,9 +7,20 @@ import { translate } from '#lib/forms/i18n.js';
 import { isRecord } from '#lib/forms/record-format.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 import { FORM_SCHEMA_VERSION } from '#lib/forms/types/index.js';
+import { uniqueSlugKey } from '#lib/forms/ux-helpers.js';
 
 export class CreateFormController extends FormsController {
 	handleCreateForm = async () => {
+		const usedFieldKeys = new Set(
+			this.s.fieldDrafts.map((field) => field.key.trim()).filter(Boolean)
+		);
+		this.s.fieldDrafts = this.s.fieldDrafts.map((field) => {
+			if (field.key.trim() || !field.label.trim()) return field;
+			const generated = uniqueSlugKey(field.label, usedFieldKeys, field.type || 'field');
+			usedFieldKeys.add(generated);
+			return { ...field, key: generated };
+		});
+
 		let schema: Record<string, unknown>;
 
 		try {
@@ -26,10 +37,18 @@ export class CreateFormController extends FormsController {
 			return;
 		}
 
+		const formKey =
+			this.s.formDraft.key.trim() ||
+			uniqueSlugKey(
+				this.s.formDraft.name,
+				this.s.forms.map((form) => form.key),
+				'form'
+			);
+
 		this.s.formSubmitting = true;
 
 		const response = await formsApi.create(this.s.projectId, {
-			key: this.s.formDraft.key.trim(),
+			key: formKey,
 			name: this.s.formDraft.name.trim(),
 			description: this.s.formDraft.description.trim(),
 			title_template: this.s.formDraft.title_template.trim() || '{id}',

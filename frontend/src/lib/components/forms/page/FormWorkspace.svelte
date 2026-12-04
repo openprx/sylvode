@@ -10,7 +10,6 @@
 	import FormDesignMode from '#lib/components/forms/page/FormDesignMode.svelte';
 	import DetailLayoutMode from '#lib/components/forms/page/DetailLayoutMode.svelte';
 	import RecordListStack from '#lib/components/forms/page/RecordListStack.svelte';
-	import RecordDetailAside from '#lib/components/forms/page/RecordDetailAside.svelte';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 
 	const fp = getFormsPageContext();
@@ -49,13 +48,7 @@
 		</div>
 	{:else}
 		<div class="grid min-w-0 gap-4">
-			{#if s.activeMode === 'data'}
-				<RecordListStack />
-			{/if}
-
-			{#if s.activeMode === 'detail'}
-				<RecordDetailAside />
-			{/if}
+			<RecordListStack />
 		</div>
 	{/if}
 </section>

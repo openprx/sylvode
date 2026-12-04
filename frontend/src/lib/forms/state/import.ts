@@ -100,12 +100,7 @@ export class ImportController extends FormsController {
 		toast.success(translate('forms.importTemplateExported'));
 	};
 
-	loadImportFile = async (event: Event) => {
-		const input = event.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-
-		if (!file) return;
-
+	loadImportFileObject = async (file: File) => {
 		try {
 			this.s.importText = await file.text();
 			this.resetImportPreviewForSourceChange();
@@ -115,6 +110,17 @@ export class ImportController extends FormsController {
 			toast.success(translate('forms.importFileLoaded', { values: { name: file.name } }));
 		} catch {
 			toast.error(translate('forms.importFileFailed'));
+		}
+	};
+
+	loadImportFile = async (event: Event) => {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+
+		if (!file) return;
+
+		try {
+			await this.loadImportFileObject(file);
 		} finally {
 			input.value = '';
 		}

@@ -2,6 +2,7 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
+	import type { UniversalForm } from '#lib/api/forms.js';
 	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import Select from '#lib/ui/select/Select.svelte';
 	import ConfigRows from './ConfigRows.svelte';
@@ -14,16 +15,26 @@
 		type Config,
 		type CommerceCapabilities
 	} from '#lib/forms/commerce.js';
+	import { parseFields, parseOptionsText } from '#lib/forms/designer-schema.js';
+	import { fieldLabel } from '#lib/forms/field-options.js';
 	import type { FieldDraft } from '#lib/forms/page-types.js';
+
 	let {
 		field,
 		caps,
+		forms = [],
+		fields = [],
+		selectOptions,
 		update
 	}: {
 		field: FieldDraft;
 		caps: CommerceCapabilities;
+		forms?: UniversalForm[];
+		fields?: FieldDraft[];
+		selectOptions?: string[];
 		update: (patch: Partial<FieldDraft>) => void;
 	} = $props();
+
 	const relation = $derived(config(field.extra.relation));
 	const reverse = $derived(config(relation.reverse));
 	const claim = $derived(config(relation.claim));
@@ -35,6 +46,27 @@
 			return null;
 		}
 	});
+	const resolvedSelectOptions = $derived(selectOptions ?? parseOptionsText(field.optionsText));
+	const relationFields = $derived(
+		fields.filter((item) => item.type === 'relation' && item.key.trim())
+	);
+	const lookupTargetFields = $derived.by(() => {
+		const viaKey = String(lookup.via ?? '').trim();
+		if (!viaKey) return [];
+		const viaField = relationFields.find((item) => item.key.trim() === viaKey);
+		const targetFormKey = viaField?.relationFormKey?.trim();
+		if (!targetFormKey) return [];
+		const targetForm = forms.find((item) => item.key === targetFormKey);
+		return targetForm ? parseFields(targetForm.schema) : [];
+	});
+	const amountFields = $derived(
+		fields.filter(
+			(item) =>
+				['amount', 'number', 'integer', 'formula', 'computed'].includes(item.type) &&
+				item.key.trim()
+		)
+	);
+
 	function ownerRight(key: string, v: unknown) {
 		update({ ownerCanText: JSON.stringify(withOption(owner ?? {}, key, v), null, 2) });
 	}
@@ -81,6 +113,7 @@
 		/>{$t('forms.commerce.' + key)}</label
 	>
 {/snippet}
+
 {#if field.type === 'relation' && field.relationType !== 'parent_child'}
 	<Select
 		label={$t('forms.commerce.cardinality')}
@@ -129,7 +162,25 @@
 			)}
 		{/if}
 		{#if relation.claim}
-			{@render text('claimForm', claim.form_key, (v) => rel('claim', { ...claim, form_key: v }))}
+			{#if forms.length > 0}
+				<label class="space-y-1">
+					<span class="block text-meta font-medium text-fg-muted"
+						>{$t('forms.commerce.claimForm')}</span
+					>
+					<select
+						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+						value={String(claim.form_key ?? '')}
+						onchange={(e) => rel('claim', { ...claim, form_key: e.currentTarget.value })}
+					>
+						<option value="">{$t('forms.ux.selectTargetForm')}</option>
+						{#each forms as item (item.id)}
+							<option value={item.key}>{item.name}</option>
+						{/each}
+					</select>
+				</label>
+			{:else}
+				{@render text('claimForm', claim.form_key, (v) => rel('claim', { ...claim, form_key: v }))}
+			{/if}
 			{@render text('match', claim.match, (v) => rel('claim', { ...claim, match: v }))}
 			<div class="grid grid-cols-2 gap-2">
 				{#each ['min', 'max'] as key (key)}
@@ -139,11 +190,22 @@
 		{/if}
 	{/if}
 	{#if caps.transitions}
-		<ConfigRows
-			kind="effects"
-			items={rows(field.extra.effects)}
-			onchange={(v) => extra('effects', v.length ? v : undefined)}
-		/>
+		<details
+			class="rounded-card border border-line bg-raised p-2.5"
+			open={rows(field.extra.effects).length > 0}
+		>
+			<summary class="cursor-pointer text-meta font-semibold text-fg-muted">
+				{$t('forms.commerce.effects')}
+			</summary>
+			<div class="mt-2">
+				<ConfigRows
+					kind="effects"
+					items={rows(field.extra.effects)}
+					{fields}
+					onchange={(v) => extra('effects', v.length ? v : undefined)}
+				/>
+			</div>
+		</details>
 	{/if}
 {:else if field.type === 'owner'}
 	{@render text('inherit', field.ownerInherit, (v) => update({ ownerInherit: v }))}
@@ -174,10 +236,53 @@
 		/>
 	{/if}
 {:else if field.type === 'lookup'}
-	{@render text('via', lookup.via, (v) => nested('lookup', { mode: 'live', ...lookup }, 'via', v))}
-	{@render text('field', lookup.field, (v) =>
-		nested('lookup', { mode: 'live', ...lookup }, 'field', v)
-	)}
+	{#if relationFields.length > 0}
+		<label class="space-y-1">
+			<span class="block text-meta font-medium text-fg-muted">{$t('forms.commerce.via')}</span>
+			<select
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				value={String(lookup.via ?? '')}
+				onchange={(e) =>
+					nested('lookup', { mode: 'live', ...lookup }, 'via', e.currentTarget.value)}
+			>
+				<option value="">{$t('forms.ux.selectFieldPlaceholder')}</option>
+				{#each relationFields as item (item.key)}
+					<option value={item.key}>{item.label || item.key}</option>
+				{/each}
+				{#if lookup.via && !relationFields.some((item) => item.key === String(lookup.via))}
+					<option value={String(lookup.via)}>{String(lookup.via)}</option>
+				{/if}
+			</select>
+		</label>
+	{:else}
+		{@render text('via', lookup.via, (v) =>
+			nested('lookup', { mode: 'live', ...lookup }, 'via', v)
+		)}
+	{/if}
+
+	{#if lookupTargetFields.length > 0}
+		<label class="space-y-1">
+			<span class="block text-meta font-medium text-fg-muted">{$t('forms.commerce.field')}</span>
+			<select
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				value={String(lookup.field ?? '')}
+				onchange={(e) =>
+					nested('lookup', { mode: 'live', ...lookup }, 'field', e.currentTarget.value)}
+			>
+				<option value="">{$t('forms.ux.selectFieldPlaceholder')}</option>
+				{#each lookupTargetFields as item (item.key)}
+					<option value={item.key}>{fieldLabel(item)}</option>
+				{/each}
+				{#if lookup.field && !lookupTargetFields.some((item) => item.key === String(lookup.field))}
+					<option value={String(lookup.field)}>{String(lookup.field)}</option>
+				{/if}
+			</select>
+		</label>
+	{:else}
+		{@render text('field', lookup.field, (v) =>
+			nested('lookup', { mode: 'live', ...lookup }, 'field', v)
+		)}
+	{/if}
 	<Select
 		label={$t('forms.commerce.mode')}
 		options={options(['live', 'snapshot'])}
@@ -213,19 +318,52 @@
 		</div>
 	{/if}
 {:else if field.type === 'single_select' && caps.transitions}
-	<ConfigRows
-		kind="transitions"
-		items={rows(field.extra.transitions)}
-		onchange={(v) =>
-			update({
-				extra: v.length
-					? { ...field.extra, transitions: v }
-					: withOption(withOption(field.extra, 'transitions', undefined), 'initial', undefined)
-			})}
-	/>
-	{#if rows(field.extra.transitions).length}
-		{@render text('initial', field.extra.initial, (v) => extra('initial', v))}
-	{/if}
+	<details
+		class="rounded-card border border-line bg-raised p-2.5"
+		open={rows(field.extra.transitions).length > 0}
+	>
+		<summary class="cursor-pointer text-meta font-semibold text-fg-muted">
+			{$t('forms.commerce.transitions')}
+		</summary>
+		<div class="mt-2 space-y-3">
+			<ConfigRows
+				kind="transitions"
+				items={rows(field.extra.transitions)}
+				selectOptions={resolvedSelectOptions}
+				{fields}
+				onchange={(v) =>
+					update({
+						extra: v.length
+							? { ...field.extra, transitions: v }
+							: withOption(withOption(field.extra, 'transitions', undefined), 'initial', undefined)
+					})}
+			/>
+			{#if rows(field.extra.transitions).length}
+				{#if resolvedSelectOptions.length > 0}
+					<label class="block space-y-1">
+						<span class="block text-meta font-medium text-fg-muted"
+							>{$t('forms.commerce.initial')}</span
+						>
+						<select
+							class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+							value={String(field.extra.initial ?? '')}
+							onchange={(e) => extra('initial', e.currentTarget.value)}
+						>
+							<option value="">{$t('forms.ux.selectStatePlaceholder')}</option>
+							{#each resolvedSelectOptions as opt (opt)}
+								<option value={opt}>{opt}</option>
+							{/each}
+							{#if field.extra.initial && !resolvedSelectOptions.includes(String(field.extra.initial))}
+								<option value={String(field.extra.initial)}>{String(field.extra.initial)}</option>
+							{/if}
+						</select>
+					</label>
+				{:else}
+					{@render text('initial', field.extra.initial, (v) => extra('initial', v))}
+				{/if}
+			{/if}
+		</div>
+	</details>
 {:else if field.type === 'payment' && caps.payment}
 	<Select
 		label={$t('forms.commerce.provider')}
@@ -233,7 +371,30 @@
 		value="mock"
 		onchange={() => nested('payment', payment, 'provider', 'mock')}
 	/>
-	{#each ['amount', 'on_success', 'on_failure', 'expires'] as key (key)}
+	{#if amountFields.length > 0}
+		<label class="space-y-1">
+			<span class="block text-meta font-medium text-fg-muted">{$t('forms.commerce.amount')}</span>
+			<select
+				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+				value={String(payment.amount ?? '')}
+				onchange={(e) =>
+					nested('payment', { provider: 'mock', ...payment }, 'amount', e.currentTarget.value)}
+			>
+				<option value="">{$t('forms.ux.selectFieldPlaceholder')}</option>
+				{#each amountFields as item (item.key)}
+					<option value={item.key}>{item.label || item.key}</option>
+				{/each}
+				{#if payment.amount && !amountFields.some((item) => item.key === String(payment.amount))}
+					<option value={String(payment.amount)}>{String(payment.amount)}</option>
+				{/if}
+			</select>
+		</label>
+	{:else}
+		{@render text('amount', payment.amount, (v) =>
+			nested('payment', { provider: 'mock', ...payment }, 'amount', v)
+		)}
+	{/if}
+	{#each ['on_success', 'on_failure', 'expires'] as key (key)}
 		{@render text(key, payment[key], (v) =>
 			nested('payment', { provider: 'mock', ...payment }, key, v)
 		)}

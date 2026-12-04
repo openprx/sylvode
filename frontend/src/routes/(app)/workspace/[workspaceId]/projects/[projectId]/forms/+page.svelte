@@ -176,7 +176,7 @@
 <div class="sr-only" role="status" aria-live="polite" data-record-live-region>{s.liveMessage}</div>
 
 <div
-	class="mx-auto max-w-7xl space-y-5"
+	class="mx-auto max-w-7xl space-y-3"
 	bind:this={s.formsSessionRoot}
 	onfocusout={rememberFormsFocus}
 	aria-busy={s.formsSessionTransitioning}

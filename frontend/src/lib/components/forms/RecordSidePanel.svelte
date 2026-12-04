@@ -679,19 +679,6 @@
 					><Copy class="h-4 w-4" aria-hidden="true" />{$t('forms.recordPanel.copyId')}</button
 				>
 			{/if}
-			{#if onmoredetails && record && status === 'ready'}
-				<button
-					type="button"
-					role="menuitem"
-					tabindex="-1"
-					class={menuItem}
-					data-record-panel-more-details
-					onclick={() => runMenu(() => onmoredetails?.())}
-					><span class="h-4 w-4" aria-hidden="true"></span>{$t(
-						'forms.recordPanel.moreDetails'
-					)}</button
-				>
-			{/if}
 			{#if onrecalculate && canEdit && record && status === 'ready'}
 				<button
 					type="button"

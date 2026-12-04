@@ -78,6 +78,7 @@
 		{#if unique}<ConfigRows
 				kind="unique"
 				items={unique}
+				fields={s.designerFieldDrafts}
 				onchange={(v) => (s.designerUniqueText = JSON.stringify(v, null, 2))}
 			/>{:else}
 			<Textarea
@@ -89,6 +90,7 @@
 	</details>
 	<FormDesignerWorkspace
 		form={s.selectedForm}
+		forms={s.forms}
 		caps={s.commerce}
 		onValidateSchema={fp.designer.validateDraftSchema}
 		fieldDrafts={s.designerFieldDrafts}

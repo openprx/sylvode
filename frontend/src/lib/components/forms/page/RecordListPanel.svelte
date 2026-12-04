@@ -2,7 +2,7 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
-	import { FileText, RefreshCw } from '@lucide/svelte';
+	import { FileText, Plus, RefreshCw, X } from '@lucide/svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import RecordGrid from '#lib/components/forms/RecordGrid.svelte';
 	import ViewBar from '#lib/components/forms/ViewBar.svelte';
@@ -24,6 +24,7 @@
 		handleRestoreLastDeletedRecord,
 		dismissLastDeletedRecord,
 		clearFocusedRecord,
+		openRecordCreateDrawer,
 		openRecordEditDrawer,
 		clearRecordSelection,
 		toggleRecordSelected,
@@ -66,6 +67,12 @@
 	const selectedIds = $derived(
 		s.selectAllMatching ? s.paginatedViewRecords.map((record) => record.id) : s.selectedRecordIds
 	);
+
+	function clearAllFilters() {
+		setDraftFilters([], 'all');
+		s.viewDraft = { ...s.viewDraft, filterRootLogic: 'all' };
+		if (s.focusedRecordIds.length > 0) clearFocusedRecord();
+	}
 </script>
 
 <section
@@ -236,16 +243,25 @@
 	{/if}
 
 	{#if s.records.length === 0}
-		<div class="p-8 text-center text-support text-fg-muted">
-			<FileText class="mx-auto mb-3 h-8 w-8 text-fg-muted" aria-hidden="true" />
-
-			{$t('forms.noRecords')}
+		<div class="flex flex-col items-center gap-3 p-8 text-center text-support text-fg-muted">
+			<FileText class="h-8 w-8 text-fg-muted" aria-hidden="true" />
+			<p>{$t('forms.noRecords')}</p>
+			<Button variant="primary" size="sm" onclick={openRecordCreateDrawer} data-empty-new-record>
+				<Plus class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+				{$t('forms.newRecordAction')}
+			</Button>
 		</div>
 	{:else if s.viewRecords.length === 0}
-		<div class="p-8 text-center text-support text-fg-muted" data-view-empty-filter>
-			<FileText class="mx-auto mb-3 h-8 w-8 text-fg-muted" aria-hidden="true" />
-
-			{$t('forms.noMatchingRecords')}
+		<div
+			class="flex flex-col items-center gap-3 p-8 text-center text-support text-fg-muted"
+			data-view-empty-filter
+		>
+			<FileText class="h-8 w-8 text-fg-muted" aria-hidden="true" />
+			<p>{$t('forms.noMatchingRecords')}</p>
+			<Button variant="secondary" size="sm" onclick={clearAllFilters} data-empty-clear-filters>
+				<X class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+				{$t('forms.ux.clearFilters')}
+			</Button>
 		</div>
 	{:else if s.selectedViewType === 'grid'}
 		<RecordGrid

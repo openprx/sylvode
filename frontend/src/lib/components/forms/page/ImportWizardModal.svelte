@@ -1,11 +1,12 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, FileDown, FileUp } from '@lucide/svelte';
+	import { ChevronLeft, ChevronRight, FileDown, FileText, FileUp } from '@lucide/svelte';
 	import { t } from 'svelte-i18n';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import { fieldLabel } from '#lib/forms/field-options.js';
+	import { parseCsvLines } from '#lib/forms/import-csv.js';
 	import { isSecretField } from '#lib/forms/secret.js';
 	import { inputValue } from '#lib/forms/record-format.js';
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
@@ -19,12 +20,46 @@
 		continueImportFromMapping,
 		exportImportTemplate,
 		loadImportFile,
+		loadImportFileObject,
 		refreshImportMappingFromText,
 		saveImportMappingTemplate,
 		restoreImportMappingTemplate,
 		applyImportMapping,
 		commitImportRecords
 	} = fp.importer;
+
+	let dragActive = $state(false);
+	let showTransforms = $state(false);
+
+	const detectedRowCount = $derived.by(() => {
+		const trimmed = s.importText.trim();
+		if (!trimmed) return 0;
+		if (trimmed.startsWith('[')) {
+			try {
+				const parsed = JSON.parse(trimmed) as unknown;
+				return Array.isArray(parsed) ? parsed.length : 0;
+			} catch {
+				return 0;
+			}
+		}
+		return Math.max(0, parseCsvLines(trimmed).length - 1);
+	});
+
+	function handleDragOver(event: DragEvent) {
+		event.preventDefault();
+		dragActive = true;
+	}
+
+	function handleDragLeave() {
+		dragActive = false;
+	}
+
+	function handleDrop(event: DragEvent) {
+		event.preventDefault();
+		dragActive = false;
+		const file = event.dataTransfer?.files?.[0];
+		if (file) void loadImportFileObject(file);
+	}
 </script>
 
 <Modal
@@ -66,64 +101,91 @@
 
 		{#if s.importWizardStep === 'source'}
 			<section class="space-y-3" data-import-wizard-panel="source">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<label class="block text-support font-medium text-fg" for="form-import-text"
-						>{$t('forms.importPayload')}</label
-					>
+				<div
+					class="rounded-card border-2 border-dashed p-6 text-center transition-colors {dragActive
+						? 'border-fg bg-surface'
+						: 'border-input bg-nav hover:bg-surface'}"
+					role="region"
+					aria-label={$t('forms.uploadImportFile')}
+					data-import-dropzone
+					ondragover={handleDragOver}
+					ondragleave={handleDragLeave}
+					ondrop={handleDrop}
+				>
+					<input
+						id="form-import-file"
+						class="sr-only"
+						type="file"
+						accept=".csv,.json,text/csv,application/json"
+						onchange={loadImportFile}
+						data-import-file-upload
+						data-import-file-loaded={s.importedImportFileLoaded ? 'true' : undefined}
+						data-import-file-name={s.importedImportFileName}
+					/>
 
-					<div class="flex flex-wrap items-center gap-2">
-						<label
-							class="inline-flex cursor-pointer items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
-							for="form-import-file"
-						>
-							<FileUp class="h-3.5 w-3.5" aria-hidden="true" />
-							{$t('forms.uploadImportFile')}
+					{#if s.importedImportFileName}
+						<div class="flex flex-col items-center gap-2">
+							<FileText class="h-8 w-8 text-success" aria-hidden="true" />
+							<p class="text-body font-semibold text-fg">{s.importedImportFileName}</p>
+							<p class="text-meta text-fg-muted">
+								{$t('forms.ux.importRowsReady', { values: { count: detectedRowCount } })}
+							</p>
+							<label
+								for="form-import-file"
+								class="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-input bg-raised px-3 py-1.5 text-meta font-medium text-fg hover:bg-surface"
+							>
+								<FileUp class="h-3.5 w-3.5" aria-hidden="true" />
+								{$t('forms.ux.replaceImportFile')}
+							</label>
+						</div>
+					{:else}
+						<label for="form-import-file" class="flex cursor-pointer flex-col items-center gap-2">
+							<FileUp class="h-8 w-8 text-fg-muted" aria-hidden="true" />
+							<span class="text-body font-semibold text-fg">
+								{$t('forms.ux.dropCsvTitle')}
+							</span>
+							<span class="text-meta text-fg-muted">
+								{$t('forms.ux.dropCsvSubtitle')}
+							</span>
 						</label>
-
-						<input
-							id="form-import-file"
-							class="sr-only"
-							type="file"
-							accept=".csv,.json,text/csv,application/json"
-							onchange={loadImportFile}
-							data-import-file-upload
-							data-import-file-loaded={s.importedImportFileLoaded ? 'true' : undefined}
-							data-import-file-name={s.importedImportFileName}
-						/>
-
-						<button
-							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
-							onclick={exportImportTemplate}
-							disabled={!s.selectedForm || s.visibleFields.length === 0}
-							data-import-template-export
-							data-import-template-exported={s.exportedImportTemplate ? 'true' : undefined}
-						>
-							<FileDown class="h-3.5 w-3.5" aria-hidden="true" />
-							{$t('forms.downloadImportTemplate')}
-						</button>
-					</div>
+					{/if}
 				</div>
 
-				{#if s.importedImportFileName}
-					<p class="text-meta text-fg-muted">
-						{$t('forms.importFileLoadedName', { values: { name: s.importedImportFileName } })}
-					</p>
-				{/if}
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<span class="text-meta text-fg-muted">{$t('forms.importPayloadHint')}</span>
 
-				<textarea
-					id="form-import-text"
-					class="min-h-72 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-label text-fg"
-					value={s.importText}
-					oninput={(event) => {
-						s.importText = inputValue(event);
-						s.importedImportFileName = '';
-						s.importedImportFileLoaded = false;
-						resetImportPreviewForSourceChange();
-						refreshImportMappingFromText();
-					}}></textarea>
+					<button
+						type="button"
+						class="inline-flex items-center gap-1.5 rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted"
+						onclick={exportImportTemplate}
+						disabled={!s.selectedForm || s.visibleFields.length === 0}
+						data-import-template-export
+						data-import-template-exported={s.exportedImportTemplate ? 'true' : undefined}
+					>
+						<FileDown class="h-3.5 w-3.5" aria-hidden="true" />
+						{$t('forms.downloadImportTemplate')}
+					</button>
+				</div>
 
-				<p class="text-meta text-fg-muted">{$t('forms.importPayloadHint')}</p>
+				<details class="rounded-card border border-line bg-nav p-3" data-import-paste-disclosure>
+					<summary class="cursor-pointer text-support font-medium text-fg">
+						{$t('forms.ux.pasteCsvToggle')}
+					</summary>
+					<div class="mt-3 space-y-2">
+						<label class="sr-only" for="form-import-text">{$t('forms.importPayload')}</label>
+						<textarea
+							id="form-import-text"
+							class="min-h-48 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-label text-fg"
+							value={s.importText}
+							oninput={(event) => {
+								s.importText = inputValue(event);
+								s.importedImportFileName = '';
+								s.importedImportFileLoaded = false;
+								resetImportPreviewForSourceChange();
+								refreshImportMappingFromText();
+							}}></textarea>
+					</div>
+				</details>
 			</section>
 		{/if}
 
@@ -151,6 +213,18 @@
 					</div>
 
 					<div class="flex flex-wrap items-center gap-2">
+						<label
+							class="inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
+						>
+							<input
+								type="checkbox"
+								class="h-3.5 w-3.5 rounded border-input accent-primary"
+								bind:checked={showTransforms}
+								data-import-show-transforms
+							/>
+							<span>{$t('forms.ux.importShowTransforms')}</span>
+						</label>
+
 						<button
 							type="button"
 							class="inline-flex items-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
@@ -178,52 +252,64 @@
 
 				<div class="grid max-h-[46vh] gap-2 overflow-auto pr-1 sm:grid-cols-2">
 					{#each s.importMappingHeaders as header, index (index)}
-						<label class="block space-y-1 text-meta" data-import-mapping-row={index}>
-							<span class="font-medium text-fg-muted"
-								>{header || $t('forms.importUnnamedColumn')}</span
-							>
-
-							<select
-								class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
-								bind:value={s.importMappingSelections[index]}
-								onchange={() => {
-									s.importMappingApplied = false;
-								}}
-								data-import-mapping-column={index}
-							>
-								<option value="__skip">{$t('forms.importMappingSkip')}</option>
-								<option value="__title">{$t('forms.recordTitle')}</option>
-
-								{#each s.fields.filter((field) => !isSecretField(field)) as field (field.key)}
-									<option value={field.key}>{fieldLabel(field)}</option>
-								{/each}
-							</select>
-
-							<span class="font-medium text-fg-muted">{$t('forms.importMappingTransform')}</span>
-
-							<select
-								class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
-								bind:value={s.importMappingTransforms[index]}
-								onchange={() => {
-									s.importMappingApplied = false;
-								}}
-								data-import-mapping-transform={index}
-							>
-								<option value="none">{$t('forms.importMappingTransformNone')}</option>
-								<option value="trim">{$t('forms.importMappingTransformTrim')}</option>
-								<option value="uppercase">{$t('forms.importMappingTransformUppercase')}</option>
-								<option value="lowercase">{$t('forms.importMappingTransformLowercase')}</option>
-								<option value="capitalize">{$t('forms.importMappingTransformCapitalize')}</option>
-								<option value="titlecase">{$t('forms.importMappingTransformTitlecase')}</option>
-								<option value="normalize_spaces"
-									>{$t('forms.importMappingTransformNormalizeSpaces')}</option
+						<div
+							class="space-y-1.5 rounded-control border border-line bg-raised p-2.5 text-meta"
+							data-import-mapping-row={index}
+						>
+							<label class="block space-y-1">
+								<span class="font-medium text-fg-muted"
+									>{header || $t('forms.importUnnamedColumn')}</span
 								>
-								<option value="strip_non_digits"
-									>{$t('forms.importMappingTransformStripNonDigits')}</option
+
+								<select
+									class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
+									bind:value={s.importMappingSelections[index]}
+									onchange={() => {
+										s.importMappingApplied = false;
+									}}
+									data-import-mapping-column={index}
 								>
-								<option value="slugify">{$t('forms.importMappingTransformSlugify')}</option>
-							</select>
-						</label>
+									<option value="__skip">{$t('forms.importMappingSkip')}</option>
+									<option value="__title">{$t('forms.recordTitle')}</option>
+
+									{#each s.fields.filter((field) => !isSecretField(field)) as field (field.key)}
+										<option value={field.key}>{fieldLabel(field)}</option>
+									{/each}
+								</select>
+							</label>
+
+							{#if showTransforms}
+								<label class="block space-y-1">
+									<span class="font-medium text-fg-muted">{$t('forms.importMappingTransform')}</span
+									>
+
+									<select
+										class="w-full rounded-control border border-input bg-field px-2 py-1.5 text-meta text-fg"
+										bind:value={s.importMappingTransforms[index]}
+										onchange={() => {
+											s.importMappingApplied = false;
+										}}
+										data-import-mapping-transform={index}
+									>
+										<option value="none">{$t('forms.importMappingTransformNone')}</option>
+										<option value="trim">{$t('forms.importMappingTransformTrim')}</option>
+										<option value="uppercase">{$t('forms.importMappingTransformUppercase')}</option>
+										<option value="lowercase">{$t('forms.importMappingTransformLowercase')}</option>
+										<option value="capitalize"
+											>{$t('forms.importMappingTransformCapitalize')}</option
+										>
+										<option value="titlecase">{$t('forms.importMappingTransformTitlecase')}</option>
+										<option value="normalize_spaces"
+											>{$t('forms.importMappingTransformNormalizeSpaces')}</option
+										>
+										<option value="strip_non_digits"
+											>{$t('forms.importMappingTransformStripNonDigits')}</option
+										>
+										<option value="slugify">{$t('forms.importMappingTransformSlugify')}</option>
+									</select>
+								</label>
+							{/if}
+						</div>
 					{/each}
 				</div>
 			</section>
