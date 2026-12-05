@@ -525,6 +525,7 @@ pub async fn submit_record(
         crate::forms::rules::external::Writer::Site,
         &values,
         None,
+        &[],
     )
     .await?;
     let audit_tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
