@@ -249,9 +249,16 @@ pub struct CliPreset {
     pub process_names: &'static [&'static str],
 }
 
-/// Built-in presets for the 12 additional coding CLIs beyond claude/codex/opencode/agy.
+/// Built-in presets for the 13 additional coding CLIs beyond claude/codex/opencode/agy.
 /// Every preset defaults to unrestricted auto-approval as requested by the operator policy.
 pub const EXTRA_CLI_PRESETS: &[CliPreset] = &[
+    CliPreset {
+        name: "prx",
+        binary: "prx",
+        launch_command: &["prx", "chat"],
+        headless_args: &["chat"],
+        process_names: &["prx", "asciinema"],
+    },
     CliPreset {
         name: "gemini",
         binary: "gemini",
@@ -434,6 +441,9 @@ pub struct RunnerCodexConfig {
 
 /// The shortest `[runner.cli.codex] push_settle_ms` that submits reliably.
 pub const CODEX_PUSH_SETTLE_FLOOR_MS: u64 = 500;
+
+/// The shortest settle pause between paste and Enter for `prx chat` to submit reliably.
+pub const PRX_PUSH_SETTLE_FLOOR_MS: u64 = 500;
 
 impl Default for RunnerCodexConfig {
     fn default() -> Self {
@@ -626,12 +636,12 @@ impl RunnerConfig {
     }
 
     /// The pause between a paste and Enter for `cli`: the global `[runner.tmux] push_settle_ms`,
-    /// or codex's own when that is longer.
+    /// or the CLI's own settle floor (`codex`, `prx`) when that is longer.
     pub fn push_settle_ms(&self, cli: &str) -> u64 {
-        let own = if cli == "codex" {
-            self.cli.codex.push_settle_ms
-        } else {
-            0
+        let own = match cli {
+            "codex" => self.cli.codex.push_settle_ms,
+            "prx" => PRX_PUSH_SETTLE_FLOOR_MS,
+            _ => 0,
         };
         self.tmux.push_settle_ms.max(own)
     }

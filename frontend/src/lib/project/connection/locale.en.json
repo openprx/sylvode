@@ -33,6 +33,7 @@
 				"codex": "Codex",
 				"opencode": "OpenCode",
 				"agy": "Antigravity (agy)",
+				"prx": "OpenPRX (prx chat)",
 				"gemini": "Gemini CLI",
 				"grok": "Grok Build",
 				"qwen": "Qwen Code",
@@ -217,6 +218,7 @@
 					"codex": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` and your own login, and gives it the Sylvode tools. The CLI reports back through Sylvode's tools as this bot. Codex asks once to trust a new folder: attach and answer it.",
 					"opencode": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `opencode --auto` and your own login. The CLI reports back through Sylvode's tools as this bot.",
 					"agy": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `agy --dangerously-skip-permissions` and your own login, and gives it the Sylvode tools via `--settings`. The CLI reports back through Sylvode's tools as this bot.",
+					"prx": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `prx chat` and your own login. The CLI reports back through Sylvode's tools as this bot.",
 					"generic": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `{command}` and your own login. The CLI reports back through Sylvode's tools as this bot."
 				}
 			},

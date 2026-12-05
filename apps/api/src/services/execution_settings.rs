@@ -20,10 +20,11 @@ pub const CHANNELS: [&str; 2] = ["tmux", "headless"];
 pub const MAX_CLI_NAME_LEN: usize = 32;
 /// Built-in command line agents shipped with runner presets. Operators may also configure custom
 /// CLIs whose identifier satisfies [`is_valid_cli`].
-pub const CLIS: [&str; 16] = [
+pub const CLIS: [&str; 17] = [
     "claude",
     "codex",
     "agy",
+    "prx",
     "opencode",
     "gemini",
     "grok",
@@ -383,5 +384,6 @@ mod tests {
         assert_eq!(session_name("P1", "codex"), "P1-codex");
         assert_eq!(session_name("P1", "opencode"), "P1-opencode");
         assert_eq!(session_name("P1", "agy"), "P1-agy");
+        assert_eq!(session_name("P1", "prx"), "P1-prx");
     }
 }

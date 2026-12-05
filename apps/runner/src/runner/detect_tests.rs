@@ -411,3 +411,61 @@ Do you trust the contents of this project?\n\
     assert_eq!(classify_bottom("agy", agy_trust), Some(Dialog::Trust));
     assert!(awaits_choice("agy", agy_trust));
 }
+
+/// Real captured idle screen of `prx chat` (`prx 0.9.0`), plus pasted task detection,
+/// placeholders, interactive option selectors, and Chinese/English blocking dialogs.
+#[test]
+fn prx_live_captured_idle_paste_and_dialogs() {
+    let prx_idle = "\
+────────────────────────────────────────────────────────────────────────────────\n\
+›\n\
+ 编辑 (Shift+Tab) · 完全自主 · ctx:39% · 已用 ~8.0k tok · openai-codex/gpt-6.2-sol · subscription";
+    assert_eq!(input_is_empty("prx", prx_idle), Some(true));
+    assert_eq!(input_text("prx", prx_idle).as_deref(), Some(""));
+    assert!(!looks_busy("prx", prx_idle));
+    assert!(!awaits_choice("prx", prx_idle));
+    assert_eq!(classify_dialog("prx", prx_idle), None);
+    assert_eq!(classify_bottom("prx", prx_idle), None);
+
+    // Placeholders in Chinese and English count as empty input.
+    for placeholder in ["Ask anything", "Type a message", "Send a message", "输入消息", "请输入"] {
+        let plain = format!("\u{203a} {placeholder}\n 编辑 (Shift+Tab) · 完全自主 · ctx:12%");
+        assert_eq!(input_is_empty("prx", &plain), Some(true), "{placeholder}");
+        assert_eq!(input_text("prx", &plain).as_deref(), Some(""), "{placeholder}");
+    }
+
+    // Pasted Sylvode task message is non-empty and matches `pasted_markers`.
+    let prx_pasted = "\
+────────────────────────────────────────────────────────────────────────────────\n\
+\u{203a} [Sylvode task] id=42 attempt=1/3\n\
+ 编辑 (Shift+Tab) · 完全自主 · ctx:39% · 已用 ~8.0k tok · openai-codex/gpt-6.2-sol · subscription";
+    assert_eq!(input_is_empty("prx", prx_pasted), Some(false));
+    let pasted = input_text("prx", prx_pasted).expect("pasted text");
+    assert_eq!(pasted, "[Sylvode task] id=42 attempt=1/3");
+    assert!(profile("prx").is_some_and(|p| p.has_pasted_marker(&pasted)));
+    assert!(!looks_busy("prx", prx_pasted));
+    assert!(!awaits_choice("prx", prx_pasted));
+    assert_eq!(classify_bottom("prx", prx_pasted), None);
+
+    // Interactive option selectors drawn with `› 1. ...` are not taken for an input prompt.
+    let prx_selector = "需要审批\n\u{203a} 1. Allow once\n  2. Deny\n";
+    assert_eq!(input_is_empty("prx", prx_selector), None);
+    assert!(awaits_choice("prx", prx_selector));
+    assert_eq!(classify_bottom("prx", prx_selector), Some(Dialog::CommandPermission));
+
+    // Chinese and English blocking dialogs.
+    for (screen, want) in [
+        ("You reached your usage limit", Some(Dialog::UsageLimit)),
+        ("Account quota exceeded", Some(Dialog::UsageLimit)),
+        ("API rate limit exceeded", Some(Dialog::UsageLimit)),
+        ("Please log in to continue", Some(Dialog::NotLoggedIn)),
+        ("当前未登录，请先完成认证", Some(Dialog::NotLoggedIn)),
+        ("Trust this folder before running tools?", Some(Dialog::Trust)),
+        ("需要审批：执行 shell 命令", Some(Dialog::CommandPermission)),
+        ("Approve command: cargo test", Some(Dialog::CommandPermission)),
+        ("Permission required to write file", Some(Dialog::CommandPermission)),
+    ] {
+        assert_eq!(classify_dialog("prx", screen), want, "{screen:?}");
+        assert_eq!(classify_bottom("prx", screen), want, "bottom: {screen:?}");
+    }
+}

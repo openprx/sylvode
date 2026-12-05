@@ -7,7 +7,7 @@ use super::detect::Dialog;
 
 /// What the runner knows about one CLI.
 pub struct CliProfile {
-    /// `claude`, `codex`, `opencode` or `agy`.
+    /// `claude`, `codex`, `opencode`, `agy` or `prx`.
     pub name: &'static str,
     /// Whether the CLI may run on the tmux channel.
     pub tmux: bool,
@@ -127,7 +127,20 @@ pub static AGY: CliProfile = CliProfile {
     dialogs: agy_dialogs,
 };
 
-/// Generic fallback profile for the 12 additional built-in CLI presets and any custom operator CLI.
+/// prx (OpenPRX CLI, `prx chat`, verified against live captures of prx 0.9.0).
+pub static PRX: CliProfile = CliProfile {
+    name: "prx",
+    tmux: true,
+    prompt_glyphs: &['\u{203a}', '>', '\u{276f}'],
+    options_use_prompt_glyph: true,
+    placeholders: &["Ask anything", "Type a message", "Send a message", "输入消息", "请输入"],
+    pasted_markers: &["[Sylvode", "[Pasted"],
+    footer_bypass: Some("完全自主"),
+    mcp_probe: None,
+    dialogs: prx_dialogs,
+};
+
+/// Generic fallback profile for additional built-in CLI presets and any custom operator CLI.
 pub static GENERIC: CliProfile = CliProfile {
     name: "generic",
     tmux: true,
@@ -141,12 +154,34 @@ pub static GENERIC: CliProfile = CliProfile {
 };
 
 /// The profile of the CLI called `name`. Built-in native profiles (`claude`, `codex`, `opencode`,
-/// `agy`) return their verified profile; all other valid CLI identifiers fall back to [`GENERIC`].
+/// `agy`, `prx`) return their verified profile; all other valid CLI identifiers fall back to
+/// [`GENERIC`].
 pub fn profile(name: &str) -> Option<&'static CliProfile> {
-    [&CLAUDE, &CODEX, &OPENCODE, &AGY]
+    [&CLAUDE, &CODEX, &OPENCODE, &AGY, &PRX]
         .into_iter()
         .find(|p| p.name == name)
         .or_else(|| super::config::is_valid_cli_name(name).then_some(&GENERIC))
+}
+
+fn prx_dialogs(screen: &str) -> Option<Dialog> {
+    if screen.contains("usage limit") || screen.contains("quota exceeded") || screen.contains("rate limit exceeded") {
+        Some(Dialog::UsageLimit)
+    } else if screen.contains("Please log in")
+        || screen.contains("Please sign in")
+        || screen.contains("Select login method")
+        || screen.contains("未登录")
+    {
+        Some(Dialog::NotLoggedIn)
+    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this directory") {
+        Some(Dialog::Trust)
+    } else if screen.contains("需要审批")
+        || screen.contains("Approve command")
+        || screen.contains("Permission required")
+    {
+        Some(Dialog::CommandPermission)
+    } else {
+        None
+    }
 }
 
 fn generic_dialogs(screen: &str) -> Option<Dialog> {

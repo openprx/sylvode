@@ -33,6 +33,7 @@
 				"codex": "Codex",
 				"opencode": "OpenCode",
 				"agy": "Antigravity (agy)",
+				"prx": "OpenPRX (prx chat)",
 				"gemini": "Gemini CLI",
 				"grok": "Grok Build",
 				"qwen": "Qwen Code",
@@ -217,6 +218,7 @@
 					"codex": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` 和你自己的登录状态启动它，并为它提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。Codex 在新文件夹中会询问一次是否信任：请连接会话并回答。",
 					"opencode": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `opencode --auto` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
 					"agy": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `agy --dangerously-skip-permissions` 和你自己的登录状态启动它，并通过 `--settings` 提供 Sylvode 的工具。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
+					"prx": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `prx chat` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。",
 					"generic": "若该会话已在运行器机器上存在，任务会原样输入其中。若不存在，运行器会在此处用 `{command}` 和你自己的登录状态启动它。CLI 以该机器人的身份通过 Sylvode 的工具回报。"
 				}
 			},
