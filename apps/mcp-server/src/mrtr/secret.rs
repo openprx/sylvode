@@ -228,7 +228,10 @@ pub(super) async fn first(ctx: &CallContext<'_>, env: &Env<'_>, name: &str, args
         record_id,
         project_id,
     };
-    let executed = stripped(&args);
+    let mut executed = stripped(&args);
+    if creating && let Some(object) = executed.as_object_mut() {
+        object.insert("deferred_secret_fields".to_owned(), json!(plan.keys));
+    }
     if !creating && !has_content(&executed) {
         // Nothing to save besides the secrets: skip the empty write and ask at once.
         let data = plan_data(env, &plan).await?;

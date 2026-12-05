@@ -933,6 +933,8 @@ struct CreateRecordInput {
     title: Option<String>,
     source: Option<Value>,
     idempotency_key: Option<String>,
+    #[serde(default)]
+    deferred_secret_fields: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1430,12 +1432,17 @@ pub async fn create_form_record(client: &SylvodeClient, args: Value) -> CallTool
         Ok(value) => value,
         Err(err) => return err,
     };
-    let body = json!({
+    let mut body = json!({
         "values": input.values,
         "title": input.title,
         "source": input.source,
         "idempotency_key": input.idempotency_key
     });
+    if !input.deferred_secret_fields.is_empty()
+        && let Some(object) = body.as_object_mut()
+    {
+        object.insert("deferred_secret_fields".to_owned(), json!(input.deferred_secret_fields));
+    }
     match client.create_form_record(&input.form_id, body).await {
         Ok(value) => CallToolResult::success(pretty(&value)),
         Err(err) => CallToolResult::error(err),

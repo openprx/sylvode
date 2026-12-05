@@ -165,6 +165,7 @@ struct CreateValues {
 
 /// Check for a committed create before evaluating defaults or touching the object store.
 /// Phase C repeats the receipt lookup and authorization on the locked connection.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn prepare_record_create(
     state: &AppState,
     form: &FormResponse,
@@ -174,6 +175,7 @@ pub(crate) async fn prepare_record_create(
     writer: Writer,
     submitted: &Value,
     key: Option<&str>,
+    deferred_secret_fields: &[String],
 ) -> Result<PreparedCreate, ApiError> {
     super::relation_v2::check_output_input(&form.schema, submitted)?;
     let record_id = Uuid::new_v4();
@@ -199,7 +201,7 @@ pub(crate) async fn prepare_record_create(
     ensure_read_only_untouched(&form.schema, &submitted, None, &BTreeSet::new())?;
     super::relation_v2::strip(&form.schema, &mut submitted);
     let (values, defaulted) = apply_defaults(&form.schema, submitted, caller)?;
-    let errors = secrets.check(&form.schema, &values, None)?;
+    let errors = secrets.check_with_deferred(&form.schema, &values, None, deferred_secret_fields)?;
     if !errors.is_empty() {
         return Err(errors.into_api_error());
     }

@@ -196,6 +196,11 @@ async fn create_record_for_form_in_slots(
             .unwrap_or_else(|| crate::extensions::provenance_source(is_bot, actor_id)),
         "source",
     )?;
+    if !req.deferred_secret_fields.is_empty() && !is_bot {
+        return Err(ApiError::BadRequest(
+            "deferred_secret_fields is only accepted for bot or MCP requests".to_string(),
+        ));
+    }
     signature_objects::authorize_form_action(&state.db, form, actor_id, role, is_bot, "record.create").await?;
     ensure_field_write_policy_allows(state, form.id, role, &req.values).await?;
     let staged = crate::forms::native_create::prepare_record_create(
@@ -207,6 +212,7 @@ async fn create_record_for_form_in_slots(
         crate::forms::validation::writer_for_source(&source, Writer::Create),
         &req.values,
         idempotency_key.as_deref(),
+        &req.deferred_secret_fields,
     )
     .await?;
     let tx = crate::forms::deferred_audits::WriteTransaction::new(&state.db, state.db.begin().await?);
@@ -1867,6 +1873,7 @@ pub async fn create_child_record(
             title: req.title,
             source: req.source,
             idempotency_key: None,
+            deferred_secret_fields: Vec::new(),
         },
         Some(parent),
     ))
