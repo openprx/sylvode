@@ -18,6 +18,9 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                     auth_state.clone(),
                     middleware::bot_auth::bot_or_user_auth_middleware,
                 ))
+                .route_layer(axum_middleware::from_fn(
+                    api::events::bot_stream::enforce_http_error_status,
+                ))
                 .layer(axum::Extension(bot_stream_ctx)),
         )
         // Bot token management routes (protected)
