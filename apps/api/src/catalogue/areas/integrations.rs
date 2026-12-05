@@ -7,6 +7,7 @@ use crate::catalogue::types::dsl::{
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
+    bot("integrations.bot_events.read", Get, "/api/v1/bot/events/stream", Filtered, Read).no_plugin(),
     bot("integrations.bot_logs.read", Get, "/api/v1/workspaces/{workspace_id}/bot-operation-logs", WorkspaceAdmin, Admin),
     bot("integrations.bots.create", Post, "/api/v1/workspaces/{workspace_id}/bots", WorkspaceAdmin, Secret),
     bot("integrations.bots.delete", Delete, "/api/v1/workspaces/{workspace_id}/bots/{bot_id}", WorkspaceAdmin, Admin),
@@ -52,7 +53,7 @@ mod tests {
             bot_class_counts(ENTRIES),
             BTreeMap::from([
                 ("admin", 15),
-                ("filtered", 2),
+                ("filtered", 3),
                 ("own resource", 7),
                 ("project-resolved", 3)
             ]),

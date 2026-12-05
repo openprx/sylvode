@@ -42,7 +42,7 @@
 //! Nothing here logs a token, a cursor or an event payload: log fields are ids, counts and fixed
 //! reason codes.
 
-mod cursor;
+pub(crate) mod cursor;
 #[cfg(test)]
 mod db_tests;
 pub mod envelope;

@@ -826,43 +826,43 @@ async fn the_daily_prune_removes_what_is_past_its_retention_and_nothing_else() {
     scratch.drop_self().await;
 }
 
-/// Without `[oauth]` the writer does not run, but the outbox the triggers keep filling is kept in check.
+/// Without `[oauth]` the writer still drains the outbox into `oauth_event_feed` (serving bot event
+/// streams) and runs retention with `DEFAULT_RETENTION_DAYS` (7 days).
 #[tokio::test]
-async fn without_configuration_only_the_retention_runs() {
-    let scratch = scratch_or_skip!("disabled");
+async fn without_configuration_writer_drains_outbox_and_runs_retention() {
+    let scratch = scratch_or_skip!("no_oauth_cfg");
     let db = &scratch.db;
     let world = seed(db).await;
     insert_notification(db, &world, "recent", Some(world.project)).await;
-    insert_notification(db, &world, "old", Some(world.project)).await;
     exec(
         db,
-        "UPDATE oauth_event_outbox SET created_at = now() - interval '9 days' WHERE id = (SELECT min(id) FROM oauth_event_outbox)",
-        vec![],
+        "INSERT INTO oauth_event_feed (event_type, workspace_id, project_id, user_id, subject, occurred_at, created_at) \
+         VALUES ('task.created', $1, $2, NULL, '{}'::jsonb, now() - interval '9 days', now() - interval '9 days')",
+        vec![world.workspace.into(), world.project.into()],
     )
     .await;
-    let (_stop_tx, stop) = tokio::sync::watch::channel(false);
+    let (stop_tx, stop) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(run(db.clone(), None, stop));
-    let mut pruned = false;
+    let mut drained = false;
     for _ in 0..80 {
-        if count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await == 1 {
-            pruned = true;
+        if count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await == 0
+            && count(db, "SELECT count(*) AS n FROM oauth_event_feed").await == 1
+        {
+            drained = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    task.abort();
-    assert!(pruned, "the stale outbox row was deleted");
-    assert_eq!(
-        count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await,
-        1,
-        "the recent one stays"
+    let _ = stop_tx.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+    assert!(
+        drained,
+        "the outbox row was moved to the feed and the stale feed row was pruned"
     );
-    assert_eq!(
-        count(db, "SELECT count(*) AS n FROM oauth_event_feed").await,
-        0,
-        "nothing is written to the feed"
-    );
+    let rows = feed(db).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].event_type, "notification.created");
+    assert_eq!(rows[0].subject["content"], "recent");
     scratch.drop_self().await;
 }
 

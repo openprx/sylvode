@@ -312,6 +312,7 @@ async fn drain_after(
     // Streams first: nothing below can make one end.
     api::oauth::stream::begin_shutdown();
     api::events::hints::begin_shutdown();
+    api::events::bot_stream::begin_shutdown();
     // The receiver is gone only if the reaper already stopped; nothing is left to stop then.
     let _ = reaper_stop.send(true);
     let closed = begin_flow_drain();

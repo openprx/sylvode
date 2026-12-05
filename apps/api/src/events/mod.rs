@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::error::ApiError;
 
+pub mod bot_stream;
 pub mod dispatcher;
 pub mod hints;
 
