@@ -34,6 +34,9 @@ const SEALED_LEN: usize = NONCE_LEN + PLAIN_LEN + 16;
 const AAD_LABEL: &[u8] = b"sylvode.oauth.feed.cursor.v1";
 const KEY_LABEL: &[u8] = b"sylvode.oauth.feed.cursor.key.v1";
 const NONCE_LABEL: &[u8] = b"sylvode.oauth.feed.cursor.nonce.v1";
+const BOT_AAD_LABEL: &[u8] = b"sylvode.bot.feed.cursor.v1";
+const BOT_KEY_LABEL: &[u8] = b"sylvode.bot.feed.cursor.key.v1";
+const BOT_NONCE_LABEL: &[u8] = b"sylvode.bot.feed.cursor.nonce.v1";
 
 /// A position in the feed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +59,7 @@ pub enum CursorError {
 pub struct CursorKey {
     seal: LessSafeKey,
     nonce: hmac::Key,
+    aad_label: &'static [u8],
 }
 
 impl fmt::Debug for CursorKey {
@@ -71,16 +75,32 @@ fn derive(secret: &[u8], label: &[u8]) -> Vec<u8> {
 }
 
 impl CursorKey {
-    /// Derives the keys from the instance's signing secret. `None` only if the cipher refuses the
-    /// derived key, which a 32-byte value never does.
-    pub fn derive(secret: &str) -> Option<Self> {
-        let key = derive(secret.as_bytes(), KEY_LABEL);
-        let nonce = derive(secret.as_bytes(), NONCE_LABEL);
+    fn derive_with_labels(
+        secret: &str,
+        key_label: &[u8],
+        nonce_label: &[u8],
+        aad_label: &'static [u8],
+    ) -> Option<Self> {
+        let key = derive(secret.as_bytes(), key_label);
+        let nonce = derive(secret.as_bytes(), nonce_label);
         let unbound = UnboundKey::new(&AES_256_GCM, &key).ok()?;
         Some(Self {
             seal: LessSafeKey::new(unbound),
             nonce: hmac::Key::new(hmac::HMAC_SHA256, &nonce),
+            aad_label,
         })
+    }
+
+    /// Derives the OAuth stream keys from the instance's signing secret. `None` only if the cipher
+    /// refuses the derived key, which a 32-byte value never does.
+    pub fn derive(secret: &str) -> Option<Self> {
+        Self::derive_with_labels(secret, KEY_LABEL, NONCE_LABEL, AAD_LABEL)
+    }
+
+    /// Derives the bot stream keys from the instance's signing secret using domain-separated
+    /// key, nonce and AAD labels so an OAuth cursor never opens as a bot cursor and vice versa.
+    pub fn derive_bot(secret: &str) -> Option<Self> {
+        Self::derive_with_labels(secret, BOT_KEY_LABEL, BOT_NONCE_LABEL, BOT_AAD_LABEL)
     }
 
     fn plain(position: Position) -> [u8; PLAIN_LEN] {
@@ -91,9 +111,9 @@ impl CursorKey {
         out
     }
 
-    fn nonce_for(&self, grant_id: Uuid, plain: &[u8]) -> [u8; NONCE_LEN] {
+    fn nonce_for(&self, principal_id: Uuid, plain: &[u8]) -> [u8; NONCE_LEN] {
         let mut input = Vec::with_capacity(16 + plain.len());
-        input.extend_from_slice(grant_id.as_bytes());
+        input.extend_from_slice(principal_id.as_bytes());
         input.extend_from_slice(plain);
         let tag = hmac::sign(&self.nonce, &input);
         let mut nonce = [0_u8; NONCE_LEN];
@@ -103,22 +123,23 @@ impl CursorKey {
         nonce
     }
 
-    fn aad(grant_id: Uuid) -> Vec<u8> {
-        let mut aad = Vec::with_capacity(AAD_LABEL.len() + 16);
-        aad.extend_from_slice(AAD_LABEL);
-        aad.extend_from_slice(grant_id.as_bytes());
+    fn aad(&self, principal_id: Uuid) -> Vec<u8> {
+        let mut aad = Vec::with_capacity(self.aad_label.len() + 16);
+        aad.extend_from_slice(self.aad_label);
+        aad.extend_from_slice(principal_id.as_bytes());
         aad
     }
 
-    /// The opaque text for `position` as seen by `grant_id`. `None` only if sealing failed.
-    pub fn encode(&self, grant_id: Uuid, position: Position) -> Option<String> {
+    /// The opaque text for `position` as seen by `principal_id` (grant id or bot id). `None`
+    /// only if sealing failed.
+    pub fn encode(&self, principal_id: Uuid, position: Position) -> Option<String> {
         let plain = Self::plain(position);
-        let nonce_bytes = self.nonce_for(grant_id, &plain);
+        let nonce_bytes = self.nonce_for(principal_id, &plain);
         let mut buffer = plain.to_vec();
         self.seal
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce_bytes),
-                Aad::from(Self::aad(grant_id)),
+                Aad::from(self.aad(principal_id)),
                 &mut buffer,
             )
             .ok()?;
@@ -128,8 +149,8 @@ impl CursorKey {
         Some(URL_SAFE_NO_PAD.encode(out))
     }
 
-    /// Opens a presented cursor for `grant_id`.
-    pub fn decode(&self, grant_id: Uuid, text: &str) -> Result<Position, CursorError> {
+    /// Opens a presented cursor for `principal_id` (grant id or bot id).
+    pub fn decode(&self, principal_id: Uuid, text: &str) -> Result<Position, CursorError> {
         if text.len() > 128 {
             return Err(CursorError::Malformed);
         }
@@ -142,7 +163,7 @@ impl CursorKey {
         let mut buffer = sealed.to_vec();
         let plain = self
             .seal
-            .open_in_place(nonce, Aad::from(Self::aad(grant_id)), &mut buffer)
+            .open_in_place(nonce, Aad::from(self.aad(principal_id)), &mut buffer)
             .map_err(|_| CursorError::Invalid)?;
         let (version, rest) = plain.split_first().ok_or(CursorError::Invalid)?;
         if *version != VERSION {
@@ -254,5 +275,28 @@ mod tests {
     #[test]
     fn debug_output_hides_the_key() {
         assert_eq!(format!("{:?}", key()), "CursorKey([REDACTED])");
+    }
+
+    #[test]
+    fn bot_and_oauth_cursors_are_domain_separated() {
+        let secret = "a-signing-secret-for-cursor-tests-0123456789";
+        let oauth_key = CursorKey::derive(secret).expect("oauth key");
+        let bot_key = CursorKey::derive_bot(secret).expect("bot key");
+        let id = Uuid::new_v4();
+        let pos = Position {
+            seq: 42,
+            at: 1_795_000_000,
+        };
+        let oauth_cursor = oauth_key.encode(id, pos).expect("oauth cursor");
+        let bot_cursor = bot_key.encode(id, pos).expect("bot cursor");
+        assert_ne!(oauth_cursor, bot_cursor);
+        assert_eq!(oauth_key.decode(id, &oauth_cursor), Ok(pos));
+        assert_eq!(bot_key.decode(id, &bot_cursor), Ok(pos));
+        assert_eq!(bot_key.decode(id, &oauth_cursor), Err(CursorError::Invalid));
+        assert_eq!(oauth_key.decode(id, &bot_cursor), Err(CursorError::Invalid));
+        // Deterministic across calls for the same bot and position.
+        assert_eq!(bot_key.encode(id, pos).as_deref(), Some(bot_cursor.as_str()));
+        // Cross-bot rejection.
+        assert_eq!(bot_key.decode(Uuid::new_v4(), &bot_cursor), Err(CursorError::Invalid));
     }
 }

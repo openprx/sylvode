@@ -602,7 +602,7 @@ pub fn frozen_subject_v2(kind: EventKind, stored: &Value) -> Value {
     strip_secret_fields(&subject)
 }
 
-fn extract_actor(stored: &Value) -> Value {
+pub fn extract_actor(stored: &Value) -> Value {
     let Some(actor) = stored.get("actor").and_then(Value::as_object) else {
         return Value::Null;
     };

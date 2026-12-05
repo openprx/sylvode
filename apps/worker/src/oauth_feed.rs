@@ -553,31 +553,30 @@ async fn drain_outbox(db: &DatabaseConnection) {
     }
 }
 
-/// Runs the writer and the retention until `stop` signals shutdown. With `[oauth]` configured it
-/// writes the feed; without it only the retention runs, so the outbox the triggers keep filling
-/// stays bounded.
+/// Runs the outbox-to-feed writer and retention sweeps until `stop` signals shutdown.
+///
+/// The writer always runs so both delegated OAuth streams and `GET /api/v1/bot/events/stream`
+/// receive events even when `[oauth]` is not configured, falling back to [`DEFAULT_RETENTION_DAYS`]
+/// for feed and outbox retention.
 pub async fn run(
     db: DatabaseConnection,
     config: Option<Arc<OAuthConfig>>,
     mut stop: tokio::sync::watch::Receiver<bool>,
 ) {
-    let enabled = config.is_some();
     let retention_days = config.as_ref().map_or(DEFAULT_RETENTION_DAYS, |config| {
         i32::try_from(config.event_feed_retention_days).unwrap_or(i32::MAX)
     });
     let wake = Arc::new(Notify::new());
-    let listener_handle = enabled.then(|| tokio::spawn(listen_for_outbox(db.clone(), Arc::clone(&wake), stop.clone())));
+    let listener_handle = tokio::spawn(listen_for_outbox(db.clone(), Arc::clone(&wake), stop.clone()));
     let mut next_sweep = Instant::now();
     let mut next_daily = Instant::now();
-    tracing::info!(writer = enabled, retention_days, "oauth event feed worker started");
+    tracing::info!(writer = true, retention_days, "oauth event feed worker started");
     loop {
         if *stop.borrow() {
             tracing::info!("oauth event feed worker shutting down");
             break;
         }
-        if enabled {
-            drain_outbox(&db).await;
-        }
+        drain_outbox(&db).await;
         if Instant::now() >= next_sweep {
             match sweep_feed(&db, retention_days).await {
                 Ok(report) if report.feed + report.outbox > 0 => {
@@ -609,9 +608,7 @@ pub async fn run(
             () = tokio::time::sleep(TICK) => {}
         }
     }
-    if let Some(handle) = listener_handle
-        && let Err(error) = handle.await
-    {
+    if let Err(error) = listener_handle.await {
         tracing::warn!(error = %error, "oauth outbox listener ended abnormally");
     }
 }
