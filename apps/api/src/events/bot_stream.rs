@@ -1524,6 +1524,11 @@ fn json_error(
         "message": message,
     });
     let mut response = (status, axum::Json(body)).into_response();
+    if status == StatusCode::UNAUTHORIZED {
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    }
     if let Some(secs) = retry_after
         && let Ok(value) = HeaderValue::from_str(&secs.to_string())
     {
@@ -1916,4 +1921,52 @@ async fn open(state: &AppState, ctx: &Arc<BotStreamContext>, request: Request) -
     });
 
     Ok(sse_response(stream_body(rx, close_rx, permit)))
+}
+
+/// Promotes Sylvode's HTTP-200 JSON error envelopes (such as `ApiError::Unauthorized` returned by
+/// `bot_or_user_auth_middleware` when `Authorization` is missing or `X-Sylvode-Mcp-Surface` does
+/// not match the bot's registered transport) into real HTTP status codes (`401`/`403`/`429`/...)
+/// so standard SSE clients immediately distinguish auth rejection from a `200 OK` event stream.
+pub async fn enforce_http_error_status(request: Request, next: axum::middleware::Next) -> Response {
+    let mut response = next.run(request).await;
+    if response.status() != StatusCode::OK {
+        return response;
+    }
+    let is_sse = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("text/event-stream"));
+    if is_sse {
+        return response;
+    }
+    if let Some(meta) = response.extensions().get::<OperationResponseMeta>()
+        && meta.business_code >= 400
+        && let Ok(code) = u16::try_from(meta.business_code)
+        && let Ok(status) = StatusCode::from_u16(code)
+    {
+        *response.status_mut() = status;
+        if status == StatusCode::UNAUTHORIZED {
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap_or_default();
+    if let Ok(json) = serde_json::from_slice::<Value>(&bytes)
+        && let Some(raw_code) = json.get("code").and_then(Value::as_u64)
+        && raw_code >= 400
+        && let Ok(code) = u16::try_from(raw_code)
+        && let Ok(status) = StatusCode::from_u16(code)
+    {
+        parts.status = status;
+        if status == StatusCode::UNAUTHORIZED {
+            parts
+                .headers
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+    }
+    Response::from_parts(parts, Body::from(bytes))
 }

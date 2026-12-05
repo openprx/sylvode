@@ -1056,3 +1056,106 @@ async fn handler_rejects_query_credentials_non_bots_bad_params_and_invalid_curso
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(resp_headers[header::RETRY_AFTER], "30");
 }
+
+#[tokio::test]
+async fn enforce_http_error_status_promotes_middleware_envelopes_and_preserves_sse() {
+    use crate::error::ApiError;
+    use axum::{Router, middleware as axum_middleware, routing::get};
+    use tower::ServiceExt as _;
+
+    async fn fake_auth(request: Request, next: axum_middleware::Next) -> Response {
+        match request.uri().query() {
+            Some("case=unauth") => ApiError::Unauthorized("missing access token".to_owned()).into_response(),
+            Some("case=surface") => {
+                ApiError::Unauthorized("bot credential is not valid for the presented transport".to_owned())
+                    .into_response()
+            }
+            Some("case=forbidden") => ApiError::Forbidden("insufficient permissions".to_owned()).into_response(),
+            Some("case=json_only") => (
+                StatusCode::OK,
+                axum::Json(json!({"code": 401, "message": "unauthorized"})),
+            )
+                .into_response(),
+            _ => next.run(request).await,
+        }
+    }
+
+    async fn ok_sse() -> Response {
+        sse_response(Body::from(": keep-alive\n\n"))
+    }
+
+    let app = Router::new().route(
+        BOT_STREAM_PATH,
+        get(ok_sse)
+            .route_layer(axum_middleware::from_fn(fake_auth))
+            .route_layer(axum_middleware::from_fn(enforce_http_error_status)),
+    );
+
+    // Missing Authorization -> real HTTP 401 + WWW-Authenticate: Bearer
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{BOT_STREAM_PATH}?case=unauth"))
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(resp.headers()[header::WWW_AUTHENTICATE], "Bearer");
+
+    // Surface mismatch -> real HTTP 401 + WWW-Authenticate: Bearer
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{BOT_STREAM_PATH}?case=surface"))
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(resp.headers()[header::WWW_AUTHENTICATE], "Bearer");
+
+    // Forbidden envelope -> real HTTP 403
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{BOT_STREAM_PATH}?case=forbidden"))
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // JSON envelope without OperationResponseMeta -> fallback still promotes to real HTTP 401
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{BOT_STREAM_PATH}?case=json_only"))
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(resp.headers()[header::WWW_AUTHENTICATE], "Bearer");
+
+    // Valid SSE response -> untouched HTTP 200 text/event-stream
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri(BOT_STREAM_PATH)
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("resp");
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CONTENT_TYPE], "text/event-stream");
+}
