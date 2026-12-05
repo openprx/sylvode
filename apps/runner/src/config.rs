@@ -2456,6 +2456,7 @@ url = "http://127.0.0.1:9000/hook"
         assert!(config.runner.cli_settings("opencode").is_some());
         assert!(config.runner.cli_settings("agy").is_some());
         for preset in [
+            "prx",
             "gemini",
             "grok",
             "qwen",
@@ -2490,11 +2491,21 @@ url = "http://127.0.0.1:9000/hook"
         assert!(mycli.enabled);
         assert_eq!(mycli.launch_command, ["mycli", "--yolo"]);
         assert_eq!(config.runner.push_settle_ms("codex"), 900);
+        assert_eq!(config.runner.push_settle_ms("prx"), 500);
         assert_eq!(config.runner.push_settle_ms("claude"), 300);
+        let prx_preset = crate::runner::config::extra_cli_preset("prx").expect("prx preset");
+        assert_eq!(prx_preset.binary, "prx");
+        assert_eq!(prx_preset.launch_command, ["prx", "chat"]);
+        assert_eq!(prx_preset.headless_args, ["chat"]);
+        assert_eq!(prx_preset.process_names, ["prx", "asciinema"]);
+        let prx_resolved = config.runner.resolve_cli("prx").expect("prx resolved");
+        assert_eq!(prx_resolved.launch_command, ["prx", "chat"]);
+        assert_eq!(prx_resolved.process_names, ["prx", "asciinema"]);
         // The global value wins when it is longer.
         let longer =
             Config::from_toml(&format!("{golden_block}\n[runner.tmux]\npush_settle_ms = 1500\n")).expect("loads");
         assert_eq!(longer.runner.push_settle_ms("codex"), 1500);
+        assert_eq!(longer.runner.push_settle_ms("prx"), 1500);
         assert_eq!(longer.runner.push_settle_ms("claude"), 1500);
         for (key, line) in [
             ("codex.launch_command", "launch_command = []"),

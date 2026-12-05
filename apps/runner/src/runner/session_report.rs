@@ -147,7 +147,12 @@ pub fn permissions_for(cli: &str, cli_args: Option<&str>, screen: Option<&str>) 
     let footer = profile(cli)
         .and_then(|p| p.footer_bypass)
         .zip(screen)
-        .is_some_and(|(text, screen)| screen.to_lowercase().contains(text));
+        .is_some_and(|(text, screen)| screen.to_lowercase().contains(text))
+        || (cli == "prx"
+            && screen.is_some_and(|s| {
+                let lower = s.to_lowercase();
+                lower.contains("full autonomy") || lower.contains("autonomous")
+            }));
     match cli_args {
         Some(args) => {
             let words: Vec<String> = args.split_whitespace().map(str::to_string).collect();

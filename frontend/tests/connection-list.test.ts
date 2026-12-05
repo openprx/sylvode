@@ -364,6 +364,7 @@ suite.check('tmux is enabled for all built-in and valid custom CLIs', () => {
 		'codex',
 		'opencode',
 		'agy',
+		'prx',
 		'gemini',
 		'grok',
 		'qwen',
@@ -436,6 +437,25 @@ await suite.checkAsync(
 		);
 		assert(expanded.includes('execution.connection.tmux.behaviour.codex'), 'codex behaviour text');
 		assert(!expanded.includes('execution.connection.tmux.behaviour.claude'), 'not claude text');
+	}
+);
+
+await suite.checkAsync(
+	'a prx tmux card names its session and its dedicated behaviour text when expanded',
+	async () => {
+		const prxTmux = conn(connectionJson('b3', 'PRX bot', 'tmux', 'prx'));
+		const compact = await renderToHtml(
+			ConnectedView,
+			viewProps(prxTmux, parseStatus(statusJson()))
+		);
+		assert(/tmux-session-name[^>]*>QLA-prx</.test(compact), 'prx session name in summary');
+		assert(compact.includes('tmux attach -t QLA-prx'), 'prx attach command in summary');
+		const expanded = await renderToHtml(
+			ConnectedView,
+			viewProps(prxTmux, parseStatus(statusJson()), { defaultExpanded: true })
+		);
+		assert(expanded.includes('execution.connection.tmux.behaviour.prx'), 'prx behaviour text');
+		assert(!expanded.includes('execution.connection.tmux.behaviour.generic'), 'not generic text');
 	}
 );
 

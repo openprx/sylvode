@@ -225,10 +225,11 @@ impl SocketName {
 
 /// The built-in CLI presets that can run in a tmux session. Custom operator CLIs whose identifier
 /// matches `^[a-z0-9]{1,32}$` are also accepted by [`Slot`].
-pub const SESSION_CLIS: [&str; 16] = [
+pub const SESSION_CLIS: [&str; 17] = [
     "claude",
     "codex",
     "agy",
+    "prx",
     "opencode",
     "gemini",
     "grok",
@@ -458,7 +459,7 @@ impl TmuxName {
         }
         if looks_derived(name) {
             return Err(TmuxError::Invalid(
-                "tmux session name must not look like a derived name (<KEY>-claude, <KEY>-codex, <KEY>-opencode or <KEY>-agy)"
+                "tmux session name must not look like a derived name (<KEY>-claude, <KEY>-codex, <KEY>-opencode, <KEY>-agy or <KEY>-prx)"
                     .to_string(),
             ));
         }

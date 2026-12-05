@@ -35,7 +35,7 @@ export function cliDisplayName(cli: string, translate: FormatTranslate): string 
 	return isBuiltinCli(cli) ? translate(`execution.connection.cli.${cli}`) : cli;
 }
 
-const DEDICATED_BEHAVIOUR_CLIS = new Set(['claude', 'codex', 'opencode', 'agy']);
+const DEDICATED_BEHAVIOUR_CLIS = new Set(['claude', 'codex', 'opencode', 'agy', 'prx']);
 
 /** Localized tmux launch behaviour copy for any built-in preset or custom CLI. */
 export function tmuxBehaviourCopy(cli: string, translate: FormatTranslate): string {

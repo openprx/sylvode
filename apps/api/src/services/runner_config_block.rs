@@ -381,6 +381,7 @@ mod tests {
             "codex",
             "opencode",
             "agy",
+            "prx",
             "gemini",
             "grok",
             "qwen",

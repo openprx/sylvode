@@ -62,6 +62,22 @@ fn bypass_is_read_from_the_arguments_first_and_the_footer_second() {
         permissions_for("claude", Some("claude --append-system-prompt bypassPermissions"), None),
         Permissions::Normal
     );
+    // prx chat reports full autonomy via its footer in Chinese or English.
+    let prx_zh = "›\n 编辑 (Shift+Tab) · 完全自主 · ctx:39%";
+    let prx_en = "›\n Edit (Shift+Tab) · Full Autonomy · ctx:39%";
+    let prx_normal = "›\n 编辑 (Shift+Tab) · 审批模式 · ctx:39%";
+    assert_eq!(
+        permissions_for("prx", Some("prx chat"), Some(prx_zh)),
+        Permissions::Bypass
+    );
+    assert_eq!(
+        permissions_for("prx", Some("prx chat"), Some(prx_en)),
+        Permissions::Bypass
+    );
+    assert_eq!(
+        permissions_for("prx", Some("prx chat"), Some(prx_normal)),
+        Permissions::Normal
+    );
 }
 
 fn pane(id: &str, pid: u32, command: &str, dead: bool) -> ListedPane {
