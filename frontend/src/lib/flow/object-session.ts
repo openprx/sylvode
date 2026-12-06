@@ -358,7 +358,11 @@ export class LoroObjectSession implements ObjectSessionContract {
 		const readOnly = this.permissionReadOnly || this.unknownLimitsVersion !== null;
 		if (
 			readOnly &&
-			(next === 'local' || next === 'saved' || next === 'saving' || next === 'resyncing')
+			(next === 'synced' ||
+				next === 'local' ||
+				next === 'saved' ||
+				next === 'saving' ||
+				next === 'resyncing')
 		) {
 			this.stateStore.set('read_only');
 			return;
@@ -371,7 +375,7 @@ export class LoroObjectSession implements ObjectSessionContract {
 	setPermissionReadOnly(readOnly: boolean): void {
 		this.permissionReadOnly = readOnly;
 		if (readOnly) this.setState('read_only');
-		else if (this.connected) this.setState('local');
+		else if (this.connected) this.setState('synced');
 	}
 
 	/** The outbox gave a write up after its retry caps: the indicator leaves `saving` for the
@@ -731,14 +735,10 @@ export class LoroObjectSession implements ObjectSessionContract {
 				this.connected = true;
 				this.remoteUpdates.clear();
 				this.serverRejectedStreak = 0;
-				// `snapshot` establishes the baseline document state, not a save confirmation.
-				// `contracts/ui-surface-v1.md` "连接、refresh 与恢复状态机": "只有带 matching
-				// update id 和 events-v1.md event id 的 accepted frame 可进入 saved" -- entering
-				// `saved` here would tell the user an edit was durably persisted before this
-				// connection has ever received a matching `accepted` frame for one. `local`
-				// reflects "loaded and mirrors the server as of this snapshot, no in-flight or
-				// confirmed local edit" without making that false claim.
-				this.setState('local');
+				// `snapshot` establishes a clean synced baseline from the server (distinct from
+				// `saved`, which confirms a local edit accepted by the server, and from `local`,
+				// which marks unsaved local edits after a contention or outbox give-up).
+				this.setState('synced');
 				this.snapshotReceived = true;
 				if (!this.authorizationNotifications || this.initialAuthorizationApplied) {
 					this.firstSync?.resolve();

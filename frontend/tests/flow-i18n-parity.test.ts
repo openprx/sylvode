@@ -40,6 +40,7 @@ type Locale = (typeof LOCALES)[number];
  * `satisfies readonly SyncState[]` so deleting a state from the union breaks compilation here
  * rather than silently shrinking what this gate checks. */
 const SYNC_STATES = [
+	'synced',
 	'local',
 	'saving',
 	'saved',

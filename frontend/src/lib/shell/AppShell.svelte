@@ -17,7 +17,7 @@
 	import '#lib/ui/foundations/visually-hidden.css';
 	import { resolvedTheme, setTheme, theme } from '#lib/theme.js';
 	import { isSupportedLocale, setLocale } from '#lib/i18n/index.js';
-	import { taskResource, type TaskWorkbench } from '#lib/workbench/tabs.js';
+	import { taskResource, type TaskTab, type TaskWorkbench } from '#lib/workbench/tabs.js';
 	import { normalizeAppLocale, type AccountControls } from './account/account-model';
 	import { defaultColumnApis } from './column/column-apis';
 	import { ColumnData } from './column/column-data.svelte';
@@ -105,7 +105,7 @@
 	const projects = $derived($projectOptionsStore.items);
 	const workspaces = $derived(data.workspaces.items);
 	const flow = $derived<FlowAvailability>({
-		personal: session.personalFlow,
+		personal: session.loadingProfile ? undefined : session.personalFlow,
 		workspaces: session.flowWorkspaces
 	});
 	const lastFor = (key: Parameters<ShellState['lastFor']>[0], scope: string) =>
@@ -339,6 +339,19 @@
 		if (paletteOpen && session.userId && !$projectOptionsStore.loaded) {
 			void projectOptionsStore.ensureLoaded(false, { priorityWorkspaceId: session.workspaceId });
 		}
+	});
+
+	// Sync loaded tab titles into shell.recent so Recent shows real document/form/project names.
+	$effect(() => {
+		const syncTitle = (tab: TaskTab) => {
+			if (tab.title.startsWith('workbench.')) return;
+			const resolved = tabTitle(tab.title).trim();
+			if (resolved) shell.updateRecentTitle(tab.url, resolved);
+		};
+		workbench.onTitleChanged = syncTitle;
+		return () => {
+			if (workbench.onTitleChanged === syncTitle) workbench.onTitleChanged = null;
+		};
 	});
 
 	afterNavigate(() => {

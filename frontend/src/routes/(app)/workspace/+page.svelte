@@ -48,6 +48,7 @@
 	let loading = $state(true);
 	let loadingTasks = $state(true);
 	let loadingActivities = $state(true);
+	let tasksLoadGen = 0;
 
 	let kpi = $state<MyOverviewKpi>({
 		total_assigned: 0,
@@ -110,8 +111,8 @@
 		await Promise.all([loadOverview(), loadTasks(1), loadActivities(1)]);
 	});
 
-	async function loadOverview() {
-		loading = true;
+	async function loadOverview(silent = false) {
+		if (!silent) loading = true;
 		const res = await overviewApi.getMyOverview();
 		if (res.code !== 0) {
 			toast.error(describeResult(res));
@@ -119,12 +120,13 @@
 			kpi = res.data.kpi;
 			workspaces = res.data.workspaces ?? [];
 		}
-		loading = false;
+		if (!silent) loading = false;
 	}
 
-	async function loadTasks(targetPage = 1, append = false) {
+	async function loadTasks(targetPage = 1, append = false, silent = false) {
+		const gen = ++tasksLoadGen;
 		if (append) loadingMoreIssues = true;
-		else loadingTasks = true;
+		else if (!silent) loadingTasks = true;
 
 		const params: Parameters<typeof myApi.getMyIssues>[0] = {
 			page: targetPage,
@@ -144,6 +146,7 @@
 		}
 
 		const res = await myApi.getMyIssues(params);
+		if (gen !== tasksLoadGen) return;
 		if (res.code !== 0) {
 			toast.error(describeResult(res));
 		} else if (res.data) {
@@ -159,6 +162,7 @@
 					...params,
 					priority: 'high'
 				});
+				if (gen !== tasksLoadGen) return;
 				if (highRes.code === 0 && highRes.data) {
 					items = highRes.data.items ?? [];
 					issuesTotal = highRes.data.total ?? items.length;
@@ -220,12 +224,15 @@
 		if (updatingIssueId) return;
 		updatingIssueId = issue.id;
 		const next = nextQuickStatus(issue.status);
+		const previousIssues = myIssues;
+		myIssues = myIssues.map((item) => (item.id === issue.id ? { ...item, status: next } : item));
 		const res = await issuesApi.update(issue.id, { status: next });
 		if (res.code !== 0) {
+			myIssues = previousIssues;
 			toast.error(describeResult(res));
 		} else {
 			toast.success(get(t)('overview.statusUpdated'));
-			await Promise.all([loadOverview(), loadTasks(1, false)]);
+			await Promise.all([loadOverview(true), loadTasks(1, false, true)]);
 		}
 		updatingIssueId = null;
 	}
@@ -326,7 +333,7 @@
 		} else {
 			toast.success(get(t)('workspace.updateSuccess'));
 			showEditModal = false;
-			await loadOverview();
+			await loadOverview(true);
 		}
 		updating = false;
 	}
@@ -347,7 +354,7 @@
 		} else {
 			toast.success(get(t)('workspace.deleteSuccess'));
 			showDeleteModal = false;
-			await loadOverview();
+			await loadOverview(true);
 		}
 		deleting = false;
 	}
@@ -454,7 +461,14 @@
 	}
 </script>
 
-<svelte:window onclick={() => (openMenuWsId = null)} />
+<svelte:window
+	onclick={() => (openMenuWsId = null)}
+	onkeydown={(event) => {
+		if (event.key === 'Escape' && openMenuWsId !== null) {
+			openMenuWsId = null;
+		}
+	}}
+/>
 
 <div class="mx-auto max-w-7xl space-y-6">
 	<!-- Header -->

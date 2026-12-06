@@ -98,27 +98,27 @@
 		await Promise.all([loadMembers(), loadBots()]);
 	});
 
-	async function loadMembers() {
-		loading = true;
+	async function loadMembers(silent = false) {
+		if (!silent) loading = true;
 		const response = await membersApi.list(workspaceId);
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 		} else if (response.data) {
 			members = response.data.items ?? [];
 		}
-		loading = false;
+		if (!silent) loading = false;
 	}
 
-	async function loadBots() {
-		botsLoading = true;
+	async function loadBots(silent = false) {
+		if (!silent) botsLoading = true;
 		const response = await botsApi.list(workspaceId);
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
-			bots = [];
+			if (!silent) bots = [];
 		} else {
 			bots = response.data ?? [];
 		}
-		botsLoading = false;
+		if (!silent) botsLoading = false;
 	}
 
 	async function searchInternalUsers() {
@@ -148,7 +148,7 @@
 			toast.error(describeResult(response));
 		} else {
 			toast.success(get(t)('members.addSuccess'));
-			await loadMembers();
+			await loadMembers(true);
 		}
 
 		addingUserId = null;
@@ -173,7 +173,7 @@
 			toast.error(describeResult(response));
 		} else {
 			toast.success(get(t)('members.removeSuccess'));
-			await loadMembers();
+			await loadMembers(true);
 		}
 		removingMemberId = null;
 	}
@@ -213,7 +213,7 @@
 			);
 		} else {
 			toast.success(get(t)('members.changeRoleSuccess'));
-			await loadMembers();
+			await loadMembers(true);
 		}
 		changingRoleMemberId = null;
 	}
@@ -303,7 +303,7 @@
 			showCreateTokenModal = false;
 			showCreatedTokenModal = true;
 			toast.success(get(t)('members.createTokenSuccess'));
-			await loadBots();
+			await loadBots(true);
 		}
 
 		creatingToken = false;
@@ -338,7 +338,7 @@
 			toast.error(describeResult(response));
 		} else {
 			toast.success(get(t)('members.revokeSuccess'));
-			await loadBots();
+			await loadBots(true);
 		}
 		revokingBotId = null;
 	}

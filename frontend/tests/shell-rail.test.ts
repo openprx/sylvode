@@ -222,8 +222,10 @@ await suite.checkAsync('Rail: exactly one destination is a Tab stop', async () =
 await suite.checkAsync('RailItem: unavailable is a described, aria-disabled button', async () => {
 	const html = await renderToHtml(RailItem, {
 		item: {
-			...model('/workspace/w2', { scope: 'w2', flow: { personal: false, workspaces: {} } })
-				.destinations[2]
+			...model('/workspace/w2', {
+				scope: 'w2',
+				flow: { personal: false, workspaces: { w2: false } }
+			}).destinations[2]
 		}
 	});
 	assert(html.includes('<button') && html.includes('aria-disabled="true"'), html);
@@ -231,6 +233,22 @@ await suite.checkAsync('RailItem: unavailable is a described, aria-disabled butt
 	assert(!html.includes('<a '), 'not a link');
 	assert(html.includes('shell.destinations.flowUnavailableWorkspace'), 'reason text');
 });
+
+await suite.checkAsync(
+	'RailItem: Flow while capability is still loading stays a navigable link',
+	async () => {
+		const html = await renderToHtml(RailItem, {
+			item: {
+				...model('/workspace/w2', {
+					scope: 'w2',
+					flow: { personal: undefined, workspaces: {} }
+				}).destinations[2]
+			}
+		});
+		assert(html.includes('<a ') && html.includes('href="/workspace/w2/flow"'), html);
+		assert(!html.includes('aria-disabled="true"'), 'never flashes disabled while loading');
+	}
+);
 
 await suite.checkAsync(
 	'RailItem: the Home unread chip is hidden from the name and badge shows',

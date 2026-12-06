@@ -300,7 +300,16 @@ suite.check('scope change: where each destination goes', () => {
 	assertEqual(go('/workspace/w0/projects', 'personal'), '/workspace', 'projects to personal');
 	assertEqual(go('/flow', 'w1'), '/workspace/w1/flow', 'flow to workspace');
 	assertEqual(go('/workspace/w1/flow', 'personal'), '/flow', 'flow to personal');
-	assertEqual(go('/flow', 'w2'), null, 'flow off in the target: stay');
+	assertEqual(
+		go('/flow', 'w2'),
+		'/workspace/w2/flow',
+		'flow unknown in target workspace navigates optimistically'
+	);
+	assertEqual(
+		go('/flow', 'w2', { flow: { personal: true, workspaces: { w2: false } } }),
+		null,
+		'flow explicitly off in target: stay'
+	);
 	assertEqual(go('/workspace/w0', 'w1'), '/workspace/w1', 'home with another workspace id');
 	assertEqual(go('/workspace/w0', 'personal'), '/workspace', 'home to personal');
 	assertEqual(go('/inbox', 'w1'), null, 'home without a workspace id stays');
@@ -421,6 +430,11 @@ suite.check('flow list: private, workspace, off, unknown and personal-unavailabl
 		'member: no link'
 	);
 	assertEqual(list(W, { personal: false, workspaces: {} }).loading, true, 'flag unknown');
+	assertEqual(
+		list('personal', { personal: undefined, workspaces: {} }).loading,
+		true,
+		'personal unknown is loading, not unavailable'
+	);
 	assertDeepEqual(
 		list('personal', flowOff).notice,
 		{ kind: 'unavailable-personal' },

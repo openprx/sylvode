@@ -20,6 +20,7 @@ export type SemanticIntent =
 
 /** Sync indicator states (`contracts/ui-surface-v1.md` "连接、refresh 与恢复状态机"). */
 export type SyncState =
+	| 'synced'
 	| 'local'
 	| 'saving'
 	| 'saved'

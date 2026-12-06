@@ -2881,7 +2881,8 @@
 			"delete": "Delete"
 		},
 		"sync": {
-			"local": "Local",
+			"synced": "Synced",
+			"local": "Unsaved local changes",
 			"saving": "Saving…",
 			"saved": "Saved",
 			"offline": "Offline",

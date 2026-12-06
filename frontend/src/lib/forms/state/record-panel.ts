@@ -297,12 +297,8 @@ export class RecordPanelController extends FormsController {
 		this.s.selectedRecordLinks = [];
 		this.s.selectedRecordChildren = [];
 		this.announce(translate('forms.recordPanel.announceClosed'));
-		void this.s.recordUrlWrite.then(() => {
-			if (this.s.panelHistoryDepth > 0) {
-				history.go(-this.s.panelHistoryDepth);
-				this.s.panelHistoryDepth = 0;
-			} else void this.setRecordUrl(null, 'replace');
-		});
+		this.s.panelHistoryDepth = 0;
+		void this.setRecordUrl(null, 'replace');
 		if (!restoreFocus) return;
 		this.s.pendingRowFocus = id;
 		void tick().then(() => {

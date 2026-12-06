@@ -303,4 +303,15 @@ suite.check('lastActive persists and the restore trim uses it', () => {
 	);
 	assertEqual(restored.current.restoredTrimmed, true, 'notice flag');
 });
+suite.check('setTitle notifies onTitleChanged with the updated tab metadata', () => {
+	const state = new TaskWorkbench();
+	state.activateUser('title-sync');
+	state.visit('/workspace/w1/flow/doc-1');
+	const notified: Array<{ key: string; title: string; url: string }> = [];
+	state.onTitleChanged = (tab) => notified.push({ key: tab.key, title: tab.title, url: tab.url });
+	state.setTitle('flow:doc-1', 'Quarterly Roadmap');
+	assertEqual(notified.length, 1, 'callback fired');
+	assertEqual(notified[0]?.title, 'Quarterly Roadmap', 'real title delivered');
+	assertEqual(notified[0]?.url, '/workspace/w1/flow/doc-1', 'tab url delivered');
+});
 finish(suite.result());

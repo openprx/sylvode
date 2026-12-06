@@ -238,6 +238,12 @@ suite.check('Go to lists reachable destinations, Settings, sections and All work
 			!ids.includes('goto:agents'),
 		'destinations'
 	);
+	assertEqual(new Set(ids).size, ids.length, 'goto entries never emit duplicate ids');
+	assertEqual(
+		ids.filter((id) => id === 'goto:governance').length,
+		1,
+		'governance appears exactly once'
+	);
 	assert(!ids.includes('goto:flow'), 'Flow is off: not offered');
 	assert(ids.includes('goto:settings:workspace:members'), 'workspace section for an admin');
 	assert(ids.includes('goto:settings:instance:users'), 'instance section for an instance admin');

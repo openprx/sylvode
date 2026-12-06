@@ -57,6 +57,7 @@
 		commentNonce?: number;
 		commentRevision?: string;
 		selectedTool?: 'info' | 'comments' | 'share' | 'relations' | 'history';
+		visible?: boolean;
 		inDialog?: boolean;
 		onclose?: () => void;
 	}
@@ -75,6 +76,7 @@
 		commentNonce = 0,
 		commentRevision = '',
 		selectedTool,
+		visible = true,
 		inDialog = false,
 		onclose
 	}: Props = $props();
@@ -675,6 +677,7 @@
 				blockId={commentBlockId}
 				nonce={commentNonce}
 				revision={commentRevision}
+				active={visible && activeTab === 'comments'}
 			/>
 		{/if}
 	</div>

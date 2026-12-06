@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { confirmMoves, selectionLimit } from '#lib/milestones/selection.js';
 	import { get } from 'svelte/store';
 	import { directoryName, someoneText } from '#lib/people/display.js';
@@ -43,7 +44,7 @@
 	let bulkStatusTarget = $state('');
 	let bulkPriorityTarget = $state<'' | IssuePriority>('');
 	let saving = $state(false);
-	let inlineUpdatingId = $state<string | null>(null);
+	const inlineUpdatingIds = new SvelteSet<string>();
 	let listGeneration = 0;
 
 	let sprints = $state<Sprint[]>([]);
@@ -290,8 +291,8 @@
 		issue: Issue,
 		patch: { status?: IssueStatus; priority?: IssuePriority }
 	) {
-		if (inlineUpdatingId) return;
-		const previousIssues = issues;
+		if (inlineUpdatingIds.has(issue.id)) return;
+		const previousIssue = issue;
 		issues = issues.map((item) =>
 			item.id === issue.id
 				? {
@@ -302,19 +303,22 @@
 					}
 				: item
 		);
-		inlineUpdatingId = issue.id;
-		const response = await issuesApi.update(issue.id, patch);
-		inlineUpdatingId = null;
-		if (response.code !== 0) {
-			issues = previousIssues;
-			toast.error(describeResult(response));
-			return;
+		inlineUpdatingIds.add(issue.id);
+		try {
+			const response = await issuesApi.update(issue.id, patch);
+			if (response.code !== 0) {
+				issues = issues.map((item) => (item.id === issue.id ? previousIssue : item));
+				toast.error(describeResult(response));
+				return;
+			}
+			if (response.data) {
+				const updated = response.data;
+				issues = issues.map((item) => (item.id === issue.id ? updated : item));
+			}
+			toast.success(get(t)(patch.status ? 'issue.statusUpdated' : 'issue.priorityUpdated'));
+		} finally {
+			inlineUpdatingIds.delete(issue.id);
 		}
-		if (response.data) {
-			const updated = response.data;
-			issues = issues.map((item) => (item.id === issue.id ? updated : item));
-		}
-		toast.success(get(t)(patch.status ? 'issue.statusUpdated' : 'issue.priorityUpdated'));
 	}
 
 	onMount(() => {
@@ -348,6 +352,7 @@
 			searchTimer = null;
 		}
 		clearSelection();
+		inlineUpdatingIds.clear();
 		issues = [];
 		sprints = [];
 		workflowStates = [];
@@ -1169,7 +1174,7 @@
 											values: { title: issue.title }
 										})}
 										value={issue.status}
-										disabled={inlineUpdatingId === issue.id}
+										disabled={inlineUpdatingIds.has(issue.id)}
 										onclick={(event) => event.stopPropagation()}
 										onchange={(event) => {
 											const next = event.currentTarget.value as IssueStatus;
@@ -1193,7 +1198,7 @@
 											values: { title: issue.title }
 										})}
 										value={issue.priority}
-										disabled={inlineUpdatingId === issue.id}
+										disabled={inlineUpdatingIds.has(issue.id)}
 										onclick={(event) => event.stopPropagation()}
 										onchange={(event) => {
 											const next = event.currentTarget.value as IssuePriority;

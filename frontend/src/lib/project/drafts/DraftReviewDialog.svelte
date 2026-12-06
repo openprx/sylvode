@@ -42,7 +42,7 @@
 	interface Props {
 		draftId: string;
 		isAdmin: boolean;
-		onclose: () => void;
+		onclose: (changed: boolean) => void;
 	}
 	let { draftId, isAdmin, onclose }: Props = $props();
 
@@ -53,6 +53,7 @@
 	let stale = $state(false);
 	let rejecting = $state(false);
 	let comment = $state('');
+	let mutated = false;
 
 	async function load(): Promise<void> {
 		phase = 'loading';
@@ -80,6 +81,7 @@
 			const updated = result.data;
 			const replayed = updated ? replayStatus(updated.result) : null;
 			if (updated && (updated.status === 'failed' || (replayed !== null && replayed >= 400))) {
+				mutated = true;
 				draft = updated;
 				const message =
 					replayed !== null
@@ -90,7 +92,7 @@
 				return;
 			}
 			toast.success($t('drafts.review.approved'));
-			onclose();
+			onclose(true);
 			return;
 		}
 		if (result.error_code === 'draft_stale' || staleDigest(result.details) !== null) {
@@ -110,7 +112,7 @@
 		busy = false;
 		if (result.code === 0) {
 			toast.success($t('drafts.review.rejected'));
-			onclose();
+			onclose(true);
 			return;
 		}
 		if (result.error_code === 'draft_stale' || staleDigest(result.details) !== null) {
@@ -180,7 +182,7 @@
 	open={true}
 	title={$t('drafts.review.title')}
 	size="wide"
-	{onclose}
+	onclose={() => onclose(mutated)}
 	testId="draft-review-dialog"
 >
 	{#if phase === 'loading' && !draft}
@@ -536,7 +538,7 @@
 				{$t('drafts.review.back')}
 			</Button>
 		{:else}
-			<Button variant="text" onclick={onclose}>{$t('drafts.review.close')}</Button>
+			<Button variant="text" onclick={() => onclose(mutated)}>{$t('drafts.review.close')}</Button>
 		{/if}
 		{#if draft && pending && isAdmin}
 			{#if rejecting}

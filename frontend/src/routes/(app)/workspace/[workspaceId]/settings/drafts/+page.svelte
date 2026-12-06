@@ -39,6 +39,7 @@
 	let items = $state.raw<DraftSummary[]>([]);
 	let problem = $state('');
 	let openId = $state<string | null>(null);
+	let loadGen = 0;
 
 	$effect(() => {
 		const fromUrl = page.url.searchParams.get('draft');
@@ -75,16 +76,18 @@
 
 	const visibleItems = $derived(items.filter((draft) => matchesCategory(draft.kind, category)));
 
-	async function load(): Promise<void> {
-		phase = 'loading';
+	async function load(silent = false): Promise<void> {
+		const gen = ++loadGen;
+		if (!silent) phase = 'loading';
 		problem = '';
 		const result = await draftsApi.listWorkspace(workspaceId, { status, perPage: 200 });
+		if (gen !== loadGen) return;
 		if (result.code === 0 && result.data) {
 			items = result.data.items;
 			phase = 'ready';
 		} else {
 			problem = describeResult(result);
-			phase = 'failed';
+			if (!silent) phase = 'failed';
 		}
 	}
 
@@ -109,7 +112,7 @@
 			: name;
 	}
 
-	function closed(): void {
+	function closed(changed: boolean): void {
 		openId = null;
 		if (page.url.searchParams.has('draft')) {
 			const next = new URL(page.url.href);
@@ -117,7 +120,7 @@
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving current route while clearing ?draft=
 			void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true });
 		}
-		void load();
+		if (changed) void load(true);
 	}
 </script>
 

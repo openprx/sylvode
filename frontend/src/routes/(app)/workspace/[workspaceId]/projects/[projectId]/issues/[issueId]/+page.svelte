@@ -310,27 +310,39 @@
 			commentsResponse,
 			activityResponse,
 			labelsResponse,
-			issueLabelsResponse,
 			sprintsResponse,
 			workflowResponse,
 			milestonesResponse,
-			projectResponse
+			projectResponse,
+			membersResponse
 		] = await Promise.all([
 			issuesApi.get(currentIssueId),
 			commentsApi.list(currentIssueId, 1, COMMENTS_PAGE_SIZE),
 			activityApi.list(currentIssueId, 1, ACTIVITY_PAGE_SIZE),
 			labelsApi.list(currentWorkspaceId),
-			labelsApi.listForIssue(currentIssueId),
 			sprintsApi.list(currentProjectId),
 			workflowsApi.getEffectiveByProject(currentProjectId),
 			loadAllMilestones(milestonesApi.list, currentWorkspaceId),
-			projectsApi.get(currentProjectId)
+			projectsApi.get(currentProjectId),
+			membersApi.list(currentWorkspaceId)
 		]);
 
 		if (gen !== pageLoadGen) return;
 
 		if (projectResponse.code === 0 && projectResponse.data?.name) {
 			projectName = projectResponse.data.name;
+		}
+
+		if (membersResponse.code === 0 && membersResponse.data) {
+			workspaceMembers = membersResponse.data.items ?? [];
+			const map: Record<string, string> = {};
+			const entityMap: Record<string, string> = {};
+			for (const member of membersResponse.data.items ?? []) {
+				map[member.user_id] = directoryName(member, get(t));
+				entityMap[member.user_id] = member.entity_type || 'human';
+			}
+			memberNameMap = map;
+			memberEntityTypeMap = entityMap;
 		}
 
 		if (issueResponse.code !== 0) {
@@ -349,7 +361,17 @@
 			assigneeValue = issueResponse.data.assignee_id ?? '';
 			milestoneValue = issueResponse.data.milestone_id ?? '';
 			dueValue = timestampToDueDate(issueResponse.data.due_at);
-			issueLabels = extractIssueLabels(issueResponse.data);
+			const ext = issueResponse.data as Issue & { issue_labels?: Label[] };
+			if (Array.isArray(ext.labels) || Array.isArray(ext.issue_labels)) {
+				issueLabels = extractIssueLabels(issueResponse.data);
+			} else {
+				issueLabels = [];
+				void labelsApi.listForIssue(currentIssueId).then((res) => {
+					if (gen === pageLoadGen && res.code === 0 && res.data) {
+						issueLabels = res.data.items ?? [];
+					}
+				});
+			}
 		}
 
 		const secondaryErrors: string[] = [];
@@ -375,10 +397,6 @@
 			projectLabels = labelsResponse.data.items ?? [];
 		}
 
-		if (issueLabelsResponse.code === 0 && issueLabelsResponse.data) {
-			issueLabels = issueLabelsResponse.data.items ?? [];
-		}
-
 		if (sprintsResponse.code !== 0) {
 			cycleReadError = describeResult(sprintsResponse);
 		} else if (sprintsResponse.data) {
@@ -400,25 +418,6 @@
 		}
 
 		loading = false;
-
-		// Load workspace members for assignee names
-		membersApi
-			.list(currentWorkspaceId)
-			.then((res) => {
-				if (gen !== pageLoadGen) return;
-				if (res.code === 0 && res.data) {
-					workspaceMembers = res.data.items ?? [];
-					const map: Record<string, string> = {};
-					const entityMap: Record<string, string> = {};
-					for (const member of res.data.items ?? []) {
-						map[member.user_id] = directoryName(member, get(t));
-						entityMap[member.user_id] = member.entity_type || 'human';
-					}
-					memberNameMap = map;
-					memberEntityTypeMap = entityMap;
-				}
-			})
-			.catch(() => {});
 	}
 
 	function extractIssueLabels(data: Issue): Label[] {
@@ -488,10 +487,12 @@
 		if (response.data) {
 			issue = response.data;
 			issueLabels = extractIssueLabels(response.data);
-			issueForm = {
-				title: response.data.title,
-				description: response.data.description ?? ''
-			};
+			if (!editingIssue || data.title !== undefined || data.description !== undefined) {
+				issueForm = {
+					title: response.data.title,
+					description: response.data.description ?? ''
+				};
+			}
 			statusValue = response.data.status;
 			priorityValue = response.data.priority;
 			assigneeValue = response.data.assignee_id ?? '';
@@ -584,6 +585,12 @@
 		editingIssue = !editingIssue;
 		descriptionTab = 'edit';
 		issueDescriptionAttachments = [];
+		if (issue) {
+			issueForm = {
+				title: issue.title,
+				description: issue.description ?? ''
+			};
+		}
 	}
 
 	async function handleStatusChange() {
