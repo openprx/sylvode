@@ -38,7 +38,7 @@ export interface SignOutGuard {
  */
 export class ShellSession {
 	user = $state.raw<User | null>(null);
-	/** True until the profile check, the unread count and the project list of the user have landed. */
+	/** True until the profile verification check has landed. */
 	loadingProfile = $state(true);
 	unread = $state(0);
 	personalFlow = $state(false);
@@ -149,7 +149,10 @@ export function createShellSession(): ShellSession {
 
 	$effect(() => {
 		projectOptionsStore.selectUser(session.userId);
-		if (session.userId && !session.loadingProfile) void projectOptionsStore.ensureLoaded();
+		const workspaceId = session.workspaceId;
+		if (session.userId && !session.loadingProfile && workspaceId) {
+			void projectOptionsStore.ensureWorkspaceLoaded(workspaceId);
+		}
 	});
 
 	async function fetchUnread() {
@@ -179,17 +182,14 @@ export function createShellSession(): ShellSession {
 		}
 
 		projectOptionsStore.selectUser(get(authStore).user?.id ?? null);
-		await Promise.all([
-			fetchUnread(),
-			projectOptionsStore.ensureLoaded(),
-			flowApi.getCapabilities().then((result) => {
-				if (mine !== run || !apiClient.isAuthSessionEpoch(verifiedEpoch)) return;
-				session.personalFlow = result.code === 0 && !!result.data;
-			})
-		]);
-
-		if (mine !== run || !apiClient.isAuthSessionEpoch(verifiedEpoch)) return;
 		session.loadingProfile = false;
+
+		// Non-blocking background metadata so the shell and primary route render immediately.
+		void fetchUnread();
+		void flowApi.getCapabilities().then((result) => {
+			if (mine !== run || !apiClient.isAuthSessionEpoch(verifiedEpoch)) return;
+			session.personalFlow = result.code === 0 && !!result.data;
+		});
 	}
 
 	$effect(() => {

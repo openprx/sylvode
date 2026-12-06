@@ -111,7 +111,8 @@
 				setSound(data);
 			}
 		};
-		void loadSound();
+		const PLUGIN_EVENTS_IDLE_DELAY_MS = 800;
+		let startTimer: ReturnType<typeof setTimeout> | undefined;
 		window.addEventListener('focus', loadSound);
 		const tabs = coordinate({
 			user,
@@ -190,6 +191,7 @@
 			signal.addEventListener(
 				'abort',
 				() => {
+					clearTimeout(startTimer);
 					pause();
 					clearTimeout(suspendedTimer);
 					runtime.dispose();
@@ -208,46 +210,54 @@
 			)
 		);
 		auth.addEventListener('abort', end, { once: true });
-		if (live())
-			void holdLeader(
-				navigator.locks,
-				user,
-				ws,
-				signal,
-				async () => {
-					if (!live()) return;
-					tabs.elected();
-					sweep = setInterval(() => runtime.sweep(), 1000);
-					safety = setInterval(() => {
-						if (!online) return;
-						if (needsDiscovery) void discover();
-						else if (runtime.mounted) void recheck();
-					}, 60000);
-					void stream(ws, signal, {
-						connected: () => {
-							online = true;
-							void discover();
-						},
-						pause: () => {
-							online = false;
-							pause();
-							runtime.dispose();
-						},
-						revoked: tabs.revoked,
-						event(name, data) {
-							if (name === 'plugin_event' && data && typeof data === 'object')
-								runtime.receive(data as RecordEvent);
-							else if (name === 'bindings_changed') {
-								const b = data as { project_id: string; key: string; generation: number };
-								runtime.invalidate(b.project_id, b.key, b.generation);
+		if (live()) {
+			// Defer background plugin SSE and preference fetches so primary route API requests
+			// get uncontested HTTP/1.1 browser connection slots on initial load and workspace switch.
+			startTimer = setTimeout(() => {
+				startTimer = undefined;
+				if (!live()) return;
+				void loadSound();
+				void holdLeader(
+					navigator.locks,
+					user,
+					ws,
+					signal,
+					async () => {
+						if (!live()) return;
+						tabs.elected();
+						sweep = setInterval(() => runtime.sweep(), 1000);
+						safety = setInterval(() => {
+							if (!online) return;
+							if (needsDiscovery) void discover();
+							else if (runtime.mounted) void recheck();
+						}, 60000);
+						void stream(ws, signal, {
+							connected: () => {
+								online = true;
 								void discover();
-							} else if (name === 'reset' || name === 'resync') void discover(name === 'reset');
-						}
-					});
-					await stopped;
-				},
-				end
-			).catch(end);
+							},
+							pause: () => {
+								online = false;
+								pause();
+								runtime.dispose();
+							},
+							revoked: tabs.revoked,
+							event(name, data) {
+								if (name === 'plugin_event' && data && typeof data === 'object')
+									runtime.receive(data as RecordEvent);
+								else if (name === 'bindings_changed') {
+									const b = data as { project_id: string; key: string; generation: number };
+									runtime.invalidate(b.project_id, b.key, b.generation);
+									void discover();
+								} else if (name === 'reset' || name === 'resync') void discover(name === 'reset');
+							}
+						});
+						await stopped;
+					},
+					end
+				).catch(end);
+			}, PLUGIN_EVENTS_IDLE_DELAY_MS);
+		}
 		open = async (row) => {
 			if (!live() || !rows.includes(row)) return;
 			const answer = await check(row.notice.tuple);

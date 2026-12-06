@@ -334,6 +334,12 @@
 		if ($projectOptionsStore.loaded)
 			void shortcuts.validate((item) => checkShortcut(item, projects));
 	});
+	// Lazily load cross-workspace project options only when the command palette opens.
+	$effect(() => {
+		if (paletteOpen && session.userId && !$projectOptionsStore.loaded) {
+			void projectOptionsStore.ensureLoaded(false, { priorityWorkspaceId: session.workspaceId });
+		}
+	});
 
 	afterNavigate(() => {
 		host.noteNavigation(new URL(page.url.href));

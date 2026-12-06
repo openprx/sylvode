@@ -166,7 +166,7 @@
 			}
 			toast.success($t('spaces.drawer.createdToast', { values: { name: res.data.space.name } }));
 			await spacesStore.refresh(workspaceId);
-			void projectOptionsStore.ensureLoaded(true);
+			void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
 			await onsaved(res.data.space);
 			onclose();
 			return;
@@ -197,7 +197,7 @@
 		}
 		toast.success($t('spaces.drawer.updatedToast'));
 		await spacesStore.refresh(workspaceId);
-		void projectOptionsStore.ensureLoaded(true);
+		void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
 		await onsaved(res.data);
 		onclose();
 	}

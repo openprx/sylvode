@@ -170,7 +170,7 @@
 		name = res.data.name;
 		description = res.data.description ?? '';
 		toast.success($t('uxP4.projectSettings.saved'));
-		void projectOptionsStore.ensureLoaded(true);
+		void projectOptionsStore.ensureWorkspaceLoaded(data.workspaceId, true);
 	}
 
 	async function copyKey(): Promise<void> {
@@ -249,7 +249,7 @@
 		}
 		deleteOpen = false;
 		toast.success($t('uxP4.projectSettings.deleteSuccess'));
-		void projectOptionsStore.ensureLoaded(true);
+		void projectOptionsStore.ensureWorkspaceLoaded(data.workspaceId, true);
 		void goto(
 			resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId: data.workspaceId })
 		);

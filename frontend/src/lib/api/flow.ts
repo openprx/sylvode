@@ -1317,6 +1317,44 @@ export interface FlowMount {
 	level: 'view' | 'comment' | 'edit';
 	status: string;
 }
+const FLOW_METADATA_TTL_MS = 15_000;
+
+interface CachedFlowValue<T> {
+	epoch: number;
+	expiresAt: number;
+	result: ApiResult<T>;
+}
+
+let capabilitiesCache: CachedFlowValue<FlowCapabilities> | null = null;
+let capabilitiesInFlight: {
+	epoch: number;
+	promise: Promise<ApiResult<FlowCapabilities>>;
+} | null = null;
+
+const workspaceScopeCache = new Map<string, CachedFlowValue<FlowScopeHome>>();
+const workspaceScopeInFlight = new Map<
+	string,
+	{ epoch: number; promise: Promise<ApiResult<FlowScopeHome>> }
+>();
+const listObjectsInFlight = new Map<
+	string,
+	{ epoch: number; promise: Promise<ApiResult<FlowObjectListResponse>> }
+>();
+
+/** Clears cached Flow metadata (`getCapabilities` and `getWorkspaceScope`) and in-flight entries. */
+export function clearFlowMetadataCache(workspaceId?: string): void {
+	if (workspaceId) {
+		workspaceScopeCache.delete(workspaceId);
+		workspaceScopeInFlight.delete(workspaceId);
+		return;
+	}
+	capabilitiesCache = null;
+	capabilitiesInFlight = null;
+	workspaceScopeCache.clear();
+	workspaceScopeInFlight.clear();
+	listObjectsInFlight.clear();
+}
+
 export const flowApi = {
 	listSharePrincipals(
 		scopeId: string,
@@ -1356,14 +1394,74 @@ export const flowApi = {
 	removeMount(objectId: string, mountId: string): Promise<ApiResult<{ removed: boolean }>> {
 		return apiClient.delete(`/api/v2/flow/objects/${objectId}/mounts/${mountId}`);
 	},
-	getCapabilities(): Promise<ApiResult<FlowCapabilities>> {
-		return apiClient.get('/api/v2/flow/capabilities');
+	getCapabilities(options?: { force?: boolean }): Promise<ApiResult<FlowCapabilities>> {
+		const epoch = apiClient.getAuthSessionEpoch();
+		const force = options?.force === true;
+		if (
+			!force &&
+			capabilitiesCache &&
+			capabilitiesCache.epoch === epoch &&
+			Date.now() < capabilitiesCache.expiresAt
+		) {
+			return Promise.resolve(capabilitiesCache.result);
+		}
+		if (!force && capabilitiesInFlight && capabilitiesInFlight.epoch === epoch) {
+			return capabilitiesInFlight.promise;
+		}
+		const promise = apiClient
+			.get<FlowCapabilities>('/api/v2/flow/capabilities')
+			.then((result) => {
+				if (result.code === 0 && result.data && apiClient.isAuthSessionEpoch(epoch)) {
+					capabilitiesCache = {
+						epoch,
+						expiresAt: Date.now() + FLOW_METADATA_TTL_MS,
+						result
+					};
+				}
+				return result;
+			})
+			.finally(() => {
+				if (capabilitiesInFlight?.promise === promise) capabilitiesInFlight = null;
+			});
+		capabilitiesInFlight = { epoch, promise };
+		return promise;
 	},
 	getHome(): Promise<ApiResult<FlowScopeHome>> {
 		return apiClient.get('/api/v2/flow/home');
 	},
-	getWorkspaceScope(workspaceId: string): Promise<ApiResult<FlowScopeHome>> {
-		return apiClient.get(`/api/v2/flow/workspaces/${workspaceId}/scope`);
+	getWorkspaceScope(
+		workspaceId: string,
+		options?: { force?: boolean }
+	): Promise<ApiResult<FlowScopeHome>> {
+		const epoch = apiClient.getAuthSessionEpoch();
+		const force = options?.force === true;
+		const cached = workspaceScopeCache.get(workspaceId);
+		if (!force && cached && cached.epoch === epoch && Date.now() < cached.expiresAt) {
+			return Promise.resolve(cached.result);
+		}
+		const existing = workspaceScopeInFlight.get(workspaceId);
+		if (!force && existing && existing.epoch === epoch) {
+			return existing.promise;
+		}
+		const promise = apiClient
+			.get<FlowScopeHome>(`/api/v2/flow/workspaces/${workspaceId}/scope`)
+			.then((result) => {
+				if (result.code === 0 && result.data && apiClient.isAuthSessionEpoch(epoch)) {
+					workspaceScopeCache.set(workspaceId, {
+						epoch,
+						expiresAt: Date.now() + FLOW_METADATA_TTL_MS,
+						result
+					});
+				}
+				return result;
+			})
+			.finally(() => {
+				if (workspaceScopeInFlight.get(workspaceId)?.promise === promise) {
+					workspaceScopeInFlight.delete(workspaceId);
+				}
+			});
+		workspaceScopeInFlight.set(workspaceId, { epoch, promise });
+		return promise;
 	},
 	createObject(
 		workspaceId: string,
@@ -1390,7 +1488,21 @@ export const flowApi = {
 			limit: query.limit,
 			include_archived: query.include_archived
 		});
-		return apiClient.get<FlowObjectListResponse>(`/api/v2/flow/scopes/${workspaceId}/objects${qs}`);
+		const epoch = apiClient.getAuthSessionEpoch();
+		const key = `${workspaceId}${qs}`;
+		const existing = listObjectsInFlight.get(key);
+		if (existing && existing.epoch === epoch) {
+			return existing.promise;
+		}
+		const promise = apiClient
+			.get<FlowObjectListResponse>(`/api/v2/flow/scopes/${workspaceId}/objects${qs}`)
+			.finally(() => {
+				if (listObjectsInFlight.get(key)?.promise === promise) {
+					listObjectsInFlight.delete(key);
+				}
+			});
+		listObjectsInFlight.set(key, { epoch, promise });
+		return promise;
 	},
 
 	getNavigator(
@@ -1455,14 +1567,20 @@ export const flowApi = {
 	},
 
 	/** `PUT /workspaces/{workspace_id}/features/flow` -- workspace admin only. */
-	setFeatureFlags(
+	async setFeatureFlags(
 		workspaceId: string,
 		input: SetFlowFeatureInput
 	): Promise<ApiResult<FlowFeatureUpdate>> {
-		return apiClient.put<FlowFeatureUpdate>(
+		const result = await apiClient.put<FlowFeatureUpdate>(
 			`/api/v1/workspaces/${workspaceId}/features/flow`,
 			input
 		);
+		if (result.code === 0) {
+			clearFlowMetadataCache(workspaceId);
+			capabilitiesCache = null;
+			capabilitiesInFlight = null;
+		}
+		return result;
 	},
 
 	executeCommand(

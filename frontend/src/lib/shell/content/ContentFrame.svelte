@@ -42,6 +42,15 @@
 	);
 
 	const flowCanvas = $derived(isFlowCanvasRoute(page.route.id));
+	// Keep FlowShell and FlowNavigator mounted across object navigations and landing redirects
+	// within the same Flow scope so switching Flow pages never refetches the navigator tree.
+	const contentKey = $derived.by(() => {
+		const path = page.url.pathname;
+		const workspaceFlow = /^(\/workspace\/[^/]+\/flow)(?:\/|$)/.exec(path);
+		if (workspaceFlow) return `${userId}:${workspaceFlow[1]}`;
+		if (path === '/flow' || path.startsWith('/flow/')) return `${userId}:/flow`;
+		return `${userId}:${path}`;
+	});
 	const tip = $derived(host.tip);
 	const showHeader = $derived(host.hasSurface && host.header !== 'none');
 	const tabs = $derived($workbench);
@@ -118,8 +127,8 @@
 					inert={scopedEditorCount > 0}
 					aria-hidden={scopedEditorCount > 0 ? 'true' : undefined}
 				>
-					{#if ready && userId}{#key `${userId}:${page.url.pathname}`}<RegionBoundary
-								region="content">{@render children()}</RegionBoundary
+					{#if ready && userId}{#key contentKey}<RegionBoundary region="content"
+								>{@render children()}</RegionBoundary
 							>{/key}{:else}<p role="status">
 							{$t('common.loading')}
 						</p>{/if}

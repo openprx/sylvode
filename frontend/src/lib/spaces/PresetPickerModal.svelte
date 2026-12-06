@@ -81,7 +81,7 @@
 			})
 		);
 		await spacesStore.refresh(workspaceId);
-		void projectOptionsStore.ensureLoaded(true);
+		void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
 		await onapplied?.(res.data);
 		onclose();
 	}

@@ -435,10 +435,10 @@
 	}
 
 	async function loadObjects(): Promise<void> {
-		const loaded: FlowObjectView[] = [];
-		for (const objectType of NAVIGATOR_OBJECT_TYPES)
-			loaded.push(...(await loadObjectsOfType(objectType)));
-		objects = loaded;
+		const groups = await Promise.all(
+			NAVIGATOR_OBJECT_TYPES.map((objectType) => loadObjectsOfType(objectType))
+		);
+		objects = groups.flat();
 	}
 
 	async function loadNavigatorRoot(): Promise<string> {
@@ -464,8 +464,7 @@
 			try {
 				while (refreshAgain && !controller.signal.aborted) {
 					refreshAgain = false;
-					await loadNavigatorRoot();
-					await loadObjects();
+					await Promise.all([loadNavigatorRoot(), loadObjects()]);
 				}
 			} catch (error) {
 				if (!controller.signal.aborted)
@@ -492,8 +491,7 @@
 		}
 		void (async () => {
 			try {
-				const navigatorObjectId = await loadNavigatorRoot();
-				await loadObjects();
+				const [navigatorObjectId] = await Promise.all([loadNavigatorRoot(), loadObjects()]);
 				// The tree needs only the REST reads above (created_at order until the order map
 				// arrives). Waiting for the collaborative navigator document to connect would hide
 				// every Page for as long as that socket is slow.

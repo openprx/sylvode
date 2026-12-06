@@ -169,7 +169,7 @@
 
 		// Immediately refresh spacesStore so new spaces and modules appear live in the sidebar.
 		await spacesStore.refresh(workspaceId);
-		void projectOptionsStore.ensureLoaded(true);
+		void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
 		toast.success(
 			$t('spaces.assembly.committedToast', {
 				values: {
