@@ -18,6 +18,7 @@
 	import { TITLE_KEYS, changeContentText, isChangeKind } from '#lib/notifications/change-text.js';
 	import { nameOrSomeone } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { adjustUnreadCount, setUnreadCount } from '#lib/stores/unread-notifications.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
@@ -248,6 +249,13 @@
 	}
 
 	function emitUnreadCountChange(detail: { count?: number; delta?: number }) {
+		if (detail.count === 0) {
+			setUnreadCount(0);
+		} else if (typeof detail.delta === 'number' && detail.delta !== 0) {
+			adjustUnreadCount(detail.delta);
+		} else if (typeof detail.count === 'number') {
+			setUnreadCount(detail.count);
+		}
 		if (typeof window !== 'undefined') {
 			window.dispatchEvent(new CustomEvent('sv:unread-count-change', { detail }));
 		}
