@@ -2008,6 +2008,14 @@ mod tests {
             "workspace-wide cross-entity link deletion; refused for runner bots",
         ),
         (
+            "assembly.list",
+            "workspace-wide assembly draft listing; refused for runner bots",
+        ),
+        (
+            "assembly.propose",
+            "workspace-wide assembly draft proposal; refused for runner bots",
+        ),
+        (
             "assembly.commit",
             "workspace admin atomic assembly commit; refused for runner bots",
         ),
