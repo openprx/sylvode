@@ -49,7 +49,7 @@
 		{type}
 		class="ui-button size-{size} v-{variant}"
 		class:loading
-		{disabled}
+		disabled={disabled || loading}
 		aria-busy={loading || undefined}
 		aria-describedby={showReason ? reasonId : rest['aria-describedby']}
 		data-ui="button"
@@ -200,7 +200,7 @@
 	}
 
 	/* Disabled is its own variant, never opacity. */
-	.ui-button:disabled {
+	.ui-button:disabled:not(.loading) {
 		background: var(--rf-surface);
 		border-color: transparent;
 		color: var(--rf-secondary);

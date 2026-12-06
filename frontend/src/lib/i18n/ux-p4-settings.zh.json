@@ -5,11 +5,11 @@
 			"searchButton": "打开命令面板"
 		},
 		"settings": {
-			"backToHome": "返回主页",
+			"backToHome": "返回首页",
 			"backToWorkspace": "返回工作区",
 			"backToProject": "返回项目",
 			"switchWorkspace": "切换工作区",
-			"personalScope": "个人空间",
+			"personalScope": "个人",
 			"workspaceAdminOnly": "仅工作区管理员可管理工作区设置",
 			"subgroups": {
 				"general": "常规与概览",

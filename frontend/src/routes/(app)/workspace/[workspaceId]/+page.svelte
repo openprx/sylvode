@@ -1,26 +1,23 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { goto } from '$app/navigation';
 	import {
 		ArrowRight,
 		CheckCircle2,
-		Flag,
 		Globe,
 		Layers,
+		LayoutTemplate,
 		Lock,
 		Plus,
-		Puzzle,
 		Repeat,
 		Search,
-		Settings,
 		ShieldAlert,
 		SlidersHorizontal,
 		Sparkles,
 		TableProperties,
-		Users,
-		Workflow
+		Users
 	} from '@lucide/svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -147,12 +144,6 @@
 			.join(' / ');
 	}
 
-	function openSpace(space: SpaceResponse) {
-		const href = resolveSpacePrimaryHref(workspaceId, space, enabledMountsOf(space.id));
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by resolveSpacePrimaryHref
-		void goto(href);
-	}
-
 	function configureSpaceHref(spaceId: string): string {
 		const base = resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId });
 		return `${base}?space=${encodeURIComponent(spaceId)}`;
@@ -196,9 +187,11 @@
 	$effect(() => {
 		const ws = workspaceId;
 		if (!ws) return;
-		kindFilter = 'all';
-		searchQuery = '';
-		void load(ws, false);
+		untrack(() => {
+			kindFilter = 'all';
+			searchQuery = '';
+			void load(ws, false);
+		});
 	});
 </script>
 
@@ -227,7 +220,7 @@
 				{#snippet action()}
 					<a
 						href={resolve('/(app)/workspace')}
-						class="inline-flex min-h-11 items-center rounded-control border border-line px-4 text-support font-medium text-fg hover:bg-surface"
+						class="inline-flex min-h-8 items-center rounded-control border border-line bg-raised px-3 text-label font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
 						{$t('workspace.home.backToList')}
 					</a>
@@ -280,53 +273,9 @@
 			</div>
 
 			<div class="flex flex-wrap items-center gap-2">
-				{#if overview.flow_enabled}
-					<a
-						href={resolve('/(app)/workspace/[workspaceId]/flow', { workspaceId })}
-						class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
-					>
-						<Workflow class="h-4 w-4 text-fg-muted" aria-hidden={true} />
-						{$t('overview.openFlow')}
-					</a>
-				{:else if isAdmin}
-					<a
-						href={resolve('/(app)/workspace/[workspaceId]/settings/flow', { workspaceId })}
-						class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg-muted motion-safe:transition-colors hover:border-line-strong hover:text-fg"
-					>
-						<Workflow class="h-4 w-4" aria-hidden={true} />
-						{$t('workspace.home.flowEnable')}
-					</a>
-				{/if}
-
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/milestones', { workspaceId })}
-					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
-				>
-					<Flag class="h-4 w-4 text-fg-muted" aria-hidden={true} />
-					{$t('overview.openMilestones')}
-				</a>
-
-				<a
-					href={resolve('/(app)/workspace/[workspaceId]/market', { workspaceId })}
-					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
-				>
-					<Puzzle class="h-4 w-4 text-fg-muted" aria-hidden={true} />
-					{$t('overview.openMarket')}
-				</a>
-
-				{#if isAdmin}
-					<a
-						href={resolve('/(app)/workspace/[workspaceId]/settings', { workspaceId })}
-						class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
-					>
-						<Settings class="h-4 w-4 text-fg-muted" aria-hidden={true} />
-						{$t('overview.openSettings')}
-					</a>
-				{/if}
-
 				<a
 					href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
-					class="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-3 py-2 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
+					class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-line bg-raised px-3 text-label font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					data-testid="workspace-home-spaces-link"
 				>
 					<Layers class="h-4 w-4 text-fg-muted" aria-hidden={true} />
@@ -338,7 +287,7 @@
 					onclick={() => (showPresetModal = true)}
 					data-testid="workspace-home-preset-btn"
 				>
-					<Sparkles class="h-4 w-4" aria-hidden={true} />
+					<LayoutTemplate class="h-4 w-4" aria-hidden={true} />
 					{$t('spaces.applyPreset')}
 				</Button>
 
@@ -514,7 +463,7 @@
 						/>
 					</div>
 					<select
-						aria-label={$t('overview.sortRecent')}
+						aria-label={$t('spaces.home.sortLabel')}
 						bind:value={sortBy}
 						class="rounded-control border border-input bg-field py-1.5 pl-2.5 pr-7 text-meta text-fg"
 					>
@@ -534,7 +483,7 @@
 					>
 						{#snippet action()}
 							<Button variant="primary" onclick={() => (showPresetModal = true)}>
-								<Sparkles class="h-4 w-4" aria-hidden={true} />
+								<LayoutTemplate class="h-4 w-4" aria-hidden={true} />
 								{$t('spaces.applyPreset')}
 							</Button>
 							<Button variant="secondary" onclick={() => (showCreateDrawer = true)}>
@@ -557,22 +506,13 @@
 							space.icon || nodeKindDefaultIcon(space.node_kind)
 						)}
 						{@const mounts = enabledMountsOf(space.id)}
+						{@const primaryHref = resolveSpacePrimaryHref(workspaceId, space, mounts)}
 						{@const childrenCount = childCountOf(space.id)}
 						{@const trail = parentTrailOf(space)}
 						{@const stats = overviewProjectsById.get(space.id)}
-						<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 						<article
-							role="button"
-							tabindex="0"
 							data-testid={`workspace-space-card-${space.id}`}
-							onclick={() => openSpace(space)}
-							onkeydown={(e) => {
-								if (e.key === 'Enter' || e.key === ' ') {
-									e.preventDefault();
-									openSpace(space);
-								}
-							}}
-							class="group relative flex cursor-pointer flex-col justify-between gap-4 rounded-card border border-line bg-raised p-5 text-left motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface/35"
+							class="group relative flex flex-col justify-between gap-4 rounded-card border border-line bg-raised p-5 text-left motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface/35"
 						>
 							<div class="space-y-3">
 								<div class="flex items-start justify-between gap-2">
@@ -587,7 +527,14 @@
 												<p class="truncate text-caption text-fg-muted">{trail}</p>
 											{/if}
 											<h3 class="truncate text-subhead font-semibold text-fg">
-												{space.name}
+												<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveSpacePrimaryHref -->
+												<a
+													href={primaryHref}
+													class="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-primary"
+												>
+													{space.name}
+												</a>
+												<!-- eslint-enable svelte/no-navigation-without-resolve -->
 											</h3>
 										</div>
 									</div>
@@ -595,10 +542,9 @@
 									<!-- eslint-disable svelte/no-navigation-without-resolve -- configureSpaceHref uses resolve() -->
 									<a
 										href={configureSpaceHref(space.id)}
-										onclick={(e) => e.stopPropagation()}
 										aria-label={$t('spaces.home.configureSpace')}
 										title={$t('spaces.home.configureSpace')}
-										class="shrink-0 rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
+										class="relative z-10 shrink-0 rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
 									>
 										<SlidersHorizontal class="h-4 w-4" aria-hidden={true} />
 									</a>
@@ -634,8 +580,7 @@
 											<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveMountHref -->
 											<a
 												{href}
-												onclick={(e) => e.stopPropagation()}
-												class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
+												class="relative z-10 inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
 											>
 												<ModIcon size={12} class="text-fg-muted" aria-hidden="true" />
 												<span>{$t(meta.titleKey)}</span>
@@ -673,7 +618,7 @@
 									{/if}
 								</div>
 								<span class="shrink-0">
-									{timeAgo(stats?.updated_at ?? space.updated_at)}
+									{timeAgo(stats?.updated_at ?? space.updated_at, $t)}
 								</span>
 							</div>
 						</article>

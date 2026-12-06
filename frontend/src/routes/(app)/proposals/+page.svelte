@@ -110,8 +110,8 @@
 	function authorName(authorId: string): string {
 		if (authorId && authorId === meId && meName) return meName;
 		const member = authorId ? membersById[authorId] : undefined;
-		if (member) return directoryName(member, get(t));
-		return get(t)('governanceUi.proposals.authorFallback');
+		if (member) return directoryName(member, $t);
+		return $t('governanceUi.proposals.authorFallback');
 	}
 
 	async function load() {
@@ -181,7 +181,7 @@
 			case 'voting':
 				return 'bg-warning-soft text-warning';
 			case 'approved':
-				return 'bg-surface text-fg';
+				return 'bg-success-soft text-success';
 			case 'rejected':
 				return 'bg-danger-soft text-danger';
 			case 'vetoed':
@@ -192,11 +192,11 @@
 	}
 
 	function statusLabel(status: ProposalStatus): string {
-		return get(t)(`governance.status.${status}`);
+		return $t(`governance.status.${status}`);
 	}
 
 	function typeLabel(type: ProposalType): string {
-		return get(t)(`governance.type.${type}`);
+		return $t(`governance.type.${type}`);
 	}
 
 	function formatCountdown(target?: string): string {
@@ -204,7 +204,7 @@
 		const end = new Date(target).getTime();
 		if (!Number.isFinite(end)) return '-';
 		const diff = end - nowTs;
-		if (diff <= 0) return get(t)('governance.countdown.ended');
+		if (diff <= 0) return $t('governance.countdown.ended');
 
 		const totalSeconds = Math.floor(diff / 1000);
 		const days = Math.floor(totalSeconds / 86400);
@@ -212,11 +212,11 @@
 		const minutes = Math.floor((totalSeconds % 3600) / 60);
 
 		const chunks: string[] = [];
-		if (days > 0) chunks.push(get(t)('governanceUi.countdown.days', { values: { value: days } }));
+		if (days > 0) chunks.push($t('governanceUi.countdown.days', { values: { value: days } }));
 		if (hours > 0 || days > 0)
-			chunks.push(get(t)('governanceUi.countdown.hours', { values: { value: hours } }));
-		chunks.push(get(t)('governanceUi.countdown.minutes', { values: { value: minutes } }));
-		return get(t)('governance.countdown.remaining', { values: { time: chunks.join(' ') } });
+			chunks.push($t('governanceUi.countdown.hours', { values: { value: hours } }));
+		chunks.push($t('governanceUi.countdown.minutes', { values: { value: minutes } }));
+		return $t('governance.countdown.remaining', { values: { time: chunks.join(' ') } });
 	}
 </script>
 

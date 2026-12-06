@@ -38,7 +38,15 @@
 			: { 'data-rail-shortcut': item.id, 'data-shortcut-kind': item.shortcutKind }
 	);
 	const named = $derived(item.accessibleName !== item.label);
-	const tipText = $derived(item.tooltip ?? item.label);
+	const toggleHint = $derived(
+		isDestination && item.selected && columnExpanded !== undefined
+			? $t(columnExpanded ? 'shell.column.collapse' : 'shell.column.expand')
+			: null
+	);
+	const tipText = $derived.by(() => {
+		const base = item.tooltip ?? item.label;
+		return toggleHint ? `${base} · ${toggleHint}` : base;
+	});
 	const canQuickRemove = $derived(
 		item.kind === 'shortcut' && layout === 'rail' && typeof onremove === 'function'
 	);

@@ -1,15 +1,19 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Bot from '@lucide/svelte/icons/bot';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import Globe from '@lucide/svelte/icons/globe';
 	import Layers from '@lucide/svelte/icons/layers';
+	import LayoutTemplate from '@lucide/svelte/icons/layout-template';
 	import Lock from '@lucide/svelte/icons/lock';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -92,7 +96,8 @@
 	let spaceConflictRefs = $state<SpaceConflictRef[]>([]);
 
 	let detachCandidate = $state<MountResponse | null>(null);
-	let detachingMount = $state(false);
+	let detachingMountId = $state<string | null>(null);
+	const detachingMount = $derived(detachingMountId !== null);
 	let mountConflictRefs = $state<SpaceConflictRef[]>([]);
 	let busyMountId = $state<string | null>(null);
 
@@ -130,11 +135,13 @@
 		const ws = workspaceId;
 		if (!ws) return;
 		let cancelled = false;
-		void spacesStore.load(ws);
-		void listAssemblies(ws, 'pending').then((res) => {
-			if (!cancelled && res.code === 0 && res.data) {
-				pendingAssembliesCount = (res.data.assemblies ?? []).length;
-			}
+		untrack(() => {
+			void spacesStore.load(ws);
+			void listAssemblies(ws, 'pending').then((res) => {
+				if (!cancelled && res.code === 0 && res.data) {
+					pendingAssembliesCount = (res.data.assemblies ?? []).length;
+				}
+			});
 		});
 		return () => {
 			cancelled = true;
@@ -201,8 +208,17 @@
 
 	function selectSpace(spaceId: string) {
 		selectedSpaceId = spaceId;
+		lastHandledQuerySpace = spaceId;
 		spaceConflictRefs = [];
 		mountConflictRefs = [];
+		if (typeof window !== 'undefined') {
+			const nextUrl = new URL(page.url.href);
+			if (nextUrl.searchParams.get('space') !== spaceId) {
+				nextUrl.searchParams.set('space', spaceId);
+				// eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving current route path with updated query param
+				replaceState(nextUrl, page.state);
+			}
+		}
 	}
 
 	function regionLabelOf(code: string): string {
@@ -266,12 +282,12 @@
 	}
 
 	async function performDetachMount(mount: MountResponse) {
-		if (!selectedSpace || detachingMount) return;
-		detachingMount = true;
+		if (!selectedSpace || detachingMountId !== null) return;
+		detachingMountId = mount.id;
 		mountConflictRefs = [];
 
 		const res = await deleteMount(workspaceId, selectedSpace.id, mount.id);
-		detachingMount = false;
+		detachingMountId = null;
 
 		if (res.code !== 0) {
 			const refs = extractReferencingSpaces(res.details);
@@ -344,7 +360,7 @@
 				onclick={() => (assemblyModalOpen = true)}
 				data-testid="spaces-open-assembly-btn"
 			>
-				<Sparkles size={15} aria-hidden="true" />
+				<Bot size={15} aria-hidden="true" />
 				{$t('spaces.assembly.openButton')}
 				{#if pendingAssembliesCount > 0}
 					<StatusChip tone="warning">{pendingAssembliesCount}</StatusChip>
@@ -355,7 +371,7 @@
 				onclick={() => (presetModalOpen = true)}
 				data-testid="spaces-open-preset-btn"
 			>
-				<Sparkles size={15} aria-hidden="true" />
+				<LayoutTemplate size={15} aria-hidden="true" />
 				{$t('spaces.applyPreset')}
 			</Button>
 			<Button
@@ -468,8 +484,8 @@
 							<p class="text-label font-medium text-fg">{$t('spaces.treeEmptyTitle')}</p>
 							<p class="text-caption text-fg-muted">{$t('spaces.treeEmptyBody')}</p>
 						</div>
-						<Button size="sm" variant="primary" onclick={() => (presetModalOpen = true)}>
-							<Sparkles size={14} aria-hidden="true" />
+						<Button size="sm" variant="secondary" onclick={() => (presetModalOpen = true)}>
+							<LayoutTemplate size={14} aria-hidden="true" />
 							{$t('spaces.applyPreset')}
 						</Button>
 					</div>
@@ -490,7 +506,7 @@
 			</aside>
 
 			<!-- Right Detail Pane -->
-			<main class="min-w-0 space-y-5" data-testid="spaces-detail-pane">
+			<div class="min-w-0 space-y-5" data-testid="spaces-detail-pane">
 				{#if !selectedSpace}
 					<div
 						class="flex flex-col items-center justify-center gap-4 rounded-card border border-line bg-raised p-10 text-center"
@@ -498,8 +514,8 @@
 						<Layers size={28} class="text-fg-muted" aria-hidden="true" />
 						<p class="max-w-md text-support text-fg-muted">{$t('spaces.selectSpaceHint')}</p>
 						<div class="flex flex-wrap items-center justify-center gap-2">
-							<Button variant="primary" onclick={() => (presetModalOpen = true)}>
-								<Sparkles size={15} aria-hidden="true" />
+							<Button variant="secondary" onclick={() => (presetModalOpen = true)}>
+								<LayoutTemplate size={15} aria-hidden="true" />
 								{$t('spaces.applyPreset')}
 							</Button>
 							<Button variant="secondary" onclick={() => openCreateSpace(null)}>
@@ -513,7 +529,7 @@
 					<section class="rounded-card border border-line bg-raised p-5">
 						{#if breadcrumb.length > 1}
 							<nav
-								aria-label="Breadcrumb"
+								aria-label={$t('overview.breadcrumbLabel')}
 								class="mb-2 flex flex-wrap items-center gap-1 text-caption text-fg-muted"
 							>
 								{#each breadcrumb as crumb, idx (crumb.id)}
@@ -697,7 +713,7 @@
 							>
 								<p class="text-label font-medium text-fg">{$t('spaces.mounts.emptyTitle')}</p>
 								<p class="max-w-md text-meta text-fg-muted">{$t('spaces.mounts.emptyBody')}</p>
-								<Button size="sm" variant="primary" onclick={() => (addModuleOpen = true)}>
+								<Button size="sm" variant="secondary" onclick={() => (addModuleOpen = true)}>
 									<Plus size={14} aria-hidden="true" />
 									{$t('spaces.actions.addModule')}
 								</Button>
@@ -709,6 +725,7 @@
 									{@const ModIcon = resolveSpaceIcon(meta.icon)}
 									{@const href = resolveMountHref(workspaceId, selectedSpace, mount)}
 									{@const linkedSource = mountSourceSpaceName(mount)}
+									{@const isDetachingThis = detachingMountId === mount.id}
 									<article
 										class="flex flex-col justify-between gap-3.5 rounded-card border border-line bg-canvas p-4 motion-safe:transition-colors hover:border-line-strong"
 										data-testid={`space-mount-card-${mount.module_kind}`}
@@ -786,13 +803,18 @@
 											<button
 												type="button"
 												onclick={() => requestDetachMount(mount)}
-												disabled={detachingMount}
-												class="inline-flex items-center gap-1 rounded-control px-2 py-1 text-caption font-medium text-fg-muted motion-safe:transition-colors hover:bg-danger-soft hover:text-danger"
+												disabled={isDetachingThis || detachingMount || busyMountId === mount.id}
+												aria-busy={isDetachingThis || undefined}
+												class="inline-flex items-center gap-1 rounded-control px-2 py-1 text-caption font-medium text-fg-muted motion-safe:transition-colors hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:bg-surface disabled:text-fg-muted"
 											>
 												<Unplug size={13} aria-hidden="true" />
-												{mount.mount_mode === 'linked'
-													? $t('spaces.actions.detachLinked')
-													: $t('spaces.actions.detach')}
+												{#if isDetachingThis}
+													{$t('common.processing')}
+												{:else if mount.mount_mode === 'linked'}
+													{$t('spaces.actions.detachLinked')}
+												{:else}
+													{$t('spaces.actions.detach')}
+												{/if}
 											</button>
 
 											<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveMountHref -->
@@ -820,7 +842,7 @@
 						spaces={allSpaces}
 					/>
 				{/if}
-			</main>
+			</div>
 		</div>
 	{/if}
 </div>

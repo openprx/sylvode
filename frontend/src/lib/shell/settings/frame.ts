@@ -82,10 +82,30 @@ export function settingsNavModel(viewer: SettingsViewer, ctx: RouteContext): Set
 	}));
 }
 
-/** Where "Close settings" goes: the stored return URL, else the Home root. */
+/**
+ * Where "Close settings" goes: the stored return URL, else the Home root.
+ * When `scope` is a workspace id and `returnHref` points to a different workspace, targets
+ * `/workspace/<scope>` instead so switching workspaces inside Settings returns to the new one.
+ */
 export function closeTarget(
 	returnHref: string | null | undefined,
-	homeRoot = '/workspace'
+	homeRoot = '/workspace',
+	scope?: ScopeKey
 ): string {
-	return returnHref || homeRoot;
+	const target = returnHref || homeRoot;
+	if (scope && scope !== PERSONAL_SCOPE) {
+		const match = /^\/workspace\/([^/?#]+)/.exec(target);
+		if (match) {
+			let returnWs: string;
+			try {
+				returnWs = decodeURIComponent(match[1]);
+			} catch {
+				returnWs = match[1];
+			}
+			if (returnWs !== scope) {
+				return `/workspace/${encodeURIComponent(scope)}`;
+			}
+		}
+	}
+	return target;
 }

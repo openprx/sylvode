@@ -7,6 +7,7 @@
 		"create": "创建",
 		"search": "搜索",
 		"loading": "加载中...",
+		"loadFailed": "加载失败，请重试。",
 		"loadMore": "加载更多",
 		"confirm": "确认",
 		"back": "返回",
@@ -3593,6 +3594,14 @@
 				"operationId": "操作 ID",
 				"operation": "操作",
 				"status": "状态",
+				"statusValue": {
+					"planned": "已预检",
+					"completed": "已完成",
+					"ok": "正常",
+					"failed": "失败",
+					"running": "执行中",
+					"pending": "待处理"
+				},
 				"mode": "模式",
 				"modeDryRun": "演练（未更改）",
 				"modeExecute": "已执行",

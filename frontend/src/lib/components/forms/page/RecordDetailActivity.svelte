@@ -13,6 +13,7 @@
 	import { secretChangesOf } from '#lib/forms/secret.js';
 	import { safeLinkUrl } from '#lib/utils/safe-url.js';
 	import {
+		formatFormEventType,
 		timelineEventTitle,
 		timelineEventAggregateKey,
 		timelineEventJson
@@ -340,7 +341,9 @@
 						</div>
 
 						<div class="mt-2 flex flex-wrap items-center gap-2 text-caption text-fg-muted">
-							<span data-record-detail-event-kind={event.id}>{event.event_type}</span>
+							<span data-record-detail-event-kind={event.id} title={event.event_type}
+								>{formatFormEventType(event.event_type, $t)}</span
+							>
 
 							{#if event.actor_id}
 								<span data-record-detail-event-actor={event.id}

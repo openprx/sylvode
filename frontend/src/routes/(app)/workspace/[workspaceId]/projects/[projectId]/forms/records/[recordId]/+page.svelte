@@ -3,6 +3,7 @@
 <script lang="ts">
 	import { commerceCapabilities } from '#lib/forms/commerce.js';
 	import { humanizeKey } from '#lib/forms/ux-helpers.js';
+	import { formatFormEventType } from '#lib/forms/views/timeline-events.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import RecordCommerceActions from '#lib/components/forms/RecordCommerceActions.svelte';
 	import RecordDetailEditDrawer from '#lib/components/forms/RecordDetailEditDrawer.svelte';
@@ -503,7 +504,7 @@
 		if (typeof event.payload?.record_title === 'string' && event.payload.record_title.trim()) {
 			return event.payload.record_title.trim();
 		}
-		return humanizeKey(event.event_type.replace(/\./g, '_')) || event.event_type;
+		return formatFormEventType(event.event_type, $t);
 	}
 
 	function eventJson(value: unknown): string {
@@ -1415,8 +1416,8 @@
 														{$t('forms.ux.technicalDetails')}
 													</summary>
 													<div class="mt-2 space-y-1.5">
-														<div class="font-mono text-caption text-fg-muted">
-															{event.event_type}
+														<div class="text-caption text-fg-muted" title={event.event_type}>
+															{formatFormEventType(event.event_type, $t)}
 														</div>
 														<pre
 															class="max-h-40 overflow-auto rounded-card bg-surface p-2 font-mono text-caption text-fg-muted">{eventJson(

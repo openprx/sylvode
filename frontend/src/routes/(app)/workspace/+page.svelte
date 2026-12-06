@@ -230,11 +230,6 @@
 		updatingIssueId = null;
 	}
 
-	function goToWorkspace(workspaceId: string) {
-		openMenuWsId = null;
-		void goto(resolve('/(app)/workspace/[workspaceId]', { workspaceId }));
-	}
-
 	function goToProject(workspaceId: string, projectId: string, typeKey: string, event: Event) {
 		event.stopPropagation();
 		const target =
@@ -359,20 +354,20 @@
 
 	function formatStatus(status: string): string {
 		const map: Record<string, string> = {
-			backlog: get(t)('issue.backlog'),
-			todo: get(t)('issue.todo'),
-			in_progress: get(t)('issue.inProgress'),
-			done: get(t)('issue.done')
+			backlog: $t('issue.backlog'),
+			todo: $t('issue.todo'),
+			in_progress: $t('issue.inProgress'),
+			done: $t('issue.done')
 		};
 		return map[status] || status;
 	}
 
 	function formatPriority(priority: string): string {
 		const map: Record<string, string> = {
-			low: get(t)('issue.low'),
-			medium: get(t)('issue.medium'),
-			high: get(t)('issue.high'),
-			urgent: get(t)('issue.urgent')
+			low: $t('issue.low'),
+			medium: $t('issue.medium'),
+			high: $t('issue.high'),
+			urgent: $t('issue.urgent')
 		};
 		return map[priority] || priority;
 	}
@@ -417,43 +412,43 @@
 		switch (activity.action) {
 			case 'assigned':
 				return to
-					? get(t)('activity.assigned', {
-							values: { name: personLabelById(activityPeople, to, get(t)) }
+					? $t('activity.assigned', {
+							values: { name: personLabelById(activityPeople, to, $t) }
 						})
-					: get(t)('activity.unassigned');
+					: $t('activity.unassigned');
 			case 'status_changed':
-				return get(t)('activity.statusChanged', {
+				return $t('activity.statusChanged', {
 					values: { from: formatStatus(from), to: formatStatus(to) }
 				});
 			case 'priority_changed':
-				return get(t)('activity.priorityChanged', {
+				return $t('activity.priorityChanged', {
 					values: { from: formatPriority(from), to: formatPriority(to) }
 				});
 			case 'sprint_changed':
 				return to
-					? get(t)('activity.sprintChanged', { values: { name: get(t)('people.unknownSprint') } })
-					: get(t)('activity.sprintRemoved');
+					? $t('activity.sprintChanged', { values: { name: $t('people.unknownSprint') } })
+					: $t('activity.sprintRemoved');
 			case 'milestone_changed':
-				return milestoneActivityText(get(t), detail, () => null);
+				return milestoneActivityText($t, detail, () => null);
 			case 'label_added':
-				return get(t)('activity.labelAdded', { values: { name: labelName } });
+				return $t('activity.labelAdded', { values: { name: labelName } });
 			case 'label_removed':
-				return get(t)('activity.labelRemoved', { values: { name: labelName } });
+				return $t('activity.labelRemoved', { values: { name: labelName } });
 			case 'comment_added':
-				return get(t)('activity.commentAdded');
+				return $t('activity.commentAdded');
 			case 'comment_edited':
-				return get(t)('activity.commentEdited');
+				return $t('activity.commentEdited');
 			case 'comment_deleted': {
 				const preview =
 					typeof detail.content_preview === 'string' ? detail.content_preview.trim() : '';
 				return preview
-					? get(t)('activity.commentDeletedWithPreview', { values: { preview } })
-					: get(t)('activity.commentDeleted');
+					? $t('activity.commentDeletedWithPreview', { values: { preview } })
+					: $t('activity.commentDeleted');
 			}
 			default:
 				return (
-					itemFieldActivityText(get(t), activity.action, detail) ??
-					(activity.action || get(t)('common.unknownAction'))
+					itemFieldActivityText($t, activity.action, detail) ??
+					(activity.action || $t('common.unknownAction'))
 				);
 		}
 	}
@@ -559,18 +554,8 @@
 					{@const totalIssues = ws.open_issues + ws.done_issues}
 					{@const rate = completionRate(ws.done_issues, ws.open_issues)}
 					{@const isAdmin = ws.role === 'owner' || ws.role === 'admin'}
-					<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 					<article
-						role="button"
-						tabindex="0"
-						onclick={() => goToWorkspace(ws.id)}
-						onkeydown={(e) => {
-							if (e.key === 'Enter' || e.key === ' ') {
-								e.preventDefault();
-								goToWorkspace(ws.id);
-							}
-						}}
-						class="group relative flex cursor-pointer flex-col justify-between gap-4 rounded-card border border-line bg-raised p-5 text-left motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface/40"
+						class="group relative flex flex-col justify-between gap-4 rounded-card border border-line bg-raised p-5 text-left motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface/40"
 					>
 						<div class="space-y-3">
 							<div class="flex items-start justify-between gap-3">
@@ -582,7 +567,14 @@
 									</div>
 									<div class="min-w-0">
 										<div class="flex items-center gap-2">
-											<h3 class="truncate text-subhead font-semibold text-fg">{ws.name}</h3>
+											<h3 class="truncate text-subhead font-semibold text-fg">
+												<a
+													href={resolve('/(app)/workspace/[workspaceId]', { workspaceId: ws.id })}
+													class="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-primary"
+												>
+													{ws.name}
+												</a>
+											</h3>
 											<span
 												class="shrink-0 rounded-full bg-surface px-2 py-0.5 text-caption font-medium text-fg-muted"
 											>
@@ -607,11 +599,12 @@
 								</div>
 
 								{#if isAdmin}
-									<div class="relative shrink-0">
+									<div class="relative z-10 shrink-0">
 										<button
 											type="button"
 											class="rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
 											aria-label={$t('overview.moreActions')}
+											title={$t('overview.moreActions')}
 											onclick={(e) => {
 												e.stopPropagation();
 												openMenuWsId = openMenuWsId === ws.id ? null : ws.id;
@@ -734,7 +727,7 @@
 									<button
 										type="button"
 										onclick={(e) => goToProject(ws.id, proj.id, proj.type_key, e)}
-										class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
+										class="relative z-10 inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
 										title={proj.name}
 									>
 										<span class="font-mono text-fg-muted">{proj.key}</span>
@@ -745,10 +738,10 @@
 							<span class="text-caption text-fg-muted">
 								{#if ws.last_activity_at}
 									{$t('overview.workspaceLastActive', {
-										values: { time: timeAgo(ws.last_activity_at) }
+										values: { time: timeAgo(ws.last_activity_at, $t) }
 									})}
 								{:else}
-									{timeAgo(ws.updated_at)}
+									{timeAgo(ws.updated_at, $t)}
 								{/if}
 							</span>
 						</div>
@@ -879,7 +872,7 @@
 								</button>
 
 								<span class="shrink-0 text-caption text-fg-muted">
-									{timeAgo(issue.updated_at)}
+									{timeAgo(issue.updated_at, $t)}
 								</span>
 							</div>
 						{/each}
@@ -991,7 +984,8 @@
 										</p>
 										<p class="truncate text-caption text-fg-muted">
 											{activity.identifier} · {activity.issue_title} · {timeAgo(
-												activity.created_at
+												activity.created_at,
+												$t
 											)}
 										</p>
 									</button>

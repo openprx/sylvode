@@ -32,7 +32,23 @@
 	import CommerceFieldSettings from './CommerceFieldSettings.svelte';
 	import SelectOptionsEditor from './SelectOptionsEditor.svelte';
 	import type { CommerceCapabilities } from '#lib/forms/commerce.js';
+	import { humanizeKey } from '#lib/forms/ux-helpers.js';
 	import FieldRulesEditor from '#lib/components/forms/FieldRulesEditor.svelte';
+
+	const DEPENDENCY_SOURCE_KEYS: Readonly<Record<string, string>> = {
+		title_template: 'forms.ux.dependencySources.title_template',
+		detail_layout: 'forms.ux.dependencySources.detail_layout',
+		schema_field: 'forms.ux.dependencySources.schema_field',
+		view: 'forms.ux.dependencySources.view',
+		rule: 'forms.ux.dependencySources.rule',
+		relation: 'forms.ux.dependencySources.relation',
+		site_projection: 'forms.ux.dependencySources.site_projection'
+	};
+
+	function dependencySourceLabel(sourceType: string): string {
+		const key = DEPENDENCY_SOURCE_KEYS[sourceType];
+		return key ? $t(key) : humanizeKey(sourceType) || sourceType;
+	}
 	import { parseFields, parseOptionsText } from '#lib/forms/designer-schema.js';
 	import { errorMessage } from '#lib/forms/field-errors.js';
 	import { fieldLabel } from '#lib/forms/field-options.js';
@@ -1273,7 +1289,7 @@
 							<ul class="mt-2 space-y-1 text-meta">
 								{#each selectedFieldDependencies.slice(0, 4) as dependency, idx (idx)}
 									<li class="break-words">
-										<span class="font-medium">{dependency.source_type}</span>
+										<span class="font-medium">{dependencySourceLabel(dependency.source_type)}</span>
 										{#if dependency.source_key}
 											<span class="font-mono">/{dependency.source_key}</span>
 										{/if}

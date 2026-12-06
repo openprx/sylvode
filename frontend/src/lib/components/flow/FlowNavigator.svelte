@@ -22,7 +22,7 @@
 	// and ArrowRight while lifted stay sibling-only and announce that they cannot change parent.
 	// Outside lift mode they are the ordinary treeitem collapse and expand gesture.
 
-	import { getContext, onDestroy, onMount } from 'svelte';
+	import { getContext, onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { t } from 'svelte-i18n';
@@ -152,6 +152,7 @@
 	let orderVersion = $state(0); // bumped whenever the order map changes, to re-derive the tree
 	let loading = $state(true);
 	let expanded = $state(new Set<string>());
+	let treeScrollEl = $state<HTMLDivElement | null>(null);
 	/** Ids of the objects that have at least one child, so collapsed nodes still announce it. */
 	const objectIds = $derived(new Set(objects.map((o) => o.id)));
 	const parentIds = $derived(new Set(objects.flatMap((o) => (o.parent_id ? [o.parent_id] : []))));
@@ -400,6 +401,40 @@
 			orderVersion += 1;
 		}
 	}
+
+	$effect(() => {
+		const selectedId = selectedObjectId;
+		const allObjects = objects;
+		if (!selectedId || allObjects.length === 0) return;
+
+		const byId = new Map(allObjects.map((item) => [item.id, item]));
+		const ancestors: string[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local cycle guard
+		const seen = new Set<string>([selectedId]);
+		let current = byId.get(selectedId);
+		while (current?.parent_id && byId.has(current.parent_id) && !seen.has(current.parent_id)) {
+			ancestors.push(current.parent_id);
+			seen.add(current.parent_id);
+			current = byId.get(current.parent_id);
+		}
+
+		if (ancestors.length > 0) {
+			untrack(() => {
+				if (ancestors.some((id) => !expanded.has(id))) {
+					// eslint-disable-next-line svelte/prefer-svelte-reactivity -- expanded is replaced as a whole
+					const next = new Set(expanded);
+					for (const id of ancestors) next.add(id);
+					expanded = next;
+				}
+			});
+		}
+
+		void tick().then(() => {
+			treeScrollEl?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({
+				block: 'nearest'
+			});
+		});
+	});
 
 	/** Pages and collections make the tree; the records of a collection are read inside it. */
 	const NAVIGATOR_OBJECT_TYPES = ['page', 'collection'] as const;
@@ -1082,7 +1117,7 @@
 		/>
 	</div>
 
-	<div class="flex-1 overflow-y-auto p-2">
+	<div class="flex-1 overflow-y-auto p-2" bind:this={treeScrollEl}>
 		{#if searchOpen}
 			<div data-testid="flow-search-panel">
 				{#if searchState.status === 'pending' || searchState.status === 'loading'}

@@ -1,8 +1,57 @@
 import type { BusinessEvent } from '#lib/api/forms.js';
 import type { TimelineEventLayout } from '#lib/forms/page-types.js';
 import { translate } from '#lib/forms/i18n.js';
+import { humanizeKey } from '#lib/forms/ux-helpers.js';
 import { csvExportCell } from '#lib/utils/csv.js';
 import { eventValue, isRecord } from '#lib/forms/record-format.js';
+
+export const FORM_EVENT_TYPE_KEYS: Readonly<Record<string, string>> = {
+	'form.created': 'forms.ux.eventTypes.form.created',
+	'form.duplicated': 'forms.ux.eventTypes.form.duplicated',
+	'form.created_from_template': 'forms.ux.eventTypes.form.created_from_template',
+	'form.updated': 'forms.ux.eventTypes.form.updated',
+	'form.archived': 'forms.ux.eventTypes.form.archived',
+	'form.restored': 'forms.ux.eventTypes.form.restored',
+	'form.view.created': 'forms.ux.eventTypes.form.view.created',
+	'form.view.updated': 'forms.ux.eventTypes.form.view.updated',
+	'form.view.archived': 'forms.ux.eventTypes.form.view.archived',
+	'form.permissions.updated': 'forms.ux.eventTypes.form.permissions.updated',
+	'form.attachment.created': 'forms.ux.eventTypes.form.attachment.created',
+	'form.attachment.archived': 'forms.ux.eventTypes.form.attachment.archived',
+	'form.attachment.restored': 'forms.ux.eventTypes.form.attachment.restored',
+	'form.record.created': 'forms.ux.eventTypes.form.record.created',
+	'form.record.updated': 'forms.ux.eventTypes.form.record.updated',
+	'form.record.recalculated': 'forms.ux.eventTypes.form.record.recalculated',
+	'form.record.child_aggregate.updated': 'forms.ux.eventTypes.form.record.child_aggregate.updated',
+	'form.record.archived': 'forms.ux.eventTypes.form.record.archived',
+	'form.record.restored': 'forms.ux.eventTypes.form.record.restored',
+	'form.record.transitioned': 'forms.ux.eventTypes.form.record.transitioned',
+	'form.record.relation_changed': 'forms.ux.eventTypes.form.record.relation_changed',
+	'form.record.linked': 'forms.ux.eventTypes.form.record.linked',
+	'form.record.child_created': 'forms.ux.eventTypes.form.record.child_created',
+	'form.record.comment.created': 'forms.ux.eventTypes.form.record.comment.created',
+	'form.record.signature.retention_deleted':
+		'forms.ux.eventTypes.form.record.signature.retention_deleted',
+	'form.record_submitted': 'forms.ux.eventTypes.form.record_submitted',
+	'record.created': 'forms.ux.eventTypes.record.created',
+	'record.updated': 'forms.ux.eventTypes.record.updated',
+	'record.archived': 'forms.ux.eventTypes.record.archived',
+	'record.restored': 'forms.ux.eventTypes.record.restored',
+	'order.table_changed': 'forms.ux.eventTypes.order.table_changed',
+	'print_job.created': 'forms.ux.eventTypes.print_job.created'
+};
+
+export function formatFormEventType(
+	eventType: string,
+	tr: (key: string) => string = translate
+): string {
+	const key = FORM_EVENT_TYPE_KEYS[eventType];
+	if (key) {
+		const translated = tr(key);
+		if (translated && translated !== key) return translated;
+	}
+	return humanizeKey(eventType.replace(/\./g, '_')) || eventType;
+}
 
 export function timelineEventAggregateKeys(events: BusinessEvent[]): string[] {
 	return Array.from(
