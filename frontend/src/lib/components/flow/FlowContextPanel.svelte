@@ -6,12 +6,12 @@
 	// Share and Relations mount the first time their tab is opened and stay mounted afterwards, so
 	// their reads are lazy and are not repeated on every tab switch.
 	import { t } from 'svelte-i18n';
-	import { X } from '@lucide/svelte';
+	import { Link2, X } from '@lucide/svelte';
 	import PackageExportWarnings from './PackageExportWarnings.svelte';
 	import PortablePagePackage from './PortablePagePackage.svelte';
 	import PortableGraphPackage from './PortableGraphPackage.svelte';
 	import { conversionAvailability } from '#lib/flow/convert-availability.js';
-	import { resolve } from '$app/paths';
+	import { flowConvertHref, flowObjectHref } from '#lib/flow/href.js';
 	import { page } from '$app/state';
 	import type {
 		FlowExportJob,
@@ -81,14 +81,9 @@
 
 	const currentActions = $derived(permittedActions ?? object.permitted_actions);
 	const routeWorkspaceId = $derived((page.params as { workspaceId?: string }).workspaceId ?? null);
-	const convertHref = $derived(
-		routeWorkspaceId
-			? resolve('/(app)/workspace/[workspaceId]/flow/[objectId]/convert', {
-					workspaceId: routeWorkspaceId,
-					objectId: object.id
-				})
-			: resolve('/(app)/flow/[objectId]/convert', { objectId: object.id })
-	);
+	const effectiveWorkspaceId = $derived(routeWorkspaceId ?? object.workspace_id ?? null);
+	const convertHref = $derived(flowConvertHref(object.id, effectiveWorkspaceId));
+	const pageHref = $derived(flowObjectHref(object.id, effectiveWorkspaceId));
 	const portablePackageAvailable = $derived(
 		object.object_type === 'page' &&
 			object.lifecycle_status === 'active' &&
@@ -358,6 +353,13 @@
 		else toast.error($t('flow.panel.copyFailed'));
 	}
 
+	async function copyPageLink() {
+		const url =
+			typeof window !== 'undefined' ? new URL(pageHref, window.location.origin).href : pageHref;
+		if (await copyText(url)) toast.success($t('uxWork.flow.pageLinkCopied'));
+		else toast.error($t('flow.panel.copyFailed'));
+	}
+
 	function formatTime(value: string): string {
 		try {
 			return new Date(value).toLocaleString();
@@ -490,11 +492,22 @@
 					<dd class="text-fg">{formatTime(object.updated_at)}</dd>
 				</div>
 			</dl>
+			<div class="mt-3">
+				<button
+					type="button"
+					class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control border border-input bg-raised px-3 text-support font-medium text-fg hover:bg-surface"
+					data-testid="flow-panel-copy-link"
+					onclick={copyPageLink}
+				>
+					<Link2 class="size-4 text-fg-muted" aria-hidden="true" />
+					<span>{$t('uxWork.flow.copyPageLink')}</span>
+				</button>
+			</div>
 		</div>
 
 		{#if object.object_type === 'page'}
 			{#if conversionAvailability( { ...object, permitted_actions: currentActions ? [...currentActions] : undefined } ).mode !== 'unavailable'}
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- convertHref calls resolve(...) -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- convertHref calls resolve(...) -->
 				<a
 					href={convertHref}
 					class="flex min-h-11 items-center justify-center rounded-control border border-fg bg-raised px-3 text-support font-medium text-fg hover:bg-surface"
@@ -502,6 +515,7 @@
 				>
 					{$t('flow.bridge.convert.panelAction')}
 				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{:else}<p class="text-meta text-fg-muted" role="status">
 					{$t('flow.personal.conversionUnavailable')}
 				</p>{/if}
@@ -712,7 +726,12 @@
 			</h2>
 		{/if}
 		{#if visited.relations}
-			<FlowRelationsPanel objectId={object.id} scopeId={object.scope_id} />
+			<FlowRelationsPanel
+				objectId={object.id}
+				scopeId={object.scope_id}
+				workspaceId={effectiveWorkspaceId}
+				active={activeTab === 'relations'}
+			/>
 			{#if object.object_type === 'page'}
 				<LinkedWorkItems objectId={object.id} workspaceId={object.workspace_id ?? null} />
 			{/if}

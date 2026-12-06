@@ -1,7 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
@@ -14,6 +14,8 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Segmented from '#lib/ui/segmented/Segmented.svelte';
+	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import Tabs from '#lib/ui/tabs/Tabs.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import { authStore } from '#lib/stores/auth.js';
@@ -27,7 +29,7 @@
 		type PackageSummary
 	} from './api';
 	import CatalogueBrowser from './CatalogueBrowser.svelte';
-	import InstallationsPage from './InstallationsPage.svelte';
+	import InstallationsPage, { type InstallationFocusTarget } from './InstallationsPage.svelte';
 	import InstallWizardModal from './InstallWizardModal.svelte';
 	import type { Role } from './index-logic';
 	import { KINDS, pickText, type Kind } from './logic';
@@ -54,8 +56,12 @@
 		return raw && (VALID_TABS as readonly string[]).includes(raw) ? (raw as Tab) : 'discover';
 	}
 
-	let tab = $state<Tab>(parseTab(page.url.searchParams.get('tab')));
+	const initialInstallParam = page.url.searchParams.get('installation');
+	let tab = $state<Tab>(
+		initialInstallParam ? 'installed' : parseTab(page.url.searchParams.get('tab'))
+	);
 	let lastUrlTab = $state<string | null>(page.url.searchParams.get('tab'));
+	let lastUrlInstallation = $state<string | null>(initialInstallParam);
 	let kind = $state<Kind | 'all'>('all');
 	let query = $state('');
 	let loading = $state(true);
@@ -70,7 +76,12 @@
 	let installedKeys = $state.raw<Set<string>>(new Set());
 
 	let detail = $state.raw<PackageDetail | null>(null);
+	let detailTitle = $state('');
+	let detailLoading = $state(false);
+	let detailError = $state<string | null>(null);
+	let detailTarget = $state<PackageSummary | null>(null);
 	let detailOpen = $state(false);
+	let detailToken = 0;
 
 	let wizardOpen = $state(false);
 	let wizardDigest = $state<string | null>(null);
@@ -79,9 +90,18 @@
 	let keysOpen = $state(false);
 	let refreshKey = $state(0);
 
+	let focusNonce = 0;
+	let focusTarget = $state<InstallationFocusTarget | null>(
+		initialInstallParam
+			? { installationId: initialInstallParam, action: 'manage', nonce: ++focusNonce }
+			: null
+	);
+
 	const lang = $derived($locale ?? 'zh');
 
 	let searchToken = 0;
+	let probeToken = 0;
+
 	async function search() {
 		const token = ++searchToken;
 		loading = true;
@@ -98,32 +118,54 @@
 
 	$effect(() => {
 		const urlTab = page.url.searchParams.get('tab');
+		const urlInstallation = page.url.searchParams.get('installation');
+		if (urlInstallation && urlInstallation !== lastUrlInstallation) {
+			lastUrlInstallation = urlInstallation;
+			tab = 'installed';
+			focusTarget = {
+				installationId: urlInstallation,
+				action: 'manage',
+				nonce: ++focusNonce
+			};
+			return;
+		}
+		if (!urlInstallation) {
+			lastUrlInstallation = null;
+		}
 		if (urlTab !== lastUrlTab) {
 			lastUrlTab = urlTab;
 			tab = parseTab(urlTab);
 		}
 	});
 
-	function setTab(next: Tab) {
+	function setTab(next: Tab, clearInstallationParam = true) {
 		tab = next;
 		const url = new URL(page.url.href);
 		if (next === 'discover') url.searchParams.delete('tab');
 		else url.searchParams.set('tab', next);
+		if (clearInstallationParam) {
+			url.searchParams.delete('installation');
+			lastUrlInstallation = null;
+		}
 		lastUrlTab = url.searchParams.get('tab');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving current route while updating ?tab=
 		void goto(`${url.pathname}${url.search}${url.hash}`, { replaceState: true });
 	}
 
-	async function probeInstalled() {
+	async function probeInstalled(includeAllPackages = true) {
+		const token = ++probeToken;
 		const [list, allPkgs] = await Promise.all([
 			marketApi.list(workspaceId),
-			marketApi.listPackages(workspaceId, { per_page: 200 })
+			includeAllPackages
+				? marketApi.listPackages(workspaceId, { per_page: 200 })
+				: Promise.resolve(null)
 		]);
+		if (token !== probeToken) return;
 		admin = list.code === 0;
 		const activeItems = (list.data?.items ?? []).filter((i) => i.status !== 'revoked');
 		installations = activeItems;
 		installedKeys = new Set(activeItems.map((i) => i.package_key));
-		if (allPkgs.code === 0 && allPkgs.data) {
+		if (allPkgs && allPkgs.code === 0 && allPkgs.data) {
 			allPackages = allPkgs.data.items;
 		}
 	}
@@ -138,6 +180,27 @@
 		return null;
 	}
 
+	function openInstallationAction(pkg: PackageSummary, action: 'manage' | 'upgrade') {
+		const catalog = allPackages.length > 0 ? allPackages : packages;
+		const matching =
+			action === 'upgrade'
+				? (installations.find(
+						(i) => i.package_key === pkg.package_key && detectUpgradeCandidate(i, catalog, null)
+					) ??
+					installations.find((i) => i.package_key === pkg.package_key) ??
+					null)
+				: ((pkg.installation_id ? installations.find((i) => i.id === pkg.installation_id) : null) ??
+					installations.find((i) => i.package_key === pkg.package_key) ??
+					null);
+		focusTarget = {
+			installationId: matching?.id ?? pkg.installation_id,
+			packageKey: pkg.package_key,
+			action,
+			nonce: ++focusNonce
+		};
+		setTab('installed');
+	}
+
 	async function probeRole() {
 		const userId = get(authStore).user?.id;
 		const members = await workspacesApi.getMembers(workspaceId);
@@ -145,26 +208,47 @@
 	}
 
 	onMount(() => {
-		void probeInstalled();
+		// When landing directly on the Installed tab, InstallationsPage fetches packages itself;
+		// only fetch allPackages here when Discover needs upgrade badges.
+		void probeInstalled(tab === 'discover');
 		void probeRole();
 	});
 
-	// Search runs on kind change at once and on typing after a pause.
+	// Search runs only when Discover is active: immediately on kind/tab switch, debounced on typing.
 	$effect(() => {
+		const isDiscover = tab === 'discover';
 		void kind;
 		const text = query;
-		const timer = setTimeout(() => void search(), text === '' ? 0 : 300);
+		if (!isDiscover) return;
+		const timer = setTimeout(
+			() => {
+				untrack(() => {
+					void search();
+					if (allPackages.length === 0) void probeInstalled(true);
+				});
+			},
+			text === '' ? 0 : 300
+		);
 		return () => clearTimeout(timer);
 	});
 
 	async function openDetail(pkg: PackageSummary) {
+		const token = ++detailToken;
+		detailTarget = pkg;
+		detailTitle = friendlyPackageTitle(pkg, lang);
+		detail = null;
+		detailError = null;
+		detailLoading = true;
+		detailOpen = true;
 		const response = await marketDetailApi.package(workspaceId, pkg.digest);
+		if (token !== detailToken) return;
+		detailLoading = false;
 		if (response.code !== 0 || !response.data) {
-			toast.error(describeResult(response, get(t)('market.detailLoadFailed')));
+			detailError = describeResult(response, get(t)('market.detailLoadFailed'));
 			return;
 		}
 		detail = response.data;
-		detailOpen = true;
+		detailTitle = friendlyPackageTitle(response.data, lang);
 	}
 
 	function openInstallWizard(digest: string) {
@@ -175,8 +259,13 @@
 
 	function refreshAll() {
 		refreshKey += 1;
-		void search();
-		void probeInstalled();
+		if (tab === 'discover') void search();
+		void probeInstalled(tab === 'discover');
+	}
+
+	/** Called when InstallationsPage mutates state itself: sync MarketPage state without bouncing refreshKey. */
+	function refreshFromInstallations() {
+		void probeInstalled(false);
 	}
 
 	function kindName(value: string): string {
@@ -321,7 +410,7 @@
 										<Button
 											variant="secondary"
 											size="sm"
-											onclick={() => setTab('installed')}
+											onclick={() => openInstallationAction(pkg, 'manage')}
 											data-market-card-manage
 										>
 											{$t('market.manageShort')}
@@ -330,7 +419,7 @@
 											<Button
 												variant="primary"
 												size="sm"
-												onclick={() => setTab('installed')}
+												onclick={() => openInstallationAction(pkg, 'upgrade')}
 												data-market-card-upgrade
 											>
 												<span class="btn-inline">
@@ -381,18 +470,46 @@
 		{:else if tab === 'developers'}
 			<CatalogueBrowser />
 		{:else}
-			<InstallationsPage {workspaceId} {role} {refreshKey} embedded onchanged={refreshAll} />
+			<InstallationsPage
+				{workspaceId}
+				{role}
+				{refreshKey}
+				{focusTarget}
+				onfocusconsumed={() => (focusTarget = null)}
+				embedded
+				onchanged={refreshFromInstallations}
+			/>
 		{/if}
 	</Tabs>
 </div>
 
 <Modal
 	bind:open={detailOpen}
-	title={detail ? friendlyPackageTitle(detail, lang) : ''}
+	title={detail ? friendlyPackageTitle(detail, lang) : detailTitle}
 	maxWidthClass="max-w-2xl"
-	onclose={() => (detail = null)}
+	onclose={() => {
+		detailToken += 1;
+		detail = null;
+		detailError = null;
+		detailLoading = false;
+	}}
 >
-	{#if detail}
+	{#if detailLoading}
+		<div class="space-y-3 py-2" data-testid="market-detail-loading">
+			<Skeleton width="55%" height="20px" label={$t('market.loading')} />
+			<Skeleton width="100%" height="14px" />
+			<Skeleton width="85%" height="14px" />
+			<Skeleton width="70%" height="14px" />
+		</div>
+	{:else if detailError}
+		<StateBlock
+			kind="loadFailed"
+			message={detailError}
+			action={detailTarget
+				? { run: () => detailTarget && void openDetail(detailTarget) }
+				: undefined}
+		/>
+	{:else if detail}
 		<PackageDetailView
 			{detail}
 			canInstall={admin}

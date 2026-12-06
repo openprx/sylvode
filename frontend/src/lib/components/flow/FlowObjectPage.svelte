@@ -1016,6 +1016,7 @@
 						bind:pageTools={canvasTools}
 						doc={entry.doc}
 						scopeId={entry.handle.scopeId}
+						workspaceId={(objectMetadata ?? entry.handle.object).workspace_id ?? null}
 						pickerScopeId={flowScopeId()}
 						canConvert={conversionAvailability(objectMetadata ?? entry.handle.object).mode !==
 							'unavailable'}

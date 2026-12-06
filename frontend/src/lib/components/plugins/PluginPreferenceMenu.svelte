@@ -48,6 +48,14 @@
 	let open = $state(false);
 	let busy = $state(false);
 	let message = $state('');
+	let rootEl: HTMLDivElement | undefined = $state();
+	let triggerEl: HTMLButtonElement | undefined = $state();
+
+	function closeMenu(restoreFocus = false) {
+		if (!open) return;
+		open = false;
+		if (restoreFocus) triggerEl?.focus();
+	}
 
 	async function run(action: () => Promise<{ code: number; details?: unknown }>, done: string) {
 		if (busy) return;
@@ -76,9 +84,24 @@
 	}
 </script>
 
+<svelte:window
+	onpointerdown={(event) => {
+		if (open && event.target instanceof Node && !rootEl?.contains(event.target)) {
+			closeMenu(false);
+		}
+	}}
+	onkeydown={(event) => {
+		if (open && event.key === 'Escape' && !event.defaultPrevented) {
+			event.preventDefault();
+			closeMenu(true);
+		}
+	}}
+/>
+
 {#if slots.length}
-	<div class="relative inline-block" data-plugin-prefs>
+	<div bind:this={rootEl} class="relative inline-block" data-plugin-prefs>
 		<button
+			bind:this={triggerEl}
 			type="button"
 			class="rounded-control px-2 py-1 text-label text-fg underline"
 			aria-expanded={open}

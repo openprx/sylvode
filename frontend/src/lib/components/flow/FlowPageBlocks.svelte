@@ -8,8 +8,9 @@
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import Modal from '#lib/components/Modal.svelte';
+	import { flowConvertHref } from '#lib/flow/href.js';
 	import type { LoroDocType } from 'loro-prosemirror';
 	import type { FlowReferenceItem } from '#lib/api/flow.js';
 	import type { FlowObjectRepository } from '#lib/flow/object-repository.js';
@@ -39,11 +40,16 @@
 		doc: LoroDocType;
 		scopeId: string;
 		objectId: string;
+		workspaceId?: string | null;
 		/** Read-only canvas: no slash-bridge dialog and no reference removal. */
 		readOnly?: boolean;
 	}
 
-	let { doc, scopeId, objectId, readOnly = false }: Props = $props();
+	let { doc, scopeId, objectId, workspaceId = null, readOnly = false }: Props = $props();
+
+	const effectiveWorkspaceId = $derived(
+		workspaceId ?? (page.params as { workspaceId?: string }).workspaceId ?? null
+	);
 
 	const repository = getContext<FlowObjectRepository>(FLOW_REPOSITORY_CONTEXT);
 	const commands = new FlowCommandService();
@@ -119,15 +125,21 @@
 			formsMode = action;
 			formsFailure = null;
 			formsSubmitting = false;
-			const next = new FormsTargetPicker(scopeId, FORMS_PICKER_READS, (snapshot) => {
-				pickerSnap = snapshot;
-			});
+			const next = new FormsTargetPicker(
+				scopeId,
+				FORMS_PICKER_READS,
+				(snapshot) => {
+					pickerSnap = snapshot;
+				},
+				effectiveWorkspaceId
+			);
 			picker = next;
 			pickerSnap = next.snapshot();
 			formsOpen = true;
 			void next.load();
 		} else {
-			void goto(resolve('/(app)/flow/[objectId]/convert', { objectId: objectId }));
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- flowConvertHref calls resolve(...)
+			void goto(flowConvertHref(objectId, effectiveWorkspaceId));
 		}
 	}
 
@@ -241,7 +253,8 @@
 					{scopeId}
 					reference={card.reference}
 					mode={card.mode}
-					onremove={askRemove}
+					{readOnly}
+					onremove={readOnly ? undefined : askRemove}
 				/>
 			{:else}
 				<article
@@ -252,13 +265,15 @@
 					<p class="flex-1 text-support text-fg-muted">
 						{$t('flow.bridge.card.unavailable')}
 					</p>
-					<button
-						type="button"
-						class="{buttonClass} text-danger hover:bg-danger-soft"
-						onclick={() => askRemove(card.referenceId)}
-					>
-						{$t('flow.bridge.card.remove')}
-					</button>
+					{#if !readOnly}
+						<button
+							type="button"
+							class="{buttonClass} text-danger hover:bg-danger-soft"
+							onclick={() => askRemove(card.referenceId)}
+						>
+							{$t('flow.bridge.card.remove')}
+						</button>
+					{/if}
 				</article>
 			{/if}
 		{/each}
@@ -300,9 +315,21 @@
 		{/if}
 
 		{#if referencesFailure}
-			<p class="not-prose my-3 text-support text-danger" role="alert">
-				{$t(referencesFailure.key)}
-			</p>
+			<div
+				class="not-prose my-3 flex flex-wrap items-center gap-3 rounded-card border border-line bg-danger-soft p-3 text-support text-danger"
+				role="alert"
+				data-testid="flow-references-failed"
+			>
+				<span class="flex-1">{$t(referencesFailure.key)}</span>
+				<button
+					type="button"
+					class="{buttonClass} underline"
+					data-testid="flow-references-retry"
+					onclick={() => void reloadReferences()}
+				>
+					{$t('flow.canvas.slashMenu.retry')}
+				</button>
+			</div>
 		{/if}
 	</div>
 {/if}
@@ -379,7 +406,10 @@
 					data-testid="flow-slash-forms-project"
 					value={pickerSnap.projectId ?? ''}
 					disabled={pickerSnap.projectsState !== 'ready'}
-					onchange={(event) => void picker?.selectProject(event.currentTarget.value || null)}
+					onchange={(event) => {
+						formsFailure = null;
+						void picker?.selectProject(event.currentTarget.value || null);
+					}}
 				>
 					<option value="">{$t('flow.bridge.card.picker.chooseProject')}</option>
 					{#each pickerSnap.projects as project (project.id)}
@@ -387,7 +417,23 @@
 					{/each}
 				</select>
 			</label>
-			{#if pickerSnap.projectsState === 'ready' && pickerSnap.projects.length === 0}
+			{#if pickerSnap.projectsState === 'loading'}
+				<p class="text-meta text-fg-muted" role="status">
+					{$t('uxWork.flow.pickerLoadingProjects')}
+				</p>
+			{:else if pickerSnap.projectsState === 'failed'}
+				<div class="flex flex-wrap items-center gap-2 text-support text-danger" role="alert">
+					<span>{$t('flow.bridge.card.picker.loadFailed')}</span>
+					<button
+						type="button"
+						class="text-meta font-medium underline"
+						data-testid="flow-slash-forms-projects-retry"
+						onclick={() => void picker?.load()}
+					>
+						{$t('flow.canvas.slashMenu.retry')}
+					</button>
+				</div>
+			{:else if pickerSnap.projectsState === 'ready' && pickerSnap.projects.length === 0}
 				<p class="text-support text-fg-muted">{$t('flow.bridge.card.picker.noProjects')}</p>
 			{/if}
 			{#if pickerSnap.projectId}
@@ -398,7 +444,10 @@
 						data-testid="flow-slash-forms-form"
 						value={pickerSnap.formId ?? ''}
 						disabled={pickerSnap.formsState !== 'ready'}
-						onchange={(event) => void picker?.selectForm(event.currentTarget.value || null)}
+						onchange={(event) => {
+							formsFailure = null;
+							void picker?.selectForm(event.currentTarget.value || null);
+						}}
 					>
 						<option value="">{$t('flow.bridge.card.picker.chooseForm')}</option>
 						{#each pickerSnap.forms as form (form.id)}
@@ -406,10 +455,21 @@
 						{/each}
 					</select>
 				</label>
-				{#if pickerSnap.formsState === 'failed'}
-					<p class="text-support text-danger" role="alert">
-						{$t('flow.bridge.card.picker.loadFailed')}
+				{#if pickerSnap.formsState === 'loading'}
+					<p class="text-meta text-fg-muted" role="status">
+						{$t('uxWork.flow.pickerLoadingForms')}
 					</p>
+				{:else if pickerSnap.formsState === 'failed'}
+					<div class="flex flex-wrap items-center gap-2 text-support text-danger" role="alert">
+						<span>{$t('flow.bridge.card.picker.loadFailed')}</span>
+						<button
+							type="button"
+							class="text-meta font-medium underline"
+							onclick={() => void picker?.selectProject(pickerSnap?.projectId ?? null)}
+						>
+							{$t('flow.canvas.slashMenu.retry')}
+						</button>
+					</div>
 				{/if}
 			{/if}
 			{#if pickerSnap.formId}
@@ -420,18 +480,32 @@
 						data-testid="flow-slash-forms-record"
 						value={pickerSnap.recordId ?? ''}
 						disabled={pickerSnap.recordsState !== 'ready'}
-						onchange={(event) => picker?.selectRecord(event.currentTarget.value || null)}
+						onchange={(event) => {
+							formsFailure = null;
+							picker?.selectRecord(event.currentTarget.value || null);
+						}}
 					>
 						<option value="">{$t('flow.bridge.card.picker.wholeForm')}</option>
 						{#each pickerSnap.records as record (record.id)}
-							<option value={record.id}>{record.title || record.id}</option>
+							<option value={record.id}>{record.title || $t('flow.bridge.card.untitled')}</option>
 						{/each}
 					</select>
 				</label>
-				{#if pickerSnap.recordsState === 'failed'}
-					<p class="text-support text-danger" role="alert">
-						{$t('flow.bridge.card.picker.loadFailed')}
+				{#if pickerSnap.recordsState === 'loading'}
+					<p class="text-meta text-fg-muted" role="status">
+						{$t('uxWork.flow.pickerLoadingRecords')}
 					</p>
+				{:else if pickerSnap.recordsState === 'failed'}
+					<div class="flex flex-wrap items-center gap-2 text-support text-danger" role="alert">
+						<span>{$t('flow.bridge.card.picker.loadFailed')}</span>
+						<button
+							type="button"
+							class="text-meta font-medium underline"
+							onclick={() => void picker?.selectForm(pickerSnap?.formId ?? null)}
+						>
+							{$t('flow.canvas.slashMenu.retry')}
+						</button>
+					</div>
 				{/if}
 			{/if}
 		{/if}

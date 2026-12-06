@@ -1,8 +1,18 @@
 <svelte:options runes />
 
+<script module lang="ts">
+	export interface InstallationFocusTarget {
+		installationId?: string;
+		packageKey?: string;
+		action: 'manage' | 'upgrade';
+		nonce: number;
+	}
+</script>
+
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
 	import ArrowUpCircle from '@lucide/svelte/icons/arrow-up-circle';
@@ -55,6 +65,8 @@
 		installDigest = null,
 		role: roleProp,
 		refreshKey = 0,
+		focusTarget = null,
+		onfocusconsumed,
 		onchanged
 	}: {
 		workspaceId: string;
@@ -64,6 +76,8 @@
 		installDigest?: string | null;
 		role?: Role;
 		refreshKey?: number;
+		focusTarget?: InstallationFocusTarget | null;
+		onfocusconsumed?: () => void;
 		onchanged?: () => void;
 	} = $props();
 
@@ -107,7 +121,11 @@
 	let reviewDetailState = $state<'loading' | 'ready' | 'failed'>('loading');
 	let reviewToken = 0;
 	let busy = $state(false);
+	let actionBusyId = $state<string | null>(null);
 	let changedNotice = $state(false);
+	let loadToken = 0;
+	let appliedRefreshKey = 0;
+	let consumedFocusNonce = 0;
 
 	/** Operations behind each plugin-exposed capability id; `null` until the catalogue answered. */
 	let counts = $state.raw<Map<string, number> | null>(null);
@@ -122,6 +140,7 @@
 	);
 
 	onMount(async () => {
+		appliedRefreshKey = refreshKey;
 		if (!roleProp) {
 			void probeRole();
 		}
@@ -130,12 +149,53 @@
 			wizardDigest = installDigest;
 			wizardOpen = true;
 		}
+		// Support direct deep-link `/settings/installations?installation=<id>` when standalone.
+		const urlInstallationId = !embedded ? page.url.searchParams.get('installation') : null;
+		if (urlInstallationId && admin) {
+			const match = installations.find((item) => item.id === urlInstallationId);
+			if (match) openDrawer(match, 'overview');
+		}
 	});
 
 	$effect(() => {
-		if (refreshKey > 0) {
-			void load();
+		const key = refreshKey;
+		if (key > appliedRefreshKey) {
+			appliedRefreshKey = key;
+			untrack(() => {
+				void load();
+			});
 		}
+	});
+
+	$effect(() => {
+		const target = focusTarget;
+		const isLoading = loading;
+		if (isLoading || !admin || !target || target.nonce === consumedFocusNonce) return;
+		consumedFocusNonce = target.nonce;
+		untrack(() => {
+			const nonRevoked = installations.filter((item) => item.status !== 'revoked');
+			const match =
+				(target.installationId
+					? installations.find((item) => item.id === target.installationId)
+					: undefined) ??
+				(target.packageKey
+					? target.action === 'upgrade'
+						? (nonRevoked.find(
+								(item) => item.package_key === target.packageKey && upgradeCandidateFor(item)
+							) ?? nonRevoked.find((item) => item.package_key === target.packageKey))
+						: nonRevoked.find((item) => item.package_key === target.packageKey)
+					: undefined);
+			if (match) {
+				if (target.action === 'upgrade') {
+					const candidate = upgradeCandidateFor(match);
+					if (candidate) openUpgrade(match, candidate);
+					else openDrawer(match, 'overview');
+				} else {
+					openDrawer(match, 'overview');
+				}
+			}
+			onfocusconsumed?.();
+		});
 	});
 
 	async function probeRole() {
@@ -145,12 +205,14 @@
 	}
 
 	async function load() {
+		const token = ++loadToken;
 		loading = true;
 		const [list, pkgs, projRes] = await Promise.all([
 			marketApi.list(workspaceId),
 			marketApi.listPackages(workspaceId, { per_page: 200 }),
 			projectsApi.list(workspaceId, { per_page: 200 })
 		]);
+		if (token !== loadToken) return;
 		admin = list.code === 0;
 		if (list.code !== 0 && list.code !== 403) {
 			loadError = describeResult(list, get(t)('market.loadFailed'));
@@ -341,48 +403,60 @@
 
 	/** Disable and uninstall name the forms whose writes would stop before they ask. */
 	async function stop(installation: Installation, kind: 'disable' | 'revoke') {
-		const detailed = await marketDetailApi.get(installation.id);
-		const forms = detailed.data?.forms_using_rules ?? [];
-		const displayName = friendlyPackageTitle(
-			packageOf(installation) ?? { package_key: installation.package_key },
-			lang
-		);
-		const values = { values: { name: displayName } };
-		const list = forms.length
-			? `\n\n${get(t)('market.formsUsingRules')}\n${forms.map((form) => `- ${form.name}`).join('\n')}`
-			: '';
-		const confirmed = await confirmAction({
-			tone: 'destructive',
-			title: get(t)(kind === 'disable' ? 'market.disableTitle' : 'market.uninstallTitle', values),
-			body: get(t)(kind === 'disable' ? 'market.disableBody' : 'market.uninstallBody') + list,
-			confirmLabel: get(t)(kind === 'disable' ? 'market.disable' : 'market.uninstall')
-		});
-		if (!confirmed) return;
-		const response =
-			kind === 'disable'
-				? await marketApi.disable(installation.id)
-				: await marketApi.revoke(installation.id);
-		if (response.code !== 0) {
-			toast.error(describeResult(response, get(t)('market.actionFailed')));
-			return;
+		if (actionBusyId) return;
+		actionBusyId = installation.id;
+		try {
+			const detailed = await marketDetailApi.get(installation.id);
+			const forms = detailed.data?.forms_using_rules ?? [];
+			const displayName = friendlyPackageTitle(
+				packageOf(installation) ?? { package_key: installation.package_key },
+				lang
+			);
+			const values = { values: { name: displayName } };
+			const list = forms.length
+				? `\n\n${get(t)('market.formsUsingRules')}\n${forms.map((form) => `- ${form.name}`).join('\n')}`
+				: '';
+			const confirmed = await confirmAction({
+				tone: 'destructive',
+				title: get(t)(kind === 'disable' ? 'market.disableTitle' : 'market.uninstallTitle', values),
+				body: get(t)(kind === 'disable' ? 'market.disableBody' : 'market.uninstallBody') + list,
+				confirmLabel: get(t)(kind === 'disable' ? 'market.disable' : 'market.uninstall')
+			});
+			if (!confirmed) return;
+			const response =
+				kind === 'disable'
+					? await marketApi.disable(installation.id)
+					: await marketApi.revoke(installation.id);
+			if (response.code !== 0) {
+				toast.error(describeResult(response, get(t)('market.actionFailed')));
+				return;
+			}
+			toast.success(get(t)(kind === 'disable' ? 'market.disabled' : 'market.uninstalled'));
+			if (kind === 'revoke' && drawerInstallation?.id === installation.id) {
+				drawerOpen = false;
+			}
+			await load();
+			onchanged?.();
+		} finally {
+			actionBusyId = null;
 		}
-		toast.success(get(t)(kind === 'disable' ? 'market.disabled' : 'market.uninstalled'));
-		if (kind === 'revoke' && drawerInstallation?.id === installation.id) {
-			drawerOpen = false;
-		}
-		await load();
-		onchanged?.();
 	}
 
 	async function enable(installation: Installation) {
-		const response = await marketApi.enable(installation.id);
-		if (response.code !== 0) {
-			toast.error(describeResult(response, get(t)('market.actionFailed')));
-			return;
+		if (actionBusyId) return;
+		actionBusyId = installation.id;
+		try {
+			const response = await marketApi.enable(installation.id);
+			if (response.code !== 0) {
+				toast.error(describeResult(response, get(t)('market.actionFailed')));
+				return;
+			}
+			toast.success(get(t)('market.enabled'));
+			await load();
+			onchanged?.();
+		} finally {
+			actionBusyId = null;
 		}
-		toast.success(get(t)('market.enabled'));
-		await load();
-		onchanged?.();
 	}
 
 	function tone(status: Installation['status']): 'neutral' | 'success' | 'warning' | 'danger' {
@@ -603,11 +677,23 @@
 											{$t('market.reapproveAndRestore')}
 										</Button>
 									{:else if installation.status === 'disabled' && !keyBlocked}
-										<Button variant="secondary" size="sm" onclick={() => enable(installation)}>
+										<Button
+											variant="secondary"
+											size="sm"
+											loading={actionBusyId === installation.id}
+											disabled={actionBusyId !== null}
+											onclick={() => enable(installation)}
+										>
 											{$t('market.enable')}
 										</Button>
 									{:else if installation.status === 'active'}
-										<Button variant="text" size="sm" onclick={() => stop(installation, 'disable')}>
+										<Button
+											variant="text"
+											size="sm"
+											loading={actionBusyId === installation.id}
+											disabled={actionBusyId !== null}
+											onclick={() => stop(installation, 'disable')}
+										>
 											{$t('market.disable')}
 										</Button>
 									{/if}
@@ -615,6 +701,7 @@
 									<Button
 										variant="text"
 										size="sm"
+										disabled={actionBusyId === installation.id}
 										onclick={() => openDrawer(installation, 'overview')}
 										data-market-manage-btn
 									>
@@ -628,6 +715,7 @@
 										<Button
 											variant="text"
 											size="sm"
+											disabled={actionBusyId !== null}
 											onclick={() => stop(installation, 'revoke')}
 											data-market-uninstall-btn
 										>
@@ -686,6 +774,7 @@
 		projectName={drawerProj ? `${drawerProj.name} (${drawerProj.key})` : null}
 		upgradeCandidate={drawerUpgrade}
 		initialTab={drawerInitialTab}
+		actionBusy={actionBusyId === drawerInstallation.id}
 		onupgrade={drawerUpgrade ? () => openUpgrade(drawerInstallation!, drawerUpgrade) : undefined}
 		onreview={() => openReview(drawerInstallation!)}
 		ondisable={() => void stop(drawerInstallation!, 'disable')}

@@ -52,6 +52,7 @@
 	const slot = $state<SlotState<PluginContributionItem>>(initialSlot());
 	let theme = $state<'light' | 'dark'>(currentTheme());
 	let closeButton: HTMLButtonElement | undefined = $state();
+	let moreDetailsEl: HTMLDetailsElement | undefined = $state();
 	let launch: HTMLElement | null = null;
 
 	const active = $derived(slot.active);
@@ -175,9 +176,36 @@
 	}
 
 	function onKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') closeDrawer();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			closeDrawer();
+		}
 	}
 </script>
+
+<svelte:window
+	onpointerdown={(event) => {
+		if (
+			moreDetailsEl?.open &&
+			event.target instanceof Node &&
+			!moreDetailsEl.contains(event.target)
+		) {
+			moreDetailsEl.open = false;
+		}
+	}}
+	onkeydown={(event) => {
+		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		if (moreDetailsEl?.open) {
+			event.preventDefault();
+			moreDetailsEl.open = false;
+			return;
+		}
+		if (active) {
+			event.preventDefault();
+			closeDrawer();
+		}
+	}}
+/>
 
 {#if form && (discovery.status === 'ready' || discovery.status === 'error') && (discovery.items.length > 0 || canManage?.() || notice)}
 	<div class="inline-flex flex-wrap items-center gap-2" data-plugin-slot="form.list.toolbar">
@@ -193,7 +221,7 @@
 			>
 		{/each}
 		{#if layout.more.length}
-			<details class="relative">
+			<details bind:this={moreDetailsEl} class="relative">
 				<summary
 					class="inline-flex h-8 cursor-pointer items-center rounded-control border border-input px-2.5 text-meta font-medium"
 					>{$t('plugins.host.more')}</summary
@@ -228,8 +256,14 @@
 
 {#if active}
 	<div
+		class="plugin-drawer-scrim fixed inset-0 z-30"
+		aria-hidden="true"
+		onclick={() => closeDrawer()}
+	></div>
+	<div
 		id={drawerId}
 		role="dialog"
+		aria-modal="true"
 		tabindex="-1"
 		aria-label={$t('plugins.host.openDrawer', { values: { label: active.contribution.label } })}
 		class="fixed inset-y-0 right-0 z-40 flex w-full max-w-xl flex-col border-l border-overlay-line bg-overlay text-fg shadow-overlay"
@@ -273,3 +307,9 @@
 		</div>
 	</div>
 {/if}
+
+<style>
+	.plugin-drawer-scrim {
+		background: var(--rf-scrim);
+	}
+</style>

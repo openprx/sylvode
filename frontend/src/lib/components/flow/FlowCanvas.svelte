@@ -77,6 +77,7 @@
 		pageTools?: FlowCanvasTools | null;
 		doc: LoroDocType;
 		scopeId: string;
+		workspaceId?: string | null;
 		pickerScopeId?: string;
 		objectId: string;
 		/** `view`/`comment`, or write access revoked: no typing, no slash menu, no block handle. */
@@ -104,6 +105,7 @@
 	let {
 		doc,
 		scopeId,
+		workspaceId = null,
 		pickerScopeId,
 		objectId,
 		readOnly = false,
@@ -1375,7 +1377,7 @@
 			{readOnly}
 			bookmark={() => adapter?.bodyBookmark(true) ?? null}
 		/>{/if}
-	<FlowPageBlocks bind:this={pageBlocks} {doc} {scopeId} {objectId} {readOnly} />
+	<FlowPageBlocks bind:this={pageBlocks} {doc} {scopeId} {workspaceId} {objectId} {readOnly} />
 
 	{#if commandAnchor && (addTarget || slashMenu.active) && !readOnly}
 		<div
@@ -1458,6 +1460,8 @@
 							<button
 								type="button"
 								class="block w-full px-3 py-1.5 text-left text-label text-fg hover:bg-surface"
+								class:bg-surface={activeOption ===
+									filteredOptions.length + filteredBody.length + index}
 								onclick={() => pickBridge(option)}
 								id={`${commandListId}-${filteredOptions.length + filteredBody.length + index}`}
 								tabindex="-1"

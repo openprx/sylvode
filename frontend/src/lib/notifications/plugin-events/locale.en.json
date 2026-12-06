@@ -5,6 +5,7 @@
 		"grantEvents": "Receive events for {id}",
 		"grantNotify": "Show notices and play notification sounds",
 		"tray": "Plugin notices",
+		"dismiss": "Dismiss notice",
 		"more": "More from {plugin}",
 		"blocked": "Sound blocked — click to enable",
 		"unavailable": "This record is no longer available.",

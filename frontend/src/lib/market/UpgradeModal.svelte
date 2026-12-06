@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -113,9 +114,16 @@
 			: { kind: 'workspace' as const };
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
-			void start();
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			wasOpen = true;
+			untrack(() => {
+				void start();
+			});
+		} else if (!isOpen) {
+			wasOpen = false;
 		}
 	});
 
@@ -413,7 +421,7 @@
 						{$t('market.upgrade.newPermissionsTitle', { values: { count: newRequests.length } })}
 					</div>
 					<ul class="mt-2 space-y-1.5 text-support">
-						{#each newRequests as req (req.capability + (req.form_bind ?? ''))}
+						{#each newRequests as req (`${req.capability}|${req.form_bind ?? ''}|${JSON.stringify(req.selector)}`)}
 							<li class="flex flex-wrap items-center gap-2">
 								<StatusChip tone="warning">{$t('market.newRequest')}</StatusChip>
 								<span class="text-fg">{describeCapability(req.capability, lang)}</span>

@@ -1,15 +1,20 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { onDestroy, untrack } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import ArrowDownLeft from '@lucide/svelte/icons/arrow-down-left';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+	import Check from '@lucide/svelte/icons/check';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Unlink from '@lucide/svelte/icons/unlink';
 	import Button from '#lib/ui/button/Button.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
+	import { flowApi } from '#lib/api/flow.js';
+	import { formsApi } from '#lib/api/forms.js';
+	import { issuesApi } from '#lib/api/issues.js';
 	import {
 		createLink,
 		deleteLink,
@@ -40,6 +45,22 @@
 		defaultOpen?: boolean;
 	}
 
+	interface EntityCandidate {
+		id: string;
+		title: string;
+		subtitle?: string;
+		spaceId?: string | null;
+	}
+
+	const SPACE_SCOPED_KINDS = new Set<LinkEntityKind>([
+		'work_item',
+		'form',
+		'form_record',
+		'site',
+		'alert'
+	]);
+	const PICKABLE_KINDS = new Set<LinkEntityKind>(['flow_page', 'work_item', 'form']);
+
 	let {
 		workspaceId,
 		entityKind,
@@ -63,17 +84,32 @@
 	let targetKind = $state<LinkEntityKind>('space');
 	let targetId = $state('');
 	let targetLabel = $state('');
+	let targetSpaceId = $state('');
 	let formError = $state<string | null>(null);
+
+	let entityQuery = $state('');
+	let entityResults = $state<EntityCandidate[]>([]);
+	let entitySearching = $state(false);
+	let entitySearched = $state(false);
+	let selectedEntityTitle = $state('');
+	let showManualId = $state(false);
+	let entitySearchTimer: ReturnType<typeof setTimeout> | null = null;
+	let entitySearchController: AbortController | null = null;
+	let entitySearchToken = 0;
 
 	let loadGen = 0;
 
 	const availableSpaces = $derived(spaces ?? fetchedSpaces);
 	const spaceNameById = $derived(new Map(availableSpaces.map((s) => [s.id, s.name])));
 
+	const selectableSpaces = $derived(availableSpaces.filter((s) => !s.is_system_root));
 	const selectableTargetSpaces = $derived(
-		availableSpaces.filter(
-			(s) => !s.is_system_root && !(entityKind === 'space' && s.id === entityId)
-		)
+		selectableSpaces.filter((s) => !(entityKind === 'space' && s.id === entityId))
+	);
+	const needsTargetSpace = $derived(SPACE_SCOPED_KINDS.has(targetKind));
+	const supportsEntityPicker = $derived(
+		targetKind === 'flow_page' ||
+			((targetKind === 'work_item' || targetKind === 'form') && Boolean(targetSpaceId || spaceId))
 	);
 
 	const outgoingLinks = $derived(
@@ -88,12 +124,26 @@
 		)
 	);
 
+	function cancelEntitySearch() {
+		if (entitySearchTimer) {
+			clearTimeout(entitySearchTimer);
+			entitySearchTimer = null;
+		}
+		entitySearchController?.abort();
+		entitySearchController = null;
+		entitySearchToken += 1;
+	}
+
+	onDestroy(cancelEntitySearch);
+
 	$effect(() => {
 		const ws = workspaceId;
 		const ek = entityKind;
 		const eid = entityId;
 		if (!ws || !eid) return;
-		void loadPanel(ws, ek, eid);
+		untrack(() => {
+			void loadPanel(ws, ek, eid);
+		});
 	});
 
 	async function loadPanel(ws: string, ek: LinkEntityKind, eid: string) {
@@ -121,25 +171,191 @@
 		}
 	}
 
+	function resetEntityPicker(autoLoad = false) {
+		cancelEntitySearch();
+		entityQuery = '';
+		entityResults = [];
+		entitySearching = false;
+		entitySearched = false;
+		selectedEntityTitle = '';
+		showManualId = !PICKABLE_KINDS.has(targetKind);
+		if (autoLoad && (targetKind === 'work_item' || targetKind === 'form')) {
+			const scope = targetSpaceId || spaceId || '';
+			if (scope) void runEntitySearch('');
+		}
+	}
+
+	function defaultScopeSpaceId(): string {
+		if (spaceId && selectableSpaces.some((s) => s.id === spaceId)) return spaceId;
+		return spaceId ?? selectableSpaces[0]?.id ?? '';
+	}
+
 	function openAddForm() {
 		formError = null;
 		relationType = 'relates_to';
 		targetKind = selectableTargetSpaces.length > 0 ? 'space' : 'external';
 		targetId = targetKind === 'space' ? (selectableTargetSpaces[0]?.id ?? '') : '';
 		targetLabel = '';
+		targetSpaceId = defaultScopeSpaceId();
+		resetEntityPicker(false);
 		adding = true;
 	}
 
 	function handleTargetKindChange(event: Event & { currentTarget: HTMLSelectElement }) {
 		targetKind = event.currentTarget.value as LinkEntityKind;
 		targetId = targetKind === 'space' ? (selectableTargetSpaces[0]?.id ?? '') : '';
+		targetLabel = '';
+		targetSpaceId = SPACE_SCOPED_KINDS.has(targetKind) ? defaultScopeSpaceId() : '';
 		formError = null;
+		resetEntityPicker(true);
+	}
+
+	function handleTargetSpaceChange(event: Event & { currentTarget: HTMLSelectElement }) {
+		targetSpaceId = event.currentTarget.value;
+		if (targetKind === 'work_item' || targetKind === 'form') {
+			targetId = '';
+			targetLabel = '';
+			resetEntityPicker(true);
+		}
+	}
+
+	function scheduleEntitySearch() {
+		if (entitySearchTimer) clearTimeout(entitySearchTimer);
+		const text = entityQuery.trim();
+		if (targetKind === 'flow_page' && !text) {
+			cancelEntitySearch();
+			entityResults = [];
+			entitySearching = false;
+			entitySearched = false;
+			return;
+		}
+		entitySearchTimer = setTimeout(() => {
+			entitySearchTimer = null;
+			void runEntitySearch(text);
+		}, 240);
+	}
+
+	async function runEntitySearch(text: string) {
+		cancelEntitySearch();
+		const token = ++entitySearchToken;
+		const controller = new AbortController();
+		entitySearchController = controller;
+		const kind = targetKind;
+		const scope = targetSpaceId || spaceId || '';
+
+		if (kind === 'flow_page') {
+			if (!text) return;
+			entitySearching = true;
+			const res = await flowApi.searchObjects(
+				workspaceId,
+				{ q: text, all_visible: true, object_type: 'page', limit: 20 },
+				controller.signal
+			);
+			if (token !== entitySearchToken || controller.signal.aborted) return;
+			entitySearching = false;
+			entitySearched = true;
+			entityResults =
+				res.code === 0 && res.data
+					? res.data.items
+							.filter((item) => item.object.lifecycle_status === 'active')
+							.map((item) => ({
+								id: item.object.id,
+								title: item.object.title || $t('flow.nav.untitled')
+							}))
+					: [];
+			return;
+		}
+
+		if (!scope) {
+			entityResults = [];
+			entitySearched = false;
+			return;
+		}
+
+		entitySearching = true;
+		if (kind === 'work_item') {
+			const res = await issuesApi.list(scope, {
+				search: text || undefined,
+				per_page: 20
+			});
+			if (token !== entitySearchToken) return;
+			entitySearching = false;
+			entitySearched = true;
+			entityResults =
+				res.code === 0 && res.data
+					? res.data.items.map((item) => ({
+							id: item.id,
+							title: item.title,
+							subtitle: item.identifier,
+							spaceId: item.project_id || scope
+						}))
+					: [];
+			return;
+		}
+
+		if (kind === 'form') {
+			const res = await formsApi.list(scope, { per_page: 100 });
+			if (token !== entitySearchToken) return;
+			entitySearching = false;
+			entitySearched = true;
+			const lower = text.toLowerCase();
+			entityResults =
+				res.code === 0 && res.data
+					? res.data.items
+							.filter(
+								(item) =>
+									!item.archived_at &&
+									(!lower ||
+										item.name.toLowerCase().includes(lower) ||
+										item.key.toLowerCase().includes(lower))
+							)
+							.slice(0, 20)
+							.map((item) => ({
+								id: item.id,
+								title: item.name,
+								subtitle: item.key,
+								spaceId: item.project_id || scope
+							}))
+					: [];
+			return;
+		}
+		entitySearching = false;
+	}
+
+	function selectCandidate(candidate: EntityCandidate) {
+		targetId = candidate.id;
+		selectedEntityTitle = candidate.title;
+		if (!targetLabel.trim()) {
+			targetLabel = candidate.title;
+		}
+		if (candidate.spaceId) {
+			targetSpaceId = candidate.spaceId;
+		}
+		formError = null;
+	}
+
+	function normalizeTargetId(kind: LinkEntityKind, raw: string): string {
+		const trimmed = raw.trim();
+		if (kind !== 'flow_page') return trimmed;
+		const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+		if (uuid.test(trimmed)) return trimmed;
+		try {
+			const url = new URL(
+				trimmed,
+				typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
+			);
+			const match = /\/flow\/([0-9a-f-]+)\/?$/i.exec(url.pathname);
+			if (match && uuid.test(match[1])) return match[1];
+		} catch {
+			// Keep raw value when not a valid URL.
+		}
+		return trimmed;
 	}
 
 	async function handleCreateLink(event: SubmitEvent) {
 		event.preventDefault();
 		if (submitting) return;
-		const trimmedTarget = targetId.trim();
+		const trimmedTarget = normalizeTargetId(targetKind, targetId);
 		if (!trimmedTarget) {
 			formError = $t('spaces.links.targetRequired');
 			return;
@@ -150,7 +366,15 @@
 
 		const labelText =
 			targetLabel.trim() ||
+			selectedEntityTitle.trim() ||
 			(targetKind === 'space' ? (spaceNameById.get(trimmedTarget) ?? '') : '');
+
+		const resolvedTargetSpaceId =
+			targetKind === 'space'
+				? trimmedTarget
+				: SPACE_SCOPED_KINDS.has(targetKind)
+					? targetSpaceId.trim() || spaceId || undefined
+					: undefined;
 
 		const res = await createLink(workspaceId, {
 			source_kind: entityKind,
@@ -158,7 +382,7 @@
 			source_space_id: spaceId ?? undefined,
 			target_kind: targetKind,
 			target_id: trimmedTarget,
-			target_space_id: targetKind === 'space' ? trimmedTarget : undefined,
+			target_space_id: resolvedTargetSpaceId,
 			relation_type: relationType,
 			metadata: labelText ? { label: labelText } : {}
 		});
@@ -367,27 +591,149 @@
 						</select>
 					</label>
 				{:else}
-					<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+					{#if needsTargetSpace && selectableSpaces.length > 0}
 						<label class="block space-y-1">
 							<span class="block text-caption font-medium text-fg">
-								{targetKind === 'external'
-									? $t('spaces.links.targetUrlLabel')
-									: targetKind === 'proposal'
-										? $t('spaces.links.targetProposalLabel')
-										: $t('spaces.links.targetIdLabel')}
+								{$t('uxWork.universalLinks.targetScopeLabel')}
 							</span>
-							<input
-								type={targetKind === 'external' ? 'url' : 'text'}
-								bind:value={targetId}
-								placeholder={targetKind === 'external'
-									? $t('spaces.links.targetUrlPlaceholder')
-									: targetKind === 'proposal'
-										? $t('spaces.links.targetProposalPlaceholder')
-										: $t('spaces.links.targetIdPlaceholderUuid')}
-								class="w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg placeholder:text-fg-muted"
-							/>
+							<select
+								value={targetSpaceId}
+								onchange={handleTargetSpaceChange}
+								data-testid="universal-links-target-space"
+								class="w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg"
+							>
+								<option value="">{$t('uxWork.universalLinks.targetScopePlaceholder')}</option>
+								{#each selectableSpaces as candidate (candidate.id)}
+									<option value={candidate.id}>{candidate.name}</option>
+								{/each}
+							</select>
 						</label>
+					{/if}
 
+					{#if supportsEntityPicker}
+						<div class="space-y-2">
+							<label class="block space-y-1">
+								<span class="block text-caption font-medium text-fg">
+									{$t('uxWork.universalLinks.searchEntityLabel')}
+								</span>
+								<input
+									type="search"
+									bind:value={entityQuery}
+									oninput={scheduleEntitySearch}
+									onkeydown={(event) => {
+										if (event.key === 'Enter') {
+											event.preventDefault();
+											void runEntitySearch(entityQuery.trim());
+										}
+									}}
+									placeholder={$t('uxWork.universalLinks.searchEntityPlaceholder')}
+									data-testid="universal-links-entity-search"
+									class="w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg placeholder:text-fg-muted"
+								/>
+							</label>
+
+							{#if selectedEntityTitle && targetId}
+								<p
+									class="rounded-control border border-line bg-raised px-2.5 py-1 text-caption font-medium text-fg"
+								>
+									{$t('uxWork.universalLinks.selectedEntity', {
+										values: { title: selectedEntityTitle }
+									})}
+								</p>
+							{/if}
+
+							{#if entitySearching}
+								<p class="text-caption text-fg-muted" role="status">
+									{$t('uxWork.universalLinks.searching')}
+								</p>
+							{:else if entityResults.length > 0}
+								<ul
+									class="max-h-36 space-y-1 overflow-auto rounded-control border border-line bg-raised p-1"
+									data-testid="universal-links-entity-results"
+								>
+									{#each entityResults as candidate (candidate.id)}
+										{@const selected = targetId === candidate.id}
+										<li>
+											<button
+												type="button"
+												aria-pressed={selected}
+												onclick={() => selectCandidate(candidate)}
+												class={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-meta motion-safe:transition-colors ${
+													selected ? 'bg-selected font-medium text-fg' : 'text-fg hover:bg-surface'
+												}`}
+											>
+												<span class="min-w-0 flex-1 truncate">{candidate.title}</span>
+												{#if candidate.subtitle}
+													<span class="shrink-0 text-caption text-fg-muted"
+														>{candidate.subtitle}</span
+													>
+												{/if}
+												{#if selected}
+													<Check size={14} class="shrink-0 text-primary" aria-hidden="true" />
+												{/if}
+											</button>
+										</li>
+									{/each}
+								</ul>
+							{:else if entitySearched}
+								<p class="text-caption text-fg-muted" role="status">
+									{$t('uxWork.universalLinks.noResults')}
+								</p>
+							{/if}
+
+							<button
+								type="button"
+								class="text-caption font-medium text-fg-muted underline hover:text-fg"
+								onclick={() => (showManualId = !showManualId)}
+							>
+								{$t(
+									showManualId
+										? 'uxWork.universalLinks.hideManualId'
+										: 'uxWork.universalLinks.manualIdToggle'
+								)}
+							</button>
+						</div>
+					{/if}
+
+					{#if !supportsEntityPicker || showManualId}
+						<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+							<label class="block space-y-1">
+								<span class="block text-caption font-medium text-fg">
+									{targetKind === 'external'
+										? $t('spaces.links.targetUrlLabel')
+										: targetKind === 'proposal'
+											? $t('spaces.links.targetProposalLabel')
+											: $t('spaces.links.targetIdLabel')}
+								</span>
+								<input
+									type={targetKind === 'external' ? 'url' : 'text'}
+									bind:value={targetId}
+									oninput={() => {
+										selectedEntityTitle = '';
+										formError = null;
+									}}
+									placeholder={targetKind === 'external'
+										? $t('spaces.links.targetUrlPlaceholder')
+										: targetKind === 'proposal'
+											? $t('spaces.links.targetProposalPlaceholder')
+											: $t('spaces.links.targetIdPlaceholderUuid')}
+									class="w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg placeholder:text-fg-muted"
+								/>
+							</label>
+
+							<label class="block space-y-1">
+								<span class="block text-caption font-medium text-fg">
+									{$t('spaces.links.targetLabelInput')}
+								</span>
+								<input
+									type="text"
+									bind:value={targetLabel}
+									placeholder={$t('spaces.links.targetLabelPlaceholder')}
+									class="w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg placeholder:text-fg-muted"
+								/>
+							</label>
+						</div>
+					{:else}
 						<label class="block space-y-1">
 							<span class="block text-caption font-medium text-fg">
 								{$t('spaces.links.targetLabelInput')}
@@ -399,7 +745,7 @@
 								class="w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg placeholder:text-fg-muted"
 							/>
 						</label>
-					</div>
+					{/if}
 				{/if}
 
 				{#if formError}
