@@ -167,7 +167,10 @@
 		pending === 0 &&
 			bodyPending === 0 &&
 			!recoveringEdits &&
-			(syncState === 'local' || syncState === 'saved' || syncState === 'read_only')
+			(syncState === 'synced' ||
+				syncState === 'local' ||
+				syncState === 'saved' ||
+				syncState === 'read_only')
 	);
 	let objectMetadata = $state<FlowObjectView | null>(null);
 	let drafts = $state<ReadonlyArray<RecoveryDraftEntry>>([]);
@@ -175,6 +178,7 @@
 	let permittedActions = $state<readonly string[] | null>(null);
 	let docGeneration = $state(0);
 	let title = $state('');
+	let titleEditing = false;
 	let appearance = $state<FlowAppearance | null>(null);
 	let commentBlockId = $state<string | null>(null);
 	let commentNonce = $state(0);
@@ -355,6 +359,7 @@
 						!!taskWorkbench.snapshot<{ editingId: string | null }>(`${taskKey}::comment-draft`)
 							?.editingId,
 					refresh: async () => {
+						if (opened.session.isConnected && !runtimeError) return;
 						await navView?.refresh();
 						const current = await repository.get(objectId);
 						if (current.code !== 0)
@@ -364,10 +369,17 @@
 							};
 					}
 				}) ?? (() => {});
+			titleEditing = false;
 			title = String(getNamedMap(opened.doc, 'meta').get('title') ?? opened.handle.object.title);
 			appearance = opened.handle.object.appearance ?? null;
 			commentBlockId = null;
 			commentNonce = 0;
+			const syncExternalTitle = (next: unknown) => {
+				if (titleEditing || typeof next !== 'string' || next === title) return;
+				title = next;
+				taskWorkbench?.setTitle(taskKey, next || get(t)('flow.nav.untitled'));
+			};
+			let lastMetadataTitle = opened.handle.object.title;
 			unsubscribeState = opened.session.state.subscribe((value) => (syncState = value));
 			unsubscribeFlowError = opened.flowError.subscribe((value) => {
 				if (value) runtimeError = value;
@@ -379,7 +391,13 @@
 			unsubscribeOthers = [
 				opened.pending.subscribe((value) => (pending = value)),
 				opened.offline.recovering.subscribe((value) => (recoveringEdits = value)),
-				opened.metadata?.subscribe((value) => (objectMetadata = value)) ?? (() => {}),
+				opened.metadata?.subscribe((value) => {
+					objectMetadata = value;
+					if (value && value.title !== lastMetadataTitle) {
+						lastMetadataTitle = value.title;
+						syncExternalTitle(value.title);
+					}
+				}) ?? (() => {}),
 				opened.bodyPending?.subscribe((value) => (bodyPending = value)) ?? (() => {}),
 				opened.recoveryDraft.subscribe((value) => (drafts = value)),
 				opened.readOnly.subscribe((value) => (readOnly = value)),
@@ -389,14 +407,21 @@
 					commentStructureRevision++;
 				})
 			];
-			let stopCommentStructure = () => {};
+			let stopDocEvents = () => {};
+			let seenDocGeneration = false;
 			unsubscribeOthers.push(
 				opened.docGeneration.subscribe(() => {
-					stopCommentStructure();
+					stopDocEvents();
 					const root = opened.doc.getMap('doc'),
+						meta = getNamedMap(opened.doc, 'meta'),
 						physical = root.get('children');
 					const physicalId = (physical as unknown as { id?: string } | null)?.id ?? null;
-					stopCommentStructure = opened.doc.subscribe((batch) => {
+					const metaId = (meta as unknown as { id?: string } | null)?.id ?? null;
+					if (seenDocGeneration) {
+						syncExternalTitle(meta.get('title'));
+					}
+					seenDocGeneration = true;
+					stopDocEvents = opened.doc.subscribe((batch) => {
 						if (
 							batch.events.some(
 								(event) =>
@@ -406,9 +431,12 @@
 							)
 						)
 							commentStructureRevision++;
+						if (metaId !== null && batch.events.some((event) => event.target === metaId)) {
+							syncExternalTitle(meta.get('title'));
+						}
 					});
 				}),
-				() => stopCommentStructure()
+				() => stopDocEvents()
 			);
 
 			// Presence identity: who this user is, as a summary (id, display name, colour).
@@ -781,6 +809,7 @@
 					commentRevision={`${commentStructureRevision}:${docGeneration}:${toolActions?.join(',') ?? ''}`}
 					{commentNonce}
 					selectedTool={activeTool ?? lastTool}
+					visible={activeTool !== null}
 					onclose={closeTool}
 				/>
 			</FlowResizablePane>
@@ -1001,6 +1030,7 @@
 					title = value;
 					onTitleInput();
 				}}
+				onTitleEditing={(editing) => (titleEditing = editing)}
 				onAppearance={(value) => (appearance = value)}
 			/>
 			{#if canvasRenderer}

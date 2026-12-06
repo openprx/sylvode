@@ -51,13 +51,15 @@
 	let problem = $state('');
 	// A notification or the MCP review link names the draft to open: `?draft=<id>`.
 	let openId = $state<string | null>(null);
+	let loadGen = 0;
 	$effect(() => {
 		const fromUrl = page.url.searchParams.get('draft');
 		if (fromUrl) openId = fromUrl;
 	});
 
-	async function load(): Promise<void> {
-		phase = 'loading';
+	async function load(silent = false): Promise<void> {
+		const gen = ++loadGen;
+		if (!silent) phase = 'loading';
 		const [result, anyResult] = await Promise.all([
 			workspaceId
 				? draftsApi.listWorkspace(workspaceId, { status, kind })
@@ -74,6 +76,7 @@
 						)
 				: Promise.resolve(null)
 		]);
+		if (gen !== loadGen) return;
 		if (hideWhenEmpty) {
 			if (anyResult && anyResult.code === 0 && anyResult.data) {
 				const anyItems = siteId
@@ -91,7 +94,7 @@
 			phase = 'ready';
 		} else {
 			problem = describeResult(result);
-			phase = 'failed';
+			if (!silent) phase = 'failed';
 		}
 	}
 
@@ -115,7 +118,7 @@
 			: name;
 	}
 
-	function closed(): void {
+	function closed(changed: boolean): void {
 		openId = null;
 		if (page.url.searchParams.has('draft')) {
 			const next = new URL(page.url.href);
@@ -123,7 +126,7 @@
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- preserving current route while clearing ?draft=
 			void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true });
 		}
-		void load();
+		if (changed) void load(true);
 	}
 </script>
 

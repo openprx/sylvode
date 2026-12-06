@@ -17,24 +17,38 @@ export class ViewKanbanController extends FormsController {
 			return;
 		}
 
+		const previous = record;
+		const optimistic: FormRecord = {
+			...record,
+			values: { ...record.values, [field.key]: value }
+		};
+		this.fp.records.replaceLocalRecord(optimistic);
 		this.s.updatingKanbanRecordId = record.id;
 
-		const response = await this.fp.session.updateRecordWithVersion(record.id, {
-			values: { ...record.values, [field.key]: value },
-			source: { type: 'web', origin: 'kanban' }
-		});
+		try {
+			const response = await this.fp.session.updateRecordWithVersion(record.id, {
+				values: { ...record.values, [field.key]: value },
+				source: { type: 'web', origin: 'kanban' }
+			});
 
-		this.s.updatingKanbanRecordId = null;
+			if (response.code !== 0 || !response.data) {
+				this.fp.records.replaceLocalRecord(previous);
+				toast.error(describeResult(response));
 
-		if (response.code !== 0 || !response.data) {
-			toast.error(describeResult(response));
+				return;
+			}
 
-			return;
+			this.fp.records.replaceLocalRecord(response.data);
+			toast.success(translate('forms.kanbanStatusUpdated'));
+			await this.fp.loaders.loadAggregates();
+		} catch (error) {
+			this.fp.records.replaceLocalRecord(previous);
+			toast.error(error instanceof Error ? error.message : translate('common.error'));
+		} finally {
+			if (this.s.updatingKanbanRecordId === record.id) {
+				this.s.updatingKanbanRecordId = null;
+			}
 		}
-
-		this.fp.records.replaceLocalRecord(response.data);
-		toast.success(translate('forms.kanbanStatusUpdated'));
-		await this.fp.loaders.loadAggregates();
 	};
 
 	selectedKanbanRecords = (): FormRecord[] => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t, locale } from 'svelte-i18n';
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Dialog from '../../ui/dialog/Dialog.svelte';
 	import { uid } from '../../ui/foundations/ids';
 	import { nextRovingIndex } from '../../ui/foundations/roving';
@@ -169,23 +170,32 @@
 	testId="palette-dialog"
 >
 	<div class="palette" data-shell="palette">
-		<input
-			class="field"
-			type="text"
-			role="combobox"
-			autocomplete="off"
-			autocapitalize="off"
-			spellcheck="false"
-			aria-expanded="true"
-			aria-controls={listId}
-			aria-activedescendant={activeEntry ? optionId(activeEntry) : undefined}
-			aria-label={$t('shell.palette.placeholder')}
-			placeholder={$t('shell.palette.placeholder')}
-			data-palette-input
-			bind:value={query}
-			{oninput}
-			{onkeydown}
-		/>
+		<div class="search-bar">
+			<input
+				class="field"
+				class:loading={loading > 0}
+				type="text"
+				role="combobox"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-expanded="true"
+				aria-controls={listId}
+				aria-activedescendant={activeEntry ? optionId(activeEntry) : undefined}
+				aria-label={$t('shell.palette.placeholder')}
+				placeholder={$t('shell.palette.placeholder')}
+				data-palette-input
+				bind:value={query}
+				{oninput}
+				{onkeydown}
+			/>
+			{#if loading > 0}
+				<span class="searching" data-palette-searching aria-hidden="true">
+					<LoaderCircle size={14} class="spinner" />
+					<span>{$t('shell.palette.searching')}</span>
+				</span>
+			{/if}
+		</div>
 
 		<div
 			class="results"
@@ -243,11 +253,16 @@
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
 	}
+	.search-bar {
+		position: relative;
+		display: flex;
+		align-items: center;
+		margin: var(--rf-space-5);
+	}
 	.field {
 		box-sizing: border-box;
 		height: var(--rf-field-height);
-		margin: var(--rf-space-5);
-		width: calc(100% - 2 * var(--rf-space-5));
+		width: 100%;
 		padding: 0 var(--rf-space-5);
 		border: var(--rf-border-width) solid var(--rf-input-border);
 		border-radius: var(--rf-radius-input);
@@ -255,6 +270,32 @@
 		color: var(--rf-text);
 		font: inherit;
 		font-size: var(--rf-size-body);
+	}
+	.field.loading {
+		padding-inline-end: 7.5rem;
+	}
+	.searching {
+		position: absolute;
+		inset-inline-end: var(--rf-space-4);
+		display: inline-flex;
+		align-items: center;
+		gap: var(--rf-space-2);
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+		pointer-events: none;
+	}
+	.searching :global(.spinner) {
+		animation: palette-spin 0.8s linear infinite;
+	}
+	@keyframes palette-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.searching :global(.spinner) {
+			animation: none;
+		}
 	}
 	.field:focus-visible {
 		outline: var(--rf-border-width-focus) solid var(--rf-focus);

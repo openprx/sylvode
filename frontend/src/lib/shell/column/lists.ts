@@ -177,7 +177,8 @@ export function flowList(input: {
 			attrs: { 'data-flow-section': 'private', 'data-testid': 'global-flow-link' }
 		});
 	if (scope === PERSONAL_SCOPE) {
-		if (!flow.personal) notice = { kind: 'unavailable-personal' };
+		if (flow.personal === false) notice = { kind: 'unavailable-personal' };
+		else if (flow.personal === undefined) loading = true;
 		return { rows, notice, loading };
 	}
 	const enabled = flow.workspaces[scope];

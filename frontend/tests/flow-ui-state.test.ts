@@ -539,10 +539,14 @@ async function connectedSession(
 const realWebSocket = globalThis.WebSocket;
 (globalThis as { WebSocket: unknown }).WebSocket = MockWebSocket;
 
-await suite.checkAsync('a clean handshake lands on the loaded-not-saved state', async () => {
+await suite.checkAsync('a clean handshake lands on the synced state', async () => {
 	const harness = await connectedSession();
 	try {
-		assertEqual(harness.states.at(-1), 'local', 'a fresh snapshot is not a save confirmation');
+		assertEqual(
+			harness.states.at(-1),
+			'synced',
+			'a fresh snapshot lands on synced, not local or saved'
+		);
 		assert(harness.states.includes('reconnecting'), 'the connect attempt is visible as a state');
 		assert(harness.states.includes('resyncing'), 'applying the snapshot is visible as a state');
 		assertEqual(harness.errors.length, 0, 'a clean handshake reports no error');

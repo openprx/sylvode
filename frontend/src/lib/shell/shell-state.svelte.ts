@@ -143,6 +143,26 @@ export class ShellState {
 		this.recent = [entry, ...this.recent.filter((r) => r.href !== path)].slice(0, MAX_RECENT);
 		this.persist();
 	}
+	/** Updates the title of matching recent entries in place once a tab resolves its real title. */
+	updateRecentTitle(href: string, title: string): void {
+		const trimmed = title.trim();
+		if (!trimmed) return;
+		const resource = taskResource(href);
+		const path = resource ? safeInAppPath(resource.url) : safeInAppPath(href);
+		if (!path) return;
+		let changed = false;
+		const next = this.recent.map((entry) => {
+			const same =
+				entry.href === path ||
+				(resource !== null && taskResource(entry.href)?.key === resource.key);
+			if (!same || entry.title === trimmed) return entry;
+			changed = true;
+			return { ...entry, title: trimmed };
+		});
+		if (!changed) return;
+		this.recent = next;
+		this.persist();
+	}
 	clearRecent(): void {
 		if (this.recent.length === 0) return;
 		this.recent = [];

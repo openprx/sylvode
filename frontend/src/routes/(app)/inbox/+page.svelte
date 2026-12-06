@@ -247,7 +247,14 @@
 		return false;
 	}
 
+	function emitUnreadCountChange(detail: { count?: number; delta?: number }) {
+		if (typeof window !== 'undefined') {
+			window.dispatchEvent(new CustomEvent('sv:unread-count-change', { detail }));
+		}
+	}
+
 	async function markRead(id: string) {
+		const wasUnread = notifications.some((item) => item.id === id && !item.is_read);
 		operatingId = id;
 		const response = await notificationsApi.markRead(id);
 		operatingId = null;
@@ -260,6 +267,10 @@
 		notifications = notifications.map((item) =>
 			item.id === id ? { ...item, is_read: true } : item
 		);
+		if (wasUnread) {
+			const nextCount = notifications.filter((item) => !item.is_read).length;
+			emitUnreadCountChange({ count: nextCount, delta: -1 });
+		}
 	}
 
 	async function markAllRead() {
@@ -270,8 +281,12 @@
 		markingAll = false;
 
 		if (response.code === 0) {
+			const unreadBefore = notifications.filter((item) => !item.is_read).length;
+			notifications = notifications.map((item) =>
+				item.is_read ? item : { ...item, is_read: true }
+			);
+			emitUnreadCountChange({ count: 0, delta: -unreadBefore });
 			toast.success(get(t)('notification.markAllReadSuccess'));
-			await loadNotifications();
 			return;
 		}
 
@@ -287,6 +302,7 @@
 		});
 		if (!ok) return;
 
+		const wasUnread = notifications.some((item) => item.id === id && !item.is_read);
 		operatingId = id;
 		const response = await notificationsApi.delete(id);
 		operatingId = null;
@@ -297,6 +313,10 @@
 		}
 
 		notifications = notifications.filter((item) => item.id !== id);
+		if (wasUnread) {
+			const nextCount = notifications.filter((item) => !item.is_read).length;
+			emitUnreadCountChange({ count: nextCount, delta: -1 });
+		}
 	}
 
 	async function resolveIssueRoute(issueId: string): Promise<string | null> {

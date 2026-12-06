@@ -35,6 +35,7 @@
 		/** Public page: images load through the share token and nothing is editable. */
 		publicToken?: string | null;
 		onTitle?: (value: string) => void;
+		onTitleEditing?: (editing: boolean) => void;
 		onAppearance?: (appearance: FlowAppearance) => void;
 	}
 
@@ -46,12 +47,15 @@
 		appearance = null,
 		publicToken = null,
 		onTitle,
+		onTitleEditing,
 		onAppearance
 	}: Props = $props();
 
 	let titleInput = $state<HTMLTextAreaElement | null>(null);
 	/** Pointer focus on the title: Chromium still matches `:focus-visible`, so the ring stays off. */
 	let titlePointer = $state(false);
+	let titleFocused = $state(false);
+	let titleComposing = $state(false);
 	function resizeTitle(): void {
 		if (!titleInput) return;
 		titleInput.style.height = 'auto';
@@ -405,8 +409,24 @@
 					notePointerModality();
 					titlePointer = true;
 				}}
-				onfocus={() => (titlePointer = !focusFromKeyboard())}
-				onfocusout={() => (titlePointer = false)}
+				onfocus={() => {
+					titlePointer = !focusFromKeyboard();
+					titleFocused = true;
+					onTitleEditing?.(true);
+				}}
+				onfocusout={() => {
+					titlePointer = false;
+					titleFocused = false;
+					if (!titleComposing) onTitleEditing?.(false);
+				}}
+				oncompositionstart={() => {
+					titleComposing = true;
+					onTitleEditing?.(true);
+				}}
+				oncompositionend={() => {
+					titleComposing = false;
+					if (!titleFocused) onTitleEditing?.(false);
+				}}
 				data-pointer-focus={titlePointer ? 'true' : undefined}
 				readonly={readOnly}
 				placeholder={$t('flow.titlePlaceholder')}

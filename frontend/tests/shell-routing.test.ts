@@ -136,10 +136,20 @@ suite.check('destination roots by scope', () => {
 		'flow ws'
 	);
 	assertEqual(destinationRoot('flow', 'personal', off).available, false, 'flow personal off');
-	assertEqual(
-		destinationRoot('flow', W, { personal: true, workspaces: { [W]: undefined } }).available,
-		false,
-		'flow unknown'
+	assertDeepEqual(
+		destinationRoot('flow', 'personal', { personal: undefined, workspaces: {} }),
+		{ available: true, href: '/flow' },
+		'flow personal loading is optimistically navigable'
+	);
+	assertDeepEqual(
+		destinationRoot('flow', W, { personal: true, workspaces: { [W]: undefined } }),
+		{ available: true, href: `/workspace/${W}/flow` },
+		'flow workspace loading is optimistically navigable'
+	);
+	assertDeepEqual(
+		destinationRoot('flow', W, { personal: true, workspaces: { [W]: false } }),
+		{ available: false, reasonKey: 'shell.destinations.flowUnavailableWorkspace' },
+		'flow workspace explicitly disabled'
 	);
 	assertDeepEqual(
 		destinationRoot('governance', W, off),

@@ -60,30 +60,33 @@
 		submitting = true;
 		errorMessage = null;
 
-		const res = await applySpacePreset(workspaceId, {
-			preset: selectedPreset,
-			region_code: regionCode || 'global',
-			default_locale: defaultLocale || undefined
-		});
+		try {
+			const res = await applySpacePreset(workspaceId, {
+				preset: selectedPreset,
+				region_code: regionCode || 'global',
+				default_locale: defaultLocale || undefined
+			});
 
-		submitting = false;
-		if (res.code !== 0 || !res.data) {
-			errorMessage = describeResult(res);
-			return;
+			if (res.code !== 0 || !res.data) {
+				errorMessage = describeResult(res);
+				return;
+			}
+
+			toast.success(
+				$t('spaces.presets.appliedToast', {
+					values: {
+						spaces: res.data.spaces.length,
+						mounts: res.data.mounts.length
+					}
+				})
+			);
+			await spacesStore.refresh(workspaceId);
+			void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
+			await onapplied?.(res.data);
+			onclose();
+		} finally {
+			submitting = false;
 		}
-
-		toast.success(
-			$t('spaces.presets.appliedToast', {
-				values: {
-					spaces: res.data.spaces.length,
-					mounts: res.data.mounts.length
-				}
-			})
-		);
-		await spacesStore.refresh(workspaceId);
-		void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
-		await onapplied?.(res.data);
-		onclose();
 	}
 </script>
 

@@ -2881,7 +2881,8 @@
 			"delete": "删除"
 		},
 		"sync": {
-			"local": "本地",
+			"synced": "已同步",
+			"local": "本地未同步",
 			"saving": "保存中…",
 			"saved": "已保存",
 			"offline": "离线",

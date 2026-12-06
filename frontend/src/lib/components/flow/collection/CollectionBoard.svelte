@@ -102,7 +102,8 @@
 					event.preventDefault();
 					dropTarget = index;
 				}}
-				ondragleave={() => {
+				ondragleave={(event) => {
+					if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
 					if (dropTarget === index) dropTarget = null;
 				}}
 				ondrop={(event) => onDrop(event, index)}

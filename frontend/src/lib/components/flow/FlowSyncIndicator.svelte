@@ -14,7 +14,8 @@
 	// `prefers-reduced-motion: reduce` must stop the pulsing dot -- the sync state is still
 	// conveyed by color and the text label next to it, never by motion alone.
 	const DOT_CLASS: Record<SyncState, string> = {
-		local: 'bg-control',
+		synced: 'bg-success',
+		local: 'bg-warning',
 		saving: 'bg-warning animate-pulse motion-reduce:animate-none',
 		saved: 'bg-success',
 		offline: 'bg-control',
@@ -25,7 +26,9 @@
 		error: 'bg-danger'
 	};
 
-	const displayedState = $derived(state === 'saved' && pending > 0 ? 'saving' : state);
+	const displayedState = $derived(
+		(state === 'saved' || state === 'synced') && pending > 0 ? 'saving' : state
+	);
 	const dotClass = $derived(DOT_CLASS[displayedState]);
 	const label = $derived($t(`flow.sync.${displayedState}`));
 	const pendingLabel = $derived(

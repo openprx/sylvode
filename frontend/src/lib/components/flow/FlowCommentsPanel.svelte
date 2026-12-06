@@ -34,6 +34,7 @@
 		blockId?: string | null;
 		nonce?: number;
 		revision?: string;
+		active?: boolean;
 	}
 
 	let {
@@ -43,17 +44,32 @@
 		canManage = false,
 		blockId = null,
 		nonce = 0,
-		revision = ''
+		revision = '',
+		active = true
 	}: Props = $props();
 
+	const REVISION_DEBOUNCE_MS = 600;
 	let items = $state<FlowComment[]>([]);
 	let truncated = $state(false);
 	let loading = $state(true);
 	let requestGeneration = 0;
 	let destroyed = false;
+	let loadedObjectId: string | null = null;
+	let lastRevision = '';
+	let needsRefresh = false;
+	let revisionTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function clearRevisionTimer(): void {
+		if (revisionTimer !== null) {
+			clearTimeout(revisionTimer);
+			revisionTimer = null;
+		}
+	}
+
 	onDestroy(() => {
 		destroyed = true;
 		requestGeneration++;
+		clearRevisionTimer();
 	});
 	let body = $state('');
 	let replyTo = $state<string | null>(null);
@@ -169,23 +185,54 @@
 
 	$effect(() => {
 		const id = objectId;
-		void revision;
+		const rev = revision;
+		const isOpen = active;
 		untrack(() => {
-			items = [];
-			void loadFor(id);
+			if (loadedObjectId !== id) {
+				clearRevisionTimer();
+				loadedObjectId = id;
+				lastRevision = rev;
+				if (isOpen) {
+					needsRefresh = false;
+					void loadFor(id);
+				} else {
+					needsRefresh = true;
+				}
+				return;
+			}
+			if (rev !== lastRevision) {
+				lastRevision = rev;
+				if (!isOpen) {
+					needsRefresh = true;
+					clearRevisionTimer();
+					return;
+				}
+				clearRevisionTimer();
+				revisionTimer = setTimeout(() => {
+					revisionTimer = null;
+					if (!destroyed && objectId === id && active) {
+						needsRefresh = false;
+						void loadFor(id);
+					}
+				}, REVISION_DEBOUNCE_MS);
+				return;
+			}
+			if (isOpen && needsRefresh) {
+				clearRevisionTimer();
+				needsRefresh = false;
+				void loadFor(id);
+			}
 		});
 	});
 	async function loadFor(id: string): Promise<void> {
 		const version = ++requestGeneration,
-			context = revision,
 			epoch = apiClient.getAuthSessionEpoch();
-		loading = true;
+		if (items.length === 0) loading = true;
 		const result = await flowApi.listComments(id);
 		if (
 			destroyed ||
 			version !== requestGeneration ||
 			id !== objectId ||
-			context !== revision ||
 			!apiClient.isAuthSessionEpoch(epoch)
 		)
 			return;
@@ -194,7 +241,7 @@
 			truncated = result.data.truncated;
 			failureKey = null;
 		} else {
-			items = [];
+			if (items.length === 0) items = [];
 			fail(result);
 		}
 		loading = false;

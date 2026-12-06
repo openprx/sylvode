@@ -170,6 +170,12 @@ suite.check('recent keeps task resources only, newest first, max 8', () => {
 	state.recordVisit('/flow/page-5?token=s', 'Five');
 	assertEqual(state.recent[0].href, '/flow/page-5', 'secret stripped');
 	assertEqual(state.recent.filter((r) => r.href === '/flow/page-5').length, 1, 'no duplicates');
+	state.updateRecentTitle('/workspace/w1/flow/page-5', 'Real Document Title');
+	assertEqual(
+		state.recent[0].title,
+		'Real Document Title',
+		'updates matching recent title in place'
+	);
 	state.clearRecent();
 	assertEqual(state.recent.length, 0, 'cleared');
 });

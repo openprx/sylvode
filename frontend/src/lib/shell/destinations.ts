@@ -46,8 +46,8 @@ export const SETTINGS_ROOT = '/settings';
 
 /** What decides whether Flow is reachable from a scope. */
 export interface FlowAvailability {
-	/** Personal Flow capability of the signed-in user; false until known. */
-	personal: boolean;
+	/** Personal Flow capability of the signed-in user; undefined while loading, false when unavailable. */
+	personal: boolean | undefined;
 	/** Per-workspace Flow flag; undefined while unknown. */
 	workspaces: Readonly<Record<string, boolean | undefined>>;
 }
@@ -75,10 +75,10 @@ export function destinationRoot(
 			return { available: true, href: personal ? '/workspace' : `/workspace/${ws}/spaces` };
 		case 'flow':
 			if (personal)
-				return flow.personal
+				return flow.personal !== false
 					? { available: true, href: '/flow' }
 					: { available: false, reasonKey: 'shell.destinations.flowUnavailablePersonal' };
-			return flow.workspaces[scope] === true
+			return flow.workspaces[scope] !== false
 				? { available: true, href: `/workspace/${ws}/flow` }
 				: { available: false, reasonKey: 'shell.destinations.flowUnavailableWorkspace' };
 		case 'governance':

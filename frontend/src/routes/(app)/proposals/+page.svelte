@@ -35,7 +35,7 @@
 	let membersById = $state<Record<string, WorkspaceMember>>({});
 
 	let domainTimer: number | null = null;
-	let searchTimer: number | null = null;
+	let loadGen = 0;
 
 	const projectOptions = $derived($projectOptionsStore.items);
 	const groupedProjectOptions = $derived.by(() => groupProjectOptionsByWorkspace(projectOptions));
@@ -83,7 +83,6 @@
 		return () => {
 			window.clearInterval(timer);
 			if (domainTimer !== null) window.clearTimeout(domainTimer);
-			if (searchTimer !== null) window.clearTimeout(searchTimer);
 		};
 	});
 
@@ -115,6 +114,7 @@
 	}
 
 	async function load() {
+		const gen = ++loadGen;
 		loading = true;
 		const effectivePerPage = selectedProjectId || searchQuery.trim() ? 100 : perPage;
 		const res = await proposalsApi.list({
@@ -125,6 +125,7 @@
 			page,
 			per_page: effectivePerPage
 		});
+		if (gen !== loadGen) return;
 		if (res.code !== 0 || !res.data) {
 			toast.error(describeResult(res, get(t)('governance.loadFailed')));
 			items = [];
@@ -141,13 +142,6 @@
 	async function applyFilters() {
 		page = 1;
 		await load();
-	}
-
-	function onSearchInput() {
-		if (searchTimer !== null) window.clearTimeout(searchTimer);
-		searchTimer = window.setTimeout(() => {
-			void applyFilters();
-		}, 250);
 	}
 
 	function onDomainInput() {
@@ -240,7 +234,6 @@
 			<input
 				type="search"
 				bind:value={searchQuery}
-				oninput={onSearchInput}
 				placeholder={$t('governanceUi.proposals.searchPlaceholder')}
 				class="rounded-control border border-input bg-field px-3 py-2 text-label text-fg md:col-span-2"
 			/>

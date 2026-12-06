@@ -147,59 +147,60 @@
 		submitting = true;
 		errorMessage = null;
 
-		if (mode === 'create') {
-			const res = await createSpace(workspaceId, {
+		try {
+			if (mode === 'create') {
+				const res = await createSpace(workspaceId, {
+					name: trimmedName,
+					icon,
+					node_kind: nodeKind,
+					parent_id: parentId || undefined,
+					region_code: regionCode || 'global',
+					default_locale: defaultLocale || undefined,
+					inherit_acl: inheritAcl,
+					create_backing_project: true,
+					modules: initialModules.length > 0 ? initialModules : undefined
+				});
+				if (res.code !== 0 || !res.data) {
+					errorMessage = describeResult(res);
+					return;
+				}
+				toast.success($t('spaces.drawer.createdToast', { values: { name: res.data.space.name } }));
+				await spacesStore.refresh(workspaceId);
+				void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
+				await onsaved(res.data.space);
+				onclose();
+				return;
+			}
+
+			if (!space) {
+				return;
+			}
+
+			const res = await updateSpace(workspaceId, space.id, {
 				name: trimmedName,
 				icon,
-				node_kind: nodeKind,
-				parent_id: parentId || undefined,
+				...(isSystemRoot
+					? {}
+					: {
+							node_kind: nodeKind,
+							parent_id: parentId && parentId !== space.parent_id ? parentId : undefined
+						}),
 				region_code: regionCode || 'global',
-				default_locale: defaultLocale || undefined,
-				inherit_acl: inheritAcl,
-				create_backing_project: true,
-				modules: initialModules.length > 0 ? initialModules : undefined
+				default_locale: defaultLocale ? defaultLocale : null,
+				inherit_acl: inheritAcl
 			});
-			submitting = false;
 			if (res.code !== 0 || !res.data) {
 				errorMessage = describeResult(res);
 				return;
 			}
-			toast.success($t('spaces.drawer.createdToast', { values: { name: res.data.space.name } }));
+			toast.success($t('spaces.drawer.updatedToast'));
 			await spacesStore.refresh(workspaceId);
 			void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
-			await onsaved(res.data.space);
+			await onsaved(res.data);
 			onclose();
-			return;
-		}
-
-		if (!space) {
+		} finally {
 			submitting = false;
-			return;
 		}
-
-		const res = await updateSpace(workspaceId, space.id, {
-			name: trimmedName,
-			icon,
-			...(isSystemRoot
-				? {}
-				: {
-						node_kind: nodeKind,
-						parent_id: parentId && parentId !== space.parent_id ? parentId : undefined
-					}),
-			region_code: regionCode || 'global',
-			default_locale: defaultLocale ? defaultLocale : null,
-			inherit_acl: inheritAcl
-		});
-		submitting = false;
-		if (res.code !== 0 || !res.data) {
-			errorMessage = describeResult(res);
-			return;
-		}
-		toast.success($t('spaces.drawer.updatedToast'));
-		await spacesStore.refresh(workspaceId);
-		void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
-		await onsaved(res.data);
-		onclose();
 	}
 </script>
 

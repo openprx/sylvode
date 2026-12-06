@@ -44,6 +44,9 @@
 	let shareOpen = $state(false);
 	let moreOpen = $state(false);
 	let moreButton = $state<HTMLButtonElement | null>(null);
+	let toolbarEl = $state<HTMLElement | null>(null);
+	let findButtonEl = $state<HTMLButtonElement | null>(null);
+	let outlineButtonEl = $state<HTMLButtonElement | null>(null);
 	const MORE_TOOLS = [
 		{ id: 'info', labelKey: 'flow.panel.tabs.info' },
 		{ id: 'history', labelKey: 'flow.panel.tabs.history' },
@@ -64,15 +67,28 @@
 				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		});
 	}
-	/** Registers the toolbar element and the find/outline buttons with the canvas. */
-	function toolbarNode(node: HTMLElement) {
-		canvasTools?.setToolbar(node);
-		return { destroy: () => canvasTools?.setToolbar(null) };
-	}
-	function toolButton(node: HTMLElement, kind: 'find' | 'outline') {
-		canvasTools?.setButton(kind, node);
-		return { destroy: () => canvasTools?.setButton(kind, null) };
-	}
+	/** Keeps toolbar and find/outline buttons registered whenever canvasTools resolves or changes. */
+	$effect(() => {
+		const tools = canvasTools;
+		const node = toolbarEl;
+		if (!tools || !node) return;
+		tools.setToolbar(node);
+		return () => tools.setToolbar(null);
+	});
+	$effect(() => {
+		const tools = canvasTools;
+		const node = findButtonEl;
+		if (!tools || !node) return;
+		tools.setButton('find', node);
+		return () => tools.setButton('find', null);
+	});
+	$effect(() => {
+		const tools = canvasTools;
+		const node = outlineButtonEl;
+		if (!tools || !node) return;
+		tools.setButton('outline', node);
+		return () => tools.setButton('outline', null);
+	});
 </script>
 
 <svelte:window bind:innerWidth />
@@ -80,7 +96,7 @@
 <div
 	class="flow-page-toolbar flow-page-measure flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas py-1"
 	data-testid="flow-page-tools"
-	use:toolbarNode
+	bind:this={toolbarEl}
 >
 	{#if syncState}<FlowSyncIndicator state={syncState} {pending} />{/if}
 	{#if canvasTools && !narrow}
@@ -104,7 +120,7 @@
 		<button
 			type="button"
 			class={button}
-			use:toolButton={'find'}
+			bind:this={findButtonEl}
 			data-testid="flow-page-find"
 			disabled={!canvasTools.ready}
 			aria-expanded={canvasTools.findOpen}
@@ -118,7 +134,7 @@
 			<button
 				type="button"
 				class={button}
-				use:toolButton={'outline'}
+				bind:this={outlineButtonEl}
 				data-testid="flow-page-outline"
 				aria-expanded={canvasTools.outlineOpen}
 				aria-controls={canvasTools.outlineOpen ? `flow-outline-${canvasTools.objectId}` : undefined}
