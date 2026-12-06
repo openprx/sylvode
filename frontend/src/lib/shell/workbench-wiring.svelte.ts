@@ -1,12 +1,12 @@
 import { onDestroy, onMount } from 'svelte';
 import { afterNavigate, beforeNavigate } from '$app/navigation';
 import { page } from '$app/state';
-import { FlowObjectRepository } from '#lib/flow/object-repository.js';
 import { FlowTaskSessions } from '#lib/workbench/flow-sessions.js';
 import { navigateTask } from '#lib/workbench/navigation.js';
 import { taskResource, type TaskWorkbench } from '#lib/workbench/tabs.js';
 
 const REFRESH_MS = 15000;
+const MIN_REFRESH_GAP_MS = 5000;
 
 export interface WorkbenchWiringOptions {
 	workbench: TaskWorkbench;
@@ -83,7 +83,7 @@ export function wireWorkbench(options: WorkbenchWiringOptions): WorkbenchWiring 
 		workbench.activateUser(user);
 		if (flowTasks?.userId !== user) {
 			flowTasks?.dispose();
-			flowTasks = user ? new FlowTaskSessions(user, workbench, new FlowObjectRepository()) : null;
+			flowTasks = user ? new FlowTaskSessions(user, workbench) : null;
 		}
 		if (user && restoredAccount !== user) {
 			restoredAccount = user;
@@ -99,9 +99,17 @@ export function wireWorkbench(options: WorkbenchWiringOptions): WorkbenchWiring 
 	});
 
 	onMount(() => {
+		let refreshInFlight = false;
+		let lastRefreshAt = 0;
 		const refresh = () => {
-			if (document.visibilityState === 'visible' && navigator.onLine)
-				void workbench.refreshActive();
+			if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+			const now = Date.now();
+			if (refreshInFlight || now - lastRefreshAt < MIN_REFRESH_GAP_MS) return;
+			refreshInFlight = true;
+			lastRefreshAt = now;
+			void workbench.refreshActive().finally(() => {
+				refreshInFlight = false;
+			});
 		};
 		const beforeUnload = (event: BeforeUnloadEvent) => {
 			workbench.capture();

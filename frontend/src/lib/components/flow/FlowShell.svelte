@@ -37,7 +37,9 @@
 	const taskSessions = getContext<(() => FlowTaskSessions | null) | undefined>(
 		FLOW_TASK_SESSIONS
 	)?.();
-	const repository = taskSessions?.repository ?? new FlowObjectRepository();
+	const repository = taskSessions
+		? taskSessions.ensureRepository(() => new FlowObjectRepository())
+		: new FlowObjectRepository();
 	setContext(FLOW_REPOSITORY_CONTEXT, repository);
 	setContext(FLOW_NAV_VIEW_CONTEXT, { refresh: async () => {} });
 	setContext(FLOW_SCOPE_CONTEXT, () => {

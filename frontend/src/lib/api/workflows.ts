@@ -1,4 +1,8 @@
 import { apiClient, type ApiResult, type PaginatedData } from './client';
+import { createKeyedApiCache } from './cache';
+
+const EFFECTIVE_WORKFLOW_TTL_MS = 60_000;
+const effectiveWorkflowCache = createKeyedApiCache<EffectiveWorkflow>(EFFECTIVE_WORKFLOW_TTL_MS);
 
 export interface WorkflowStateDef {
 	key: string;
@@ -54,8 +58,15 @@ export interface WorkflowStateResponse {
 }
 
 export const workflowsApi = {
-	getEffectiveByProject(projectId: string): Promise<ApiResult<EffectiveWorkflow>> {
-		return apiClient.get<EffectiveWorkflow>(`/api/v1/projects/${projectId}/workflow/effective`);
+	getEffectiveByProject(
+		projectId: string,
+		options?: { force?: boolean }
+	): Promise<ApiResult<EffectiveWorkflow>> {
+		return effectiveWorkflowCache.get(
+			projectId,
+			() => apiClient.get<EffectiveWorkflow>(`/api/v1/projects/${projectId}/workflow/effective`),
+			options
+		);
 	},
 
 	listByWorkspace(workspaceId: string): Promise<ApiResult<PaginatedData<WorkflowSummary>>> {
@@ -75,18 +86,22 @@ export const workflowsApi = {
 		return apiClient.get<WorkflowDetail>(`/api/v1/workflows/${workflowId}`);
 	},
 
-	update(
+	async update(
 		workflowId: string,
 		data: { name?: string; description?: string }
 	): Promise<ApiResult<WorkflowDetail>> {
-		return apiClient.put<WorkflowDetail>(`/api/v1/workflows/${workflowId}`, data);
+		const result = await apiClient.put<WorkflowDetail>(`/api/v1/workflows/${workflowId}`, data);
+		if (result.code === 0) effectiveWorkflowCache.clear();
+		return result;
 	},
 
-	delete(workflowId: string): Promise<ApiResult<null>> {
-		return apiClient.delete<null>(`/api/v1/workflows/${workflowId}`);
+	async delete(workflowId: string): Promise<ApiResult<null>> {
+		const result = await apiClient.delete<null>(`/api/v1/workflows/${workflowId}`);
+		if (result.code === 0) effectiveWorkflowCache.clear();
+		return result;
 	},
 
-	createState(
+	async createState(
 		workflowId: string,
 		data: {
 			key: string;
@@ -97,10 +112,15 @@ export const workflowsApi = {
 			is_terminal?: boolean;
 		}
 	): Promise<ApiResult<WorkflowStateResponse>> {
-		return apiClient.post<WorkflowStateResponse>(`/api/v1/workflows/${workflowId}/states`, data);
+		const result = await apiClient.post<WorkflowStateResponse>(
+			`/api/v1/workflows/${workflowId}/states`,
+			data
+		);
+		if (result.code === 0) effectiveWorkflowCache.clear();
+		return result;
 	},
 
-	updateState(
+	async updateState(
 		stateId: string,
 		data: {
 			display_name?: string;
@@ -110,22 +130,33 @@ export const workflowsApi = {
 			is_terminal?: boolean;
 		}
 	): Promise<ApiResult<WorkflowStateResponse>> {
-		return apiClient.put<WorkflowStateResponse>(`/api/v1/workflow-states/${stateId}`, data);
+		const result = await apiClient.put<WorkflowStateResponse>(
+			`/api/v1/workflow-states/${stateId}`,
+			data
+		);
+		if (result.code === 0) effectiveWorkflowCache.clear();
+		return result;
 	},
 
-	deleteState(stateId: string): Promise<ApiResult<null>> {
-		return apiClient.delete<null>(`/api/v1/workflow-states/${stateId}`);
+	async deleteState(stateId: string): Promise<ApiResult<null>> {
+		const result = await apiClient.delete<null>(`/api/v1/workflow-states/${stateId}`);
+		if (result.code === 0) effectiveWorkflowCache.clear();
+		return result;
 	},
 
-	reorderStates(workflowId: string, stateIds: string[]): Promise<ApiResult<null>> {
-		return apiClient.put<null>(`/api/v1/workflows/${workflowId}/states/reorder`, {
+	async reorderStates(workflowId: string, stateIds: string[]): Promise<ApiResult<null>> {
+		const result = await apiClient.put<null>(`/api/v1/workflows/${workflowId}/states/reorder`, {
 			state_ids: stateIds
 		});
+		if (result.code === 0) effectiveWorkflowCache.clear();
+		return result;
 	},
 
-	setProjectWorkflow(projectId: string, workflowId: string | null): Promise<ApiResult<null>> {
-		return apiClient.put<null>(`/api/v1/projects/${projectId}/workflow`, {
+	async setProjectWorkflow(projectId: string, workflowId: string | null): Promise<ApiResult<null>> {
+		const result = await apiClient.put<null>(`/api/v1/projects/${projectId}/workflow`, {
 			workflow_id: workflowId
 		});
+		if (result.code === 0) effectiveWorkflowCache.invalidate(projectId);
+		return result;
 	}
 };

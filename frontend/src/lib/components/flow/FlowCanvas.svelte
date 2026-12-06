@@ -430,6 +430,59 @@
 		blockMenuId = $state<string | null>(null);
 	let hoverHandle = $state<{ top: number; pos: number } | null>(null);
 	let canvas: HTMLDivElement | undefined = $state();
+	let lastHoverElement: HTMLElement | null = null;
+	let hoverRafId: number | null = null;
+	let toolsRafId: number | null = null;
+	let handleRafId: number | null = null;
+
+	function cancelFrame(id: number | null): null {
+		if (id !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+		return null;
+	}
+
+	function scheduleRefreshPageTools(): void {
+		if (typeof requestAnimationFrame !== 'function') {
+			refreshPageTools();
+			return;
+		}
+		if (toolsRafId !== null) return;
+		toolsRafId = requestAnimationFrame(() => {
+			toolsRafId = null;
+			refreshPageTools();
+		});
+	}
+
+	function scheduleSelectedBlockHandle(): void {
+		if (typeof requestAnimationFrame !== 'function') {
+			showSelectedBlockHandle();
+			return;
+		}
+		if (handleRafId !== null) return;
+		handleRafId = requestAnimationFrame(() => {
+			handleRafId = null;
+			if (host?.contains(document.activeElement)) showSelectedBlockHandle();
+		});
+	}
+
+	function commandPopupStyle(anchor: { left: number; top: number }): string {
+		const vw = typeof window === 'undefined' ? 800 : window.innerWidth;
+		const vh = typeof window === 'undefined' ? 600 : window.innerHeight;
+		const margin = 8;
+		const left = Math.max(margin, Math.min(anchor.left, vw - 296));
+		const estimatedHeight = insertMenu?.offsetHeight || 280;
+		const caretLineHeight = 24;
+		const spaceBelow = vh - (anchor.top + 4) - margin;
+		const spaceAbove = anchor.top - caretLineHeight - margin;
+		if (spaceBelow < estimatedHeight && spaceAbove > spaceBelow) {
+			const bottom = Math.max(margin, vh - (anchor.top - caretLineHeight));
+			return `left: ${left}px; bottom: ${bottom}px`;
+		}
+		const top = Math.max(
+			margin,
+			Math.min(anchor.top + 4, vh - Math.min(estimatedHeight, vh - margin * 2) - margin)
+		);
+		return `left: ${left}px; top: ${top}px`;
+	}
 
 	const SLASH_OPTIONS: ReadonlyArray<{ type: FlowBlockType; level?: number; labelKey: string }> = [
 		{ type: 'paragraph', labelKey: 'flow.canvas.slashMenu.paragraph' },
@@ -533,9 +586,9 @@
 			},
 			onSelectionChange: () => {
 				selection = adapter?.selectionInfo() ?? null;
-				if (host?.contains(document.activeElement)) showSelectedBlockHandle();
+				if (host?.contains(document.activeElement)) scheduleSelectedBlockHandle();
 			},
-			onDocumentChange: refreshPageTools,
+			onDocumentChange: scheduleRefreshPageTools,
 			onKeyDown: (event) => {
 				if (
 					(event.metaKey || event.ctrlKey) &&
@@ -575,7 +628,35 @@
 			peers = value;
 			mounted.setRemotePresence(value);
 		});
+		const onScroll = (event: Event) => {
+			const target = event.target;
+			if (
+				target instanceof Node &&
+				(menuElement?.contains(target) ||
+					insertMenu?.contains(target) ||
+					outlinePanel?.contains(target))
+			) {
+				return;
+			}
+			if (blockMenu) closeMenu();
+			if (addTarget) closeInsert();
+			if (slashMenu.active) {
+				adapter?.dismissSlash();
+				slashMenu = { active: false, query: '', coords: null };
+			}
+			if (selection && !selection.empty) {
+				selection = adapter?.selectionInfo() ?? null;
+			}
+		};
+		const scrollOwner = canvas?.closest<HTMLElement>('[data-flow-scroll-owner]') ?? null;
+		scrollOwner?.addEventListener('scroll', onScroll, { passive: true });
+		window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 		return () => {
+			scrollOwner?.removeEventListener('scroll', onScroll);
+			window.removeEventListener('scroll', onScroll, { capture: true });
+			hoverRafId = cancelFrame(hoverRafId);
+			toolsRafId = cancelFrame(toolsRafId);
+			handleRafId = cancelFrame(handleRafId);
 			editorHost?.removeEventListener('focusin', showSelectedBlockHandle);
 			unsubscribe?.();
 			const saved = adapter?.getSelection();
@@ -593,6 +674,9 @@
 	});
 
 	onDestroy(() => {
+		hoverRafId = cancelFrame(hoverRafId);
+		toolsRafId = cancelFrame(toolsRafId);
+		handleRafId = cancelFrame(handleRafId);
 		cancelPointerDrag();
 		const saved = adapter?.getSelection();
 		if (saved) rememberEditorSelection(doc, saved);
@@ -800,14 +884,31 @@
 				(block): block is HTMLElement => block instanceof HTMLElement && block.contains(target)
 			) ??
 			null;
-		const pos = element?.dataset.blockId
-			? adapter.positionForBlock(element.dataset.blockId)
-			: adapter.posAtClientPoint(event.clientX, event.clientY);
-		if (pos == null) hoverHandle = null;
-		else showBlockHandle(pos, element, event.clientY);
+		// Early-return immediately when hovering the same block element with an active handle.
+		if (element !== null && element === lastHoverElement && hoverHandle !== null) return;
+		lastHoverElement = element;
+		const clientX = event.clientX;
+		const clientY = event.clientY;
+		const update = () => {
+			hoverRafId = null;
+			if (!adapter || pointerDrag || blockMenu || addTarget) return;
+			const pos = element?.dataset.blockId
+				? adapter.positionForBlock(element.dataset.blockId)
+				: adapter.posAtClientPoint(clientX, clientY);
+			if (pos == null) hoverHandle = null;
+			else showBlockHandle(pos, element, clientY);
+		};
+		if (typeof requestAnimationFrame !== 'function') {
+			update();
+			return;
+		}
+		hoverRafId = cancelFrame(hoverRafId);
+		hoverRafId = requestAnimationFrame(update);
 	}
 
 	function onHostMouseLeave(): void {
+		lastHoverElement = null;
+		hoverRafId = cancelFrame(hoverRafId);
 		if (pointerDrag || blockMenu || addTarget) return;
 		if (host?.contains(document.activeElement)) showSelectedBlockHandle();
 		else hoverHandle = null;
@@ -1384,7 +1485,7 @@
 			bind:this={insertMenu}
 			data-flow-command-popup
 			class="fixed z-50 w-72 max-w-[calc(100vw-1rem)] rounded-float border border-overlay-line bg-overlay shadow-overlay"
-			style={`left: ${Math.max(8, Math.min(commandAnchor.left, window.innerWidth - 296))}px; top: ${Math.max(8, Math.min(commandAnchor.top + 4, window.innerHeight - 330))}px`}
+			style={commandPopupStyle(commandAnchor)}
 		>
 			{#if addTarget}
 				<div class="px-3 pt-2 text-meta font-medium text-fg-muted">

@@ -196,7 +196,10 @@
 				!ctx.formId &&
 				url.pathname.endsWith('/forms')
 			) {
-				void data.loadForms(ctx.projectId, true);
+				const status = data.formsOf(ctx.projectId).status;
+				if (status !== 'loading' && status !== 'ready') {
+					void data.loadForms(ctx.projectId);
+				}
 			}
 		});
 	});

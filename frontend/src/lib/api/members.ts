@@ -1,4 +1,5 @@
 import { apiClient, type ApiResult, type PaginatedData } from './client';
+import { fetchWorkspaceMembersCached, invalidateWorkspaceMembersCache } from './workspaces';
 
 export type WorkspaceMemberRole = 'owner' | 'admin' | 'member';
 
@@ -13,29 +14,44 @@ export interface WorkspaceMember {
 }
 
 export const membersApi = {
-	list(workspaceId: string): Promise<ApiResult<PaginatedData<WorkspaceMember>>> {
-		return apiClient.get<PaginatedData<WorkspaceMember>>(
-			`/api/v1/workspaces/${workspaceId}/members`
-		);
+	list(
+		workspaceId: string,
+		options?: { force?: boolean }
+	): Promise<ApiResult<PaginatedData<WorkspaceMember>>> {
+		return fetchWorkspaceMembersCached<WorkspaceMember>(workspaceId, options);
 	},
 
-	add(
+	async add(
 		workspaceId: string,
 		data: { user_id: string; role: Exclude<WorkspaceMemberRole, 'owner'> }
 	): Promise<ApiResult<WorkspaceMember>> {
-		return apiClient.post<WorkspaceMember>(`/api/v1/workspaces/${workspaceId}/members`, data);
+		const result = await apiClient.post<WorkspaceMember>(
+			`/api/v1/workspaces/${workspaceId}/members`,
+			data
+		);
+		if (result.code === 0) invalidateWorkspaceMembersCache(workspaceId);
+		return result;
 	},
 
-	remove(workspaceId: string, userId: string): Promise<ApiResult<null>> {
-		return apiClient.delete<null>(`/api/v1/workspaces/${workspaceId}/members/${userId}`);
+	async remove(workspaceId: string, userId: string): Promise<ApiResult<null>> {
+		const result = await apiClient.delete<null>(
+			`/api/v1/workspaces/${workspaceId}/members/${userId}`
+		);
+		if (result.code === 0) invalidateWorkspaceMembersCache(workspaceId);
+		return result;
 	},
 
-	updateRole(
+	async updateRole(
 		workspaceId: string,
 		userId: string,
 		role: Exclude<WorkspaceMemberRole, 'owner'>
 	): Promise<ApiResult<null>> {
-		return apiClient.patch<null>(`/api/v1/workspaces/${workspaceId}/members/${userId}`, { role });
+		const result = await apiClient.patch<null>(
+			`/api/v1/workspaces/${workspaceId}/members/${userId}`,
+			{ role }
+		);
+		if (result.code === 0) invalidateWorkspaceMembersCache(workspaceId);
+		return result;
 	},
 
 	searchUsers(

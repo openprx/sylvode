@@ -1,4 +1,8 @@
 import { apiClient, type ApiResult, type PaginatedData } from './client';
+import { createKeyedApiCache } from './cache';
+
+const LABELS_TTL_MS = 60_000;
+const labelsListCache = createKeyedApiCache<PaginatedData<Label>>(LABELS_TTL_MS);
 
 export interface Label {
 	id: string;
@@ -11,12 +15,24 @@ export interface Label {
 }
 
 export const labelsApi = {
-	list(workspaceId: string): Promise<ApiResult<PaginatedData<Label>>> {
-		return apiClient.get<PaginatedData<Label>>(`/api/v1/workspaces/${workspaceId}/labels`);
+	list(
+		workspaceId: string,
+		options?: { force?: boolean }
+	): Promise<ApiResult<PaginatedData<Label>>> {
+		return labelsListCache.get(
+			workspaceId,
+			() => apiClient.get<PaginatedData<Label>>(`/api/v1/workspaces/${workspaceId}/labels`),
+			options
+		);
 	},
 
-	create(workspaceId: string, data: { name: string; color: string }): Promise<ApiResult<Label>> {
-		return apiClient.post<Label>(`/api/v1/workspaces/${workspaceId}/labels`, data);
+	async create(
+		workspaceId: string,
+		data: { name: string; color: string }
+	): Promise<ApiResult<Label>> {
+		const result = await apiClient.post<Label>(`/api/v1/workspaces/${workspaceId}/labels`, data);
+		if (result.code === 0) labelsListCache.invalidate(workspaceId);
+		return result;
 	},
 
 	addToIssue(issueId: string, labelId: string): Promise<ApiResult<null>> {

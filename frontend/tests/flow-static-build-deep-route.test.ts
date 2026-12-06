@@ -147,7 +147,8 @@ function evalFamilySites(): Array<{ file: string; construct: string; excerpt: st
 function thirdPartyChunkFiles(): Map<string, string> {
 	const byFile = new Map<string, string>();
 	for (const [key, entry] of Object.entries(manifest)) {
-		if (key.startsWith('node_modules/') && entry.file) byFile.set(entry.file, key);
+		if ((key.startsWith('node_modules/') || key.includes('/node_modules/')) && entry.file)
+			byFile.set(entry.file, key);
 	}
 	return byFile;
 }
@@ -207,12 +208,16 @@ suite.check('the WASM engine asset is emitted and is a real WebAssembly module',
 });
 
 suite.check(
-	'vite config keeps the engine on the browser entry, es2022, and out of pre-bundling',
+	'vite config keeps the engine on the async web entry, es2022, and out of pre-bundling',
 	() => {
 		const config = readFileSync(join(ROOT, 'vite.config.ts'), 'utf8');
 		assert(
-			/'loro-crdt':\s*'loro-crdt\/browser'/.test(config),
-			'loro-crdt is not pinned to its browser entry (item 1)'
+			/'loro-crdt':\s*'loro-crdt\/web'/.test(config),
+			'loro-crdt is not pinned to its async web entry (item 1)'
+		);
+		assert(
+			!/'loro-crdt':\s*'loro-crdt\/browser'/.test(config),
+			'loro-crdt/browser synchronous XHR entry must not be aliased in vite.config.ts'
 		);
 		assert(/target:\s*'es2022'/.test(config), "build.target is not 'es2022' (item 2)");
 		assert(
@@ -235,7 +240,10 @@ function staticClosure(key: string, seen = new Set<string>()): Set<string> {
 }
 
 const LORO_BINDING = 'src/lib/flow/vendor/loro-prosemirror/index.ts';
-const WASM_KEY = 'node_modules/loro-crdt/browser/loro_wasm_bg.wasm';
+const WASM_KEY =
+	Object.keys(manifest).find((key) =>
+		key.endsWith('node_modules/loro-crdt/web/loro_wasm_bg.wasm')
+	) ?? 'node_modules/loro-crdt/web/loro_wasm_bg.wasm';
 const wasmAsset = manifest[WASM_KEY]?.file;
 const wasmLoaderKey = Object.keys(manifest).find(
 	(key) => wasmAsset && manifest[key].assets?.includes(wasmAsset)
@@ -438,8 +446,18 @@ if (!chrome) {
 					try {
 						await import(${JSON.stringify('/' + bindingChunk)});
 						const module = await import(${JSON.stringify('/' + engineChunk)});
-						// Rollup may expose the dynamically imported module namespace under
+						// Rollup/Rolldown may expose the dynamically imported module namespace under
 						// a minified export when the chunk also has static consumers.
+						const initFn =
+							typeof module.default === 'function'
+								? module.default
+								: Object.values(module).find(
+										(value) => typeof value === 'function' && value.name.includes('__wbg_init')
+									) ??
+									Object.values(module).find(
+										(value) => typeof value?.default === 'function'
+									)?.default;
+						if (typeof initFn === 'function') await initFn();
 						const Doc = module.LoroDoc ?? Object.values(module)
 							.find((value) => typeof value?.LoroDoc === 'function')?.LoroDoc;
 						if (!Doc) throw new Error('Loro document constructor missing');

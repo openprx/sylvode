@@ -11,12 +11,12 @@ import { formsApi } from '#lib/api/forms.js';
 import { issuesApi } from '#lib/api/issues.js';
 import { notificationsApi } from '#lib/api/notifications.js';
 import { workspacesApi } from '#lib/api/workspaces.js';
-import { clearLayoutDataCache } from '#lib/layout/data.js';
 import { navStore } from '#lib/nav/store.svelte.js';
 import { spacesStore } from '#lib/spaces/store.svelte.js';
 import { authStore, verifySession } from '#lib/stores/auth.js';
 import { flowFeatureStore } from '#lib/stores/flow-feature.js';
 import { projectOptionsStore, type ProjectOption } from '#lib/stores/project-options.js';
+import { setUnreadCount, unreadNotificationsStore } from '#lib/stores/unread-notifications.js';
 import { confirmAction } from '#lib/ui/dialog/confirm.js';
 import { isAdminUser } from '#lib/utils/auth.js';
 import { type WorkspaceRole } from '#lib/workspace/home.js';
@@ -83,7 +83,8 @@ export class ShellSession {
 		if (!apiClient.isAuthResultCurrent(result)) return;
 		navStore.clear();
 		spacesStore.clear();
-		clearLayoutDataCache();
+		setUnreadCount(0);
+		void import('#lib/layout/data.js').then((m) => m.clearLayoutDataCache());
 		const cleared = authStore.logout();
 		const epoch = apiClient.getAuthSessionEpoch();
 		await cleared;
@@ -120,17 +121,19 @@ export function createShellSession(): ShellSession {
 
 	const stops = [
 		authStore.subscribe((value) => (session.user = value.user ?? null)),
-		flowFeatureStore.subscribe((value) => (session.flowWorkspaces = value))
+		flowFeatureStore.subscribe((value) => (session.flowWorkspaces = value)),
+		unreadNotificationsStore.subscribe((count) => (session.unread = count))
 	];
 
 	let mounted = $state(false);
 	let actor = $state<string | null | undefined>(undefined);
 	let run = 0;
 
-	// One Flow flag read per workspace change; any non-success result reads as disabled.
+	// One Flow flag read per workspace change once the session is verified, so pre-auth aborts
+	// never poison `flowFeatureStore` to `false`.
 	$effect(() => {
 		const workspaceId = session.workspaceId;
-		if (workspaceId) void flowFeatureStore.refresh(workspaceId);
+		if (session.ready && workspaceId) void flowFeatureStore.refresh(workspaceId);
 	});
 
 	// Re-read the member role whenever the workspace (or user) changes; null until it lands.
@@ -155,9 +158,12 @@ export function createShellSession(): ShellSession {
 		}
 	});
 
+	let lastUnreadFetchAt = 0;
 	async function fetchUnread() {
+		if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+		lastUnreadFetchAt = Date.now();
 		const response = await notificationsApi.getUnreadCount();
-		if (response.code === 0 && response.data) session.unread = response.data.count;
+		if (response.code === 0 && response.data) setUnreadCount(response.data.count);
 	}
 
 	async function loadProfile(): Promise<void> {
@@ -202,8 +208,23 @@ export function createShellSession(): ShellSession {
 
 	onMount(() => {
 		mounted = true;
-		const timer = setInterval(() => void fetchUnread(), UNREAD_POLL_MS);
-		return () => clearInterval(timer);
+		const timer = setInterval(() => {
+			if (document.visibilityState === 'visible') void fetchUnread();
+		}, UNREAD_POLL_MS);
+		const onVisibilityChange = () => {
+			if (
+				document.visibilityState === 'visible' &&
+				session.ready &&
+				Date.now() - lastUnreadFetchAt >= UNREAD_POLL_MS
+			) {
+				void fetchUnread();
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+		};
 	});
 	onDestroy(() => {
 		mounted = false;

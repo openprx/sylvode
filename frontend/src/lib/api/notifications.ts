@@ -1,4 +1,5 @@
 import { apiClient, type ApiResult, type PaginatedData } from './client';
+import { setUnreadCount } from '#lib/stores/unread-notifications.js';
 
 export type NotificationType =
 	| 'mention'
@@ -33,7 +34,10 @@ export interface NotificationsListResponse extends PaginatedData<Notification> {
 }
 
 export const notificationsApi = {
-	list(params?: { page?: number; limit?: number }): Promise<ApiResult<NotificationsListResponse>> {
+	async list(params?: {
+		page?: number;
+		limit?: number;
+	}): Promise<ApiResult<NotificationsListResponse>> {
 		const search = new URLSearchParams();
 		if (params?.page && params.page > 0) {
 			search.set('page', String(params.page));
@@ -43,19 +47,29 @@ export const notificationsApi = {
 		}
 		const query = search.toString();
 		const endpoint = query ? `/api/v1/notifications?${query}` : '/api/v1/notifications';
-		return apiClient.get<NotificationsListResponse>(endpoint);
+		const result = await apiClient.get<NotificationsListResponse>(endpoint);
+		if (result.code === 0 && result.data && typeof result.data.unread_count === 'number') {
+			setUnreadCount(result.data.unread_count);
+		}
+		return result;
 	},
 
-	getUnreadCount(): Promise<ApiResult<{ count: number }>> {
-		return apiClient.get<{ count: number }>('/api/v1/notifications/unread-count');
+	async getUnreadCount(): Promise<ApiResult<{ count: number }>> {
+		const result = await apiClient.get<{ count: number }>('/api/v1/notifications/unread-count');
+		if (result.code === 0 && result.data) {
+			setUnreadCount(result.data.count);
+		}
+		return result;
 	},
 
 	markRead(id: string): Promise<ApiResult<null>> {
 		return apiClient.put<null>(`/api/v1/notifications/${id}/read`);
 	},
 
-	markAllRead(): Promise<ApiResult<null>> {
-		return apiClient.put<null>('/api/v1/notifications/read-all');
+	async markAllRead(): Promise<ApiResult<null>> {
+		const result = await apiClient.put<null>('/api/v1/notifications/read-all');
+		if (result.code === 0) setUnreadCount(0);
+		return result;
 	},
 
 	delete(id: string): Promise<ApiResult<null>> {

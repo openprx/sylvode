@@ -1318,6 +1318,7 @@ export interface FlowMount {
 	status: string;
 }
 const FLOW_METADATA_TTL_MS = 15_000;
+const FLOW_HOME_TTL_MS = 60_000;
 const FLOW_LIST_OBJECTS_TTL_MS = 3_000;
 
 interface CachedFlowValue<T> {
@@ -1330,6 +1331,11 @@ let capabilitiesCache: CachedFlowValue<FlowCapabilities> | null = null;
 let capabilitiesInFlight: {
 	epoch: number;
 	promise: Promise<ApiResult<FlowCapabilities>>;
+} | null = null;
+let homeCache: CachedFlowValue<FlowScopeHome> | null = null;
+let homeInFlight: {
+	epoch: number;
+	promise: Promise<ApiResult<FlowScopeHome>>;
 } | null = null;
 
 const workspaceScopeCache = new Map<string, CachedFlowValue<FlowScopeHome>>();
@@ -1372,6 +1378,8 @@ export function clearFlowMetadataCache(workspaceId?: string): void {
 	}
 	capabilitiesCache = null;
 	capabilitiesInFlight = null;
+	homeCache = null;
+	homeInFlight = null;
 	workspaceScopeCache.clear();
 	workspaceScopeInFlight.clear();
 	clearFlowListObjectsCache();
@@ -1458,8 +1466,32 @@ export const flowApi = {
 		capabilitiesInFlight = { epoch, promise };
 		return promise;
 	},
-	getHome(): Promise<ApiResult<FlowScopeHome>> {
-		return apiClient.get('/api/v2/flow/home');
+	getHome(options?: { force?: boolean }): Promise<ApiResult<FlowScopeHome>> {
+		const epoch = apiClient.getAuthSessionEpoch();
+		const force = options?.force === true;
+		if (!force && homeCache && homeCache.epoch === epoch && Date.now() < homeCache.expiresAt) {
+			return Promise.resolve(homeCache.result);
+		}
+		if (!force && homeInFlight && homeInFlight.epoch === epoch) {
+			return homeInFlight.promise;
+		}
+		const promise = apiClient
+			.get<FlowScopeHome>('/api/v2/flow/home')
+			.then((result) => {
+				if (result.code === 0 && result.data && apiClient.isAuthSessionEpoch(epoch)) {
+					homeCache = {
+						epoch,
+						expiresAt: Date.now() + FLOW_HOME_TTL_MS,
+						result
+					};
+				}
+				return result;
+			})
+			.finally(() => {
+				if (homeInFlight?.promise === promise) homeInFlight = null;
+			});
+		homeInFlight = { epoch, promise };
+		return promise;
 	},
 	getWorkspaceScope(
 		workspaceId: string,
