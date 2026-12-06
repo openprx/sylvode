@@ -1,6 +1,8 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { locale, t } from 'svelte-i18n';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Save from '@lucide/svelte/icons/save';
@@ -18,7 +20,11 @@
 	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import { shortDate } from './index-logic';
-	import { kvRowsToObject, type SettingsKvRow as KvRow } from './settings-kv';
+	import {
+		isForbiddenSettingsKey,
+		kvRowsToObject,
+		type SettingsKvRow as KvRow
+	} from './settings-kv';
 
 	interface Props {
 		workspaceId: string;
@@ -36,10 +42,44 @@
 	let jsonError = $state('');
 	let kvRows = $state<KvRow[]>([]);
 	let nextRowId = 1;
+	let loadToken = 0;
 
 	const lang = $derived($locale ?? 'zh');
-	const payloadBytes = $derived(new TextEncoder().encode(jsonText).length);
+	const activeSerialized = $derived(
+		editorMode === 'kv' ? JSON.stringify(kvRowsToObject(kvRows), null, 2) : jsonText
+	);
+	const payloadBytes = $derived(new TextEncoder().encode(activeSerialized).length);
 	const overSizeLimit = $derived(payloadBytes > MAX_SETTINGS_JSON_BYTES);
+
+	const kvWarnings = $derived.by(() => {
+		if (editorMode !== 'kv') return [] as string[];
+		const warnings: string[] = [];
+		let hasEmpty = false;
+		const seen = new SvelteSet<string>();
+		const dupes = new SvelteSet<string>();
+		const forbidden = new SvelteSet<string>();
+		for (const row of kvRows) {
+			const trimmed = row.key.trim();
+			if (!trimmed) {
+				if (row.value.trim().length > 0) hasEmpty = true;
+				continue;
+			}
+			if (isForbiddenSettingsKey(trimmed)) {
+				forbidden.add(trimmed);
+				continue;
+			}
+			if (seen.has(trimmed)) dupes.add(trimmed);
+			else seen.add(trimmed);
+		}
+		if (hasEmpty) warnings.push($t('market.external.settings.warnEmptyKey'));
+		for (const key of forbidden) {
+			warnings.push($t('market.external.settings.warnForbiddenKey', { values: { key } }));
+		}
+		for (const key of dupes) {
+			warnings.push($t('market.external.settings.warnDuplicateKey', { values: { key } }));
+		}
+		return warnings;
+	});
 
 	function objectToKvRows(obj: Record<string, unknown>): KvRow[] {
 		return Object.entries(obj).map(([key, val]) => ({
@@ -87,10 +127,12 @@
 		kvRows = kvRows.filter((row) => row.id !== id);
 	}
 
-	async function loadSettings() {
+	async function loadSettings(ws: string, instId: string) {
+		const token = ++loadToken;
 		loading = true;
 		loadError = null;
-		const res = await getInstallationSettings(workspaceId, installationId);
+		const res = await getInstallationSettings(ws, instId);
+		if (token !== loadToken) return;
 		loading = false;
 		if (res.code !== 0 || !res.data) {
 			loadError = describeResult(res);
@@ -134,9 +176,14 @@
 	}
 
 	$effect(() => {
-		void workspaceId;
-		void installationId;
-		void loadSettings();
+		const ws = workspaceId;
+		const instId = installationId;
+		untrack(() => {
+			void loadSettings(ws, instId);
+		});
+		return () => {
+			loadToken += 1;
+		};
 	});
 </script>
 
@@ -173,7 +220,11 @@
 	{#if loading}
 		<p class="text-support text-fg-muted">{$t('market.loading')}</p>
 	{:else if loadError}
-		<StateBlock kind="loadFailed" message={loadError} action={{ run: () => void loadSettings() }} />
+		<StateBlock
+			kind="loadFailed"
+			message={loadError}
+			action={{ run: () => void loadSettings(workspaceId, installationId) }}
+		/>
 	{:else}
 		{#if editorMode === 'kv'}
 			<div class="space-y-3 rounded-card border border-line bg-surface p-4">
@@ -205,12 +256,34 @@
 					</div>
 				{/if}
 
+				{#if kvWarnings.length > 0}
+					<ul
+						class="space-y-1 rounded-control border border-warning bg-warning-soft px-3 py-2 text-meta text-fg"
+						role="status"
+						data-testid="installation-settings-kv-warnings"
+					>
+						{#each kvWarnings as warning (warning)}
+							<li>{warning}</li>
+						{/each}
+					</ul>
+				{/if}
+
+				{#if overSizeLimit}
+					<p class="text-meta text-danger" role="alert">
+						{$t('market.external.settings.tooLarge')}
+					</p>
+				{/if}
+
 				<div class="flex flex-wrap items-center justify-between gap-2 pt-1">
 					<Button variant="secondary" size="sm" onclick={addKvRow}>
 						<Plus size={14} aria-hidden="true" />
 						{$t('market.external.settings.addPair')}
 					</Button>
-					<span class="text-meta text-fg-muted">{$t('market.external.settings.kvHint')}</span>
+					<span class="text-meta text-fg-muted">
+						{$t('market.external.settings.kvHint')} · {$t('market.external.settings.jsonHelper', {
+							values: { bytes: payloadBytes, max: MAX_SETTINGS_JSON_BYTES }
+						})}
+					</span>
 				</div>
 			</div>
 		{:else}

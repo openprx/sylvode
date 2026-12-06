@@ -45,6 +45,7 @@
 		scopeKind: 'project' | 'workspace';
 		status: InstallationStatus;
 		siteId: string | null;
+		hasForms: boolean;
 	}
 
 	const projectId = $derived(requireRouteParam(page.params.projectId, 'projectId'));
@@ -67,12 +68,17 @@
 			projectId
 		})
 	);
-	const settingsPluginsHref = $derived(
-		resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/settings/plugins', {
-			workspaceId,
-			projectId
-		})
-	);
+	function manageHref(installationId: string): string {
+		return `${marketHref}?tab=installed&installation=${encodeURIComponent(installationId)}`;
+	}
+
+	function installationHasForms(inst: Installation, pkg: PackageSummary | undefined): boolean {
+		const activeGen = inst.generations.find((g) => g.generation === inst.active_generation);
+		const pendingGen = inst.generations.find((g) => g.status === 'pending');
+		const bindMap = activeGen?.bind_map ?? pendingGen?.bind_map ?? inst.generations[0]?.bind_map;
+		if (bindMap && Object.keys(bindMap).length > 0) return true;
+		return pkg?.kind === 'form-template';
+	}
 
 	const isAdmin = $derived(hasInstallationAccess || (canManage?.() ?? false));
 
@@ -192,7 +198,8 @@
 						kind: pkg?.kind ?? null,
 						scopeKind: inst.scope.kind,
 						status: inst.status,
-						siteId: siteIdFor(inst, sites)
+						siteId: siteIdFor(inst, sites),
+						hasForms: installationHasForms(inst, pkg)
 					};
 				});
 		}
@@ -218,7 +225,8 @@
 				kind: pkg?.kind ?? null,
 				scopeKind: 'project',
 				status: site.status === 'disabled' ? 'disabled' : 'active',
-				siteId: site.id
+				siteId: site.id,
+				hasForms: pkg?.kind === 'form-template'
 			});
 		}
 		return memberCards;
@@ -317,12 +325,15 @@
 									<span>{$t('uxPluginsNav.projectApps.openSite')}</span>
 								</a>
 							{/if}
-							<a class="action-link" href={formsHref}>
-								<FileText size={14} strokeWidth={1.75} aria-hidden="true" />
-								<span>{$t('uxPluginsNav.projectApps.viewForms')}</span>
-							</a>
+							{#if card.hasForms}
+								<a class="action-link" href={formsHref}>
+									<FileText size={14} strokeWidth={1.75} aria-hidden="true" />
+									<span>{$t('uxPluginsNav.projectApps.viewForms')}</span>
+								</a>
+							{/if}
 							{#if isAdmin}
-								<a class="action-link" href={settingsPluginsHref}>
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- marketHref calls resolve(...); only query params are appended -->
+								<a class="action-link" href={manageHref(card.id)}>
 									<Settings size={14} strokeWidth={1.75} aria-hidden="true" />
 									<span>{$t('uxPluginsNav.projectApps.managePlugins')}</span>
 								</a>

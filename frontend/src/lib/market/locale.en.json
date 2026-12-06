@@ -242,6 +242,21 @@
 			"denied": "Denied",
 			"error": "Error"
 		},
+		"outcomeError": {
+			"permission_denied": "Permission denied",
+			"capability_denied": "Capability denied",
+			"timeout": "Timed out",
+			"egress_denied": "Outbound host denied",
+			"secret_not_found": "Secret not found",
+			"rate_limited": "Rate limited",
+			"invalid_input": "Invalid input",
+			"not_found": "Not found",
+			"unauthorized": "Unauthorized",
+			"forbidden": "Forbidden",
+			"quota_exceeded": "Quota exceeded",
+			"plugin_trapped": "Plugin execution trapped",
+			"internal_error": "Internal error"
+		},
 		"areas": {
 			"account": {
 				"name": "Account",
@@ -690,6 +705,8 @@
 			"activeGrants": "Active permissions",
 			"requestedAt": "Requested {when}",
 			"reviewedAt": "Reviewed {when}",
+			"generationBadge": "Gen {generation}",
+			"refreshLogs": "Refresh logs",
 			"genStatus": {
 				"pending": "Pending",
 				"approved": "Approved",
@@ -731,9 +748,13 @@
 				"updatedAt": "Last saved {when}",
 				"neverSaved": "Not saved yet.",
 				"saveAction": "Save settings",
-				"savedToast": "Installation settings saved."
+				"savedToast": "Installation settings saved.",
+				"warnEmptyKey": "Rows with an empty key will be ignored on save.",
+				"warnDuplicateKey": "Duplicate key \"{key}\" — only the last value will be saved.",
+				"warnForbiddenKey": "Key \"{key}\" is reserved and will be ignored on save."
 			},
 			"secrets": {
+				"keyIdBadge": "Key {id}",
 				"securityNotice": "Write-only AES-256-GCM vault: secret values are encrypted at rest and injected strictly on the server host. Plaintext values are never returned to the browser or plugins.",
 				"formTitle": "Set or rotate encrypted secret",
 				"keyLabel": "Secret key name",
@@ -798,9 +819,20 @@
 				"empty": "No background job runs found for this filter.",
 				"attempts": "Attempts: {attempts} / {max}",
 				"updatedAt": "Updated {when}",
+				"idempotencyKey": "Idempotency key: {key}",
 				"lastErrorLabel": "Last error",
 				"replayAction": "Replay",
 				"replayedToast": "Queued job {key} for replay.",
+				"eventTypes": {
+					"record.created": "Record created",
+					"record.updated": "Record updated",
+					"record.deleted": "Record deleted",
+					"form.submitted": "Form submitted",
+					"webhook.received": "Webhook received",
+					"schedule.tick": "Scheduled tick",
+					"manual": "Manual trigger",
+					"action.invoked": "Action invoked"
+				},
 				"status": {
 					"all": "All",
 					"pending": "Pending",

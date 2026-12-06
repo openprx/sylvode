@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { locale, t } from 'svelte-i18n';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -41,16 +42,39 @@
 	let statusFilter = $state<JobFilter>('all');
 	let jobs = $state.raw<PluginJobRun[]>([]);
 	let replayingId = $state<string | null>(null);
+	let loadToken = 0;
 
 	const lang = $derived($locale ?? 'zh');
 
-	async function loadJobs() {
+	const KNOWN_EVENT_TYPES = new Set([
+		'record.created',
+		'record.updated',
+		'record.deleted',
+		'form.submitted',
+		'webhook.received',
+		'schedule.tick',
+		'manual',
+		'action.invoked'
+	]);
+
+	function eventTypeLabel(eventType: string): string {
+		if (KNOWN_EVENT_TYPES.has(eventType)) {
+			const key = `market.external.jobs.eventTypes.${eventType}`;
+			const translated = $t(key);
+			if (translated !== key) return translated;
+		}
+		return eventType.replace(/[._-]+/g, ' ');
+	}
+
+	async function loadJobs(ws = workspaceId, instId = installationId, filter = statusFilter) {
+		const token = ++loadToken;
 		loading = true;
 		loadError = null;
-		const res = await listInstallationJobs(workspaceId, installationId, {
-			status: statusFilter === 'all' ? undefined : statusFilter,
+		const res = await listInstallationJobs(ws, instId, {
+			status: filter === 'all' ? undefined : filter,
 			limit: 50
 		});
+		if (token !== loadToken) return;
 		loading = false;
 		if (res.code !== 0 || !res.data) {
 			loadError = describeResult(res);
@@ -74,10 +98,15 @@
 	}
 
 	$effect(() => {
-		void workspaceId;
-		void installationId;
-		void statusFilter;
-		void loadJobs();
+		const ws = workspaceId;
+		const instId = installationId;
+		const filter = statusFilter;
+		untrack(() => {
+			void loadJobs(ws, instId, filter);
+		});
+		return () => {
+			loadToken += 1;
+		};
 	});
 </script>
 
@@ -134,7 +163,7 @@
 									{$t(`market.external.jobs.status.${job.status}`)}
 								</StatusChip>
 								<code class="mono text-support font-semibold text-fg">{job.job_key}</code>
-								<span class="text-meta text-fg-muted">{job.event_type}</span>
+								<span class="text-meta text-fg-muted">{eventTypeLabel(job.event_type)}</span>
 							</div>
 							<div class="flex flex-wrap items-center gap-3 text-meta text-fg-muted">
 								<span>
@@ -147,7 +176,11 @@
 										values: { when: shortDate(job.updated_at, lang) }
 									})}
 								</span>
-								<span class="mono">key: {job.idempotency_key}</span>
+								<span class="mono">
+									{$t('market.external.jobs.idempotencyKey', {
+										values: { key: job.idempotency_key }
+									})}
+								</span>
 							</div>
 						</div>
 

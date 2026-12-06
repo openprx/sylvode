@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -43,14 +44,18 @@
 	let valueError = $state('');
 	let saving = $state(false);
 	let deletingKey = $state<string | null>(null);
+	let secretFormEl: HTMLFormElement | undefined = $state();
+	let loadToken = 0;
 
 	const lang = $derived($locale ?? 'zh');
 	const rows = $derived(buildMaskedSecretRows(secrets, declaredSecretKeys));
 
-	async function loadSecrets() {
+	async function loadSecrets(ws: string, instId: string) {
+		const token = ++loadToken;
 		loading = true;
 		loadError = null;
-		const res = await listInstallationSecrets(workspaceId, installationId);
+		const res = await listInstallationSecrets(ws, instId);
+		if (token !== loadToken) return;
 		loading = false;
 		if (res.code !== 0 || !res.data) {
 			loadError = describeResult(res);
@@ -59,11 +64,14 @@
 		secrets = res.data.secrets ?? [];
 	}
 
-	function selectKeyForRotate(key: string) {
+	async function selectKeyForRotate(key: string) {
 		secretKeyInput = key;
 		secretValueInput = '';
 		keyError = '';
 		valueError = '';
+		await tick();
+		secretFormEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+		secretFormEl?.querySelector<HTMLInputElement>('input[type="password"]')?.focus();
 	}
 
 	async function handleSaveSecret() {
@@ -124,9 +132,14 @@
 	}
 
 	$effect(() => {
-		void workspaceId;
-		void installationId;
-		void loadSecrets();
+		const ws = workspaceId;
+		const instId = installationId;
+		untrack(() => {
+			void loadSecrets(ws, instId);
+		});
+		return () => {
+			loadToken += 1;
+		};
 	});
 </script>
 
@@ -136,6 +149,7 @@
 	</TipBar>
 
 	<form
+		bind:this={secretFormEl}
 		class="space-y-3 rounded-card border border-line bg-surface p-4"
 		onsubmit={(e) => {
 			e.preventDefault();
@@ -195,7 +209,7 @@
 			<StateBlock
 				kind="loadFailed"
 				message={loadError}
-				action={{ run: () => void loadSecrets() }}
+				action={{ run: () => void loadSecrets(workspaceId, installationId) }}
 			/>
 		{:else if rows.length === 0}
 			<p
@@ -223,7 +237,9 @@
 									</StatusChip>
 								{/if}
 								{#if row.key_id}
-									<StatusChip tone="neutral">key:{row.key_id}</StatusChip>
+									<StatusChip tone="neutral">
+										{$t('market.external.secrets.keyIdBadge', { values: { id: row.key_id } })}
+									</StatusChip>
 								{/if}
 							</div>
 							<div class="text-meta text-fg-muted">
@@ -241,7 +257,7 @@
 							<Button
 								variant="secondary"
 								size="sm"
-								onclick={() => selectKeyForRotate(row.secret_key)}
+								onclick={() => void selectKeyForRotate(row.secret_key)}
 							>
 								<RefreshCw size={13} aria-hidden="true" />
 								{row.configured

@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
@@ -250,11 +251,46 @@
 		}
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
-			void bootstrap();
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			wasOpen = true;
+			untrack(() => {
+				void bootstrap();
+			});
+		} else if (!isOpen) {
+			wasOpen = false;
 		}
 	});
+
+	function reconcileBindSelections(formsList: readonly UniversalForm[]) {
+		if (!detail) return;
+		const validIds = new Set(formsList.map((f) => f.id));
+		const next: Record<string, string> = {};
+		let changed = false;
+		for (const bind of detail.analysis.forms) {
+			const current = bindSelections[bind.bind];
+			if (current === CREATE_SENTINEL && bind.create) {
+				next[bind.bind] = CREATE_SENTINEL;
+			} else if (current && current !== CREATE_SENTINEL && validIds.has(current)) {
+				next[bind.bind] = current;
+			} else if (bind.create) {
+				next[bind.bind] = CREATE_SENTINEL;
+				if (current !== CREATE_SENTINEL) changed = true;
+			} else if (formsList.length > 0) {
+				next[bind.bind] = formsList[0].id;
+				if (current !== formsList[0].id) changed = true;
+			} else if (current !== undefined) {
+				changed = true;
+			}
+		}
+		const prevKeys = Object.keys(bindSelections);
+		const nextKeys = Object.keys(next);
+		if (changed || prevKeys.length !== nextKeys.length) {
+			bindSelections = next;
+		}
+	}
 
 	async function loadPackageDetail(targetDigest: string | null) {
 		const token = ++detailToken;
@@ -297,31 +333,40 @@
 		bindSelections = nextBinds;
 	}
 
-	// Load forms whenever project selection changes.
+	// Load forms whenever project selection changes and reconcile stale bind selections.
 	$effect(() => {
 		const pid = scopeKind === 'project' ? selectedProjectId : null;
-		if (!open || !pid) {
+		const isOpen = open;
+		if (!isOpen || !pid) {
 			projectForms = [];
+			untrack(() => {
+				if (detail && scopeKind === 'workspace') {
+					reconcileBindSelections([]);
+				}
+			});
 			return;
 		}
 		const token = ++formsToken;
 		formsLoading = true;
+		untrack(() => {
+			if (detail) {
+				const cleaned: Record<string, string> = {};
+				for (const bind of detail.analysis.forms) {
+					if (bindSelections[bind.bind] === CREATE_SENTINEL && bind.create) {
+						cleaned[bind.bind] = CREATE_SENTINEL;
+					} else if (bind.create) {
+						cleaned[bind.bind] = CREATE_SENTINEL;
+					}
+				}
+				bindSelections = cleaned;
+			}
+		});
 		void formsApi.list(pid, { per_page: 200 }).then((res) => {
 			if (token !== formsToken) return;
 			formsLoading = false;
-			projectForms = res.code === 0 ? (res.data?.items ?? []) : [];
-			// If any non-creatable bind has no selection yet, pick first matching form if available.
-			if (detail && projectForms.length > 0) {
-				let updated = false;
-				const next = { ...bindSelections };
-				for (const bind of detail.analysis.forms) {
-					if (!next[bind.bind] && !bind.create) {
-						next[bind.bind] = projectForms[0].id;
-						updated = true;
-					}
-				}
-				if (updated) bindSelections = next;
-			}
+			const loaded = res.code === 0 ? (res.data?.items ?? []) : [];
+			projectForms = loaded;
+			reconcileBindSelections(loaded);
 		});
 	});
 

@@ -81,7 +81,55 @@
 			"advancedAccess": "高级访问设置",
 			"technicalDetails": "技术详情",
 			"historySummaryBlocks": "版本 #{seq} · 修改了 {count} 个内容块",
-			"historySummarySeq": "版本 #{seq}"
+			"historySummarySeq": "版本 #{seq}",
+			"copyPageLink": "复制页面链接",
+			"pageLinkCopied": "已复制页面链接",
+			"linkPickerSearchPlaceholder": "按标题搜索页面…",
+			"linkPickerNoResults": "未找到匹配的页面",
+			"linkPickerManualToggle": "或粘贴页面链接 / ID",
+			"linkPickerHideManual": "收起手动输入",
+			"linkPickerSelected": "已选择：{title}",
+			"pickerLoadingProjects": "正在加载项目…",
+			"pickerLoadingForms": "正在加载表单…",
+			"pickerLoadingRecords": "正在加载记录…",
+			"sourceLinkLoading": "正在解析来源链接…",
+			"sourceLinkFailed": "无法解析来源链接",
+			"relationsRefresh": "刷新关联",
+			"relationTypes": {
+				"embeds": "嵌入",
+				"references": "引用",
+				"depends_on": "依赖于",
+				"blocks": "阻塞",
+				"child_page": "子页面",
+				"linked_work_item": "关联工作项",
+				"relates_to": "相关联",
+				"sop_doc": "规范文档",
+				"escalates_to": "升级至",
+				"governed_by": "治理于",
+				"featured_on": "展示于",
+				"parent_of": "父页面",
+				"mentions": "提及"
+			}
+		},
+		"universalLinks": {
+			"searchEntityLabel": "搜索目标",
+			"searchEntityPlaceholder": "按标题或名称搜索…",
+			"searching": "正在搜索…",
+			"noResults": "未找到匹配项",
+			"targetScopeLabel": "所属空间 / 项目",
+			"targetScopePlaceholder": "选择空间 / 项目（用于生成可跳转链接）",
+			"manualIdToggle": "或手动填写 ID",
+			"hideManualId": "收起手动输入",
+			"selectedEntity": "已选择：{title}"
+		},
+		"assembly": {
+			"dismissAction": "忽略",
+			"showDismissed": "显示已忽略（{count}）",
+			"hideDismissed": "隐藏已忽略",
+			"restoreAction": "恢复显示",
+			"confirmCommitTitle": "确认上线应用方案「{title}」？",
+			"confirmCommitBody": "该方案包含对外公开暴露或预检警告。确认后会立即在工作区中创建对应的空间、表单与挂载模块。",
+			"confirmCommitButton": "确认上线"
 		}
 	}
 }

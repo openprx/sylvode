@@ -1,18 +1,18 @@
 {
 	"market": {
-		"title": "安装项",
+		"title": "已安装插件",
 		"lead": "本工作区已安装的插件包。插件包会申请权限，由你决定授予哪些；批准之前，它带来的内容都不会创建。",
 		"loading": "加载中...",
-		"empty": "尚未安装任何内容。",
-		"loadFailed": "无法加载安装项。",
-		"thingInstallations": "安装记录",
-		"previewStale": "检查之后，包、范围或表单选择已更改。请重新检查后再提交申请。",
-		"changedSinceRequest": "这个安装在申请之后已发生变化。",
-		"previewChanged": "这个安装已发生变化，请重新检查。",
+		"empty": "尚未安装任何插件。",
+		"loadFailed": "无法加载已安装插件。",
+		"thingInstallations": "已安装插件",
+		"previewStale": "检查之后，插件包、范围或表单选择已更改。请重新检查后再提交申请。",
+		"changedSinceRequest": "该插件安装在申请之后已发生变化。",
+		"previewChanged": "该插件安装已发生变化，请重新检查。",
 		"submitNeedsCheck": "请先重新检查",
-		"approveDetailsLoading": "正在加载包详情",
-		"approveDetailsUnavailable": "包详情不可用",
-		"detailsUnavailable": "无法加载包详情（包括哪些页面会公开）。加载成功前不能批准。",
+		"approveDetailsLoading": "正在加载插件包详情",
+		"approveDetailsUnavailable": "插件包详情不可用",
+		"detailsUnavailable": "无法加载插件包详情（包括哪些页面会公开）。加载成功前不能批准。",
 		"retry": "重试",
 		"request": "安装插件包",
 		"package": "插件包",
@@ -68,7 +68,7 @@
 		"disableBody": "它的操作会立即停止，之后可以重新启用。",
 		"revokeTitle": "撤销 {name}？",
 		"revokeBody": "此操作无法撤销。它的操作会立即停止，它添加的布局和扩展位置会被删除，它创建的表单会保留。",
-		"formsUsingRules": "安装项未启用期间，对以下表单的写入会被拒绝：",
+		"formsUsingRules": "插件未启用期间，对以下表单的写入会被拒绝：",
 		"enabled": "已启用。",
 		"disabled": "已停用。",
 		"revoked": "已撤销。",
@@ -153,16 +153,16 @@
 			"plugin": "插件"
 		},
 		"kindLabel": "类型",
-		"searchLabel": "搜索包",
+		"searchLabel": "搜索插件",
 		"searchPlaceholder": "搜索插件名称、简介或标识…",
-		"searchEmpty": "没有匹配的包。",
+		"searchEmpty": "没有匹配的插件。",
 		"installedBadge": "已安装",
 		"details": "详情",
 		"install": "安装",
 		"manageShort": "管理",
 		"installToOtherProject": "装到其他项目",
 		"colGeneration": "版本代次",
-		"adminOnly": "只有工作区所有者和管理员可以查看安装项并安装包。",
+		"adminOnly": "只有工作区所有者和管理员可以查看已安装插件并安装插件包。",
 		"memberNote": "安装需要工作区所有者或管理员。",
 		"tier": {
 			"builtin": "内置",
@@ -185,9 +185,9 @@
 		"dataWrites": "修改：{list}",
 		"publicExposure": "公开暴露",
 		"publicPages": "这些页面无需登录即可打开：{list}",
-		"detailLoadFailed": "无法加载该包。",
-		"fromMarketNote": "已安装包的布局由其安装项放置，这里仅供参考。",
-		"fromMarketEmpty": "没有已安装的包提供适合此插槽的布局。",
+		"detailLoadFailed": "无法加载该插件包。",
+		"fromMarketNote": "已安装插件包的布局由其插件实例放置，这里仅供参考。",
+		"fromMarketEmpty": "没有已安装的插件包提供适合此插槽的布局。",
 		"fromMarketPick": "已安装的布局",
 		"sitePages": "站点页面",
 		"pageAudience": {
@@ -242,6 +242,21 @@
 			"denied": "已拒绝",
 			"error": "失败"
 		},
+		"outcomeError": {
+			"permission_denied": "权限不足",
+			"capability_denied": "未授予所需能力",
+			"timeout": "执行超时",
+			"egress_denied": "目标域名未在白名单中",
+			"secret_not_found": "未找到指定加密密钥",
+			"rate_limited": "请求过于频繁",
+			"invalid_input": "输入参数无效",
+			"not_found": "目标资源不存在",
+			"unauthorized": "未授权",
+			"forbidden": "禁止访问",
+			"quota_exceeded": "超出配额限制",
+			"plugin_trapped": "插件运行异常中断",
+			"internal_error": "服务端内部错误"
+		},
 		"areas": {
 			"account": {
 				"name": "账号",
@@ -261,7 +276,7 @@
 			},
 			"extensions": {
 				"name": "扩展",
-				"desc": "已安装的包、授权和调用记录。"
+				"desc": "已安装的插件包、授权和调用记录。"
 			},
 			"flow": {
 				"name": "Flow",
@@ -292,8 +307,8 @@
 				"desc": "菜单和导航项。"
 			},
 			"packages": {
-				"name": "包",
-				"desc": "包目录和已上传的包。"
+				"name": "插件包",
+				"desc": "插件包目录和已上传的插件包。"
 			},
 			"planning": {
 				"name": "计划",
@@ -348,7 +363,7 @@
 			"sources": "来源",
 			"events": "活动",
 			"noneTitle": "尚未配置公共插件来源",
-			"noneBody": "运维人员还没有为此服务器设置公共插件索引。你上传的包仍显示在“发现”中。",
+			"noneBody": "运维人员还没有为此服务器设置公共插件索引。你上传的插件包仍显示在“发现”中。",
 			"allHiddenTitle": "所有公共来源均已隐藏",
 			"allHiddenOwner": "你已为此工作区隐藏所有来源。可在“来源”中重新显示。",
 			"allHiddenMember": "工作区所有者已为此工作区隐藏所有公共来源。",
@@ -397,7 +412,7 @@
 			},
 			"detailFailed": "无法加载该插件。",
 			"back": "公共插件",
-			"openImported": "打开已导入的包",
+			"openImported": "打开已导入的插件包",
 			"importVersion": "导入 {version}",
 			"import": "导入",
 			"memberNote": "导入插件由所有者和管理员操作。",
@@ -427,7 +442,7 @@
 			"showContents": "内容",
 			"contentsOf": "{version} 包含的内容",
 			"projectBlock": "一个项目区块",
-			"contentsNote": "内容取自索引，仅供初步了解。导入后的正式审批会读取包本身。",
+			"contentsNote": "内容取自索引，仅供初步了解。导入后的正式审批会读取插件包本身。",
 			"publisherKeys": "发布者密钥",
 			"keyRevoked": "已撤销",
 			"keyPinned": "在此已受信任",
@@ -445,11 +460,11 @@
 			"keyChangeBody": "此工作区已信任 {publisher} 的另一把密钥，而此版本用不同的密钥签名。请先确认发布者已公布此变更，再选择信任。",
 			"keyOld": "当前信任：",
 			"keyNew": "新密钥：",
-			"untrustedTitle": "此发布者的第一个包",
-			"untrustedBody": "此工作区尚未信任 {publisher} 的任何密钥。所有者需要先确认下方的指纹（仅一次），才能导入用它签名的包。",
+			"untrustedTitle": "此发布者的第一个插件包",
+			"untrustedBody": "此工作区尚未信任 {publisher} 的任何密钥。所有者需要先确认下方的指纹（仅一次），才能导入用它签名的插件包。",
 			"trustTick": "我在此工作区信任 {publisher} 的这把密钥",
 			"ownerOnlyNote": "请让工作区所有者导入此版本。只有所有者可以信任新的发布者密钥。",
-			"afterImport": "导入只会下载并检查包。在你审批并批准之前，不会安装或运行任何内容。",
+			"afterImport": "导入只会下载并检查插件包。在你审批并批准之前，不会安装或运行任何内容。",
 			"cancel": "取消",
 			"importing": "正在导入...",
 			"importConfirm": "导入",
@@ -458,7 +473,7 @@
 			"reasonUnknownKey": "索引中没有此版本的签名密钥。",
 			"reasonOwnerOnly": "只有工作区所有者可以信任新密钥。",
 			"reasonTick": "请先确认你信任该密钥。",
-			"importFailed": "无法导入该包。",
+			"importFailed": "无法导入该插件包。",
 			"importedToast": "已导入 {name}。审批后即可安装。",
 			"error": {
 				"publisher_untrusted": {
@@ -472,10 +487,10 @@
 					"yanked": "此版本已被发布者下架。",
 					"revoked": "此版本因安全原因被撤销。",
 					"incompatible": "此版本不适用于当前 Sylvode。",
-					"sv_min": "该包需要比当前更新的 Sylvode。"
+					"sv_min": "该插件包需要比当前更新的 Sylvode。"
 				},
 				"index_download_failed": {
-					"default": "无法下载该包。",
+					"default": "无法下载该插件包。",
 					"timeout": "下载耗时过长，已中止。",
 					"too_large": "文件大于索引中声明的大小，已中止。",
 					"http_status": "下载主机返回了错误。",
@@ -489,7 +504,7 @@
 					"default": "下载的文件与索引中的校验值不符，未保存任何内容。"
 				},
 				"index_mismatch": {
-					"default": "包与其索引条目不一致，未保存任何内容。"
+					"default": "插件包与其索引条目不一致，未保存任何内容。"
 				},
 				"index_key_conflict": {
 					"default": "此工作区已把这把密钥登记给了另一位发布者。"
@@ -511,7 +526,7 @@
 				}
 			}
 		},
-		"tabPrivate": "私有包与上传",
+		"tabPrivate": "私有插件包与上传",
 		"noSummary": "暂无简介。",
 		"customCodeShort": "服务端代码",
 		"installAnother": "再次安装",
@@ -594,7 +609,7 @@
 			}
 		},
 		"privateLib": {
-			"quotaTitle": "工作区私有包与导入库",
+			"quotaTitle": "工作区私有插件包与导入库",
 			"quotaCount": "{count} / {limit} 个插件包",
 			"quotaLead": "统一管理工作区上传的私有 .svpkg 插件包与从公共索引导入的插件包。",
 			"thing": "工作区插件包",
@@ -606,7 +621,7 @@
 			"deleteButton": "删除",
 			"inUseDeleteHint": "当前有 {count} 个活跃或待审批安装正在使用此插件包，请先卸载后再删除。",
 			"deleteTitle": "删除 {name} v{version}？",
-			"deleteBody": "将从工作区包库中永久移除 {key}（v{version}）。如有需要，后续可重新上传。",
+			"deleteBody": "将从工作区插件包库中永久移除 {key}（v{version}）。如有需要，后续可重新上传。",
 			"deleteConfirm": "确认删除",
 			"deleteFailed": "无法删除该插件包。",
 			"deletedToast": "已删除 {name} v{version}。"
@@ -654,7 +669,7 @@
 		"upgrade": {
 			"title": "升级 {name}",
 			"buttonToVersion": "升级到 v{version}",
-			"sourceWorkspace": "来自工作区包库",
+			"sourceWorkspace": "来自工作区插件包库",
 			"sourcePublic": "来自 {source} 公共索引",
 			"preparing": "正在分析版本差异与权限变更...",
 			"importingFromIndex": "正在从公共索引下载并校验 v{version}...",
@@ -690,6 +705,8 @@
 			"activeGrants": "当前生效的权限",
 			"requestedAt": "申请于 {when}",
 			"reviewedAt": "审批于 {when}",
+			"generationBadge": "第 {generation} 代",
+			"refreshLogs": "刷新日志",
 			"genStatus": {
 				"pending": "待审批",
 				"approved": "已启用",
@@ -731,9 +748,13 @@
 				"updatedAt": "最近保存于 {when}",
 				"neverSaved": "尚未保存过配置。",
 				"saveAction": "保存配置",
-				"savedToast": "已保存插件运行配置。"
+				"savedToast": "已保存插件运行配置。",
+				"warnEmptyKey": "存在未填写键名的行，保存时将被忽略。",
+				"warnDuplicateKey": "键名「{key}」重复，保存时仅保留最后一项。",
+				"warnForbiddenKey": "键名「{key}」为保留字段，保存时将被忽略。"
 			},
 			"secrets": {
+				"keyIdBadge": "密钥 {id}",
 				"securityNotice": "只写 AES-256-GCM 加密保险箱：密钥落盘强加密，仅在服务端宿主边界注入，绝不向浏览器或插件返回明文。",
 				"formTitle": "新增或轮换加密密钥",
 				"keyLabel": "密钥键名",
@@ -798,9 +819,20 @@
 				"empty": "当前筛选条件下暂无后台任务执行记录。",
 				"attempts": "重试次数：{attempts} / {max}",
 				"updatedAt": "更新于 {when}",
+				"idempotencyKey": "幂等键：{key}",
 				"lastErrorLabel": "最近错误",
-				"replayAction": "重试 / Replay",
+				"replayAction": "重试",
 				"replayedToast": "已将任务 {key} 重新加入重试队列。",
+				"eventTypes": {
+					"record.created": "创建记录",
+					"record.updated": "更新记录",
+					"record.deleted": "删除记录",
+					"form.submitted": "提交表单",
+					"webhook.received": "收到 Webhook",
+					"schedule.tick": "定时触发",
+					"manual": "手动触发",
+					"action.invoked": "调用动作"
+				},
 				"status": {
 					"all": "全部",
 					"pending": "排队中",

@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { locale, t } from 'svelte-i18n';
 	import Globe from '@lucide/svelte/icons/globe';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -44,6 +45,7 @@
 	let prefixError = $state('');
 	let granting = $state(false);
 	let revokingHost = $state<string | null>(null);
+	let loadToken = 0;
 
 	const lang = $derived($locale ?? 'zh');
 
@@ -63,12 +65,18 @@
 		}
 	}
 
-	async function loadGrants() {
+	async function loadGrants(
+		ws = workspaceId,
+		instId = installationId,
+		withRevoked = includeRevoked
+	) {
+		const token = ++loadToken;
 		loading = true;
 		loadError = null;
-		const res = await listInstallationEgress(workspaceId, installationId, {
-			include_revoked: includeRevoked
+		const res = await listInstallationEgress(ws, instId, {
+			include_revoked: withRevoked
 		});
+		if (token !== loadToken) return;
 		loading = false;
 		if (res.code !== 0 || !res.data) {
 			loadError = describeResult(res);
@@ -126,10 +134,15 @@
 	}
 
 	$effect(() => {
-		void workspaceId;
-		void installationId;
-		void includeRevoked;
-		void loadGrants();
+		const ws = workspaceId;
+		const instId = installationId;
+		const withRevoked = includeRevoked;
+		untrack(() => {
+			void loadGrants(ws, instId, withRevoked);
+		});
+		return () => {
+			loadToken += 1;
+		};
 	});
 </script>
 

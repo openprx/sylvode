@@ -5,6 +5,7 @@
 	import { locale, t } from 'svelte-i18n';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import X from '@lucide/svelte/icons/x';
 	import { authApi } from '../../api/auth';
 	import { apiClient } from '../../api/client';
 	import { toast } from '../../stores/toast';
@@ -286,6 +287,9 @@
 			Object.hasOwn(row.answer.values, key) ? row.answer.values[key] : ''
 		);
 	}
+	function dismiss(id: string) {
+		rows = rows.filter((r) => r.notice.id !== id);
+	}
 </script>
 
 <div hidden inert>
@@ -295,21 +299,40 @@
 	<aside
 		aria-label={$t('pluginEvents.tray')}
 		aria-live="polite"
-		class="fixed bottom-4 right-4 z-50 grid w-80 max-w-[90vw] gap-2"
+		class="fixed top-16 right-4 z-50 grid w-80 max-w-[90vw] gap-2"
 	>
 		{#each rows as row (row.notice.id)}
-			<button
-				class="rounded-float border border-overlay-line bg-overlay p-3 text-left text-support text-fg shadow-overlay"
-				onclick={() => open(row)}
+			<div
+				class="flex items-start gap-2 rounded-float border border-overlay-line bg-overlay p-2 text-support text-fg shadow-overlay"
+				data-plugin-notice={row.notice.id}
 			>
-				{#if row.notice.more}{$t('pluginEvents.more', { values: { plugin: row.notice.label } })}
-				{:else}<strong>{row.notice.label}</strong> · {copy(row, $locale)}{#if row.answer.title}<span
-							class="block text-meta text-fg-muted">{row.answer.title}</span
-						>{/if}{/if}
-			</button>
+				<button
+					type="button"
+					class="min-w-0 flex-1 rounded-control p-1 text-left text-support text-fg motion-safe:transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus"
+					onclick={() => open(row)}
+				>
+					{#if row.notice.more}{$t('pluginEvents.more', { values: { plugin: row.notice.label } })}
+					{:else}<strong>{row.notice.label}</strong> · {copy(
+							row,
+							$locale
+						)}{#if row.answer.title}<span class="block text-meta text-fg-muted"
+								>{row.answer.title}</span
+							>{/if}{/if}
+				</button>
+				<button
+					type="button"
+					class="grid size-7 shrink-0 place-items-center rounded-control text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+					aria-label={$t('pluginEvents.dismiss')}
+					data-plugin-notice-dismiss
+					onclick={() => dismiss(row.notice.id)}
+				>
+					<X size={14} aria-hidden="true" />
+				</button>
+			</div>
 		{/each}
 		{#if blocked}<button
-				class="rounded-control border border-line bg-raised p-2 text-support text-fg underline"
+				type="button"
+				class="rounded-control border border-line bg-raised p-2 text-support text-fg underline hover:bg-surface"
 				onclick={enableSound}>{$t('pluginEvents.blocked')}</button
 			>{/if}
 	</aside>

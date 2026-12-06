@@ -1,11 +1,13 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { get } from 'svelte/store';
 	import { locale, t } from 'svelte-i18n';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import FileJson from '@lucide/svelte/icons/file-json';
 	import Globe from '@lucide/svelte/icons/globe';
 	import Layers from '@lucide/svelte/icons/layers';
@@ -22,11 +24,13 @@
 		type AssemblyDraft,
 		type CommitAssemblyResponse
 	} from '#lib/api/assemblies.js';
+	import type { ModuleKind } from '#lib/api/spaces.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { toast } from '#lib/stores/toast.js';
 	import Button from '#lib/ui/button/Button.svelte';
+	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import Tabs from '#lib/ui/tabs/Tabs.svelte';
@@ -34,6 +38,7 @@
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import { spacesStore } from './store.svelte.js';
+	import { getModuleMeta, MODULE_CATALOG_BY_KIND } from './tree.js';
 
 	interface Props {
 		open?: boolean;
@@ -56,6 +61,8 @@
 	let loading = $state(false);
 	let loadError = $state<string | null>(null);
 	let drafts = $state.raw<AssemblyDraft[]>([]);
+	let dismissedIds = $state<string[]>([]);
+	let showDismissed = $state(false);
 	let expandedDraftId = $state<string | null>(null);
 	let committingId = $state<string | null>(null);
 
@@ -65,13 +72,37 @@
 	let proposing = $state(false);
 
 	const lang = $derived($locale ?? 'zh');
+	const dismissedSet = $derived(new Set(dismissedIds));
+	const dismissedCount = $derived(drafts.filter((d) => dismissedSet.has(d.draft_id)).length);
+	const visibleDrafts = $derived(
+		showDismissed ? drafts : drafts.filter((d) => !dismissedSet.has(d.draft_id))
+	);
 	const tabOptions = $derived([
 		{
 			value: 'proposals' as const,
-			label: $t('spaces.assembly.tabProposals', { values: { count: drafts.length } })
+			label: $t('spaces.assembly.tabProposals', { values: { count: visibleDrafts.length } })
 		},
 		{ value: 'propose' as const, label: $t('spaces.assembly.tabPropose') }
 	]);
+
+	function moduleLabel(kind: string): string {
+		if (MODULE_CATALOG_BY_KIND.has(kind as ModuleKind)) {
+			const meta = getModuleMeta(kind as ModuleKind);
+			const translated = $t(meta.titleKey);
+			if (translated !== meta.titleKey) return translated;
+		}
+		return kind.replace(/[_-]+/g, ' ');
+	}
+
+	function dismissDraft(draftId: string): void {
+		if (!dismissedIds.includes(draftId)) {
+			dismissedIds = [...dismissedIds, draftId];
+		}
+	}
+
+	function restoreDraft(draftId: string): void {
+		dismissedIds = dismissedIds.filter((id) => id !== draftId);
+	}
 
 	function formatShortDate(iso: string): string {
 		try {
@@ -156,6 +187,18 @@
 
 	async function handleCommit(draft: AssemblyDraft): Promise<void> {
 		if (committingId) return;
+		const summary = buildAssemblyPreflightView(draft);
+		if (summary.hasPublicExposure || summary.warningCount > 0) {
+			const confirmed = await confirmAction({
+				tone: 'destructive',
+				title: get(t)('uxWork.assembly.confirmCommitTitle', {
+					values: { title: draft.title || draft.blueprint.title }
+				}),
+				body: get(t)('uxWork.assembly.confirmCommitBody'),
+				confirmLabel: get(t)('uxWork.assembly.confirmCommitButton')
+			});
+			if (!confirmed) return;
+		}
 		committingId = draft.draft_id;
 		const res = await commitAssembly(workspaceId, draft.draft_id, {
 			digest: draft.preflight.digest || undefined
@@ -227,7 +270,7 @@
 							message={loadError}
 							action={{ run: () => void loadDrafts() }}
 						/>
-					{:else if drafts.length === 0}
+					{:else if visibleDrafts.length === 0 && dismissedCount === 0}
 						<div
 							class="flex flex-col items-center gap-3 rounded-card border border-dashed border-line bg-surface p-8 text-center"
 						>
@@ -242,10 +285,25 @@
 							</Button>
 						</div>
 					{:else}
+						{#if dismissedCount > 0}
+							<div class="flex justify-end">
+								<Button
+									variant="text"
+									size="sm"
+									onclick={() => (showDismissed = !showDismissed)}
+									data-testid="assembly-toggle-dismissed"
+								>
+									{showDismissed
+										? $t('uxWork.assembly.hideDismissed')
+										: $t('uxWork.assembly.showDismissed', { values: { count: dismissedCount } })}
+								</Button>
+							</div>
+						{/if}
 						<ul class="space-y-3">
-							{#each drafts as draft (draft.draft_id)}
+							{#each visibleDrafts as draft (draft.draft_id)}
 								{@const summary = buildAssemblyPreflightView(draft)}
 								{@const expanded = expandedDraftId === draft.draft_id}
+								{@const isDismissed = dismissedSet.has(draft.draft_id)}
 								<li
 									class="space-y-3 rounded-card border border-line bg-surface p-4"
 									data-testid={`assembly-draft-card-${draft.draft_id}`}
@@ -291,7 +349,25 @@
 										</div>
 
 										<div class="flex items-center gap-2">
-											{#if summary.isPending}
+											{#if isDismissed}
+												<Button
+													variant="secondary"
+													size="sm"
+													onclick={() => restoreDraft(draft.draft_id)}
+												>
+													{$t('uxWork.assembly.restoreAction')}
+												</Button>
+											{:else if summary.isPending}
+												<Button
+													variant="text"
+													size="sm"
+													disabled={committingId === draft.draft_id}
+													onclick={() => dismissDraft(draft.draft_id)}
+													data-testid={`assembly-dismiss-btn-${draft.draft_id}`}
+												>
+													<EyeOff size={14} aria-hidden="true" />
+													{$t('uxWork.assembly.dismissAction')}
+												</Button>
 												<Button
 													variant="primary"
 													size="sm"
@@ -340,7 +416,7 @@
 													<span class="font-medium"
 														>{$t('spaces.assembly.publicModulesLabel')}:
 													</span>
-													<span class="mono">{summary.publicModules.join(', ')}</span>
+													<span>{summary.publicModules.map(moduleLabel).join(', ')}</span>
 												</div>
 											{/if}
 											{#if summary.requestedPaymentProvider}
@@ -386,11 +462,14 @@
 													</span>
 													{#each draft.blueprint.spaces as sp (sp.slug)}
 														<span
-															class="mono rounded-control border border-line bg-surface px-2 py-0.5 text-caption text-fg"
+															class="rounded-control border border-line bg-surface px-2 py-0.5 text-caption text-fg"
 														>
-															{sp.parent_slug ? `${sp.parent_slug}/` : ''}{sp.slug} ({sp.modules.join(
-																', '
-															)})
+															<span class="mono"
+																>{sp.parent_slug ? `${sp.parent_slug}/` : ''}{sp.slug}</span
+															>
+															{#if sp.modules.length > 0}
+																<span> ({sp.modules.map(moduleLabel).join(', ')})</span>
+															{/if}
 														</span>
 													{/each}
 												</div>

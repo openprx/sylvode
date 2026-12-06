@@ -402,6 +402,12 @@ export interface PackageManifestMeta {
 	license?: string;
 	sv?: { min?: string; layout?: string; form_schema?: string };
 	project?: ProjectBlock | null;
+	secrets?: Array<{
+		key: string;
+		label?: Record<string, string>;
+		required?: boolean;
+		inject_only?: boolean;
+	}>;
 	site_bindings?: {
 		binding_key: string;
 		bind: string;

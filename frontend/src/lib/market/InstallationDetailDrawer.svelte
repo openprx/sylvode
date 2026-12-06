@@ -1,10 +1,12 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { locale, t } from 'svelte-i18n';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import ArrowUpCircle from '@lucide/svelte/icons/arrow-up-circle';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import { formsApi, type UniversalForm } from '#lib/api/forms.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -13,9 +15,11 @@
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
 	import {
 		marketApi,
+		marketDetailApi,
 		type CallRow,
 		type Installation,
 		type InvocationRow,
+		type PackageDetail,
 		type PackageSummary
 	} from './api';
 	import { describeCapability } from './capability-labels';
@@ -27,6 +31,22 @@
 	import InstallationSecretsTab from './InstallationSecretsTab.svelte';
 	import InstallationSettingsTab from './InstallationSettingsTab.svelte';
 
+	const KNOWN_OUTCOME_ERRORS = new Set([
+		'permission_denied',
+		'capability_denied',
+		'timeout',
+		'egress_denied',
+		'secret_not_found',
+		'rate_limited',
+		'invalid_input',
+		'not_found',
+		'unauthorized',
+		'forbidden',
+		'quota_exceeded',
+		'plugin_trapped',
+		'internal_error'
+	]);
+
 	let {
 		open = $bindable(false),
 		workspaceId,
@@ -35,6 +55,7 @@
 		projectName = null,
 		upgradeCandidate = null,
 		initialTab = 'overview',
+		actionBusy = false,
 		onupgrade,
 		onreview,
 		ondisable,
@@ -56,6 +77,7 @@
 			| 'grants'
 			| 'history'
 			| 'logs';
+		actionBusy?: boolean;
 		onupgrade?: () => void;
 		onreview?: () => void;
 		ondisable?: () => void;
@@ -73,22 +95,48 @@
 		| 'history'
 		| 'logs';
 	let activeTab = $state<DrawerTab>('overview');
+	let settingsMounted = $state(false);
 	let projectForms = $state.raw<UniversalForm[]>([]);
+	let pkgDetail = $state.raw<PackageDetail | null>(null);
 	let invocations = $state.raw<InvocationRow[]>([]);
 	let calls = $state.raw<CallRow[]>([]);
 	let logsLoading = $state(false);
+	let logsLoadedForId = $state<string | null>(null);
+
+	let auxToken = 0;
+	let logsToken = 0;
 
 	const lang = $derived($locale ?? 'zh');
 	const activeGen = $derived(
 		installation.generations.find((g) => g.generation === installation.active_generation) ?? null
 	);
 	const pendingGen = $derived(installation.generations.find((g) => g.status === 'pending') ?? null);
+	const currentDigest = $derived(
+		activeGen?.package.digest ??
+			pendingGen?.package.digest ??
+			installation.generations[0]?.package.digest ??
+			pkg?.digest ??
+			null
+	);
 	const title = $derived(
 		friendlyPackageTitle(pkg ?? { package_key: installation.package_key }, lang)
 	);
+	const declaredSecretKeys = $derived(
+		(pkgDetail?.manifest?.secrets ?? [])
+			.map((entry) => (typeof entry === 'string' ? entry : entry?.key))
+			.filter((key): key is string => typeof key === 'string' && key.length > 0)
+	);
 
 	function outcomeLabel(outcome: string, errorCode: string | null | undefined): string {
-		if (errorCode) return errorCode;
+		if (errorCode) {
+			const normalized = errorCode.trim().toLowerCase();
+			if (KNOWN_OUTCOME_ERRORS.has(normalized)) {
+				const errKey = `market.outcomeError.${normalized}`;
+				const errTranslated = $t(errKey);
+				if (errTranslated !== errKey) return errTranslated;
+			}
+			return errorCode;
+		}
 		const key = `market.outcome.${outcome}`;
 		const translated = $t(key);
 		return translated === key ? outcome : translated;
@@ -125,25 +173,67 @@
 		{ value: 'logs' as const, label: $t('market.drawer.tabLogs') }
 	]);
 
+	let lastOpenedKey = '';
 	$effect(() => {
-		if (!open) return;
-		activeTab = initialTab;
-		void loadAuxData();
+		const isOpen = open;
+		const instId = installation.id;
+		const digest = currentDigest;
+		const projId = installation.scope.project_id;
+		if (!isOpen) {
+			lastOpenedKey = '';
+			settingsMounted = false;
+			return;
+		}
+		const key = `${instId}:${digest ?? ''}`;
+		if (key !== lastOpenedKey) {
+			lastOpenedKey = key;
+			untrack(() => {
+				activeTab = initialTab;
+				settingsMounted = initialTab === 'settings';
+				invocations = [];
+				calls = [];
+				logsLoadedForId = null;
+				void loadAuxData(projId, digest);
+			});
+		}
 	});
 
-	async function loadAuxData() {
-		logsLoading = true;
-		const [invRes, callRes, formsRes] = await Promise.all([
-			marketApi.invocations(installation.id),
-			marketApi.calls(installation.id),
-			installation.scope.project_id
-				? formsApi.list(installation.scope.project_id, { per_page: 200 })
-				: Promise.resolve(null)
+	$effect(() => {
+		if (!open) return;
+		if (activeTab === 'settings') {
+			settingsMounted = true;
+		}
+		if (activeTab === 'logs' && logsLoadedForId !== installation.id) {
+			const instId = installation.id;
+			untrack(() => {
+				void loadLogs(instId);
+			});
+		}
+	});
+
+	async function loadAuxData(projectId: string | null, digest: string | null) {
+		const token = ++auxToken;
+		const [formsRes, detailRes] = await Promise.all([
+			projectId ? formsApi.list(projectId, { per_page: 200 }) : Promise.resolve(null),
+			digest ? marketDetailApi.package(workspaceId, digest) : Promise.resolve(null)
 		]);
+		if (token !== auxToken) return;
+		projectForms = formsRes && formsRes.code === 0 ? (formsRes.data?.items ?? []) : [];
+		pkgDetail = detailRes && detailRes.code === 0 ? detailRes.data : null;
+	}
+
+	async function loadLogs(installationId: string) {
+		const token = ++logsToken;
+		logsLoading = true;
+		const [invRes, callRes] = await Promise.all([
+			marketApi.invocations(installationId),
+			marketApi.calls(installationId)
+		]);
+		if (token !== logsToken) return;
 		logsLoading = false;
 		invocations = invRes.code === 0 ? (invRes.data?.items ?? []) : [];
 		calls = callRes.code === 0 ? (callRes.data?.items ?? []) : [];
-		projectForms = formsRes && formsRes.code === 0 ? (formsRes.data?.items ?? []) : [];
+		logsLoadedForId = installationId;
 	}
 
 	function resolveFormLabel(formId: string | undefined): string {
@@ -182,11 +272,15 @@
 					{$t(`market.status.${installation.status}`)}
 				</StatusChip>
 				{#if activeGen}
-					<StatusChip>v{activeGen.package.version} (G{activeGen.generation})</StatusChip>
+					<StatusChip>
+						v{activeGen.package.version} · {$t('market.drawer.generationBadge', {
+							values: { generation: activeGen.generation }
+						})}
+					</StatusChip>
 				{/if}
 			</div>
 			{#if upgradeCandidate && onupgrade}
-				<Button variant="primary" size="sm" onclick={onupgrade}>
+				<Button variant="primary" size="sm" disabled={actionBusy} onclick={onupgrade}>
 					<span class="btn-inline">
 						<ArrowUpCircle size={14} aria-hidden="true" />
 						{$t('market.upgrade.buttonToVersion', {
@@ -198,6 +292,12 @@
 		</div>
 
 		<Tabs label={title} tabs={tabOptions} value={activeTab} onchange={(val) => (activeTab = val)}>
+			{#if settingsMounted}
+				<div hidden={activeTab !== 'settings'}>
+					<InstallationSettingsTab {workspaceId} installationId={installation.id} />
+				</div>
+			{/if}
+
 			{#if activeTab === 'overview'}
 				<div class="space-y-4 pt-2">
 					{#if isApproverLost}
@@ -277,9 +377,13 @@
 					</div>
 				</div>
 			{:else if activeTab === 'settings'}
-				<InstallationSettingsTab {workspaceId} installationId={installation.id} />
+				<!-- Rendered above inside persistent wrapper to preserve unsaved edits across tab switches -->
 			{:else if activeTab === 'secrets'}
-				<InstallationSecretsTab {workspaceId} installationId={installation.id} />
+				<InstallationSecretsTab
+					{workspaceId}
+					installationId={installation.id}
+					{declaredSecretKeys}
+				/>
 			{:else if activeTab === 'egress'}
 				<InstallationEgressTab {workspaceId} installationId={installation.id} />
 			{:else if activeTab === 'jobs'}
@@ -344,7 +448,11 @@
 						>
 							<div class="space-y-0.5">
 								<div class="flex items-center gap-2">
-									<span class="font-semibold text-fg">G{gen.generation}</span>
+									<span class="font-semibold text-fg">
+										{$t('market.drawer.generationBadge', {
+											values: { generation: gen.generation }
+										})}
+									</span>
 									<span class="text-fg">v{gen.package.version}</span>
 									<StatusChip
 										tone={gen.status === 'approved'
@@ -372,6 +480,17 @@
 				</div>
 			{:else}
 				<div class="space-y-5 pt-2">
+					<div class="flex justify-end">
+						<Button
+							variant="secondary"
+							size="sm"
+							disabled={logsLoading}
+							onclick={() => void loadLogs(installation.id)}
+						>
+							<RefreshCw size={13} aria-hidden="true" />
+							{$t('market.drawer.refreshLogs')}
+						</Button>
+					</div>
 					{#if logsLoading}
 						<p class="text-support text-fg-muted">{$t('market.loading')}</p>
 					{:else}
@@ -461,20 +580,20 @@
 		<div class="flex w-full flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-wrap items-center gap-2">
 				{#if installation.status === 'active' && ondisable}
-					<Button variant="secondary" size="sm" onclick={ondisable}>
+					<Button variant="secondary" size="sm" loading={actionBusy} onclick={ondisable}>
 						{$t('market.disable')}
 					</Button>
 				{:else if isApproverLost && onreview}
-					<Button variant="primary" size="sm" onclick={onreview}>
+					<Button variant="primary" size="sm" disabled={actionBusy} onclick={onreview}>
 						{$t('market.reapproveAndRestore')}
 					</Button>
 				{:else if installation.status === 'disabled' && !isRevokedKeyDisabled && onenable}
-					<Button variant="primary" size="sm" onclick={onenable}>
+					<Button variant="primary" size="sm" loading={actionBusy} onclick={onenable}>
 						{$t('market.enable')}
 					</Button>
 				{/if}
 				{#if installation.status !== 'revoked' && onuninstall}
-					<Button variant="text" size="sm" onclick={onuninstall}>
+					<Button variant="text" size="sm" disabled={actionBusy} onclick={onuninstall}>
 						<span class="text-danger">{$t('market.uninstall')}</span>
 					</Button>
 				{/if}

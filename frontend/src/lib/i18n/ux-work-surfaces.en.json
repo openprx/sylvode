@@ -81,7 +81,55 @@
 			"advancedAccess": "Advanced access settings",
 			"technicalDetails": "Technical details",
 			"historySummaryBlocks": "Revision #{seq} · {count} blocks changed",
-			"historySummarySeq": "Revision #{seq}"
+			"historySummarySeq": "Revision #{seq}",
+			"copyPageLink": "Copy page link",
+			"pageLinkCopied": "Page link copied",
+			"linkPickerSearchPlaceholder": "Search pages by title…",
+			"linkPickerNoResults": "No matching pages found",
+			"linkPickerManualToggle": "Or paste page URL or ID",
+			"linkPickerHideManual": "Hide manual input",
+			"linkPickerSelected": "Selected: {title}",
+			"pickerLoadingProjects": "Loading projects…",
+			"pickerLoadingForms": "Loading forms…",
+			"pickerLoadingRecords": "Loading records…",
+			"sourceLinkLoading": "Resolving source link…",
+			"sourceLinkFailed": "Could not resolve source link",
+			"relationsRefresh": "Refresh relations",
+			"relationTypes": {
+				"embeds": "Embeds",
+				"references": "References",
+				"depends_on": "Depends on",
+				"blocks": "Blocks",
+				"child_page": "Child page",
+				"linked_work_item": "Linked work item",
+				"relates_to": "Relates to",
+				"sop_doc": "SOP document",
+				"escalates_to": "Escalates to",
+				"governed_by": "Governed by",
+				"featured_on": "Featured on",
+				"parent_of": "Parent of",
+				"mentions": "Mentions"
+			}
+		},
+		"universalLinks": {
+			"searchEntityLabel": "Search target",
+			"searchEntityPlaceholder": "Search by title or name…",
+			"searching": "Searching…",
+			"noResults": "No matching items",
+			"targetScopeLabel": "Target space / project",
+			"targetScopePlaceholder": "Choose space / project (for clickable link)",
+			"manualIdToggle": "Or enter ID manually",
+			"hideManualId": "Hide manual input",
+			"selectedEntity": "Selected: {title}"
+		},
+		"assembly": {
+			"dismissAction": "Dismiss",
+			"showDismissed": "Show dismissed ({count})",
+			"hideDismissed": "Hide dismissed",
+			"restoreAction": "Restore",
+			"confirmCommitTitle": "Confirm launch of \"{title}\"?",
+			"confirmCommitBody": "This assembly includes public exposure or preflight warnings. Confirming will immediately create its spaces, forms, and mounted modules in this workspace.",
+			"confirmCommitButton": "Confirm launch"
 		}
 	}
 }

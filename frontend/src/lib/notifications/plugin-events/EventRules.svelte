@@ -22,6 +22,7 @@
 	type Row = { key: string; stale: boolean; draft: RuleDraft };
 	let rows = $state<Row[]>([]),
 		fields = $state.raw<Record<string, FormField[]>>({}),
+		formNames = $state.raw<Record<string, string>>({}),
 		editing = $state(false),
 		busy = $state(false),
 		error = $state(''),
@@ -35,6 +36,24 @@
 	const subs = $derived(manifest.events ?? []),
 		kinds = $derived(manifest.kinds ?? []);
 	const availableSubs = $derived(subs.filter((s) => kinds.some((k) => k.subscription === s.id)));
+
+	function subscriptionLabel(subId: string): string {
+		const sub = subs.find((s) => s.id === subId);
+		const read = manifest.reads.find((r) => r.id === sub?.read);
+		const formTitle = read ? formNames[read.form_key] || read.form_key.replace(/[_-]+/g, ' ') : '';
+		const kindText = kinds
+			.filter((k) => k.subscription === subId)
+			.map((k) => (($locale?.startsWith('zh') && k.label.zh) || k.label.en || '').trim())
+			.filter(Boolean)
+			.join(' / ');
+		if (formTitle && kindText) return `${formTitle} · ${kindText}`;
+		return kindText || formTitle || subId.replace(/[._-]+/g, ' ');
+	}
+
+	const selectClass =
+		'mt-1 block w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-support text-fg disabled:opacity-50';
+	const labelClass = 'block text-meta font-medium text-fg';
+	const checkboxClass = 'size-4 rounded-control border border-input accent-primary';
 	function choices(sub: string) {
 		const event = subs.find((s) => s.id === sub);
 		const read = manifest.reads.find((r) => r.id === event?.read);
@@ -77,6 +96,7 @@
 				return;
 			}
 			const schema: Record<string, FormField[]> = {};
+			const names: Record<string, string> = {};
 			const wanted = new SvelteSet(manifest.reads.map((read) => read.form_key));
 			for (let page = 1; wanted.size; page++) {
 				const f = await formsApi.list(projectId, { page, per_page: 100 });
@@ -86,11 +106,15 @@
 					return;
 				}
 				for (const form of f.data.items) {
-					if (wanted.delete(form.key)) schema[form.key] = parseFields(form.schema);
+					if (wanted.delete(form.key)) {
+						schema[form.key] = parseFields(form.schema);
+						names[form.key] = form.name;
+					}
 				}
 				if (page >= f.data.total_pages || !f.data.items.length) break;
 			}
 			fields = schema;
+			formNames = names;
 			expected = r.data.generation;
 			rows = r.data.rules.map(({ id, stale, field_id, ...draft }) => ({
 				key: id,
@@ -157,30 +181,38 @@
 				{@const values = field?.type === 'boolean' ? [true, false] : (field?.options ?? [])}
 				<fieldset
 					disabled={busy}
-					class="grid gap-2 border-t border-line pt-3 text-support sm:grid-cols-2"
+					class="grid gap-3 border-t border-line pt-3 text-support sm:grid-cols-2"
 				>
 					{#if row.stale}<p role="status" class="sm:col-span-2 text-fg-muted">
 							{$t('pluginEvents.stale')}
 						</p>{/if}
-					<label
+					<label class={labelClass}
 						>{$t('pluginEvents.subscription')}
 						<select
+							class={selectClass}
 							value={d.subscription}
 							onchange={(e) => (row.draft = newRule(e.currentTarget.value))}
 						>
-							{#each availableSubs as s (s.id)}<option value={s.id}>{s.id}</option>{/each}</select
+							{#each availableSubs as s (s.id)}<option value={s.id}
+									>{subscriptionLabel(s.id)}</option
+								>{/each}</select
 						></label
 					>
-					<label
+					<label class={labelClass}
 						>{$t('pluginEvents.write')}
-						<select value={d.write} onchange={(e) => setWrite(d, e.currentTarget.value as Write)}>
+						<select
+							class={selectClass}
+							value={d.write}
+							onchange={(e) => setWrite(d, e.currentTarget.value as Write)}
+						>
 							{#each sub?.on ?? [] as w (w)}<option value={w}>{$t('pluginEvents.' + w)}</option
 								>{/each}</select
 						></label
 					>
-					<label
+					<label class={labelClass}
 						>{$t('pluginEvents.field')}
 						<select
+							class={selectClass}
 							value={d.field ?? ''}
 							onchange={(e) => {
 								d.field = e.currentTarget.value || null;
@@ -196,11 +228,17 @@
 						{#each ['from', 'to'] as side (side)}
 							{@const direction = side === 'from' ? 'from' : 'to'}
 							{#if direction === 'to' || d.write === 'changed'}
-								<fieldset class="flex flex-wrap gap-2">
-									<legend>{$t('pluginEvents.' + direction)}</legend>
+								<fieldset
+									class="flex flex-wrap items-center gap-2 rounded-control border border-line bg-surface p-2"
+								>
+									<legend class="px-1 text-meta font-medium text-fg-muted"
+										>{$t('pluginEvents.' + direction)}</legend
+									>
 									{#each values as v (v)}<label
+											class="inline-flex items-center gap-1.5 text-support text-fg"
 											><input
 												type="checkbox"
+												class={checkboxClass}
 												checked={d[direction]?.includes(v) ?? false}
 												onchange={(e) => {
 													const list = (d[direction] ?? []).filter((x) => x !== v);
@@ -211,9 +249,10 @@
 											{typeof v === 'boolean' ? $t('pluginEvents.' + v) : v}</label
 										>{/each}
 								</fieldset>{/if}{/each}{/if}
-					<label
+					<label class={labelClass}
 						>{$t('pluginEvents.kind')}
 						<select
+							class={selectClass}
 							value={d.kind}
 							onchange={(e) => {
 								d.kind = e.currentTarget.value;
@@ -225,26 +264,30 @@
 								>{/each}</select
 						></label
 					>
-					<label
+					<label class={labelClass}
 						>{$t('pluginEvents.sound')}
-						<select bind:value={d.sound}
+						<select class={selectClass} bind:value={d.sound}
 							>{#each tones as tone (tone)}<option value={tone}
 									>{$t('pluginEvents.tones.' + tone)}</option
 								>{/each}</select
 						></label
 					>
-					<label
-						><input type="checkbox" bind:checked={d.notify_actor} />
+					<label class="inline-flex items-center gap-2 text-support text-fg"
+						><input type="checkbox" class={checkboxClass} bind:checked={d.notify_actor} />
 						{$t('pluginEvents.actor')}</label
 					>
-					<label
-						><input type="checkbox" bind:checked={d.enabled} /> {$t('pluginEvents.enabled')}</label
+					<label class="inline-flex items-center gap-2 text-support text-fg"
+						><input type="checkbox" class={checkboxClass} bind:checked={d.enabled} />
+						{$t('pluginEvents.enabled')}</label
 					>
-					<Button
-						variant="danger-quiet"
-						onclick={() => (rows = rows.filter((r) => r.key !== row.key))}
-						>{$t('pluginEvents.remove')}</Button
-					>
+					<div class="sm:col-span-2 flex justify-end">
+						<Button
+							variant="danger-quiet"
+							size="sm"
+							onclick={() => (rows = rows.filter((r) => r.key !== row.key))}
+							>{$t('pluginEvents.remove')}</Button
+						>
+					</div>
 				</fieldset>{/each}
 			<div class="flex flex-wrap gap-2">
 				<Button
@@ -260,7 +303,7 @@
 					onclick={save}>{$t('pluginEvents.save')}</Button
 				>
 			</div>{/if}
-		{#if error}<p role="alert">{error}</p>
+		{#if error}<p role="alert" class="text-support text-danger">{error}</p>
 			<Button variant="secondary" disabled={busy} onclick={edit}>{$t('pluginEvents.reload')}</Button
 			>{/if}
 		<Button variant="secondary" disabled={busy} onclick={() => (editing = false)}
