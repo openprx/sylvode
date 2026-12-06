@@ -45,6 +45,16 @@ export const ISO_4217_MINOR_UNITS: Readonly<Record<string, number>> = Object.fre
 });
 
 const DEFAULT_MINOR_UNITS = 2;
+const MAX_DECIMAL_PRECISION = 8;
+
+const COMPACT_CURRENCY_SYMBOLS: Readonly<Record<string, string>> = Object.freeze({
+  CNY: "¥",
+  JPY: "¥",
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  HKD: "HK$",
+});
 
 export function normalizeCurrencyCode(currency: string): string {
   return currency.trim().toUpperCase();
@@ -63,12 +73,20 @@ function resolveNumberLocale(locale?: string): string {
   return locale;
 }
 
+function significantFractionDigits(amount: number | string): number {
+  if (typeof amount !== "string") return 0;
+  const match = amount.trim().match(/^[+-]?\d*\.(\d+)$/);
+  if (!match?.[1]) return 0;
+  const trimmed = match[1].replace(/0+$/, "");
+  return Math.min(trimmed.length, MAX_DECIMAL_PRECISION);
+}
+
 /**
  * Formats an integer minor-unit amount using native ISO-4217 decimal precision.
  * Examples:
  * - `formatSiteMoney(1500, "JPY", "en")` -> `"¥1,500"` (0 decimals)
  * - `formatSiteMoney(10050, "USD", "en")` -> `"$100.50"` (2 decimals)
- * - `formatSiteMoney(12345, "KWD", "en")` -> `"KWD 12.345"` (3 decimals)
+ * - `formatSiteMoney(12345, "KWD", "en")` -> `"12.345 KWD"` (3 decimals)
  */
 export function formatSiteMoney(minorUnits: number, currency: string, locale = "en"): string {
   const code = normalizeCurrencyCode(currency);
@@ -79,6 +97,7 @@ export function formatSiteMoney(minorUnits: number, currency: string, locale = "
 
 /**
  * Formats a major-unit decimal value (number or numeric string) using native ISO-4217 precision.
+ * Preserves extra significant fractional digits on decimal string inputs (e.g. `"0.004"` USD -> `"$0.004"`).
  */
 export function formatSiteDecimalAmount(
   amount: number | string,
@@ -87,24 +106,25 @@ export function formatSiteDecimalAmount(
 ): string {
   const code = normalizeCurrencyCode(currency);
   const decimals = getCurrencyMinorUnits(code);
+  const maxDecimals = Math.max(decimals, significantFractionDigits(amount));
   const numeric = typeof amount === "number" ? amount : Number(amount);
   if (!Number.isFinite(numeric)) {
     return [String(amount), code].filter(Boolean).join(" ");
   }
+  const numberLocale = resolveNumberLocale(locale);
+  const formatOptions: Intl.NumberFormatOptions = {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: maxDecimals,
+  };
   if (!code) {
-    return numeric.toLocaleString(resolveNumberLocale(locale), {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
+    return numeric.toLocaleString(numberLocale, formatOptions);
   }
-  try {
-    return new Intl.NumberFormat(resolveNumberLocale(locale), {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(numeric);
-  } catch {
-    return `${code} ${numeric.toFixed(decimals)}`;
+  const symbol = COMPACT_CURRENCY_SYMBOLS[code];
+  if (symbol) {
+    const sign = numeric < 0 ? "-" : "";
+    const formattedAbs = Math.abs(numeric).toLocaleString(numberLocale, formatOptions);
+    return `${sign}${symbol}${formattedAbs}`;
   }
+  const formatted = numeric.toLocaleString(numberLocale, formatOptions);
+  return `${formatted} ${code}`;
 }
