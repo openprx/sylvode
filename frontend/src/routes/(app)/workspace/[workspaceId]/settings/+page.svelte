@@ -67,6 +67,7 @@
 	}
 
 	async function saveWorkspace() {
+		if (saving) return;
 		if (!form.name.trim()) {
 			toast.error(get(t)('workspace.enterName'));
 			return;

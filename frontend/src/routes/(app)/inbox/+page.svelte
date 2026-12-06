@@ -100,7 +100,7 @@
 
 		if (response.code !== 0) {
 			notifications = [];
-			errorMessage = response.message;
+			errorMessage = describeResult(response);
 		} else {
 			notifications = response.data?.items ?? [];
 		}
@@ -126,12 +126,12 @@
 	}
 
 	function formatRelativeTime(dateText: string): string {
-		return timeAgo(dateText);
+		return timeAgo(dateText, $t);
 	}
 
 	function getNotificationTitle(notification: Notification): string {
 		if (isChangeKind(notification.type)) {
-			return get(t)(TITLE_KEYS[notification.type]);
+			return $t(TITLE_KEYS[notification.type]);
 		}
 
 		if (notification.issue_title) {
@@ -139,13 +139,13 @@
 		}
 
 		if (notification.title.startsWith('notification.')) {
-			return get(t)(notification.title);
+			return $t(notification.title);
 		}
 
 		switch (notification.type) {
 			case 'mentioned':
 			case 'mention':
-				return get(t)('notification.mentionedTitle');
+				return $t('notification.mentionedTitle');
 			default:
 				return notification.title;
 		}
@@ -160,7 +160,7 @@
 	};
 
 	function alertNotificationContent(content: string): string | null {
-		const translate = get(t);
+		const translate = $t;
 		const alertSeverity = content.match(/^alert_(opened|escalated):([A-Z]+):([\s\S]*)$/);
 		if (alertSeverity) {
 			const key =
@@ -189,12 +189,12 @@
 
 	function getNotificationContent(notification: Notification): string {
 		if (isChangeKind(notification.type)) {
-			return changeContentText(notification.type, notification.content, get(t));
+			return changeContentText(notification.type, notification.content, $t);
 		}
 
 		if (notification.content.startsWith('issue_assigned:')) {
 			const issue = notification.content.substring('issue_assigned:'.length);
-			return get(t)('notification.issueAssignedContent', { values: { issue } });
+			return $t('notification.issueAssignedContent', { values: { issue } });
 		}
 
 		const alertContent = alertNotificationContent(notification.content);
@@ -206,20 +206,20 @@
 			const [bot = '', operation = ''] = notification.content
 				.substring('approval_requested:'.length)
 				.split('|');
-			return get(t)('notification.approvalRequestedContent', { values: { bot, operation } });
+			return $t('notification.approvalRequestedContent', { values: { bot, operation } });
 		}
 
 		if (notification.content.startsWith('mentioned_by:')) {
-			const actor = nameOrSomeone(notification.content.substring('mentioned_by:'.length), get(t));
-			return get(t)('notification.mentionedContent', { values: { actor } });
+			const actor = nameOrSomeone(notification.content.substring('mentioned_by:'.length), $t);
+			return $t('notification.mentionedContent', { values: { actor } });
 		}
 
 		switch (notification.type) {
 			case 'assignment':
-				return get(t)('notification.issueAssignedContentFallback');
+				return $t('notification.issueAssignedContentFallback');
 			case 'mentioned':
 			case 'mention':
-				return get(t)('notification.mentionedContentFallback');
+				return $t('notification.mentionedContentFallback');
 			default:
 				return notification.content;
 		}

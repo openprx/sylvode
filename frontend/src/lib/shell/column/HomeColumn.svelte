@@ -75,6 +75,7 @@
 		flipped = flipped.includes(id) ? flipped.filter((f) => f !== id) : [...flipped, id];
 	}
 
+	const customiseGroupId = $derived(groups?.find((g) => Boolean(g.caption))?.id ?? null);
 	const allRows = $derived(
 		groups
 			? [...workspaceQuickRows, ...groups.flatMap((g) => g.rows)]
@@ -84,14 +85,6 @@
 </script>
 
 {#if groups && workspaceId}
-	<div class="tools">
-		<IconButton
-			icon={SlidersHorizontal}
-			label={$t('nav.customise.open')}
-			data-testid="nav-customise-home"
-			onclick={() => (customising = true)}
-		/>
-	</div>
 	{#if customising}
 		<CustomiseSheet
 			open
@@ -106,19 +99,54 @@
 			<NavList rows={workspaceQuickRows} {selectedId} {onfollow} />
 		</div>
 	{/if}
+	{#if !customiseGroupId}
+		<div class="caption-row">
+			<span class="caption">{$t('shell.destinations.home')}</span>
+			<IconButton
+				icon={SlidersHorizontal}
+				label={$t('nav.customise.open')}
+				data-testid="nav-customise-home"
+				onclick={() => (customising = true)}
+			/>
+		</div>
+	{/if}
 	{#each groups as group (group.id)}
 		{@const open = group.collapsed === flipped.includes(group.id)}
 		<div class="group" data-column-group={group.id}>
 			{#if group.caption}
-				<button
-					type="button"
-					class="caption caption-button"
-					aria-expanded={open}
-					onclick={() => toggleGroup(group.id)}
-				>
-					<ChevronRight size={12} class={open ? 'chevron open' : 'chevron'} aria-hidden="true" />
-					<span>{group.caption}</span>
-				</button>
+				{#if group.id === customiseGroupId}
+					<div class="caption-row">
+						<button
+							type="button"
+							class="caption caption-button"
+							aria-expanded={open}
+							onclick={() => toggleGroup(group.id)}
+						>
+							<ChevronRight
+								size={12}
+								class={open ? 'chevron open' : 'chevron'}
+								aria-hidden="true"
+							/>
+							<span>{group.caption}</span>
+						</button>
+						<IconButton
+							icon={SlidersHorizontal}
+							label={$t('nav.customise.open')}
+							data-testid="nav-customise-home"
+							onclick={() => (customising = true)}
+						/>
+					</div>
+				{:else}
+					<button
+						type="button"
+						class="caption caption-button"
+						aria-expanded={open}
+						onclick={() => toggleGroup(group.id)}
+					>
+						<ChevronRight size={12} class={open ? 'chevron open' : 'chevron'} aria-hidden="true" />
+						<span>{group.caption}</span>
+					</button>
+				{/if}
 			{/if}
 			{#if open || !group.caption}
 				<NavList rows={group.rows} {selectedId} {onfollow} />
@@ -143,10 +171,16 @@
 {/if}
 
 <style>
-	.tools {
+	.caption-row {
 		display: flex;
-		justify-content: flex-end;
-		padding-inline: var(--rf-space-4);
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--rf-space-2);
+		padding-inline-end: var(--rf-space-2);
+	}
+	.caption-row .caption {
+		flex: 1;
+		min-width: 0;
 	}
 	.group {
 		display: flex;

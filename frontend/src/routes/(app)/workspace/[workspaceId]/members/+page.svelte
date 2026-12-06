@@ -137,6 +137,7 @@
 	}
 
 	async function addInternalUser(userId: string) {
+		if (addingUserId !== null) return;
 		addingUserId = userId;
 		const response = await membersApi.add(workspaceId, {
 			user_id: userId,
@@ -187,7 +188,9 @@
 			return;
 		}
 
-		const roleValues = { values: { email: member.email, role: nextRole } };
+		const roleValues = {
+			values: { email: member.email, role: get(t)(`roles.${nextRole}`) }
+		};
 		if (
 			!(await confirmAction({
 				tone: 'neutral',
@@ -205,7 +208,9 @@
 
 		if (response.code !== 0) {
 			selectEl.value = member.role;
-			toast.error(get(t)('members.changeRoleFailed', { values: { message: response.message } }));
+			toast.error(
+				get(t)('members.changeRoleFailed', { values: { message: describeResult(response) } })
+			);
 		} else {
 			toast.success(get(t)('members.changeRoleSuccess'));
 			await loadMembers();
@@ -217,7 +222,7 @@
 		if (!dateText) return '-';
 		const parsed = new Date(dateText);
 		if (Number.isNaN(parsed.getTime())) return '-';
-		return parsed.toLocaleString(get(locale) === 'en' ? 'en-US' : 'zh-CN', {
+		return parsed.toLocaleString($locale === 'en' ? 'en-US' : 'zh-CN', {
 			year: 'numeric',
 			month: '2-digit',
 			day: '2-digit',
@@ -231,9 +236,9 @@
 	}
 
 	function getBotRoleLabel(member: WorkspaceMember): string {
-		const botLabel = get(t)('admin.botBadge');
+		const botLabel = $t('admin.botBadge');
 		const key = agentTypeKey(member.agent_type);
-		return key ? `${botLabel} (${get(t)(key)})` : botLabel;
+		return key ? `${botLabel} (${$t(key)})` : botLabel;
 	}
 
 	const tokenErrors = new FieldErrors<'name' | 'surface'>();
@@ -271,6 +276,7 @@
 	}
 
 	async function createToken() {
+		if (creatingToken) return;
 		const built = createBotRequest({
 			name: tokenName,
 			permissions: tokenPermissions,
@@ -406,17 +412,17 @@
 
 	/** A surface the server reports but this client does not know is shown verbatim. */
 	function getSurfaceLabel(surface: string): string {
-		return isBotTransportSurface(surface) ? get(t)(surfaceLabelKey(surface)) : surface;
+		return isBotTransportSurface(surface) ? $t(surfaceLabelKey(surface)) : surface;
 	}
 
 	function getSurfaceDescription(surface: string): string {
-		return isBotTransportSurface(surface) ? get(t)(surfaceDescriptionKey(surface)) : '';
+		return isBotTransportSurface(surface) ? $t(surfaceDescriptionKey(surface)) : '';
 	}
 
 	function getPermissionLabel(permission: string): string {
 		const normalized = permission.toLowerCase();
 		if (normalized === 'admin' || normalized === 'write' || normalized === 'read') {
-			return get(t)(`members.permission.${normalized}`);
+			return $t(`members.permission.${normalized}`);
 		}
 		return permission;
 	}

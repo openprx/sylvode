@@ -1,4 +1,4 @@
-import { flowApi } from '../src/lib/api/flow';
+import { clearFlowListObjectsCache, flowApi } from '../src/lib/api/flow';
 import {
 	DEFAULT_FLOW_LIMITS,
 	negotiateFlowLimitsVersion,
@@ -118,6 +118,25 @@ suite.check(
 				denied.missingFields.includes('connections_per_scope_max'),
 			'no cross-version ceiling fallback'
 		);
+	}
+);
+await suite.checkAsync(
+	'listObjects serves short-lived TTL cache hits and invalidates on mutations',
+	async () => {
+		clearFlowListObjectsCache();
+		const before = calls.length;
+		await flowApi.listObjects('cache-scope', { object_type: 'page', limit: 100 });
+		await flowApi.listObjects('cache-scope', { object_type: 'page', limit: 100 });
+		assertEqual(calls.length - before, 1, 'second call within TTL hits cache');
+		await flowApi.createObject('cache-scope', {
+			object_type: 'page',
+			title: 'New Page',
+			idempotency_key: 'cache-create-1'
+		});
+		const afterCreate = calls.length;
+		await flowApi.listObjects('cache-scope', { object_type: 'page', limit: 100 });
+		assertEqual(calls.length - afterCreate, 1, 'createObject invalidates cached listObjects');
+		clearFlowListObjectsCache();
 	}
 );
 globalThis.fetch = originalFetch;

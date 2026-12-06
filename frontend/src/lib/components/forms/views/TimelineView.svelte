@@ -23,6 +23,7 @@
 	import { getFormsPageContext } from '#lib/forms/state/context.js';
 	import { kanbanMoveOptions } from '#lib/forms/view-config.js';
 	import {
+		formatFormEventType,
 		timelineEventAggregateKeys,
 		timelineEventDetailsJson,
 		timelineEventJson,
@@ -188,8 +189,9 @@
 							</div>
 
 							<div class="flex shrink-0 items-center gap-2">
-								<span class="rounded bg-surface px-2 py-0.5 text-meta font-medium text-fg-muted"
-									>{event.event_type}</span
+								<span
+									class="rounded bg-surface px-2 py-0.5 text-meta font-medium text-fg-muted"
+									title={event.event_type}>{formatFormEventType(event.event_type, $t)}</span
 								>
 
 								{#if pinned}

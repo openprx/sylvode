@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { t } from 'svelte-i18n';
@@ -15,6 +16,7 @@
 		Pin,
 		PinOff
 	} from '@lucide/svelte';
+	import { spacesStore } from '#lib/spaces/store.svelte.js';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { workspaceHomeNames } from '#lib/workspace/home.js';
 	import {
@@ -33,28 +35,62 @@
 
 	let { workspaceId, projectId, isAdmin = false }: Props = $props();
 
+	$effect(() => {
+		const ws = workspaceId;
+		if (!ws) return;
+		untrack(() => {
+			void spacesStore.load(ws);
+		});
+	});
+
+	const spacesState = $derived(spacesStore.state(workspaceId));
+	const currentSpace = $derived(spacesState.spaces.find((s) => s.id === projectId) ?? null);
+	const enabledMountKinds = $derived(
+		spacesState.status === 'ready' && currentSpace
+			? new Set(
+					spacesState.mounts
+						.filter((m) => m.space_id === projectId && m.enabled)
+						.map((m) => m.module_kind)
+				)
+			: null
+	);
+
 	const projectOption = $derived(
 		$projectOptionsStore.items.find((p) => p.id === projectId) ?? null
 	);
 	const workspaceName = $derived(
-		projectOption?.workspace_name || $workspaceHomeNames[workspaceId] || ''
+		projectOption?.workspace_name ||
+			$projectOptionsStore.items.find((p) => p.workspace_id === workspaceId)?.workspace_name ||
+			$workspaceHomeNames[workspaceId] ||
+			''
 	);
+	const projectName = $derived(currentSpace?.name || projectOption?.name || '');
 	const isFormProject = $derived(projectOption?.type_key === 'custom_form');
 
-	const pathname = $derived(page.url.pathname);
+	const pathname = $derived(page.url.pathname.replace(/\/+$/, ''));
 	const basePath = $derived(
-		resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', { workspaceId, projectId })
+		resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
+			workspaceId,
+			projectId
+		}).replace(/\/+$/, '')
 	);
 
-	const activeTab = $derived.by(() => {
-		if (pathname.startsWith(`${basePath}/board`)) return 'board';
-		if (pathname.startsWith(`${basePath}/issues`)) return 'issues';
-		if (pathname.startsWith(`${basePath}/cycles`)) return 'cycles';
-		if (pathname.startsWith(`${basePath}/forms`)) return 'forms';
-		if (pathname.startsWith(`${basePath}/apps`)) return 'apps';
-		if (pathname.startsWith(`${basePath}/sites`)) return 'sites';
-		if (pathname.startsWith(`${basePath}/settings`)) return 'settings';
-		return 'overview';
+	const activeTab = $derived.by((): string | null => {
+		if (pathname === basePath) return 'overview';
+		if (pathname === `${basePath}/board` || pathname.startsWith(`${basePath}/board/`))
+			return 'board';
+		if (pathname === `${basePath}/issues` || pathname.startsWith(`${basePath}/issues/`))
+			return 'issues';
+		if (pathname === `${basePath}/cycles` || pathname.startsWith(`${basePath}/cycles/`))
+			return 'cycles';
+		if (pathname === `${basePath}/forms` || pathname.startsWith(`${basePath}/forms/`))
+			return 'forms';
+		if (pathname === `${basePath}/apps` || pathname.startsWith(`${basePath}/apps/`)) return 'apps';
+		if (pathname === `${basePath}/sites` || pathname.startsWith(`${basePath}/sites/`))
+			return 'sites';
+		if (pathname === `${basePath}/settings` || pathname.startsWith(`${basePath}/settings/`))
+			return 'settings';
+		return null;
 	});
 
 	let preferredView = $derived<ProjectDefaultView | null>(getPreferredProjectView(projectId));
@@ -91,39 +127,50 @@
 				icon: LayoutDashboard
 			}
 		];
-		if (!isFormProject) {
-			list.push(
-				{
-					id: 'board',
-					labelKey: 'shell.projectNav.board',
-					href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/board', {
-						workspaceId,
-						projectId
-					}),
-					icon: Kanban
-				},
-				{
-					id: 'issues',
-					labelKey: 'shell.projectNav.issues',
-					href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues', {
-						workspaceId,
-						projectId
-					}),
-					icon: ListChecks
-				},
-				{
-					id: 'cycles',
-					labelKey: 'shell.projectNav.cycles',
-					href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/cycles', {
-						workspaceId,
-						projectId
-					}),
-					icon: Repeat
-				}
-			);
+		const showBoard = enabledMountKinds ? enabledMountKinds.has('board') : !isFormProject;
+		const showIssues = enabledMountKinds ? enabledMountKinds.has('work_items') : !isFormProject;
+		const showCycles = enabledMountKinds ? enabledMountKinds.has('sprints') : !isFormProject;
+		const showForms = enabledMountKinds
+			? enabledMountKinds.has('forms') || enabledMountKinds.has('form')
+			: true;
+		const showApps = enabledMountKinds ? enabledMountKinds.has('installation') : true;
+		const showSites = enabledMountKinds ? enabledMountKinds.has('site') : true;
+
+		if (showBoard) {
+			list.push({
+				id: 'board',
+				labelKey: 'shell.projectNav.board',
+				href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/board', {
+					workspaceId,
+					projectId
+				}),
+				icon: Kanban
+			});
 		}
-		list.push(
-			{
+		if (showIssues) {
+			list.push({
+				id: 'issues',
+				labelKey: 'shell.projectNav.issues',
+				href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues', {
+					workspaceId,
+					projectId
+				}),
+				icon: ListChecks
+			});
+		}
+		if (showCycles) {
+			list.push({
+				id: 'cycles',
+				labelKey: 'shell.projectNav.cycles',
+				href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/cycles', {
+					workspaceId,
+					projectId
+				}),
+				icon: Repeat
+			});
+		}
+		if (showForms) {
+			list.push({
 				id: 'forms',
 				labelKey: 'shell.projectNav.forms',
 				href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/forms', {
@@ -131,8 +178,10 @@
 					projectId
 				}),
 				icon: TableProperties
-			},
-			{
+			});
+		}
+		if (showApps) {
+			list.push({
 				id: 'apps',
 				labelKey: 'shell.projectNav.apps',
 				href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/apps', {
@@ -140,8 +189,10 @@
 					projectId
 				}),
 				icon: AppWindow
-			},
-			{
+			});
+		}
+		if (showSites) {
+			list.push({
 				id: 'sites',
 				labelKey: 'shell.projectNav.sites',
 				href: resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/sites', {
@@ -149,8 +200,8 @@
 					projectId
 				}),
 				icon: Globe
-			}
-		);
+			});
+		}
 		if (isAdmin) {
 			list.push({
 				id: 'settings',
@@ -196,7 +247,7 @@
 			</a>
 			<ChevronRight class="h-3.5 w-3.5 shrink-0" aria-hidden={true} />
 			<span class="truncate font-semibold text-fg">
-				{projectOption?.name || $t('project.title')}
+				{projectName || $t('project.title')}
 			</span>
 		</nav>
 
@@ -219,15 +270,17 @@
 		{/if}
 	</div>
 
-	<div class="-mb-2 flex items-center gap-1 overflow-x-auto pb-0" role="tablist">
+	<nav
+		class="-mb-2 flex items-center gap-1 overflow-x-auto pb-0"
+		aria-label={$t('shell.column.projects.current')}
+	>
 		{#each tabs as tab (tab.id)}
 			{@const Icon = tab.icon}
 			{@const active = activeTab === tab.id}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -->
 			<a
 				href={tab.href}
-				role="tab"
-				aria-selected={active}
+				aria-current={active ? 'page' : undefined}
 				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-support font-medium motion-safe:transition-colors {active
 					? 'border-fg text-fg'
 					: 'border-transparent text-fg-muted hover:border-line-strong hover:text-fg'}"
@@ -237,5 +290,5 @@
 			</a>
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/each}
-	</div>
+	</nav>
 </div>

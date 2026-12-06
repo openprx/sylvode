@@ -6,6 +6,7 @@
  * promises so the Left Secondary Column, `/workspace/{ws}/spaces`, and Workspace Home stay
  * instantly synchronized without reloads.
  */
+import { untrack } from 'svelte';
 import type { ApiResult } from '#lib/api/client.js';
 import {
 	listSpaces,
@@ -79,77 +80,79 @@ export class SpacesStore implements SpacesStoreLike {
 	load(workspaceId: string, force = false): Promise<WorkspaceSpacesState> {
 		if (!workspaceId) return Promise.resolve(IDLE_SPACES_STATE);
 
-		const current = ownGet(this.#states, workspaceId) ?? IDLE_SPACES_STATE;
-		if (!force) {
-			const pending = ownGet(this.#inFlight, workspaceId);
-			if (pending) return pending;
-			if (current.status === 'ready') return Promise.resolve(current);
-		}
+		return untrack(() => {
+			const current = ownGet(this.#states, workspaceId) ?? IDLE_SPACES_STATE;
+			if (!force) {
+				const pending = ownGet(this.#inFlight, workspaceId);
+				if (pending) return pending;
+				if (current.status === 'ready') return Promise.resolve(current);
+			}
 
-		const epoch = this.#epoch;
-		const mine = (ownGet(this.#generation, workspaceId) ?? 0) + 1;
-		this.#generation[workspaceId] = mine;
+			const epoch = this.#epoch;
+			const mine = (ownGet(this.#generation, workspaceId) ?? 0) + 1;
+			this.#generation[workspaceId] = mine;
 
-		if (current.status !== 'ready') {
-			this.#states = withEntry(this.#states, workspaceId, {
-				status: 'loading',
-				spaces: current.spaces,
-				mounts: current.mounts,
-				error: null
-			});
-		}
+			if (current.status !== 'ready') {
+				this.#states = withEntry(this.#states, workspaceId, {
+					status: 'loading',
+					spaces: current.spaces,
+					mounts: current.mounts,
+					error: null
+				});
+			}
 
-		const promise: Promise<WorkspaceSpacesState> = (async () => {
-			let next: WorkspaceSpacesState;
-			try {
-				const res = await this.loader(workspaceId);
-				if (res.code === 0 && res.data) {
-					next = {
-						status: 'ready',
-						spaces: res.data.spaces,
-						mounts: res.data.mounts,
-						error: null
-					};
-				} else if (res.code === 403) {
-					next = {
-						status: 'forbidden',
-						spaces: [],
-						mounts: [],
-						error: res.message || null
-					};
-				} else {
+			const promise: Promise<WorkspaceSpacesState> = (async () => {
+				let next: WorkspaceSpacesState;
+				try {
+					const res = await this.loader(workspaceId);
+					if (res.code === 0 && res.data) {
+						next = {
+							status: 'ready',
+							spaces: res.data.spaces,
+							mounts: res.data.mounts,
+							error: null
+						};
+					} else if (res.code === 403) {
+						next = {
+							status: 'forbidden',
+							spaces: [],
+							mounts: [],
+							error: res.message || null
+						};
+					} else {
+						const latest = ownGet(this.#states, workspaceId) ?? current;
+						next = {
+							status: 'error',
+							spaces: latest.spaces,
+							mounts: latest.mounts,
+							error: res.message || null
+						};
+					}
+				} catch {
 					const latest = ownGet(this.#states, workspaceId) ?? current;
 					next = {
 						status: 'error',
 						spaces: latest.spaces,
 						mounts: latest.mounts,
-						error: res.message || null
+						error: null
 					};
 				}
-			} catch {
-				const latest = ownGet(this.#states, workspaceId) ?? current;
-				next = {
-					status: 'error',
-					spaces: latest.spaces,
-					mounts: latest.mounts,
-					error: null
-				};
-			}
 
-			if (this.#epoch === epoch && ownGet(this.#generation, workspaceId) === mine) {
-				this.#states = withEntry(this.#states, workspaceId, next);
-			}
-			return ownGet(this.#states, workspaceId) ?? next;
-		})();
+				if (this.#epoch === epoch && ownGet(this.#generation, workspaceId) === mine) {
+					this.#states = withEntry(this.#states, workspaceId, next);
+				}
+				return ownGet(this.#states, workspaceId) ?? next;
+			})();
 
-		this.#inFlight[workspaceId] = promise;
-		void promise.finally(() => {
-			if (ownGet(this.#inFlight, workspaceId) === promise) {
-				delete this.#inFlight[workspaceId];
-			}
+			this.#inFlight[workspaceId] = promise;
+			void promise.finally(() => {
+				if (ownGet(this.#inFlight, workspaceId) === promise) {
+					delete this.#inFlight[workspaceId];
+				}
+			});
+
+			return promise;
 		});
-
-		return promise;
 	}
 
 	/** Forces a reload of `workspaceId`, keeping current items rendered until the response arrives. */

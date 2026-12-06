@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { isFlowCanvasRoute } from '#lib/flow/page-layout.js';
 	import { setContext, getContext } from 'svelte';
 	import { FLOW_TASK_SESSIONS, type FlowTaskSessions } from '#lib/workbench/flow-sessions.js';
 	import { invalidateAll } from '$app/navigation';
@@ -84,11 +83,7 @@
 		>
 	</div>
 {:else}
-	<div
-		class="flow-workspace flex {isFlowCanvasRoute(page.route.id)
-			? 'h-full min-h-0 flex-1'
-			: 'h-[calc(100vh-4rem)]'} flex-col overflow-hidden"
-	>
+	<div class="flow-workspace flex h-full min-h-0 flex-1 flex-col overflow-hidden">
 		<div
 			class="flow-nav-mobile shrink-0 border-b border-line p-2"
 			hidden={data.navigationEnabled === false}
@@ -149,7 +144,7 @@
 		container-type: inline-size;
 		container-name: flowworkspace;
 	}
-	@container flowworkspace (min-width:900px) {
+	@container flowworkspace (min-width:720px) {
 		.flow-nav-mobile {
 			display: none;
 		}

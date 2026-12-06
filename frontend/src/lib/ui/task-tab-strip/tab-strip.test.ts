@@ -166,6 +166,7 @@ await suite.checkAsync('no tabs, no strip', async () => {
 		oncloseSaved: () => {}
 	});
 	assert(!html.includes('role="tablist"'), 'not rendered');
+	assert(!html.includes('ui.taskTabStrip.reorderHint'), 'reorder hint omitted when no tabs exist');
 });
 
 finish(suite.result());

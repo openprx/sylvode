@@ -3,7 +3,6 @@
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
-	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { myApi, type MyIssue } from '#lib/api/my.js';
 	import { toast } from '#lib/stores/toast.js';
@@ -78,27 +77,27 @@
 	}
 
 	function formatRelativeTime(dateText: string): string {
-		return timeAgo(dateText);
+		return timeAgo(dateText, $t);
 	}
 
 	function formatStatus(status: string): string {
 		const map: Record<string, string> = {
-			backlog: get(t)('issue.backlog'),
-			todo: get(t)('issue.todo'),
-			in_progress: get(t)('issue.inProgress'),
-			done: get(t)('issue.done'),
-			cancelled: get(t)('uxGuardrails.myWork.cancelled'),
-			other: get(t)('uxGuardrails.myWork.otherClosed')
+			backlog: $t('issue.backlog'),
+			todo: $t('issue.todo'),
+			in_progress: $t('issue.inProgress'),
+			done: $t('issue.done'),
+			cancelled: $t('uxGuardrails.myWork.cancelled'),
+			other: $t('uxGuardrails.myWork.otherClosed')
 		};
 		return map[status] || status;
 	}
 
 	function formatPriority(priority: string): string {
 		const map: Record<string, string> = {
-			low: get(t)('issue.low'),
-			medium: get(t)('issue.medium'),
-			high: get(t)('issue.high'),
-			urgent: get(t)('issue.urgent')
+			low: $t('issue.low'),
+			medium: $t('issue.medium'),
+			high: $t('issue.high'),
+			urgent: $t('issue.urgent')
 		};
 		return map[priority] || priority;
 	}

@@ -514,15 +514,22 @@ await suite.checkAsync(
 	}
 );
 
-await suite.checkAsync('column frame: collapsed column is a zero-width placeholder', async () => {
-	const shell = makeShell();
-	shell.setCollapsed('home', true);
-	const html = await columnHtml('home', '/inbox', { shell });
-	assert(html.includes('data-collapsed="true"'), 'collapsed flag');
-	assert(!html.includes('<nav'), 'nothing rendered inside');
-	const narrow = await columnHtml('home', '/inbox', { shell, windowWidth: 700 });
-	assert(narrow.includes('data-collapsed="false"'), 'collapse does not apply in the narrow layout');
-});
+await suite.checkAsync(
+	'column frame: collapsed column exposes compact expand control',
+	async () => {
+		const shell = makeShell();
+		shell.setCollapsed('home', true);
+		const html = await columnHtml('home', '/inbox', { shell });
+		assert(html.includes('data-collapsed="true"'), 'collapsed flag');
+		assert(html.includes('data-shell="expand-column"'), 'expand button rendered at rail edge');
+		assert(!html.includes('<nav'), 'navigation list hidden while collapsed');
+		const narrow = await columnHtml('home', '/inbox', { shell, windowWidth: 700 });
+		assert(
+			narrow.includes('data-collapsed="false"'),
+			'collapse does not apply in the narrow layout'
+		);
+	}
+);
 
 await suite.checkAsync(
 	'column frame: Flow starts collapsed on a canvas route until chosen',

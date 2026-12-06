@@ -73,7 +73,7 @@
 		if (viewer.project) {
 			return `/workspace/${encodeURIComponent(viewer.project.workspaceId)}/projects/${encodeURIComponent(viewer.project.id)}`;
 		}
-		return closeTarget(shell.settingsReturn);
+		return closeTarget(shell.settingsReturn, '/workspace', shell.scope);
 	});
 	const backLabel = $derived.by(() => {
 		if (viewer.project) return $t('uxP4.settings.backToProject');
@@ -130,7 +130,6 @@
 			type="button"
 			class="back-btn"
 			data-shell="close-settings"
-			aria-label={$t('shell.settings.close')}
 			onclick={() => onnavigate(backHref)}
 		>
 			<ArrowLeft size={15} aria-hidden="true" />

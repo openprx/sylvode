@@ -3,7 +3,6 @@
 	import { describeResult } from '#lib/i18n/describe.js';
 	import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
 	import { onMount } from 'svelte';
-	import { get } from 'svelte/store';
 	import { authApi, type User } from '#lib/api/auth.js';
 	import { authStore } from '#lib/stores/auth.js';
 	import { toast } from '#lib/stores/toast.js';
@@ -23,7 +22,7 @@
 	let loadError = $state('');
 	let savingProfile = $state(false);
 	let savingPassword = $state(false);
-	let currentTheme = $state<Theme>('light');
+	const currentTheme = $derived<Theme>($theme);
 	let avatarImgFailed = $state(false);
 
 	let profileForm = $state({
@@ -77,11 +76,11 @@
 	}
 
 	onMount(() => {
-		currentTheme = get(theme);
 		void loadProfile();
 	});
 
 	async function saveProfile() {
+		if (savingProfile) return;
 		savingProfile = true;
 		const response = await authApi.updateProfile({
 			name: profileForm.name,
@@ -105,6 +104,7 @@
 	}
 
 	async function updatePassword() {
+		if (savingPassword) return;
 		if (!passwordForm.currentPassword || !passwordForm.newPassword) {
 			toast.error($t('settings.passwordIncomplete'));
 			return;
@@ -135,7 +135,6 @@
 
 	function handleThemeChange(event: Event) {
 		const next = (event.target as HTMLSelectElement).value as Theme;
-		currentTheme = next;
 		setTheme(next);
 	}
 </script>

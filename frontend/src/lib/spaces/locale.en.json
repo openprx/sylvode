@@ -25,6 +25,7 @@
 			"kpiSpacesSub": "{mounts} active modules",
 			"manageSpaces": "Manage spaces",
 			"searchPlaceholder": "Search spaces or mounted modules…",
+			"sortLabel": "Sort spaces",
 			"sortTree": "Space order",
 			"noMatchesTitle": "No matching spaces",
 			"noMatchesDesc": "Try adjusting the filter or clearing your search query.",
@@ -33,11 +34,11 @@
 			"childCount": "{count} sub-spaces"
 		},
 		"actions": {
-			"editDiy": "Edit / Move / Access",
+			"editDiy": "Space settings",
 			"addModule": "Add module",
 			"enter": "Open",
 			"detach": "Detach",
-			"detachLinked": "Detach (keeps source)",
+			"detachLinked": "Remove link",
 			"deleteSpace": "Delete space",
 			"pause": "Pause module",
 			"enable": "Enable module"

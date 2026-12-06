@@ -711,7 +711,7 @@
 										</div>
 									</div>
 									<span class="shrink-0 text-caption text-fg-muted">
-										{timeAgo(issue.updated_at)}
+										{timeAgo(issue.updated_at, $t)}
 									</span>
 								</a>
 							{/each}

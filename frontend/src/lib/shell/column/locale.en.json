@@ -2,6 +2,7 @@
 	"shell": {
 		"column": {
 			"collapse": "Collapse sidebar",
+			"expand": "Expand sidebar",
 			"search": "Search",
 			"unread": "{count} unread",
 			"backToList": "Back to {name}",

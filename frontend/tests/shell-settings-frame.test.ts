@@ -180,11 +180,21 @@ suite.check('project settings: the project group only, for owners and admins', (
 	);
 });
 
-suite.check('close target: stored return URL, else Home root', () => {
+suite.check('close target: stored return URL, workspace scope switch, else Home root', () => {
 	assertEqual(
 		closeTarget('/workspace/w1/projects?x=1'),
 		'/workspace/w1/projects?x=1',
 		'return URL'
+	);
+	assertEqual(
+		closeTarget('/workspace/w1/projects?x=1', '/workspace', 'w1'),
+		'/workspace/w1/projects?x=1',
+		'same workspace scope keeps stored return URL'
+	);
+	assertEqual(
+		closeTarget('/workspace/w1/projects?x=1', '/workspace', 'w2'),
+		'/workspace/w2',
+		'different workspace scope targets the new workspace home'
 	);
 	assertEqual(closeTarget(null), '/workspace', 'fallback');
 	assertEqual(closeTarget(''), '/workspace', 'empty');
@@ -231,6 +241,11 @@ await suite.checkAsync(
 			'members is current'
 		);
 		assert(html.includes('data-shell="close-settings"'), 'close button');
+		const closeBtn = /<button[^>]*data-shell="close-settings"[^>]*>/.exec(html)?.[0] ?? '';
+		assert(
+			!closeBtn.includes('aria-label='),
+			'close button uses visible text without conflicting aria-label'
+		);
 		assert(html.includes('shell.settings.leavesSettings'), 'external link says it leaves settings');
 		assertEqual(
 			count(html, /<a [^>]*data-settings-section/g),

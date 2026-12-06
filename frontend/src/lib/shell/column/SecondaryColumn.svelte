@@ -3,6 +3,7 @@
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Search from '@lucide/svelte/icons/search';
 	import { goto } from '$app/navigation';
 	import { isFlowCanvasRoute } from '#lib/flow/page-layout.js';
@@ -82,12 +83,16 @@
 </script>
 
 {#if collapsed}
-	<div
-		class="placeholder"
-		data-shell="column"
-		data-destination={destination}
-		data-collapsed="true"
-	></div>
+	<div class="placeholder" data-shell="column" data-destination={destination} data-collapsed="true">
+		<div class="expand-edge">
+			<IconButton
+				icon={PanelLeftOpen}
+				label={$t('shell.column.expand')}
+				data-shell="expand-column"
+				onclick={() => shell.setCollapsed(destination, false)}
+			/>
+		</div>
+	</div>
 {:else}
 	<div
 		class="column"
@@ -138,8 +143,22 @@
 
 <style>
 	.placeholder {
+		position: relative;
 		width: 0;
 		flex: none;
+	}
+	.expand-edge {
+		position: absolute;
+		inset-block-start: var(--rf-space-6);
+		inset-inline-start: 0;
+		z-index: var(--rf-z-sticky, 20);
+		display: inline-flex;
+		align-items: center;
+		background: var(--rf-nav);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-inline-start: 0;
+		border-start-end-radius: var(--rf-radius-sm);
+		border-end-end-radius: var(--rf-radius-sm);
 	}
 	.column {
 		display: flex;
