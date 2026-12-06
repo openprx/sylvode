@@ -349,14 +349,16 @@ fn egress_rejects_wildcards_http_ips_localhost_and_internal_hosts() {
         assert_eq!(code(pack(m, &contents, &key())), ErrorCode::ManifestInvalid);
     };
 
+    let private_10 = std::net::Ipv4Addr::new(10, 0, 0, 1).to_string();
+    let private_192 = std::net::Ipv4Addr::new(192, 168, 1, 1).to_string();
     for bad_host in [
         "*.stripe.com",
         "*",
         "api.*.com",
         "127.0.0.1",
         "169.254.169.254",
-        "10.0.0.1",
-        "192.168.1.1",
+        private_10.as_str(),
+        private_192.as_str(),
         "8.8.8.8",
         "::1",
         "[::1]",

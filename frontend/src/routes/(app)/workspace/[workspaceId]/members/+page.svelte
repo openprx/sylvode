@@ -838,7 +838,10 @@
 			</div>
 
 			{#if showCustomSurfaces}
-				<div class="mt-2 space-y-2">
+				<fieldset class="mt-2 space-y-2">
+					<legend class="mb-1 block text-support font-medium text-fg">
+						{$t('members.transportSurface')}
+					</legend>
 					{#each BOT_TRANSPORT_SURFACES as surface (surface)}
 						<label
 							class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-support {tokenSurface ===
@@ -870,7 +873,7 @@
 							</span>
 						</label>
 					{/each}
-				</div>
+				</fieldset>
 			{/if}
 			{#if tokenErrors.get('surface')}
 				<p id="tokenSurfaceError" class="mt-2 text-support text-danger">
