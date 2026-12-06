@@ -21,32 +21,91 @@ export interface WorkspaceMember {
 	joined_at: string;
 }
 
+const WORKSPACE_LIST_TTL_MS = 15_000;
+
+interface CachedWorkspaceList {
+	epoch: number;
+	expiresAt: number;
+	result: ApiResult<PaginatedData<Workspace>>;
+}
+
+let cachedList: CachedWorkspaceList | null = null;
+let listInFlight: {
+	epoch: number;
+	promise: Promise<ApiResult<PaginatedData<Workspace>>>;
+} | null = null;
+
+/** Clears cached and in-flight workspace list reads (called on workspace mutations and tests). */
+export function clearWorkspacesListCache(): void {
+	cachedList = null;
+	listInFlight = null;
+}
+
+/** Synchronous peek at the unexpired cached workspace list for the current auth epoch, if any. */
+export function peekCachedWorkspaces(): Workspace[] | null {
+	const epoch = apiClient.getAuthSessionEpoch();
+	if (cachedList && cachedList.epoch === epoch && Date.now() < cachedList.expiresAt) {
+		return cachedList.result.data?.items ?? [];
+	}
+	return null;
+}
+
 export const workspacesApi = {
-	list(): Promise<ApiResult<PaginatedData<Workspace>>> {
-		return apiClient.get<PaginatedData<Workspace>>('/api/v1/workspaces');
+	list(options?: { force?: boolean }): Promise<ApiResult<PaginatedData<Workspace>>> {
+		const epoch = apiClient.getAuthSessionEpoch();
+		const force = options?.force === true;
+		if (!force && cachedList && cachedList.epoch === epoch && Date.now() < cachedList.expiresAt) {
+			return Promise.resolve(cachedList.result);
+		}
+		if (!force && listInFlight && listInFlight.epoch === epoch) {
+			return listInFlight.promise;
+		}
+		const promise = apiClient
+			.get<PaginatedData<Workspace>>('/api/v1/workspaces')
+			.then((result) => {
+				if (result.code === 0 && result.data && apiClient.isAuthSessionEpoch(epoch)) {
+					cachedList = {
+						epoch,
+						expiresAt: Date.now() + WORKSPACE_LIST_TTL_MS,
+						result
+					};
+				}
+				return result;
+			})
+			.finally(() => {
+				if (listInFlight?.promise === promise) listInFlight = null;
+			});
+		listInFlight = { epoch, promise };
+		return promise;
 	},
 
 	get(workspaceId: string): Promise<ApiResult<Workspace>> {
 		return apiClient.get<Workspace>(`/api/v1/workspaces/${workspaceId}`);
 	},
 
-	create(data: {
+	async create(data: {
 		slug: string;
 		name: string;
 		description?: string;
 	}): Promise<ApiResult<Workspace>> {
-		return apiClient.post<Workspace>('/api/v1/workspaces', data);
+		const result = await apiClient.post<Workspace>('/api/v1/workspaces', data);
+		if (result.code === 0) clearWorkspacesListCache();
+		return result;
 	},
 
-	update(
+	async update(
 		workspaceId: string,
 		data: { name?: string; description?: string }
 	): Promise<ApiResult<Workspace>> {
-		return apiClient.put<Workspace>(`/api/v1/workspaces/${workspaceId}`, data);
+		const result = await apiClient.put<Workspace>(`/api/v1/workspaces/${workspaceId}`, data);
+		if (result.code === 0) clearWorkspacesListCache();
+		return result;
 	},
 
-	delete(workspaceId: string): Promise<ApiResult<null>> {
-		return apiClient.delete<null>(`/api/v1/workspaces/${workspaceId}`);
+	async delete(workspaceId: string): Promise<ApiResult<null>> {
+		const result = await apiClient.delete<null>(`/api/v1/workspaces/${workspaceId}`);
+		if (result.code === 0) clearWorkspacesListCache();
+		return result;
 	},
 
 	getMembers(workspaceId: string): Promise<ApiResult<PaginatedData<WorkspaceMember>>> {

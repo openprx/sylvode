@@ -46,7 +46,7 @@
 		}
 		try {
 			const pageRes = await commandService.listObjects(scopeId, {
-				limit: 20,
+				limit: 100,
 				object_type: 'page'
 			});
 			if (pageRes.code === 0 && pageRes.data) {

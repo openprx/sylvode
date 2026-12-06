@@ -280,6 +280,9 @@ export class LoroObjectSession implements ObjectSessionContract {
 	private readonly intentionallyClosed = new WeakSet<WebSocket>();
 	/** Access was revoked on a live connection (4403): never reconnect automatically. */
 	private revoked = false;
+	/** A permanent ticket refusal (e.g. 403 origin_not_allowlisted / forbidden / feature_disabled):
+	 * fail fast without automatic retries or online-event reconnects. */
+	private permanentTicketRefusal = false;
 	private readonly onWindowOnline = () => this.handleOnline();
 	private readonly onWindowOffline = () => this.handleOffline();
 	private readonly connectivity: Connectivity | null;
@@ -411,9 +414,12 @@ export class LoroObjectSession implements ObjectSessionContract {
 	async connect(handle: ObjectHandle): Promise<void> {
 		this.handle = handle;
 		this.manualClose = false;
+		this.permanentTicketRefusal = false;
 		const firstSync = new Promise<void>((resolve, reject) => {
 			this.firstSync = { resolve, reject };
 		});
+		// Prevent unhandled rejection warnings if openSocket rejects firstSync before Promise.race attaches.
+		firstSync.catch(() => {});
 		const timeout = new Promise<void>((_, reject) => {
 			// A connect that never completes is a LOCAL condition, so it is marked as such. It used
 			// to reject with a hand-built `server_draining{reason:'contention'}` -- a required,
@@ -430,8 +436,8 @@ export class LoroObjectSession implements ObjectSessionContract {
 				CONNECT_TIMEOUT_MS
 			);
 		});
-		await this.openSocket();
 		try {
+			await this.openSocket();
 			await Promise.race([firstSync, timeout]);
 		} finally {
 			this.firstSync = null;
@@ -455,7 +461,14 @@ export class LoroObjectSession implements ObjectSessionContract {
 	}
 
 	private async openSocket(): Promise<void> {
-		if (this.disposed || !this.handle || this.terminal || this.revoked || !this.sameAuthSession())
+		if (
+			this.disposed ||
+			!this.handle ||
+			this.terminal ||
+			this.revoked ||
+			this.permanentTicketRefusal ||
+			!this.sameAuthSession()
+		)
 			return;
 		if (this.isOffline()) {
 			// No network at all: wait for the `online` event instead of burning backoff steps on
@@ -515,10 +528,14 @@ export class LoroObjectSession implements ObjectSessionContract {
 			return;
 		}
 		if (ticketResult.code === 403) {
-			// `forbidden`/`feature_disabled`: not recoverable by retrying (`error-mapping-v1.md`
-			// UI invariant "auth/feature/forbidden 不自动无限重连"), unlike a transient failure.
-			// Both map to HTTP-equivalent 403, so the stable `error_code` -- not the status, and
-			// never the message -- decides which one this is.
+			// `forbidden`/`origin_not_allowlisted`/`feature_disabled`: not recoverable by retrying
+			// (`error-mapping-v1.md` UI invariant "auth/feature/forbidden 不自动无限重连"), unlike a
+			// transient failure. Fail fast immediately and prevent automatic retries.
+			this.permanentTicketRefusal = true;
+			if (this.reconnectTimer) {
+				clearTimeout(this.reconnectTimer);
+				this.reconnectTimer = null;
+			}
 			this.setState('error');
 			const error: FlowError = flowErrorFromEnvelope(ticketResult) ?? {
 				code: 'forbidden',
@@ -535,7 +552,32 @@ export class LoroObjectSession implements ObjectSessionContract {
 			// contention. Reconnecting blindly here would discard that discriminator.
 			const rejection = flowErrorFromEnvelope(ticketResult);
 			if (rejection) {
+				if (!rejection.recoverable) {
+					this.permanentTicketRefusal = true;
+					if (this.reconnectTimer) {
+						clearTimeout(this.reconnectTimer);
+						this.reconnectTimer = null;
+					}
+				}
 				this.applyFlowError(rejection);
+				return;
+			}
+			if (
+				ticketResult.code >= 400 &&
+				ticketResult.code < 500 &&
+				ticketResult.code !== 408 &&
+				ticketResult.code !== 429
+			) {
+				this.permanentTicketRefusal = true;
+				if (this.reconnectTimer) {
+					clearTimeout(this.reconnectTimer);
+					this.reconnectTimer = null;
+				}
+				this.applyFlowError({
+					code: ticketResult.code === 404 ? 'not_found' : 'invalid_update',
+					recoverable: false,
+					origin: 'server'
+				});
 				return;
 			}
 			this.scheduleReconnect();
@@ -1239,7 +1281,15 @@ export class LoroObjectSession implements ObjectSessionContract {
 	}
 
 	private handleOnline(): void {
-		if (this.disposed || this.terminal || this.revoked || this.socket || !this.handle) return;
+		if (
+			this.disposed ||
+			this.terminal ||
+			this.revoked ||
+			this.permanentTicketRefusal ||
+			this.socket ||
+			!this.handle
+		)
+			return;
 		// `ui-surface-v1.md` step 6: "online event 可提前触发一次".
 		if (this.reconnectTimer) {
 			clearTimeout(this.reconnectTimer);
@@ -1253,6 +1303,7 @@ export class LoroObjectSession implements ObjectSessionContract {
 	async reconnect(_reason: DisconnectReason): Promise<void> {
 		void _reason;
 		if (this.terminal || this.disposed || this.revoked) return;
+		this.permanentTicketRefusal = false;
 		if (this.reconnectTimer) {
 			clearTimeout(this.reconnectTimer);
 			this.reconnectTimer = null;

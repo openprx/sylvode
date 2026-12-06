@@ -129,12 +129,16 @@
 	$effect(() => {
 		const ws = workspaceId;
 		if (!ws) return;
+		let cancelled = false;
 		void spacesStore.load(ws);
 		void listAssemblies(ws, 'pending').then((res) => {
-			if (res.code === 0 && res.data) {
+			if (!cancelled && res.code === 0 && res.data) {
 				pendingAssembliesCount = (res.data.assemblies ?? []).length;
 			}
 		});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	// Keep selection valid whenever tree or URL `?space=` changes (supports deep-linking & sidebar clicks).
@@ -314,7 +318,7 @@
 
 		deleteSpaceOpen = false;
 		toast.success($t('spaces.deleteDialog.deleted'));
-		void projectOptionsStore.ensureLoaded(true);
+		void projectOptionsStore.ensureWorkspaceLoaded(workspaceId, true);
 		await refreshTree(workspaceId, null);
 	}
 </script>

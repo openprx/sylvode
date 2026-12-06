@@ -401,6 +401,10 @@ function fromBase64(value: string): Uint8Array {
 export class FlowObjectRepository {
 	private readonly open_ = new Map<string, OpenEntry>();
 	private readonly opening_ = new Map<string, Promise<OpenEntry>>();
+	private readonly getting_ = new Map<
+		string,
+		{ epoch: number; promise: Promise<ApiResult<FlowObjectView>> }
+	>();
 	private readonly transferHolds = new Map<string, Set<string>>();
 	private readonly options: FlowObjectRepositoryOptions;
 	private outboxStore: Promise<OutboxStore> | null = null;
@@ -486,8 +490,18 @@ export class FlowObjectRepository {
 			let entry: OpenEntry;
 			try {
 				entry = await joining;
-			} catch {
-				// The first open failed or was cancelled by its own caller: this one starts afresh.
+			} catch (error) {
+				// Permanent refusals (such as 403 origin_not_allowlisted / forbidden) fail fast
+				// instead of retrying behind another concurrent open.
+				if (
+					error &&
+					typeof error === 'object' &&
+					'recoverable' in error &&
+					(error as FlowError).recoverable === false
+				) {
+					throw error;
+				}
+				// The first open failed transiently or was cancelled by its own caller: start afresh.
 				return this.open(input);
 			}
 			if (!apiClient.isAuthSessionEpoch(entry.ownerAuthEpoch))
@@ -520,7 +534,7 @@ export class FlowObjectRepository {
 		if (input.object && input.object.id === input.objectId) {
 			object = input.object;
 		} else {
-			const objectResult = await flowApi.getObject(input.objectId);
+			const objectResult = await this.get(input.objectId);
 			if (objectResult.code !== 0 || !objectResult.data) {
 				throw {
 					...(flowErrorFromEnvelope(objectResult) ?? {
@@ -806,10 +820,15 @@ export class FlowObjectRepository {
 		}
 
 		// The permission re-check runs beside the connect: a `view`/`comment` user gets a
-		// read-only canvas before the editor ever mounts (`ADR-0012`: "`view` 只读").
+		// read-only canvas before the editor ever mounts (`ADR-0012`: "`view` 只读"). Reuse
+		// `permitted_actions` already returned on the freshly loaded object instead of issuing a
+		// duplicate GET /api/v2/flow/objects/{id}.
 		let writable_: boolean;
 		try {
-			[writable_] = await Promise.all([this.canWrite(input.objectId), session.connect(handle)]);
+			const canWritePromise = object.permitted_actions
+				? Promise.resolve(object.permitted_actions.includes('edit'))
+				: this.canWrite(input.objectId);
+			[writable_] = await Promise.all([canWritePromise, session.connect(handle)]);
 			if (!apiClient.isAuthSessionEpoch(authEpoch) || this.currentUserId() !== userId)
 				throw { code: 'unauthenticated', recoverable: true } satisfies FlowError;
 		} catch (error) {
@@ -1465,6 +1484,7 @@ export class FlowObjectRepository {
 			await this.close(id);
 		}
 		this.records_.clear();
+		this.getting_.clear();
 	}
 
 	getProjection(objectId: string): Readable<ObjectProjection> {
@@ -1598,13 +1618,32 @@ export class FlowObjectRepository {
 	 * session or an engine doc. Used by surfaces that only need the accepted head (title, type,
 	 * `document_seq`, `frontier`), e.g. the conversion wizard. Returns the raw `ApiResult`. */
 	async get(objectId: string): Promise<ApiResult<FlowObjectView>> {
-		const result = await flowApi.getObject(objectId);
-		const entry = this.open_.get(objectId);
-		if (result.code === 0 && result.data && entry && this.currentUserId() === entry.ownerUserId) {
-			entry.metadataStore.set(result.data);
-			Object.assign(entry.handle.object, result.data);
+		const epoch = apiClient.getAuthSessionEpoch();
+		const existing = this.getting_.get(objectId);
+		if (existing && existing.epoch === epoch) {
+			return existing.promise;
 		}
-		return result;
+		const promise = (async () => {
+			const result = await flowApi.getObject(objectId);
+			const entry = this.open_.get(objectId);
+			if (
+				result.code === 0 &&
+				result.data &&
+				entry &&
+				this.currentUserId() === entry.ownerUserId &&
+				apiClient.isAuthSessionEpoch(epoch)
+			) {
+				entry.metadataStore.set(result.data);
+				Object.assign(entry.handle.object, result.data);
+			}
+			return result;
+		})().finally(() => {
+			if (this.getting_.get(objectId)?.promise === promise) {
+				this.getting_.delete(objectId);
+			}
+		});
+		this.getting_.set(objectId, { epoch, promise });
+		return promise;
 	}
 
 	// v0.8 workspace operations reads (`surface-coverage-v1.md`: admin health / lag / integrity
